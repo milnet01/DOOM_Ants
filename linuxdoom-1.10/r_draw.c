@@ -772,7 +772,7 @@ void R_FillBackScreen (void)
     // DOOM-0492: the flat is 64x64 LOGICAL, like the bevel patches drawn over it,
     // so each physical pixel samples texel (x/HIRES, y/HIRES); tiling physical
     // pixels repeated it HIRES times as often in each axis. Same fix as DOOM-0457.
-    src = W_CacheLumpName (name, PU_CACHE); 
+    src = R_CacheFlat (W_GetNumForName (name), PU_CACHE);	// DOOM-0665
     dest = screens[1]; 
 	 
     for (y=0 ; y<SCREENHEIGHT-SBARHEIGHT ; y++) 

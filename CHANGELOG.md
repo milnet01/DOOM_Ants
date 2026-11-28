@@ -249,6 +249,28 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 - **The Spectre is a see-through shimmer that bends what is behind it in Solid and Ultra, not a solid Pinky.** (DOOM-0508)
 
+### Security
+
+- **A specially made map, demo, save or netgame packet can no longer crash the game or make it read memory it should not** (DOOM-0665)
+  Fifteen holes found by the 2026-11-28 full review are closed, in
+  map loading, flats, sprites, demos, saved games, doors, lifts, the
+  HUD's level name and netgames. Things a player may notice:
+  - A flat in a PWAD too short to be one is drawn blank, and named
+    once at start-up.
+  - A PWAD that replaces a sprite without sprite markers keeps the
+    original sprite.
+  - In a netgame, each computer may speak only for its own player.
+  - After loading a save, a boss cube in flight vanishes when it
+    lands, and a BFG ball still in the air explodes without its
+    spray.
+  - A door that stays open ignores a second use while it is still
+    opening, and any door ignores use while a lift or crusher moves
+    its sector. The original game started a second mover there.
+
+  The last change, and one to the "lower floor and change texture"
+  lines, alter how the 1993 game plays, so a demo recorded in the
+  original game that relies on either may stop matching.
+
 ## [0.8.0] - 2026-10-30
 
 ### Added

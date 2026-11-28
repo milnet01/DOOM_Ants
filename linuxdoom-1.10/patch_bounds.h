@@ -144,4 +144,15 @@ static inline int PatchLumpValid (const unsigned char* data, int len)
     return 1;
 }
 
+// DOOM-0665: which lump a sprite frame uses. A modified game takes the last
+// lump of the frame's name, `patched`, so a PWAD can replace it. The sprite
+// tables (spritewidth and the frame's 0-based lump number) cover only the
+// lumps from `first` to `last`. A PWAD replacing a sprite without its own
+// S_START/S_END puts `patched` outside them, and both were indexed past
+// their end. Keep `found`, the in-range lump the scan matched, instead.
+static inline int SpriteLumpPick (int found, int patched, int first, int last)
+{
+    return (patched >= first && patched <= last) ? patched : found;
+}
+
 #endif // PATCH_BOUNDS_H

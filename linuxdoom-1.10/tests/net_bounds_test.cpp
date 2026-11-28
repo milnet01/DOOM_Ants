@@ -113,5 +113,43 @@ int main()
     check(NetConsolePlayerFits('a' - '1', 4) == 0,
           "a non-digit player number is refused");
 
+    // --- DOOM-0665: the resend start a peer's retransmit request sets. ---
+    // BACKUPTICS is 12; maketic 100 holds tics 88..100.
+    check(NetResendStart(95, 100, 12) == 95, "an in-window request is kept");
+    check(NetResendStart(100, 100, 12) == 100, "a request for nothing new sends 0 tics");
+    check(NetResendStart(88, 100, 12) == 88, "the oldest tic still held is kept");
+    check(NetResendStart(101, 100, 12) == 100,
+          "a future request is clamped: maketic - resendto would be negative");
+    check(NetResendStart(100 + 191, 100, 12) == 100,
+          "the furthest future tic ExpandTics yields is clamped");
+    check(NetResendStart(87, 100, 12) == 88,
+          "a request older than the window is clamped to the window");
+    check(NetResendStart(100 - 192, 100, 12) == 88,
+          "the furthest past tic ExpandTics yields is clamped");
+    for (int r = 100 - 300; r <= 100 + 300; r++)
+    {
+        const int n = 100 - NetResendStart(r, 100, 12);
+        if (n < 0 || n > 12)
+        {
+            check(false, "every request yields 0..BACKUPTICS tics to send");
+            break;
+        }
+    }
+
+    // --- DOOM-0665: a node speaks only for the player it first named. ---
+    {
+        int pfn[8], nfp[4];
+        for (int& v : pfn) v = -1;
+        for (int& v : nfp) v = -1;
+        check(NetNodeSpeaksFor(pfn, nfp, 0, 1) != 0, "the first packet binds node 0 to player 1");
+        check(pfn[0] == 1 && nfp[1] == 0, "the binding is recorded both ways");
+        check(NetNodeSpeaksFor(pfn, nfp, 0, 1) != 0, "node 0 may keep speaking for player 1");
+        check(NetNodeSpeaksFor(pfn, nfp, 0, 2) == 0, "node 0 may not switch to player 2");
+        check(NetNodeSpeaksFor(pfn, nfp, 3, 1) == 0, "node 3 may not claim player 1, who is node 0's");
+        check(pfn[3] == -1, "a refused claim binds nothing");
+        check(NetNodeSpeaksFor(pfn, nfp, 3, 2) != 0, "node 3 may take an unclaimed player");
+        check(nfp[2] == 3 && pfn[0] == 1, "a new binding leaves the old one alone");
+    }
+
     return check_summary("net_bounds_test");
 }

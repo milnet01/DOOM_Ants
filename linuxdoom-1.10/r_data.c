@@ -863,7 +863,32 @@ void R_InitFlats (void)
     flattranslation = Z_Malloc ((numflats+1)*4, PU_STATIC, 0);
     
     for (i=0 ; i<numflats ; i++)
+    {
+	int len = W_LumpLength (firstflat + i);
+
 	flattranslation[i] = i;
+	// DOOM-0665: name a short flat once, here; R_CacheFlat blanks it at
+	// every read. Zero-length lumps are sub-markers such as F1_START.
+	if (len > 0 && !FlatFits (len, 64, 64))
+	    printf ("R_InitFlats: flat %.8s is %d bytes, not 4096; drawn blank\n",
+		    lumpinfo[firstflat + i].name, len);
+    }
+}
+
+
+//
+// R_CacheFlat
+// DOOM-0665: the software span drawer, the view-border fill and the finale
+// background each read all 4096 bytes of a flat, and none checked the lump
+// held them. A short PWAD flat is drawn as palette index 0 instead.
+//
+byte* R_CacheFlat (int lump, int tag)
+{
+    static byte blank[64*64];	// never written: readers only read flats
+
+    if (!FlatFits (W_LumpLength (lump), 64, 64))
+	return blank;
+    return W_CacheLumpNum (lump, tag);
 }
 
 

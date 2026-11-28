@@ -201,6 +201,18 @@ int main()
         check(dst[0] == '\0', "INV-4: a NULL source yields an empty string");
     }
 
+    // ---- DOOM-0665: a map-name table is not read past either end ----
+    // (The wiring, that hu_stuff.c's titles use it, is in bounds_wiring_test.)
+    {
+        char a[] = "a", b[] = "b", c[] = "c";
+        char* names[] = { a, b, c };
+        check(std::strcmp(HU_MapName(names, 3, 0), "a") == 0, "DOOM-0665: entry 0 is the first name");
+        check(std::strcmp(HU_MapName(names, 3, 2), "c") == 0, "DOOM-0665: the last entry is read");
+        check(std::strcmp(HU_MapName(names, 3, 3), "") == 0, "DOOM-0665: one past the end is blank (MAP33 in DOOM II)");
+        check(std::strcmp(HU_MapName(names, 3, 33), "") == 0, "DOOM-0665: far past the end is blank");
+        check(std::strcmp(HU_MapName(names, 3, -1), "") == 0, "DOOM-0665: before the start is blank");
+    }
+
     // ---- INV-5: the engine actually uses it ----
     {
         const std::string src = slurp(DOOM_TESTS_ROOT "/hu_stuff.c");

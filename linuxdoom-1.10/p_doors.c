@@ -405,8 +405,15 @@ EV_VerticalDoor
 
     sec = sides[ line->sidenum[side^1]] .sector;
 
+    // DOOM-0665: the sector is busy, so this press starts nothing. id read any
+    // thinker here as a door, though a lift or crusher may own the sector, and
+    // wrote its direction through the wrong fields. And the open specials fell
+    // through to spawn a second door thinker, orphaning the first.
     if (sec->specialdata)
     {
+	if (((thinker_t*)sec->specialdata)->function.acp1
+	    != (actionf_p1) T_VerticalDoor)
+	    return;
 	door = sec->specialdata;
 	switch(line->special)
 	{
@@ -426,6 +433,7 @@ EV_VerticalDoor
 	    }
 	    return;
 	}
+	return;
     }
 	
     // for proper sound

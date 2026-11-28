@@ -785,30 +785,55 @@ static void emit_subsector_caps(builder_t* bld, int ssnum, const poly_t* cell)
 // children[0] is the front/right half-space, children[1] the back/left (DOOM's
 // R_PointOnSide convention); at a leaf the carried cell is the subsector's
 // exact floor/ceiling outline.
-static void carve_caps(builder_t* bld, int nodenum, const poly_t* poly)
+//
+// DOOM-0665: a loop over a heap list of pending cells, not recursion. A map's
+// BSP may be a chain thousands of nodes deep, and a ~520-byte cell per level
+// ran off the thread stack at load. The list holds at most depth + 1 cells, and
+// p_setup.c's LevelBspIsTree check bounds the depth by numnodes. The back child
+// is pushed before the front, so leaves are emitted in the recursive order.
+typedef struct { int node; poly_t cell; } carve_item_t;
+
+static void carve_caps(builder_t* bld, int root, const poly_t* box)
 {
-    node_t* nd;
-    float   ox, oy, dx, dy;
-    poly_t  child;
-    if (poly->n < 3)
-        return;
-    if (nodenum & NF_SUBSECTOR)
+    const int     cap   = numnodes + 2;
+    carve_item_t* stack = malloc((size_t)cap * sizeof(*stack));
+    int           top   = 0;
+
+    if (!stack)
+        I_Error("carve_caps: out of memory for %d BSP cells", cap);
+    stack[top].node = root;
+    stack[top].cell = *box;
+    top++;
+    while (top > 0)
     {
-        emit_subsector_caps(bld, nodenum & ~NF_SUBSECTOR, poly);
-        return;
+        node_t* nd;
+        float   ox, oy, dx, dy;
+        carve_item_t* it = &stack[--top];
+        if (it->cell.n < 3)
+            continue;
+        if (it->node & NF_SUBSECTOR)
+        {
+            emit_subsector_caps(bld, it->node & ~NF_SUBSECTOR, &it->cell);
+            continue;
+        }
+        if (top + 2 > cap)
+            I_Error("carve_caps: BSP deeper than its %d nodes", numnodes);
+        nd = &nodes[it->node];
+        ox = nd->x  / (float)FRACUNIT; oy = nd->y  / (float)FRACUNIT;
+        dx = nd->dx / (float)FRACUNIT; dy = nd->dy / (float)FRACUNIT;
+        // `it` is the slot at `top`, so read its cell into both children
+        // before the first push overwrites it.
+        {
+            const poly_t parent = it->cell;
+            stack[top].node = nd->children[1];
+            stack[top].cell = clip_poly(&parent, ox, oy, dx, dy, 0);
+            top++;
+            stack[top].node = nd->children[0];
+            stack[top].cell = clip_poly(&parent, ox, oy, dx, dy, 1);
+            top++;
+        }
     }
-    nd = &nodes[nodenum];
-    ox = nd->x  / (float)FRACUNIT; oy = nd->y  / (float)FRACUNIT;
-    dx = nd->dx / (float)FRACUNIT; dy = nd->dy / (float)FRACUNIT;
-    // DOOM-0073: recurse with the carved child cell passed by pointer. poly_t is
-    // ~520 bytes; the old by-value parameter copied the whole cell into every BSP
-    // level (bounding a degenerate-tree stack blow-up). One reused buffer suffices:
-    // the front subtree is fully carved before `child` is overwritten for the back,
-    // and clip_poly only reads `poly` (the parent), so the two descents never alias.
-    child = clip_poly(poly, ox, oy, dx, dy, 1);
-    carve_caps(bld, nd->children[0], &child);
-    child = clip_poly(poly, ox, oy, dx, dy, 0);
-    carve_caps(bld, nd->children[1], &child);
+    free(stack);
 }
 
 rb_mesh_t* RB_BuildLevelMesh(void)

@@ -52,10 +52,12 @@ rcsid[] __attribute__((used)) = "$Id: hu_stuff.c,v 1.4 1997/02/03 16:47:52 b1 Ex
 //
 // Locally used constants, shortcuts.
 //
-#define HU_TITLE	(mapnames[(gameepisode-1)*9+gamemap-1])
-#define HU_TITLE2	(mapnames2[gamemap-1])
-#define HU_TITLEP	(mapnamesp[gamemap-1])
-#define HU_TITLET	(mapnamest[gamemap-1])
+// DOOM-0665: through HU_MapName, which blanks a map past the table's end.
+#define HU_NAMES(t)	(t), (int)(sizeof (t) / sizeof ((t)[0]))
+#define HU_TITLE	HU_MapName (HU_NAMES (mapnames), (gameepisode-1)*9+gamemap-1)
+#define HU_TITLE2	HU_MapName (HU_NAMES (mapnames2), gamemap-1)
+#define HU_TITLEP	HU_MapName (HU_NAMES (mapnamesp), gamemap-1)
+#define HU_TITLET	HU_MapName (HU_NAMES (mapnamest), gamemap-1)
 #define HU_TITLEHEIGHT	1
 #define HU_TITLEX	0
 #define HU_TITLEY	(167 - SHORT(hu_font[0]->height))
@@ -435,7 +437,7 @@ void HU_Start(void)
 {
 
     int		i;
-    char*	s;
+    const char*	s;
 
     if (headsupactive)
 	HU_Stop();

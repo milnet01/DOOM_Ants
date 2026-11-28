@@ -72,6 +72,12 @@ int		resendcount[MAXNETNODES];
 
 int		nodeforplayer[MAXPLAYERS];
 
+// DOOM-0665: which player each node speaks for, and back; -1 is unbound.
+// Kept apart from nodeforplayer, which TryRunTics indexes nettics[] with and
+// so must never hold -1. net_bounds.h's NetNodeSpeaksFor holds the rule.
+static int	boundplayer[MAXNETNODES];
+static int	boundnode[MAXPLAYERS];
+
 int             maketic;
 int		skiptics;
 int		ticdup;		
@@ -286,6 +292,10 @@ void GetPackets (void)
 	// nodeforplayer, netcmds). Drop packets naming a bogus player.
 	if (netconsole < 0 || netconsole >= MAXPLAYERS)
 	    continue;
+
+	// DOOM-0665: before anything acts on the player field, even a leave.
+	if (!NetNodeSpeaksFor (boundplayer, boundnode, netnode, netconsole))
+	    continue;
 	
 	// to save bytes, only the low byte of tic numbers are sent
 	// Figure out what the rest of the bytes are
@@ -430,7 +440,10 @@ void NetUpdate (void)
     for (i=0 ; i<doomcom->numnodes ; i++)
 	if (nodeingame[i])
 	{
-	    netbuffer->starttic = realstart = resendto[i];
+	    // DOOM-0665: resendto may come from a peer's request; see
+	    // NetResendStart. The I_Error below can no longer fire.
+	    realstart = NetResendStart (resendto[i], maketic, BACKUPTICS);
+	    netbuffer->starttic = realstart;
 	    netbuffer->numtics = maketic - realstart;
 	    if (netbuffer->numtics > BACKUPTICS)
 		I_Error ("NetUpdate: netbuffer->numtics > BACKUPTICS");
@@ -575,7 +588,10 @@ void D_CheckNetGame (void)
        	nettics[i] = 0;
 	remoteresend[i] = false;	// set when local needs tics
 	resendto[i] = 0;		// which tic to start sending
+	boundplayer[i] = -1;		// DOOM-0665: bound by the first packet
     }
+    for (i=0 ; i<MAXPLAYERS ; i++)
+	boundnode[i] = -1;
 	
     // I_InitNetwork sets doomcom and netgame
     I_InitNetwork ();

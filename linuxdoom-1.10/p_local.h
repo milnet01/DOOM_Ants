@@ -136,6 +136,9 @@ void	P_SpawnPlayerMissile (mobj_t* source, mobjtype_t type);
 //
 void P_NoiseAlert (mobj_t* target, mobj_t* emmiter);
 
+// DOOM-0665: rebuild the boss shooter's target list from the live thinkers.
+void P_FindBrainTargets (void);
+
 
 //
 // P_MAPUTL

@@ -40,6 +40,7 @@ rcsid[] __attribute__((used)) = "$Id: r_things.c,v 1.5 1997/02/03 16:47:56 b1 Ex
 #include "r_local.h"
 
 #include "doomstat.h"
+#include "patch_bounds.h"	// SpriteLumpPick (DOOM-0665)
 
 
 
@@ -212,7 +213,8 @@ void R_InitSpriteDefs (char** namelist)
 		rotation = lumpinfo[l].name[5] - '0';
 
 		if (modifiedgame)
-		    patched = W_GetNumForName (lumpinfo[l].name);
+		    patched = SpriteLumpPick (l, W_GetNumForName (lumpinfo[l].name),
+					      firstspritelump, lastspritelump);
 		else
 		    patched = l;
 

@@ -1150,8 +1150,11 @@ G_CheckSpot
     if (!players[playernum].mo)
     {
 	// first spawn of level, before corpses
+	// DOOM-0665: a lower slot that is not in the game has no mo; a demo
+	// may name any set of players, so skip it rather than read NULL.
 	for (i=0 ; i<playernum ; i++)
-	    if (players[i].mo->x == mthing->x << FRACBITS
+	    if (players[i].mo
+		&& players[i].mo->x == mthing->x << FRACBITS
 		&& players[i].mo->y == mthing->y << FRACBITS)
 		return false;	
 	return true;
@@ -1669,6 +1672,7 @@ void G_DoLoadGame (void)
     P_UnArchiveWorld (); 
     P_UnArchiveThinkers (); 
     P_UnArchiveSpecials (); 
+    P_FindBrainTargets ();	// DOOM-0665: the loaded spots, not freed ones
  
     P_SaveNeed (1, "consistancy marker");
     if (*save_p != 0x1d)

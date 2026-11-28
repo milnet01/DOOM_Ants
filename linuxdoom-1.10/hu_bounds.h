@@ -35,4 +35,14 @@ static void HU_CopyMessage (char* dst, size_t cap, const char* src)
     dst[len] = 0;
 }
 
+// DOOM-0665: entry `index` of a `count`-entry map-name table, or "" past
+// either end. The tables follow the stock maps (32 in DOOM II), but idclev,
+// a save and -warp allow MAP33 and MAP34, and the title read past the table.
+static inline const char* HU_MapName (char* const* names, int count, int index)
+{
+    if (index < 0 || index >= count)
+	return "";
+    return names[index];
+}
+
 #endif // HU_BOUNDS_H

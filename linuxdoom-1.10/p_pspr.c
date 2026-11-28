@@ -761,6 +761,11 @@ void A_BFGSpray (mobj_t* mo)
     int			j;
     int			damage;
     angle_t		an;
+
+    // DOOM-0665: the shooter, which a save load clears. With no one to aim
+    // from, the ball explodes without its spray.
+    if (!mo->target)
+	return;
 	
     // offset angles from its attack angle
     for (i=0 ; i<40 ; i++)

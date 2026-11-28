@@ -1420,6 +1420,9 @@ void A_FatAttack1 (mobj_t* actor)
     mobj_t*	mo;
     int		an;
 	
+    if (!actor->target)	// DOOM-0665: NULL after a save load
+	return;
+
     A_FaceTarget (actor);
     // Change direction  to ...
     actor->angle += FATSPREAD;
@@ -1437,6 +1440,9 @@ void A_FatAttack2 (mobj_t* actor)
     mobj_t*	mo;
     int		an;
 
+    if (!actor->target)	// DOOM-0665: NULL after a save load
+	return;
+
     A_FaceTarget (actor);
     // Now here choose opposite deviation.
     actor->angle -= FATSPREAD;
@@ -1453,6 +1459,9 @@ void A_FatAttack3 (mobj_t*	actor)
 {
     mobj_t*	mo;
     int		an;
+
+    if (!actor->target)	// DOOM-0665: NULL after a save load
+	return;
 
     A_FaceTarget (actor);
     
@@ -1872,7 +1881,11 @@ mobj_t*		braintargets[MAXBRAINTARGETS];
 int		numbraintargets;
 int		braintargeton;
 
-void A_BrainAwake (mobj_t* mo)
+// DOOM-0665: the list holds mobj pointers, which die with their level. Vanilla
+// filled it only when the boss woke, so a list from an earlier level, or from
+// before a save was loaded, named freed mobjs. P_SetupLevel and G_DoLoadGame
+// rebuild it too: empty on a new level, the spots again after a load.
+void P_FindBrainTargets (void)
 {
     thinker_t*	thinker;
     mobj_t*	m;
@@ -1901,7 +1914,11 @@ void A_BrainAwake (mobj_t* mo)
 	    numbraintargets++;
 	}
     }
-	
+}
+
+void A_BrainAwake (mobj_t* mo)
+{
+    P_FindBrainTargets ();
     S_StartSound (NULL,sfx_bossit);
 }
 
@@ -1972,9 +1989,9 @@ void A_BrainSpit (mobj_t*	mo)
 	return;
 
     // A map with a boss shooter but no MT_BOSSTARGET spots leaves the list
-    // empty: braintargets[0] is then NULL or a stale pointer from the
-    // previous level, and the % below divides by zero. There is nothing to
-    // aim at, so do not spit.
+    // empty, and the % below divides by zero. There is nothing to aim at, so
+    // do not spit. The list never names a freed mobj: P_FindBrainTargets
+    // runs at every level start and save load.
     if (!numbraintargets)
 	return;
 
@@ -2014,6 +2031,14 @@ void A_SpawnFly (mobj_t* mo)
 	return;	// still flying
 	
     targ = mo->target;
+
+    // DOOM-0665: a cube loaded from a save has lost its target (p_saveg.c
+    // clears it). It has nowhere to spawn, so it vanishes on arrival.
+    if (!targ)
+    {
+	P_RemoveMobj (mo);
+	return;
+    }
 
     // First spawn teleport fog.
     fog = P_SpawnMobj (targ->x, targ->y, targ->z, MT_SPAWNFIRE);

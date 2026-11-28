@@ -255,5 +255,14 @@ int main()
         check(!valid(b), "DOOM-0432 INV-1: a patch whose only bad column is the second is refused");
     }
 
+    // ---- DOOM-0665: a sprite frame keeps a lump the sprite tables cover ----
+    // Sprite lumps 100..199; the scan found lump 150.
+    check(SpriteLumpPick(150, 180, 100, 199) == 180, "DOOM-0665: an in-range replacement is used");
+    check(SpriteLumpPick(150, 100, 100, 199) == 100, "DOOM-0665: the first sprite lump is in range");
+    check(SpriteLumpPick(150, 199, 100, 199) == 199, "DOOM-0665: the last sprite lump is in range");
+    check(SpriteLumpPick(150, 200, 100, 199) == 150, "DOOM-0665: a replacement past S_END keeps the found lump");
+    check(SpriteLumpPick(150, 99, 100, 199) == 150, "DOOM-0665: a replacement before S_START keeps the found lump");
+    check(SpriteLumpPick(150, 5000, 100, 199) == 150, "DOOM-0665: a marker-less PWAD lump keeps the found lump");
+
     return check_summary("patch_bounds");
 }

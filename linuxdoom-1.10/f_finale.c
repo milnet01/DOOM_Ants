@@ -42,6 +42,7 @@ rcsid[] __attribute__((used)) = "$Id: f_finale.c,v 1.5 1997/02/03 21:26:34 b1 Ex
 
 #include "doomstat.h"
 #include "r_state.h"
+#include "r_data.h"	// R_CacheFlat (DOOM-0665)
 
 // ?
 //#include "doomstat.h"
@@ -294,7 +295,7 @@ void F_TextWrite (void)
     // DOOM-0457: the flat is 64x64 LOGICAL, like the text drawn over it, so each
     // physical pixel samples texel (x/HIRES, y/HIRES); tiling physical pixels
     // repeated it HIRES times as often in each axis.
-    src = W_CacheLumpName ( finaleflat , PU_CACHE);
+    src = R_CacheFlat (W_GetNumForName (finaleflat), PU_CACHE);	// DOOM-0665
     dest = screens[0];
 
     for (y=0 ; y<SCREENHEIGHT ; y++)

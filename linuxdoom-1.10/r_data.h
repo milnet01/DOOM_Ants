@@ -55,6 +55,10 @@ void R_PrecacheLevel (void);
 // lookup by name. For animation?
 int R_FlatNumForName (char* name);
 
+// DOOM-0665: a flat lump's 64x64 pixels, safe to read in full. Every reader
+// indexes up to 4095 bytes; a shorter lump yields a blank flat instead.
+byte* R_CacheFlat (int lump, int tag);
+
 
 // Called by P_Ticker for switches and animations,
 // returns the texture number for the texture name.

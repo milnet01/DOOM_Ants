@@ -77,4 +77,36 @@ static inline int NetConsolePlayerFits (int consoleplayer, int numplayers)
     return consoleplayer >= 0 && consoleplayer < numplayers;
 }
 
+// DOOM-0665: the first tic NetUpdate resends to a node. A peer's retransmit
+// request sets `resendto` from one byte, which ExpandTics can widen to a tic
+// in the future or far in the past. NetUpdate sends maketic - resendto tics,
+// and a count outside 0..backuptics ended the game with I_Error, so one
+// forged packet stopped it for everyone. Clamped to the tics still held.
+static inline int NetResendStart (int resendto, int maketic, int backuptics)
+{
+    if (resendto > maketic)
+	return maketic;
+    if (resendto < maketic - backuptics)
+	return maketic - backuptics;
+    return resendto;
+}
+
+// DOOM-0665: may a packet from `node` speak for `player`? The player field is
+// the peer's own claim, and nothing tied it to the node it came from, so one
+// peer could send commands, or a leave message, as another player. A node is
+// bound to the first player it names, and a player to the first node naming
+// it; after that a packet breaking either binding is dropped. -1 is unbound.
+// The caller checks both indices are in range first.
+static inline int NetNodeSpeaksFor (int* playerfornode, int* nodeforplayer,
+				    int node, int player)
+{
+    if (playerfornode[node] != -1)
+	return playerfornode[node] == player;
+    if (nodeforplayer[player] != -1)
+	return 0;
+    playerfornode[node] = player;
+    nodeforplayer[player] = node;
+    return 1;
+}
+
 #endif

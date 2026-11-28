@@ -1205,5 +1205,148 @@ int main()
         }
     }
 
+    // ---- DOOM-0665: crafted maps, demos, saves and packets. Each guard below
+    // is a pure decision (unit-tested in its own header's test) or a plain
+    // check; this holds that the engine makes it, before the read it guards.
+    {
+        auto nows = [](const std::string& x) {
+            std::string c;
+            for (char ch : x) if (!std::isspace((unsigned char)ch)) c += ch;
+            return c;
+        };
+        // `a` must appear in `body`, and before the first `b` when b is given.
+        auto before = [](const std::string& body, const char* a, const char* b, const char* what) {
+            const size_t pa = body.find(a);
+            const size_t pb = b ? body.find(b) : std::string::npos;
+            check(pa != std::string::npos && (!b || (pb != std::string::npos && pa < pb)), what);
+        };
+
+        // The BSP cap carve is a loop, not recursion (stack exhaustion).
+        if (get_body("r_mesh.c", mesh, "carve_caps", &b))
+            check(call_pos(b, "carve_caps") == std::string::npos,
+                  "DOOM-0665: carve_caps does not call itself");
+
+        // Every software flat reader goes through R_CacheFlat, which asks FlatFits.
+        if (get_body("r_data.c", data, "R_CacheFlat", &b))
+            require_call_before(b, "R_CacheFlat", "FlatFits", "W_CacheLumpNum",
+                                "DOOM-0665: R_CacheFlat asks FlatFits before caching the lump");
+        {
+            const std::string plane = strip(slurp("r_plane.c"));
+            if (get_body("r_plane.c", plane, "R_DrawPlanes", &b))
+            {
+                check(call_pos(b, "R_CacheFlat") != std::string::npos,
+                      "DOOM-0665: R_DrawPlanes reads its flat through R_CacheFlat");
+                check(call_pos(b, "W_CacheLumpNum") == std::string::npos,
+                      "DOOM-0665: R_DrawPlanes caches no lump directly");
+            }
+            const std::string draw = strip(slurp("r_draw.c"));
+            if (get_body("r_draw.c", draw, "R_FillBackScreen", &b))
+            {
+                check(call_pos(b, "R_CacheFlat") != std::string::npos,
+                      "DOOM-0665: R_FillBackScreen reads its flat through R_CacheFlat");
+                check(nows(b).find("W_CacheLumpName(name,") == std::string::npos,
+                      "DOOM-0665: R_FillBackScreen caches no flat by name");
+            }
+            const std::string fin = strip(slurp("f_finale.c"));
+            if (get_body("f_finale.c", fin, "F_TextWrite", &b))
+            {
+                check(call_pos(b, "R_CacheFlat") != std::string::npos,
+                      "DOOM-0665: F_TextWrite reads its flat through R_CacheFlat");
+                check(nows(b).find("W_CacheLumpName(finaleflat") == std::string::npos,
+                      "DOOM-0665: F_TextWrite caches no flat by name");
+            }
+        }
+
+        // A sprite replacement outside S_START..S_END is refused.
+        {
+            const std::string th = strip(slurp("r_things.c"));
+            if (get_body("r_things.c", th, "R_InitSpriteDefs", &b))
+                require_call_before(b, "R_InitSpriteDefs", "SpriteLumpPick", "R_InstallSpriteLump",
+                                    "DOOM-0665: R_InitSpriteDefs bounds the replacement lump");
+        }
+
+        // A demo naming a later player but not an earlier one.
+        {
+            const std::string gg = strip(slurp("g_game.c"));
+            if (get_body("g_game.c", gg, "G_CheckSpot", &b))
+                before(nows(b), "players[i].mo&&", "players[i].mo->x",
+                       "DOOM-0665: G_CheckSpot tests players[i].mo before reading its x");
+            if (get_body("g_game.c", gg, "G_DoLoadGame", &b))
+            {
+                const size_t un = call_pos(b, "P_UnArchiveThinkers");
+                const size_t fb = call_pos(b, "P_FindBrainTargets");
+                check(un != std::string::npos && fb != std::string::npos && un < fb,
+                      "DOOM-0665: G_DoLoadGame rebuilds the brain targets after loading the thinkers");
+            }
+        }
+
+        // Netgame packets.
+        {
+            const std::string net = strip(slurp("d_net.c"));
+            if (get_body("d_net.c", net, "GetPackets", &b))
+                require_call_before(b, "GetPackets", "NetNodeSpeaksFor", "NCMD_EXIT",
+                                    "DOOM-0665: GetPackets binds the player field to its node before acting on it");
+            if (get_body("d_net.c", net, "NetUpdate", &b))
+                require_call_before(b, "NetUpdate", "NetResendStart", "numtics",
+                                    "DOOM-0665: NetUpdate clamps the resend start before counting tics");
+        }
+
+        // Save load: the brain target list and the NULL targets it leaves.
+        {
+            const std::string en = strip(slurp("p_enemy.c"));
+            const std::string st = strip(slurp("p_setup.c"));
+            if (get_body("p_setup.c", st, "P_SetupLevel", &b))
+                check(call_pos(b, "P_FindBrainTargets") != std::string::npos,
+                      "DOOM-0665: P_SetupLevel rebuilds the brain target list");
+            if (get_body("p_enemy.c", en, "A_BrainAwake", &b))
+                check(call_pos(b, "P_FindBrainTargets") != std::string::npos,
+                      "DOOM-0665: A_BrainAwake uses the shared scan");
+            if (get_body("p_enemy.c", en, "A_SpawnFly", &b))
+                before(nows(b), "if(!targ)", "targ->x",
+                       "DOOM-0665: A_SpawnFly tests its target before reading it");
+            for (const char* fn : { "A_FatAttack1", "A_FatAttack2", "A_FatAttack3" })
+                if (get_body("p_enemy.c", en, fn, &b))
+                    before(nows(b), "if(!actor->target)", "A_FaceTarget",
+                           (std::string("DOOM-0665: ") + fn + " tests its target before aiming").c_str());
+            const std::string ps = strip(slurp("p_pspr.c"));
+            if (get_body("p_pspr.c", ps, "A_BFGSpray", &b))
+                before(nows(b), "if(!mo->target)", "P_AimLineAttack",
+                       "DOOM-0665: A_BFGSpray tests the shooter before aiming from it");
+        }
+
+        // Crafted maps: lowerAndChange's bound, and a door on a busy sector.
+        {
+            const std::string fl = strip(slurp("p_floor.c"));
+            if (get_body("p_floor.c", fl, "EV_DoFloor", &b))
+                check(nows(b).find("sec=getSector") == std::string::npos,
+                      "DOOM-0665: EV_DoFloor does not move sec, the loop's bound, to a neighbour");
+            const std::string dr = strip(slurp("p_doors.c"));
+            if (get_body("p_doors.c", dr, "EV_VerticalDoor", &b))
+            {
+                const std::string c = nows(b);
+                before(c, "!=(actionf_p1)T_VerticalDoor)return;", "door=sec->specialdata",
+                       "DOOM-0665: EV_VerticalDoor returns on a sector thinker that is not a door, before casting it");
+                const size_t sd = c.find("if(sec->specialdata)");
+                const size_t spawn = c.find("P_SpawnSectorThinker");
+                // The switch's last return, its brace, then the block's own return.
+                check(sd != std::string::npos && spawn != std::string::npos &&
+                      c.find("return;}return;}", sd) < spawn,
+                      "DOOM-0665: EV_VerticalDoor returns on a busy sector instead of spawning a second door");
+            }
+        }
+
+        // HUD titles go through HU_MapName.
+        {
+            const std::string hu = nows(strip(slurp("hu_stuff.c")));
+            int n = 0;
+            for (size_t at = 0; (at = hu.find("#defineHU_TITLE", at)) != std::string::npos; at++)
+            {
+                const size_t eol = hu.find("#define", at + 1);
+                if (hu.substr(at, eol - at).find("HU_MapName(") != std::string::npos) n++;
+            }
+            check(n == 4, "DOOM-0665: all four HU_TITLE macros read through HU_MapName");
+        }
+    }
+
     return check_summary("bounds_wiring");
 }

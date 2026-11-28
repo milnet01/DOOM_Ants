@@ -801,6 +801,7 @@ P_SetupLevel
 
     // UNUSED W_Profile ();
     P_InitThinkers ();
+    P_FindBrainTargets ();	// DOOM-0665: empty list, no stale pointers
 
     // if working with a devlopment map, reload it
     W_Reload ();			

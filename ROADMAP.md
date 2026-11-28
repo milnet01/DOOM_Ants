@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=706 -->
+<!-- ants-roadmap-id-high-water: DOOM=707 -->
 
 # Roadmap
 
@@ -11288,7 +11288,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0665] **Full review batch 2: crashes and memory-safety holes from crafted maps, demos, saves and packets.**
+- ✅ [DOOM-0665] **Full review batch 2: crashes and memory-safety holes from crafted maps, demos, saves and packets.**
   Review type: Codebase, Document.
   Batch 2 of 43. 15 findings, plus 3 merged duplicates.
   Each fix gets a regression test (write-test, proven red). The hole
@@ -11318,6 +11318,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Resolved (2026-11-28): all 15 findings re-verified true against the
+    code and fixed; the 3 duplicates close with them. New pure checks in
+    net_bounds.h, hu_bounds.h and patch_bounds.h, with unit tests; 24 new
+    DOOM-0665 clauses in bounds_wiring_test hold the call sites. Every
+    new clause failed on the previous commit and passes now; make and
+    make test green. Boot smoke: DOOM II MAP01 and MAP30 in Solid, exit 0.
+    The door and lowerAndChange fixes change vanilla play and may break
+    demo sync (CHANGELOG says so).
+    Not changed: any netgame peer can still end the game with the
+    protocol's own kill flag (NCMD_KILL), so the retransmit clamp
+    removes one way to do that, not the only one.
   **Layman:** A specially made map, demo, save or network packet can crash the game or make it read memory it should not.
   Kind: security.
   Source: full-review-2026-11-28.
@@ -12850,6 +12861,15 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** Tidy the art and test-fixture tools and fix their descriptions.
   Kind: refactor.
   Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0707] **d_net.c: one netgame peer can still end the game for everyone.**
+  Found while fixing DOOM-0665. The network protocol's own kill flag
+    makes GetPackets end the game, and any peer may set it. Decide
+    whether the UDP driver should honour it at all; it was meant for
+    id's external network driver.
+  **Layman:** Another player in a network game can stop the game for all players with one message.
+  Kind: security.
+  Source: found-during-DOOM-0665-2026-11-28.
 
 ## 0.9.0 — What a player meets is correct
 

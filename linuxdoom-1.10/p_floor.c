@@ -265,6 +265,7 @@ EV_DoFloor
     int			rtn;
     int			i;
     sector_t*		sec;
+    sector_t*		other;	// DOOM-0665: lowerAndChange's neighbour
     floormove_t*	floor;
 
     secnum = -1;
@@ -412,31 +413,24 @@ EV_DoFloor
 	    // the sector's own state; the loop below overwrites both or neither.
 	    floor->newspecial = sec->special;
 
+	    // DOOM-0665: id reassigned `sec` to the neighbour here, so the loop
+	    // bound became the neighbour's line count while twoSided and getSide
+	    // still walked this sector's lines -- past their end when the
+	    // neighbour had more. The neighbour is `other`; `sec` stays put.
 	    for (i = 0; i < sec->linecount; i++)
 	    {
 		if ( twoSided(secnum, i) )
 		{
 		    if (getSide(secnum,i,0)->sector-sectors == secnum)
-		    {
-			sec = getSector(secnum,i,1);
-
-			if (sec->floorheight == floor->floordestheight)
-			{
-			    floor->texture = sec->floorpic;
-			    floor->newspecial = sec->special;
-			    break;
-			}
-		    }
+			other = getSector(secnum,i,1);
 		    else
-		    {
-			sec = getSector(secnum,i,0);
+			other = getSector(secnum,i,0);
 
-			if (sec->floorheight == floor->floordestheight)
-			{
-			    floor->texture = sec->floorpic;
-			    floor->newspecial = sec->special;
-			    break;
-			}
+		    if (other->floorheight == floor->floordestheight)
+		    {
+			floor->texture = other->floorpic;
+			floor->newspecial = other->special;
+			break;
 		    }
 		}
 	    }
