@@ -196,6 +196,18 @@ int main()
     check(has(exq, "sp.viewZ >= 50000.0) w = 0.0;"),
           "a sky texel contributes exactly zero weight to the extract");
 
+    // ---- 3b. The weapon is never bloomed, nor bloomed over (INV-3). ----
+    // mesh.frag tags the weapon psprite viewZ = -0.5. The extract skipping it stops
+    // the weapon GENERATING a halo; until 2026-11-28 the combine still laid a nearby
+    // lamp's halo over it. Both now ask the one shared test.
+    check(has(rcq, "bool sceneIsWeapon(float viewZ) { return viewZ > -1.0 && viewZ < 0.0; }"),
+          "sceneIsWeapon matches mesh.frag's -0.5 weapon tag and no world sprite");
+    check(has(exq, "if (sceneIsWeapon(sp.viewZ)) w = 0.0;"),
+          "a weapon texel contributes exactly zero weight to the extract");
+    const std::string cq = squeeze(slurp(DOOM_TESTS_ROOT "/shaders/composite.frag"));
+    check(has(cq, "if (pc.bloomIntensity > 0.0 && !sceneIsWeapon(sp.viewZ)) hdr += texture(bloomTex"),
+          "the raster combine adds no bloom over the weapon");
+
     // ---- 4. The AMBIENT ceiling's sector half is not a stale copy (§10 Q5). ----
     // RunGiBake prints the map's AMBIENT bound as kAmbientSectorMax + max giIrradiance,
     // and INV-4's floor is read against that number. The first half MIRRORS mesh.frag's

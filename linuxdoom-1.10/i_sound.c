@@ -732,8 +732,8 @@ void I_InitMusic(void)
 
   // Soundfont: $DOOM_SOUNDFONT, then the system FluidR3_GM, else leave
   // SDL2_mixer to its built-in default backend (best-effort, not guaranteed).
-  // A readable-but-rejected soundfont is worth a line: the symptom otherwise is
-  // music that reports as playing but is silent.
+  // Mix_SetSoundFonts only records the path; it fails only when out of memory,
+  // so a bad file is not caught here. FluidSynth reads the file when a song loads.
   soundfont = getenv("DOOM_SOUNDFONT");
   if (soundfont && access(soundfont, R_OK) == 0)
   {

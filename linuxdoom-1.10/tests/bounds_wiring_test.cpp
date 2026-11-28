@@ -1046,8 +1046,13 @@ int main()
                 }
                 check(conds.find("sp.viewZ>=50000.0") != std::string::npos,
                       "DOOM-0378: the sky test (sp.viewZ >= 50000.0) still gives w = 0.0");
-                check(conds.find("sp.viewZ>-1.0") != std::string::npos,
-                      "DOOM-0378: the weapon band (sp.viewZ > -1.0) gives w = 0.0");
+                // The weapon band lives in scene_recombine.glsl's sceneIsWeapon, which
+                // the raster combine shares (DOOM-0666).
+                check(conds.find("sceneIsWeapon(sp.viewZ)") != std::string::npos,
+                      "DOOM-0378: the weapon test (sceneIsWeapon) gives w = 0.0");
+                const std::string rc = compact(strip(slurp("shaders/formulas/scene_recombine.glsl")));
+                check(rc.find("returnviewZ>-1.0&&viewZ<0.0;") != std::string::npos,
+                      "DOOM-0378: sceneIsWeapon is the weapon band (-1.0, 0.0)");
             }
 
             // 4. r_vulkan.cpp: DIRECT clears to the far/sky tag.

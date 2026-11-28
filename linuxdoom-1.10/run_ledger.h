@@ -15,7 +15,11 @@
 extern "C" {
 #endif
 
-// The header's facts. Strings are copied and JSON-escaped by RL_Open.
+// The header's facts. RL_Open keeps the pointers, not copies of the strings:
+// the header is built again at RL_Finish, so every string must live until then.
+// D_LedgerOpen and RB_Vulkan_LedgerFacts use static buffers for this reason.
+// The strings are JSON-escaped as the header is built, except inputs_json, which
+// is already JSON and is written as is.
 typedef struct
 {
     const char* run_id;

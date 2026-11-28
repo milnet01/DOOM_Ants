@@ -1303,6 +1303,8 @@ VkShaderModule MakeShader(const unsigned char* code, unsigned len);
 // sprites) as wireframe over a filled sky backdrop. Flipped from i_video.c's
 // gamepad poll (PS4 Share button). C linkage so the C input layer can extern it.
 // No effect in Classic (no Vulkan path) or when the GPU lacks fillModeNonSolid.
+// Rasterised view only: the ray-traced view skips the raster world pass this
+// pipeline swaps into, so the toggle does nothing there.
 extern "C" { int rb_wireframe = 0; }
 
 // Path-tracer debug view (DOOM-0009), cycled by the `~` key:
@@ -10254,7 +10256,10 @@ extern "C" void RB_Vulkan_BuildLevel(void)
         UploadAtlas();
 
     // DOOM-0541: the walls with real depth; RB_BuildLevelMesh reads this table.
+    // The asset root must be set first: on the first level nothing else has set it
+    // yet, and the path would resolve against the launch directory.
     {
+        SetHdAssetExeDir();
         char reliefCsv[1024];
         RB_LoadWallRelief(rb_asset_path(reliefCsv, sizeof(reliefCsv), "relief.csv") ? reliefCsv : nullptr);
     }
@@ -10728,6 +10733,17 @@ void RecordRtTrace(uint32_t idx)
     const bool bloomActive = denoise && rb_bloom > 0
                           && g.svgfCompositeSplit && g.svgfSplitDs && g.rtHdrView
                           && g.rtTonemapPipeline  && g.rtTonemapDs;
+    // The fallback is silent on screen, so say once which piece is missing.
+    static bool bloomGateWarned = false;
+    if (denoise && rb_bloom > 0 && !bloomActive && !bloomGateWarned)
+    {
+        bloomGateWarned = true;
+        fprintf(stderr, "RT bloom: off, missing:%s%s%s%s%s\n",
+                g.svgfCompositeSplit ? "" : " svgfCompositeSplit",
+                g.svgfSplitDs ? "" : " svgfSplitDs", g.rtHdrView ? "" : " rtHdrView",
+                g.rtTonemapPipeline ? "" : " rtTonemapPipeline",
+                g.rtTonemapDs ? "" : " rtTonemapDs");
+    }
     const uint32_t svgfParity = g.svgfFrame & 1u;
     pc.misc3[3] = svgfParity;
     // Per-frame seed base for the mode-6 feed: SVGF needs each frame to be an
@@ -10940,6 +10956,15 @@ void RecordRtTrace(uint32_t idx)
                 // The shared blur (DOOM-0440); pass 1's output feeds rt_tonemap, a compute pass.
                 if (RecordBloomBlur(ib, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
                     bloomRt = true;
+            }
+            static bool bloomRtWarned = false;
+            if (!bloomRt && !bloomRtWarned)
+            {
+                bloomRtWarned = true;
+                fprintf(stderr, "RT bloom: extract or blur not recorded "
+                        "(extract pipeline %d, set %d, view %d)\n",
+                        g.bloomExtractRtPipeline != VK_NULL_HANDLE,
+                        g.bloomExtractRtDs != VK_NULL_HANDLE, g.bloomView[0] != VK_NULL_HANDLE);
             }
             // DOOM-0345 R3 — slot 8 closes the bloom bucket, and it is UNCONDITIONAL within
             // this branch rather than paired with the inner guard: a frame where the dial is

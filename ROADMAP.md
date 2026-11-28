@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=707 -->
+<!-- ants-roadmap-id-high-water: DOOM=708 -->
 
 # Roadmap
 
@@ -462,6 +462,10 @@ into `CHANGELOG.md`.
   Source: user-request-2026-06-24.
   Resolved (2026-06-25, commit a5baf13, user-confirmed on RX 6600): Options "FPS:" item cycles Off/Top-Left/Top-Centre/Top-Right, persisted via the fps_corner config default; HU_DrawFPS draws a half-second rolling average with the small HUD font into screens[0] (shows under every renderer); new I_GetTimeMS wall-clock helper. User saw it on screen. It read ~35 because the renderer is currently present-locked to the 35Hz game tic -- the counter is correct; the tic-lock is tracked as DOOM-0048. Collapsed the roadmap's two settings to one 4-state cycle to avoid a menu overflow (same outcome)."
   Follow-up fix (2026-06-25, commit dfd8932): centre/right placement used SCREENWIDTH (physical hi-res = ORIGWIDTH*HIRES) but the HUD font draws in logical 320-wide space, so top-centre was cut off at the right edge and top-right ran off screen. Fixed to anchor on ORIGWIDTH. Pending re-test of the centre/right corners.
+  Corrected 2026-11-28 (DOOM-0666): on widescreen, Top-Right sat at the
+  4:3 area's edge, not the screen's. The counter now draws with
+  V_DrawPatchAbs against the real frame width. The menu row is Video >
+  FPS Counter.
 
 - ✅ [DOOM-0049] **Animate moving sectors (doors, lifts, floors, crushers) in the 3D view.**
   Found 2026-06-25 (user testing, Ultra). The 3D level mesh (r_mesh.c RB_BuildLevelMesh) is built once at level load with sector floor/ceiling heights baked into vertex z, and never updated; game logic (T_VerticalDoor, T_PlatRaise, T_MovePlane) still moves sectors, so doors/lifts open in gameplay but stay frozen on screen. Cheapest correct fix without regenerating geometry: tag each mesh vertex with its (sector index, plane=floor|ceiling|none), upload a per-frame per-sector height-delta buffer (height - initial), and offset z in mesh.vert by the selected plane's delta. Snapshot initial floor/ceiling heights at RB_Vulkan_BuildLevel. Walls between two sectors: top verts track one sector's ceiling, bottom verts the other's floor -- tag at emit time in emit_wall/emit_cap. Sprites/psprite/sky verts = plane none (no offset). Scrolling textures already animate (sidedef offset, unaffected).
@@ -615,6 +619,11 @@ into `CHANGELOG.md`.
 
 - ✅ [DOOM-0077] **Add a 3D wireframe debug view toggled by the gamepad Share button.**
   Built while diagnosing DOOM-0076. r_vulkan.cpp gains a polygonMode-LINE variant of the world pipeline (g.wirePipeline), built only when the GPU advertises fillModeNonSolid (near-universal on desktop; the toggle no-ops otherwise). A C-linkage global rb_wireframe (default off) selects fill vs wire for the world+sprite draw; the sky stays a filled backdrop so wire triangles read against it. i_video.c maps the PS4 Share button (SDL_CONTROLLER_BUTTON_BACK) to flip rb_wireframe on its press edge; Start alone now opens the menu (Share no longer doubles as Escape). No effect in Classic (no Vulkan path). Builds clean, no warnings; proven in-session (the residual DOOM-0076 geometry was visible as wire triangles against the sky).
+  Scope (2026-11-28, DOOM-0666): rasterised view only. The ray-traced
+  view skips the raster world pass the wire pipeline swaps into, so
+  Share does nothing there. Stated in r_vulkan.cpp beside rb_wireframe
+  rather than drawn in the traced view, since it is a debug tool for the
+  mesh.
   **Layman:** A debug view that draws the 3D world as wireframe outlines, to see exactly what the renderer is (and isn't) building.
   Kind: feature.
   Source: in-session-2026-06-26.
@@ -866,6 +875,10 @@ into `CHANGELOG.md`.
   Progress 2026-07-01: implemented. p_spec.c case 9 (secret sector) now sets player->message = SECRETMESSAGE and calls S_StartSound(NULL, sfx_itmbk) after the secretcount++/special=0. New SECRETMESSAGE macro ("A secret is revealed!") in d_englsh.h + French parity ("UN SECRET EST REVELE!") in d_french.h; p_spec.c now includes dstrings.h. Sound sfx_itmbk (item-respawn whoosh) chosen with user — effectively no collision in normal solo play. Global sound (NULL origin) + standard HU message path, so it fires in the shared game tick across Classic/Solid/Ultra. Full build links clean. PENDING: in-game verify the popup renders over the 3D view in Solid AND Ultra (DOOM-0050-adjacent overlay compositing) and the chime plays — needs on-HW check with user.
   Progress 2026-07-02: user-confirmed the message + chime work in-game; then requested the text be yellow and centred (was default gray, top-left). Reworked the popup: it no longer rides plr->message (top-left gray widget). New HU_TriggerSecret()/HU_drawSecret() in hu_stuff.c draw SECRETMESSAGE centred (both axes, logical 320x200) in a gold-recoloured HUD font, gated by a secret_counter (HU_MSGTIMEOUT tics), decremented in HU_Ticker, cleared in HU_Start. DOOM has no yellow letter font, so HU_buildSecretGold() builds a 256-entry palette-translation table once from PLAYPAL via luminance-preserving nearest-colour match to gold (no hardcoded indices; mirrors R_InitTranslationTables intent). Added V_DrawPatchTranslated (v_video.c refactored to a shared V_DrawPatchGeneral helper; V_DrawPatch unchanged for all callers). p_spec.c now calls HU_TriggerSecret() (dropped the dstrings.h include, added hu_stuff.h). Draws into screens[0] like HU_DrawFPS so it composites in Classic/Solid/Ultra. Full build links clean. PENDING user in-game re-verify of the new look; offered to nudge position (dead-centre may be intrusive) or brighten the yellow.
   Resolved 2026-07-02 (user-confirmed in-game): stepping into a secret sector shows "A secret is revealed!" centred on screen in a bright pure-yellow HUD font plus the sfx_itmbk chime, in Classic/Solid/Ultra. Final tuning per user: dead-centre position (confirmed perfect) and pure-yellow recolour with a luminance lift (confirmed "perfect"). Implementation: HU_TriggerSecret/HU_drawSecret + HU_buildSecretGold (PLAYPAL nearest-colour recolour, no hardcoded indices) in hu_stuff.c; V_DrawPatchTranslated in v_video.c (shared V_DrawPatchGeneral helper, V_DrawPatch unchanged); p_spec.c case 9 calls HU_TriggerSecret(). Commits 74caf28, ce33b5f, d80e840.
+  Corrected 2026-11-28 (DOOM-0666): the popup drew brown, not yellow.
+  The gold table keyed on luminance, and the red font's luminance is
+  under a third of its brightness. It now keys on the brightest channel:
+  the letters map to (255,255,35).
 
 - ✅ [DOOM-0165] **Title-screen music sometimes silent on the very first launch, plays on the next.**
   Found 2026-07-04 (user, Ultra renderer=1, launched via the desktop icon). On the FIRST launch after a rebuild the title-screen music did not play AND there was a ~1s black screen; on the immediate re-launch both were fine (music played, no black screen). NOT caused by DOOM-0060 (that launch used -iwad so the game-select code path never ran). Two likely-separate cold-start effects: (a) the ~1s black screen is Vulkan pipeline/shader compilation on the first run after `make clean` regenerated the .spv shaders -- the driver recompiles then caches, so it is one-time-per-rebuild and expected (candidate polish: show a "compiling shaders" splash instead of black -- would also help Charl's first-ever launch); (b) the missing music is an intermittent audio cold-start -- SDL_mixer / FluidSynth soundfont may not be ready when the title music is first triggered, or the first-frame shader stall delays/drops the music start. Repro is intermittent. Investigate: does music start reliably if the audio device/soundfont init is awaited before D_StartTitle, or if the music-start is retried once after the first tic? Config at report: music_volume 5, snd_channels 3. See [[doom-ants-audio-architecture]] (SFX+music share one SDL_mixer device).
@@ -1026,6 +1039,9 @@ into `CHANGELOG.md`.
   Kind: enhancement.
   Source: user-request-2026-07-02.
   Verified 2026-07-02: user tested in-game with their controller -- "Fantastic, it works." The ✕/Cross (SDL BUTTON_A) face button now confirms the Quit prompt; Circle/Escape backs out.
+  Corrected 2026-11-28 (DOOM-0666): a held A repeated as Enter every 5
+  tics, so holding it after picking Quit Game answered yes. M_Responder
+  now acts on the pad's select and back once per press.
 
 - ✅ [DOOM-0161] **Name the gamepad confirm button in the Quit prompt, per controller family.**
   Follow-up to DOOM-0160. With a gamepad connected, the Quit confirmation now adds a second line "(or the &lt;BUTTON&gt; button)" beneath the classic "(press y to quit)", naming the face button that actually confirms. The label tracks the controller family rather than a hardcoded name: SDL already classifies the pad (SDL_GameControllerGetType), so I_ControllerConfirmLabel (i_video.c) maps it -- PlayStation (PS3/4/5) -> "CROSS", Nintendo Switch Pro -> "B", Xbox and everything else -> "A" (the sane default, since generic PC pads are overwhelmingly XInput/Xbox-style with A on the bottom). No per-device database and no online layout scraping needed -- SDL's own classification does it. The engine's confirm is always SDL BUTTON_A (the bottom face button), so the label always matches the button that works. Returns NULL when no pad is connected, so keyboard-only players keep the unchanged single-line prompt. Label is uppercase to suit DOOM's uppercase-only menu font; the PlayStation glyph can't be drawn so the official name "CROSS" is spelled out. m_menu.c M_QuitDOOM builds the string; declared in i_video.h. Builds clean (no warnings). Verify: with an Xbox pad the prompt reads "...(or the A button)", with a PlayStation pad "...(or the CROSS button)", and with no pad the classic prompt.
@@ -11333,7 +11349,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: security.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0666] **Full review batch 3: high-severity bugs and delivery gaps: Windows DLLs, weapon bloom, soundfont, ray-traced bloom.**
+- ✅ [DOOM-0666] **Full review batch 3: high-severity bugs and delivery gaps: Windows DLLs, weapon bloom, soundfont, ray-traced bloom.**
   Review type: Codebase, Document.
   Batch 3 of 43. 15 findings, plus 4 merged duplicates.
   composite.frag:89: mask the weapon out of bloom (DOOM-0331 INV-3,
@@ -11378,6 +11394,21 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Done 2026-11-28. Fixed: Windows deps re-stage on a version change
+  (.versions stamp); an exported DEV no longer makes a developer build;
+  release.sh resumes a publish that failed after tagging; raster bloom
+  skips the weapon (sceneIsWeapon, shared with the extract); the secret
+  message is yellow; the FPS counter uses the real corner; the automap's
+  exit event has the right shape; pad select/back act once per press, so
+  a held A cannot answer the quit prompt; relief.csv resolves after the
+  asset root is set; run_ledger.h and i_sound.c comments corrected;
+  wireframe stated raster-only (DOOM-0077 note). Ray-traced bloom had
+  been dead since DOOM-0511; fixed and measured (DOOM-0345 note); the
+  user's on-screen look is still owed. Soundfont: the Windows mixer has
+  no FluidSynth, so the user chose a README fix and DOOM-0708.
+  Dismissed: the 0.7.4 Render Effects wording (a released entry, not
+  edited). TEKWALL1: the 0.8.0 entry was true then; a new Unreleased
+  entry says it ships now.
   **Layman:** The worst remaining bugs, and features the release notes promise that do not quite work for a player.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -20663,6 +20694,15 @@ in CLAUDE.md describes.
     Ray-traced bloom shows no measurable on/off difference at the… Not
     reopened: unverified. DOOM-0666 (batch 3) traces the code first,
     then the user looks; flip back only on verified evidence.
+  Regression found and fixed 2026-11-28 (DOOM-0666). From DOOM-0511
+  (2026-10-26) the traced view showed no bloom: shownEmission caps a
+  light surface's shown glow at 0.6, under every ramp start, and the
+  extract read the capped value. The split store's alpha now carries the
+  uncapped/capped peak ratio and bloom_extract_rt.comp scales by it.
+  Measured at E1M1 1056 -3616 270, Solid, -rtview 6, rt_bloom 2 vs 0:
+  before, 0 px moved beyond a same-build control; after, 12.4 % of
+  pixels (control 0.3 %), light-strip blocks about 10/255, plain wall
+  0.0-0.1. Still owed: the user's look on screen.
 
 - 📋 [DOOM-0360] **Widen the bloom halo — replace the single Gaussian with a mip pyramid.**
   bloom_blur.comp is ONE 9-tap separable Gaussian, sigma 2 texels at
@@ -23719,6 +23759,19 @@ controls they expect to rebind.
   Kind: feature.
   Source: user-request-2026-11-09.
   Lanes: renderer, hud.
+
+- 📋 [DOOM-0708] **Play Windows music through FluidSynth and a bundled soundfont, as Linux does.**
+  Found working DOOM-0666 (2026-11-28). The shipped Windows SDL2_mixer.dll
+  has NATIVEMIDI and TIMIDITY players and no FluidSynth, so a .sf2 in the
+  zip would never be read; the user chose to fix the README and file this
+  rather than ship an unused file. Needs a FluidSynth-capable Windows
+  mixer (new DLLs staged by packaging/mingw-deps.sh), the soundfont in the
+  zip, DOOM_SOUNDFONT pointed at it as the AppImage does, and a
+  windows-smoke.sh run. Also moves Windows off the native MIDI path that
+  DOOM-0325's exit hang came from.
+  **Layman:** Windows music uses Windows' own basic synth today; this would make it sound like the Linux version.
+  Kind: enhancement.
+  Source: full-review-2026-11-28 DOOM-0666 (user choice 2026-11-28).
 
 ## 1.0.0 — Other people can run it
 

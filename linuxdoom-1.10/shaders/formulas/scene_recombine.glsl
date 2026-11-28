@@ -43,6 +43,13 @@ struct SceneParts
     float viewZ;     // DIRECT's alpha - the sky/far backdrop writes 100000.0 (mesh.frag)
 };
 
+// The weapon psprite's viewZ tag. mesh.frag writes -0.5 for it, apart from world
+// sprites at <= -1.0. DOOM-0331 INV-3: the bloom extract and the combine both skip it.
+bool sceneIsWeapon(float viewZ)
+{
+    return viewZ > -1.0 && viewZ < 0.0;
+}
+
 // ambient / directS are the AMBIENT and DIRECT samples for this pixel; uv is its
 // full-frame coordinate, which is where the AO is read.
 SceneParts sceneRecombineParts(vec3 ambient, vec4 directS, sampler2D ao,

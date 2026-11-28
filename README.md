@@ -85,10 +85,11 @@ straight into a level — one number for DOOM 2 (`-warp 7`), two for DOOM 1
 (`-warp 1 7` for episode 1, map 7). The Solid and Ultra views need a working
 Vulkan driver; Classic runs anywhere SDL2 does.
 
-**For music**, you'll also want a General MIDI soundfont installed — the
+**For music** on Linux, you'll also want a General MIDI soundfont installed — the
 game looks for `/usr/share/sounds/sf2/FluidR3_GM.sf2` by default, and
 `$DOOM_SOUNDFONT` overrides that path. Without one the game runs fine with
-sound effects only.
+sound effects only. The AppImage carries its own soundfont. On Windows, music
+plays through Windows' built-in MIDI synth, so no soundfont is needed or used.
 
 Windows builds are produced with a mingw-w64 cross-compile toolchain and
 published on the Releases page.

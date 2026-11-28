@@ -1,7 +1,7 @@
 #version 450
 //
 // DOOM-0345 R2 (spec 4.3) — the ray-traced chain's bright pass. Reads the HDR intermediate
-// the split composite wrote (rtHdrImage: unexposed linear radiance, alpha = "not sky"),
+// the split composite wrote (rtHdrImage: unexposed linear radiance, alpha 0 = sky, else the glow gain),
 // applies the SAME soft-knee threshold the raster extract applies, and writes the excess
 // into the half-res bloomImage[0] that DOOM-0331's blur then takes over.
 //
@@ -57,7 +57,8 @@ void main()
         // radiance and must not be thresholded as if it were. Multiply the flag in, so a
         // sky texel contributes exactly zero — generation, not reception (rt_tonemap's own
         // sky arm handles the receiving half).
-        vec3 c = s.rgb * step(0.5, s.a);
+        // Alpha: 0 = sky, else the uncapped glow's peak over the shown one (DOOM-0666).
+        vec3 c = s.rgb * (s.a >= 0.5 ? s.a : 0.0);
         // The same non-finite guard the raster chain carries (in sceneRecombineParts), and
         // for the same reason:
         // one NaN texel that gets past it is thresholded and then blurred into a

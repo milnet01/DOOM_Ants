@@ -172,8 +172,14 @@ command -v gh >/dev/null || { echo "release.sh: gh CLI not found; cannot --publi
 SLUG="$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
 BASE_URL="https://github.com/$SLUG"
 
+# A tag with no GitHub release is a publish that failed after tagging (a push or
+# gh error). The check near the top already refused a tag on any commit but HEAD,
+# so this run resumes: it reuses the tag and carries on with the push and the
+# release. A GitHub release that exists is refused below.
+TAG_EXISTS=0
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-  echo "release.sh: tag $TAG already exists; refusing to re-release" >&2; exit 1
+  TAG_EXISTS=1
+  echo "==> Tag $TAG already exists on HEAD; resuming the publish"
 fi
 if gh release view "$TAG" -R "$SLUG" >/dev/null 2>&1; then
   echo "release.sh: a GitHub release $TAG already exists; refusing to overwrite" >&2; exit 1
@@ -266,7 +272,7 @@ NOTES="$(awk -v v="$VERSION" '
   lockstep_fail "CHANGELOG section [$VERSION] is empty; nothing to release"
 
 echo "==> Tagging $TAG and pushing..."
-git tag -a "$TAG" -m "$VERSION"
+[ "$TAG_EXISTS" = 1 ] || git tag -a "$TAG" -m "$VERSION"
 git push origin HEAD
 git push origin "$TAG"
 

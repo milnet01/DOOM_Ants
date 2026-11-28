@@ -86,7 +86,9 @@ void main()
     // INV-2 structural rather than a floating-point argument. (The dial being ON is guarded
     // separately: sceneRecombineParts zeroes non-finite terms before the extract reads them,
     // since one bad texel becomes a 16-pixel halo. The same guard covers `hdr` above.)
-    if (pc.bloomIntensity > 0.0)
+    // DOOM-0331 INV-3: the weapon is never bloomed OVER either, so a halo from a lamp
+    // behind it stops at its outline. The extract keeps it from generating one.
+    if (pc.bloomIntensity > 0.0 && !sceneIsWeapon(sp.viewZ))
         hdr += texture(bloomTex, vUV).rgb * pc.bloomIntensity;
 
     vec3 toned = pbrNeutralToneMapping(hdr);

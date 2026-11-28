@@ -200,6 +200,7 @@ void main()
     }
 
     vec3 L;
+    vec3 emisExcess;   // DOOM-0666: the glow shownEmission held back, for the bloom pass
     {
         vec4 ga = imageLoad(galbedo, p);
         vec3 albedo = ga.rgb;
@@ -217,7 +218,9 @@ void main()
         // own mottled texture. The decision moved to the one place that can see MatCtrl.
         // DOOM-0511: its sign marks a liquid, which shownEmission reads.
         vec3 spec = imageLoad(satrous[fin], p).rgb;   // DOOM-0565: denoised
-        L = albedo * illum + spec + shownEmission(emis, albedo, ga.a);
+        vec3 shown = shownEmission(emis, albedo, ga.a);
+        emisExcess = max(emis * abs(ga.a) - shown, vec3(0.0));
+        L = albedo * illum + spec + shown;
         // DOOM-0455: the light-amp visor, a lamp at THIS frame's camera (misc2.zw,
         // misc3.w), added before the fog fold so mist still reads in front of a lit
         // wall, and before exposure so Brightness scales it like any other light. Both
@@ -240,6 +243,7 @@ void main()
     if (pc.misc3.y != 0u) {
         vec4 fog = fetchFog(p, gp);                     // half-res -> full-res, position-guided (L5)
         L = L * fog.a + fog.rgb;                        // linear, before tonemap (§4.6)
+        emisExcess *= fog.a;
     }
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
     // DOOM-0345 R1 (spec 4.2) — the surface store is the ONE thing the split moves. The
@@ -248,7 +252,15 @@ void main()
     // the un-split variant is unchanged from before this feature, which is what keeps
     // `bloom 0` byte-identical (INV-1). The exposure lands in exactly one of the two.
 #ifdef BLOOM_SPLIT
-    imageStore(outColor, p, vec4(max(L, vec3(0.0)), 1.0));
+    // DOOM-0666: shownEmission caps what a light surface SHOWS at kShownGlowMax, which
+    // sits under every bloom ramp start, so a capped L can never bloom. Alpha carries
+    // how much brighter the uncapped value peaks (>= 1); bloom_extract_rt.comp scales
+    // by it, and rt_tonemap.comp reads alpha only as the sky flag (< 0.5).
+    L = max(L, vec3(0.0));
+    float peakShown = max(L.r, max(L.g, L.b));
+    vec3  Lb        = L + emisExcess;
+    float gain      = peakShown > 1e-4 ? max(Lb.r, max(Lb.g, Lb.b)) / peakShown : 1.0;
+    imageStore(outColor, p, vec4(L, clamp(gain, 1.0, 60000.0)));
 #else
     vec3 encoded = toneExposeEncode(L, uintBitsToFloat(pc.misc3.x));
     // DOOM-0455: invulnerability inverts the encoded value. The sky returned above; the

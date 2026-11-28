@@ -218,6 +218,13 @@ OBJS=				\
 # anything. Had the default been on, shipping the developer tools would be the
 # consequence of one forgotten flag; this way, forgetting the flag costs a
 # rebuild and is obvious the moment the menu is missing.
+#
+# Only `make DEV=1` on the command line counts. make also reads its variables
+# from the environment, so a shell with DEV=1 exported would otherwise turn a
+# release path's plain `make` into a developer build.
+ifneq ($(filter environment%,$(origin DEV)),)
+override DEV :=
+endif
 ifeq ($(DEV),1)
 CFLAGS   += -DDOOM_DEV
 CXXFLAGS += -DDOOM_DEV

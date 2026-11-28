@@ -115,9 +115,8 @@ void main()
         // beside a sky edge still bleeds its halo onto the backdrop.
         if (sp.viewZ >= 50000.0)
             w = 0.0;
-        // DOOM-0331 INV-3 / DOOM-0378: nor does the weapon. mesh.frag tags it -0.5,
-        // apart from world sprites at <= -1.0.
-        if (sp.viewZ > -1.0 && sp.viewZ < 0.0)
+        // DOOM-0331 INV-3 / DOOM-0378: nor does the weapon.
+        if (sceneIsWeapon(sp.viewZ))
             w = 0.0;
         sum += c * w;
     }

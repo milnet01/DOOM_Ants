@@ -53,6 +53,16 @@ done
 
 if [ "$FORCE" = 1 ]; then rm -rf "$PREFIX"; fi
 
+# Each run records the versions it staged in this file. A prefix staged at
+# other versions is discarded, so bumping a version above re-stages instead of
+# shipping the old DLLs.
+STAMP="$PREFIX/.versions"
+WANT="SDL2=$SDL2_VER SDL2_mixer=$SDL2_MIXER_VER Vulkan=$VULKAN_VER"
+if [ -d "$PREFIX" ] && [ "$(cat "$STAMP" 2>/dev/null)" != "$WANT" ]; then
+  echo "mingw-deps: $PREFIX was not staged at $WANT; re-staging."
+  rm -rf "$PREFIX"
+fi
+
 # Already staged? Test for what THIS mode produces, not just the headers -- a
 # previous --headers-only run leaves the headers in place with no import
 # libraries, and a full run must not mistake that for a complete prefix.
@@ -116,6 +126,7 @@ cp -r "$VULKAN_SRC/vulkan"       "$PREFIX/include/"
 cp -r "$VULKAN_SRC/vk_video"     "$PREFIX/include/"
 
 if [ "$HEADERS_ONLY" = 1 ]; then
+  echo "$WANT" > "$STAMP"
   echo "    headers only — import libraries and DLLs skipped (no link stage)."
   exit 0
 fi
@@ -135,5 +146,6 @@ fetch "$WORK/vulkan-1.def" \
   "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Loader/vulkan-sdk-$VULKAN_VER/loader/vulkan-1.def" \
   "$VULKAN_DEF_SHA256"
 x86_64-w64-mingw32-dlltool -d "$WORK/vulkan-1.def" -l "$PREFIX/lib/libvulkan-1.a" -D vulkan-1.dll
+echo "$WANT" > "$STAMP"
 
 echo "    staged: headers, import libraries and runtime DLLs."

@@ -3281,6 +3281,7 @@ boolean M_Responder (event_t* ev)
     int             ch;
     int             i;
     static  int     joywait = 0;
+    static  int     joybuttons = 0;	// last ev_joystick button mask
     static  int     mousewait = 0;
     static  int     mousey = 0;
     static  int     lasty = 0;
@@ -3313,12 +3314,23 @@ boolean M_Responder (event_t* ev)
 	    joywait = I_GetTime() + 2;
 	}
 		
-	if (ev->data1&1)
+    }
+    // The pad posts its button state every tic, so a held button would repeat
+    // every joywait. Select and back act once per press instead: a held A that
+    // picked Quit Game used to repeat as Enter and answer the prompt's "yes"
+    // (DOOM-0160 maps Enter to yes). Outside the joywait gate, so a press just
+    // after a stick move is not lost.
+    if (ev->type == ev_joystick)
+    {
+	int	pressed = ev->data1 & ~joybuttons;
+
+	joybuttons = ev->data1;
+	if (pressed&1)
 	{
 	    ch = KEY_ENTER;
 	    joywait = I_GetTime() + 5;
 	}
-	if (ev->data1&2)
+	if (pressed&2)
 	{
 	    ch = KEY_BACKSPACE;
 	    joywait = I_GetTime() + 5;

@@ -249,6 +249,33 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 - **The Spectre is a see-through shimmer that bends what is behind it in Solid and Ultra, not a solid Pinky.** (DOOM-0508)
 
+- **Bloom works again in the ray-traced view** (DOOM-0666)
+  Since bright light panels were changed to show their own texture
+  (DOOM-0511), no light surface was bright enough to bloom, so the
+  setting did nothing there. Light panels glow again; plain walls still
+  do not.
+
+- **Bloom no longer glows over your weapon in the rasterised view** (DOOM-0666)
+  A lamp's halo behind the gun used to spread across it. It now stops
+  at the gun's outline.
+
+- **The "secret revealed" message is bright yellow, as promised, not brown** (DOOM-0666)
+
+- **The FPS counter's Top-Right setting uses the real screen corner on a widescreen display** (DOOM-0666)
+  It used to sit well in from the right edge, at the edge of the
+  4:3 area. The setting is Video > FPS Counter.
+
+- **Holding the pad's A button after choosing Quit Game no longer quits without asking** (DOOM-0666)
+  A held A used to repeat and answer the prompt's "yes". The pad's
+  select and back buttons now act once per press.
+
+- **Ultra's walls with real depth have it on the first level, wherever the game is started from** (DOOM-0666)
+
+- **The automap no longer sends a stray key press to the cheat-code reader when it closes** (DOOM-0666)
+  A slip in the 1997 code.
+
+- **TEKWALL1, the computer wall 0.8.0 left out of the download, now has its HD art in the Windows zip and the AppImage** (DOOM-0537)
+
 ### Security
 
 - **A specially made map, demo, save or netgame packet can no longer crash the game or make it read memory it should not** (DOOM-0665)

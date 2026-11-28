@@ -527,7 +527,7 @@ void HU_DrawFPS(void)
 {
     static fps_window_t	win;	// DOOM-0507: the arithmetic, in fps_window.h
     char	buf[16];
-    int		x, y, w, i, c;
+    int		x, y, w, i, c, lw;
 
     // Count every presented frame; publish twice a second. fps_window.h owns
     // the window, the low, and why a stall starts a fresh window (DOOM-0403).
@@ -546,15 +546,17 @@ void HU_DrawFPS(void)
 	w += (c < 0 || c >= HU_FONTSIZE) ? 4 : SHORT(hu_font[c]->width);
     }
 
-    // Position in DOOM's logical 320x200 space (ORIGWIDTH), the space V_DrawPatch
-    // and the HUD font draw into -- SCREENWIDTH is the physical hi-res width
-    // (ORIGWIDTH*HIRES) and would push centre/right placement off-screen.
+    // Position against the real frame, in logical units: the frame is
+    // SCREENWIDTH/HIRES wide (320 at 4:3, wider on widescreen). V_DrawPatchAbs
+    // takes x in that space, so the corners are the screen's own, not the edges
+    // of the 320-wide HUD canvas centred inside a widescreen frame.
+    lw = SCREENWIDTH / HIRES;
     y = 2;                                          // a few px from the top
     switch (fpsCorner)
     {
-      case 2: x = (ORIGWIDTH - w) / 2; break;       // top-centre
-      case 3: x = ORIGWIDTH - w - 2;   break;       // top-right
-      default: x = 2;                  break;       // top-left
+      case 2: x = (lw - w) / 2; break;              // top-centre
+      case 3: x = lw - w - 2;   break;              // top-right
+      default: x = 2;           break;              // top-left
     }
 
     for (i = 0; buf[i]; i++)
@@ -565,7 +567,7 @@ void HU_DrawFPS(void)
 	    x += 4;
 	    continue;
 	}
-	V_DrawPatch(x, y, 0, hu_font[c]);
+	V_DrawPatchAbs(x, y, 0, hu_font[c]);
 	x += SHORT(hu_font[c]->width);
     }
 }
@@ -575,7 +577,9 @@ void HU_DrawFPS(void)
 // DOOM has no yellow letter font, so build a palette-translation table that
 // recolours the monochrome HUD font to gold: for each palette entry keep its
 // brightness, shift the hue toward gold, then snap to the nearest palette
-// colour. Built once from palette 0 of PLAYPAL -- palette-agnostic, no
+// colour. Brightness is the brightest channel, not luminance: the font is red,
+// and pure red's luminance is under a third of its value, which snapped the
+// letters to brown. Built once from palette 0 of PLAYPAL -- palette-agnostic, no
 // hardcoded indices (mirrors how R_InitTranslationTables recolours ramps).
 //
 static void HU_buildSecretGold(void)
@@ -586,8 +590,8 @@ static void HU_buildSecretGold(void)
     for (i=0 ; i<256 ; i++)
     {
 	int r = pal[i*3], g = pal[i*3+1], b = pal[i*3+2];
-	int lum = (r*77 + g*150 + b*29) >> 8;	// 0..255 luminance (Rec.601-ish)
-	lum = lum + (lum>>2) + 24;		// lift toward the bright end (brighter popup)
+	int lum = r > g ? (r > b ? r : b) : (g > b ? g : b);	// brightest channel
+	lum = lum + (lum>>3) + 16;		// lift toward the bright end (brighter popup)
 	if (lum > 255) lum = 255;
 	int tr = lum;				// yellow target: red == green
 	int tg = lum;				//  = pure, bright yellow
