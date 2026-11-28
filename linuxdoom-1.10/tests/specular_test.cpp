@@ -326,19 +326,32 @@ int main()
         size_t vAt = params.size();
         for (size_t i = 0; i < params.size(); ++i) if (params[i] == "vec3v") vAt = i;
         check(vAt < params.size(), "shadeSurface takes a view direction `vec3 v`");
+        // DOOM-0664: the bake once passed these two swapped, so light Things gave
+        // almost no bounce. bake.comp's push constants: misc.z = count, misc2.x = omniStart.
+        size_t countAt = params.size(), omniAt = params.size();
+        for (size_t i = 0; i < params.size(); ++i) {
+            if (params[i] == "uintemitCount") countAt = i;
+            if (params[i] == "uintomniStart") omniAt = i;
+        }
+        check(countAt < params.size() && omniAt < params.size(),
+              "shadeSurface takes `uint emitCount` and `uint omniStart`");
 
         const std::string bake = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/bake.comp"));
         check(!bake.empty(), "bake.comp is readable");
-        int n = 0, bad = 0;
+        int n = 0, bad = 0, swapped = 0;
         for (size_t at = bake.find("shadeSurface("); at != std::string::npos;
              at = bake.find("shadeSurface(", at + 1)) {
             auto a = callArgs(bake, at + std::string("shadeSurface").size());
             ++n;
             if (a.size() != params.size() || vAt >= a.size() || a[vAt] != "vec3(0.0)") ++bad;
+            if (a.size() != params.size() || a[countAt] != "pc.misc.z" || a[omniAt] != "pc.misc2.x")
+                ++swapped;
         }
         std::printf("  [INV-2] bake.comp: %d shadeSurface call(s), %d without a zero view\n", n, bad);
         check(n > 0, "bake.comp calls shadeSurface");
         check(bad == 0, "every bake shadeSurface call passes vec3(0.0) as the view direction");
+        check(swapped == 0, "DOOM-0664: every bake shadeSurface call passes "
+                            "emitCount = pc.misc.z and omniStart = pc.misc2.x");
         check(bake.find("specBrdf(") == std::string::npos, "bake.comp never calls specBrdf");
     }
 

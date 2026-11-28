@@ -188,7 +188,7 @@ void main()
             if (bounce)
                 Li = albedo * giIrradianceAt(pc.prevProbes, hitP, n);
             else
-                Li = shadeSurface(hitP, n, albedo, id, pc.misc2.x, pc.misc.z,
+                Li = shadeSurface(hitP, n, albedo, id, pc.misc.z, pc.misc2.x,
                                   pc.emit, pc.matEmis, BAKE_NEE, false,
                                   1.0,   // unused: addEmission is false for the bake
                                   0xFFFFFFFFu, 0u, pc.emitSec, pc.reject,

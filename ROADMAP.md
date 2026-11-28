@@ -11267,7 +11267,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
 
 (local only).
 
-- 📋 [DOOM-0664] **Full review batch 1: the light bake passes two light arguments in the wrong order (DOOM-0642 B3).**
+- ✅ [DOOM-0664] **Full review batch 1: the light bake passes two light arguments in the wrong order (DOOM-0642 B3).**
   Review type: Codebase.
   Batch 1 of 43. 1 finding.
   Do this first, before the user looks at DOOM-0642 B3: main chat
@@ -11279,6 +11279,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-11-28: bake.comp's shadeSurface call now passes emitCount =
+  pc.misc.z and omniStart = pc.misc2.x. specular_test checks the
+  order (seen red before the fix). Re-bake and re-time of B3 are
+  left for the user (GPU-timed runs need the real GPU): see
+  DOOM-0642.
   **Layman:** The bake that lights rooms from candles, lamps and torches mixes up two numbers, so those lights give almost no bounce light.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -22835,6 +22840,11 @@ in CLAUDE.md describes.
   20.8-21.1 -> 21.5-22.2, MAP29 27.9-29.0 -> 28.5-29.9. One disturbed
   repeat dropped (54 ms, its bounce passes slow too). Once per load. Pictures:
   Scratchpad d0642/b3/shots/*-sheet.png. Next: B4.
+  2026-11-28, DOOM-0664: B3's bake call passed omniStart and the
+  emitter count to shadeSurface the wrong way round, so the light
+  Things gave almost no bounce. Fixed. B3's pixel and bake-time
+  figures above were measured with the bug: re-take them before
+  the user's look.
   **Layman:** A room with no lamp, glowing panel, window or sky should be quite dark instead of evenly lit from nowhere.
   Kind: investigate.
   Source: user-request-2026-11-20.
