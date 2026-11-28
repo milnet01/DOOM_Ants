@@ -22845,6 +22845,13 @@ in CLAUDE.md describes.
   Things gave almost no bounce. Fixed. B3's pixel and bake-time
   figures above were measured with the bug: re-take them before
   the user's look.
+  2026-11-28, B3 bake re-timed after DOOM-0664 (the user ran
+  d0642/b3/time.sh, real GPU; median of 3, base = before B3):
+  Ultra MAP25 15 -> 20 ms, MAP29 20 -> 30 ms; Solid MAP25 21 -> 28
+  ms, MAP29 28 -> 36 ms. All of the rise is in pass 1, the only pass
+  that reads the lights. Once per level load, never per frame. Runs
+  of 150-560 ms hit both builds and every pass at once: noise, set
+  aside. Still to do before the look: re-capture the sheets (cap.sh).
   **Layman:** A room with no lamp, glowing panel, window or sky should be quite dark instead of evenly lit from nowhere.
   Kind: investigate.
   Source: user-request-2026-11-20.
