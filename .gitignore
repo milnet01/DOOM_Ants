@@ -80,3 +80,6 @@ docs/trailer-script.md
 
 # Local scratch: worktrees, captures, logs, caches. Never tracked (2026-10-15).
 /scratch/
+
+# Private review reports — kept off GitHub (user, 2026-11-28)
+/docs/private/
