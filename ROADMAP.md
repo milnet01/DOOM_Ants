@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=663 -->
+<!-- ants-roadmap-id-high-water: DOOM=706 -->
 
 # Roadmap
 
@@ -11253,6 +11253,1599 @@ into `CHANGELOG.md`.
   Source: user-decision-2026-10-23, split out of DOOM-0283.
   Lanes: packaging, assets.
 
+## Full-review fixes (2026-11-28)
+
+The 2026-11-28 full review (tests, delivery, performance, code and
+
+readability) filed as one batch per fresh session, in the order below.
+
+Each session re-verifies its findings, fixes them, runs make and make
+
+test, sweeps, flips its item and commits locally. The plan and every
+
+finding's disposition are in docs/private/full-review-2026-11-28/
+
+(local only).
+
+- 📋 [DOOM-0664] **Full review batch 1: the light bake passes two light arguments in the wrong order (DOOM-0642 B3).**
+  Review type: Codebase.
+  Batch 1 of 43. 1 finding.
+  Do this first, before the user looks at DOOM-0642 B3: main chat
+    decided. After the fix, re-bake and re-time B3 on a quiet machine,
+    then hand B3 back for its look.
+  - bake.comp:191 — Bake passes omniStart and emitCount to shadeSurface
+    swapped, so light Things get almost none of their… (HIGH)
+  Ledger rows: bugs 21.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** The bake that lights rooms from candles, lamps and torches mixes up two numbers, so those lights give almost no bounce light.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0665] **Full review batch 2: crashes and memory-safety holes from crafted maps, demos, saves and packets.**
+  Review type: Codebase, Document.
+  Batch 2 of 43. 15 findings, plus 3 merged duplicates.
+  Each fix gets a regression test (write-test, proven red). The hole
+    details stay in the local ledger, not here: the repo is public. A
+    playsim fix that changes vanilla behaviour may break demo sync; say
+    so in the commit.
+  - r_plane.c, r_draw.c — out-of-bounds read on a crafted flat (HIGH)
+  - g_game.c — NULL dereference on a crafted demo (HIGH)
+  - p_enemy.c — use-after-free on save load (HIGH)
+  - p_enemy.c — NULL dereference on save load (HIGH)
+  - r_mesh.c — stack exhaustion at level load on a crafted map
+  - r_data.c — out-of-bounds read on a crafted sprite PWAD
+  - d_net.c — remote crash from a forged netgame packet
+  - d_net.c — player spoofing between netgame peers
+  - p_enemy.c:1426 — A_FatAttack1-3 lack the NULL-target guard every
+    other attack has
+  - p_pspr.c:772 — A_BFGSpray passes a NULL target (after save-load) to
+    P_AimLineAttack
+  - p_enemy.c:1974 — Comment claims the stale-pointer case is guarded;
+    only the empty list is
+  - p_floor.c — out-of-bounds read on a crafted map
+  - p_doors.c — type confusion on a crafted map (also orphans a thinker)
+  - hu_stuff.c — out-of-bounds read of the map-name tables
+  - f_finale.c — out-of-bounds read on a crafted finale flat
+  Ledger rows: bugs 36,44-45,49,58-59,71-75,79-80,85-86; readability-b
+    293,318,332.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** A specially made map, demo, save or network packet can crash the game or make it read memory it should not.
+  Kind: security.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0666] **Full review batch 3: high-severity bugs and delivery gaps: Windows DLLs, weapon bloom, soundfont, ray-traced bloom.**
+  Review type: Codebase, Document.
+  Batch 3 of 43. 15 findings, plus 4 merged duplicates.
+  composite.frag:89: mask the weapon out of bloom (DOOM-0331 INV-3,
+    never bloomed over); main chat decided. Ray-traced bloom: re-checks
+    shipped DOOM-0345; trace the code first, then the user looks.
+    Soundfont: ship it in the Windows zip (user ruling 2026-11-28) and
+    make the README row true.
+  - mingw-deps.sh:60 — Staged-prefix check ignores versions, so a
+    dependency bump never re-stages and stale SDL2 DLLs ship in… (HIGH)
+  - r_vulkan.cpp:10728 — Ray-traced bloom shows no measurable on/off
+    difference at the project's own bloom spot though marked… (HIGH)
+    [DOOM-0345]
+  - run_ledger.h:18 — Header says strings are copied by RL_Open, but
+    only pointers are copied (rl.facts = *facts), so stack… (HIGH)
+  - Makefile:221 — DEV is read from the environment; an exported DEV=1
+    makes release paths ship a developer build
+  - release.sh:269 — Local tag is created before push and gh release; a
+    later failure leaves a state the rerun refuses
+  - composite.frag:89 — Raster bloom combine adds the halo over the
+    weapon, breaking DOOM-0331 INV-3
+  - hu_stuff.c:581-601 — The secret message draws brown/tan, not the
+    bright yellow promised
+  - r_vulkan.cpp:12256 — The wireframe toggle does nothing in any
+    ray-traced view because the RT path skips the raster pass
+  - am_map.c:545 — AM_Stop notify event initializer has an extra field,
+    posting keydown data1=1 (low)
+  - hu_stuff.c — FPS counter Top-Right sits at the 320x200 overlay edge,
+    about 200 px in from the corner on widescreen… (low)
+  - README.md, i_sound.c:744 — The README soundfont paragraph is true
+    only on Linux; Windows tests only the Linux path and the zip… (low)
+  - CHANGELOG.md 0.7.4 Removed — The Removed entry says a Render Effects
+    submenu is still in the Video menu, but it is an EFFECTS section…
+    (low)
+  - CHANGELOG.md, assets/ultra/heroes/tech — The entry says TEKWALL1 may
+    not be shipped, but its PNGs are tracked (low)
+  - i_video.c — Unproven: holding A past the 5-tic joywait after
+    choosing Quit Game may confirm the prompt with no… (verify first)
+  - r_vulkan.cpp — Unproven: relief.csv may resolve against the CWD
+    before SetHdAssetExeDir runs on the first level… (verify first)
+  Ledger rows: bugs 27,92,110-112; delivery 1-9; perf 69; readability-a
+    322; readability-b 27,181,331.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** The worst remaining bugs, and features the release notes promise that do not quite work for a player.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0667] **Full review batch 4: make test runs every test, and the source-scraping tests stop counting comments.**
+  Review type: Test, Codebase.
+  Batch 4 of 43. 18 findings.
+  Early on purpose: later batches lean on make test. One shared scrape
+    helper that strips comments; make test runs every binary and reports
+    all failures.
+  - specular_test.cpp:396 — guardedBy is polarity-blind: a highlight
+    inside a FLAG_PSPRITE != 0 block would still count as skipping…
+  - sky_vis_test.cpp:131, sky_spot_test.cpp:44 — The RB_SkyVisCell( and
+    RB_SkySpotFor( wiring checks match the token anywhere, comments
+    included
+  - hd_raster_test.cpp:59 — pSpecializationInfo = &si; also matches the
+    mask pipeline, so deleting the HD line leaves the test green
+  - step_wall_test.cpp:74 — Build-time calls to
+    RB_LowerStepTop/RB_UpperStepBottom satisfy the per-tic
+    RB_UpdateMeshHeights claim
+  - lastgame_policy_test.cpp:90 — Proves one guarded D_WriteLastGame
+    call exists, not that every call is guarded, and comments are not…
+  - run_ledger_test.cpp:74 — Writes a CWD-relative temp file with an
+    unchecked fopen; run from / it segfaults, and concurrent runs…
+  - Makefile:294 — The make test loop uses $$t || exit 1, stopping at
+    the first failing binary and hiding later ones
+  - Not listed above (11): bounds_wiring_test.cpp:195,323;
+    col_wrap_test.cpp:113; fps_window_test.cpp:63;
+    gamemode_predicate_test.cpp:67; hu_bounds_test.cpp:206;
+    rb_materials_test.cpp:326; seep_dist_test.cpp:59;
+    specular_test.cpp:204,409; sprite_cap_test.cpp:89.
+  Ledger rows: tests 5-7,11,13-16,19-24,26-29.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the test run report every failure, and stop tests being fooled by commented-out code.
+  Kind: fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0668] **Full review batch 5: tests that pass without checking what they claim.**
+  Review type: Test, Codebase, Document.
+  Batch 5 of 43. 12 findings, and 2 earlier items.
+  - bounds_wiring_test.cpp:770 — The FogStrength clamp check passes with
+    the clamp deleted because the '3' in the (uint32_t) cast… (HIGH)
+  - net_checksum_test.cpp:81 — The test checks its own copy of
+    PacketSend/PacketGet swap code, never i_net.c, so a dropped field
+    goes… (HIGH)
+  - bloom_threshold_test.cpp:154 — The forbidden-spelling list misses
+    other ways to restore the DOOM-0345 division, so the header's claim…
+  - save_bounds_test.cpp:18 — The cursor walk is the test's own
+    composition of SaveFits and SavePadBytes, so a regression in…
+  - level_bounds_test.cpp:189 — LevelAllocFits(INT_MAX,2) is labelled
+    exactly INT_MAX+1 but is about 2^32, so the boundary is untested
+  - save_signature_test.cpp:85 — The zeroed-tail loop only inspects
+    sig[15], which is 0 by strlen's definition, so it is a tautology
+    (low)
+  - exposure_slider_test.cpp:19 — The slider-brighter contract is
+    checked against the test's own copy of the tonemap gain formula
+    (low)
+  - light_grid_test.cpp:203 — light_grid_test is the only binary over 1
+    s (1.01 s); the 200-trial culled-cell sweep is the suspect… (low)
+  - tic_time_test.cpp:43 — kHangNsec-1 is already past the 32-bit wrap,
+    so the under-the-wrap case is mislabelled and untested (low)
+  - DOOM-0240 — DOOM-0240's text looks partly stale: net_bounds_test and
+    wad_bounds_test now exist (low) [DOOM-0240]
+  - patch_bounds_test.cpp:89 — PatchHeaderFits(100,32767) does not
+    overflow, so the no-overflow label is untested (low)
+  - net_checksum_test.cpp:155 — The check compares a 36-byte sum with a
+    4-byte sum, so it passes whatever the buffer holds (low)
+  Ledger rows: tests 1-4,8-10,12,17-18,25,30.
+  Also closes: DOOM-0240, DOOM-0467.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Some tests would stay green even if the code they guard were broken; make each one really check.
+  Kind: fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0669] **Full review batch 6: Vulkan setup and resource-loading bugs and leads.**
+  Review type: Codebase, Document.
+  Batch 6 of 43. 21 findings, and 3 earlier items.
+  - r_vulkan.cpp:256 — Tier probe checks only descriptor-indexing
+    features, not bufferDeviceAddress or geometryShader that…
+  - r_vulkan.cpp:270 — Probe judges ray tracing from extension strings
+    while device creation needs feature bits and present…
+  - Not listed above (8): hdpack.cpp:295;
+    r_vulkan.cpp:1631,1728,7440,7657; rb_image.c:49.
+  - r_vulkan.cpp (HD image load) — file-swap race between size check and
+    decode
+  - rb_hdpack.h — oversized allocation from a crafted HD pack
+  - Ungraded leads, verify first (11): emissive_derive.h:92;
+    r_vulkan.cpp:865,2028,2825,3003,4241,6501,8256,8579;
+    rb_materials.h:68,258.
+  Ledger rows: bugs 1-10; perf 66; readability-a 274-283.
+  Also closes: DOOM-0524, DOOM-0553, DOOM-0574.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Small bugs in how the 3D views start up and load their art.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0670] **Full review batch 7: frame-recording and mesh-builder bugs and leads.**
+  Review type: Codebase, Document.
+  Batch 7 of 43. 24 findings, and 5 earlier items.
+  - r_mesh.c:579 — Step wall hidden at load gets vtexoff from the
+    clamped edge, so its texture is shifted once a plane moves
+  - r_mesh.c:373 — relief_mark_moving misses sector-special doors
+    (10/14) and tag-0 movers [DOOM-0544]
+  - Not listed above (11): r_backend.h:43; r_mesh.c:1124,1229,2373;
+    r_vulkan.cpp:8895,8899,8988,9591,11855,12345.
+  - wall_relief.h — unbounded allocation from a crafted relief.csv
+  - Ungraded leads, verify first (11): r_mesh.c:1143,1535,2630,2956;
+    r_vulkan.cpp (RB_AddSpriteModel call site);
+    r_vulkan.cpp:9738,10533,12787; render_scale.h:60; svgf_atrous.comp
+    (host loop, N = 4).
+  Ledger rows: bugs 14-19,35,37-40,42-43,123; perf 67; readability-a
+    284-287,296-299,301.
+  Also closes: DOOM-0526, DOOM-0544, DOOM-0545, DOOM-0573, DOOM-0505.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Small bugs in how each 3D frame is drawn and how the level is turned into 3D shapes.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0671] **Full review batch 8: shader bugs and leads in the traced and rasterised views.**
+  Review type: Codebase.
+  Batch 8 of 43. 16 findings, and 3 earlier items.
+  - pt_common.glsl:874 — directNEEVerify reads emitter record emitCount
+    (out of bounds) when omniStart==emitCount and u>=cdfMax
+  - pathtrace.comp:1945 — Sky closed-form fog omits the sun-phase gain,
+    so the sky/wall seam brightness differs by heading (INV-10)
+  - mesh.frag:269 — Model-fade dither discard precedes dFdx/dFdy so
+    derivatives are undefined on a fading HD model
+  - pathtrace.comp:1739 — Skyonly mode 4 still shows HD emissive glow
+    (low)
+  - svgf_composite.comp:82 — Fog upsample clamps to image size, reading
+    an unwritten texel at the right/bottom edge (low)
+  - composite.frag:72 — Spectre bend not clamped to the world corner
+    below 100% render scale (low)
+  - mesh.frag:491 — Spectre mask overwrites the sky depth tag so
+    invulnerability inverts the sky inside the outline (low)
+  - pt_common.glsl:523 — Can BuildNeeCellLists emit an empty cluster so
+    neePickStatic underflows? Needs a read of the host builder (verify
+    first)
+  - pathtrace.comp:1590 — layout(constant_id = 0) const uint mode = 6u;
+    is declared inside main (verify first)
+  - pt_common.glsl:487 — neePickStatic computes hi = omniStart - 1u with
+    no omniStart == 0 guard of its own; both callers guard… (verify
+    first)
+  - pathtrace.comp:529-554 — muzzleFlashDelta passes mdist - 2e-3 as
+    tMax with no clamp, so it relies on the mdist2 <= 1.0 early-out…
+    (verify first)
+  - hd_surface.glsl:171 — hdParallaxUV still divides the offset by nv
+    (clamped to 0.05 or 0.25) while surfParallaxUV dropped the… (verify
+    first)
+  - mesh.frag:491 — The Spectre mask writes direct alpha -1.0, which the
+    bloom extract treats as a "sprite" (≤ -1.0) while… (verify first)
+  - svgf_temporal.comp:163 — With noSample && valid, l = m1 is set, but
+    illum = histC is used for outC mixing at alpha; the history… (verify
+    first)
+  - svgf_temporal.comp:99 — camDst uses pc.prevPos (the previous camera)
+    for this frame's world point; the width w is the current… (verify
+    first)
+  - label.comp:73 — ci < min(pc.count, 12u) guards reads, but labelW
+    (line 55) uses the unclamped pc.count, so an oversized… (verify
+    first)
+  Ledger rows: bugs 22-23,25,28-31,122; readability-a 288-295.
+  Also closes: DOOM-0388, DOOM-0550, DOOM-0663.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Small drawing mistakes in the graphics-card programs for both 3D views.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0672] **Full review batch 9: gameplay bugs, including id Software's own 1997 slips.**
+  Review type: Codebase.
+  Batch 9 of 43. 22 findings, plus 5 merged duplicates, and 2 earlier
+    items.
+  User ruling 2026-11-28: fix id's 1997 gameplay bugs too (A_VileTarget
+    y, P_DivlineSide x==node->y). These can break vanilla demo sync; say
+    so in each commit and in CHANGELOG.
+  - p_spec.c:1312 — -timer operand read without a myargc bound
+  - p_ceilng.c:267 — Ceiling overflow discards the ceiling, diverging
+    from vanilla (demo desync) and still returns success
+  - Not listed above (5): bot_play.c:79,215; p_plats.c:124;
+    p_spec.c:1241.
+  - p_enemy.c — deep recursion on a crafted map
+  - Ungraded leads, verify first (15): p_ceilng.c:239; p_doors.c:494;
+    p_enemy.c:1355,1538,1773,1925; p_floor.c:443; p_lights.c:224,285;
+    p_pspr.c:459; p_setup.c:430,767; p_sight.c:77; p_switch.c:115,253.
+  Ledger rows: bugs 76-78,81-84; perf 70-71; readability-a 302;
+    readability-b
+    64,305-306,308-309,311,313-315,317,319-322,324,328,330.
+  Also closes: DOOM-0522, DOOM-0523.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Gameplay bugs, some dating from the original game, fixed even where old demo recordings may stop matching.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0673] **Full review batch 10: software-renderer and video-output bugs and leads.**
+  Review type: Codebase.
+  Batch 10 of 43. 12 findings, plus 1 merged duplicate.
+  - r_data.c:478 — texturecolumnlump is short; a patch at lump index >
+    32767 goes negative and I_Errors at startup (low)
+  - v_video.c:214 — V_CopyRect bounds rows by ORIGHEIGHT for every
+    buffer, unlike V_DrawBlock (low)
+  - i_video.c:636 — Debug hotkeys swallow keys in save names and chat;
+    only F got a menuactive gate (low)
+  - r_bsp.c:424-436 — boxx / boxy use <= and >= on one side only (verify
+    first)
+  - r_segs.c:216 — texturecolumn = 0; // shut up compiler warning
+    (verify first)
+  - r_plane.c:320 — compares pl->top[x] to 0xffffffffu, but top is
+    unsigned int and R_FindPlane memsets to 0xff, which is… (verify
+    first)
+  - r_segs.c:735 — memcpy(lastopening, ceilingclip+start,
+    2*(rw_stopx-start)) — the 2 is sizeof(short) (verify first)
+  - r_main.c:766 — screenheightarray[i] = viewheight; fills viewwidth
+    entries; no bounds check on screenheightarray's size (verify first)
+  - r_main.c:789 — the scalelight loop uses
+    SCREENWIDTH/(viewwidth<<detailshift), while R_InitLightTables uses…
+    (verify first)
+  - seg_project.h:30, step_wall.h:20,27,36, flat_uv.h:19 — functions are
+    static (not static inline) in… (verify first)
+  - r_draw.c:543 — (unsigned)ds_y>SCREENHEIGHT allows ds_y ==
+    SCREENHEIGHT, which indexes ylookup one past the bottom row… (verify
+    first)
+  - r_things.c:104 — R_InstallSpriteLump computes lump -
+    firstspritelump, and the 'A'+frame in its messages assumes frame…
+    (verify first)
+  Ledger rows: bugs 46-48; readability-a 305-311,313,315-316.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Small bugs in the original Classic renderer and the screen output.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0674] **Full review batch 11: game-loop, netgame and startup bugs.**
+  Review type: Codebase.
+  Batch 11 of 43. 16 findings, plus 2 merged duplicates, and 3 earlier
+    items.
+  - d_net.c:640 — D_QuitNetGame fcloses debugfile then writes to it;
+    never NULLed, so a second call double-closes
+  - g_game.c:2190 — Demo write result ignored; reports recorded on
+    failure (low)
+  - d_main.c:1375 — setbuf(stdout,NULL) overrides i_main's line
+    buffering (low)
+  - d_main.c:1238 — Linux relaunch execs without
+    D_QuitNetGame/D_LedgerFinish and leaks the socket (low)
+  - d_main.c:1330 — Response-file tokenizer splits on non-ASCII bytes
+    (signed char) (low)
+  - i_net.c:398, i_net.c:339 … — inet_addr failure, out-of-range -port
+    and FIONBIO failure all unchecked (low)
+  - d_ledger.c:110 — Negative -frameledger-frames accepted; the run
+    never stops (low)
+  - i_net.c:322 — Only the first character is parsed, so -dup 10 becomes
+    1 (low)
+  - d_main.c:1675 — "e3m3" is listed twice and "e3m2" is never checked
+    (verify first)
+  - i_net.c:240 — the first-packet debug printf reads 8 bytes from sw
+    even when c < 8, printing uninitialised stack (verify first)
+  - i_net.c:407 — *(int *)hostentry->h_addr_list[0] assigns a 4-byte
+    address by way of an int cast (alignment / aliasing) (verify first)
+  - i_net.c:172 — address.sin_port = port; relies on the caller to pass
+    a byte-swapped port (it does, at 417… (verify first)
+  - d_main.c:1119 — doomwaddir is declared only inside #ifdef NORMALUNIX
+    but used in the 'No DOOM game data' message outside… (verify first)
+  - d_net.c:95 — NetbufferSize takes &((doomdata_t*)0)->cmds[...] by a
+    null-pointer offset (vanilla; arguably undefined) (verify first)
+  - g_game.c:1017 — BTS_SAVEMASK masks 3 bits for slots 0-7;
+    G_DoSaveGame formats %d of whatever slot arrived (verify first)
+  - d_main.c:1560 — -bootsmoke's default 105 also applies to a
+    non-positive argument, so -bootsmoke 0 runs 105 tics instead…
+    (verify first)
+  Ledger rows: bugs 55,60,66-70; perf 65; readability-a 261,317-319;
+    readability-b 25,290-292,294-295.
+  Also closes: DOOM-0503, DOOM-0608, DOOM-0662.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Small bugs in the main loop, multiplayer and start-up code.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0675] **Full review batch 12: config, save, WAD and sound bugs.**
+  Review type: Codebase.
+  Batch 12 of 43. 19 findings, plus 1 merged duplicate.
+  - g_game.c:1595 — Save signature omits seven archived special structs
+    and includes unarchived sector_t
+  - i_sound.c:638 — SDL audio subsystem init failure is fatal while
+    device-open failure is not
+  - mus2mid.c:398 — A system event outside 10-14 aborts the whole
+    conversion with goto fail
+  - Not listed above (9): g_game.c:1538; m_misc.c:842,877;
+    s_sound.c:387,713,763; w_wad.c:877.
+  - m_misc.c — unsafe temp-file open on save
+  - m_misc.c — heap overflow on a malformed config line (and strip only
+    a real quote)
+  - Ungraded leads, verify first (7): i_system.c:229; p_saveg.c:606;
+    s_sound.c:949; w_wad.c:226,833.
+  - m_misc.c — file-size truncation on read
+  - p_saveg.c — unchecked values from a save file
+  Ledger rows: bugs 50-54,56-57,61-64; readability-a 255,320-321;
+    readability-b 296-299,326,329.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Small bugs in settings, saved games, game-data files and sound.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0676] **Full review batch 13: menu, HUD, automap and intermission bugs.**
+  Review type: Codebase.
+  Batch 13 of 43. 17 findings, plus 2 merged duplicates.
+  - m_menu.c:3931 — Game Select crisp skull ignores the widescreen delta
+  - am_map.c:1277 — Automap mark numbers via V_DrawPatch are re-centred
+    and right-side ones refused on widescreen
+  - Not listed above (3): m_menu.c:1393,2163; wi_stuff.c:1577.
+  - Ungraded leads, verify first (12): dstrings.c:45;
+    f_finale.c:261,424; f_wipe.c (wipe_initMelt); hu_stuff.c:707;
+    m_menu.c:1129,1815,1967,3649.
+  - m_cheat.c — unbounded write in cheat parsing
+  - wi_stuff.c — out-of-bounds read in intermission draw
+  - wi_stuff.c — integer overflow on PWAD tallies
+  Ledger rows: bugs 87-91; perf 64,68; readability-b
+    300-304,334-339,341.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Small bugs in the menus, on-screen messages, map screen and level-end screen.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0677] **Full review batch 14: build, release and Python tool bugs.**
+  Review type: Codebase.
+  Batch 14 of 43. 29 findings, plus 2 merged duplicates, and 3 earlier
+    items.
+  - relevel_height.py:37 — PNGs are re-levelled before the CSV depth is
+    written; a mid-run failure loses the correction permanently
+  - pbr_derive.py:372 — cwd-relative --out default puts WAD-derived PNGs
+    outside the gitignored tree
+  - ab_capture.sh:35 — Relative outdir/DOOMCFG break after cd "$OUT"
+  - Not listed above (19): Makefile:307,403; ab_capture.sh:46;
+    ab_diff.py:66; build-appimage.sh:70; ci-local.sh:86; hero_ao.py:48;
+    make_grunge.py:83; make_wad_fixture.py:168; pbr_derive.py:357;
+    release.sh:172,178,213,288; stage_hero.py:120; wad_seg_probe.py:148.
+  - pbr_derive.py — huge allocation from a crafted WAD
+  - pbr_derive.py — bad indexing from a crafted WAD
+  - stage_hero.py — unbounded archive extraction
+  - Ungraded leads, verify first (7): Makefile:78,243; ab_diff.py:29;
+    build-appimage.sh:14; hero_ao.py:59; make_map_fixture.py:221;
+    wad_seg_probe.py:60.
+  Ledger rows: bugs 95-107,109,113-120; readability-b 342-350.
+  Also closes: DOOM-0248, DOOM-0393, DOOM-0394.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Bugs in the scripts that build, package and release the game, and in the art tools.
+  Kind: review-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0678] **Full review batch 15: path-tracer and denoiser shader speed-ups.**
+  Review type: Codebase.
+  Batch 15 of 43. 11 findings.
+  Time before and after at the same render scale, headless. Keep a fix
+    that measures a small real gain (user ruling 2026-11-28). Goal: a
+    light game whose traced view runs on a low-spec machine. svgf items:
+    do before, or as part of, DOOM-0191.
+  - pathtrace.comp:1898 — With specular on, 3 of 4 pixels compute the
+    8-corner GI probe, ambient and wet terms then discard them (HIGH)
+  - svgf_atrous.comp:97 — About 97 image loads per pixel per a-trous
+    iteration over 4 iterations; pass is 10.28 ms (HIGH)
+  - svgf_atrous.comp:91 — Fully unrollable 5x5 loop with two accumulator
+    sets live may limit occupancy (HIGH)
+  - pathtrace.comp:1872 — With specular off, non-grid pixels still run
+    primaryHitLighting (normal-map fetch, ripple) before the…
+  - pt_common.glsl:771 — RIS loop visits every sprite light for every
+    shaded pixel
+  - pathtrace.comp:493 — Whole world BLAS is non-opaque, so every
+    primary-ray candidate leaves traversal for a buffer load
+  - pathtrace.comp:1216 — Occupancy is LDS-bound; separate ray-query
+    objects may each get a stack, capping waves
+  - svgf_atrous.comp:100 — Specular a-trous channel runs ungated, even
+    with specular 0
+  - pathtrace.comp:1891 — Traced view misses its steady 30 FPS floor;
+    megakernel is 31.01 ms of 50.95 ms (restates filed item, no… (info)
+    [DOOM-0279]
+  - pathtrace.comp:1829 — Dead full-res rgba16f gnorm store overwritten
+    at line 1880 (low)
+  - pt_common.glsl:399 — Two exp multiplied per fog sample in a
+    24-sample loop (low)
+  Ledger rows: perf 23-32,35.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the ray-traced view faster by cutting work the graphics card throws away.
+  Kind: perf.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0679] **Full review batch 16: per-frame CPU work in the ray-traced view.**
+  Review type: Codebase.
+  Batch 16 of 43. 14 findings, plus 1 merged duplicate, and 2 earlier
+    items.
+  Time before and after at the same render scale, headless; keep a small
+    real gain (user ruling 2026-11-28).
+  - r_vulkan.cpp:4245 — Every traced frame while a plane moves
+    re-marches the whole map's sun clearance, packs and copies it…
+  - light_grid.h:208 — BuildDynLists evaluates the PolarBoxMaySee cull
+    twice per cell per frame (both passes)
+  - r_vulkan.cpp:9175 — Whole-grid moving-light cell table is memcpy'd
+    to mapped memory every frame; cost grows with map size
+  - r_vulkan.cpp:9124 — Moving lights' 256-bin wall maps and cell lists
+    rebuilt every render frame though inputs change per tic
+  - r_vulkan.cpp:9004 — Le-only refresh re-clusters every static emitter
+    although neeEmitCluster already holds the mapping
+  - r_vulkan.cpp:8988 — A door flip relists every cell and recopies the
+    whole static block (rasterGridGen++), a mid-play hitch…
+  - r_vulkan.cpp:4178 — A doorway flip runs a full seep re-flood (portal
+    graph + Dijkstra) on the render thread before the…
+  - r_vulkan.cpp:11797 — With gamma>0 every frame copies the full
+    swapchain image and draws one more full-screen pass, untimed by…
+  - r_vulkan.cpp:4300 — Fog-light cap rebake every 4 s for a
+    never-settling mover, then BuildSkyVis the next frame: a recurring…
+    [DOOM-0305]
+  - r_vulkan.cpp:2747 — World BLAS is only refit after level load, never
+    rebuilt, so traversal may degrade after doors move
+  - r_vulkan.cpp:8054 — Every frame all static emitter records are
+    re-copied to mapped memory and about 8 heap vectors are…
+  - r_vulkan.cpp:8922 — Static-set change in the traced view runs
+    vkDeviceWaitIdle mid-frame after a grid rebuild (low)
+  - r_vulkan.cpp:9373 — Fog-light bake scores every light for every air
+    cell with no spatial index, also per settled door (low)
+  - r_vulkan.cpp:3476 — SVGF/TAAU/trace images (~1.4 GB at 4270x2000)
+    are allocated at display size and held even in raster view (low)
+  Ledger rows: perf 1-6,15-22,42.
+  Also closes: DOOM-0258, DOOM-0305.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Stop the ray-traced view redoing work every frame that only changes now and then.
+  Kind: perf.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0680] **Full review batch 17: per-frame work in Solid's rasterised view and the status bar.**
+  Review type: Codebase.
+  Batch 17 of 43. 13 findings, plus 1 merged duplicate, and 3 earlier
+    items.
+  Time before and after at the same render scale. r_mesh.c re-height:
+    keep the full scan; cheaper per-vertex maths allowed (user ruling
+    2026-11-28). Solid's raster view is the smoothest way to play;
+    protect it.
+  - mesh.frag:652 — Point-light loop carries specular state even with
+    specular off because specLit is a runtime uniform, in… (HIGH)
+  - mesh.frag:361 — discard in the opaque world pipeline may defeat
+    early depth rejection, so hidden fragments run the full…
+  - ssao.frag:112 — 17 scattered rgba16f texelFetches per pixel read one
+    channel (.a)
+  - r_vulkan.cpp:11689 — Raster view builds every Thing's sprite twice
+    per frame with identical inputs (spriteMapped and…
+  - r_mesh.c:2951 — Read-modify-write of fade flags on every model
+    vertex in the band, in mapped GPU memory
+  - r_mesh.c:2039 — Per-tic scan re-derives per-sector light/z/pic once
+    per vertex, once per slot
+  - r_backend.c:244 — Mark-only BSP walk (R_MarkAutomapLines) runs every
+    presented frame though position changes per tic
+  - d_main.c:278 — Whole status bar repainted on the CPU every frame in
+    both 3D views
+  - st_stuff.c:487 — Status-bar BG buffer rebuilt from STBAR every 3D
+    frame because d_main forces refresh [DOOM-0570]
+  - d_main.c:277 — Unconfirmed whether D_Display runs more than once per
+    tic in raster tiers; decides the cost of the… (info)
+  - bloom_extract_raster.comp:66 — At 100% scale 16 AO fetches per
+    output texel over about one half-res AO texel (low)
+  - shadow.frag:34 — Depth-only shadow pass has discards for all
+    geometry, possibly losing early depth rejection (low)
+  - st_lib.c:133 — Every number widget erased and redrawn each frame
+    though unchanged (low)
+  Ledger rows: perf 33-34,36-41,43,45,50,60-61,63.
+  Also closes: DOOM-0570, DOOM-0223, DOOM-0605.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Keep the fastest view fast by trimming repeated work each frame.
+  Kind: perf.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0681] **Full review batch 18: level-load, HD-load and sound-load stalls.**
+  Review type: Codebase.
+  Batch 18 of 43. 14 findings, and 1 earlier item.
+  Time before and after (cold and warm cache); keep a small real gain.
+  - i_sound.c:477 — First play of each sound at a pitch level resamples
+    and allocates on the game thread, mid-fight
+  - i_sound.c:819 — Every level change frees the old song then loads the
+    new one on the game thread, possibly reloading the…
+  - r_vulkan.cpp:6355 — One staging buffer the size of the whole HD set,
+    plus all decoded PNGs kept, double peak memory at Ultra…
+  - r_vulkan.cpp:6364 — HD load reads all disk data on one thread before
+    any GPU copy starts; no overlap
+  - r_vulkan.cpp:7430 — stat per planned map and each PNG opened three
+    times at cold load
+  - r_mesh.c:393 — Stair walk is O(stair lines x lines x depth) at level
+    load on large maps (low)
+  - r_vulkan.cpp:7818 — Mid-level switch to Ultra freezes the game for
+    the whole HD load (0.13 s cached, 1-5 s cold/PNG) (low)
+  - r_vulkan.cpp:7704 — PNG decode runs on one thread (the 4.9 s path)
+    (low)
+  - r_vulkan.cpp:6516 — Every wall/flat surface map is derived on one
+    thread at launch (low)
+  - hdpack.cpp:340 — LZ4HC compression runs serially over every level
+    after baking; threads restarted per level (low)
+  - hdpack.cpp:307 — Baker holds every encoded level in RAM before
+    writing (low)
+  - r_mesh.c:387 — relief_mark_moving costs lines x sectors per mover at
+    Ultra level load (low)
+  - m_misc.c:158 — Savegame fsync blocks the game thread once per save
+    (low)
+  - i_sound.c:300 — All sound lumps pinned PU_STATIC in the 6 MB zone,
+    pressuring cached graphics (low)
+  Ledger rows: bugs 41; perf 7-14,44,48-49,51-52.
+  Also closes: DOOM-0427.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Shorten the pauses when a level, the HD art or a sound loads.
+  Kind: perf.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0682] **Full review batch 19: gameplay CPU cost in crowded PWADs, and Classic's hot loops.**
+  Review type: Codebase.
+  Batch 19 of 43. 9 findings, plus 1 merged duplicate.
+  p_map.c:177, p_map.c:1335 and p_telept.c:79 are MEDIUM by user ruling
+    2026-11-28: slaughter PWADs are a target. Time on a slaughter map;
+    keep playsim results demo-identical.
+  - p_map.c:177 — Move check scans every thing in the block window; k^2
+    in crowds
+  - p_map.c:1335 — Each moving sector runs P_CheckPosition per thing in
+    its block box, twice if blocked
+  - p_telept.c:79 — Each teleport walks all thinkers once per sector
+    with the tag
+  - f_finale.c:645 — W_PatchOk per column per frame (320x) in bunny
+    scroll; lookup cost unread (info)
+  - i_video.c:1245 — Classic present palette expansion re-reads global
+    SCREENWIDTH per pixel (aliasing blocks hoisting) (low)
+  - r_draw.c:152 — Per-pixel texture wrap in R_DrawColumn adds work to
+    Classic's hottest loop (low)
+  - p_enemy.c:1528 — Every lost-soul spit counts skulls by walking all
+    thinkers (low)
+  - p_spec.c:451 — Every tagged activation scans all sectors (low)
+  - bot_play.c:293 — BOT_Clearance ray tests every line, ~10 rays per
+    tic, under developer-only -botplay (low)
+  Ledger rows: perf 46-47,53-58,62; readability-b 323.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make maps packed with monsters run smoothly, and trim the Classic renderer's busiest loops.
+  Kind: perf.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0683] **Full review batch 20: false comments in Vulkan setup and resource code.**
+  Review type: Document.
+  Batch 20 of 43. 27 findings, and 1 earlier item.
+  - r_vulkan.cpp:5050 — This is false. The function creates no storage
+    buffer, and its sampler is nearest/REPEAT. It builds four…
+  - r_vulkan.cpp:4069 — RecordSeepRefresh actually does five jobs
+  - r_vulkan.cpp:3868 — The function also writes binding 7 (the
+    sky-visibility image, 4060-4065)
+  - r_vulkan.cpp:3974 — The staging buffer layout (n×4 half-floats of
+    seep, then n×1 of visibility) is defined only here, by the…
+  - r_vulkan.cpp:4934 — This comment describes the rtOverlayPass built
+    at 4961-4964
+  - r_vulkan.cpp:3002 — The code passes 256 (line 3069), and the comment
+    block at 3050-3059 itself says 256 [DOOM-0562]
+  - r_vulkan.cpp:8109 — This header describes BuildDynamicEmitters (line
+    8168)
+  - r_vulkan.cpp:2773 — The TLAS slot numbering contradicts itself
+    across the file
+  - r_vulkan.cpp:9241 — The same stranded-header pattern
+  - r_vulkan.cpp:8351 — // or animated-texture swap re-runs
+    BuildStaticEmitterSet on the LIVE vertex / // buffer (g.vbufMapped)…
+  - r_vulkan.cpp:1437 — False now: CurrentBloomPreset (1540) reads
+    rb_bloom
+  - rb_vulkan.h:35 — rendermode is mirrored (r_vulkan.cpp:94)
+  - Not listed above (15): atlas_bounds.h:3; r_vulkan.cpp:17, 2094,
+    6136, 6787, 7024, 7042, 7051, 7114, 8433, 8511, 8540, 8569;
+    rb_argparse.h:38; rb_image.c:9.
+  Ledger rows: bugs 13; readability-a
+    3-6,13-14,17-18,20-22,25,30,36,39-46,52-54,56.
+  Also closes: DOOM-0562.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Code comments in the 3D start-up and loading code that say the wrong thing.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0684] **Full review batch 21: false comments in frame recording and the mesh builder.**
+  Review type: Document.
+  Batch 21 of 43. 21 findings, and 2 earlier items.
+  DOOM-0572 also lists i_system.c, i_sound.c, d_main.c and m_menu.c
+    comments; fix those here too.
+  - r_vulkan.cpp:10596 — The code sets pc.misc3[3] = svgfParity (10732)
+    and pc.misc3[0] = g.svgfFrame (10738) on every display… (HIGH)
+  - r_mesh.c:19 — The file header says sky surfaces are omitted
+    [DOOM-0562]
+  - r_backend.h:33 — The Vulkan back-ends exist and are what Ultra and
+    Solid run on
+  - r_mesh.c:1302 — The RB_SunClearance header (lines 1296-1309) gives
+    the math, but the saturation exit (line 1391) depends…
+  - r_vulkan.cpp:9931 — This says host-visible, but the code uploads
+    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT (10148, with the…
+  - r_vulkan.cpp:11555 — This comment documents BuildFrameInputs, but it
+    sits above BuildFrameReheight (11581)
+  - Not listed above (15): gfx_settings.h:35; light_grid.h:104, 604;
+    nee_sampling.h:5; r_backend.c:481; r_mesh.c:3196; r_mesh.h:200, 252;
+    r_vulkan.cpp:9616, 10226, 10832, 11092; rb_text.c:22; sky_spot.h:25;
+    sky_vis.h:26.
+  Ledger rows: readability-a
+    59,65-66,68-69,73-74,77-80,85,135-136,141,146,152,156-157,160,163.
+  Also closes: DOOM-0572, DOOM-0506.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Code comments in the per-frame 3D code that say the wrong thing.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0685] **Full review batch 22: false comments in the shaders.**
+  Review type: Document.
+  Batch 22 of 43. 17 findings, and 2 earlier items.
+  - mesh.frag:74-77 — This comment says the eye position is vertex-only
+    and that "the rest are vertex-only". This file reads… (HIGH)
+    [DOOM-0563]
+  - pt_common.glsl:62 — The sun ray was removed (DOOM-0289, see
+    pathtrace.comp:891-898), so "every step here is multiplied by a…
+    (HIGH) [DOOM-0314]
+  - pt_common.glsl:110 — The comment says it is "used as the height at
+    which a SKY ray crosses the ground cloud, and as the floor… (HIGH)
+  - mesh.frag:17-23 — No Lambert term exists. Lines 513-520 say the
+    Lambert key light was removed (DOOM-0069), and the sector…
+    [DOOM-0563]
+  - bloom_extract_raster.comp:73-101 — Roughly 45 comment lines bury the
+    rule under measurement history ("Measured 2026-08-21: …", "It used
+    to…
+  - svgf_temporal.comp:56 — The code never calls temporalAlpha
+    [DOOM-0388]
+  - taau.comp:38-47 — The Catmull-Rom comment (DOOM-0595 measurements)
+    sits above this unrelated constant, so it reads as the…
+  - pathtrace.comp:1-33 — // real lit output. Selected by the host (the
+    ~ debug toggle, off -> 1..4): — The header documents modes…
+  - bake.comp:14 — The file now does multi-bounce: pc.misc.w is
+    giEnabled, and bounce passes 2+ read prevProbes (lines 98…
+    [DOOM-0563]
+  - hd_surface.glsl:226 — The applyGrime docs say it applies to HD
+    surfaces only and that "paletted/Classic art is left… [DOOM-0563]
+  - Not listed above (7): hd_surface.glsl:246; pathtrace.comp:932, 1670;
+    pt_common.glsl:48; ssao.frag:26; svgf_atrous.comp:6;
+    svgf_temporal.comp:176.
+  Ledger rows: readability-a 86-90,106-111,120-122,125-126,131.
+  Also closes: DOOM-0563, DOOM-0314.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Comments in the graphics-card programs that say the wrong thing.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0686] **Full review batch 23: false comments in the software renderer.**
+  Review type: Document.
+  Batch 23 of 43. 28 findings.
+  - r_sky.c:20-24 — The header comment ends with a question mark and
+    does not match the code
+  - r_sky.c:55-60 — R_InitSkyMap is only called from R_Init
+    (r_main.c:824, found by search)
+  - r_main.c:682-712 — The first branch is setblocks == 11 (full
+    screen), and the else if (setblocks == 10) branch has a long…
+  - r_plane.c:58-67 — Two comments stacked on one #define MAXOPENINGS.
+    The first line says it is sized at MAXWIDTH, the second…
+  - r_plane.c:332-340 — The byte counts go stale when MAXWIDTH changes
+    (depends on it) and are history, not the rule
+  - r_sky.h:35 — Contradicts the shift: 22 gives 1024 columns (r_sky.c
+    says 1024)
+  - r_bsp.c:186-196 — An 11-line bug story above a one-line while
+    (++next != newend)
+  - r_lightwall.h:12 — // Byte-for-byte lgrid::Wall2D. kind is lgrid's
+    LW_OPEN, LW_ONESIDED or LW_CLOSED. and r_lightwall.c:29…
+  - r_data.c:165 — Nothing at the declarations of texturecolumnlump,
+    texturecolumnofs and texturecolumncopy says how they…
+  - r_draw.c:369 — // Lookup framebuffer, and retrieve / //  a pixel
+    that is either one column / //  left or right of the…
+  - v_video.c:372 — The comment block runs 372-382, with the history
+  - Not listed above (17): patch_bounds.h:1; r_bsp.c:88, 322, 535;
+    r_data.c:714, 1177; r_data.h:34; r_draw.c:238, 760; r_main.c:257;
+    r_main.h:17; r_segs.c:43; r_sky.c:28; r_things.c:69, 254;
+    v_video.c:63, 595.
+  Ledger rows: readability-a 168-170, 172, 175, 184-186, 192, 194-198,
+    201, 207, 211-212, 215, 217, 219, 225, 230-231, 234-235, 238, 241.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Comments in the Classic renderer that say the wrong thing.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0687] **Full review batch 24: false comments in the gameplay code.**
+  Review type: Document.
+  Batch 24 of 43. 31 findings, and 1 earlier item.
+  - bot_steer.h:13-14 — Comment says 'about 390 degrees a second at 35
+    tics', which does not match BOT_MAX_TURN
+  - p_lights.c:272 — The comment says that for bright == 0 each tagged
+    sector gets the highest neighbouring light, but bright…
+  - p_spec.h:357 — The direction enum comment omits that T_VerticalDoor
+    also uses direction 2 ('INITIAL WAIT', p_doors.c:99)
+  - p_tick.c:82 — A comment calls the body a NOP but it is not
+  - p_setup.c:829 — The comment about call order is stale: order is now
+    load-bearing in more ways than the original
+  - p_maputl.c:226-231 — P_InterceptVector's comment omits its third
+    caller, p_sight.c:204
+  - p_maputl.c:572 — A comment on PIT_AddLineIntercepts disagrees with
+    the code at 612, which returns false when earlyout is…
+  - p_map.c:1060 — Comment says the trace will leave linetarget set, but
+    only PTR_AimTraverse sets it
+  - p_map.c:396-407 — The out: comment lists variables (newsubsec,
+    floorz, ceilingz, speciallines[], numspeciallines) that…
+  - p_mobj.c:754-761 — An eight-line comment narrates the history of two
+    tickets instead of the rule
+  - p_mobj.c:298-300 — The comment refers to 'somebody left this after
+    the setting momz to 0' but no such code is nearby
+  - p_enemy.c:318-320 — The comment says 'return false' when the special
+    is not an openable door, which disagrees with the code
+  - p_enemy.c:1536-1538 — Comment says '20 skulls and stop', but count >
+    20 lets a 21st spawn
+  - Not listed above (18): bot_play.c:237, 287; p_ceilng.c:201;
+    p_enemy.c:90, 339; p_lights.c:21; p_map.c:111; p_maputl.c:302, 354;
+    p_mobj.h:93, 258; p_plats.c:120; p_setup.c:471; p_sight.c:345;
+    p_spec.c:369, 1290; p_switch.c:127; p_telept.c:105.
+  Ledger rows: readability-b 60-61, 67-69, 73, 75, 81-84, 93, 102-104,
+    107, 113, 115-116, 126, 128, 130-131, 137-138, 146-148, 165,
+    169-170.
+  Also closes: DOOM-0469.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Comments in the gameplay code that say the wrong thing.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0688] **Full review batch 25: false comments in menus, HUD and save/config code.**
+  Review type: Document.
+  Batch 25 of 43. 28 findings.
+  - st_stuff.c:768-773 — The comment lists priorities that disagree with
+    the seven levels in the code (dead, evil grin, attacked…
+  - st_stuff.c:983 — A comment sits above a call that is
+    ST_updateFaceWidget(), not what it says
+  - hu_stuff.c:880 — The comment says it 'kills last message with a \n'
+    but the code does something else
+  - wi_stuff.c:60-65 — The comment says DOOM II has '34 maps in one
+    episode'; the code has 32
+  - wi_stuff.c:1803 — A 7-line history block narrates a past bug in the
+    middle of the current rule
+  - config_bounds.h:33 — Comment says keys are written in a form that
+    disagrees with M_WriteDefaults, which writes every integer…
+  - m_menu.c:3770 — A comment's figure (172) is stale: OptionsDef.y=37
+    gives 149, and the developer menu does scroll
+  - m_menu.c:3875 — Comments at 3817-3824 and 3875-3884 describe a world
+    where only VideoDef is crisp and the gate stays 0…
+  - m_menu.c:1376 — Two stacked doc comments sit above M_DecodePatchRGBA
+  - Not listed above (19): am_map.c:515, 575, 1270; f_finale.c:203, 697;
+    f_wipe.c:124; hu_lib.c:41; hu_lib.h:125; hu_stuff.c:889;
+    m_menu.c:2133, 2785, 3742; m_misc.c:806; p_saveg.c:65, 717;
+    st_lib.c:85; st_stuff.c:1161; wi_stuff.c:70, 1079.
+  Ledger rows: readability-b 28, 38, 45-49, 59, 156, 158, 184, 186, 192,
+    198, 200, 204, 206-208, 211-212, 229-233, 235-236.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Comments in the menu, on-screen display and save code that say the wrong thing.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0689] **Full review batch 26: false comments in the game loop, netgame, video and sound.**
+  Review type: Document.
+  Batch 26 of 43. 23 findings.
+  - i_video.c:254 — This is I_PollGamepad's description, but it sits
+    above I_InputDisabled's DOOM-0287 block, and… (HIGH)
+  - i_sound.c:434 — // Pitching (that is, increased speed of playback) /
+    //  is set, but currently not used by mixing (HIGH)
+  - i_video.c:898 — I_HandleKey does not exist. The handler is
+    I_GetEvent's SDL_KEYDOWN case
+  - s_sound.c:385 — The macro is spelled SNDSERV in i_sound.c and
+    i_sound.h
+  - i_net.c:276 — The paragraph explains a past bug in 7 lines and cites
+    "~95 bytes" and "12 tics". The live rule is one…
+  - s_sound.c:122 — A 7-line history paragraph above the retry variables
+  - d_main.c:266 — Two overlapping comment paragraphs (266-271, 272-276)
+    explain the same forced status-bar repaint
+  - d_main.c:913 — IdentifyVersion's name and header understate it: it
+    also builds basedefault from $HOME, handles -iwad…
+  - d_net.c:495 — A comment about the arbitration/setup flow is false
+    against the code (the 'at least one tic' claim)
+  - g_game.c:275 — The comment above G_BuildTiccmd implies demo
+    handling, but the function neither reads nor writes demos
+  - d_main.c:1326 — The check indexinfile + index >= MAXARGVS reserves
+    index slots (up to 20), not the two the comment says
+  - Not listed above (12): doomdef.h:248; g_game.c:83, 386, 466, 1541;
+    i_sound.c:900; i_video.c:1076, 1426; m_bbox.c:19; mus2mid.c:60;
+    s_sound.c:106, 745.
+  Ledger rows: readability-a 242-244, 247, 256-257, 263-264, 266, 270,
+    272-273; readability-b 7-10, 12-16, 234, 245.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Comments in the main loop, multiplayer, screen and sound code that say the wrong thing.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0690] **Full review batch 27: specs and standards that contradict the code.**
+  Review type: Document.
+  Batch 27 of 43. 12 findings, and 4 earlier items.
+  - docs/standards/renderer.md — Lane table calls misc7.w free and
+    misc7.y reserved; both are used, and misc6.y bits 1-2 are
+    undocumented
+  - docs/specs/DOOM-0042-ultra-hd-pbr-materials.md, docs/adr/0002 —
+    DOOM-0042 and ADR 0002 still state a 1024 px clamp, unuploaded
+    rough/metal maps and a deferred pack; the… (low)
+  - docs/specs/DOOM-0632-packed-hd-art.md — Spec says
+    textureCompressionBC is requested nowhere; r_vulkan.cpp:1879 enables
+    it (low)
+  - docs/standards/dependencies.md — Stale line citations, wrong pin
+    location and other wrong claims (low)
+  - r_vulkan.cpp:8647 — DOOM-0652 5 says the light table carries sector;
+    the record has none (low)
+  - docs/specs/DOOM-0183-glowing-wet-liquid.md — 4.3 self-glow formula
+    is stale versus emisWeight/shownEmission (low)
+  - docs/specs/DOOM-0170-raster-performance-mode.md — Spec says AO and
+    blobs never touch DIRECT; the code does (low)
+  - docs/specs/DOOM-0273-solid-surface-detail.md — Spec says ShadowUbo
+    flags.w is free; mesh.frag uses it (low)
+  - docs/specs/DOOM-0345-bloom-ray-traced.md — 4.4 snippet uses
+    texture() in a compute shader (low)
+  - i_sound.c:256 — DOOM-0016 volume formula is stale against the 48/15
+    call (low)
+  - docs/specs/DOOM-0206-menu-redesign.md — Ray Tracing row contract
+    superseded by DOOM-0617 but not annotated (low)
+  - docs/specs/DOOM-0060-game-select.md — Spec says M_OpenGameSelect
+    no-ops; the guard is in d_main.c (low)
+  Ledger rows: bugs 11-12, 20, 24, 26, 32-34, 65, 93-94, 121.
+  Also closes: DOOM-0395, DOOM-0417, DOOM-0473, DOOM-0518.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Design documents and house rules that no longer match what the code does.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0691] **Full review batch 28: spec line citations and spec drift left from earlier reviews.**
+  Review type: Document.
+  Batch 28 of 43. No new findings; 4 earlier review items, placed here
+    so the spec clean-up happens in one session.
+  Also closes: DOOM-0472, DOOM-0150, DOOM-0167, DOOM-0168.
+  Re-verify each item against current source before fixing
+    (close-findings § 2); the plan is in
+    docs/private/full-review-2026-11-28/ (local only).
+  **Layman:** Older design documents that point at the wrong lines or describe an older design.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0692] **Full review batch 29: duplication and long functions in Vulkan setup and resources.**
+  Review type: Debt.
+  Batch 29 of 43. 30 findings, and 1 earlier item.
+  - r_vulkan.cpp:1793 — The four-feature bindless test exists three
+    times: DeviceHasBindless (159-171), this copy (1793-1797)…
+  - r_vulkan.cpp:3163 — The SVGF binding shape is hand-kept in three
+    lists: counts[13] here, views[20] (3357) and map[13] (3376…
+    [DOOM-0559]
+  - r_vulkan.cpp:5300 — The name and comment say it points the composite
+    set at the scene view
+  - r_vulkan.cpp:259 — Lines 259-270 repeat DeviceHasRT (1688-1700), the
+    accel plus ray-query extension test [DOOM-0571]
+  - r_vulkan.cpp:5391 — This is one 516-line function that reuses a
+    single pci and mutates it block by block (pStages…
+  - r_vulkan.cpp:3520 — Three hand-written lists decide which SVGF
+    images are cleared (clearSky, clearZero[9] and clearFog)
+  - r_vulkan.cpp:3496 — The "image UNDEFINED→GENERAL park" block is
+    copied three times: here, in CreateTaauTargets at 3600, and…
+  - emissive_derive.h:25 — The constants kBrightLum, kDimLightBrightLum
+    and kEmitterPeakLum are named "Lum", but the code compares…
+  - rb_materials.h:68 — The uv_scale parser (135-151) rejects hex
+    numbers and junk, using rb_has_x (DOOM-0553)
+  - rb_materials.h:104 — The column count (11) and the column indices
+    col[9], col[10] are literals in rb_parse_material_line and…
+  - wall_relief.h:239 — The 0.25 texel offset (and the repeat at 276)
+    has no stated reason
+  - wall_relief.h:221 — This macro silently uses the loop variable i and
+    the locals capLeft, r, n, tw, th and u0 from the…
+  - r_vulkan.cpp:7486 — LoadHdMaterials is 421 lines with numbered steps
+    0-7, but the numbering is broken: [DOOM-0561]
+  - r_vulkan.cpp:2536 — The sprite BLAS build info (2533-2539) is
+    written again at 2809-2815 [DOOM-0559]
+  - r_vulkan.cpp:2514 — BuildAccelerationStructures (261 lines) runs
+    "geometry info, size query, buffer, create AS, scratch"…
+  - Not listed above (15): hdpack.cpp:57; r_vulkan.cpp:2117, 2385, 2457,
+    2777, 3092, 4509, 5898, 6104, 6117, 6971, 8189, 8202, 8598;
+    sky_seal.h:56.
+  Ledger rows: readability-a 1-2, 7-12, 15-16, 19, 23-24, 26-29, 31-35,
+    37-38, 47-51, 55.
+  Also closes: DOOM-0262.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Tidy the 3D start-up and loading code so a fix lands in one place, not several.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0693] **Full review batch 30: split RB_Vulkan_Present and the trace recorder into named phases.**
+  Review type: Debt.
+  Batch 30 of 43. 17 findings, and 1 earlier item.
+  Behaviour must not change. Time a frame before and after: these run
+    every frame.
+  - r_vulkan.cpp:12262 — About 490 lines of raster recording (shadow,
+    scene, SSAO, bloom, composite, HUD) sit inline in… (HIGH)
+    [DOOM-0442]
+  - r_vulkan.cpp:10500 — 700 lines. A stranger loses the thread at the
+    125-line push-constant fill (10589-10715) (HIGH) [DOOM-0442]
+  - r_vulkan.cpp:9720 — This is a hand-kept copy of the first 184 bytes
+    of RtPushConstants (10589)
+  - r_vulkan.cpp:12036 — profMs[i] and the timestamp slots (0-9) mean
+    different things on the raster and RT paths
+  - r_vulkan.cpp:11536 — The overlay tail is written twice:
+    RecordWipeDraw, bind set 0, overlay draw, RecordPaletteTint()…
+  - r_vulkan.cpp:10905 — The bloom-target cycle (SHADER_READ→GENERAL,
+    dispatch, GENERAL→SHADER_READ) is written three times
+  - r_vulkan.cpp:10001 — BuildProbes is 290 lines, nesting 7
+  - r_vulkan.cpp:9620 — RunGiBake (216 lines) mixes the bake dispatch
+    (9485-9615) with a verification scan plus the INV-4…
+  - r_vulkan.cpp:12150 — This is a hand-kept second copy of the settings
+    defaults in m_misc.c (335-404, e.g. rt_view 6, rt_bloom…
+  - r_vulkan.cpp:9319 — BuildFogLightGrid also arms the sky-visibility
+    rebake
+  - Not listed above (7): light_grid.h:720, 729; r_vulkan.cpp:9330,
+    11284, 12602, 13124, 13153.
+  Ledger rows: readability-a 57-58, 60-64, 67, 70-72, 75-76, 81-84.
+  Also closes: DOOM-0442.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Break the two longest per-frame functions into named steps a newcomer can follow.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0694] **Full review batch 31: shader copies and long shader main functions.**
+  Review type: Debt.
+  Batch 31 of 43. 32 findings, and 2 earlier items.
+  - mesh.frag:263 — This is 558 lines handling sky, id mapping, the HD
+    and bump tangent frames, Spectre masking, filth… (HIGH) [DOOM-0571]
+  - mesh.frag:359-360 — A bare 0x80 appears in the one-sided-wall test
+  - mesh.frag:407-414 — The per-pixel tangent frame (py/px, hand, T/B,
+    and the dot(T,T) > 1e-20 test) is written twice: here and…
+  - mesh.vert:22-37 — The push-constant block is hand-copied from
+    mesh.frag:78-98 [DOOM-0571]
+  - mesh.frag:170-178 — The FLAG_* constants are repeated by hand in
+    mesh.frag (9), mesh.vert (3), shadow.vert (3) and…
+  - shadow.frag:33-43 — The "draw or cast?" rules are written once in
+    mesh.frag:265-276, 486 and again here
+  - bloom_extract_raster.comp:102-121 — The depth-tag protocol is
+    written as literals in four shaders: sky ≥ 50000…
+  - rcas.comp:22 — The field is jitter in the shared push block but here
+    carries the sharpness
+  - surface_detail.glsl:87 — surfParallaxUV (lines 77-99) and
+    hdParallaxUV (hd_surface.glsl:161-191) hold the same
+    march-and-bisect… [DOOM-0560]
+  - pathtrace.comp:541 — This is the muzzle-flash shadow ray (lines
+    541-547) [DOOM-0560]
+  - pathtrace.comp:421 — The vertex layout is written as bare numbers at
+    five sites: * 3u * 18u at pathtrace.comp 421, 458, 1606…
+  - bake.comp:91 — The probe-buffer layout is hand-kept as bare indices
+    in bake.comp (header p[5..7]; record +3 valid…
+  - pathtrace.comp:1676 — main is 418 lines, and a stranger loses the
+    thread at the mode chain, where about 310 lines (mode 2, 3…
+  - pathtrace.comp:956 — The function is 308 lines, but only about 110
+    are code
+  - bake.comp:85 — main is 172 lines and carries two different passes
+    behind six if (bounce) tests (lines 99, 152, 188…
+  - pt_common.glsl:699 — 24 positional parameters, many the same type
+    and adjacent: uint id, uint emitCount, uint omniStart, uint…
+  - Not listed above (16): bake.comp:87; bloom_extract_rt.comp:43;
+    hd_surface.glsl:83; label.comp:79; mesh.frag:226;
+    pathtrace.comp:648, 748, 1561, 1680; pt_common.glsl:499;
+    ssao.frag:29; svgf_atrous.comp:47; svgf_composite.comp:153, 231;
+    svgf_temporal.comp:217; taau.comp:80.
+  Ledger rows: readability-a 91-105, 112-119, 123-124, 127-130, 132-134.
+  Also closes: DOOM-0560, DOOM-0564.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Share repeated graphics-card code and break up the longest shader programs.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0695] **Full review batch 32: mesh-builder copies and rules kept in step only by comments.**
+  Review type: Debt.
+  Batch 32 of 43. 15 findings, and 3 earlier items.
+  DOOM-0571 also lists copies in m_menu.c and d_main.c; fix those here
+    or in batches 38 and 40, and flip DOOM-0571 only when every bullet
+    is done. Behaviour must not change.
+  - r_mesh.c:590 — The same mapping from wall kind to sidedef slot (0
+    top, 1 mid, 2 bottom) is written again at line 610
+  - r_mesh.c:249 — The seg direction, length, normal and degenerate-seg
+    guard appear in three places [DOOM-0559]
+  - r_mesh.c:856 — RB_BuildLevelMesh (lines 814-1055, 242 lines) has
+    five unrelated jobs: seg-to-subsector map, sky lid…
+  - r_mesh.c:1659 — RB_BuildSeepField (lines 1520-1802, 283 lines,
+    nesting 6) has numbered sections 1-3 (portal graph… [DOOM-0561]
+  - r_mesh.c:1543 — "Is this linedef an opening?" is hand-kept in three
+    places
+  - r_mesh.c:2236 — Palette index 0 is remapped to the darkest non-black
+    colour in sprites only
+  - r_mesh.c:3129 — The 0..1 light clamp is written three times:
+    sector_light (lines 2577-2583), blob_verts (lines… (low)
+  - r_mesh.c:2637 — This is the rotation-less lump/flip pick plus the
+    lump < 0 guard (low)
+  - r_mesh.c:2148 — blit_tile (101 lines, nesting 5) has three unrelated
+    branches (wall, flat, sprite), and the sprite… (low)
+  - r_mesh.c:366 — The 62-line function marks moving sectors in two
+    different ways in one array (low)
+  - r_mesh.c:1957 — This 120-line function does two jobs in one loop:
+    the static-run fast path (lines 1980-1999) and the… (low)
+  - r_mesh.c:2469 — Four hand-kept name tables share one concept:
+    wall_light_tex (the light list), wall_light_cast… (low)
+  - r_backend.c:522 — The valid -rtview set {0,1,2,3,4,6} is spelled out
+    in three places: this test, the sanitiser at line 553… (low)
+  - r_mesh.c:2805 — One-letter fields c and s for cos and sin, and tx
+    for position, sit beside light and lump (low)
+  - render_bounds.h:70 — The 4 * 65536 is written as a literal and 65536
+    is FRACUNIT, and the header says "never above 4 map… (low)
+  Ledger rows: readability-a 137-140, 142-144, 147-151, 153, 155, 161.
+  Also closes: DOOM-0559, DOOM-0561, DOOM-0571.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Merge rules written twice in the 3D level builder so they cannot drift apart.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0696] **Full review batch 33: software-renderer readability: things, segs, BSP, planes.**
+  Review type: Debt.
+  Batch 33 of 43. 28 findings, plus 2 merged duplicates.
+  - r_segs.c:122-134 — The wall-light-table choice appears twice: here
+    in R_RenderMaskedSegRange and at r_segs.c:657-669 in…
+  - r_bsp.c:306-331 — The "clip to view edges" block is repeated in
+    R_CheckBBox (456-478)
+  - r_segs.c:60 — It holds an angle (assigned from angle1 in R_AddLine,
+    which is angle_t) but is declared int, while…
+  - r_main.c:577-587 — The loop computes t = FixedMul(finetangent[i],
+    focallength); t = centerx - t; and then never uses t
+  - r_main.c:663-800 — It does six unrelated jobs: view-size branch
+    (675-713), widescreen projection, colfunc selection…
+  - r_main.c:747-748 — Under detailshift the fuzzcolfunc and
+    transcolfunc stay at the high-detail function
+  - r_bsp.c:384-397 — The table is indexed by boxpos = (boxy<<2)+boxx
+  - r_bsp.c:438 — The magic number 5 means "viewer inside the box":
+    boxy=1, boxx=1
+  - r_bsp.c:596 — -1 in an int that is then tested with & NF_SUBSECTOR.
+    It is a special case for a map with no nodes…
+  - r_segs.c:469-494 — The silhouette settings ds_p->silhouette,
+    bsilheight, tsilheight and the commented-out lines //…
+  - r_segs.c:380-758 — About 380 lines doing: distance and scale setup,
+    silhouette, texture selection, mark flags, offset…
+  - r_segs.c:209-370 — 162 lines, nesting 5. The thread is lost at
+    282-364, where "draw the wall tiers" repeats the same shape…
+  - r_plane.c:476-479 — Writing top[minx-1] is only safe because pad1
+    sits before top[] in visplane_t
+  - r_plane.c:84 — int spanstart[SCREENHEIGHT]; and r_plane.c:97-100
+    cachedheight, cacheddistance — Not misleading on their…
+  - r_segs.c:403-411 — linedef->flags |= ML_MAPPED; then extern boolean
+    rb_mapmarkonly; if (rb_mapmarkonly) return; — The…
+  - r_things.c:413 — R_DrawVisSprite only changes colfunc in two
+    branches and resets it at the end (437)
+  - r_things.c:214 — When modifiedgame is set, the unflipped lump is
+    re-resolved by name so a PWAD override wins (patched =…
+  - r_things.c:84 — The field rotate is a tri-state: memset(-1) (line
+    200) means "unset", false means "a rot=0 lump has been…
+  - r_things.c:530 — R_ProjectSprite (530-570) and R_DrawPSprite
+    (673-709) are near-copies
+  - r_things.c:849 — -2 is an unnamed sentinel meaning "not yet
+    clipped", used at 850, 906, 913, 921, 923, 935 and 938
+  - Not listed above (8): r_bsp.c:115; r_bsp.h:46, 53; r_main.c:48;
+    r_state.h:113; r_things.c:167, 319, 623.
+  Ledger rows: readability-a 164-167, 173-174, 176-182, 188-191, 199,
+    203-204, 222-224, 226-229, 240, 303-304.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the Classic renderer's wall, sprite and floor code easier to follow.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0697] **Full review batch 34: software-renderer readability: texture data, column drawers, video.**
+  Review type: Debt.
+  Batch 34 of 43. 16 findings, plus 2 merged duplicates.
+  - r_data.c:455 — The local patchcount[x] means "patches covering
+    column x". Right beside it, texture->patchcount (line…
+  - r_data.c:305 — Three functions repeat the patch column-range clip:
+    R_GenerateComposite 305-314, R_GenerateLookup…
+  - r_data.c:725 — R_InitTextures is 230 lines and four jobs run
+    together: PNAMES, TEXTURE1/2 validation, allocation, and…
+  - r_draw.c:397 — Three column drawers set up frac and fracstep the
+    same way
+  - r_draw.c:242 — R_DrawColumnLow changes the global dc_x as a side
+    effect
+  - r_lightwall.c:55-56 — and r_lightwall.c:77-78 — const fixed_t top =
+    f->ceilingheight < b->ceilingheight ? (low)
+  - r_data.c:483 — // DOOM-0402: a patchless column used to return out
+    of this loop, leaving — The comment and the nearby… (low)
+  - r_data.c:1020 — This sits next to R_HashForTextureKey, which looks a
+    name up (low)
+  - r_draw.c:273 — The array holds only the sign (+1 or -1), as the
+    comment on line 268 admits (low)
+  - r_draw.c:161 — #if 0 / void R_DrawColumn (void)  — Dead unrolled
+    copies of R_DrawColumn (162-214) and R_DrawSpan… (low)
+  - r_draw.c:882 — The V_MarkRect call at the end of R_DrawViewBorder
+    has no stated reason (low)
+  - v_video.c:358 — The destination bound in V_BlitPatch exists only
+    under RANGECHECK, while the header comment (293-316)… (low)
+  - v_video.c:53 — Per-buffer widths are named screenwidth[i] and the
+    global runtime width is SCREENWIDTH; the names differ… (low)
+  - palette_tint.h:32 — This hard-codes 768, 256 and /256.0 while
+    palette_bounds.h defines PALETTE_BYTES and PALETTE_COLOURS.… (low)
+  - fixed_colormap.h:18 — The value 32 is kept by hand in three places:
+    p_user.c:41, here, and COLORMAP_MAPS == NUMCOLORMAPS + 1… (low)
+  - sprite_cap.h:27 — This and RB_ModelCandCmp (51-58) have the same
+    body on two types (low)
+  Ledger rows: readability-a 202, 205-206, 208-210, 213-214, 216, 218,
+    221, 232-233, 236-237, 239, 312, 314.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the Classic renderer's texture and drawing helpers easier to follow.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0698] **Full review batch 35: gameplay readability: monsters, things, weapons.**
+  Review type: Debt.
+  Batch 35 of 43. 29 findings, plus 1 merged duplicate.
+  - p_pspr.c:198 — P_CheckAmmo (146) uses count = BFGCELLS with >=, a
+    quirk with no comment
+  - p_enemy.c:267 — A symbol is defined again in p_map.c:67 and
+    p_enemy.c:269-270 re-declares spechit and numspechit outside…
+  - p_mobj.c:733 — The limit of 10 exists as three hand-kept copies
+  - p_mobj.c:402-405 — The 'ceiling-hung or floor-standing' choice is
+    written three times (402, 633, 805)
+  - p_mobj.c:341-345 — An orphan braced block '{ mo->z = ...' sits with
+    no condition or label
+  - p_mobj.c:203 — P_XYMovement (128 lines, nesting 5) is two jobs: the
+    step loop and the friction decision
+  - p_enemy.c:2013 — The brain-cube countdown reuses reactiontime, which
+    p_mobj.h:265 says means 'don't attack yet'
+  - p_enemy.c:697-722 — Pick-a-variant-sound with full volume for
+    Spider/Cyborg is written twice, in A_Look and A_Scream…
+  - p_enemy.c:757-763 — Snaps a monster's angle to a 45 degree multiple
+    then turns it by ANG90/2 per tic towards movedir<<29…
+  - p_enemy.c:1430-1432 — The block that sets a missile's velocity from
+    its angle appears four times in the Mancubus attacks and…
+  - p_enemy.c:1211-1213 — PIT_VileCheck multiplies the corpse's height
+    by 4, tests, then divides by 4, and vileobj is never read
+  - p_enemy.c:1742 — A_BossDeath (148 lines, nesting 4) holds two
+    parallel tables: which boss on which map ends the level…
+  - Not listed above (17): p_enemy.c:185, 439, 517, 629, 879, 1045,
+    1920; p_inter.c:164, 385, 835, 867; p_mobj.c:162, 471, 766;
+    p_pspr.c:44, 160, 722.
+  Ledger rows: readability-b 70-72, 74, 76-80, 85-92, 94-97, 166-167,
+    175-180, 307.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the monster, item and weapon code easier to follow.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0699] **Full review batch 36: gameplay readability: specials, doors, lifts, switches.**
+  Review type: Debt.
+  Batch 36 of 43. 26 findings, plus 2 merged duplicates, and 2 earlier
+    items.
+  - p_spec.c:1344 — P_SpawnStrobeFlash clears sector->special
+    (p_lights.c:203); hidden side effect with no comment
+  - p_switch.c:246 — line->special was already zeroed at line 237 for
+    useAgain 0 calls, so the exit-switch sound code below…
+  - p_switch.c:253 — Three copies (253, 265, 277) differ only in the
+    texture field and the top/middle/bottom enum
+  - p_doors.c:373 — EV_DoLockedDoor's three lock cases repeat the same
+    test that a comment (237) says one test could cover
+  - p_ceilng.c:127 — T_MoveCeiling relies on unmarked switch
+    fall-through
+  - p_floor.c:62 — T_MovePlane has four near-identical move-and-revert
+    branches that differ on purpose, with //return…
+  - p_plats.c:62 — T_MovePlane's floorOrCeiling and direction are bare
+    ints at every call site
+  - p_plats.c:206 — The two 'and change' cases both needed the same two
+    patches (low seeded, DOOM-0372 frontsector guard)
+  - p_floor.c:524 — 'Is this line really two-sided?' is answered four
+    ways, and DOOM-0372/0399 patched them one at a time
+  - p_lights.c:140 — maxtime and mintime are bit masks, not durations
+  - p_spec.c:1229 — EV_DoDonut depends on unstated geometry: s1 is the
+    hole, s2 the ring, s3 the outer sector
+  - p_tick.c:168 — The 'at least one tic has run' test depends on
+    P_SetupLevel (p_setup.c:793) setting viewz = 1
+  - Not listed above (14): p_ceilng.c:262, 333; p_doors.c:42, 207, 243,
+    280; p_plats.c:219; p_spec.c:1, 67, 134, 283; p_spec.h:247, 334;
+    p_switch.c:313.
+  Ledger rows: readability-b 117-125, 127, 129, 132-136, 139-145,
+    149-150, 164, 312, 316.
+  Also closes: DOOM-0465, DOOM-0466.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the door, lift and switch code easier to follow.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0700] **Full review batch 37: gameplay readability: movement, map utilities, setup, bot.**
+  Review type: Debt.
+  Batch 37 of 43. 26 findings, plus 3 merged duplicates.
+  - bot_play.c:377 — BOT_Think is 168 lines: fight, fetch, explore
+    branches plus a stats block and wall-repel/unstick…
+  - bot_play.c:398 — The tic counter advances inside the condition
+  - bot_play.c:175 — On a map with more than 4096 sectors the explore
+    branch silently returns 'nowhere new' and the bot…
+  - p_user.c:97 — onground is a file-level global with no explanation
+  - p_user.c:99 — Dead viewz assignment and ceiling clamp, overwritten
+    at 104
+  - p_user.c:252 — The chainsaw lunge has no comment explaining the
+    special handling
+  - p_user.c:41 — NUMCOLORMAPS is also 32 in r_main.h:86; two hand-kept
+    definitions
+  - p_setup.c:452 — A break sits outside the switch so it leaves the for
+    loop, stopping all later things after the first…
+  - p_setup.c:845 — The REJECT-matrix load is a 25-line braced block
+    inside P_SetupLevel (about 150 lines)
+  - p_maputl.c:616-628 — The same seven-line comment and capped append
+    appear again at 690-702
+  - p_maputl.c:71-88 — Three hand-kept 'which side of a line' routines
+    have diverged
+  - p_sight.c:116 — Locals opentop and openbottom hide same-named
+    globals from p_local.h:176 that P_LineOpening fills
+  - p_map.c:829 — The 'two-sided flag without a back sector is a wall'
+    rule is hand-copied in p_map.c:923, p_sight.c:179…
+  - p_map.c:746 — In P_SlideMove the label stairstep sits inside an if
+    block but is jumped to from 707 and 760, and retry…
+  - Not listed above (12): bot_play.c:162, 448; level_bounds.h:70;
+    p_local.h:45; p_map.c:334, 945; p_maputl.c:255; p_setup.c:387, 628;
+    p_sight.c:39, 241; p_user.c:283.
+  Ledger rows: readability-b 62-63, 65-66, 98-101, 105-106, 108-112,
+    114, 159-163, 168, 171-174, 310, 325, 327.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the movement, map-loading and test-bot code easier to follow.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0701] **Full review batch 38: menu code readability and the m_menu.c split.**
+  Review type: Debt.
+  Batch 38 of 43. 22 findings, and 1 earlier item.
+  - m_menu.c:2816 — M_DrawDevMenu and M_DrawCrispMenu each hold their
+    own copy of the scroll-window arithmetic and have… (HIGH)
+    [DOOM-0571]
+  - hu_stuff.c:701 — In HU_Ticker the chat receive block is nested seven
+    deep
+  - hu_stuff.c:710 — The chatchar byte is overloaded for destinations
+    and characters
+  - hu_stuff.c:110 — A crude name (message_dontfuckwithme)
+  - hu_lib.h:57 — Comment says 'whether this line needs to be udpated'
+    (typo) and the name is unclear
+  - dstrings.c:35 — NUM_QUITMESSAGES is 22 but the initialiser has only
+    21 strings (three missing commas merge strings)
+  - m_menu.c:3257 — A duplicated block in m_menu.c (dup candidate
+    confirmed)
+  - m_menu.c:1563 — Several hand-kept copies of one rule: fps corner
+    clamp (1563/1782), %4 wrap (3042), showMessages clamp…
+  - m_menu.c:1353 — m_menu.c re-declares about 20 rb_*/mt_* prototypes
+    by hand instead of including menu_text.h
+  - m_menu.c:506 — RendererDef, RendererMenu, renderer_e, rm_*,
+    M_RendererMenu and M_DrawRendererMenu mean different things…
+  - m_menu.c:3909 — Several hand-kept answers to 'who draws this menu's
+    labels' [DOOM-0448]
+  - m_menu.c:3279 — M_Responder is 380 lines (3279-3661)
+  - m_cheat.c:59 — cht_CheckCheat and cht_GetParam rely on an
+    undocumented scrambled sequence encoding (0, 1, 0xff markers)
+  - Not listed above (9): hu_lib.c:39; hu_lib.h:30; hu_stuff.c:540, 836;
+    m_menu.c:1, 882, 2528, 3804, 3984.
+  Ledger rows: readability-b 41-44, 50-58, 195-197, 199, 201-203, 205,
+    223.
+  Also closes: DOOM-0448.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the menu code easier to follow and split its one huge file.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0702] **Full review batch 39: intermission, status bar, finale and automap readability.**
+  Review type: Debt.
+  Batch 39 of 43. 31 findings, plus 1 merged duplicate.
+  - st_stuff.c:640 — In ST_Responder (519-747) the if/else if cheat
+    chain ends at 638 and the rest is hard to follow
+  - st_stuff.c:783 — In ST_updateFaceWidget the numbers 10, 9, 8, 7, 6,
+    5 are unnamed priority levels
+  - st_stuff.c:845 — The loop counter i is reused as the 'turn right'
+    flag
+  - st_stuff.c:754 — oldhealth here is a cache key local to
+    ST_calcPainOffset but looks like the global
+  - st_stuff.c:948 — The literal 1994 is paired with st_lib.c:136 if
+    (num == 1994); two hand-kept copies of a sentinel
+  - st_stuff.c:1261 — For a weapon with am_noammo this indexes one slot
+    past the ammo array
+  - st_stuff.c:1357-1373 — The ammo Y values for slots 2 and 3 are 191
+    and 185, an irregular order with no comment
+  - st_stuff.c:1193 — The load order in ST_loadGraphics must match
+    ST_TURNOFFSET, ST_OUCHOFFSET, ST_EVILGRINOFFSET…
+  - am_map.c:685 — cheating is a 3-state counter, not a boolean
+  - wi_stuff.c:1135-1219 — Four near-identical blocks (kills, items,
+    secrets, frags) in WI_updateNetgameStats
+  - wi_stuff.c:497-508 — The guard pair gamemode == commercial /
+    wbs->epsd > 2 is repeated in WI_initAnimatedBack…
+  - wi_stuff.c:1535 — WI_loadData is 174 lines of asset-name strings
+    with one nested branch (nesting 6)
+  - wi_stuff.c:304 — The statics cnt, bcnt, cnt_*, ng_state, sp_state,
+    dm_state and state are all 'counter' or 'state' across…
+  - wi_stuff.c:560 — The comment 'gawd-awful hack for level anims' says
+    it is a hack but not why
+  - wi_stuff.c:782 — Level 8 is the secret level; last = (wbs->last ==
+    8) ? next-1 : last has no explaining comment
+  - Not listed above (16): am_map.c:947; f_finale.c:107, 263, 411, 419,
+    551, 652; f_wipe.c:51; st_stuff.c:1056, 1076; wi_stuff.c:376, 641,
+    692, 1007, 1103, 1612.
+  Ledger rows: readability-b 182-183, 185, 187-191, 193-194, 209-210,
+    213-222, 224-226, 237-242, 333.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the level-end screen, status bar, ending text and map screen code easier to follow.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0703] **Full review batch 40: game loop and netgame readability, and the D_DoomMain split.**
+  Review type: Debt.
+  Batch 40 of 43. 26 findings, and 1 earlier item.
+  - i_net.c:237 — static int first=1; / printf("len=%d:p=[0x%x 0x%x]
+    \n", c, *(int*)&sw, *((int*)&sw+1)); — This prints…
+  - d_main.c:791 — Four hand-kept lists of IWAD names answer overlapping
+    questions
+  - g_game.c:1346 — G_DoCompleted has two copies of the episode-end
+    logic, the second dead [DOOM-0449]
+  - d_main.c:1356 — D_DoomMain is 470 lines doing flag parsing,
+    subsystem init, WAD gating and demo/record/load/title choice
+    [DOOM-0449]
+  - d_main.c:413 — A 186-line function a stranger loses the thread in
+  - g_game.c:1575 — G_DoLoadGame has three copies of the same refusal
+    tail (free buffer, set GGLOADFAIL, print, title…
+  - d_net.c:379 — The name 'gametime' is not a game time
+  - d_net.c:510 — The setup packet reuses packet fields for other data
+    with no comment
+  - g_game.c:416 — The mouse-forward and strafe double-click blocks
+    (416-437, 443-464) are copies that have drifted
+  - d_main.c:467 — The run-one-game-tic sequence (advancedemo check,
+    M_Ticker, G_Ticker, gametic++) is written three times
+  - g_game.c:1713 — The -cdrom save-path rule is written in four places
+  - Not listed above (15): d_main.c:217, 919, 1438; d_net.c:177, 543;
+    doomdata.h:206; doomdef.c:25; doomdef.h:1; g_game.c:281;
+    i_net.c:194, 221, 306; m_fixed.c:62; m_random.c:56; m_swap.h:57.
+  Ledger rows: readability-a 258-260, 262; readability-b 1-6, 11, 17-24,
+    26, 227-228, 243-244, 246-247.
+  Also closes: DOOM-0449.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the main loop and multiplayer code easier to follow and split the start-up function.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0704] **Full review batch 41: save, config, WAD, video and sound readability.**
+  Review type: Debt.
+  Batch 41 of 43. 31 findings, plus 1 merged duplicate.
+  - p_saveg.c:274 — The world block's layout (7/3/5 shorts) is written
+    three times: P_ArchiveWorld, P_UnArchiveWorld and the… (HIGH)
+  - i_sound.c:98 — SAMPLECOUNT, BUFMUL, MIXBUFFERSIZE, SAMPLESIZE and
+    SOUND_INTERVAL are used only in the dead SNDINTR code… [DOOM-0572]
+  - i_sound.c:697 — This is a bare 44100 beside SAMPLERATE (44100, line
+    112)
+  - i_video.c:1220 — if (devparm) ... screens[0][
+    (SCREENHEIGHT-1)*SCREENWIDTH + i] = 0xff; — The draw writes dots
+    into the…
+  - i_video.c:598 — I_GetEvent holds about 170 lines of debug hotkeys
+    inside one case
+  - i_video.c:290 — This function mixes the ev_joystick fill, the key
+    edges, debug toggles (wireframe, flashlight, RT view)…
+  - s_sound.c:868 — Map 8 is special-cased with no comment
+  - p_saveg.c:606 — Nothing says what a thinker with a NULL function is
+    (stasis)
+  - p_saveg.c:637 — Seven near-identical archive blocks, with seven
+    matching read blocks in P_UnArchiveSpecials
+  - p_saveg.c:89 — Names 'Need' and 'Room' read as pure checks
+  - m_misc.c:432 — A hand-kept copy of the string-or-number test
+  - m_misc.c:130 — M_WriteFileAtomic and M_SaveDefaults are two copies
+    of write-temp, fsync, replace
+  - w_wad.c:370-403 — W_Reload's directory read repeats W_AddFile's WAD
+    branch (268-303)
+  - m_misc.c:701-738 — Each clamp fallback (15, 8, KEY_RIGHTARROW, ','
+    ...) restates that setting's default from the defaults[]…
+  - m_misc.c:594-672 — M_LoadDefaults' parse loop is long enough that a
+    stranger loses the thread
+  - Not listed above (16): i_sound.c:185; i_video.c:1210, 1297, 1359;
+    m_misc.c:681; mus2mid.c:186, 309; p_saveg.c:565, 767; s_sound.c:537,
+    831; w_wad.c:319, 337, 816, 830; z_zone.h:76.
+  Ledger rows: readability-a 245-246, 248-254, 265, 267-269, 271, 323;
+    readability-b 29-37, 39-40, 151-155, 157.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Make the save, settings, game-data, screen and sound code easier to follow.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0705] **Full review batch 42: build and packaging scripts: duplication and comments.**
+  Review type: Debt, Document.
+  Batch 42 of 43. 18 findings, and 2 earlier items.
+  - Makefile:414-520 — The shader include graph is kept by hand in about
+    15 separate dependency rules
+  - build-appimage.sh:66 — A second copy of the 'download and check
+    SHA-256' helper in mingw-deps.sh:78, and the two have diverged
+  - ci-local.sh:236 — The boot-smoke command exists three times and the
+    copies differ
+  - ci-local.sh:214 — A long function in ci-local.sh where the thread is
+    lost
+  - windows-smoke.sh:28-35 — The exit-3 entry holds a story: a
+    reproduction, a measurement, and a retracted theory
+  - Not listed above (13): Makefile:10, 27, 412; ab_capture.sh:34;
+    build-appimage.sh:33; ci-local.sh:36, 96; release.sh:168;
+    windows-build.sh:26; windows-dlls.sh:12; windows-smoke.sh:6, 16, 48.
+  Ledger rows: readability-b 248-265.
+  Also closes: DOOM-0452, DOOM-0260.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Remove copied steps from the build and release scripts and fix their comments.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
+- 📋 [DOOM-0706] **Full review batch 43: Python tools: duplication and docstrings.**
+  Review type: Debt, Document.
+  Batch 43 of 43. 24 findings, plus 1 merged duplicate.
+  - make_bringup_hero.py:5 — The docstring says one thing but the code
+    builds cos*cos bump relief for normal, height and AO maps
+  - make_dirt.py:69 — A comment describes more than the code does: the
+    code only multiplies by grainm
+  - hero_ao.py:59 — The materials.csv column indexes are bare numbers
+    here and in relevel_height.py:49 (col[8], len(col) <…
+  - make_demo_fixture.py:19 — The docstring's usage omits the walkfire
+    case that CASES has
+  - make_demo_fixture.py:21 — A comment is stale: make_map_fixture.py
+    now exists and uses this file's walk demos
+  - make_wad_fixture.py:210 — The mode set is hand-kept in four places:
+    docstring table, this tuple, usage string, and the if mode ==…
+  - make_wad_fixture.py:117 — build is a 160-line chain of independent
+    if mode == blocks that each reassign lumps
+  - stage_hero.py:41 — The nrm regex in MAP_RULES is dead; pick_normal
+    handles it
+  - Not listed above (16): ab_diff.py:39; hero_ao.py:11, 39;
+    make_bringup_hero.py:17; make_dirt.py:28, 33, 42;
+    make_map_fixture.py:153, 374, 424; make_wad_fixture.py:137;
+    pbr_derive.py:191, 348; stage_hero.py:60, 75; wad_seg_probe.py:48.
+  Ledger rows: bugs 108; readability-b 266-289.
+  Re-verify each finding against current source before fixing
+    (close-findings § 2); details in
+    docs/private/full-review-2026-11-28/ledger/ (local only).
+  **Layman:** Tidy the art and test-fixture tools and fix their descriptions.
+  Kind: refactor.
+  Source: full-review-2026-11-28.
+
 ## 0.9.0 — What a player meets is correct
 
 Defects a player can actually hit: crashes, hangs, lost saves, wrong pixels,
@@ -11534,18 +13127,24 @@ defect visible before a player finds it.
 
 - 📋 [DOOM-0150] **Refresh DOOM-0027 hi-res spec's drifted v_video.c line citations (its own implementation shifted them).**
   Surfaced during DOOM-0147 cold-eyes. docs/specs/DOOM-0027-hires.md cites v_video.c symbols at pre-implementation lines that drifted when DOOM-0027 itself landed: primary table cites already corrected 2026-06-30 (V_DrawPatch :204->:223, V_DrawPatchFlipped :271->:298, V_CopyRect def :158->:162; INV_ASPECT_RATIO :107->:110). REMAINING to verify+fix: the inline refs elsewhere in that doc (V_CopyRect blit :187-188; the :158/:158-166/:173-178/:464 prose refs; V_DrawBlock def :405/blit :428; the :489-492-style alloc cites) — not re-verified yet, so left for a dedicated pass rather than guessed. Low priority (the spec is shipped/frozen; this is doc hygiene). Cross-ref: DOOM-0147-widescreen.md cites the same functions at current lines.
+  Placed in DOOM-0691 (full-review batch 28 of 43); do it in that
+    batch's session.
   **Layman:** An older design document points at line numbers in a code file that have since moved, so anyone cross-reading it lands in the wrong spot. Tidy the line references so the doc matches the current code.
   Kind: doc-fix.
   Source: cold-eyes-2026-06-30 (DOOM-0147 spec review, lane 2).
 
 - 📋 [DOOM-0167] **Reconcile DOOM-0008 spec drift against the shipped renderer seam + DOOM-0009 §2 settings model.**
   Surfaced by the 2026-07-04 cold-eyes loop while reconciling DOOM-0057/0081; deferred out of that bundle to keep those edits surgical. Pre-existing DOOM-0008 (docs/specs/DOOM-0008-3d-renderer.md) drift, all doc-side only (no code change): (1) HIGH — the C/C++ seam is described as a single `extern "C" const renderer_backend_t* R_VulkanBackend(void)` accessor (~lines 129, 399, 403), but the shipped seam is a `renderer_backend_t backends[RB_NUMMODES]` table populated with the `RB_Vulkan_*` function set (`RB_Vulkan_Available/Init/SetResolution/RenderView/SetOverlay/Present/Shutdown`) plus the `RB_VulkanProbe` probe (r_backend.c:69,221,297; r_backend.h:57) — no `R_VulkanBackend` symbol exists. (2) MEDIUM — the settings model (Renderer:3D single option; RB_RASTER3D/RB_RT3D as auto-detected HW tiers, ~lines 23/70/172-187) is superseded by DOOM-0009 §2's 2026-06-27 tier×RT model (Classic/Solid/Ultra tier + orthogonal RT On/Off); DOOM-0008 carries no forward-pointer, so it reads as the current contract. Add a 'settings model superseded by DOOM-0009 §2' banner. (3) MEDIUM — the single config key `renderer`↔`rendermode` persistence (~lines 186-187) is stale: DOOM-0009 §2 records tier + RT toggle + upscaler each persist as separate m_misc.c defaults. (4) LOW — `R_SetupFrame` cited r_main.c:830-863; actual definition is r_main.c:867 (symbol correct, line-range drift). (5) LOW/open — verify whether `RB_RenderPlayerView`/`RB_Present` (~lines 364,366) are real generic-dispatcher names or should be the `RB_Vulkan_*` variants.
+  Placed in DOOM-0691 (full-review batch 28 of 43); do it in that
+    batch's session.
   **Layman:** An older design doc (DOOM-0008) describes some renderer plumbing and menu behaviour that has since changed; bring its wording back in line with the code and the newer path-tracer doc.
   Kind: doc-fix.
   Source: cold-eyes-2026-07-04 (DOOM-0008/0009 review, pre-existing drift outside DOOM-0057/0081 scope).
 
 - 📋 [DOOM-0168] **DOOM-0009 path-tracer spec readability pass (collapse §2 tier×RT restatement, add TOC, split §4.4 run-ons).**
   Deferred structural/readability nits in docs/specs/DOOM-0009-path-tracer.md, surfaced (again) by the 2026-07-04 cold-eyes loop and held out of DOOM-0081 as too large for a surgical doc-fix: (1) §2's tier×RT 'ray tracing is orthogonal to the tier' contract is restated 3-4x across the intro bullets, the 'orthogonal' paragraph, the 'Scope' paragraph and the 'In Stage 2 specifically' paragraph (~lines 40-116) — collapse to one canonical statement without losing the menu-rework / INV-9 / scope nuances (this is the un-done DOOM-0081 item 5). (2) No TOC/Contents anchor list on a ~470-line doc (sibling DOOM-0008 has one) — add one. (3) §4.4's integrator paragraph is one dense >40-word nested run-on — split into a bulleted pipeline. All clarity/structure only; no contract change. Do these as one pass, then a cold-eyes confirm.
+  Placed in DOOM-0691 (full-review batch 28 of 43); do it in that
+    batch's session.
   **Layman:** Tidy the path-tracer design doc so it is quicker to read: remove a few paragraphs that repeat the same point, add a table of contents, and break up a couple of very long sentences. No change to what it specifies.
   Kind: doc-fix.
   Source: cold-eyes-2026-07-04 (DOOM-0009 review, deferred structural nits incl. DOOM-0081 item 5).
@@ -11591,6 +13190,9 @@ defect visible before a player finds it.
   Kind: test.
   Source: debt-sweep-2026-07-26.
   Progress (2026-07-26, /test-audit): the item's claim that all four are "pure input validation and CPU-testable" was checked per function and is only partly right — sizing the work before it starts. Cheap in this harness (single TU + a stub or two, mus2mid_test is the model): w_wad.c:206-219 W_AddFile and the twin W_Reload check at :284-296 — w_wad.c pulls only i_system.h/z_zone.h, I_Error is a plain extern (stub it), Z_Malloc/Z_Free are trivially faked; and s_sound.c:293-296 (the >=NUMSFX bound), a pure comparison against a compile-time constant. Moderate: i_net.c:235 PacketGet — the check is inline in a function that calls recvfrom(), so it needs a socketpair() fake or a small extract-the-bound-check refactor first. NOT cheap: d_net.c:277 GetPackets (needs a fake transport plus nodeingame/playeringame engine state) and d_main.c:1356 -warp (the guard sits inside the ~1000-line D_DoomMain; testing it means extracting the argv parse into its own function). Suggest taking the three cheap ones first — they are most of the security value for a fraction of the work.
+  Full review 2026-11-28 found this again: DOOM-0240 — DOOM-0240's text
+    looks partly stale: net_bounds_test and… Placed in DOOM-0668
+    (full-review batch 5 of 43); do it in that batch's session.
 
 - 📋 [DOOM-0241] **Write INV conformance tests for the shipped renderer specs now the CI-has-no-WAD gate is gone.**
   Only nee_sampling_test.cpp references an INV. DOOM-0026 (spec:290-319) and DOOM-0008 (spec:426-471) are both shipped and both defer their conformance test to "gated on CI having a WAD" — that gate no longer exists: build.yml installs freedoom and boots the engine headless (DOOM-0203). CPU-testable today: DOOM-0026 INV-1/INV-3, DOOM-0008 INV-3/INV-5, DOOM-0181 INV-9 (push-constant layout), the rb_fog 0..3 clamp.
@@ -11616,6 +13218,8 @@ defect visible before a player finds it.
   Kind: audit-fix.
   Source: debt-sweep-2026-07-26.
   Finding (2026-07-26): re-ran cppcheck by hand with -I/usr/include/SDL2. The missing include path is NOT the whole story -- it then fails with `internalAstError: AST broken, 'toDst' doesn't have a parent` at r_vulkan.cpp:4752 (a vkCmdPipelineBarrier call with a std::vector .data() argument). So cppcheck's C++ frontend cannot parse this TU regardless of includes; routing the file to clang-tidy is the realistic path to coverage.
+  Placed in DOOM-0677 (full-review batch 14 of 43); do it in that
+    batch's session.
 
 - 📋 [DOOM-0249] **Decide a policy for the ~1000 cppcheck style findings on id Software's 1997 tree.**
   The full audit returned 2291 findings; ~1000 are cppcheck style on the original engine (316 staticLinkage, 219 variableScope, 93+68 constPointer, 64 unusedFunction). None were fixed in the debt sweep: mass-editing id's code violates the surgical-edit rule and would bury real signal in churn. Needs a deliberate policy — an .audit_allowlist.json baseline suppressing these rules on the pre-fork files so NEW findings stand out, versus a one-off cleanup sweep. Prefer the baseline.
@@ -11625,6 +13229,8 @@ defect visible before a player finds it.
 
 - 📋 [DOOM-0260] **packaging/release.sh duplicates the Windows cross-build block from windows-build.sh.**
   release.sh:80-109 repeats windows-build.sh:30-59 inline; call the script instead so one edit covers both paths.
+  Placed in DOOM-0705 (full-review batch 42 of 43); do it in that
+    batch's session.
   **Layman:** Two copies of the same build steps can drift apart.
   Kind: refactor.
   Source: indie-review-2026-07-26 build-ci-packaging.
@@ -11637,6 +13243,8 @@ defect visible before a player finds it.
 
 - 📋 [DOOM-0262] **Extract a shared helper for the near-identical text and cursor pipeline builders.**
   r_vulkan.cpp:4994-5078 and 5187-5240 build the same simple pipeline shape twice.
+  Placed in DOOM-0692 (full-review batch 29 of 43); do it in that
+    batch's session.
   **Layman:** About ninety lines of near-identical setup code exist twice.
   Kind: refactor.
   Source: indie-review-2026-07-26 vk-frame.
@@ -12114,6 +13722,10 @@ defect visible before a player finds it.
     used the old floor. Needs a decision first: was the rise to ~6x
     meant, or should 0.047 be re-derived? queued: user chose fix later
     2026-11-04.
+  Full review 2026-11-28 found this again: pt_common.glsl:62 — The sun
+    ray was removed (DOOM-0289, see pathtrace.comp:891-898), so… Placed
+    in DOOM-0685 (full-review batch 22 of 43); do it in that batch's
+    session.
   **Layman:** Some notes written next to the fog code describe old numbers, so the next person to read them gets the wrong idea.
   Kind: doc-fix.
   Source: cold-eyes-2026-08-03 (DOOM-0310's gate, surfaced by all five lanes).
@@ -12713,6 +14325,9 @@ defect visible before a player finds it.
   FLASHLIGHT_COS_IN 0.92. Different shape and a wider beam. Calling
   the generated curve changes what the torch looks like, so it needs a
   look call or a Workbench re-fit to the shipped constants.
+  Full review 2026-11-28 found this again: svgf_temporal.comp:56 — The
+    code never calls temporalAlpha. Placed in DOOM-0671 (full-review
+    batch 8 of 43); do it in that batch's session.
   **Layman:** The project's rule is that every tuning curve in the ray-tracing shaders must come from a generated file, so it can be re-fitted in one place. Four of those generated curves are never actually called — the shaders re-derive them inline instead, and two have already drifted to different numbers.
   Kind: fix.
   Source: review-code 2026-09-01, lane shaders-post.
@@ -12749,6 +14364,8 @@ defect visible before a player finds it.
   Open question worth settling first: is the region coordinate space meant to be
   the cropped frame? If callers have been reading coordinates off full-frame
   screenshots, previously-quoted region numbers measured the wrong rows.
+  Placed in DOOM-0677 (full-review batch 14 of 43); do it in that
+    batch's session.
   **Layman:** This is the script the project uses to decide whether a visual change worked, and its numbers are copied into specs as proof. It measures how much the test harness wobbles using only one of the two pictures it compares, so wobble in the other picture is counted as a real effect.
   Kind: fix.
   Source: review-code 2026-09-01, lane asset-tooling.
@@ -12787,6 +14404,8 @@ defect visible before a player finds it.
       SIGNED and used unvalidated. A negative value does not raise, because Python
       indexes from the end, so a malformed patch silently decodes garbage or
       composites the wrong patch into a shipped material set.
+  Placed in DOOM-0677 (full-review batch 14 of 43); do it in that
+    batch's session.
   **Layman:** Two problems in the offline tool that builds the high-definition textures. Pointed at the wrong game file it skips every texture, prints ‘wrote maps’ and reports success — after which the game quietly falls back to the old art. And its rule for deciding which texels glow has drifted from the engine's own copy, in a way that makes DOOM's lit computer panels come out black.
   Kind: fix.
   Source: review-code 2026-09-01, lane asset-tooling.
@@ -12838,6 +14457,8 @@ defect visible before a player finds it.
   sharp-bilinear, which smooths texel seams, while Classic presents
   through SDL with nearest filtering. The sharp-bilinear is deliberate
   and documented in overlay.frag, so the spec is the side to change.
+  Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
+    batch's session.
   **Layman:** The review found places where a design document and the code disagree and the DOCUMENT is the wrong one — including a roadmap item whose main piece of evidence turns out not to exist. These need correcting so the next reader is not misled, but none of them is a code change.
   Kind: doc-fix.
   Source: review-code 2026-09-01, multiple lanes.
@@ -13008,6 +14629,8 @@ defect visible before a player finds it.
   Note the related but distinct DOOM-0415, which records that no FINGERPRINT ledger
   exists at all, so none of these 118 prose records suppresses anything in
   audit_run.
+  Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
+    batch's session.
   **Layman:** The project keeps a list of checker warnings that were investigated and found harmless, so nobody re-investigates them. Three of those entries describe code that was deleted on 2026-09-01 — so the list now tells a future reviewer to ignore something that is not there.
   Kind: doc-fix.
   Source: review-code 2026-09-01 lane game-loop; verified against current source.
@@ -13121,6 +14744,11 @@ defect visible before a player finds it.
   matters is a `\` profiler A/B at the SAME render scale: a phase
   accidentally moved behind the fence shows up as fenceWait rising and
   build falling, NOT as a wrong image.
+  Full review 2026-11-28 found this again: r_vulkan.cpp:12262 — About
+    490 lines of raster recording (shadow, scene, SSAO, bloom…;
+    r_vulkan.cpp:10500 — 700 lines. A stranger loses the thread at the
+    125-line push-constant… Placed in DOOM-0693 (full-review batch 30
+    of 43); do it in that batch's session.
   **Layman:** The two functions that draw every frame are enormous — over 1,800 lines between them. The work inside them already has names, because the performance profiler measures it in labelled chunks; those chunks just are not separate functions.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 5.
@@ -13159,6 +14787,10 @@ defect visible before a player finds it.
   D_BothGamesPresent splice, which index MainMenu/mainLabels in lockstep.
   Verify by booting both IWADs and walking every menu, plus -devmenu
   captures.
+  Full review 2026-11-28 found this again: m_menu.c:3909 — Several
+    hand-kept answers to 'who draws this menu's labels'. Placed in
+    DOOM-0701 (full-review batch 38 of 43); do it in that batch's
+    session.
   **Layman:** The menu file has grown into five unrelated programs sharing one file — saving games, video settings, the developer menu, the game chooser and the main menus. They do not talk to each other, but changing one recompiles all of them, and the mixing has already forced a workaround.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 12.
@@ -13194,6 +14826,11 @@ defect visible before a player finds it.
   parse blocks write, so a mis-split changes what the game boots into.
   Verify with the 68-map sweep, the five demo fixtures, -bootsmoke on both
   IWADs, and a launch with -iwad / -warp / -loadgame / -record each once.
+  Full review 2026-11-28 found this again: g_game.c:1346 — G_DoCompleted
+    has two copies of the episode-end logic, the second dead;
+    d_main.c:1356 — D_DoomMain is 470 lines doing flag parsing,
+    subsystem init, WAD… Placed in DOOM-0703 (full-review batch 40 of
+    43); do it in that batch's session.
   **Layman:** The game's startup function does nine unrelated things in one long stretch. Two rules about what must happen before what are written only as comments in the middle of it — and both have been got wrong before.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 11.
@@ -13287,6 +14924,10 @@ defect visible before a player finds it.
   loop (all 26 binaries take 1.06 s). LEFT: ci-local.sh as a hand mirror
   of build.yml; r_vulkan.cpp recompiling on every shader edit (needs an
   extern header for the .spv blobs).
+  Full review 2026-11-28 found this again: windows-build.sh:26 — The
+    staged-deps path is written in four places: mingw-deps.sh:42…
+    Placed in DOOM-0705 (full-review batch 42 of 43); do it in that
+    batch's session.
   **Layman:** The script that packages a Windows release duplicates another script almost line for line, including the text players read. And the check that tells us "this compiles for Windows" uses a different C++ version than the real build does, so it is not checking what it claims to.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 14.
@@ -13297,6 +14938,8 @@ defect visible before a player finds it.
   underlying constraint. Say which warning (presumably -Wmaybe-uninitialized
   failing to see that every stair type sets both) and confirm it by removing
   the line and rebuilding at -O2. If the warning no longer fires, the line goes.
+  Placed in DOOM-0699 (full-review batch 36 of 43); do it in that
+    batch's session.
   **Layman:** One line of 1997 code quiets a compiler warning without saying why; either explain it or remove it.
   Kind: review-fix.
   Source: field-pass-2026-09-27 (coding.md §1.2, for the claude-config session).
@@ -13307,6 +14950,8 @@ defect visible before a player finds it.
   coding.md §8 names unexplained numbers an anti-pattern. Spell them with
   TICRATE. The value is unchanged, so demo sync is unaffected, but prove it
   with the per-tic A/B anyway.
+  Placed in DOOM-0699 (full-review batch 36 of 43); do it in that
+    batch's session.
   **Layman:** Two door timers use the raw number 35 where the game already has a named constant for it.
   Kind: review-fix.
   Source: field-pass-2026-09-27 (coding.md §8, for the claude-config session).
@@ -13318,6 +14963,8 @@ defect visible before a player finds it.
   assertion to print expected and received. Convert the comparisons among the
   bare calls to a value-printing form, adding a floating-point and a string
   variant where needed. Leave the genuine predicates as they are.
+  Placed in DOOM-0668 (full-review batch 5 of 43); do it in that batch's
+    session.
   **Layman:** When a test fails it usually says what went wrong but not the numbers it saw, which makes failures slower to diagnose.
   Kind: review-fix.
   Source: field-pass-2026-09-27 (cpp.md § Tests, testing.md §6, for the claude-config session).
@@ -13330,6 +14977,8 @@ defect visible before a player finds it.
   declined merging them for that reason. coding.md §1.3 now requires a
   comment on each copy naming the promise. Add one line to each, naming the
   input that behaves differently. Comment-only, so no A/B is needed.
+  Placed in DOOM-0687 (full-review batch 24 of 43); do it in that
+    batch's session.
   **Layman:** Two lookup functions start from odd values on purpose, and nothing in the code warns a future editor not to tidy them.
   Kind: doc-fix.
   Source: field-pass-2026-09-27 (coding.md §1.3 as amended by claude-config b9bc284).
@@ -13353,6 +15002,8 @@ defect visible before a player finds it.
   were already pointing at the wrong code before the last part landed.
   Fix: replace each with the function or symbol it meant, per the project's
   no-line-numbers rule; a frozen record (a dated review row) keeps its citation.
+  Placed in DOOM-0691 (full-review batch 28 of 43); do it in that
+    batch's session.
   **Layman:** Several design documents point at code by line number, and the code has moved, so the pointers now land in the wrong place.
   Kind: doc-fix.
   Source: close-findings sweep 2026-09-28, DOOM-0441.
@@ -13412,6 +15063,8 @@ defect visible before a player finds it.
   Moving either makes existing saves or settings silently vanish for a player,
   which is breaking. Add the location to the saved-games and settings bullets.
   The edit changes what a conformer checks, so it goes through the gate.
+  Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
+    batch's session.
   **Layman:** The rule about what counts as a breaking change forgets one case: moving where saved games or settings are kept, which would make a player's saves seem to disappear.
   Kind: doc-fix.
   Source: field-pass-2026-09-28 (versioning.md § 3, for the claude-config session).
@@ -13466,6 +15119,8 @@ defect visible before a player finds it.
   visiting the remaining blocks for nothing. Not fixed in PR #1: a fix
   changes which thing a shot hits, so it needs the demo A/B harness and a
   crafted dense map. Options: stop the walk once full, or grow the list.
+  Placed in DOOM-0672 (full-review batch 9 of 43); do it in that batch's
+    session.
   **Layman:** In a very busy spot a bullet can sometimes miss a monster it should hit.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.
@@ -13479,6 +15134,8 @@ defect visible before a player finds it.
   when sidenum[1] == -1 would fix every reader at once. Not done in PR #1:
   the flag also feeds sound propagation and the automap, so the change
   needs the demo A/B harness before it lands.
+  Placed in DOOM-0672 (full-review batch 9 of 43); do it in that batch's
+    session.
   **Layman:** A broken map line is made safe in one place instead of many.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.
@@ -13489,6 +15146,8 @@ defect visible before a player finds it.
   newline as a split line. At end of file that line is complete. Also,
   unchanged by PR #1: the caller never drains the rest of a genuinely
   split line, so its tail is parsed as its own row on the next fgets.
+  Placed in DOOM-0669 (full-review batch 6 of 43); do it in that batch's
+    session.
   **Layman:** One rare hand-edited HD material file shape is wrongly refused.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.
@@ -13519,6 +15178,8 @@ defect visible before a player finds it.
   REJECT lump is about 512 MB. PR #1 moved the CPU copies to 64 bits.
   Suggested fix: pass numSectors 0 (cull off) from the host when
   g.numSectors > 65535. Low priority.
+  Placed in DOOM-0670 (full-review batch 7 of 43); do it in that batch's
+    session.
   **Layman:** On an impossibly huge map, the ray tracer could hide or show the wrong things; no real map is that big.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.
@@ -13540,6 +15201,10 @@ defect visible before a player finds it.
   specials (1, 26-28, 31-34, 117, 118) whatever the tag; mark sectors
   whose special is 10 or 14; decide the tag-0 case.
   queued: user chose fix later 2026-11-04.
+  Full review 2026-11-28 found this again: r_mesh.c:373 —
+    relief_mark_moving misses sector-special doors (10/14) and tag-0…
+    Placed in DOOM-0670 (full-review batch 7 of 43); do it in that
+    batch's session.
   **Layman:** In Ultra, a wall with real depth above some doors is built as if the door never moves, so it is left hanging in the air when the door opens.
   Kind: review-fix.
   Source: review-code 2026-11-04, lane 1 (MEDIUM); review-readability 2026-11-04, lane 1 lead.
@@ -13556,6 +15221,8 @@ defect visible before a player finds it.
   probe along -normal with RB_SectorAtPoint, or leave the wall flat when
   the clearance is under the deepest rectangle.
   queued: user chose fix later 2026-11-04.
+  Placed in DOOM-0670 (full-review batch 7 of 43); do it in that batch's
+    session.
   **Layman:** In Ultra, a wall carved with real depth can be carved deeper than the wall is thick, so bits of it show up on the far side.
   Kind: review-fix.
   Source: review-code 2026-11-04, lane 1 (MEDIUM).
@@ -13689,6 +15356,8 @@ defect visible before a player finds it.
     100000 depth tag, so sky behind a Spectre gets the invulnerability
     invert. Write the tag only where the old one is below 50000.
   queued: user chose fix later 2026-11-04.
+  Placed in DOOM-0671 (full-review batch 8 of 43); do it in that batch's
+    session.
   **Layman:** When a Spectre stands in front of a lamp in Solid or Ultra's faster view, the lamp's glow is drawn in the wrong place and too bright.
   Kind: review-fix.
   Source: review-code 2026-11-04, lane 3 (MEDIUM and three LOWs).
@@ -13781,6 +15450,8 @@ defect visible before a player finds it.
   2026-11-21: the model half of the hdLod finding is fixed under
   DOOM-0641 (a model hit takes its triangle's own UV rate). The
   uvScaleV half stands: the world's fw still reads uvScale alone.
+  Placed in DOOM-0669 (full-review batch 6 of 43); do it in that batch's
+    session.
   **Layman:** Four small faults: the brightness setting can silently do nothing, a settings table accepts junk, a rare seam on HD walls, and 3D pickups can sparkle.
   Kind: review-fix.
   Source: review-code 2026-11-04, lanes 1, 2 and 4 (LOW); review-readability 2026-11-04, lane 3 lead.
@@ -13941,6 +15612,12 @@ defect visible before a player finds it.
   - r_vulkan.cpp:6610 [LOW]: the full-extent viewport/scissor block is
     copied six times. One SetFullViewport(cb).
   queued: user chose fix later 2026-11-04.
+  Full review 2026-11-28 found this again: r_vulkan.cpp:2536 — The
+    sprite BLAS build info (2533-2539) is written again at 2809-2815;
+    r_vulkan.cpp:3163 — The SVGF binding shape is hand-kept in three
+    lists: counts[13] here…; r_mesh.c:249 — The seg direction, length,
+    normal and degenerate-seg guard appear in… Placed in DOOM-0695
+    (full-review batch 32 of 43); do it in that batch's session.
   **Layman:** The same small calculation is written out several times in the renderer's setup code, so a future fix can easily miss one copy.
   Kind: refactor.
   Source: review-readability 2026-11-04, lanes 1 and 2 (duplication).
@@ -13971,6 +15648,11 @@ defect visible before a player finds it.
     one. The comment at 119 says 'for the AO map' but roughness and
     metal use it too.
   queued: user chose fix later 2026-11-04.
+  Full review 2026-11-28 found this again: surface_detail.glsl:87 —
+    surfParallaxUV (lines 77-99) and hdParallaxUV…; pathtrace.comp:541 —
+    This is the muzzle-flash shadow ray (lines 541-547). Placed in
+    DOOM-0694 (full-review batch 31 of 43); do it in that batch's
+    session.
   **Layman:** The graphics-card programs repeat the same maths in several places, and some copies have already drifted apart.
   Kind: refactor.
   Source: review-readability 2026-11-04, lane 3 (duplication).
@@ -13992,6 +15674,11 @@ defect visible before a player finds it.
     Split into named stage helpers. Pin: bounds_wiring_test needs
     '!BuildHdSet(' in the body.
   queued: user chose fix later 2026-11-04.
+  Full review 2026-11-28 found this again: r_vulkan.cpp:7486 —
+    LoadHdMaterials is 421 lines with numbered steps 0-7, but the…;
+    r_mesh.c:1659 — RB_BuildSeepField (lines 1520-1802, 283 lines,
+    nesting 6) has… Placed in DOOM-0695 (full-review batch 32 of 43);
+    do it in that batch's session.
   **Layman:** Two long setup functions are laid out as numbered steps, but part of each sits outside the steps, where a reader would not look.
   Kind: refactor.
   Source: review-readability 2026-11-04, lanes 1 and 2 (long functions).
@@ -14025,6 +15712,12 @@ defect visible before a player finds it.
   - r_mesh.c:1966 [LOW]: atlas banner names walls and flats; sprite
     lumps are a third id range (numtextures + numflats + lump).
   queued: user chose fix later 2026-11-04.
+  Full review 2026-11-28 found this again: r_vulkan.cpp:3002 — The code
+    passes 256 (line 3069), and the comment block at 3050-3059…;
+    r_vulkan.cpp:7114 — Line 5098 is now 0, 0, inside a
+    descriptor-binding flags array; r_mesh.c:19 — The file header says
+    sky surfaces are omitted. Placed in DOOM-0683 (full-review batch 20
+    of 43); do it in that batch's session.
   **Layman:** Notes in the renderer's setup code describe how it used to work, so the next person to change it is misled.
   Kind: doc-fix.
   Source: review-readability 2026-11-04, lanes 1 and 2 (stale comments).
@@ -14060,6 +15753,14 @@ defect visible before a player finds it.
   - svgf_composite.comp:108 [LOW]: include list in the parenthesis is
     incomplete.
   queued: user chose fix later 2026-11-04.
+  Full review 2026-11-28 found this again: bake.comp:14 — The file now
+    does multi-bounce: pc.misc.w is giEnabled, and bounce…;
+    hd_surface.glsl:226 — The applyGrime docs say it applies to HD
+    surfaces only and that…; mesh.frag:74-77 — This comment says the eye
+    position is vertex-only and that "the rest…; mesh.frag:17-23 — No
+    Lambert term exists. Lines 513-520 say the Lambert key light was…
+    Placed in DOOM-0685 (full-review batch 22 of 43); do it in that
+    batch's session.
   **Layman:** Notes in the graphics-card programs say things the code no longer does, so someone could 'fix' working code to match them.
   Kind: doc-fix.
   Source: review-readability 2026-11-04, lane 3 (stale comments).
@@ -14094,6 +15795,8 @@ defect visible before a player finds it.
   - shadow.frag:41 [LOW]: models skip the alpha test; the reason is only
     in mesh.frag:431.
   queued: user chose fix later 2026-11-04.
+  Placed in DOOM-0694 (full-review batch 31 of 43); do it in that
+    batch's session.
   **Layman:** Some names say less or more than the code does, and some odd rules have no note saying why, so the next change could break them.
   Kind: refactor.
   Source: review-readability 2026-11-04, lanes 1-3 (names, unstated special cases).
@@ -14142,6 +15845,15 @@ defect visible before a player finds it.
     and has drifted once.
   - mesh.frag:229: main() is still about 470 lines (DOOM-0551 did not
     split it). Split by feature.
+  Full review 2026-11-28 found this again: r_vulkan.cpp:259 — Lines
+    259-270 repeat DeviceHasRT (1688-1700), the accel plus…;
+    mesh.frag:263 — This is 558 lines handling sky, id mapping, the HD
+    and bump tangent…; mesh.vert:22-37 — The push-constant block is
+    hand-copied from mesh.frag:78-98; bloom_extract_rt.comp:43-46 — The
+    tap-count / base / hi / threshold-each-then-average block is the…;
+    m_menu.c:2816 — M_DrawDevMenu and M_DrawCrispMenu each hold their
+    own copy of the… Placed in DOOM-0695 (full-review batch 32 of 43);
+    do it in that batch's session.
   **Layman:** Several rules exist as two hand-kept copies; a fix to one copy can silently miss the other.
   Kind: refactor.
   Source: review-code-perf-2026-11-09.
@@ -14170,6 +15882,10 @@ defect visible before a player finds it.
     buffer at :697), i_sound.c:253 (no I_Error now), d_main.c:475 (cap
     never binds), d_main.c:577 (empty sound calls).
   - m_menu.c:3755, :2053, :1908 (counts; also :2676).
+  Full review 2026-11-28 found this again: i_sound.c:98 — SAMPLECOUNT,
+    BUFMUL, MIXBUFFERSIZE, SAMPLESIZE and SOUND_INTERVAL are… Placed in
+    DOOM-0684 (full-review batch 21 of 43); do it in that batch's
+    session.
   **Layman:** Code comments that say the wrong thing; someone trusting them would change the wrong number.
   Kind: doc-fix.
   Source: review-code-perf-2026-11-09.
@@ -14182,6 +15898,8 @@ defect visible before a player finds it.
     reserve 6 x NUMPSPRITES vertices.
   - r_mesh.c:2846: one static warn latch is shared by two RB_BuildSprites
     calls with different room. One latch per call site.
+  Placed in DOOM-0670 (full-review batch 7 of 43); do it in that batch's
+    session.
   **Layman:** In a very crowded room the gun could vanish from view, and the warning about it may not print.
   Kind: fix.
   Source: review-code-perf-2026-11-09.
@@ -14200,6 +15918,8 @@ defect visible before a player finds it.
     purge the other. Copy the palette to a local first.
   - r_vulkan.cpp:1779: the probe does not require geometryShader, so a
     device lacking it may not fail loudly. Gate on it and I_Error.
+  Placed in DOOM-0669 (full-review batch 6 of 43); do it in that batch's
+    session.
   **Layman:** Four small suspected bugs found while reviewing speed; each needs checking before it is fixed.
   Kind: fix.
   Source: review-code-perf-2026-11-09.
@@ -14211,6 +15931,8 @@ defect visible before a player finds it.
   NULL. Found while answering the frameledger session's FLED-0070
   question; not seen to happen. Fix: check the pointer and skip the run or
   write a fixed stamp.
+  Placed in DOOM-0674 (full-review batch 11 of 43); do it in that
+    batch's session.
   **Layman:** The performance log's start time is written without checking that the clock gave a usable time.
   Kind: fix.
   Source: found-2026-11-13.
@@ -14275,6 +15997,8 @@ defect visible before a player finds it.
   and the last flush. Also, RL_BuildHeader pads inside the object
   ("%-12s" in its slot). That is valid JSON, but FLED-0001 section 4.1
   puts the padding after the closing brace. Check: run_ledger_test.
+  Placed in DOOM-0674 (full-review batch 11 of 43); do it in that
+    batch's session.
   **Layman:** If the game dies at the wrong moment while saving a frame-time recording, the file looks complete but holds the wrong start-of-run numbers.
   Kind: fix.
   Source: peer-review-experirays-2026-11-25.
@@ -14292,6 +16016,8 @@ defect visible before a player finds it.
   - pathtrace.comp's seed px.x + px.y*w + 1 + frame*2654435761 reuses
     pixel seeds across some frame pairs. Hash the frame separately.
   Check: an Ultra RT capture of a large map's far corner, before and after.
+  Placed in DOOM-0671 (full-review batch 8 of 43); do it in that batch's
+    session.
   **Layman:** Two small maths slips in the ray tracer could cause speckles or wrong shadows at the far edges of big levels.
   Kind: fix.
   Source: peer-review-experirays-2026-11-25.
@@ -14420,12 +16146,16 @@ against.
 
 - 📋 [DOOM-0223] **Hoist emitSecMapped out of the BuildRasterPointLights double loop (avoid WC readback).**
   r_vulkan.cpp:6548 re-reads write-combined emitSecMapped[e] inside the per-subsector x per-emitter loop though it's loop-invariant; DOOM-0170 warns against WC readback. Hoist es[staticN..emitN) to RAM once.
+  Placed in DOOM-0680 (full-review batch 17 of 43); do it in that
+    batch's session.
   **Layman:** A small performance nit in the light build loop; reads slow write-combined GPU memory repeatedly.
   Kind: perf.
   Source: indie-review 2026-07-23 (vulkan-rt-render, LOW).
 
 - 📋 [DOOM-0258] **Animated-texture retex dirties the whole static point-light cache every frame.**
   RB_UPD_RETEX sets staticLightsDirty unconditionally (r_vulkan.cpp:6656, 8027), re-running the O(subsectors x emitters) cull the DOOM-0170 split removed. Only dirty when the retexed face is emissive.
+  Placed in DOOM-0679 (full-review batch 16 of 43); do it in that
+    batch's session.
   **Layman:** Scrolling/animated wall textures make the renderer redo light work it already did.
   Kind: perf.
   Source: indie-review-2026-07-26 vk-frame.
@@ -14574,6 +16304,11 @@ against.
   project, which the user set up on 2026-11-17 for original
   ray-tracing methods. Not ranked against each other since
   docs/research/DOOM-0279-rt-frame-time-2026-11-15.md.
+  Full review 2026-11-28 found this again: pathtrace.comp:1891 — Traced
+    view misses its steady 30 FPS floor; megakernel is 31.01 ms of… Not
+    placed in a batch: this is the umbrella frame-rate goal; batches
+    15-17 (DOOM-0678 to DOOM-0680) are the review's concrete steps
+    toward it.
   **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
   Kind: perf.
   Lanes: renderer, shaders.
@@ -14900,6 +16635,8 @@ against.
   the hash answer and the linear answer and abort on any disagreement, then
   run the 68-map sweep and the demo fixtures. Remove the double-check once
   clean.
+  Placed in DOOM-0681 (full-review batch 18 of 43); do it in that
+    batch's session.
   **Layman:** Looking up anything in a WAD searches the whole file list from the end. Sprite setup does that once per sprite name, so a downloaded WAD with a lot of entries makes startup crawl.
   Kind: perf.
   Source: review-code 2026-09-01, lane wad-io; split out of DOOM-0400 on 2026-09-07.
@@ -15042,6 +16779,8 @@ against.
   script cannot tell success from a crash, and the figure is in 35 Hz
   tics, not frames per second. DOOM-0431's spec relies on demo1;
   anything that benchmarks needs a crafted or v110 demo.
+  Placed in DOOM-0674 (full-review batch 11 of 43); do it in that
+    batch's session.
   **Layman:** The built-in benchmark refuses the demos that come with the game, and when it does finish it exits as if it had crashed.
   Kind: fix.
   Source: ut-ants-review-2026-10-24.
@@ -15066,6 +16805,8 @@ against.
   the raster/rt profile print). Re-enabling `\\` or flipping `~`
   mid-interval prints stale sums, under the last frame's labels. A
   reading of the code by UT Ants, not observed.
+  Placed in DOOM-0670 (full-review batch 7 of 43); do it in that batch's
+    session.
   **Layman:** Turning the profiler off and on, or switching ray tracing, can make its next reading wrong.
   Kind: fix.
   Source: ut-ants-review-2026-10-24.
@@ -15076,6 +16817,8 @@ against.
   rb_profile; "RT-only; no-op under Classic/Solid" in i_video.c's `\\`
   handler; "profMs accumulates the four segment costs" in r_vulkan.cpp
   (there are now ten slots). All three checked present 2026-10-24.
+  Placed in DOOM-0684 (full-review batch 21 of 43); do it in that
+    batch's session.
   **Layman:** Some code comments still say the profiler only works with ray tracing on; it now works in both.
   Kind: doc-fix.
   Source: ut-ants-review-2026-10-24.
@@ -15208,6 +16951,10 @@ against.
   - v_video.c:235 (d_main.c:274): the status bar repaints byte by byte
     on every 3D frame. User 2026-11-09: measure first, change only if it
     is worth it. QUICK (row copy) / LARGER (cache).
+  Full review 2026-11-28 found this again: st_stuff.c:487 — Status-bar
+    BG buffer rebuilt from STBAR every 3D frame because d_main… Placed
+    in DOOM-0680 (full-review batch 17 of 43); do it in that batch's
+    session.
   **Layman:** Some drawing work in Solid's rasterised view is repeated or wasted; trimming it would make that view faster still.
   Kind: perf.
   Source: review-code-perf-2026-11-09.
@@ -15593,6 +17340,8 @@ against.
   - r_mesh.c: wall-light lookup by name, uncached.
   - r_vulkan.cpp: device memory properties re-queried per call.
   - the second sprite build and the FinalizeEmitters rewrite.
+  Placed in DOOM-0680 (full-review batch 17 of 43); do it in that
+    batch's session.
   **Layman:** Each frame, Solid and Ultra measure the distance from every piece of the map to every light, which is the largest processor cost left in busy levels.
   Kind: perf.
   Source: split-from-DOOM-0569-2026-11-13.
@@ -17218,6 +18967,10 @@ in CLAUDE.md describes.
 
   Sequence after the DOOM-0296 play-test, which may make it moot: if the
   snap reads fine at cap latency, this is not worth a dirty set.
+  Full review 2026-11-28 found this again: r_vulkan.cpp:4300 — Fog-light
+    cap rebake every 4 s for a never-settling mover, then… Placed in
+    DOOM-0679 (full-review batch 16 of 43); do it in that batch's
+    session.
   **Layman:** If any platform anywhere on the map is moving, opening a door makes the mist wait a few seconds to catch the torchlight instead of a fraction of one.
   Kind: enhancement.
   Source: in-session-2026-08-02.
@@ -18881,6 +20634,10 @@ in CLAUDE.md describes.
   this item (a second look at strength, flashlight on a white wall, the
   DOOM-0202 golden re-bless) were not asked again; the golden re-bless
   stays with DOOM-0202.
+  Full review 2026-11-28 found this again: r_vulkan.cpp:10728 —
+    Ray-traced bloom shows no measurable on/off difference at the… Not
+    reopened: unverified. DOOM-0666 (batch 3) traces the code first,
+    then the user looks; flip back only on verified evidence.
 
 - 📋 [DOOM-0360] **Widen the bloom halo — replace the single Gaussian with a mip pyramid.**
   bloom_blur.comp is ONE 9-tap separable Gaussian, sigma 2 texels at
@@ -19229,6 +20986,8 @@ in CLAUDE.md describes.
   docs/standards/renderer.md describes Solid as a "Vulkan rasteriser".
   CLAUDE.md § Render tiers gives Solid and Ultra each a rasterised and a
   ray-traced view. Found by the CLAUDE.md tier review, 2026-10-26.
+  Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
+    batch's session.
   **Layman:** One of the project's rule files still describes Solid the old way; it needs bringing up to date.
   Kind: doc-fix.
   Source: review-contract-2026-10-26.
