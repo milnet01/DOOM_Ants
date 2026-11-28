@@ -59,9 +59,13 @@ int main()
         w = run(w, T0, 60, 0, 10, &published);
         const int64_t hitch = at(T0, 60, 10) + 50000;
         FPS_Sample(&w, hitch);
+        // Bounded: a counter that never publishes fails here instead of hanging make test.
+        // 120 frames is two seconds at 60 Hz, four windows.
         int i = 1;
-        while (!FPS_Sample(&w, at(hitch, 60, i)))
-            i++;
+        bool done = false;
+        for (; i <= 120 && !done; i++)
+            done = FPS_Sample(&w, at(hitch, 60, i)) != 0;
+        check(done, "a window holding the hitch is published within two seconds");
         check_eq_int(w.low, 20, "low is the rate of the one 50 ms frame");
         check_eq_int(w.fps, 56, "avg: 29 gaps over 516.7 ms, the hitch counted once");
     }

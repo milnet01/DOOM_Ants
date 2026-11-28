@@ -34,6 +34,7 @@
 
 #include "../hu_bounds.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 #ifndef DOOM_TESTS_ROOT
 #define DOOM_TESTS_ROOT "."
@@ -215,7 +216,7 @@ int main()
 
     // ---- INV-5: the engine actually uses it ----
     {
-        const std::string src = slurp(DOOM_TESTS_ROOT "/hu_stuff.c");
+        const std::string src = scrape_strip_comments(slurp(DOOM_TESTS_ROOT "/hu_stuff.c"));
         check(src.find("hu_bounds.h") != std::string::npos,
               "INV-5: hu_stuff.c includes hu_bounds.h");
         check(count_calls_on_lastmessage(src, "strcpy") == 0

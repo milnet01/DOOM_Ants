@@ -12,8 +12,6 @@
 //   - The HD tangent frame carries the sign that makes it dP/du, dP/dv. Without it every
 //     surface had both axes reversed, seen 2026-10-30 by painting them by direction.
 //
-#include <fstream>
-#include <sstream>
 #include <string>
 
 #ifndef DOOM_TESTS_ROOT
@@ -21,13 +19,17 @@
 #endif
 
 #include "check_util.h"
+#include "scrape_util.h"
 
+// The file with comments blanked, so a mention in a comment is not code.
 static std::string slurp(const char* path)
 {
-    std::ifstream f(path);
-    std::stringstream s;
-    s << f.rdbuf();
-    return s.str();
+    return scrape_strip_comments(scrape_read(path));
+}
+// Reads of an HD map through `fn` (texture, textureLod), however spaced.
+static int reads(const std::string& s, const char* fn)
+{
+    return scrape_count(s, std::regex(std::string("\\b") + fn + "\\s*\\(\\s*hdTex\\b"));
 }
 static int count(const std::string& s, const std::string& what)
 {
@@ -44,19 +46,20 @@ int main()
     const std::string vk = slurp(DOOM_TESTS_ROOT "/r_vulkan.cpp");
     check(!pt.empty() && !hs.empty() && !mf.empty() && !vk.empty(), "the sources are readable");
 
-    check(count(pt, "texture(hdTex") == 0, "pathtrace.comp has no implicit-LOD read of an HD map");
+    check(reads(pt, "texture") == 0, "pathtrace.comp has no implicit-LOD read of an HD map");
     // DOOM-0600: explicit gradients (the anisotropic ray cone) are an explicit level too.
     check(pt.find("#define HD_TEX(i, uv)           textureGrad(") != std::string::npos,
           "pathtrace.comp's HD_TEX reads with explicit gradients");
-    check(count(hs, "texture(hdTex") == 0 && count(hs, "textureLod(hdTex") == 0,
+    check(reads(hs, "texture") == 0 && reads(hs, "textureLod") == 0,
           "hd_surface.glsl has no direct HD map read");
     check(mf.find("#define HD_TEX(i, uv)           textureGrad(") != std::string::npos,
           "mesh.frag's HD_TEX passes explicit gradients");
-    check(count(mf, "texture(hdTex") == 0, "mesh.frag has no implicit-LOD read of an HD map");
+    check(reads(mf, "texture") == 0, "mesh.frag has no implicit-LOD read of an HD map");
 
     check(mf.find("layout(constant_id = 0) const bool kHdPipeline = false;") != std::string::npos,
           "mesh.frag's HD path is off by default");
-    check(count(vk, "pSpecializationInfo = &si;") >= 1 && count(vk, "&g.hdPipeline)") == 1,
+    check(scrape_count(vk, std::regex("\\bhdStages\\s*\\[\\s*1\\s*\\]\\s*\\.\\s*pSpecializationInfo\\s*=\\s*&\\s*si\\s*;")) == 1
+              && count(vk, "&g.hdPipeline)") == 1,
           "exactly one pipeline, g.hdPipeline, is built with it on");
     check(vk.find("g.hdBuilt ? g.hdPipeline : g.pipeline") != std::string::npos,
           "the world draws with g.hdPipeline only when the HD set is built");

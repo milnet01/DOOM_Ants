@@ -169,13 +169,41 @@ static std::vector<std::string> callArgs(const std::string& src, size_t open)
     return args;
 }
 
+// A guard test: does this statement or block-header text hold the guard, the right way up?
+typedef bool (*GuardFn)(const std::string& text);
+
+// specOn( called and not negated: `!specOn(` turns the guard into its opposite.
+static bool specOnGuard(const std::string& t)
+{
+    for (size_t at = t.find("specOn"); at != std::string::npos; at = t.find("specOn", at + 1)) {
+        if (at > 0 && (std::isalnum((unsigned char)t[at - 1]) || t[at - 1] == '_')) continue;
+        size_t e = at + 6;
+        while (e < t.size() && std::isspace((unsigned char)t[e])) ++e;
+        if (e >= t.size() || t[e] != '(') continue;
+        size_t b = at;
+        while (b > 0 && std::isspace((unsigned char)t[b - 1])) --b;
+        if (b > 0 && t[b - 1] == '!') continue;
+        return true;
+    }
+    return false;
+}
+
+// The weapon skipped: (vFlags & FLAG_PSPRITE) == 0, or a mask holding FLAG_PSPRITE
+// tested == 0; never != 0.
+static bool notPspriteGuard(const std::string& t)
+{
+    static const std::regex re(
+        "\\(\\s*vFlags\\s*&\\s*\\(?[^()]*\\bFLAG_PSPRITE\\b[^()]*\\)?\\s*\\)\\s*==\\s*0\\b");
+    return std::regex_search(t, re);
+}
+
 // Whether the code at `at` sits behind `guard`: the statement holding it, or the header
-// of a block enclosing it, contains that text.
-static bool guardedBy(const std::string& src, size_t at, const std::string& guard)
+// of a block enclosing it, passes that test.
+static bool guardedBy(const std::string& src, size_t at, GuardFn guard)
 {
     // The statement: back to the previous ; { or }.
     size_t s = src.find_last_of(";{}", at - 1);
-    if (src.substr(s + 1, at - s - 1).find(guard) != std::string::npos) return true;
+    if (guard(src.substr(s + 1, at - s - 1))) return true;
     // Each enclosing block's header: walk back over balanced braces.
     int depth = 0;
     for (size_t i = at; i-- > 0;) {
@@ -184,7 +212,7 @@ static bool guardedBy(const std::string& src, size_t at, const std::string& guar
             if (depth > 0) { --depth; continue; }
             size_t h = src.find_last_of(";{}", i - 1);
             h = (h == std::string::npos) ? 0 : h + 1;
-            if (src.substr(h, i - h).find(guard) != std::string::npos) return true;
+            if (guard(src.substr(h, i - h))) return true;
         }
     }
     return false;
@@ -201,7 +229,7 @@ static int unguardedCalls(const std::string& src, int* calls)
         if (at > 0 && (std::isalnum((unsigned char)src[at - 1]) || src[at - 1] == '_')) continue;
         if (at >= 5 && src.compare(at - 5, 5, "vec3 ") == 0) continue;   // the definition
         ++*calls;
-        if (!guardedBy(src, at, "specOn(")) ++bad;
+        if (!guardedBy(src, at, specOnGuard)) ++bad;
     }
     return bad;
 }
@@ -210,6 +238,24 @@ int main()
 {
     std::printf("specular_test\n");
     char what[200];
+
+    // The guard matchers say no as well as yes, so a flipped guard cannot pass for one.
+    {
+        const std::string on   = "if (specOn(s, f)) { r += specBrdf(n); }";
+        const std::string off  = "if (!specOn(s, f)) { r += specBrdf(n); }";
+        const std::string off2 = "if (x && ! specOn(s, f)) { r += specBrdf(n); }";
+        check(guardedBy(on, on.find("specBrdf"), specOnGuard), "self-test: specOn( guards");
+        check(!guardedBy(off, off.find("specBrdf"), specOnGuard), "self-test: !specOn( does not guard");
+        check(!guardedBy(off2, off2.find("specBrdf"), specOnGuard), "self-test: ! specOn( does not guard");
+        const std::string skip = "if ((vFlags & FLAG_PSPRITE) == 0) { d += pow(ndh, specN); }";
+        const std::string only = "if ((vFlags & FLAG_PSPRITE) != 0) { d += pow(ndh, specN); }";
+        check(guardedBy(skip, skip.find("pow("), notPspriteGuard), "self-test: == 0 skips the weapon");
+        check(!guardedBy(only, only.find("pow("), notPspriteGuard), "self-test: != 0 is the weapon only");
+        const std::string mask = "if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE)) == 0) { d += pow(ndh, specN); }";
+        const std::string maskOn = "if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE)) != 0) { d += pow(ndh, specN); }";
+        check(guardedBy(mask, mask.find("pow("), notPspriteGuard), "self-test: a mask == 0 skips the weapon");
+        check(!guardedBy(maskOn, maskOn.find("pow("), notPspriteGuard), "self-test: a mask != 0 does not");
+    }
 
     // INV-1: the shader's lobe against the published model.
     const D3 n = {0, 0, 1};
@@ -406,7 +452,7 @@ int main()
         for (size_t at = mf.find("pow(ndh, specN)"); at != std::string::npos;
              at = mf.find("pow(ndh, specN)", at + 1)) {
             ++terms;
-            if (!guardedBy(mf, at, "FLAG_PSPRITE")) ++unskipped;
+            if (!guardedBy(mf, at, notPspriteGuard)) ++unskipped;
         }
         std::printf("  [INV-6] mesh.frag: %d highlight term(s), %d add(s) to direct, %d elsewhere\n",
                     terms, adds, badAdds);
@@ -419,7 +465,7 @@ int main()
     }
 
     // INV-7: one definition, in specular.glsl.
-    const std::regex def("^(vec3 specBrdf|float specExponent)\\(");
+    const std::regex def("^\\s*(?:(?:highp|mediump|lowp|precise)\\s+)?(?:vec3|float)\\s+(?:specBrdf|specExponent)\\s*\\(");
     std::vector<std::string> homes;
     for (const auto& e : std::filesystem::recursive_directory_iterator(
              std::string(DOOM_TESTS_ROOT) + "/shaders")) {

@@ -13,9 +13,7 @@
 //      (source scrape), so the list holds no dead names.
 //   5. d_main.c writes the remembered game only when D_IsTestRun is false
 //      (source scrape), so the function tested here is the one that decides.
-#include <fstream>
 #include <regex>
-#include <sstream>
 #include <string>
 
 #ifndef DOOM_TESTS_ROOT
@@ -24,15 +22,14 @@
 
 #include "../lastgame_policy.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
+// The file with comments blanked (string literals kept: contract 4 reads flag names).
 std::string slurp(const char* path)
 {
-    std::ifstream f(path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
+    return scrape_strip_comments(scrape_read(path));
 }
 
 int is_test(std::initializer_list<const char*> args)
@@ -87,9 +84,13 @@ int main()
 
     // 5. The write is guarded.
     const std::string dmain = slurp(DOOM_TESTS_ROOT "/d_main.c");
-    check(std::regex_search(dmain, std::regex(
-              "!D_IsTestRun *\\(myargc, *myargv\\)\\)\\s*D_WriteLastGame *\\(")),
-          "d_main.c skips D_WriteLastGame on a test run");
+    // Every call, not one: count the calls (the definition excluded) and the guarded ones.
+    const int calls = scrape_count(dmain, std::regex("\\bD_WriteLastGame\\s*\\("))
+                    - scrape_count(dmain, std::regex("\\bvoid\\s+D_WriteLastGame\\s*\\("));
+    const int guarded = scrape_count(dmain, std::regex(
+        "!\\s*D_IsTestRun\\s*\\(\\s*myargc\\s*,\\s*myargv\\s*\\)\\s*\\)\\s*D_WriteLastGame\\s*\\("));
+    check(calls >= 1, "d_main.c calls D_WriteLastGame");
+    check(guarded == calls, "d_main.c skips every D_WriteLastGame call on a test run");
 
     return check_summary("lastgame_policy_test");
 }

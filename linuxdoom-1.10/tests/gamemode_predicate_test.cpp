@@ -42,6 +42,7 @@
 #include <filesystem>
 
 #include "check_util.h"
+#include "scrape_util.h"
 
 #ifndef DOOM_TESTS_ROOT
 #define DOOM_TESTS_ROOT "."
@@ -61,16 +62,10 @@ static const char* const kLanguages[] = {
     "english", "french", "german", "unknown",
 };
 
+// A file that cannot be opened counts as a failure (scrape_read).
 static std::string slurp(const char* path)
 {
-    std::FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
+    return scrape_read(path);
 }
 
 static void skip_spaces(const std::string& s, size_t& i)

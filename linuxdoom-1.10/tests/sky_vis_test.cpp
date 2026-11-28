@@ -14,8 +14,6 @@
 //   6. The engine bakes the fog's visibility through RB_SkyVisCell (source scrape: it
 //      needs the engine).
 #include <cmath>
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -25,6 +23,7 @@
 
 #include "../sky_vis.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
@@ -125,10 +124,9 @@ int main()
     check(room.sightCalls <= RB_SKYVIS_DIRS, "each direction asks the sight test at most once");
 
     // 6.
-    std::ifstream in(std::string(DOOM_TESTS_ROOT) + "/r_vulkan.cpp");
-    std::stringstream src;
-    src << in.rdbuf();
-    check(src.str().find("RB_SkyVisCell(") != std::string::npos,
+    // The call's result must be stored: a mention in a comment or a message is not a use.
+    const std::string src = scrape_strip_code(scrape_read(std::string(DOOM_TESTS_ROOT) + "/r_vulkan.cpp"));
+    check(scrape_count(src, std::regex("=\\s*RB_SkyVisCell\\s*\\(")) >= 1,
           "the engine bakes the fog's visibility through RB_SkyVisCell");
 
     return check_summary("sky_vis_test");

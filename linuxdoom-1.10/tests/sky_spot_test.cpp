@@ -9,8 +9,6 @@
 //   3. DOOM 2's MAP21 (episode 1 there) does not take E2M1's spot, nor does E1M1.
 //   4. The engine passes the spot to the bake through RB_SkySpotFor (source scrape: it
 //      needs the engine).
-#include <fstream>
-#include <sstream>
 #include <string>
 
 #ifndef DOOM_TESTS_ROOT
@@ -19,6 +17,7 @@
 
 #include "../sky_spot.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 int main()
 {
@@ -38,10 +37,9 @@ int main()
     check(RB_SkySpotFor(0, 1, 1, 92, 415) == nullptr, "E1M1 does not take E2M1's spot");
 
     // 4.
-    std::ifstream in(std::string(DOOM_TESTS_ROOT) + "/r_vulkan.cpp");
-    std::stringstream src;
-    src << in.rdbuf();
-    check(src.str().find("RB_SkySpotFor(") != std::string::npos,
+    // The call's result must be stored: a mention in a comment or a message is not a use.
+    const std::string src = scrape_strip_code(scrape_read(std::string(DOOM_TESTS_ROOT) + "/r_vulkan.cpp"));
+    check(scrape_count(src, std::regex("=\\s*RB_SkySpotFor\\s*\\(")) >= 1,
           "the engine passes the spot to the bake through RB_SkySpotFor");
 
     return check_summary("sky_spot_test");

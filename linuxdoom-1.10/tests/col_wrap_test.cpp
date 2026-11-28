@@ -16,8 +16,6 @@
 //   3. r_draw.c draws through these helpers and no longer masks with &127
 //      (source scrape), so the arithmetic tested here is the engine's.
 #include <cstdint>
-#include <fstream>
-#include <sstream>
 #include <string>
 
 #ifndef DOOM_TESTS_ROOT
@@ -26,17 +24,16 @@
 
 #include "../col_wrap.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
 const int FRACBITS = 16;
 
+// The file with comments blanked, so a mention in a comment is not code.
 std::string slurp(const char* path)
 {
-    std::ifstream f(path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
+    return scrape_strip_comments(scrape_read(path));
 }
 
 // A small deterministic generator, so a failure reproduces.
@@ -108,9 +105,9 @@ int main()
     // ---- 3: the engine draws through these (source scrape) ------------------
     {
         const std::string src = slurp(DOOM_TESTS_ROOT "/r_draw.c");
-        check(src.find("R_StepFrac (") != std::string::npos,
+        check(scrape_call_pos(src, "R_StepFrac") != std::string::npos,
               "3: r_draw.c steps down the column with R_StepFrac");
-        check(src.find("&127]") == std::string::npos,
+        check(scrape_count(src, std::regex("&\\s*127\\s*\\]")) == 0,
               "3: r_draw.c no longer masks a column read with &127");
     }
 

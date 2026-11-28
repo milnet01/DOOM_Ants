@@ -30,8 +30,8 @@
 // applyGrime darkens the albedo, and nowhere else.
 //
 // Not caught: a call that exists in the right place but whose result is
-// discarded (INV-3 checks only that an I_Error follows LevelBspIsTree, and INV-1
-// that AtlasRowsFit precedes the calloc). The unit tests hold the decision;
+// discarded (INV-1 checks only that AtlasRowsFit precedes the calloc; INV-3 does
+// hold that LevelBspIsTree's false verdict is the one that reaches I_Error). The unit tests hold the decision;
 // this holds that the decision is consulted.
 //
 // It also holds DOOM-0432's wiring clauses (INV-3, INV-4's wiring half, INV-6
@@ -40,12 +40,14 @@
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU.
 #include "check_util.h"
+#include "scrape_util.h"
 
 #include <cctype>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -55,107 +57,7 @@
 
 static std::string slurp(const std::string& name)
 {
-    const std::string path = std::string(DOOM_TESTS_ROOT) + "/" + name;
-    std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path.c_str()); g_failures++; return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
-
-// Blank out comments, string and character literals (keeping newlines and
-// length), so a name in a comment or message cannot satisfy or defeat a check.
-static std::string strip(const std::string& s)
-{
-    std::string o = s;
-    size_t i = 0;
-    while (i < s.size())
-    {
-        if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '/')
-            while (i < s.size() && s[i] != '\n') o[i++] = ' ';
-        else if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '*')
-        {
-            o[i] = o[i + 1] = ' '; i += 2;
-            while (i < s.size() && !(s[i] == '*' && i + 1 < s.size() && s[i + 1] == '/'))
-            { if (s[i] != '\n') o[i] = ' '; i++; }
-            if (i < s.size()) { o[i] = ' '; if (i + 1 < s.size()) o[i + 1] = ' '; i += 2; }
-        }
-        else if (s[i] == '"' || s[i] == '\'')
-        {
-            const char q = s[i++];
-            while (i < s.size() && s[i] != q)
-            {
-                if (s[i] == '\\' && i + 1 < s.size()) { o[i++] = ' '; }
-                if (s[i] != '\n') o[i] = ' ';
-                i++;
-            }
-            if (i < s.size()) i++;
-        }
-        else i++;
-    }
-    return o;
-}
-
-static bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
-
-static size_t skipws(const std::string& s, size_t i)
-{
-    while (i < s.size() && std::isspace((unsigned char)s[i])) i++;
-    return i;
-}
-
-// Body (between the braces) of the DEFINITION of `name`: the occurrence whose
-// next token is '(' and whose parameter list is followed by '{'. A call or a
-// prototype does not match.
-static bool body_of(const std::string& src, const char* name, std::string* body)
-{
-    const std::string key(name);
-    size_t at = 0;
-    while ((at = src.find(key, at)) != std::string::npos)
-    {
-        const size_t end = at + key.size();
-        const bool whole = (at == 0 || !isIdent(src[at - 1])) &&
-                           (end >= src.size() || !isIdent(src[end]));
-        at = end;
-        if (!whole) continue;
-        size_t i = skipws(src, end);
-        if (i >= src.size() || src[i] != '(') continue;
-        int depth = 0;
-        for (; i < src.size(); i++)
-        {
-            if (src[i] == '(') depth++;
-            else if (src[i] == ')' && --depth == 0) { i++; break; }
-        }
-        i = skipws(src, i);
-        if (i >= src.size() || src[i] != '{') continue;
-        const size_t open = i;
-        depth = 0;
-        for (; i < src.size(); i++)
-        {
-            if (src[i] == '{') depth++;
-            else if (src[i] == '}' && --depth == 0)
-            { *body = src.substr(open + 1, i - open - 1); return true; }
-        }
-    }
-    return false;
-}
-
-// Position of `name` followed by '(' as a whole token, or npos.
-static size_t call_pos(const std::string& s, const char* name)
-{
-    const std::string key(name);
-    size_t at = 0;
-    while ((at = s.find(key, at)) != std::string::npos)
-    {
-        const size_t end = at + key.size();
-        const bool whole = (at == 0 || !isIdent(s[at - 1])) && (end >= s.size() || !isIdent(s[end]));
-        if (whole) { size_t i = skipws(s, end); if (i < s.size() && s[i] == '(') return at; }
-        at = end;
-    }
-    return std::string::npos;
+    return scrape_read(std::string(DOOM_TESTS_ROOT) + "/" + name);
 }
 
 static size_t tok_pos(const std::string& s, const char* tok)
@@ -171,7 +73,7 @@ static bool has_include(const std::string& raw, const char* header)
 static bool get_body(const std::string& file, const std::string& stripped,
                      const char* fn, std::string* body)
 {
-    if (!body_of(stripped, fn, body))
+    if (!scrape_body_of(stripped, fn, body))
     {
         std::printf("  FAIL: cannot find the definition of %s in %s\n", fn, file.c_str());
         g_failures++;
@@ -181,11 +83,12 @@ static bool get_body(const std::string& file, const std::string& stripped,
 }
 
 // The call must exist in `body`, and precede the first occurrence of `guarded`
-// (a read it is meant to guard) when one is given.
+// (a read it is meant to guard) when one is given. A missing guard FAILs, so the
+// order check cannot shrink into a presence check.
 static void require_call_before(const std::string& body, const char* fn, const char* call,
                                 const char* guarded, const char* what)
 {
-    const size_t c = call_pos(body, call);
+    const size_t c = scrape_call_pos(body, call);
     if (c == std::string::npos)
     {
         std::printf("  FAIL: %s: %s() does not call %s\n", what, fn, call);
@@ -195,7 +98,13 @@ static void require_call_before(const std::string& body, const char* fn, const c
     if (guarded)
     {
         const size_t r = tok_pos(body, guarded);
-        if (r != std::string::npos && r < c)
+        if (r == std::string::npos)
+        {
+            std::printf("  FAIL: %s: %s() has no \"%s\" to guard (test out of date?)\n",
+                        what, fn, guarded);
+            g_failures++;
+        }
+        else if (r < c)
         {
             std::printf("  FAIL: %s: %s() reads \"%s\" before it calls %s\n",
                         what, fn, guarded, call);
@@ -213,11 +122,11 @@ static bool body_span(const std::string& src, const char* name, size_t* lo, size
     while ((at = src.find(key, at)) != std::string::npos)
     {
         const size_t end = at + key.size();
-        const bool whole = (at == 0 || !isIdent(src[at - 1])) &&
-                           (end >= src.size() || !isIdent(src[end]));
+        const bool whole = (at == 0 || !scrape_is_ident(src[at - 1])) &&
+                           (end >= src.size() || !scrape_is_ident(src[end]));
         at = end;
         if (!whole) continue;
-        size_t i = skipws(src, end);
+        size_t i = scrape_skipws(src, end);
         if (i >= src.size() || src[i] != '(') continue;
         int depth = 0;
         for (; i < src.size(); i++)
@@ -225,7 +134,7 @@ static bool body_span(const std::string& src, const char* name, size_t* lo, size
             if (src[i] == '(') depth++;
             else if (src[i] == ')' && --depth == 0) { i++; break; }
         }
-        i = skipws(src, i);
+        i = scrape_skipws(src, i);
         if (i >= src.size() || src[i] != '{') continue;
         const size_t open = i;
         depth = 0;
@@ -246,7 +155,7 @@ static size_t whole_tok(const std::string& s, const char* name)
     while ((at = s.find(key, at)) != std::string::npos)
     {
         const size_t end = at + key.size();
-        if ((at == 0 || !isIdent(s[at - 1])) && (end >= s.size() || !isIdent(s[end]))) return at;
+        if ((at == 0 || !scrape_is_ident(s[at - 1])) && (end >= s.size() || !scrape_is_ident(s[end]))) return at;
         at = end;
     }
     return std::string::npos;
@@ -260,8 +169,8 @@ static void reader_asks(const char* file, const std::string& src, const char* fn
 {
     std::string b;
     if (!get_body(file, src, fn, &b)) return;
-    size_t c = call_pos(b, c1);
-    if (c2) c = std::min(c, call_pos(b, c2));
+    size_t c = scrape_call_pos(b, c1);
+    if (c2) c = std::min(c, scrape_call_pos(b, c2));
     if (c == std::string::npos)
     {
         std::printf("  FAIL: %s: %s() never calls %s%s%s\n", what, fn, c1, c2 ? " or " : "", c2 ? c2 : "");
@@ -287,8 +196,8 @@ int main()
     const std::string dataRaw = slurp("r_data.c");
     const std::string setupRaw = slurp("p_setup.c");
     const std::string vkRaw = slurp("r_vulkan.cpp");
-    const std::string mesh = strip(meshRaw), data = strip(dataRaw),
-                      setup = strip(setupRaw), vk = strip(vkRaw);
+    const std::string mesh = scrape_strip_code(meshRaw), data = scrape_strip_code(dataRaw),
+                      setup = scrape_strip_code(setupRaw), vk = scrape_strip_code(vkRaw);
     std::string b;
 
     // ---- INV-1 (F-A): the atlas builder consults atlas_bounds.h.
@@ -319,8 +228,16 @@ int main()
     {
         require_call_before(b, "P_LoadNodes", "LevelBspIsTree", nullptr,
                             "INV-3: the node list is checked to be a tree");
-        const size_t c = call_pos(b, "LevelBspIsTree");
-        check(c != std::string::npos && b.find("I_Error", c) != std::string::npos,
+        // The verdict is either tested in place, `if (!LevelBspIsTree (`, or stored,
+        // `x = LevelBspIsTree (` and then `if (!x)`; the statement that if governs
+        // must be the I_Error. Any later I_Error in the function does not count.
+        std::smatch m;
+        std::string cond;
+        if (std::regex_search(b, m, std::regex("\\b(\\w+)\\s*=\\s*LevelBspIsTree\\s*\\(")))
+            cond = "if\\s*\\(\\s*!\\s*" + m[1].str() + "\\s*\\)";
+        else
+            cond = "if\\s*\\(\\s*!\\s*LevelBspIsTree\\s*\\([^;{]*\\)\\s*\\)";
+        check(std::regex_search(b, std::regex(cond + "\\s*\\{?\\s*I_Error\\s*\\(")),
               "INV-3: a failed LevelBspIsTree reaches I_Error");
     }
 
@@ -333,14 +250,14 @@ int main()
         const std::string key = "misc4[1]";
         while ((at = vk.find(key, at)) != std::string::npos)
         {
-            size_t i = skipws(vk, at + key.size());
+            size_t i = scrape_skipws(vk, at + key.size());
             at += key.size();
             if (i >= vk.size() || vk[i] != '=' || (i + 1 < vk.size() && vk[i + 1] == '='))
                 continue;                                   // a read or comparison
             const size_t semi = vk.find(';', i);
             const std::string rhs = vk.substr(i, semi == std::string::npos ? 0 : semi - i);
             sites++;
-            if (call_pos(rhs, "nee_omni_start") == std::string::npos)
+            if (scrape_call_pos(rhs, "nee_omni_start") == std::string::npos)
             {
                 std::printf("  FAIL: INV-4: an omniStart push constant is assigned without "
                             "nee_omni_start: pc.misc4[1] =%s\n", rhs.c_str());
@@ -360,12 +277,12 @@ int main()
     // Z_BlockUser, lumppatchok.
     // =====================================================================
     {
-        const std::string wad    = strip(slurp("w_wad.c"));
-        const std::string video  = strip(slurp("v_video.c"));
-        const std::string finale = strip(slurp("f_finale.c"));
-        const std::string things = strip(slurp("r_things.c"));
-        const std::string menu   = strip(slurp("m_menu.c"));
-        const std::string segs   = strip(slurp("r_segs.c"));
+        const std::string wad    = scrape_strip_code(slurp("w_wad.c"));
+        const std::string video  = scrape_strip_code(slurp("v_video.c"));
+        const std::string finale = scrape_strip_code(slurp("f_finale.c"));
+        const std::string things = scrape_strip_code(slurp("r_things.c"));
+        const std::string menu   = scrape_strip_code(slurp("m_menu.c"));
+        const std::string segs   = scrape_strip_code(slurp("r_segs.c"));
         const char* const kCol = "->columnofs[";
 
         // ---- INV-3: each reader asks ahead of its first ->columnofs[ .
@@ -388,7 +305,7 @@ int main()
         reader_asks("r_data.c", data, "R_InitSpriteLumps", "W_PatchLumpOk", nullptr, "->width",
                     "DOOM-0432 INV-3 (header reader)");
         if (get_body("r_data.c", data, "R_TexPatchOk", &b))
-            check(call_pos(b, "W_PatchLumpOk") != std::string::npos,
+            check(scrape_call_pos(b, "W_PatchLumpOk") != std::string::npos,
                   "DOOM-0432 INV-3: R_TexPatchOk asks W_PatchLumpOk");
 
         // ---- INV-3, second half: every ->columnofs[ in the engine sources sits in
@@ -411,7 +328,7 @@ int main()
             int sites = 0;
             for (const std::string& f : files)
             {
-                const std::string src = strip(slurp(f));
+                const std::string src = scrape_strip_code(slurp(f));
                 std::vector<std::pair<size_t, size_t>> spans;
                 for (const char* r : kReaders)
                 {
@@ -445,21 +362,21 @@ int main()
                   "DOOM-0432 INV-4: W_PatchOk does not go through W_CacheLump* (it would re-tag a block)");
             check(whole_tok(b, "Z_ChangeTag") == std::string::npos,
                   "DOOM-0432 INV-4: W_PatchOk does not call Z_ChangeTag");
-            check(call_pos(b, "WadLumpOfUser") != std::string::npos,
+            check(scrape_call_pos(b, "WadLumpOfUser") != std::string::npos,
                   "DOOM-0432 INV-4: W_PatchOk finds the lump with WadLumpOfUser");
-            check(call_pos(b, "Z_BlockUser") != std::string::npos,
+            check(scrape_call_pos(b, "Z_BlockUser") != std::string::npos,
                   "DOOM-0432 INV-4: W_PatchOk reads the block's user with Z_BlockUser");
         }
         if (get_body("w_wad.c", wad, "W_PatchLumpOk", &b))
         {
             const size_t t = tok_pos(b, "lumpcache[");
-            const size_t c = call_pos(b, "W_CacheLumpNum");
+            const size_t c = scrape_call_pos(b, "W_CacheLumpNum");
             check(t != std::string::npos && (c == std::string::npos || t < c),
                   "DOOM-0432 INV-4: W_PatchLumpOk tests lumpcache[ ahead of any W_CacheLumpNum call");
         }
         {
             std::string zb;
-            check(get_body("z_zone.c", strip(slurp("z_zone.c")), "Z_BlockUser", &zb),
+            check(get_body("z_zone.c", scrape_strip_code(slurp("z_zone.c")), "Z_BlockUser", &zb),
                   "DOOM-0432 INV-4: z_zone.c defines Z_BlockUser");
         }
 
@@ -467,8 +384,8 @@ int main()
         for (const char* fn : { "R_GenerateLookup", "R_GenerateComposite", "R_RenderTextureToAtlas" })
         {
             std::string fb;
-            const bool ok = body_of(data, fn, &fb);
-            check(ok && call_pos(fb, "R_TexPatchOk") != std::string::npos,
+            const bool ok = scrape_body_of(data, fn, &fb);
+            check(ok && scrape_call_pos(fb, "R_TexPatchOk") != std::string::npos,
                   (std::string("DOOM-0432 INV-6: ") + fn + " asks through R_TexPatchOk").c_str());
             check(ok && whole_tok(fb, "W_PatchLumpOk") == std::string::npos &&
                   whole_tok(fb, "W_PatchOk") == std::string::npos,
@@ -490,8 +407,8 @@ int main()
             bool cmp = false;
             for (size_t at = 0; (at = pre.find("col", at)) != std::string::npos; at += 3)
             {
-                if ((at > 0 && isIdent(pre[at - 1])) || isIdent(pre[at + 3])) continue;
-                const size_t after = skipws(pre, at + 3);
+                if ((at > 0 && scrape_is_ident(pre[at - 1])) || scrape_is_ident(pre[at + 3])) continue;
+                const size_t after = scrape_skipws(pre, at + 3);
                 size_t before = at;
                 while (before > 0 && std::isspace((unsigned char)pre[before - 1])) before--;
                 const char a = after < pre.size() ? pre[after] : 0;
@@ -509,8 +426,8 @@ int main()
             while ((at = data.find("colofs", at)) != std::string::npos)
             {
                 const size_t end = at + 6;
-                const bool whole = (at == 0 || !isIdent(data[at - 1])) && !isIdent(data[end]);
-                const size_t nx = skipws(data, end);
+                const bool whole = (at == 0 || !scrape_is_ident(data[at - 1])) && !scrape_is_ident(data[end]);
+                const size_t nx = scrape_skipws(data, end);
                 if (whole && nx < data.size() && data[nx] == ';')
                 {
                     decls++;
@@ -524,8 +441,8 @@ int main()
             for (at = 0; (at = data.find("texturecolumnofs", at)) != std::string::npos; at += 16)
             {
                 const size_t end = at + 16;
-                if (isIdent(data[end]) || (at > 0 && isIdent(data[at - 1]))) continue;
-                const size_t nx = skipws(data, end);
+                if (scrape_is_ident(data[end]) || (at > 0 && scrape_is_ident(data[at - 1]))) continue;
+                const size_t nx = scrape_skipws(data, end);
                 if (nx < data.size() && data[nx] == ';')
                 {
                     tableDecl = true;
@@ -538,7 +455,7 @@ int main()
             bool alloc = false;
             for (at = 0; (at = data.find("texturecolumnofs[i]", at)) != std::string::npos; at += 19)
             {
-                const size_t nx = skipws(data, at + 19);
+                const size_t nx = scrape_skipws(data, at + 19);
                 if (nx + 1 < data.size() && data[nx] == '=' && data[nx + 1] != '=')
                 {
                     alloc = true;
@@ -575,7 +492,7 @@ int main()
     // (4000 trees = 365 ms) and, long enough, a device timeout.
     // =====================================================================
     {
-        const std::string pt = strip(slurp("shaders/pathtrace.comp"));
+        const std::string pt = scrape_strip_code(slurp("shaders/pathtrace.comp"));
 
         // ---- Clause 1: `const uint kMaxPrimaryCandidates = N`, 64 <= N <= 4096.
         {
@@ -585,16 +502,16 @@ int main()
             for (size_t at = 0; (at = pt.find(nm, at)) != std::string::npos; at += 1)
             {
                 const size_t end = at + std::string(nm).size();
-                if ((at > 0 && isIdent(pt[at - 1])) || (end < pt.size() && isIdent(pt[end]))) continue;
+                if ((at > 0 && scrape_is_ident(pt[at - 1])) || (end < pt.size() && scrape_is_ident(pt[end]))) continue;
                 size_t ls = pt.find_last_of(";{}\n", at);
                 ls = (ls == std::string::npos) ? 0 : ls + 1;
                 const std::string lead = pt.substr(ls, at - ls);
-                const size_t eq = skipws(pt, end);
+                const size_t eq = scrape_skipws(pt, end);
                 if (whole_tok(lead, "const") == std::string::npos ||
                     whole_tok(lead, "uint") == std::string::npos ||
                     eq >= pt.size() || pt[eq] != '=' || (eq + 1 < pt.size() && pt[eq + 1] == '='))
                     continue;
-                const size_t num = skipws(pt, eq + 1);
+                const size_t num = scrape_skipws(pt, eq + 1);
                 if (num < pt.size() && std::isdigit((unsigned char)pt[num]))
                 {
                     declared = true;
@@ -618,10 +535,10 @@ int main()
             bool found = false;
             if (at != std::string::npos)
             {
-                size_t i = skipws(pt, at + key.size());
+                size_t i = scrape_skipws(pt, at + key.size());
                 if (i < pt.size() && pt[i] == ')')      // the `while (` closing paren
                 {
-                    i = skipws(pt, i + 1);
+                    i = scrape_skipws(pt, i + 1);
                     if (i < pt.size() && pt[i] == '{')
                     {
                         const size_t open = i;
@@ -644,14 +561,14 @@ int main()
         const size_t cap = whole_tok(lb, "kMaxPrimaryCandidates");
         check(cap != std::string::npos,
               "DOOM-0479: the primary candidate loop names kMaxPrimaryCandidates");
-        check(call_pos(lb, "rayQueryTerminateEXT") != std::string::npos &&
+        check(scrape_call_pos(lb, "rayQueryTerminateEXT") != std::string::npos &&
               lb.find("rayQueryTerminateEXT(rq)") != std::string::npos,
               "DOOM-0479: the primary candidate loop calls rayQueryTerminateEXT(rq)");
 
         bool cmp = false;
         if (cap != std::string::npos)
         {
-            const size_t after = skipws(lb, cap + 21);
+            const size_t after = scrape_skipws(lb, cap + 21);
             size_t before = cap;
             while (before > 0 && std::isspace((unsigned char)lb[before - 1])) before--;
             const char a = after < lb.size() ? lb[after] : 0;
@@ -669,10 +586,10 @@ int main()
     // boot forever when stdin was open with nothing to type into it.
     // =====================================================================
     {
-        const std::string dm = strip(slurp("d_main.c"));
+        const std::string dm = scrape_strip_code(slurp("d_main.c"));
         std::string mb;
         if (get_body("d_main.c", dm, "D_DoomMain", &mb))
-            check(call_pos(mb, "getchar") == std::string::npos,
+            check(scrape_call_pos(mb, "getchar") == std::string::npos,
                   "DOOM-0433: D_DoomMain does not call getchar()");
     }
 
@@ -684,17 +601,17 @@ int main()
     // the registering assignment or a comparison with this file's name.
     // =====================================================================
     {
-        const std::string wad = strip(slurp("w_wad.c"));
+        const std::string wad = scrape_strip_code(slurp("w_wad.c"));
         std::string ab;
         if (get_body("w_wad.c", wad, "W_AddFile", &ab))
         {
             int uses = 0, bare = 0;
             for (size_t base = 0, r; (r = whole_tok(ab.substr(base), "reloadname")) != std::string::npos; base += r + 1)
             {
-                const size_t i = skipws(ab, base + r + 10);
+                const size_t i = scrape_skipws(ab, base + r + 10);
                 const bool assign = i + 1 < ab.size() && ab[i] == '=' && ab[i + 1] != '=';
                 const bool cmp = ab.compare(i, 2, "==") == 0 &&
-                                 ab.compare(skipws(ab, i + 2), 8, "filename") == 0;
+                                 ab.compare(scrape_skipws(ab, i + 2), 8, "filename") == 0;
                 uses++;
                 if (!assign && !cmp) bare++;
             }
@@ -711,19 +628,19 @@ int main()
     // the threshold out of reach and switched dirty lamps off.
     // =====================================================================
     {
-        const std::string pt = strip(slurp("shaders/pathtrace.comp"));
+        const std::string pt = scrape_strip_code(slurp("shaders/pathtrace.comp"));
         std::string hb;
         if (get_body("shaders/pathtrace.comp", pt, "primaryHitSurface", &hb))
         {
-            const size_t w = call_pos(hb, "emisWeight");
-            const size_t g = call_pos(hb, "applyGrime");
+            const size_t w = scrape_call_pos(hb, "emisWeight");
+            const size_t g = scrape_call_pos(hb, "applyGrime");
             check(w != std::string::npos && g != std::string::npos && w < g,
                   "DOOM-0389: primaryHitSurface calls emisWeight before applyGrime");
         }
         // The definition plus the one call above: nothing else recomputes the
         // weight from an albedo that may already carry the grime.
         int calls = 0;
-        for (size_t base = 0, r; (r = call_pos(pt.substr(base), "emisWeight")) != std::string::npos; base += r + 1)
+        for (size_t base = 0, r; (r = scrape_call_pos(pt.substr(base), "emisWeight")) != std::string::npos; base += r + 1)
             calls++;
         check(calls == 2, "DOOM-0389: emisWeight( appears exactly twice in pathtrace.comp (definition + primaryHitSurface)");
         if (calls != 2) std::printf("    expected 2, actual %d\n", calls);
@@ -739,8 +656,8 @@ int main()
             const std::string key(lhs);
             for (size_t at = 0; (at = src.find(key, at)) != std::string::npos; at += 1)
             {
-                if (at > 0 && (isIdent(src[at - 1]) || src[at - 1] == '.')) continue;
-                const size_t eq = skipws(src, at + key.size());
+                if (at > 0 && (scrape_is_ident(src[at - 1]) || src[at - 1] == '.')) continue;
+                const size_t eq = scrape_skipws(src, at + key.size());
                 if (eq >= src.size() || src[eq] != '=' || (eq + 1 < src.size() && src[eq + 1] == '='))
                     continue;
                 const size_t semi = src.find(';', eq);
@@ -754,7 +671,7 @@ int main()
         // ---- DOOM-0225: the device pick goes through the shared rule.
         check(has_include(vkRaw, "device_pick.h"), "DOOM-0225: r_vulkan.cpp includes device_pick.h");
         if (get_body("r_vulkan.cpp", vk, "PickPhysicalAndDevice", &b))
-            check(call_pos(b, "RB_PickDevice") != std::string::npos,
+            check(scrape_call_pos(b, "RB_PickDevice") != std::string::npos,
                   "DOOM-0225: PickPhysicalAndDevice calls RB_PickDevice");
 
         // ---- DOOM-0338: the fog strength pushed to the shader is clamped.
@@ -764,7 +681,7 @@ int main()
             g_failures++;
         }
         else
-            check(call_pos(st, "FogStrength") != std::string::npos &&
+            check(scrape_call_pos(st, "FogStrength") != std::string::npos &&
                   whole_tok(st, "rb_fog") == std::string::npos,
                   "DOOM-0338: pc.misc6[2] is assigned from FogStrength(), not a bare rb_fog");
         if (get_body("r_vulkan.cpp", vk, "FogStrength", &b))
@@ -773,7 +690,7 @@ int main()
 
         // ---- DOOM-0232: FindResponseFile's file buffer has room for a terminator.
         {
-            const std::string dmain = strip(slurp("d_main.c"));
+            const std::string dmain = scrape_strip_code(slurp("d_main.c"));
             if (get_body("d_main.c", dmain, "FindResponseFile", &b))
             {
                 bool seen = false, ok = false;
@@ -799,7 +716,7 @@ int main()
         // the 4:3-equivalent half-width, so floors/ceilings darkened at a different
         // rate from walls on a wide display.
         {
-            const std::string rmain = strip(slurp("r_main.c"));
+            const std::string rmain = scrape_strip_code(slurp("r_main.c"));
             if (get_body("r_main.c", rmain, "R_InitLightTables", &b))
             {
                 check(whole_tok(b, "SCREENWIDTH") == std::string::npos,
@@ -812,10 +729,10 @@ int main()
         // ---- DOOM-0233: sound handles carry a generation; each user resolves it first.
         {
             const std::string snd_raw = slurp("i_sound.c");
-            const std::string snd = strip(snd_raw);
+            const std::string snd = scrape_strip_code(snd_raw);
             check(has_include(snd_raw, "snd_handle.h"), "DOOM-0233: i_sound.c includes snd_handle.h");
             if (get_body("i_sound.c", snd, "I_StartSound", &b))
-                check(call_pos(b, "SndHandleOpen") != std::string::npos,
+                check(scrape_call_pos(b, "SndHandleOpen") != std::string::npos,
                       "DOOM-0233: I_StartSound issues its handle with SndHandleOpen");
             if (get_body("i_sound.c", snd, "I_StopSound", &b))
                 require_call_before(b, "I_StopSound", "SndHandleChannel", "Mix_HaltChannel",
@@ -833,9 +750,9 @@ int main()
         // resolve from another working directory and the launch fell back to a
         // different game.
         {
-            const std::string dm = strip(slurp("d_main.c"));
+            const std::string dm = scrape_strip_code(slurp("d_main.c"));
             if (get_body("d_main.c", dm, "D_WriteLastGame", &b))
-                check(call_pos(b, "D_AbsolutePath") != std::string::npos,
+                check(scrape_call_pos(b, "D_AbsolutePath") != std::string::npos,
                       "DOOM-0280: D_WriteLastGame calls D_AbsolutePath");
             if (get_body("d_main.c", dm, "D_AbsolutePath", &b))
             {
@@ -853,9 +770,9 @@ int main()
             auto has_return_false = [](const std::string& body) {
                 for (size_t at = 0; (at = body.find("return", at)) != std::string::npos; at += 6)
                 {
-                    if ((at > 0 && isIdent(body[at - 1])) || isIdent(body[at + 6])) continue;
-                    const size_t f = skipws(body, at + 6);
-                    if (body.compare(f, 5, "false") == 0 && !(f + 5 < body.size() && isIdent(body[f + 5])))
+                    if ((at > 0 && scrape_is_ident(body[at - 1])) || scrape_is_ident(body[at + 6])) continue;
+                    const size_t f = scrape_skipws(body, at + 6);
+                    if (body.compare(f, 5, "false") == 0 && !(f + 5 < body.size() && scrape_is_ident(body[f + 5])))
                         return true;
                 }
                 return false;
@@ -868,8 +785,8 @@ int main()
                 for (size_t at = 0; (at = vk.find(key, at)) != std::string::npos; at += key.size())
                 {
                     const size_t end = at + key.size();
-                    if ((at > 0 && isIdent(vk[at - 1])) || isIdent(vk[end])) continue;
-                    size_t i = skipws(vk, end);
+                    if ((at > 0 && scrape_is_ident(vk[at - 1])) || scrape_is_ident(vk[end])) continue;
+                    size_t i = scrape_skipws(vk, end);
                     if (i >= vk.size() || vk[i] != '(') continue;
                     int depth = 0;
                     for (; i < vk.size(); i++)
@@ -877,7 +794,7 @@ int main()
                         if (vk[i] == '(') depth++;
                         else if (vk[i] == ')' && --depth == 0) { i++; break; }
                     }
-                    i = skipws(vk, i);
+                    i = scrape_skipws(vk, i);
                     if (i >= vk.size() || vk[i] != '{') continue;   // a call or a prototype
                     found = true;
                     size_t ls = vk.find_last_of(";{}", at);
@@ -897,7 +814,7 @@ int main()
                 bool negated = false;
                 for (size_t at = 0; (at = b.find("BuildHdSet", at)) != std::string::npos; at += 10)
                 {
-                    if (at > 0 && isIdent(b[at - 1])) continue;
+                    if (at > 0 && scrape_is_ident(b[at - 1])) continue;
                     size_t before = at;
                     while (before > 0 && std::isspace((unsigned char)b[before - 1])) before--;
                     if (before > 0 && b[before - 1] == '!') negated = true;
@@ -915,7 +832,7 @@ int main()
         // Why: u was drawn over [0,1) but only the prefix [0, omniStart) was searched,
         // and the pick was divided by the full-set pdf, over-counting one emitter.
         {
-            const std::string ptc = strip(slurp("shaders/pt_common.glsl"));
+            const std::string ptc = scrape_strip_code(slurp("shaders/pt_common.glsl"));
             if (get_body("pt_common.glsl", ptc, "shadeSurface", &b))
             {
                 std::string compact;                       // whitespace removed: spacing-proof
@@ -993,7 +910,7 @@ int main()
 
             // 1. mesh.frag: the weapon's viewZ is a negative tag, and +1.0 is gone.
             {
-                const std::string mf = compact(strip(slurp("shaders/mesh.frag")));
+                const std::string mf = compact(scrape_strip_code(slurp("shaders/mesh.frag")));
                 bool found = false, negative = false;
                 const std::string key = "FLAG_PSPRITE)!=0)";
                 for (size_t at = 0; (at = mf.find(key, at)) != std::string::npos; at += key.size())
@@ -1013,7 +930,7 @@ int main()
 
             // 2 and 3. bloom_extract_raster.comp.
             {
-                const std::string bc = compact(strip(slurp("shaders/bloom_extract_raster.comp")));
+                const std::string bc = compact(scrape_strip_code(slurp("shaders/bloom_extract_raster.comp")));
                 const std::vector<std::string> sts = statements(bc);
                 bool pkFound = false, pkOk = false, spriteDecl = false;
                 for (const std::string& st : sts)
@@ -1050,7 +967,7 @@ int main()
                 // the raster combine shares (DOOM-0666).
                 check(conds.find("sceneIsWeapon(sp.viewZ)") != std::string::npos,
                       "DOOM-0378: the weapon test (sceneIsWeapon) gives w = 0.0");
-                const std::string rc = compact(strip(slurp("shaders/formulas/scene_recombine.glsl")));
+                const std::string rc = compact(scrape_strip_code(slurp("shaders/formulas/scene_recombine.glsl")));
                 check(rc.find("returnviewZ>-1.0&&viewZ<0.0;") != std::string::npos,
                       "DOOM-0378: sceneIsWeapon is the weapon band (-1.0, 0.0)");
             }
@@ -1088,7 +1005,7 @@ int main()
         // sector's flat instead of left as a hole. Why: emit_wall returns on texture
         // "-", so a height step the map left untextured was a hole in Solid and Ultra.
         {
-            const std::string mh = strip(slurp("r_mesh.h"));
+            const std::string mh = scrape_strip_code(slurp("r_mesh.h"));
             // 1. two new texture-slot defines, distinct from the wall slots 0, 1, 2.
             for (const char* nm : { "RB_TEXSLOT_FLOORPIC", "RB_TEXSLOT_CEILPIC" })
             {
@@ -1096,12 +1013,12 @@ int main()
                 const std::string key = std::string("#define ") + nm;
                 for (size_t at = 0; (at = mh.find("#", at)) != std::string::npos; at += 1)
                 {
-                    size_t i = skipws(mh, at + 1);
+                    size_t i = scrape_skipws(mh, at + 1);
                     if (mh.compare(i, 6, "define") != 0) continue;
-                    i = skipws(mh, i + 6);
+                    i = scrape_skipws(mh, i + 6);
                     if (mh.compare(i, std::string(nm).size(), nm) != 0 ||
-                        isIdent(mh[i + std::string(nm).size()])) continue;
-                    i = skipws(mh, i + std::string(nm).size());
+                        scrape_is_ident(mh[i + std::string(nm).size()])) continue;
+                    i = scrape_skipws(mh, i + std::string(nm).size());
                     if (i < mh.size() && (std::isdigit((unsigned char)mh[i]) || mh[i] == '-'))
                     {
                         found = true;
@@ -1131,8 +1048,8 @@ int main()
                 for (size_t at = 0; (at = b.find("emit_flat_wall", at)) != std::string::npos; at += 14)
                 {
                     const size_t end = at + 14;
-                    if ((at > 0 && isIdent(b[at - 1])) || isIdent(b[end])) continue;
-                    const size_t p = skipws(b, end);
+                    if ((at > 0 && scrape_is_ident(b[at - 1])) || scrape_is_ident(b[end])) continue;
+                    const size_t p = scrape_skipws(b, end);
                     if (p < b.size() && b[p] == '(') calls++;
                 }
                 check(calls >= 2, "DOOM-0142: RB_BuildLevelMesh calls emit_flat_wall at least twice (lower and upper step)");
@@ -1168,11 +1085,11 @@ int main()
             const std::string beRaw = slurp("r_backend.c");
             check(has_include(beRaw, "render_bounds.h"), "DOOM-0364: r_backend.c includes render_bounds.h");
             std::string be;
-            for (char ch : strip(beRaw)) if (!std::isspace((unsigned char)ch)) be += ch;
+            for (char ch : scrape_strip_code(beRaw)) if (!std::isspace((unsigned char)ch)) be += ch;
             int reads = 0, wrapped = 0;
             for (size_t at = 0; (at = be.find("p->viewz", at)) != std::string::npos; at += 8)
             {
-                if (at > 0 && isIdent(be[at - 1])) continue;       // not e.g. sp->viewz
+                if (at > 0 && scrape_is_ident(be[at - 1])) continue;       // not e.g. sp->viewz
                 reads++;
             }
             for (size_t at = 0; (at = be.find("RenderEyeZ(p->viewz", at)) != std::string::npos; at += 19)
@@ -1183,7 +1100,7 @@ int main()
                           reads, wrapped);
             check(reads >= 3 && reads == wrapped, msg);
 
-            if (get_body("p_user.c", strip(slurp("p_user.c")), "P_CalcHeight", &b))
+            if (get_body("p_user.c", scrape_strip_code(slurp("p_user.c")), "P_CalcHeight", &b))
             {
                 std::string c;
                 for (char ch : b) if (!std::isspace((unsigned char)ch)) c += ch;
@@ -1194,7 +1111,7 @@ int main()
 
         // ---- DOOM-0229: the box-filter accumulator is wider than 32 bits.
         {
-            const std::string img = strip(slurp("rb_image.c"));
+            const std::string img = scrape_strip_code(slurp("rb_image.c"));
             const size_t at = img.find("acc[4]");
             check(at != std::string::npos, "DOOM-0229: rb_image.c declares acc[4]");
             if (at != std::string::npos)
@@ -1228,7 +1145,7 @@ int main()
 
         // The BSP cap carve is a loop, not recursion (stack exhaustion).
         if (get_body("r_mesh.c", mesh, "carve_caps", &b))
-            check(call_pos(b, "carve_caps") == std::string::npos,
+            check(scrape_call_pos(b, "carve_caps") == std::string::npos,
                   "DOOM-0665: carve_caps does not call itself");
 
         // Every software flat reader goes through R_CacheFlat, which asks FlatFits.
@@ -1236,26 +1153,26 @@ int main()
             require_call_before(b, "R_CacheFlat", "FlatFits", "W_CacheLumpNum",
                                 "DOOM-0665: R_CacheFlat asks FlatFits before caching the lump");
         {
-            const std::string plane = strip(slurp("r_plane.c"));
+            const std::string plane = scrape_strip_code(slurp("r_plane.c"));
             if (get_body("r_plane.c", plane, "R_DrawPlanes", &b))
             {
-                check(call_pos(b, "R_CacheFlat") != std::string::npos,
+                check(scrape_call_pos(b, "R_CacheFlat") != std::string::npos,
                       "DOOM-0665: R_DrawPlanes reads its flat through R_CacheFlat");
-                check(call_pos(b, "W_CacheLumpNum") == std::string::npos,
+                check(scrape_call_pos(b, "W_CacheLumpNum") == std::string::npos,
                       "DOOM-0665: R_DrawPlanes caches no lump directly");
             }
-            const std::string draw = strip(slurp("r_draw.c"));
+            const std::string draw = scrape_strip_code(slurp("r_draw.c"));
             if (get_body("r_draw.c", draw, "R_FillBackScreen", &b))
             {
-                check(call_pos(b, "R_CacheFlat") != std::string::npos,
+                check(scrape_call_pos(b, "R_CacheFlat") != std::string::npos,
                       "DOOM-0665: R_FillBackScreen reads its flat through R_CacheFlat");
                 check(nows(b).find("W_CacheLumpName(name,") == std::string::npos,
                       "DOOM-0665: R_FillBackScreen caches no flat by name");
             }
-            const std::string fin = strip(slurp("f_finale.c"));
+            const std::string fin = scrape_strip_code(slurp("f_finale.c"));
             if (get_body("f_finale.c", fin, "F_TextWrite", &b))
             {
-                check(call_pos(b, "R_CacheFlat") != std::string::npos,
+                check(scrape_call_pos(b, "R_CacheFlat") != std::string::npos,
                       "DOOM-0665: F_TextWrite reads its flat through R_CacheFlat");
                 check(nows(b).find("W_CacheLumpName(finaleflat") == std::string::npos,
                       "DOOM-0665: F_TextWrite caches no flat by name");
@@ -1264,7 +1181,7 @@ int main()
 
         // A sprite replacement outside S_START..S_END is refused.
         {
-            const std::string th = strip(slurp("r_things.c"));
+            const std::string th = scrape_strip_code(slurp("r_things.c"));
             if (get_body("r_things.c", th, "R_InitSpriteDefs", &b))
                 require_call_before(b, "R_InitSpriteDefs", "SpriteLumpPick", "R_InstallSpriteLump",
                                     "DOOM-0665: R_InitSpriteDefs bounds the replacement lump");
@@ -1272,14 +1189,14 @@ int main()
 
         // A demo naming a later player but not an earlier one.
         {
-            const std::string gg = strip(slurp("g_game.c"));
+            const std::string gg = scrape_strip_code(slurp("g_game.c"));
             if (get_body("g_game.c", gg, "G_CheckSpot", &b))
                 before(nows(b), "players[i].mo&&", "players[i].mo->x",
                        "DOOM-0665: G_CheckSpot tests players[i].mo before reading its x");
             if (get_body("g_game.c", gg, "G_DoLoadGame", &b))
             {
-                const size_t un = call_pos(b, "P_UnArchiveThinkers");
-                const size_t fb = call_pos(b, "P_FindBrainTargets");
+                const size_t un = scrape_call_pos(b, "P_UnArchiveThinkers");
+                const size_t fb = scrape_call_pos(b, "P_FindBrainTargets");
                 check(un != std::string::npos && fb != std::string::npos && un < fb,
                       "DOOM-0665: G_DoLoadGame rebuilds the brain targets after loading the thinkers");
             }
@@ -1287,7 +1204,7 @@ int main()
 
         // Netgame packets.
         {
-            const std::string net = strip(slurp("d_net.c"));
+            const std::string net = scrape_strip_code(slurp("d_net.c"));
             if (get_body("d_net.c", net, "GetPackets", &b))
                 require_call_before(b, "GetPackets", "NetNodeSpeaksFor", "NCMD_EXIT",
                                     "DOOM-0665: GetPackets binds the player field to its node before acting on it");
@@ -1298,13 +1215,13 @@ int main()
 
         // Save load: the brain target list and the NULL targets it leaves.
         {
-            const std::string en = strip(slurp("p_enemy.c"));
-            const std::string st = strip(slurp("p_setup.c"));
+            const std::string en = scrape_strip_code(slurp("p_enemy.c"));
+            const std::string st = scrape_strip_code(slurp("p_setup.c"));
             if (get_body("p_setup.c", st, "P_SetupLevel", &b))
-                check(call_pos(b, "P_FindBrainTargets") != std::string::npos,
+                check(scrape_call_pos(b, "P_FindBrainTargets") != std::string::npos,
                       "DOOM-0665: P_SetupLevel rebuilds the brain target list");
             if (get_body("p_enemy.c", en, "A_BrainAwake", &b))
-                check(call_pos(b, "P_FindBrainTargets") != std::string::npos,
+                check(scrape_call_pos(b, "P_FindBrainTargets") != std::string::npos,
                       "DOOM-0665: A_BrainAwake uses the shared scan");
             if (get_body("p_enemy.c", en, "A_SpawnFly", &b))
                 before(nows(b), "if(!targ)", "targ->x",
@@ -1313,7 +1230,7 @@ int main()
                 if (get_body("p_enemy.c", en, fn, &b))
                     before(nows(b), "if(!actor->target)", "A_FaceTarget",
                            (std::string("DOOM-0665: ") + fn + " tests its target before aiming").c_str());
-            const std::string ps = strip(slurp("p_pspr.c"));
+            const std::string ps = scrape_strip_code(slurp("p_pspr.c"));
             if (get_body("p_pspr.c", ps, "A_BFGSpray", &b))
                 before(nows(b), "if(!mo->target)", "P_AimLineAttack",
                        "DOOM-0665: A_BFGSpray tests the shooter before aiming from it");
@@ -1321,11 +1238,11 @@ int main()
 
         // Crafted maps: lowerAndChange's bound, and a door on a busy sector.
         {
-            const std::string fl = strip(slurp("p_floor.c"));
+            const std::string fl = scrape_strip_code(slurp("p_floor.c"));
             if (get_body("p_floor.c", fl, "EV_DoFloor", &b))
                 check(nows(b).find("sec=getSector") == std::string::npos,
                       "DOOM-0665: EV_DoFloor does not move sec, the loop's bound, to a neighbour");
-            const std::string dr = strip(slurp("p_doors.c"));
+            const std::string dr = scrape_strip_code(slurp("p_doors.c"));
             if (get_body("p_doors.c", dr, "EV_VerticalDoor", &b))
             {
                 const std::string c = nows(b);
@@ -1342,7 +1259,7 @@ int main()
 
         // HUD titles go through HU_MapName.
         {
-            const std::string hu = nows(strip(slurp("hu_stuff.c")));
+            const std::string hu = nows(scrape_strip_code(slurp("hu_stuff.c")));
             int n = 0;
             for (size_t at = 0; (at = hu.find("#defineHU_TITLE", at)) != std::string::npos; at++)
             {

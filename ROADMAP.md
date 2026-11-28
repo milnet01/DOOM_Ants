@@ -11413,7 +11413,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0667] **Full review batch 4: make test runs every test, and the source-scraping tests stop counting comments.**
+- ✅ [DOOM-0667] **Full review batch 4: make test runs every test, and the source-scraping tests stop counting comments.**
   Review type: Test, Codebase.
   Batch 4 of 43. 18 findings.
   Early on purpose: later batches lean on make test. One shared scrape
@@ -11444,6 +11444,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Done 2026-11-28. All 18 findings re-verified and fixed. New
+  tests/scrape_util.h (comment stripping, a missing file counts as a
+  failure, function-body scoping); the flagged tests use it. make test
+  runs every binary, lists each failure, and stops a hung one after
+  TEST_TIMEOUT seconds. Each fix was proven by planting the bug in a
+  scratch copy: the old test passed (or hung or crashed), the new one
+  failed.
   **Layman:** Make the test run report every failure, and stop tests being fooled by commented-out code.
   Kind: fix.
   Source: full-review-2026-11-28.

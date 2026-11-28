@@ -24,22 +24,17 @@
 
 #include "../step_wall.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
 int fx(int mapUnits) { return mapUnits << 16; }
 
-// Whole file as text, for the r_mesh.c scrape. A missing file is a failure.
+// Whole file as text, comments blanked, for the r_mesh.c scrape. A missing file
+// is a failure.
 std::string slurp(const char* path)
 {
-    std::FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); g_failures++; return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
+    return scrape_strip_comments(scrape_read(path));
 }
 
 } // namespace
@@ -71,10 +66,22 @@ int main()
               "2: r_mesh.c tags a lower step's top edge with RB_PLANE_FLOOR_STEP on the back sector");
         check(src.find("bi, RB_PLANE_CEIL_STEP") != std::string::npos,
               "2: r_mesh.c tags an upper step's bottom edge with RB_PLANE_CEIL_STEP on the back sector");
-        check(src.find("RB_LowerStepTop(") != std::string::npos,
-              "2: r_mesh.c places a lower step's top edge with RB_LowerStepTop");
-        check(src.find("RB_UpperStepBottom(") != std::string::npos,
-              "2: r_mesh.c places an upper step's bottom edge with RB_UpperStepBottom");
+        // Both call sites: the build places the edge, and RB_UpdateMeshHeights moves it
+        // each tic. A build-time call alone does not satisfy the moving half.
+        std::string upd;
+        check(scrape_body_of(src, "RB_UpdateMeshHeights", &upd),
+              "2: r_mesh.c defines RB_UpdateMeshHeights");
+        const size_t updAt = src.find(upd);
+        const std::string build = upd.empty() || updAt == std::string::npos
+            ? src : src.substr(0, updAt) + src.substr(updAt + upd.size());
+        check(scrape_call_pos(build, "RB_LowerStepTop") != std::string::npos,
+              "2: r_mesh.c builds a lower step's top edge with RB_LowerStepTop");
+        check(scrape_call_pos(build, "RB_UpperStepBottom") != std::string::npos,
+              "2: r_mesh.c builds an upper step's bottom edge with RB_UpperStepBottom");
+        check(scrape_call_pos(upd, "RB_LowerStepTop") != std::string::npos,
+              "2: RB_UpdateMeshHeights moves a lower step's top edge with RB_LowerStepTop");
+        check(scrape_call_pos(upd, "RB_UpperStepBottom") != std::string::npos,
+              "2: RB_UpdateMeshHeights moves an upper step's bottom edge with RB_UpperStepBottom");
     }
 
     // ---- 3: DOOM-0635, the ceiling a lower-unpegged step hangs from --------

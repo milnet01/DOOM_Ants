@@ -25,8 +25,6 @@
 //      model close to the eye when the budget pulls the cutoff in. The flag bits
 //      that carry the level read the same in r_mesh.h and the shaders (scrape).
 #include <cstdio>
-#include <fstream>
-#include <sstream>
 #include <string>
 
 #ifndef DOOM_TESTS_ROOT
@@ -35,15 +33,14 @@
 
 #include "../sprite_cap.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
+// The file with comments blanked, so a commented-out call does not count.
 std::string slurp(const char* path)
 {
-    std::ifstream f(path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
+    return scrape_strip_comments(scrape_read(path));
 }
 
 } // namespace

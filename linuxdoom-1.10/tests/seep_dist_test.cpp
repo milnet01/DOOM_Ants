@@ -12,8 +12,6 @@
 //   4. RB_BuildSeepField rasterises through this function (source scrape: it needs the
 //      engine).
 #include <cmath>
-#include <fstream>
-#include <sstream>
 #include <string>
 
 #ifndef DOOM_TESTS_ROOT
@@ -22,6 +20,7 @@
 
 #include "../seep_dist.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
@@ -53,10 +52,11 @@ int main()
           "a zero-length opening is one point");
 
     // 4.
-    std::ifstream in(std::string(DOOM_TESTS_ROOT) + "/r_mesh.c");
-    std::stringstream src;
-    src << in.rdbuf();
-    check(src.str().find("RB_SeepPointSegDist(cx, cy,") != std::string::npos,
+    // Inside RB_BuildSeepField's own body, comments blanked.
+    const std::string src = scrape_strip_code(scrape_read(std::string(DOOM_TESTS_ROOT) + "/r_mesh.c"));
+    std::string body;
+    check(scrape_body_of(src, "RB_BuildSeepField", &body), "r_mesh.c defines RB_BuildSeepField");
+    check(scrape_count(body, std::regex("\\bRB_SeepPointSegDist\\s*\\(\\s*cx\\s*,\\s*cy\\s*,")) >= 1,
           "RB_BuildSeepField measures each cell through RB_SeepPointSegDist");
 
     return check_summary("seep_dist_test");

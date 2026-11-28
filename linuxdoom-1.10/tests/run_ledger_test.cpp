@@ -20,8 +20,11 @@
 //      into one large write that lands inside a recorded frame.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
+#include <unistd.h>
 
 #include "../run_ledger.c"
 #include "check_util.h"
@@ -71,13 +74,19 @@ bool has(const std::string& text, const std::string& line)
 
 std::string hash_of(const std::string& content)
 {
-    FILE* f = fopen("run_ledger_test.tmp", "wb");
-    fwrite(content.data(), 1, content.size(), f);
+    // A private file in the temp directory: the CWD may be unwritable, and two runs
+    // at once must not share one name.
+    std::string path = (std::filesystem::temp_directory_path() / "run_ledger_test.XXXXXX").string();
+    const int fd = mkstemp(&path[0]);
+    if (fd < 0) { check(false, "a temp file for RL_HashFile can be made"); return ""; }
+    FILE* f = fdopen(fd, "wb");
+    if (!f) { close(fd); remove(path.c_str()); check(false, "the temp file opens"); return ""; }
+    const bool wrote = fwrite(content.data(), 1, content.size(), f) == content.size();
     fclose(f);
     char out[72] = "";
     long long bytes = -1;
-    int ok = RL_HashFile("run_ledger_test.tmp", out, &bytes);
-    remove("run_ledger_test.tmp");
+    int ok = wrote && RL_HashFile(path.c_str(), out, &bytes);
+    remove(path.c_str());
     return ok && bytes == (long long)content.size() ? out : "";
 }
 

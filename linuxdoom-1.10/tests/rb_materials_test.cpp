@@ -323,9 +323,12 @@ static void test_asset_path() {
     // wins over a source tree two levels up, whose art is not the art this build shipped.
     {
         namespace fs = std::filesystem;
-        const fs::path top = fs::temp_directory_path() / "doom_rb_materials_test";
+        // mkdtemp: a private folder, so two make test runs at once do not delete each
+        // other's tree.
+        std::string tmpl = (fs::temp_directory_path() / "doom_rb_materials_test.XXXXXX").string();
+        check(mkdtemp(&tmpl[0]) != nullptr, "asset root: a private temp folder can be made");
+        const fs::path top = tmpl;
         const fs::path exe = top / "a" / "b";
-        fs::remove_all(top);
         fs::create_directories(exe / "assets" / "ultra");
         fs::create_directories(top / "assets" / "ultra");
         std::ofstream(top / "assets" / "ultra" / "materials.csv") << "#\n";

@@ -24,7 +24,15 @@ harness relies on:
 - **Convention:** `main()` runs the cases through `check()` from
   `tests/check_util.h`, then `return check_summary("<name>")`, which prints
   `"<name>: all passed\n"` and returns non-zero if any case failed. A non-zero
-  exit from any test fails the whole `make test` target.
+  exit from any test fails the whole `make test` target. Every test still runs,
+  and the last line lists each one that failed. A test that runs past
+  `TEST_TIMEOUT` seconds (Makefile) is stopped and counted as failed.
+- **A test that reads engine or shader source uses `tests/scrape_util.h`.** It
+  blanks comments before the search, so a commented-out call is not a use. It
+  also counts a file that will not open as a failure. Anchor each check on the
+  use itself, such as the assignment or the call inside the named function, not
+  on the name anywhere in the file. Nothing checks that a new scrape test
+  follows this; review does.
 - **Never `assert()`.** It is a macro: `-DNDEBUG` deletes it *and any call
   inside it*, so `assert(mus2mid(...) != 0)` becomes a test that runs nothing
   and still prints "all passed" — reproduced during the 2026-07-26 test audit.

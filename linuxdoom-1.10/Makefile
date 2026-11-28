@@ -296,9 +296,20 @@ $(O)/%_test:	tests/%_test.cpp | $(O) $(ASSET_HDRS)
 	$(CXX) $(TEST_CXXFLAGS) $< -o $@
 
 # Build all tests (parallel-friendly: the binaries are prerequisites, so -j builds
-# them concurrently) then run each. A non-zero exit from any test fails the target.
+# them concurrently) then run every one, even after a failure, and list each failing
+# binary at the end; any failure fails the target. Each run is capped at TEST_TIMEOUT
+# seconds, so a test that hangs is reported as a failure instead of stopping the run.
+TEST_TIMEOUT?=300
 test:	$(TEST_BINS)
-	@for t in $(TEST_BINS); do echo "== $$t =="; $$t || exit 1; done
+	@failed=""; \
+	for t in $(TEST_BINS); do \
+	  echo "== $$t =="; \
+	  timeout $(TEST_TIMEOUT) $$t; rc=$$?; \
+	  if [ $$rc -eq 124 ]; then echo "  FAIL: $$t timed out after $(TEST_TIMEOUT)s"; fi; \
+	  [ $$rc -eq 0 ] || failed="$$failed $$t"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "make test: FAILED:$$failed"; exit 1; fi; \
+	echo "make test: every test passed"
 
 # Back-compat alias for the original single test (now incremental — only rebuilds
 # tests/nee_sampling_test.cpp when it or nee_sampling.h changes).
