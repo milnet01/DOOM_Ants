@@ -11532,7 +11532,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0670] **Full review batch 7: frame-recording and mesh-builder bugs and leads.**
+- ✅ [DOOM-0670] **Full review batch 7: frame-recording and mesh-builder bugs and leads.**
   Review type: Codebase, Document.
   Batch 7 of 43. 24 findings, and 5 earlier items.
   - r_mesh.c:579 — Step wall hidden at load gets vtexoff from the
@@ -11552,6 +11552,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-11-29, 21f5850: 24 findings closed, 16 fixed and 8 dismissed
+  (bugs 123: the caller skips a frameless sprite; leads r-a 284, 286,
+  287, 296, 298, 299, 301 read and found correct; bugs 17 went with
+  bugs 18's fix). Bugs 35 was wider than reported: hidden upper steps
+  pegged wrong too. Bugs 43 was wired, not removed: a resize now
+  reaches the backend. make and make test green; Ultra boots headless
+  on E1M1, E1M5, MAP15 and MAP29.
   **Layman:** Small bugs in how each 3D frame is drawn and how the level is turned into 3D shapes.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -12027,6 +12034,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Found in DOOM-0670's sweep (2026-11-29): r_vulkan.cpp's DOOM-0119
+  REJECT
+  upload comment says a short lump can reach the cull and keeps a "too
+  small" branch. Since DOOM-0370, P_SetupLevel always allocates the full
+  matrix and RB_RejectMatrix reports that size, so the test cannot fail.
   **Layman:** Code comments in the 3D start-up and loading code that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
@@ -15265,7 +15277,7 @@ defect visible before a player finds it.
   Kind: fix.
   Source: code-review-pr1-2026-10-29.
 
-- 📋 [DOOM-0526] **The ray-traced REJECT cull's bit index wraps on maps above 65535 sectors.**
+- ✅ [DOOM-0526] **The ray-traced REJECT cull's bit index wraps on maps above 65535 sectors.**
   From PR #1's hardware checklist, item 2. pt_common.glsl's REJECT cull
   computes uint pnum = hitSec * numSectors + es, which wraps above 65535
   sectors: a wrong visibility bit, never an out-of-bounds read. Such a
@@ -15274,11 +15286,13 @@ defect visible before a player finds it.
   g.numSectors > 65535. Low priority.
   Placed in DOOM-0670 (full-review batch 7 of 43); do it in that batch's
     session.
+  2026-11-29, 21f5850: the trace's REJECT cull dimension is 0 past
+  65535 sectors, so the cull is off there.
   **Layman:** On an impossibly huge map, the ray tracer could hide or show the wrong things; no real map is that big.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.
 
-- 📋 [DOOM-0544] **Ultra's deep relief walls stay put when some doors open, because the moving-sector scan misses them.**
+- ✅ [DOOM-0544] **Ultra's deep relief walls stay put when some doors open, because the moving-sector scan misses them.**
   r_mesh.c:341-349, relief_mark_moving. Two kinds of moving sector go
   unmarked, so a relief wall on the door's upper face is built static:
   - a manual door whose line has a non-zero tag. EV_VerticalDoor
@@ -15299,12 +15313,16 @@ defect visible before a player finds it.
     relief_mark_moving misses sector-special doors (10/14) and tag-0…
     Placed in DOOM-0670 (full-review batch 7 of 43); do it in that
     batch's session.
+  2026-11-29, 21f5850: hand-opened doors (RB_ReliefManualDoor) mark
+  their back sector whatever the tag; sector specials 10 and 14 mark
+  their sector. Tag-0 decided: a mover marks every tag-0 sector, as
+  P_FindSectorFromLineTag moves them. Red first in wall_relief_test.
   **Layman:** In Ultra, a wall with real depth above some doors is built as if the door never moves, so it is left hanging in the air when the door opens.
   Kind: review-fix.
   Source: review-code 2026-11-04, lane 1 (MEDIUM); review-readability 2026-11-04, lane 1 lead.
   Lanes: renderer.
 
-- 📋 [DOOM-0545] **A relief recess can be deeper than its wall is thick, so its faces poke into the next room.**
+- ✅ [DOOM-0545] **A relief recess can be deeper than its wall is thick, so its faces poke into the next room.**
   wall_relief.h:20 (RB_RELIEF_MAX_DEPTH 32) and r_mesh.c:417-444
   (emit_relief_wall). Nothing checks how much room is behind a
   one-sided wall. DOOM walls are often 8-16 units thick, so a 32-deep
@@ -15317,6 +15335,10 @@ defect visible before a player finds it.
   queued: user chose fix later 2026-11-04.
   Placed in DOOM-0670 (full-review batch 7 of 43); do it in that batch's
     session.
+  2026-11-29, 21f5850: confirmed on real maps. relief_fits_behind
+  probes one unit past the deepest recess along the wall; air in the
+  wall's height span leaves it flat. Measured: 2 walls on E1M1, 2 on
+  MAP29, none on E1M5 or MAP15. The load log prints the count.
   **Layman:** In Ultra, a wall carved with real depth can be carved deeper than the wall is thick, so bits of it show up on the far side.
   Kind: review-fix.
   Source: review-code 2026-11-04, lane 1 (MEDIUM).
@@ -15989,7 +16011,7 @@ defect visible before a player finds it.
   Source: review-code-perf-2026-11-09.
   Lanes: renderer, shaders, engine.
 
-- 📋 [DOOM-0573] **When things overflow the sprite buffer, the player's weapon is dropped and the overflow warning can latch wrongly.**
+- ✅ [DOOM-0573] **When things overflow the sprite buffer, the player's weapon is dropped and the overflow warning can latch wrongly.**
   From review-code --performance 2026-11-09, lane 5. Unverified by a run.
   - r_vulkan.cpp:10486: the weapon and blobs are built after the things,
     so a things overflow leaves no room for them. Build psprites first or
@@ -15998,6 +16020,9 @@ defect visible before a player finds it.
     calls with different room. One latch per call site.
   Placed in DOOM-0670 (full-review batch 7 of 43); do it in that batch's
     session.
+  2026-11-29, 21f5850: the things get the buffer less
+  RB_PSPRITE_MAX_VERTS, so the weapon always fits; RB_BuildSprites
+  takes the caller's latch, one per buffer.
   **Layman:** In a very crowded room the gun could vanish from view, and the warning about it may not print.
   Kind: fix.
   Source: review-code-perf-2026-11-09.
@@ -16903,13 +16928,15 @@ against.
   Source: ut-ants-review-2026-10-24.
   Lanes: renderer.
 
-- 📋 [DOOM-0505] **The profiler's sums survive a toggle or a raster/ray-traced switch, so its next print mixes the two.**
+- ✅ [DOOM-0505] **The profiler's sums survive a toggle or a raster/ray-traced switch, so its next print mixes the two.**
   g.profMs and g.profFrames are zeroed only after a print (r_vulkan.cpp,
   the raster/rt profile print). Re-enabling `\\` or flipping `~`
   mid-interval prints stale sums, under the last frame's labels. A
   reading of the code by UT Ants, not observed.
   Placed in DOOM-0670 (full-review batch 7 of 43); do it in that batch's
     session.
+  2026-11-29, 21f5850: the sums reset when `\` turns the profiler on
+  and when the timed view changes between raster and RT.
   **Layman:** Turning the profiler off and on, or switching ray tracing, can make its next reading wrong.
   Kind: fix.
   Source: ut-ants-review-2026-10-24.
