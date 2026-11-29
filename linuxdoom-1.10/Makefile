@@ -498,6 +498,14 @@ $(SHADER_DIR)/taau.comp.spv.h: \
 $(SHADER_DIR)/bloom_extract_raster.comp.spv.h $(SHADER_DIR)/bloom_extract_rt.comp.spv.h: \
 		$(SHADER_DIR)/formulas/formulas.glsl
 
+# DOOM-0388 — the a-trous pass calls formulas.glsl's depth and luminance edge stops.
+$(SHADER_DIR)/svgf_atrous.comp.spv.h: $(SHADER_DIR)/formulas/formulas.glsl
+
+# DOOM-0550 — the Spectre's bend and darkening are shared by the composite, which shows
+# them, and the raster bloom extract, which thresholds them. Same missing-auto-dep hazard.
+$(SHADER_DIR)/composite.frag.spv.h $(SHADER_DIR)/bloom_extract_raster.comp.spv.h: \
+		$(SHADER_DIR)/formulas/spectre_bend.glsl
+
 # DOOM-0455 — invulnerability's invert and the visor's lamp are shared by every site
 # that applies them. Same missing-auto-dep hazard as the rules above.
 $(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h \

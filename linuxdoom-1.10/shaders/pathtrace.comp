@@ -330,6 +330,22 @@ layout(push_constant) uniform PC {
                        // push range is now 256 bytes, the device limit: no lane is left.
 } pc;
 
+// DOOM-0129: the view-mode is a specialization constant, not a push-constant.
+// The host compiles one pipeline variant per shipped mode (RtPipelineForMode),
+// so every `if (mode == Nu)` for the other modes folds to `if (false)` and is
+// dead-stripped by the driver — fewer live registers, higher RDNA2 occupancy,
+// pixel-identical output (the executed path is unchanged). Default 6 = the
+// denoised Ultra play path. (pc.misc.x is now unused; misc.y/z/w still live.)
+layout(constant_id = 0) const uint mode = 6u;
+
+// One pixel's first PRNG state in one frame. The frame is hashed on its own and then
+// folded through each coordinate, so no pixel's seed in one frame is another pixel's in
+// a nearby frame (DOOM-0663: pixel + frame * K made those pairs).
+uint pixelSeed(uvec2 px, uint frame)
+{
+    return pcgHash(px.x ^ pcgHash(px.y ^ pcgHash(frame)));
+}
+
 // DOOM-0273: derived surface detail (normal + height parallax) for walls and flats with no
 // HD maps. The lanes it reads are named here; formulas/surface_detail.glsl says why.
 #define SURF_LANE        pc.misc7.x
@@ -538,13 +554,7 @@ vec3 muzzleFlashDelta(vec3 hitP, vec3 n, vec3 albedo, SpecIn sp, inout vec3 spec
     vec3  mwi    = md / mdist;
     float mcos   = dot(n, mwi);
     if (mcos <= 0.0 || mdist2 <= 1.0) return vec3(0.0);
-    rayQueryEXT sq;
-    rayQueryInitializeEXT(sq, topAS,
-        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x01u,
-        hitP + n * 1e-3, 1e-3, mwi, mdist - 2e-3);
-    while (rayQueryProceedEXT(sq)) {}
-    if (rayQueryGetIntersectionTypeEXT(sq, true)
-        != gl_RayQueryCommittedIntersectionNoneEXT) return vec3(0.0);
+    if (occluded(hitP, n, mwi, mdist)) return vec3(0.0);
     if (specOn(sp.setting, sp.ctrlFlags))
         spec += min(specBrdf(n, sp.v, mwi, sp.rough, sp.f0) * FLASH_COLOR
                     * (flash * FLASH_INTENSITY) * mcos / (mdist2 + FLASH_RADIUS2),
@@ -568,13 +578,7 @@ vec3 flashlightDelta(vec3 hitP, vec3 n, vec3 albedo, SpecIn sp, inout vec3 spec)
     float spot  = smoothstep(FLASHLIGHT_COS_OUT, FLASHLIGHT_COS_IN,
                              dot(-fwi, pc.camDir.xyz));
     if (fcos <= 0.0 || spot <= 0.0 || fl2 <= 1.0) return vec3(0.0);
-    rayQueryEXT sq;
-    rayQueryInitializeEXT(sq, topAS,
-        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x01u,
-        hitP + n * 1e-3, 1e-3, fwi, fdist - 2e-3);
-    while (rayQueryProceedEXT(sq)) {}
-    if (rayQueryGetIntersectionTypeEXT(sq, true)
-        != gl_RayQueryCommittedIntersectionNoneEXT) return vec3(0.0);
+    if (occluded(hitP, n, fwi, fdist)) return vec3(0.0);
     if (specOn(sp.setting, sp.ctrlFlags))
         spec += min(specBrdf(n, sp.v, fwi, sp.rough, sp.f0) * FLASHLIGHT_COLOR
                     * (FLASHLIGHT_INTENSITY * spot) * fcos / (fl2 + FLASHLIGHT_RADIUS2),
@@ -952,6 +956,22 @@ vec3 torchInscatter(vec3 p, vec3 rd)
     return sum * kTorchShaftStrength;
 }
 
+// The sun's forward-scatter gain along view ray rd: fogPhaseHG normalised by 4*PI (see
+// marchFog's sunGain on why the factor is load-bearing).
+float sunPhaseGain(vec3 rd)
+{
+    return 4.0 * PI * fogPhaseHG(dot(rd, kSunDir), kFogAnisotropy);
+}
+
+// The in-scatter gain of open-sky air, as marchFog's sky term gives it there (skyLight 1,
+// sunLit = sunPhaseGain): the sky's closed-form fog uses it, so the sky haze and the walls
+// in front of it change with heading together (DOOM-0011 INV-10). Not the hell tint: the
+// closed form leaves the area profiles out.
+float skyFogGain(vec3 rd)
+{
+    return kSkyShaftStrength * (kSkyAmbientFrac + (1.0 - kSkyAmbientFrac) * sunPhaseGain(rd));
+}
+
 // Returns (inscatter.rgb, transmittance). Linear radiance. rb_fog>0 checked by the caller.
 vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
 {
@@ -977,7 +997,7 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
     // Normalised, g = 0 reproduces L1's flat term EXACTLY, and the shipped g = 0.40 spends
     // that same energy directionally: 3.89x looking into the sun, 0.67x across it, 0.31x
     // with it behind you.
-    float sunGain    = 4.0 * PI * fogPhaseHG(dot(rd, kSunDir), kFogAnisotropy);
+    float sunGain    = sunPhaseGain(rd);
 
     // DOOM-0011 L4: the area profiles (spec §4.5). Two of them add fog of their own on
     // top of the sky-sourced haze, and each tints the medium:
@@ -1583,14 +1603,6 @@ void main()
     // marched from here, on the surfaces and the sky alike (DOOM-0574).
     const vec3 eye = origin;
 
-    // DOOM-0129: the view-mode is a specialization constant, not a push-constant.
-    // The host compiles one pipeline variant per shipped mode (RtPipelineForMode),
-    // so every `if (mode == Nu)` for the other modes folds to `if (false)` and is
-    // dead-stripped by the driver — fewer live registers, higher RDNA2 occupancy,
-    // pixel-identical output (the executed path is unchanged). Default 6 = the
-    // denoised Ultra play path. (pc.misc.x is now unused; misc.y/z/w still live.)
-    layout(constant_id = 0) const uint mode = 6u;
-
     rayQueryEXT rq;
     tracePrimary(rq, origin, dir, false);
 
@@ -1738,7 +1750,8 @@ void main()
             // DOOM-0042 (Task 13): HD self-radiance on the primary hit. Added after the lit
             // terms so an emissive panel glows regardless of scene light. vec3(0) for materials
             // with no emissive map, so ordinary walls are unchanged.
-            L += hdEmissive(h.mc, h.id, h.sUV) * kEmissiveScale;
+            // DOOM-0642: the sky-only base shows no surface glow, this one included.
+            if (!skyOnly()) L += hdEmissive(h.mc, h.id, h.sUV) * kEmissiveScale;
 
             if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
             if (pc.misc6.z != 0u) {                  // rb_fog strength; 0 = skip entirely (INV-8)
@@ -1774,8 +1787,7 @@ void main()
             vec3  sum = vec3(0.0);
             for (uint si = 0u; si < spp; si++)
             {
-                uint seed = pcgHash((px.x + px.y * w) * 2654435761u
-                                    + pc.misc3.x + si);
+                uint seed = pixelSeed(px, pc.misc3.x + si);
                 // DOOM-0103: mode 5 has no maps and RtPC does not reach misc7, so the
                 // lobe is on, at the roughness floor, seen along -dir (§4.2).
                 if (pc.misc3.z == 0u)
@@ -1866,7 +1878,7 @@ void main()
             // Seed folds in the frame counter (misc3.x) so each frame is an
             // INDEPENDENT sample -> temporal accumulation converges and the SVGF
             // variance estimate is non-zero (a frozen seed defeats the denoiser).
-            uint seed  = pcgHash(px.x + px.y * w + 1u + pc.misc3.x * 2654435761u);
+            uint seed  = pixelSeed(px, pc.misc3.x);
             // Lighting uses the normal-mapped, rippled shading normal; the G-buffer normal
             // above stays GEOMETRIC (the SVGF edge-stopping wants low-frequency normals, not
             // the high-frequency map detail, or it treats bumps as edges and under-denoises),
@@ -1940,11 +1952,9 @@ void main()
             if (pc.misc6[2] != 0u && ((px.x | px.y) & 1u) == 0u) {
                 float strength  = fogStrengthScale(pc.misc6.z);
                 float trans     = exp(-skyFogOpticalDepth(eye, dir, strength));   // DOOM-0574: from the eye, as DOOM-0556's surface fog
-                // kSkyShaftStrength: the same in-scatter gain the world march applies
-                // (marchFog's skyAmbient). The closed form omitted it, which was a no-op
-                // only while the gain was 1.0; the moment it moves, the sky and the walls
-                // in front of it would haze at two different brightnesses.
-                vec3  inscatter = kFogColor * kSkyShaftStrength * (1.0 - trans);   // L1c tone
+                // skyFogGain: the in-scatter gain open-sky air gets in the world march, so
+                // the sky and the walls in front of it haze at one brightness (INV-10).
+                vec3  inscatter = kFogColor * skyFogGain(dir) * (1.0 - trans);   // L1c tone
                 imageStore(fogImg, ivec2(px) / 2, vec4(inscatter, trans));
             }
             return;
@@ -1968,7 +1978,7 @@ void main()
                 vec3 skyLin = vec3(srgbToLinear(colour.r), srgbToLinear(colour.g),
                                    srgbToLinear(colour.b));
                 colour = toneExposeEncode(skyLin * trans
-                                    + kFogColor * kSkyShaftStrength * (1.0 - trans), EXPOSURE_EV);   // L1c tone
+                                    + kFogColor * skyFogGain(dir) * (1.0 - trans), EXPOSURE_EV);   // L1c tone
             }
         }
         else                 colour = vec3(0.02, 0.02, 0.05);

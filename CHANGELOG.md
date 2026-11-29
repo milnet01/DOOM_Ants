@@ -145,6 +145,35 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **A Spectre no longer makes a lamp's glow appear in the wrong place in Solid's and Ultra's rasterised view** (DOOM-0550)
+  The glow is now worked out from the same bent, darkened picture the
+  screen shows through a Spectre. The sky behind a Spectre also stays
+  un-inverted under invulnerability, and the Spectre's shimmer no
+  longer flickers at lower render scales.
+
+- **The sky's fog in the ray-traced view matches the walls in front of it whichever way the player faces** (DOOM-0671)
+  The sky haze ignored the sun's direction, so the seam between the
+  sky and the walls showed brighter or darker as the player turned.
+  The sky now hazes brighter towards the sun, like the walls.
+
+- **Shadows stay correct at the far corners of very large maps in the ray-traced view** (DOOM-0663)
+  The small offset a shadow ray starts from could round away far from
+  the map's centre, so a surface could shadow itself. The ray tracer's
+  random numbers also never reach 1.0 now, and its per-pixel noise no
+  longer repeats between frames.
+
+- **Ultra's HD surface relief no longer slides by a whole tile at grazing views** (DOOM-0671)
+  Looking along a wall with HD relief art, the pattern could slide
+  across the wall. It now shifts at most a little, as Solid's surface
+  detail already does. Walls with real depth keep their full slant.
+
+- **Smaller fixes to Solid's and Ultra's 3D views** (DOOM-0671)
+  A model fading into its sprite no longer risks speckled texture
+  edges in the rasterised view. The ray-traced view's fog no longer
+  reads a stray pixel at the right and bottom edges at lower render
+  scales. Its sky-only look no longer shows HD art's glow. The
+  denoiser keeps its estimate steady where a pixel had no new sample.
+
 - **The gun no longer vanishes in a very crowded room in Solid's and Ultra's rasterised view** (DOOM-0573)
   The monsters and items used to fill the sprite buffer first and leave
   the weapon no room. The weapon's room is now kept for it.

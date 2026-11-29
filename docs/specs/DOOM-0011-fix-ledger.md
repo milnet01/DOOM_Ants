@@ -856,6 +856,13 @@ rediscovered.
 sketch (`:1881-1905`). That is the *plan*, already executed; it is stale rather than
 harmful, and it was not the document under review.
 
+## DOOM-0671 — 2026-11-29 — amendment, no reviewer dispatched
+
+§4.6a's L1c-tone paragraph now names `skyFogGain`: the sky closed forms took the bare
+`kSkyShaftStrength` and missed open-sky air's sun phase share, so the sky/wall seam
+(INV-10) changed brightness with heading. The code was fixed to match INV-10; the text
+follows it. A non-review row: no lane read it.
+
 ## Open — not yet fixed
 
 - ~~**Cold-eyes has not converged.**~~ **CONVERGED at loop 13** (2026-07-26): zero verified

@@ -33,6 +33,7 @@ layout(push_constant) uniform PC {
 } pc;
 
 #include "formulas/svgf_shared.glsl"   // lum (DOOM-0440)
+#include "formulas/formulas.glsl"      // DOOM-0388: the depth and luminance edge stops
 
 // DOOM-0603: the shading normal's tilt, as pathtrace.comp packs it into gnorm.w.
 // Only valid where gnorm.w > 0.5; 0 means none was stored.
@@ -67,12 +68,12 @@ void main()
     float lC   = lum(c.rgb);
 
     const float kern[3] = float[3](1.0, 2.0 / 3.0, 1.0 / 6.0);  // B3-spline row
-    const float sigN = 64.0;   // normal sharpness
-    const float sigZ = 1.0;    // plane-distance falloff (relative, scale-free)
-    const float sigL = 4.0;    // luminance falloff (x sqrt variance)
+    // Normal sharpness. Not formulas.glsl's edgeStoppingNormal yet: that one is fitted
+    // to 128, and moving to it changes the denoised look (DOOM-0388).
+    const float sigN = 64.0;
     const float sigB = 0.12;   // bump falloff, in shading-normal tilt (specular only)
 
-    float lStd = sqrt(max(c.a, 1e-8));
+    float lVar = max(c.a, 1e-8);
 
     float wCen = kern[0] * kern[0];
     vec3  sum  = c.rgb * wCen;
@@ -83,7 +84,7 @@ void main()
     // stop reads the highlight's own level and variance, so a highlight's edge stops
     // its filter and the matte light's edges do not.
     float lCs   = lum(cs.rgb);
-    float lStdS = sqrt(max(cs.a, 1e-8));
+    float lVarS = max(cs.a, 1e-8);
     vec3  sumS  = cs.rgb * wCen;
     float sumVS = cs.a   * (wCen * wCen);
     float wsumS = wCen;
@@ -104,8 +105,8 @@ void main()
         float wN = pow(max(dot(nC, nq), 0.0), sigN);
         float planeD  = abs(dot(posC - gq.xyz, nC));
         float spanD   = length(posC - gq.xyz);
-        float wZ = exp(-planeD / (sigZ * spanD + 1e-3));     // 1 if coplanar
-        float wL = exp(-abs(lC - lum(cq.rgb)) / (sigL * lStd + 1e-3));
+        float wZ = edgeStoppingDepth(planeD, spanD);         // 1 if coplanar
+        float wL = edgeStoppingLuminance(abs(lC - lum(cq.rgb)), lVar);
 
         float hk  = kern[abs(dx)] * kern[abs(dy)];
         float wgt = hk * wN * wZ * wL;
@@ -113,7 +114,7 @@ void main()
         sumV  += cq.a   * wgt * wgt;
         wsum  += wgt;
 
-        float wLs  = exp(-abs(lCs - lum(cqs.rgb)) / (sigL * lStdS + 1e-3));
+        float wLs  = edgeStoppingLuminance(abs(lCs - lum(cqs.rgb)), lVarS);
         // DOOM-0603: stop the highlight at the normal map's bumps, which the geometric
         // normal cannot see; without it the filter averages them into a haze.
         vec2  dd   = tC - tiltOf(gnq.w);

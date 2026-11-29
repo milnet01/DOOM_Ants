@@ -265,9 +265,11 @@ void main()
     // DOOM-0539: a light inside a pickup's model feeds the emitter list and is never seen.
     if ((vFlags & (FLAG_MODEL | FLAG_SPRITE)) == FLAG_MODEL)
         discard;
-    // DOOM-0631: a model fading into its sprite shares the pixels with it.
-    if (!modelFadeKeeps(vFlags, ivec2(gl_FragCoord.xy)))
-        discard;
+    // DOOM-0631: a model fading into its sprite shares the pixels with it. The dither drops
+    // single pixels, so it discards only after the last texture read: a quad neighbour
+    // discarded earlier leaves the implicit derivatives undefined. fadeDrop is tested at
+    // every exit below.
+    const bool fadeDrop = !modelFadeKeeps(vFlags, ivec2(gl_FragCoord.xy));
 
 #ifndef SINGLE_TARGET
     // Every other sprite has already been drawn; the Spectre mask pass wants only Spectres.
@@ -487,8 +489,13 @@ void main()
     {
         if (!kSpectreMask)
             discard;
+        if (fadeDrop)
+            discard;
+        // The pipeline writes alpha alone, blended by MAX (r_vulkan.cpp), so the mark
+        // (2 + phase) beats any alpha behind it, and the -1.0 leaves the depth tag behind
+        // it in place: the sky keeps 100000, so invulnerability does not invert it.
         outAmbient = vec4(0.0, 0.0, 0.0, 2.0 + float(shadow.flags.w % 64u) / 64.0);
-        outDirect  = vec4(0.0, 0.0, 0.0, -1.0);   // a world sprite's tag: SSAO ignores it
+        outDirect  = vec4(0.0, 0.0, 0.0, -1.0);
         return;
     }
 
@@ -783,6 +790,8 @@ void main()
         }
     }
 
+    if (fadeDrop)
+        discard;
 #ifdef SINGLE_TARGET
     vec3 lit = ambient + direct;                // RT weapon overlay: combined into one target
     // DOOM-0455: the traced weapon is drawn after the blit, so the traced image's invert

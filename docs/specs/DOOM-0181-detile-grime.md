@@ -190,9 +190,9 @@ case (the one exception — a POM march crossing a boundary — is handled in §
   As built (`hash3`), it folds the cell into one seed
   `s = pcgHash(uint(cell.x)*0x9E3779B1u ^ uint(cell.y)*0x85EBCA77u)`, then re-hashes
   `s+1u`/`s+2u` for three decorrelated channels
-  `vec3(pcgHash(s), pcgHash(s+1u), pcgHash(s+2u)) * (1.0 / 4294967296.0)` (the
-  `1.0/4294967296.0` divisor is the existing `rnd()` idiom in `pt_common.glsl`, not
-  a new one). (The
+  `vec3(uvec3(pcgHash(s), pcgHash(s+1u), pcgHash(s+2u)) >> 8u) * (1.0 / 16777216.0)`
+  (the top 24 bits, as `rnd()` in `pt_common.glsl` takes them, so no channel reaches
+  1.0). (The
   distinct odd multipliers before the XOR are what stop adjacent cells from
   correlating — the load-bearing detail behind INV-4.) Cell and seed can never
   disagree because both come from this one grid. World-keying is the crux:

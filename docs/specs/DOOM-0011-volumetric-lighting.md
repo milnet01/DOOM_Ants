@@ -1354,8 +1354,10 @@ reconciled so the horizon is not **double-hazed**; L1b halved it, and L1c re-jud
 against the near-white base (Q14).
 
 **The sky's in-scatter tone follows `kFogColor` too (2026-07-25; SHIPPED).** Both closed
-forms now in-scatter `kFogColor` (`pathtrace.comp`, the two `kFogColor * kSkyShaftStrength
-* (1.0 - trans)` lines, each marked "L1c tone") — this passage said the swap was still owed
+forms now in-scatter `kFogColor` (`pathtrace.comp`, the two `kFogColor * skyFogGain(dir)
+* (1.0 - trans)` lines, each marked "L1c tone"). `skyFogGain` is the gain open-sky air gets in
+the march, the sun's phase share included, so the sky's haze and the walls' change with
+heading together. This passage said the swap was still owed
 until 2026-08-03, when it had in fact landed with L1c. It had to move
 alongside the foreground — otherwise the mountains haze **cool blue** while
 everything in front of them goes near-white, producing precisely the sky/wall seam L1c's

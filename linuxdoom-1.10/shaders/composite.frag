@@ -48,28 +48,21 @@ layout(push_constant) uniform Push { vec2 uvScale; float aoEnable; float bloomIn
 #include "formulas/scene_recombine.glsl"
 #include "formulas/fixed_colormap.glsl"   // DOOM-0455: invulnerability + visor
 
-// DOOM-0508: the rasterised Spectre, the trace's refraction faked. Waves in screen space
-// bend where this pixel reads the scene, and the air inside darkens a little. Mesh.frag's
-// mask pass marks the shape: ambient alpha is 2 plus the wave phase in [0,1), above any
-// other alpha this target holds (sky 0, everything else 1).
-const float kSpectreBendUV = 0.0035;   // screen fractions; the waves' largest single offset
-const float kSpectreTint   = 0.7;
-
-vec2 spectreBend(float phase)
-{
-    float t = phase * 6.2831853;
-    return kSpectreBendUV * vec2(sin(vUV.y * 90.0 + t)  + 0.5 * sin(vUV.y * 197.0 + vUV.x * 60.0 - 2.0 * t),
-                                 sin(vUV.x * 70.0 - t)  + 0.5 * sin(vUV.x * 153.0 + vUV.y * 40.0 + 2.0 * t));
-}
+#include "formulas/spectre_bend.glsl"   // DOOM-0508: the Spectre's bend and darkening
 
 void main()
 {
     vec2  suv = vUV * pc.uvScale;
+    vec2  srcSz = vec2(textureSize(ambientTex, 0));
     float spectreTint = 1.0;
-    float spectreMask = textureLod(ambientTex, suv, 0.0).a;
-    if (spectreMask > 1.5)
+    float spectreMask = texelFetch(ambientTex, min(ivec2(suv * srcSz),
+                                   max(ivec2(pc.uvScale * srcSz) - 1, ivec2(0))), 0).a;
+    if (spectreMasked(spectreMask))
     {
-        suv += spectreBend(spectreMask - 2.0) * pc.uvScale;
+        // Kept inside the rendered [0, uvScale] corner: below 100% render scale the target
+        // past it holds texels no world pass wrote this frame.
+        vec2 hp = 0.5 / srcSz;
+        suv = clamp(suv + spectreBend(vUV, spectreMask) * pc.uvScale, hp, pc.uvScale - hp);
         spectreTint = kSpectreTint;
     }
     // DOOM-0455: the parts rather than the sum, for the sky's far depth (viewZ) that

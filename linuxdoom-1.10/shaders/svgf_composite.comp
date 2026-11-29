@@ -73,13 +73,20 @@ layout(push_constant) uniform PC {
 // the texel-space coordinate is p/2 with NO pixel-centre offset (that offset formula
 // is for box-averaged downsamples, which this isn't). Position-guided (bilateral)
 // upsample arrived at L5 (Q6) as fetchFog() below; this plain version is its fallback.
+// The last fog texel the megakernel wrote: it writes texel j from even pixel 2j, and only
+// inside this frame's w x h, which a lowered render scale makes smaller than the image.
+ivec2 fogTexelHi()
+{
+    return min((ivec2(int(pc.misc.y), int(pc.misc.z)) - 1) / 2, imageSize(fogImg) - 1);
+}
+
 vec4 fetchFogBilinearPlain(ivec2 p)
 {
     vec2  hf = vec2(p) * 0.5;
     ivec2 i0 = ivec2(floor(hf));
     vec2  f  = hf - vec2(i0);
     ivec2 lo = ivec2(0);
-    ivec2 hi = imageSize(fogImg) - ivec2(1);
+    ivec2 hi = fogTexelHi();
     vec4 c00 = imageLoad(fogImg, clamp(i0 + ivec2(0, 0), lo, hi));
     vec4 c10 = imageLoad(fogImg, clamp(i0 + ivec2(1, 0), lo, hi));
     vec4 c01 = imageLoad(fogImg, clamp(i0 + ivec2(0, 1), lo, hi));
@@ -120,7 +127,7 @@ vec4 fetchFog(ivec2 p, vec4 gpFull)
     ivec2 i0 = ivec2(floor(hf));
     vec2  f  = hf - vec2(i0);
     ivec2 lo = ivec2(0);
-    ivec2 hi = imageSize(fogImg) - ivec2(1);
+    ivec2 hi = fogTexelHi();
 
     vec4  sum  = vec4(0.0);
     float wsum = 0.0;

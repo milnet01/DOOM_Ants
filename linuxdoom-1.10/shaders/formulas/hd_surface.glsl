@@ -66,7 +66,8 @@ const float kDetileMirrorProb = 0.5;    // P(a cell is horizontally mirrored)
 // [0,1) channels (xy = offset, z = mirror decision).
 vec3 hash3(ivec2 cell) {
     uint s = pcgHash(uint(cell.x) * 0x9E3779B1u ^ uint(cell.y) * 0x85EBCA77u);
-    return vec3(pcgHash(s), pcgHash(s + 1u), pcgHash(s + 2u)) * (1.0 / 4294967296.0);
+    // Top 24 bits, as pt_common.glsl's rnd: all 32 could round a channel up to 1.0 (DOOM-0663).
+    return vec3(uvec3(pcgHash(s), pcgHash(s + 1u), pcgHash(s + 2u)) >> 8u) * (1.0 / 16777216.0);
 }
 
 // Dominant-axis world projection of the hit point (matches applyGrime): floors/ceilings->xy,
@@ -152,9 +153,12 @@ vec3 detileNormalTS(uint mapIdx, vec2 sUV, vec2 g) {
 // DOOM-0042 (Task 14): parallax-occlusion-mapped sample UV. For a `pom`-flagged material with
 // a height map, march the view ray (in the tangent frame) INTO the surface — white = raised,
 // so the ray steps deeper until it dips below the height field, then one bisection refine.
-// The step ramp + the nv floor bound the offset (worst case ~kPomHeightScale/0.05 of a tile at
-// a grazing angle); it's NOT UV-clamped, so the REPEAT sampler wraps the small overshoot rather
-// than smearing an edge texel, which avoids grazing-angle holes. `noPom` and non-pom / non-HD
+// A heightmap-only material limits its offset to kPomHeightScale of a tile, with no divide by
+// nv: the divide slid the march by a whole tile at grazing views (kPomHeightScale/0.05 = 1.2),
+// as DOOM-0527 found for surfParallaxUV. A real-depth material (pomDepth) keeps the divide,
+// floored at nv 0.25, because its box sides need the true slant. It's NOT UV-clamped, so the
+// REPEAT sampler wraps the small overshoot rather than smearing an edge texel, which avoids
+// grazing-angle holes. `noPom` and non-pom / non-HD
 // materials return baseUV unchanged (no march).
 // texSz is the paletted texture's size, one texel being one map unit, so a material's pomDepth
 // is the same depth in the world on both axes, however its art is scaled.
@@ -168,8 +172,8 @@ vec2 hdParallaxUV(MatCtrl mc, vec2 baseUV, vec3 T, vec3 B, vec3 n, vec3 dir, vec
     float nv = clamp(vT.z, deep ? 0.25 : 0.05, 1.0);
     int   steps = int(mix(float(HD_POM_STEPS_GRAZING), float(HD_POM_STEPS_FACING), nv)
                       * (deep ? clamp(mc.pomDepth / 8.0, 1.0, 3.0) : 1.0));
-    vec2  maxOff = (vT.xy / nv) * (mc.pomDepth > 0.0
-                 ? mc.pomDepth * vec2(mc.uvScale, mc.uvScaleV) / texSz : vec2(kPomHeightScale));
+    vec2  maxOff = deep ? (vT.xy / nv) * mc.pomDepth * vec2(mc.uvScale, mc.uvScaleV) / texSz
+                        : vT.xy * kPomHeightScale;
     float layer = 1.0 / float(steps);
     // Seed prev/cur from the TRUE height at the march origin (curD=0), so a first-step break
     // (a sharp peak) bisects against the real surface, not a placeholder gap of 1.0.

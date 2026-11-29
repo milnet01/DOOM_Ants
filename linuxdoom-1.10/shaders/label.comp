@@ -52,7 +52,8 @@ void main()
     uint sc   = max(pc.scale & 0xFFu, 1u);
     uint line = (pc.scale >> 8) & 0xFFu;
     uint cw = 6u * sc;                          // 5-px glyph + 1-px gap, scaled
-    int  labelW = int(pc.count * cw);
+    uint n  = min(pc.count, 12u);               // chars[] holds 12
+    int  labelW = int(n * cw);
     int  x0 = (int(pc.w) - labelW) / 2;         // centred
     int  y0 = int((8u + line * 9u) * sc);       // top margin; line 1 sits below line 0
     int  gh = int(7u * sc);
@@ -70,7 +71,7 @@ void main()
         // Both bounds from the arrays, not the caller (DOOM-0409): count past chars[]'s
         // 12 or a glyph past FONT's 18 would read out of range. Shipped callers are in
         // range; this is a debug path, so an unknown glyph just draws nothing.
-        if (ci < min(pc.count, 12u)) {
+        if (ci < n) {
             uint inX = uint(rx) % cw;
             if (inX < 5u * sc) {
                 uint col = inX / sc;           // 0..4 (left->right)

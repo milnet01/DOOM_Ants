@@ -42,7 +42,7 @@ static uint32_t pcgHash(uint32_t x)
     uint32_t word  = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return (word >> 22u) ^ word;
 }
-static float rnd(uint32_t& s) { s = pcgHash(s); return (float)s * (1.0f / 4294967296.0f); }
+static float rnd(uint32_t& s) { s = pcgHash(s); return (float)(s >> 8u) * (1.0f / 16777216.0f); }
 
 // Structural invariants of the table: pdf is a normalised distribution, cdf is its
 // monotone running sum reaching exactly 1, and pdf[i] = cdf[i] - cdf[i-1].
@@ -409,10 +409,10 @@ static void check_mixture()
             const int kb = nee_pick_static(cdf.data(), pdf.data(), omniStart, u0, &pb);
             if (ka != kb || pa != pb) same = false;
         }
-        // The shader's rnd returns exactly 1.0 for a seed near 2^32 (the float rounds up).
+        // u0 = 1.0: rnd no longer returns it (DOOM-0663), but an empty list must take the
+        // global draw whatever u0 is, so the pick still matches at the top of the range.
         {
-            uint32_t top = 0xFFFFFFFFu;
-            const float one = (float)top * (1.0f / 4294967296.0f);
+            const float one = 1.0f;
             float pa = 0.0f, pb = 0.0f;
             const int ka = nee_pick_mixture(cdf.data(), pdf.data(), omniStart, buf.data(), cells[ci],
                                             one, one, &pa);

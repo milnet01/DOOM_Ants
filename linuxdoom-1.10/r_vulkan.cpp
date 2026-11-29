@@ -5578,7 +5578,9 @@ void CreatePipeline()
 
     // DOOM-0508: mesh.frag's kSpectreMask on, writing alpha and nothing else. Both targets
     // take the same mask because differing ones need the independentBlend feature. No depth
-    // write, so what stands behind a Spectre was drawn and stays bendable.
+    // write, so what stands behind a Spectre was drawn and stays bendable. Alpha blends by
+    // MAX: AMBIENT's mark (2 + phase) beats every alpha behind it, and DIRECT's -1.0 loses
+    // to every depth tag but a world sprite's, so the sky keeps its far tag (DOOM-0550).
     {
         const VkBool32 maskOn = VK_TRUE;
         const VkSpecializationMapEntry entry = { 1, 0, sizeof maskOn };
@@ -5586,7 +5588,14 @@ void CreatePipeline()
         VkPipelineShaderStageCreateInfo maskStages[2] = { stages[0], stages[1] };
         maskStages[1].pSpecializationInfo = &si;
         VkPipelineColorBlendAttachmentState cbaMask[2] = { cba, cba };
-        cbaMask[0].colorWriteMask = cbaMask[1].colorWriteMask = VK_COLOR_COMPONENT_A_BIT;
+        for (VkPipelineColorBlendAttachmentState& a : cbaMask)
+        {
+            a.colorWriteMask      = VK_COLOR_COMPONENT_A_BIT;
+            a.blendEnable         = VK_TRUE;
+            a.srcColorBlendFactor = a.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            a.dstColorBlendFactor = a.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            a.colorBlendOp        = a.alphaBlendOp        = VK_BLEND_OP_MAX;
+        }
         VkPipelineColorBlendStateCreateInfo cbMask = cbScene;
         cbMask.pAttachments = cbaMask;
         VkPipelineDepthStencilStateCreateInfo dsMask = ds;

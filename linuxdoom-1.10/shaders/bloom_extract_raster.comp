@@ -29,6 +29,7 @@ layout(push_constant) uniform Push {
 
 #include "formulas/scene_recombine.glsl"
 #include "formulas/formulas.glsl"
+#include "formulas/spectre_bend.glsl"   // DOOM-0550: the composite's Spectre, thresholded too
 
 void main()
 {
@@ -63,8 +64,21 @@ void main()
         ivec2 t  = min(base + ivec2(i, j), hi);
         vec2  uv = (vec2(t) + 0.5) / (pc.uvScale * vec2(srcSz));
 
-        SceneParts sp = sceneRecombineParts(texelFetch(ambientTex, t, 0).rgb,
-                                            texelFetch(directTex, t, 0), aoTex, uv, pc.aoEnable);
+        // DOOM-0550: inside a Spectre the composite shows the scene bent and darkened, so
+        // threshold that texel at that tint. AO stays at the unbent uv, as the composite's.
+        float mask = texelFetch(ambientTex, t, 0).a;
+        float tint = 1.0;
+        ivec2 ts   = t;
+        if (spectreMasked(mask))
+        {
+            ts   = clamp(ivec2(vec2(t) + 0.5 + spectreBend(uv, mask) * pc.uvScale * vec2(srcSz)),
+                         ivec2(0), hi);
+            tint = kSpectreTint;
+        }
+        SceneParts sp = sceneRecombineParts(texelFetch(ambientTex, ts, 0).rgb,
+                                            texelFetch(directTex, ts, 0), aoTex, uv, pc.aoEnable);
+        sp.direct  *= tint;
+        sp.ambient *= tint;
         vec3  c    = sp.direct + sp.ambient;
         // The non-finite guard lives in sceneRecombineParts (DOOM-0408), so sp.direct and
         // sp.ambient arrive here already finite -- zeroed together when either was not.

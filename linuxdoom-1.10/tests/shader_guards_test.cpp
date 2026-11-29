@@ -1,0 +1,155 @@
+// shader_guards_test — DOOM-0671 (full review batch 8, with DOOM-0388, DOOM-0550 and
+// DOOM-0663): the shader guards that batch added are still in place.
+//
+// No GPU harness runs these shaders, so each check reads the source with its comments
+// blanked (scrape_util.h) and asserts the guard's shape, or the absence of the form it
+// replaced. Each names the defect it stops coming back.
+
+#include "scrape_util.h"
+
+#include <string>
+
+static std::string code(const char* rel)
+{
+    return scrape_strip_comments(scrape_read(std::string(DOOM_TESTS_ROOT) + "/" + rel));
+}
+
+static bool has(const std::string& s, const char* text) { return s.find(text) != std::string::npos; }
+
+// The body of `name`'s definition, or an empty string (and a failure).
+static std::string body(const std::string& src, const char* name)
+{
+    std::string b;
+    const bool ok = scrape_body_of(src, name, &b);
+    char what[160];
+    std::snprintf(what, sizeof what, "%s is still defined", name);
+    check(ok, what);
+    return b;
+}
+
+int main()
+{
+    const std::string pc = code("shaders/pt_common.glsl");
+    const std::string pt = code("shaders/pathtrace.comp");
+    const std::string hs = code("shaders/formulas/hd_surface.glsl");
+    const std::string mf = code("shaders/mesh.frag");
+    const std::string cf = code("shaders/composite.frag");
+    const std::string be = code("shaders/bloom_extract_raster.comp");
+    const std::string sc = code("shaders/svgf_composite.comp");
+    const std::string st = code("shaders/svgf_temporal.comp");
+    const std::string sa = code("shaders/svgf_atrous.comp");
+    const std::string lb = code("shaders/label.comp");
+    const std::string vk = code("r_vulkan.cpp");
+
+    // DOOM-0663: rnd keeps the top 24 bits, so it never returns 1.0; hash3 likewise.
+    check(has(body(pc, "rnd"), "float(s >> 8u) * (1.0 / 16777216.0)"),
+          "pt_common.glsl's rnd takes the top 24 bits");
+    check(has(body(hs, "hash3"), ">> 8u) * (1.0 / 16777216.0)"),
+          "hd_surface.glsl's hash3 takes the top 24 bits");
+    check((float)(0xFFFFFFFFu >> 8) * (1.0f / 16777216.0f) < 1.0f &&
+          (float)0xFFFFFFFFu * (1.0f / 4294967296.0f) == 1.0f,
+          "the 24-bit form stays below 1.0 where the 32-bit form reaches it");
+
+    // DOOM-0663: every shadow ray lifts by rayLift, and the muzzle flash and flashlight
+    // cast occluded()'s ray, so their tMax is clamped too (readability-a 290).
+    const std::string occ = body(pc, "occluded");
+    check(has(occ, "rayLift(hitP)") && has(occ, "max(dist - 2.0 * lift, lift)"),
+          "occluded lifts by rayLift and clamps tMax to the lift");
+    check(!has(pt, "n * 1e-3"), "pathtrace.comp casts no fixed-lift ray of its own");
+    check(scrape_call_pos(body(pt, "muzzleFlashDelta"), "occluded") != std::string::npos,
+          "muzzleFlashDelta casts occluded()'s ray");
+    check(scrape_call_pos(body(pt, "flashlightDelta"), "occluded") != std::string::npos,
+          "flashlightDelta casts occluded()'s ray");
+
+    // DOOM-0663: the frame is hashed apart from the pixel.
+    check(!has(pt, "2654435761u"), "no seed adds pixel and frame * K");
+    check(scrape_call_pos(pt, "pixelSeed") != std::string::npos, "the play path seeds with pixelSeed");
+
+    // bugs 22: with no sprite lights, directNEEVerify never reaches the sprite search.
+    check(has(body(pc, "directNEEVerify"), "u < cdfMax || omniStart >= emitCount"),
+          "directNEEVerify takes the static pick when every emitter is static");
+
+    // bugs 23: both sky closed forms use open-sky air's in-scatter gain, sun share included.
+    check(!has(pt, "kFogColor * kSkyShaftStrength * (1.0 - trans)"),
+          "no sky closed form uses the bare kSkyShaftStrength gain");
+    {
+        size_t n = 0;
+        for (size_t i = pt.find("kFogColor * skyFogGain(dir) * (1.0 - trans)"); i != std::string::npos;
+             i = pt.find("kFogColor * skyFogGain(dir) * (1.0 - trans)", i + 1))
+            n++;
+        check_eq_int((long)n, 2, "both sky closed forms (modes 4 and 6) use skyFogGain");
+        check(has(body(pt, "skyFogGain"), "sunPhaseGain(rd)") &&
+              has(body(pt, "marchFog"), "sunPhaseGain(rd)"),
+              "the sky closed form and the march share sunPhaseGain");
+    }
+
+    // bugs 25: the sky-only base shows no HD emissive glow on the display path.
+    check(has(pt, "if (!skyOnly()) L += hdEmissive("), "mode 4's HD glow is gated on skyOnly");
+
+    // readability-a 288: the view-mode specialization constant sits at global scope.
+    {
+        const size_t m = pt.find("layout(constant_id = 0) const uint mode");
+        const size_t main = pt.find("void main()");
+        check(m != std::string::npos && main != std::string::npos && m < main,
+              "the mode specialization constant is declared before main");
+    }
+
+    // readability-a 291: a heightmap-only HD material does not divide its offset by nv.
+    check(has(body(hs, "hdParallaxUV"), ": vT.xy * kPomHeightScale;"),
+          "hdParallaxUV's heightmap-only offset has no divide by nv");
+
+    // bugs 28: the fade dither discards after the texture reads, not before.
+    {
+        const std::string m = body(mf, "main");
+        const size_t fade = m.find("const bool fadeDrop = !modelFadeKeeps(");
+        check(fade != std::string::npos, "mesh.frag keeps the fade test as fadeDrop");
+        const size_t afterFade = m.find_first_not_of(" \n;", m.find(';', fade) + 1);
+        check(afterFade != std::string::npos && m.compare(afterFade, 7, "discard") != 0,
+              "no discard follows the fade test directly");
+        const size_t last = m.rfind("if (fadeDrop)");
+        const size_t sampled = m.rfind("texture(");
+        check(last != std::string::npos && sampled != std::string::npos && last > sampled,
+              "mesh.frag's last fadeDrop discard comes after its last texture read");
+    }
+
+    // bugs 31 / readability-a 292 / DOOM-0550: the mask pass blends alpha by MAX, so it
+    // leaves the sky's far tag and the weapon's tag in place.
+    {
+        const size_t s = vk.find("&g.spectrePipeline");
+        const size_t open = vk.rfind("VkPipelineColorBlendAttachmentState cbaMask", s);
+        check(s != std::string::npos && open != std::string::npos
+              && has(vk.substr(open, s - open), "VK_BLEND_OP_MAX"),
+              "the Spectre mask pipeline blends alpha by MAX");
+    }
+
+    // DOOM-0550: the composite and the raster bloom extract share one Spectre include and
+    // read the mask unfiltered; bugs 30: the bent coordinate stays in the world corner.
+    check(has(cf, "#include \"formulas/spectre_bend.glsl\"") &&
+          has(be, "#include \"formulas/spectre_bend.glsl\""),
+          "composite.frag and bloom_extract_raster.comp include spectre_bend.glsl");
+    check(!has(cf, "kSpectreBendUV =") && !has(be, "kSpectreBendUV ="),
+          "neither shader keeps its own Spectre constants");
+    check(has(cf, "spectreMask = texelFetch(ambientTex"), "the composite reads the mask with texelFetch");
+    check(has(cf, "pc.uvScale - hp)"), "the composite clamps the bent coordinate to the world corner");
+    check(has(be, "sp.direct  *= tint;") && has(be, "sp.ambient *= tint;"),
+          "the bloom extract thresholds the Spectre's darkened value");
+
+    // bugs 29: the fog upsample stops at the last texel written this frame.
+    check(!has(sc, "imageSize(fogImg) - ivec2(1)"), "no fog fetch clamps to the image size");
+    check(has(body(sc, "fogTexelHi"), "(ivec2(int(pc.misc.y), int(pc.misc.z)) - 1) / 2"),
+          "fogTexelHi clamps to this frame's written fog texels");
+
+    // readability-a 293: a carried pixel keeps its second moment.
+    check(has(st, "(noSample && valid) ? m2 :"), "svgf_temporal carries m2 for a no-sample pixel");
+
+    // readability-a 295: the label plate is as wide as the characters it can draw.
+    check(has(body(lb, "main"), "labelW = int(n * cw)"), "label.comp sizes its plate by the clamped count");
+
+    // DOOM-0388: the a-trous pass calls the generated depth and luminance edge stops.
+    check(scrape_call_pos(sa, "edgeStoppingDepth") != std::string::npos &&
+          scrape_call_pos(sa, "edgeStoppingLuminance") != std::string::npos,
+          "svgf_atrous calls edgeStoppingDepth and edgeStoppingLuminance");
+    check(!has(sa, "sigZ") && !has(sa, "sigL"), "svgf_atrous keeps no inline sigZ or sigL");
+
+    return check_summary("shader_guards_test");
+}

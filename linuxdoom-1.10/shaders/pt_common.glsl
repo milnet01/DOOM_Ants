@@ -447,7 +447,18 @@ layout(buffer_reference, scalar) readonly buffer EmitSec { uint s[]; };
 layout(buffer_reference, scalar) readonly buffer Reject  { uint w[]; };
 
 #include "formulas/pcg_hash.glsl"
-float rnd(inout uint s) { s = pcgHash(s); return float(s) * (1.0 / 4294967296.0); }
+// The top 24 bits, which a float holds exactly, so the result is in [0, 1) and never 1.0
+// (DOOM-0663: all 32 bits rounded up to 1.0 for a state near 2^32).
+float rnd(inout uint s) { s = pcgHash(s); return float(s >> 8u) * (1.0 / 16777216.0); }
+
+// How far a ray starts off a surface at p, and stops short of its target: 1e-3 near the
+// origin, and about eight float steps where p's coordinates are large, so the lift never
+// rounds away on a big map (DOOM-0663; past ~8192 units one float step is ~1e-3).
+float rayLift(vec3 p)
+{
+    vec3 a = abs(p);
+    return max(1e-3, 1e-6 * max(a.x, max(a.y, a.z)));
+}
 
 // DOOM-0653: the traced view's per-cell light lists, written by light_grid.h's
 // BuildNeeCellLists in the layout nee_sampling.h describes (uint words, floats bit-cast).
@@ -491,8 +502,8 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
     float u0 = rnd(seed);
     uint  k;
     uint  entry = NEE_NO_CLUSTER;       // the list entry the cluster draw took, if it ran
-    // rnd can return exactly 1.0 (a uint near 2^32 rounds up as a float), so u0 < a alone
-    // would send an empty list to the cluster draw, which reads a null NeeLists.
+    // An empty list must take the global draw, which reads no NeeLists; u0 < a alone
+    // would leave that to rnd never returning 1.0.
     if (count == 0u || u0 < a)
     {
         float u  = (u0 / a) * cdfMax;
@@ -640,13 +651,14 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
 // path and the direct sampleEmitter path cast the byte-identical occlusion ray.)
 bool occluded(vec3 hitP, vec3 n, vec3 wi, float dist)
 {
+    float lift = rayLift(hitP);
     rayQueryEXT sq;
     rayQueryInitializeEXT(sq, topAS,
         gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x01u,
-        // tMax never below tMin (DOOM-0093): a sample point within 3e-3 of the surface
-        // gave tMax < tMin, which a ray query may not be initialised with. A zero-length
+        // tMax never below tMin (DOOM-0093): a sample point within three lifts of the
+        // surface gave tMax < tMin, which a ray query may not be initialised with. A zero-length
         // ray hits nothing, which is the right answer for a light that close.
-        hitP + n * 1e-3, 1e-3, wi, max(dist - 2e-3, 1e-3));
+        hitP + n * lift, lift, wi, max(dist - 2.0 * lift, lift));
     while (rayQueryProceedEXT(sq)) {}
     return rayQueryGetIntersectionTypeEXT(sq, true)
            != gl_RayQueryCommittedIntersectionNoneEXT;
@@ -862,7 +874,9 @@ vec3 directNEEVerify(vec3 hitP, vec3 n, vec3 albedo, uint emitCount,
     float u      = rnd(seed);
     uint  lo;
     float pdf;
-    if (u < cdfMax)
+    // With no sprite lights the static share is the whole table, so u past a cdfMax that
+    // rounded below 1 must not reach the sprite search: it would read record emitCount.
+    if (u < cdfMax || omniStart >= emitCount)
     {
         uint neeFirst;
         uint neeCount = neeCellList(nee, neeCell, omniStart, neeFirst);

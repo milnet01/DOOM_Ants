@@ -51,6 +51,13 @@ DOOM-0631's model-to-sprite fade: the flag bits that carry a model's share of
 the pixels and `modelFadeKeeps`, the ordered dither both views test. The bits
 mirror `RB_MESH_FADE_*` in `r_mesh.h`.
 
+## Hand-written — `spectre_bend.glsl`
+
+DOOM-0508's rasterised Spectre: `spectreMasked`, `spectreBend` and the bend
+and darkening constants. `composite.frag` shows the bent, darkened scene and
+`bloom_extract_raster.comp` thresholds the same value (DOOM-0550). Look
+calls, not Workbench curves.
+
 ## Hand-written — `shown_emission.glsl`
 
 DOOM-0511's `shownEmission`: how bright an emitter looks on screen, apart

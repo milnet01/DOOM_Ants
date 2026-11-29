@@ -220,7 +220,8 @@ void main()
     if (noSample) varS = max(varS, 1.0e3);
     varS = min(varS, 65000.0);
     float nm1  = valid ? mix(m1, l,     alpha) : l;
-    float nm2  = valid ? mix(m2, l * l, alpha) : l * l;
+    // A carried pixel keeps its second moment too: l * l there is m1 squared, not a reading.
+    float nm2  = (noSample && valid) ? m2 : valid ? mix(m2, l * l, alpha) : l * l;
 
     // Variance from the temporal moments once enough history exists. A fresh or
     // disoccluded pixel has no reliable temporal estimate, so flag it large — the
