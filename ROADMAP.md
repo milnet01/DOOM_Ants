@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=709 -->
+<!-- ants-roadmap-id-high-water: DOOM=710 -->
 
 # Roadmap
 
@@ -11618,6 +11618,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   longer divides by the view angle. New tests/shader_guards_test.cpp (31
   checks red on the old source). Ledger:
   docs/private/full-review-2026-11-28/ledger/DOOM-0671-close.md.
+  Correction, same day: DOOM-0388 was then finished in full (0e0a316),
+  so this batch closes it; the count is 16 fixed, 3 dismissed.
   **Layman:** Small drawing mistakes in the graphics-card programs for both 3D views.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -14397,7 +14399,7 @@ defect visible before a player finds it.
   Source: check-code --tree 2026-09-01.
   Lanes: tooling.
 
-- 📋 [DOOM-0388] **Four generated tuning curves have zero callers, so a Workbench re-fit changes nothing.**
+- ✅ [DOOM-0388] **Four generated tuning curves have zero callers, so a Workbench re-fit changes nothing.**
   DOOM-0008 INV-7 / DOOM-0009 section 5 name these curves explicitly: "A-SVGF
   temporal-blend alpha + edge-stopping weights". formulas.glsl exports exactly them
   -- edgeStoppingNormal (formulas.glsl:115), edgeStoppingDepth (:101),
@@ -14442,6 +14444,13 @@ defect visible before a player finds it.
   roughness mix), spotConeFalloff (a linear ramp against the
   flashlight's smoothstep 0.82-0.92), and the
   taau/svgf_temporal/svgf_composite literals.
+  Closed 2026-11-29 in DOOM-0671's session: formulas.glsl exports from
+  shaders/formulas/library.json, a DOOM-owned copy of Vestige's library
+  with edge_stopping_normal at 64 and two DOOM formulas
+  (doom_temporal_alpha, doom_flashlight_cone). svgf_atrous,
+  svgf_temporal and both flashlights call them; the values match what
+  shipped, so the look is unchanged. The reprojection tolerances stay
+  inline, filed separately.
   **Layman:** The project's rule is that every tuning curve in the ray-tracing shaders must come from a generated file, so it can be re-fitted in one place. Four of those generated curves are never actually called — the shaders re-derive them inline instead, and two have already drifted to different numbers.
   Kind: fix.
   Source: review-code 2026-09-01, lane shaders-post.
@@ -16177,6 +16186,19 @@ defect visible before a player finds it.
   Kind: fix.
   Source: peer-review-experirays-2026-11-25.
   Lanes: renderer.
+
+- 📋 [DOOM-0710] **The denoiser's history-acceptance tolerances are still inline numbers, against DOOM-0008 INV-7.**
+  Left over from DOOM-0388, which moved the named curves into
+  formulas.glsl. Still inline: svgf_temporal.comp's reprojection test
+  (world distance under max(4 * wpp, 2.0), normals dot over 0.9, history
+  capped at 64) and taau.comp's matching tolerances. INV-7 says numeric
+  tuning literals live only in generated formula files. Either add them
+  to shaders/formulas/library.json as formulas, or amend INV-7 to say
+  acceptance thresholds may stay inline.
+  **Layman:** A few numbers that decide when the ray-traced view reuses last frame's picture are still written straight into the shader instead of the shared tuning file.
+  Kind: fix.
+  Source: DOOM-0388 remainder, 2026-11-29.
+  Lanes: renderer, shaders.
 
 ## 0.11.0 — The frame budget
 
