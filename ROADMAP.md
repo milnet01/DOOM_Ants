@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=708 -->
+<!-- ants-roadmap-id-high-water: DOOM=709 -->
 
 # Roadmap
 
@@ -11455,7 +11455,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0668] **Full review batch 5: tests that pass without checking what they claim.**
+- ✅ [DOOM-0668] **Full review batch 5: tests that pass without checking what they claim.**
   Review type: Test, Codebase, Document.
   Batch 5 of 43. 12 findings, and 2 earlier items.
   - bounds_wiring_test.cpp:770 — The FogStrength clamp check passes with
@@ -11490,6 +11490,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Shipped 2026-11-29: d2e1ad3 (the 11 findings and DOOM-0240) and
+  fd80fae (DOOM-0467). Rows 1-4, 8-10, 12, 17, 25 and 30 fixed; each
+  fixed test was proved by breaking the code it guards. Row 18
+  dismissed: light_grid_test takes 0.94 s, all of it the 200-room
+  culled-cell sweep (0.00 s without it); that sweep is the test's
+  coverage, so it stays whole.
   **Layman:** Some tests would stay green even if the code they guard were broken; make each one really check.
   Kind: fix.
   Source: full-review-2026-11-28.
@@ -13247,7 +13253,7 @@ defect visible before a player finds it.
   Kind: test.
   Source: indie-review 2026-07-23 (follow-up to DOOM-0212..0215).
 
-- 📋 [DOOM-0240] **Add the missing regression tests for the netgame + WAD-bounds hardening fixes.**
+- ✅ [DOOM-0240] **Add the missing regression tests for the netgame + WAD-bounds hardening fixes.**
   docs/standards/testing.md cited the mus2mid, netgame and bounds fixes from the 2026-07-23 pass as the model for "every bug fix gets a regression test", but only tests/mus2mid_test.cpp exists. The standard has been corrected to name this gap; this item closes it. All three are pure input validation and CPU-testable: w_wad.c:208/286 (crafted numlumps/infotableofs vs real file size), i_net.c:235 (numtics > BACKUPTICS), d_net.c:277 (netconsole >= MAXPLAYERS), d_main.c:1356 (-warp 3 argv NULL-deref).
   **Layman:** Three security fixes shipped without the automatic tests that prove they stay fixed — write those tests.
   Kind: test.
@@ -13256,6 +13262,14 @@ defect visible before a player finds it.
   Full review 2026-11-28 found this again: DOOM-0240 — DOOM-0240's text
     looks partly stale: net_bounds_test and… Placed in DOOM-0668
     (full-review batch 5 of 43); do it in that batch's session.
+  Closed by DOOM-0668 (d2e1ad3, 2026-11-29). The WAD directory check is
+  one predicate, WadDirFits in wad_bounds.h, called by W_AddFile and
+  W_Reload and unit-tested in wad_bounds_test; it forms no sum, so the
+  old Windows wrap is gone. net_bounds_test already held
+  NetPacketHoldsTics. bounds_wiring_test now holds the inline numtics >
+  BACKUPTICS, netconsole >= MAXPLAYERS, sfx_id >= NUMSFX and -warp p <
+  myargc-2 guards in place; each was removed in turn and its check went
+  red.
 
 - 📋 [DOOM-0241] **Write INV conformance tests for the shipped renderer specs now the CI-has-no-WAD gate is gone.**
   Only nee_sampling_test.cpp references an INV. DOOM-0026 (spec:290-319) and DOOM-0008 (spec:426-471) are both shipped and both defer their conformance test to "gated on CI having a WAD" — that gate no longer exists: build.yml installs freedoom and boots the engine headless (DOOM-0203). CPU-testable today: DOOM-0026 INV-1/INV-3, DOOM-0008 INV-3/INV-5, DOOM-0181 INV-9 (push-constant layout), the rb_fog 0..3 clamp.
@@ -15019,7 +15033,7 @@ defect visible before a player finds it.
   Kind: review-fix.
   Source: field-pass-2026-09-27 (coding.md §8, for the claude-config session).
 
-- 📋 [DOOM-0467] **Most test assertions print only a label, not the values that disagreed.**
+- ✅ [DOOM-0467] **Most test assertions print only a label, not the values that disagreed.**
   tests/check_util.h check(bool, what) prints `what` alone. The
   value-printing check_eq_int is used 46 times against 441 bare check() calls
   (`grep -ho '\bcheck(' tests/*.cpp | wc -l`). cpp.md requires every
@@ -15028,6 +15042,11 @@ defect visible before a player finds it.
   variant where needed. Leave the genuine predicates as they are.
   Placed in DOOM-0668 (full-review batch 5 of 43); do it in that batch's
     session.
+  Shipped 2026-11-29 (fd80fae) as part of DOOM-0668. check_util.h has
+  check_eq_dbl, check_near and check_eq_str beside check_eq_int; 198
+  value comparisons now print got and want. Genuine predicates
+  (fits/refused calls, scrapes, orderings, bitmasks, compound
+  conditions) stay check() on purpose.
   **Layman:** When a test fails it usually says what went wrong but not the numbers it saw, which makes failures slower to diagnose.
   Kind: review-fix.
   Source: field-pass-2026-09-27 (cpp.md § Tests, testing.md §6, for the claude-config session).
@@ -17518,6 +17537,22 @@ against.
   Kind: feature.
   Source: experirays-design-review-2026-11-17.
   Lanes: renderer.
+
+- 💭 [DOOM-0709] **Try GTAO in place of the rasterised view's SSAO, at the same cost or less.**
+  The raster view already has SSAO (shaders/ssao.frag, half size, 16 samples),
+  which never darkens sprites or the sky. GTAO would replace it, not add a
+  pass: a half-size compute pass reading depth (normals rebuilt from depth,
+  as SSAO does), with an edge-aware blur since the raster view keeps no
+  frame history. Keep SSAO's rule that sprites, the weapon and the sky
+  neither block nor take occlusion. Risks: card-shaped shadows behind
+  billboard sprites, halos round pillars, corners darkened twice by the
+  light probes and Ultra's HD AO maps. The traced view takes DOOM-0105's
+  short AO rays instead. Keep it only if a same-scale capture comparison
+  looks better and 60 FPS holds. A one-channel depth input would help
+  both SSAO and GTAO.
+  **Layman:** A more accurate way of darkening corners and creases, swapped in for the current one only if it looks better without slowing the game.
+  Kind: investigate.
+  Source: user-request-2026-11-29 (render-pipeline deck).
 
 ## 0.12.0 — Light and materials
 
