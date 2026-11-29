@@ -11624,7 +11624,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0672] **Full review batch 9: gameplay bugs, including id Software's own 1997 slips.**
+- ✅ [DOOM-0672] **Full review batch 9: gameplay bugs, including id Software's own 1997 slips.**
   Review type: Codebase.
   Batch 9 of 43. 22 findings, plus 5 merged duplicates, and 2 earlier
     items.
@@ -11647,6 +11647,21 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-11-29. Fixed: P_DivlineSide y==node->y and A_VileTarget's
+  y (the ruling); A_BrainExplode's height; the 20-soul cap; zeroed junk
+  lines; the sound flood walks its own stack, same order; P_SubRandom
+  for all 15 P_Random pairs; -timer bound; a declined ceiling returns 0;
+  switch sounds from their own line; retail loads episode 2 switches;
+  EV_LightTurnOn per sector; the 30-second door's open height;
+  EV_DoFloor's default; SHORT before the thing filter; the bot's line
+  index. Dismissed: restoring vanilla for the ceiling overflow, the plat
+  wait and the donut (DOOM-0398/0138 fix id's bugs, and the 2026-11-28
+  ruling keeps them; the donut comment now names the desync); strobes
+  setting specialdata (it would stop doors and lifts in that sector);
+  P_SetupLevel's '0'+map (G_InitNew clamps the map). Red:
+  bounds_wiring_test's DOOM-0672 block on HEAD's sources. Demo A/B:
+  P_SubRandom and the flood identical on 15 demos, probe proved by a
+  mutant. 68-map sweep clean. Old demos may desync.
   **Layman:** Gameplay bugs, some dating from the original game, fixed even where old demo recordings may stop matching.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -15237,7 +15252,7 @@ defect visible before a player finds it.
   Kind: investigate.
   Source: found-2026-10-26-DOOM-0273-B2.
 
-- 📋 [DOOM-0522] **A shot through a crowded area can pass through a monster once the intercept list is full.**
+- ✅ [DOOM-0522] **A shot through a crowded area can pass through a monster once the intercept list is full.**
   From the 2026-10-29 /code-review of PR #1. PR #1 made
   PIT_AddLineIntercepts (p_maputl.c) return true when intercepts[] is
   full, so the first MAXINTERCEPTS are still traversed instead of none.
@@ -15249,11 +15264,14 @@ defect visible before a player finds it.
   crafted dense map. Options: stop the walk once full, or grow the list.
   Placed in DOOM-0672 (full-review batch 9 of 43); do it in that batch's
     session.
+  Fixed 2026-11-29 in DOOM-0672: the intercept list grows by doubling
+  (P_InterceptRoom), so a full block no longer drops its things. Old
+  demos of crowded fights may desync.
   **Layman:** In a very busy spot a bullet can sometimes miss a monster it should hit.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.
 
-- 📋 [DOOM-0523] **Normalise ML_TWOSIDED with no back side once at map load, instead of guarding each reader.**
+- ✅ [DOOM-0523] **Normalise ML_TWOSIDED with no back side once at map load, instead of guarding each reader.**
   From the 2026-10-29 /code-review of PR #1. A line flagged two-sided
   with no back sidedef is guarded one reader at a time (DOOM-0372,
   DOOM-0399, and PR #1's PTR_AimTraverse, PTR_ShootTraverse,
@@ -15264,6 +15282,9 @@ defect visible before a player finds it.
   needs the demo A/B harness before it lands.
   Placed in DOOM-0672 (full-review batch 9 of 43); do it in that batch's
     session.
+  Fixed 2026-11-29 in DOOM-0672: P_LoadLineDefs and P_UnArchiveWorld
+  clear ML_TWOSIDED on a line with no back sidedef. The reader guards
+  stay, and their comments now say why.
   **Layman:** A broken map line is made safe in one place instead of many.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.

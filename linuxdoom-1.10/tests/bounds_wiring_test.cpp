@@ -1332,5 +1332,69 @@ int main()
         }
     }
 
+    // DOOM-0672 (full-review batch 9): gameplay fixes, id's 1997 slips among
+    // them. Each names the text that was wrong; the playsim needs a whole level
+    // to run, so these read the fixed source.
+    {
+        std::string b;
+        // `fn` in `file` contains `want` (whitespace ignored) -- or, when
+        // `absent`, does not.
+        auto body_has = [&](const char* file, const char* fn, const char* want,
+                            bool absent, const char* what) {
+            if (get_body(file, scrape_strip_code(slurp(file)), fn, &b))
+                check((nows(b).find(want) == std::string::npos) == absent, what);
+        };
+        body_has("p_sight.c", "P_DivlineSide", "if(y==node->y)return2;", false,
+                 "DOOM-0672: P_DivlineSide's horizontal case compares y, not x, with node->y");
+        body_has("p_enemy.c", "A_VileTarget",
+                 "P_SpawnMobj(actor->target->x,actor->target->y,", false,
+                 "DOOM-0672: A_VileTarget spawns the fire at the target's y");
+        body_has("p_enemy.c", "A_BrainExplode", "z=128*FRACUNIT+", false,
+                 "DOOM-0672: A_BrainExplode's base height is 128 map units, not 128/65536");
+        body_has("p_enemy.c", "A_PainShootSkull", "if(count>=20)return;", false,
+                 "DOOM-0672: a pain elemental stops at 20 lost souls");
+        body_has("p_enemy.c", "A_KeenDie", "line_tjunk={0};", false,
+                 "DOOM-0672: A_KeenDie's line is zeroed");
+        body_has("p_enemy.c", "A_BossDeath", "line_tjunk={0};", false,
+                 "DOOM-0672: A_BossDeath's line is zeroed");
+        body_has("p_enemy.c", "P_RecursiveSound", "P_RecursiveSound(", true,
+                 "DOOM-0672: the sound flood does not recurse (stack depth on a crafted map)");
+        for (const char* f : { "p_enemy.c", "p_mobj.c", "p_map.c", "p_pspr.c" })
+            check(nows(scrape_strip_code(slurp(f))).find("P_Random()-P_Random()") == std::string::npos,
+                  (std::string("DOOM-0672: ") + f + " draws P_Random pairs through P_SubRandom").c_str());
+        body_has("m_random.c", "P_SubRandom", "intr=P_Random();returnr-P_Random();", false,
+                 "DOOM-0672: P_SubRandom takes the left draw first");
+        body_has("p_spec.c", "P_SpawnSpecials", "i<myargc-1", false,
+                 "DOOM-0672: -timer reads its operand only when one follows");
+        body_has("p_ceilng.c", "EV_DoCeiling", "if(!P_AddActiveCeiling(ceiling))rtn=0;", false,
+                 "DOOM-0672: a declined ceiling does not count as activated");
+        body_has("p_switch.c", "P_ChangeSwitchTexture", "buttonlist->soundorg", true,
+                 "DOOM-0672: a switch sound plays from its own line, not buttonlist[0]");
+        body_has("p_switch.c", "P_InitSwitchList", "gamemode==retail", false,
+                 "DOOM-0672: The Ultimate DOOM loads the episode 2 switches");
+        body_has("p_lights.c", "EV_LightTurnOn", "if(!level)", false,
+                 "DOOM-0672: each tagged sector searches its own light level");
+        body_has("p_doors.c", "P_SpawnDoorCloseIn30", "door->topheight=sec->ceilingheight;", false,
+                 "DOOM-0672: the 30-second door knows its open height");
+        body_has("p_floor.c", "EV_DoFloor", "default:sec->specialdata=NULL;P_RemoveThinker", false,
+                 "DOOM-0672: EV_DoFloor undoes the spawn for a type it has no case for");
+        body_has("p_setup.c", "P_LoadThings", "switch(SHORT(mt->type))", false,
+                 "DOOM-0672: P_LoadThings swaps the thing type before filtering it");
+        body_has("p_setup.c", "P_LoadLineDefs", "ld->flags&=~ML_TWOSIDED;", false,
+                 "DOOM-0523: a line with no back sidedef loses ML_TWOSIDED");
+        body_has("p_saveg.c", "P_UnArchiveWorld",
+                 "if(li->sidenum[1]==-1)li->flags&=~ML_TWOSIDED;", false,
+                 "DOOM-0523: a loaded save cannot put ML_TWOSIDED back on such a line");
+        check(nows(scrape_strip_code(slurp("bot_play.c"))).find("staticintparent_line[") != std::string::npos,
+              "DOOM-0672: the bot's parent_line holds line indices above 32767");
+        const std::string mu = nows(scrape_strip_code(slurp("p_maputl.c")));
+        check(mu.find("intercepts[MAXINTERCEPTS]") == std::string::npos,
+              "DOOM-0522: the intercept list is not a fixed array");
+        body_has("p_maputl.c", "PIT_AddLineIntercepts", "if(!P_InterceptRoom())", false,
+                 "DOOM-0522: line intercepts grow the list");
+        body_has("p_maputl.c", "PIT_AddThingIntercepts", "if(!P_InterceptRoom())", false,
+                 "DOOM-0522: thing intercepts grow the list");
+    }
+
     return check_summary("bounds_wiring");
 }

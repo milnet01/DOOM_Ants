@@ -60,6 +60,15 @@ int P_Random (void)
     return rndtable[prndindex];
 }
 
+// P_Random() - P_Random(), with the left draw taken first. C leaves the
+// order of the two calls in one expression unspecified, so writing the
+// subtraction inline let a compiler swap the draws and break demo sync.
+int P_SubRandom (void)
+{
+    int r = P_Random ();
+    return r - P_Random ();
+}
+
 int M_Random (void)
 {
     rndindex = (rndindex+1)&0xff;

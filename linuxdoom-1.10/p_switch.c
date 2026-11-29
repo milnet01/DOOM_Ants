@@ -112,7 +112,9 @@ void P_InitSwitchList(void)
 	
     episode = 1;
 
-    if (gamemode == registered)
+    // DOOM-0672: id tested registered only, so The Ultimate DOOM (retail)
+    // never animated its episode 2 switches.
+    if (gamemode == registered || gamemode == retail)
 	episode = 2;
     else
 	if ( gamemode == commercial )
@@ -224,6 +226,7 @@ P_ChangeSwitchTexture
     int     texBot;
     int     i;
     int     sound;
+    mobj_t* soundorg;
     side_t* sd;
 	
     // DOOM-0372: a switch special on a linedef with no front sidedef would
@@ -241,6 +244,11 @@ P_ChangeSwitchTexture
     texBot = sd->bottomtexture;
 	
     sound = sfx_swtchn;
+    // DOOM-0672: id played every switch sound from buttonlist[0]'s origin --
+    // none on the first press (full volume, no position), then whichever
+    // sector that slot last held -- so a switch was heard from the wrong
+    // place. Play it from this line's sector.
+    soundorg = (mobj_t *)&line->frontsector->soundorg;
 
     // EXIT SWITCH?
     if (line->special == 11)                
@@ -250,7 +258,7 @@ P_ChangeSwitchTexture
     {
 	if (switchlist[i] == texTop)
 	{
-	    S_StartSound(buttonlist->soundorg,sound);
+	    S_StartSound(soundorg,sound);
 	    sd->toptexture = switchlist[i^1];
 
 	    if (useAgain)
@@ -262,7 +270,7 @@ P_ChangeSwitchTexture
 	{
 	    if (switchlist[i] == texMid)
 	    {
-		S_StartSound(buttonlist->soundorg,sound);
+		S_StartSound(soundorg,sound);
 		sd->midtexture = switchlist[i^1];
 
 		if (useAgain)
@@ -274,7 +282,7 @@ P_ChangeSwitchTexture
 	    {
 		if (switchlist[i] == texBot)
 		{
-		    S_StartSound(buttonlist->soundorg,sound);
+		    S_StartSound(soundorg,sound);
 		    sd->bottomtexture = switchlist[i^1];
 
 		    if (useAgain)

@@ -96,55 +96,112 @@ void A_Fall (mobj_t *actor);
 
 //
 // Called by P_NoiseAlert.
-// Recursively traverse adjacent sectors,
+// Flood the sound through adjacent sectors;
 // sound blocking lines cut off traversal.
+//
+// DOOM-0672: id's version recursed once per sector, so a crafted map with a
+// long chain of sectors could overflow the stack (1 MB on Windows). This walks
+// the same depth-first order with its own stack, so which monsters wake, and
+// in which order, is unchanged. A sector is entered at most twice on one path
+// (soundtraversed goes 2, then 1, and never back), so the stack never holds
+// more than 2 * numsectors + 1 frames.
 //
 
 mobj_t*		soundtarget;
 
-void
-P_RecursiveSound
-( sector_t*	sec,
-  int		soundblocks )
+typedef struct
 {
-    int		i;
-    line_t*	check;
-    sector_t*	other;
-	
-    // wake up all monsters in this sector
+    sector_t*	sec;
+    int		soundblocks;
+    int		line;		// next line of sec to try
+} soundframe_t;
+
+static soundframe_t*	soundstack;
+static int		soundstackcap;
+
+// Mark sec as reached and return true, or false if it was already flooded
+// at this strength.
+static boolean P_SoundEnter (sector_t* sec, int soundblocks)
+{
     if (sec->validcount == validcount
 	&& sec->soundtraversed <= soundblocks+1)
-    {
-	return;		// already flooded
-    }
-    
+	return false;		// already flooded
+
     sec->validcount = validcount;
     sec->soundtraversed = soundblocks+1;
     sec->soundtarget = soundtarget;
-	
-    for (i=0 ;i<sec->linecount ; i++)
+    return true;
+}
+
+static void
+P_RecursiveSound
+( sector_t*	start,
+  int		startblocks )
+{
+    int		depth;
+
+    if (soundstackcap < 2*numsectors + 1)
     {
-	check = sec->lines[i];
+	soundframe_t* grown = realloc (soundstack,
+				       (2*numsectors + 1) * sizeof(*soundstack));
+	if (!grown)
+	    I_Error ("P_RecursiveSound: no memory for %d sectors", numsectors);
+	soundstack = grown;
+	soundstackcap = 2*numsectors + 1;
+    }
+
+    if (!P_SoundEnter (start, startblocks))
+	return;
+    soundstack[0].sec = start;
+    soundstack[0].soundblocks = startblocks;
+    soundstack[0].line = 0;
+    depth = 1;
+
+    while (depth > 0)
+    {
+	soundframe_t*	f = &soundstack[depth-1];
+	sector_t*	sec = f->sec;
+	line_t*		check;
+	sector_t*	other;
+	int		blocks;
+
+	if (f->line >= sec->linecount)
+	{
+	    depth--;
+	    continue;
+	}
+	check = sec->lines[f->line++];
+
 	if (! (check->flags & ML_TWOSIDED) )
 	    continue;
-	
+
 	P_LineOpening (check);
 
 	if (openrange <= 0)
 	    continue;	// closed door
-	
+
 	if ( sides[ check->sidenum[0] ].sector == sec)
 	    other = sides[ check->sidenum[1] ] .sector;
 	else
 	    other = sides[ check->sidenum[0] ].sector;
-	
+
 	if (check->flags & ML_SOUNDBLOCK)
 	{
-	    if (!soundblocks)
-		P_RecursiveSound (other, 1);
+	    if (f->soundblocks)
+		continue;
+	    blocks = 1;
 	}
 	else
-	    P_RecursiveSound (other, soundblocks);
+	    blocks = f->soundblocks;
+
+	if (!P_SoundEnter (other, blocks))
+	    continue;
+	if (depth >= soundstackcap)	// cannot happen: see the bound above
+	    I_Error ("P_RecursiveSound: sound stack overflow");
+	soundstack[depth].sec = other;
+	soundstack[depth].soundblocks = blocks;
+	soundstack[depth].line = 0;
+	depth++;
     }
 }
 
@@ -620,7 +677,7 @@ void A_KeenDie (mobj_t* mo)
 {
     thinker_t*	th;
     mobj_t*	mo2;
-    line_t	junk;
+    line_t	junk = {0};	// DOOM-0672: only tag is set below; zero the rest
 
     A_Fall (mo);
     
@@ -854,7 +911,7 @@ void A_FaceTarget (mobj_t* actor)
 				    actor->target->y);
     
     if (actor->target->flags & MF_SHADOW)
-	actor->angle += (P_Random()-P_Random())<<21;
+	actor->angle += P_SubRandom()<<21;
 }
 
 
@@ -875,7 +932,7 @@ void A_PosAttack (mobj_t* actor)
     slope = P_AimLineAttack (actor, angle, MISSILERANGE);
 
     S_StartSound (actor, sfx_pistol);
-    angle += (P_Random()-P_Random())<<20;
+    angle += P_SubRandom()<<20;
     damage = ((P_Random()%5)+1)*3;
     P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
 }
@@ -898,7 +955,7 @@ void A_SPosAttack (mobj_t* actor)
 
     for (i=0 ; i<3 ; i++)
     {
-	angle = bangle + ((P_Random()-P_Random())<<20);
+	angle = bangle + (P_SubRandom()<<20);
 	damage = ((P_Random()%5)+1)*3;
 	P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
     }
@@ -919,7 +976,7 @@ void A_CPosAttack (mobj_t* actor)
     bangle = actor->angle;
     slope = P_AimLineAttack (actor, bangle, MISSILERANGE);
 
-    angle = bangle + ((P_Random()-P_Random())<<20);
+    angle = bangle + (P_SubRandom()<<20);
     damage = ((P_Random()%5)+1)*3;
     P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
 }
@@ -1351,8 +1408,12 @@ void A_VileTarget (mobj_t*	actor)
 
     A_FaceTarget (actor);
 
+    // DOOM-0672: id passed target->x as y too. A_Fire moves the flame onto
+    // the target at once when the vile can see it, so mostly this changes
+    // where it spawns. Fixed per the user's 2026-11-28 ruling; old demos may
+    // desync.
     fog = P_SpawnMobj (actor->target->x,
-		       actor->target->x,
+		       actor->target->y,
 		       actor->target->z, MT_FIRE);
     
     actor->tracer = fog;
@@ -1543,8 +1604,9 @@ A_PainShootSkull
     }
 
     // if there are allready 20 skulls on the level,
-    // don't spit another one
-    if (count > 20)
+    // don't spit another one. DOOM-0672: id wrote count > 20, which let a
+    // 21st through.
+    if (count >= 20)
 	return;
 
 
@@ -1679,7 +1741,7 @@ void A_BossDeath (mobj_t* mo)
 {
     thinker_t*	th;
     mobj_t*	mo2;
-    line_t	junk;
+    line_t	junk = {0};	// DOOM-0672: only tag is set below; zero the rest
     int		i;
 		
     if ( gamemode == commercial)
@@ -1960,9 +2022,9 @@ void A_BrainExplode (mobj_t* mo)
     int		z;
     mobj_t*	th;
 	
-    x = mo->x + (P_Random () - P_Random ())*2048;
+    x = mo->x + P_SubRandom()*2048;
     y = mo->y;
-    z = 128 + P_Random()*2*FRACUNIT;
+    z = 128*FRACUNIT + P_Random()*2*FRACUNIT;	// DOOM-0672: id added a raw 128
     th = P_SpawnMobj (x,y,z, MT_ROCKET);
     th->momz = P_Random()*512;
 

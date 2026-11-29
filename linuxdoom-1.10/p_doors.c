@@ -511,6 +511,11 @@ void P_SpawnDoorCloseIn30 (sector_t* sec)
     door->type = normal;
     door->speed = VDOORSPEED;
     door->topcountdown = 30 * 35;
+    // DOOM-0672: id never set these, so opening the door again while it
+    // waited or closed raised it toward height 0. It starts open, at its
+    // ceiling.
+    door->topheight = sec->ceilingheight;
+    door->topwait = VDOORWAIT;
 }
 
 //

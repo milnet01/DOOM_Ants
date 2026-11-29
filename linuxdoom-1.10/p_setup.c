@@ -433,7 +433,7 @@ void P_LoadThings (int lump)
 	// Do not spawn cool, new monsters if !commercial
 	if ( gamemode != commercial)
 	{
-	    switch(mt->type)
+	    switch(SHORT(mt->type))	// DOOM-0672: swap before comparing
 	    {
 	      case 68:	// Arachnotron
 	      case 64:	// Archvile
@@ -557,7 +557,13 @@ void P_LoadLineDefs (int lump)
 		sides[P_WadIndex (ld->sidenum[1], numsides,
 				  "linedef back sidedef")].sector;
 	else
+	{
+	    // DOOM-0523: a line flagged two-sided with no back sidedef is
+	    // one-sided. Clearing the flag here makes ML_TWOSIDED imply a back
+	    // sector for every reader, instead of each one guarding a NULL.
 	    ld->backsector = 0;
+	    ld->flags &= ~ML_TWOSIDED;
+	}
     }
 	
     Z_Free (data);

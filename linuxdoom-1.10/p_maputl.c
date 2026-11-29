@@ -555,8 +555,33 @@ P_BlockThingsIterator
 //
 // INTERCEPT ROUTINES
 //
-intercept_t	intercepts[MAXINTERCEPTS];
+// DOOM-0522: the list grows. At a fixed size, once it filled partway through
+// a block the block's things were dropped, because a block adds its lines
+// before its things: a shot through a crowded area passed through a monster
+// nearer than lines already listed.
+static intercept_t*	intercepts;
+static int		maxintercepts;
 intercept_t*	intercept_p;
+
+// Make room for one more intercept. False only if memory runs out, and then
+// the trace keeps what it has, as it did at the old fixed size.
+static boolean P_InterceptRoom (void)
+{
+    const int		used = (int)(intercept_p - intercepts);
+    int			newmax;
+    intercept_t*	grown;
+
+    if (used < maxintercepts)
+	return true;
+    newmax = maxintercepts ? maxintercepts*2 : MAXINTERCEPTS;
+    grown = realloc (intercepts, newmax * sizeof(*intercepts));
+    if (!grown)
+	return false;
+    intercepts = grown;
+    intercept_p = intercepts + used;
+    maxintercepts = newmax;
+    return true;
+}
 
 divline_t 	trace;
 boolean 	earlyout;
@@ -613,14 +638,11 @@ PIT_AddLineIntercepts (line_t* ld)
     }
     
 	
-    // DOOM-0369: intercepts[] is fixed size, so never write past its end.
-    // Returning true (keep iterating, add nothing more) rather than false:
-    // false made P_PathTraverse abandon the whole trace, so a shot or use
-    // through a very dense area did nothing at all. Now the first
-    // MAXINTERCEPTS found -- the blockmap walk goes outward from the
-    // source, so roughly the nearest -- are still traversed.
-    if (intercept_p == &intercepts[MAXINTERCEPTS])
-	return true;	// list full: add nothing more
+    // DOOM-0369: returning true (keep iterating, add nothing more) rather
+    // than false when there is no room: false made P_PathTraverse abandon the
+    // whole trace, so a shot or use did nothing at all.
+    if (!P_InterceptRoom ())
+	return true;	// out of memory: add nothing more
 
     intercept_p->frac = frac;
     intercept_p->isaline = true;
@@ -687,14 +709,11 @@ boolean PIT_AddThingIntercepts (mobj_t* thing)
     if (frac < 0)
 	return true;		// behind source
 
-    // DOOM-0369: intercepts[] is fixed size, so never write past its end.
-    // Returning true (keep iterating, add nothing more) rather than false:
-    // false made P_PathTraverse abandon the whole trace, so a shot or use
-    // through a very dense area did nothing at all. Now the first
-    // MAXINTERCEPTS found -- the blockmap walk goes outward from the
-    // source, so roughly the nearest -- are still traversed.
-    if (intercept_p == &intercepts[MAXINTERCEPTS])
-	return true;		// list full: add nothing more
+    // DOOM-0369: returning true (keep iterating, add nothing more) rather
+    // than false when there is no room: false made P_PathTraverse abandon the
+    // whole trace, so a shot or use did nothing at all.
+    if (!P_InterceptRoom ())
+	return true;		// out of memory: add nothing more
 
     intercept_p->frac = frac;
     intercept_p->isaline = false;

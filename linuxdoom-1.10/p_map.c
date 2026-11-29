@@ -823,9 +823,9 @@ PTR_AimTraverse (intercept_t* in)
     {
 	li = in->d.line;
 	
-	// A two-sided flag without a back sidedef leaves backsector null
-	// (DOOM-0399), and P_LineOpening then leaves opentop/openbottom
-	// stale, so the dereference below is not otherwise kept out.
+	// The map loader and save loader clear ML_TWOSIDED on a line with no
+	// back sidedef (DOOM-0523); the backsector test still keeps a NULL
+	// out of the dereference below if anything sets the flag again.
 	if ( !(li->flags & ML_TWOSIDED) || !li->backsector )
 	    return false;		// stop
 	
@@ -1305,8 +1305,8 @@ boolean PIT_ChangeSector (mobj_t*	thing)
 			  thing->y,
 			  thing->z + thing->height/2, MT_BLOOD);
 	
-	mo->momx = (P_Random() - P_Random ())<<12;
-	mo->momy = (P_Random() - P_Random ())<<12;
+	mo->momx = P_SubRandom()<<12;
+	mo->momy = P_SubRandom()<<12;
     }
 
     // keep checking (crush other things)	

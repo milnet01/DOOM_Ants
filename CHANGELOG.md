@@ -145,6 +145,33 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Mistakes in id Software's original 1997 game code are fixed** (DOOM-0672)
+  An Arch-vile's flame no longer starts at the wrong spot. A monster's
+  sight check no longer misjudges a spot lying exactly on an east-west
+  line the map is divided along. A pain elemental stops at
+  20 lost souls, not 21. The Icon of Sin's death explosions start at the
+  right height. A light switch that brightens several areas gives each
+  its own level, where the first area's level used to spread to all of
+  them. **Old demo recordings may stop playing back correctly:** the
+  fixes change how the game plays wherever the original went wrong.
+
+- **A shot through a very crowded area no longer passes through a monster it should hit** (DOOM-0522)
+  The list of things a shot can hit had a fixed size and dropped
+  monsters once it filled. It now grows. Old demo recordings of
+  crowded fights may stop playing back correctly.
+
+- **Smaller gameplay fixes** (DOOM-0672)
+  A switch's click is heard from the switch itself. The Ultimate DOOM's
+  episode 2 switches now animate. A ceiling switch that cannot start
+  its ceiling no longer flips with nothing happening. A door that
+  closes after 30 seconds reopens to its full height. Starting with
+  `-timer` and no number no longer reads past the command line. A
+  specially made map with a very long chain of areas can no longer
+  crash the game when a monster hears a shot. A map line marked
+  two-sided with nothing behind it is treated as a plain wall when the
+  map or a save loads. In developer builds, the test bot handles maps
+  with more than 32767 lines.
+
 - **A Spectre no longer makes a lamp's glow appear in the wrong place in Solid's and Ultra's rasterised view** (DOOM-0550)
   The glow is now worked out from the same bent, darkened picture the
   screen shows through a Spectre. The sky behind a Spectre also stays

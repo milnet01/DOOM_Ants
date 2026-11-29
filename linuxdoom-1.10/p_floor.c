@@ -434,7 +434,14 @@ EV_DoFloor
 		    }
 		}
 	    }
+	    break;
+
 	  default:
+	    // DOOM-0672: a type with no case here (donutRaise is one; no caller
+	    // passes it today) left floor->sector NULL for T_MoveFloor to read.
+	    // Undo the spawn instead.
+	    sec->specialdata = NULL;
+	    P_RemoveThinker (&floor->thinker);
 	    break;
 	}
     }

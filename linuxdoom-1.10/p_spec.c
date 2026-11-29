@@ -1236,14 +1236,16 @@ int EV_DoDonut(line_t*	line)
 	    // DOOM-0138: skip lines that aren't two-sided, or whose back sector is s1.
 	    // Vanilla wrote `!flags & ML_TWOSIDED`; ! binds tighter than &, so the term
 	    // was (0 or 1) & 4 == always 0 -- a no-op that let one-sided lines through.
-	    // Fixed to the intended !(flags & ML_TWOSIDED); this fork has no demo-compat
-	    // constraint, so the donut now skips non-two-sided lines as designed.
+	    // Fixed to the intended !(flags & ML_TWOSIDED), so the donut now skips
+	    // non-two-sided lines as designed. This can change which line a donut
+	    // picks, so a vanilla demo may desync; the user ruled (2026-11-28) that
+	    // id's bugs are fixed anyway.
 	    if (!(s2->lines[i]->flags & ML_TWOSIDED) ||
 		(s2->lines[i]->backsector == s1))
 		continue;
 	    s3 = s2->lines[i]->backsector;
-	    // The flag does not guarantee a back sidedef; DOOM-0399 loads
-	    // such a line with a null backsector, read below as s3->floorpic.
+	    // Loading clears the flag on a line with no back sidedef
+	    // (DOOM-0523); this keeps a NULL from s3->floorpic below anyway.
 	    if (!s3)
 		continue;
 	    
@@ -1306,7 +1308,7 @@ void P_SpawnSpecials (void)
     }
 	
     i = M_CheckParm("-timer");
-    if (i && deathmatch)
+    if (i && i < myargc-1 && deathmatch)	// DOOM-0672: -timer needs its minutes
     {
 	int	time;
 	time = atoi(myargv[i+1]) * 60 * 35;

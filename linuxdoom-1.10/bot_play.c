@@ -76,7 +76,7 @@ static int	win_wall, win_fight, win_sky, win_liquid, win_lit;
 static byte	visited[BOT_MAX_SECTORS];
 static int	sectors_seen;
 static int	blocked_until[BOT_MAX_LINES];
-static short	parent_line[BOT_MAX_SECTORS];
+static int	parent_line[BOT_MAX_SECTORS];	// DOOM-0672: int, as a map may hold over 32767 lines
 static short	bfs_queue[BOT_MAX_SECTORS];
 
 // Pickups given up on. Standing on a medikit at full health takes nothing, and the thing
@@ -212,7 +212,7 @@ static int BOT_NextLine (const player_t* pl)
 		continue;
 	    if (!BOT_Crossable ((int)(ln - lines), sec, other, pl))
 		continue;
-	    parent_line[onum] = (short)(ln - lines);
+	    parent_line[onum] = (int)(ln - lines);
 	    bfs_queue[tail++] = (short)onum;
 	}
     }

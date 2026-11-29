@@ -374,6 +374,8 @@ void P_UnArchiveWorld (void)
     for (i=0, li = lines ; i<numlines ; i++,li++)
     {
 	li->flags = *get++;
+	if (li->sidenum[1] == -1)	// DOOM-0523, as P_LoadLineDefs: one-sided
+	    li->flags &= ~ML_TWOSIDED;
 	li->special = *get++;
 	li->tag = *get++;
 	for (j=0 ; j<2 ; j++)

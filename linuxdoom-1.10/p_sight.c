@@ -74,7 +74,11 @@ P_DivlineSide
     
     if (!node->dy)
     {
-	if (x==node->y)
+	// DOOM-0672: id wrote x==node->y here, so a point on a horizontal
+	// divline was "on" it only by coincidence. Fixed per the user's
+	// 2026-11-28 ruling; it can change a sight check, so old demos may
+	// desync.
+	if (y==node->y)
 	    return 2;
 
 	if (y <= node->y)
@@ -173,9 +177,9 @@ boolean P_CrossSubsector (int num)
 	front = seg->frontsector;
 	back = seg->backsector;
 
-	// ML_TWOSIDED is a map flag, not proof of a back sidedef: DOOM-0399
-	// loads such a line with a null backsector. Block sight, as the
-	// renderer's R_AddLine already treats it as a solid wall.
+	// A seg of a line with no back sidedef has a null backsector (DOOM-0399).
+	// Block sight, as the renderer's R_AddLine already treats it as a solid
+	// wall.
 	if (!back)
 	    return false;
 

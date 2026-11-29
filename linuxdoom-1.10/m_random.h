@@ -35,6 +35,9 @@ int M_Random (void);
 // As M_Random, but used only by the play simulation.
 int P_Random (void);
 
+// P_Random() - P_Random(), the two draws in a fixed order.
+int P_SubRandom (void);
+
 // Fix randoms for demos.
 void M_ClearRandom (void);
 

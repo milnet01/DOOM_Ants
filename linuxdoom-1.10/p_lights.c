@@ -259,6 +259,7 @@ EV_LightTurnOn
 {
     int		i;
     int		j;
+    int		level;
     sector_t*	sector;
     sector_t*	temp;
     line_t*	templine;
@@ -271,8 +272,12 @@ EV_LightTurnOn
 	{
 	    // bright = 0 means to search
 	    // for highest light level
-	    // surrounding sector
-	    if (!bright)
+	    // surrounding sector.
+	    // DOOM-0672: id searched into bright itself, so the first tagged
+	    // sector's result became every later sector's level. Each sector
+	    // searches its own neighbours now.
+	    level = bright;
+	    if (!level)
 	    {
 		for (j = 0;j < sector->linecount; j++)
 		{
@@ -282,11 +287,11 @@ EV_LightTurnOn
 		    if (!temp)
 			continue;
 
-		    if (temp->lightlevel > bright)
-			bright = temp->lightlevel;
+		    if (temp->lightlevel > level)
+			level = temp->lightlevel;
 		}
 	    }
-	    sector-> lightlevel = bright;
+	    sector-> lightlevel = level;
 	}
     }
 }

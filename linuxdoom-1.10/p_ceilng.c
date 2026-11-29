@@ -236,7 +236,10 @@ EV_DoCeiling
 		
 	ceiling->tag = sec->tag;
 	ceiling->type = type;
-	P_AddActiveCeiling(ceiling);
+	// DOOM-0672: a declined ceiling moves nothing, so it must not count as
+	// activated, or the switch flips with no effect.
+	if (!P_AddActiveCeiling(ceiling))
+	    rtn = 0;
     }
     return rtn;
 }
@@ -245,7 +248,7 @@ EV_DoCeiling
 //
 // Add an active ceiling
 //
-void P_AddActiveCeiling(ceiling_t* c)
+boolean P_AddActiveCeiling(ceiling_t* c)
 {
     int		i;
     
@@ -254,7 +257,7 @@ void P_AddActiveCeiling(ceiling_t* c)
 	if (activeceilings[i] == NULL)
 	{
 	    activeceilings[i] = c;
-	    return;
+	    return true;
 	}
     }
 
@@ -266,6 +269,7 @@ void P_AddActiveCeiling(ceiling_t* c)
     // declining the ceiling. Undo the registration EV_DoCeiling made instead.
     c->sector->specialdata = NULL;
     P_RemoveThinker (&c->thinker);
+    return false;
 }
 
 
