@@ -215,7 +215,7 @@ int main()
             ++word; ++seen;
             p = q;
         }
-        check(seen == 14, "the RG_* header has 14 words on the C side");
+        check_eq_int(seen, 14, "the RG_* header has 14 words on the C side");
     }
 
     // DOOM-0653: the NEE cell lists' global share and buffer layout, which
@@ -253,12 +253,12 @@ int main()
     const auto cPc    = members(vk, "struct RtPushConstants");
     std::printf("  [INV-10] PC tail: glsl \"%s\" c \"%s\"\n",
                 tail(glslPc, 2).c_str(), tail(cPc, 2).c_str());
-    check(tail(glslPc, 2) == "misc6 misc7 ", "pathtrace.comp's PC block ends misc6, misc7");
-    check(tail(cPc, 2) == "misc6 misc7 ", "RtPushConstants ends misc6, misc7");
+    check_eq_str(tail(glslPc, 2), "misc6 misc7 ", "pathtrace.comp's PC block ends misc6, misc7");
+    check_eq_str(tail(cPc, 2), "misc6 misc7 ", "RtPushConstants ends misc6, misc7");
     const auto glslUbo = members(ms, "uniform ShadowUbo");
     const auto cUbo    = members(vk, "struct ShadowUboData");
-    check(tail(glslUbo, 9) == "lightVP flags hd misc ", "mesh.frag's ShadowUbo is lightVP, flags, hd, misc");
-    check(tail(cUbo, 9) == "lightVP flags hd misc ", "r_vulkan.cpp's ShadowUboData is lightVP, flags, hd, misc");
+    check_eq_str(tail(glslUbo, 9), "lightVP flags hd misc ", "mesh.frag's ShadowUbo is lightVP, flags, hd, misc");
+    check_eq_str(tail(cUbo, 9), "lightVP flags hd misc ", "r_vulkan.cpp's ShadowUboData is lightVP, flags, hd, misc");
     const std::string sd = slurp(DOOM_TESTS_ROOT "/shaders/formulas/surface_detail.glsl");
     check(!sd.empty(), "surface_detail.glsl is readable");
     same(sd, "SURF_DETAIL_ON", vk, "kSurfaceDetailOn");

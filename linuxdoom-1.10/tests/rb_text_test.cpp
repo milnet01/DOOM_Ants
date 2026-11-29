@@ -68,7 +68,7 @@ int main()
         return check_summary("rb_text");   // nothing below is meaningful without a font
 
     check(font.w > 0 && font.h > 0, "atlas has a non-zero size");
-    check(font.px_height == 48, "baked px_height is the requested size");
+    check_eq_int(font.px_height, 48, "baked px_height is the requested size");
 
     bool boundsOk = true;
     for (int i = 0; i < 96; i++)

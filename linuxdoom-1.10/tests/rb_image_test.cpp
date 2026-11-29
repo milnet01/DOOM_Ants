@@ -38,7 +38,7 @@ int main()
 
     check(img.w == 64 && img.h == 128, "fixture decodes at its authored 64x128 size");
     check(img.pixels[0] >= 176 && img.pixels[0] <= 184, "first texel is the authored ~180 grey");
-    check(img.pixels[3] == 255, "an RGB source decodes to opaque alpha");
+    check_eq_int(img.pixels[3], 255, "an RGB source decodes to opaque alpha");
 
     int iw = 0, ih = 0;
     check(rb_image_info(SOLID, &iw, &ih) == 1 && iw == 64 && ih == 128,

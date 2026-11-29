@@ -22,8 +22,8 @@ int main()
     const int kReal = 10752;
 
     // --- The constants describe the real lump. ---
-    check(PALETTE_BYTES == 768, "one palette is 256 RGB triples");
-    check(PLAYPAL_MIN_BYTES == kReal,
+    check_eq_int(PALETTE_BYTES, 768, "one palette is 256 RGB triples");
+    check_eq_int(PLAYPAL_MIN_BYTES, kReal,
 	  "the required size matches the PLAYPAL both shipped IWADs carry");
 
     // --- Lumps that cover what the engine reads. ---
@@ -69,22 +69,22 @@ int main()
     // Both shipped IWADs carry 34 maps; the readers reach map 32 (INVERSECOLORMAP).
     const int kRealColormap = 34 * 256;
 
-    check(COLORMAP_MIN_BYTES == 33 * 256,
+    check_eq_int(COLORMAP_MIN_BYTES, 33 * 256,
 	  "a COLORMAP must cover the 32 light levels plus the inverse map");
-    check(ColormapAllocBytes(kRealColormap) == kRealColormap,
+    check_eq_int(ColormapAllocBytes(kRealColormap), kRealColormap,
 	  "the shipped 34-map COLORMAP gets exactly the block it always did");
-    check(ColormapAllocBytes(kRealColormap * 2) == kRealColormap * 2,
+    check_eq_int(ColormapAllocBytes(kRealColormap * 2), kRealColormap * 2,
 	  "a longer COLORMAP is allocated at its own length, not truncated");
-    check(ColormapAllocBytes(COLORMAP_MIN_BYTES) == COLORMAP_MIN_BYTES,
+    check_eq_int(ColormapAllocBytes(COLORMAP_MIN_BYTES), COLORMAP_MIN_BYTES,
 	  "a COLORMAP ending exactly at the inverse map needs no padding");
 
     // The over-read: a short lump used to get a block of its own size, and the
     // invulnerability map (and the deeper light levels) read past it.
-    check(ColormapAllocBytes(32 * 256) == COLORMAP_MIN_BYTES,
+    check_eq_int(ColormapAllocBytes(32 * 256), COLORMAP_MIN_BYTES,
 	  "a COLORMAP missing the inverse map is padded to cover it");
-    check(ColormapAllocBytes(256) == COLORMAP_MIN_BYTES,
+    check_eq_int(ColormapAllocBytes(256), COLORMAP_MIN_BYTES,
 	  "a single-map COLORMAP is padded to every map a reader indexes");
-    check(ColormapAllocBytes(0) == COLORMAP_MIN_BYTES,
+    check_eq_int(ColormapAllocBytes(0), COLORMAP_MIN_BYTES,
 	  "an empty COLORMAP still gets a block every reader can index");
 
     return check_summary("palette_bounds");

@@ -80,7 +80,7 @@ int main()
         "#######",
         "OOOOOOO",
     }};
-    check(Vis(sealed, 3, 2) == 0.0f, "a room that shares only a wall with outdoors reads 0");
+    check_eq_dbl(Vis(sealed, 3, 2), 0.0f, "a room that shares only a wall with outdoors reads 0");
 
     // 2 and 4. A room (x 1..8) with a door three cells wide at x = 9, onto a courtyard.
     // One cell is too narrow to test at this range: at seven cells it spans about 8
@@ -116,7 +116,7 @@ int main()
             if (c == '.' && &r == &corner.rows[3] && (&c - r.data()) >= 6)
                 c = 'O';                       // the corridor's far end opens to the sky
     check(Vis(corner, 4, 3) > 0.0f, "the corridor's mouth sees the outdoors");
-    check(Vis(corner, 1, 5) == 0.0f, "air round the corner from the outdoors reads 0");
+    check_eq_dbl(Vis(corner, 1, 5), 0.0f, "air round the corner from the outdoors reads 0");
 
     // 5.
     room.sightCalls = 0;

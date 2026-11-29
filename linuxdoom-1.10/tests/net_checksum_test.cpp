@@ -43,7 +43,7 @@ int main()
           "the same bytes at two lengths give different sums");
 
     // Determinism, which is what lets two peers agree at all.
-    check(NetPacketChecksum(a, 8) == NetPacketChecksum(a, 8),
+    check_eq_int(NetPacketChecksum(a, 8), NetPacketChecksum(a, 8),
           "the same input always gives the same sum");
 
     // The result must stay inside the low 28 bits: the top four carry
@@ -64,7 +64,7 @@ int main()
 
     // Degenerate inputs: a zero-length packet is legal (a bodiless control
     // packet), and must not read anything.
-    check(NetPacketChecksum(a, 0) == NetPacketChecksum(b, 0),
+    check_eq_int(NetPacketChecksum(a, 0), NetPacketChecksum(b, 0),
           "a zero-length packet reads no bytes, so the pointer does not matter");
     check((NetPacketChecksum(nullptr, 8) & ~NET_CHECKSUM_MASK) == 0,
           "a null packet is refused without reading it");
@@ -119,7 +119,7 @@ int main()
         const unsigned after =
             NetPacketChecksum(&got.retransmitfrom, size - kSpan);
 
-        check(before == after,
+        check_eq_int(before, after,
               "the send swap and receive un-swap preserve every checksummed "
               "byte, so two peers agree");
 

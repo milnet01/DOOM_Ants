@@ -38,7 +38,7 @@ int main()
     h[9] = h[10] = h[11] = 1;
     check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
 	  "a netdemo recorded as player 3, with player 3 in the game, plays");
-    check(DemoConsolePlayer(h, kPlayers) == 2,
+    check_eq_int(DemoConsolePlayer(h, kPlayers), 2,
 	  "an in-range console byte is played as that slot");
 
     // --- The crash: the console player is not in the game. ---
@@ -55,7 +55,7 @@ int main()
     // the one that must be present.
     header(h);
     h[DEMO_HEADER_CONSOLE] = 200;
-    check(DemoConsolePlayer(h, kPlayers) == 0,
+    check_eq_int(DemoConsolePlayer(h, kPlayers), 0,
 	  "a console byte past MAXPLAYERS is clamped to slot 0");
     check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
 	  "a clamped console player with slot 0 in game still plays");

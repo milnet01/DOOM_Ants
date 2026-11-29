@@ -45,16 +45,16 @@ int main()
     {
         for (int i = 0; i < 16; i++) px[i] = (uint8_t)v;
         roundTrip(px, got);
-        check(worst(px, got) == 0, "a flat block decodes exactly");
+        check_eq_int(worst(px, got), 0, "a flat block decodes exactly");
     }
 
     for (int i = 0; i < 16; i++) px[i] = (i % 3) ? 40 : 200;
     roundTrip(px, got);
-    check(worst(px, got) == 0, "a two-value block decodes exactly");
+    check_eq_int(worst(px, got), 0, "a two-value block decodes exactly");
 
     for (int i = 0; i < 16; i++) px[i] = (i & 1) ? 0 : 255;
     roundTrip(px, got);
-    check(worst(px, got) == 0, "a block of only 0 and 255 decodes exactly");
+    check_eq_int(worst(px, got), 0, "a block of only 0 and 255 decodes exactly");
 
     for (int i = 0; i < 16; i++) px[i] = (uint8_t)(60 + i * 8);   // 60..180
     roundTrip(px, got);
@@ -77,7 +77,7 @@ int main()
     {
         for (int i = 0; i < 16; i++) px[i] = i == at ? 220 : 30;
         roundTrip(px, got);
-        check(worst(px, got) == 0, "a single odd pixel decodes at its own place");
+        check_eq_int(worst(px, got), 0, "a single odd pixel decodes at its own place");
     }
 
     uint32_t seed = 12345;

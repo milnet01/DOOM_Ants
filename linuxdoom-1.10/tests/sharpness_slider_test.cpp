@@ -16,17 +16,17 @@
 int main()
 {
     // 1.
-    check(RB_SharpnessScale(RB_SHARPNESS_MIN) == 0.0f, "Off gives no sharpening");
+    check_eq_dbl(RB_SharpnessScale(RB_SHARPNESS_MIN), 0.0f, "Off gives no sharpening");
 
     // 2.
     for (int s = 1; s < RB_SHARPNESS_MAX; s++)
         check(RB_SharpnessScale(s + 1) > RB_SharpnessScale(s), "a step right is stronger");
-    check(std::fabs(RB_SharpnessScale(1) - std::exp2(-2.0f)) < 1e-6f, "step 1 is 2 stops");
-    check(std::fabs(RB_SharpnessScale(RB_SHARPNESS_MAX) - std::exp2(-0.4f)) < 1e-6f, "step 5 is 0.4 stops");
+    check_near(RB_SharpnessScale(1), std::exp2(-2.0f), 1e-6f, "step 1 is 2 stops");
+    check_near(RB_SharpnessScale(RB_SHARPNESS_MAX), std::exp2(-0.4f), 1e-6f, "step 5 is 0.4 stops");
 
     // 3.
-    check(RB_SharpnessScale(-5) == RB_SharpnessScale(RB_SHARPNESS_MIN), "below the range is Off");
-    check(RB_SharpnessScale(99) == RB_SharpnessScale(RB_SHARPNESS_MAX), "above the range is the right end");
+    check_eq_dbl(RB_SharpnessScale(-5), RB_SharpnessScale(RB_SHARPNESS_MIN), "below the range is Off");
+    check_eq_dbl(RB_SharpnessScale(99), RB_SharpnessScale(RB_SHARPNESS_MAX), "above the range is the right end");
 
     return check_summary("sharpness_slider_test");
 }

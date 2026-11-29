@@ -116,7 +116,7 @@ int main()
             check(dyn == 0 && pct == pcts[i], "then each size, largest first");
         }
         RsNextChoice(3840, 2160, &dyn, &pct);
-        check(dyn == 1, "after the smallest size comes Dynamic again");
+        check_eq_int(dyn, 1, "after the smallest size comes Dynamic again");
 
         dyn = 0; pct = 60;
         RsNextChoice(3840, 2160, &dyn, &pct);

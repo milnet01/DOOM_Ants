@@ -84,7 +84,7 @@ int main()
     int quotes = 0;
     for (char ch : body) if (ch == '"') quotes++;
     const int names = quotes / 2;
-    check(quotes % 2 == 0, "every sprite name in the table is a closed string");
+    check_eq_int(quotes % 2, 0, "every sprite name in the table is a closed string");
     check_eq_int(names, count_sprite_enumerators(h),
                  "the table holds exactly one name per sprite enumerator");
 

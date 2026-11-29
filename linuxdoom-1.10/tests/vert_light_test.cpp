@@ -46,11 +46,11 @@ rb_vertex_t vert(int flags, int side, int sector)
 int main()
 {
     // ---- 1: the clamp ------------------------------------------------------
-    check(RB_LevelLight(0) == 0.0f, "1: lightlevel 0 is black");
-    check(RB_LevelLight(255) == 1.0f, "1: lightlevel 255 is full");
-    check(RB_LevelLight(160) == 160 / 255.0f, "1: lightlevel 160 is 160/255");
-    check(RB_LevelLight(-40) == 0.0f, "1: a negative WAD lightlevel clamps to 0");
-    check(RB_LevelLight(4000) == 1.0f, "1: a lightlevel over 255 clamps to 1");
+    check_eq_dbl(RB_LevelLight(0), 0.0f, "1: lightlevel 0 is black");
+    check_eq_dbl(RB_LevelLight(255), 1.0f, "1: lightlevel 255 is full");
+    check_eq_dbl(RB_LevelLight(160), 160 / 255.0f, "1: lightlevel 160 is 160/255");
+    check_eq_dbl(RB_LevelLight(-40), 0.0f, "1: a negative WAD lightlevel clamps to 0");
+    check_eq_dbl(RB_LevelLight(4000), 1.0f, "1: a lightlevel over 255 clamps to 1");
 
     // ---- 2: which sector lights a vertex -----------------------------------
     {

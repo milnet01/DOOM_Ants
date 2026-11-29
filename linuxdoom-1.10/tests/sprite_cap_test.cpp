@@ -127,9 +127,9 @@ int main()
               "5: at or past the cutoff the sprite draws alone");
         check(level(864.0f, cut) == 16 && level(100.0f, cut) == 16,
               "5: nearer than the band the model draws alone");
-        check(level(944.0f, cut) == 8, "5: half way through the band the two share the pixels evenly");
-        check(level(1023.9f, cut) == 1, "5: just inside the cutoff the model still has a share");
-        check(level(865.0f, cut) == 15, "5: just inside the band the sprite already has a share");
+        check_eq_int(level(944.0f, cut), 8, "5: half way through the band the two share the pixels evenly");
+        check_eq_int(level(1023.9f, cut), 1, "5: just inside the cutoff the model still has a share");
+        check_eq_int(level(865.0f, cut), 15, "5: just inside the band the sprite already has a share");
         bool falls = true;
         for (float d = 800.0f; d < 1040.0f; d += 0.5f)
             falls = falls && level(d + 0.5f, cut) <= level(d, cut);

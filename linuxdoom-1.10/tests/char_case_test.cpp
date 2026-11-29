@@ -33,7 +33,7 @@ int main()
         char msg[64];
         int want = std::toupper((unsigned char) b);
         sprintf(msg, "byte 0x%02X maps to its unsigned-char case", b);
-        check(D_ToUpper(b) == want, msg);
+        check_eq_int(D_ToUpper(b), want, msg);
     }
 
     // --- A signed char and its byte are the same character. ---
@@ -43,7 +43,7 @@ int main()
         char msg[64];
         char signed_form = (char) b;
         sprintf(msg, "char 0x%02X and byte 0x%02X agree", (unsigned char) signed_form, b);
-        check(D_ToUpper(signed_form) == D_ToUpper(b), msg);
+        check_eq_int(D_ToUpper(signed_form), D_ToUpper(b), msg);
     }
 
     // --- The result is always a byte, never negative. ---
@@ -58,12 +58,12 @@ int main()
     }
 
     // --- The ASCII mapping the font actually uses is unchanged. ---
-    check(D_ToUpper('a') == 'A', "lower-case ASCII still uppercases");
-    check(D_ToUpper('Z') == 'Z', "upper-case ASCII is left alone");
-    check(D_ToUpper('!') == '!', "HU_FONTSTART is left alone");
-    check(D_ToUpper('_') == '_', "HU_FONTEND is left alone");
-    check(D_ToUpper(' ') == ' ', "space is left alone");
-    check(D_ToUpper('7') == '7', "a digit is left alone");
+    check_eq_int(D_ToUpper('a'), 'A', "lower-case ASCII still uppercases");
+    check_eq_int(D_ToUpper('Z'), 'Z', "upper-case ASCII is left alone");
+    check_eq_int(D_ToUpper('!'), '!', "HU_FONTSTART is left alone");
+    check_eq_int(D_ToUpper('_'), '_', "HU_FONTEND is left alone");
+    check_eq_int(D_ToUpper(' '), ' ', "space is left alone");
+    check_eq_int(D_ToUpper('7'), '7', "a digit is left alone");
 
     return check_summary("char_case_test");
 }

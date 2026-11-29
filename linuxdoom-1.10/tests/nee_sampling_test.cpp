@@ -64,8 +64,8 @@ static void check_table(const std::vector<float>& w)
     }
     check(pdf_nonneg, "pdf entries are non-negative");
     check(monotone, "cdf is monotone non-decreasing");
-    check(std::fabs(sum - 1.0) < 1e-4, "pdf sums to 1");
-    check(std::fabs(cdf[n - 1] - 1.0f) < 1e-6f, "cdf upper edge is exactly 1");
+    check_near(sum, 1.0, 1e-4, "pdf sums to 1");
+    check_near(cdf[n - 1], 1.0f, 1e-6f, "cdf upper edge is exactly 1");
     check(pdf_matches_cdf, "pdf[i] == cdf[i] - cdf[i-1]");
 }
 
@@ -136,7 +136,7 @@ static void check_distribution(const std::vector<float>& w, const char* label)
     //    6-sigma Monte-Carlo error derived above (1e-9 floor for the n==1 case,
     //    where the estimator is exact and SE is 0).
     if (trueSumG > 0.0)
-        check(std::fabs(estG - trueSumG) <= 6.0 * seG + 1e-9,
+        check_near(estG, trueSumG, 6.0 * seG + 1e-9,
               "power-sampled estimator of sum(g) within 6 sigma (unbiased)");
 
     // 3) Matched integrand g==w is the importance-sampling sweet spot: each sample
@@ -171,7 +171,7 @@ static void check_merge_ordering()
     int n = nee_merge_emitters(sRec.data(), sWgt.data(), staticN,
                                dRec.data(), dWgt.data(), dynN,
                                staticN + dynN, out.data());
-    check(n == staticN + dynN, "merge returns staticN + dynN when under cap");
+    check_eq_int(n, staticN + dynN, "merge returns staticN + dynN when under cap");
 
     bool orderOk = (n == staticN + dynN);
     for (int i = 0; i < staticN; i++) if (out[i * S + 0] != 100.0f + (float)i) orderOk = false;
@@ -278,7 +278,7 @@ static void check_static_prefix(const char* name, const std::vector<float>& w, i
     std::snprintf(msg, sizeof msg,
                   "DOOM-0377 [%s]: mean of g(k)/pdfSel = %.4f, expected %.4f (sum of g over the static set)",
                   name, mean, want);
-    check(std::fabs(mean - want) <= 0.005 * want, msg);
+    check_near(mean, want, 0.005 * want, msg);
 
     // Indices for u near both ends, including the largest float below 1.
     const float edges[] = { 0.0f, 1e-9f, 0.5f, 0.99999f, std::nextafter(1.0f, 0.0f) };
@@ -291,14 +291,14 @@ static void check_static_prefix(const char* name, const std::vector<float>& w, i
     }
     std::snprintf(msg, sizeof msg,
                   "DOOM-0377 [%s]: %d picks fell outside [0, omniStart) or had pdfSel <= 0", name, outOfRange);
-    check(outOfRange == 0, msg);
+    check_eq_int(outOfRange, 0, msg);
 
     double psum = 0.0;
     for (int k = 0; k < omniStart; k++) psum += selPdf[k] > 0.0f ? selPdf[k] : 0.0f;
     std::snprintf(msg, sizeof msg,
                   "DOOM-0377 [%s]: selection probabilities over the static set sum to %.4f, expected 1",
                   name, psum);
-    check(std::fabs(psum - 1.0) < 1e-4, msg);
+    check_near(psum, 1.0, 1e-4, msg);
 }
 
 // DOOM-0653: a synthetic static set of 7 emitters in 3 clusters (one emitter has none)
@@ -333,7 +333,7 @@ static void check_mixture()
         char msg[256];
         std::snprintf(msg, sizeof msg, "DOOM-0653 cell %d lists %u clusters (expected %d)",
                       cell, count, cell == 0 ? 2 : cell == 1 ? 3 : 0);
-        check(count == (uint32_t)(cell == 0 ? 2 : cell == 1 ? 3 : 0), msg);
+        check_eq_int(count, (uint32_t)(cell == 0 ? 2 : cell == 1 ? 3 : 0), msg);
 
         // INV-2 and INV-3's sum: the pdf the pick reports for each emitter.
         double psum = 0.0;
@@ -351,7 +351,7 @@ static void check_mixture()
         check(keepsGlobal, msg);
         std::snprintf(msg, sizeof msg, "DOOM-0653 INV-3 cell %d: the mixture pdf sums to %.6f, expected 1",
                       cell, psum);
-        check(std::fabs(psum - 1.0) < 1e-5, msg);
+        check_near(psum, 1.0, 1e-5, msg);
 
         // INV-3: realised frequencies match p, the pick's own pdf agrees, and the
         // estimator mean(g / p) is sum(g).
@@ -388,7 +388,7 @@ static void check_mixture()
         check(freqOk, msg);
         std::snprintf(msg, sizeof msg, "DOOM-0653 INV-1 cell %d: mean g/p = %.4f, expected %.4f (6 sigma %.4f)",
                       cell, est, want, 6.0 * se);
-        check(std::fabs(est - want) <= 6.0 * se + 1e-9, msg);
+        check_near(est, want, 6.0 * se + 1e-9, msg);
     }
 
     // INV-4: no cell, a cell outside the grid, an empty list and lists built for another

@@ -64,7 +64,7 @@ int main()
     // The worst case is exact: R_StoreWallRange is the only writer, claims at
     // most RENDER_OPENINGS_SPANS_PER_SEG spans of up to viewwidth shorts, and
     // returns early once ds_p reaches &drawsegs[MAXDRAWSEGS].
-    check(RENDER_OPENINGS_SPANS_PER_SEG == 3,
+    check_eq_int(RENDER_OPENINGS_SPANS_PER_SEG, 3,
           "three spans per seg: masked-texture column, sprite top, sprite bottom");
 
     check_eq_int(RENDER_OPENINGS_NEEDED(256, 320), 245760,

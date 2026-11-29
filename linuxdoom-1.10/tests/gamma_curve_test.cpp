@@ -39,9 +39,9 @@ std::string slurp(const std::string& path)
 int main()
 {
     // 1.
-    check(RB_GammaExponent(0) == 0.0f, "level 0 records no pass");
-    check(RB_GammaExponent(-1) == 0.0f, "a negative level records no pass");
-    check(RB_GammaExponent(RB_GAMMA_LEVELS) == 0.0f, "a level past the table records no pass");
+    check_eq_dbl(RB_GammaExponent(0), 0.0f, "level 0 records no pass");
+    check_eq_dbl(RB_GammaExponent(-1), 0.0f, "a negative level records no pass");
+    check_eq_dbl(RB_GammaExponent(RB_GAMMA_LEVELS), 0.0f, "a level past the table records no pass");
 
     // 2.
     const std::string src = slurp(std::string(DOOM_TESTS_ROOT) + "/v_video.c");

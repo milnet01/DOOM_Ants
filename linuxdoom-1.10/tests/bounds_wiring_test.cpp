@@ -625,7 +625,7 @@ int main()
                 if (!assign && !cmp) bare++;
             }
             check(uses > 0, "DOOM-0428: W_AddFile names reloadname");
-            check(bare == 0, "DOOM-0428: every reloadname test in W_AddFile compares it with this file (reloadname == filename)");
+            check_eq_int(bare, 0, "DOOM-0428: every reloadname test in W_AddFile compares it with this file (reloadname == filename)");
             if (bare != 0) std::printf("    expected 0 bare uses, actual %d\n", bare);
         }
     }
@@ -651,7 +651,7 @@ int main()
         int calls = 0;
         for (size_t base = 0, r; (r = scrape_call_pos(pt.substr(base), "emisWeight")) != std::string::npos; base += r + 1)
             calls++;
-        check(calls == 2, "DOOM-0389: emisWeight( appears exactly twice in pathtrace.comp (definition + primaryHitSurface)");
+        check_eq_int(calls, 2, "DOOM-0389: emisWeight( appears exactly twice in pathtrace.comp (definition + primaryHitSurface)");
         if (calls != 2) std::printf("    expected 2, actual %d\n", calls);
     }
 
@@ -1327,7 +1327,7 @@ int main()
                 const size_t eol = hu.find("#define", at + 1);
                 if (hu.substr(at, eol - at).find("HU_MapName(") != std::string::npos) n++;
             }
-            check(n == 4, "DOOM-0665: all four HU_TITLE macros read through HU_MapName");
+            check_eq_int(n, 4, "DOOM-0665: all four HU_TITLE macros read through HU_MapName");
         }
     }
 

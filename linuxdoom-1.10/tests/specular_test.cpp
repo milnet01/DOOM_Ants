@@ -282,11 +282,11 @@ int main()
 
     const D3 v = unit({0.6, 0, 0.8}), l = unit({-0.3, 0.2, 0.9});
     check(shader(n, v, l, 0.5f) != shader(n, v, l, 0.8f), "specBrdf reads its roughness");
-    check(shader(n, v, l, 0.1f) == shader(n, v, l, glsl::kSpecRoughMin),
+    check_eq_dbl(shader(n, v, l, 0.1f), shader(n, v, l, glsl::kSpecRoughMin),
           "roughness below kSpecRoughMin is floored to it");
-    check(shader(n, {0, 0, 0}, l, 0.5f) == 0.0f, "a zero view direction (the bake) returns 0");
-    check(shader(n, unit({0.6, 0, -0.8}), l, 0.5f) == 0.0f, "a view below the surface returns 0");
-    check(shader(n, v, unit({0.3, 0, -0.95}), 0.5f) == 0.0f, "a light below the surface returns 0");
+    check_eq_dbl(shader(n, {0, 0, 0}, l, 0.5f), 0.0f, "a zero view direction (the bake) returns 0");
+    check_eq_dbl(shader(n, unit({0.6, 0, -0.8}), l, 0.5f), 0.0f, "a view below the surface returns 0");
+    check_eq_dbl(shader(n, v, unit({0.3, 0, -0.95}), 0.5f), 0.0f, "a light below the surface returns 0");
 
     // DOOM-0517: specF0 is 0.04 for a dielectric and the albedo for a metal, and the lobe
     // reflects each channel with its own f0.
@@ -294,7 +294,7 @@ int main()
     glsl::vec3 d0 = glsl::specF0(grey, 0.0f), m1 = glsl::specF0(grey, 1.0f), mh = glsl::specF0(grey, 0.5f);
     check(d0.x == 0.04f && d0.y == 0.04f && d0.z == 0.04f, "specF0 at metal 0 is 0.04 in every channel");
     check(m1.x == grey.x && m1.y == grey.y && m1.z == grey.z, "specF0 at metal 1 is the albedo");
-    check(std::fabs(mh.y - 0.32f) < 1e-6f, "specF0 at metal 0.5 is halfway (0.04 to 0.6 gives 0.32)");
+    check_near(mh.y, 0.32f, 1e-6f, "specF0 at metal 0.5 is halfway (0.04 to 0.6 gives 0.32)");
     glsl::vec3 lobe = shader3(n, v, l, 0.9f, m1);
     double we[3] = {grey.x, grey.y, grey.z}, gotc[3] = {lobe.x, lobe.y, lobe.z}, mworst = 0.0;
     for (int c = 0; c < 3; ++c) {
@@ -309,8 +309,8 @@ int main()
     // the matte one.
     const glsl::vec3 none(0.0f), matte(0.3f, 0.5f, 0.1f), shine(0.2f, 0.25f, 0.3f);
     check(glsl::risTarget(none, shine) > 0.0f, "risTarget picks a light for a surface with no matte part");
-    check(glsl::risTarget(matte, none) == 0.5f, "risTarget is the matte max channel with the lobe off");
-    check(std::fabs(glsl::risTarget(matte, shine) - 0.75f) < 1e-6f,
+    check_eq_dbl(glsl::risTarget(matte, none), 0.5f, "risTarget is the matte max channel with the lobe off");
+    check_near(glsl::risTarget(matte, shine), 0.75f, 1e-6f,
           "risTarget is the max channel of matte plus specular");
     {
         const std::string ptc = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/pt_common.glsl"));
@@ -321,11 +321,11 @@ int main()
     // §4.3: specExponent is 2/alpha^2 - 2 with specBrdf's alpha, floored at 1, so it narrows
     // as the surface gets smoother.
     const double a35 = 0.35 * 0.35;
-    check(std::fabs(glsl::specExponent(0.35f) - (2.0 / (a35 * a35) - 2.0)) < 1e-2,
+    check_near(glsl::specExponent(0.35f), (2.0 / (a35 * a35) - 2.0), 1e-2,
           "specExponent at the roughness floor is 2/alpha^2 - 2");
-    check(glsl::specExponent(0.1f) == glsl::specExponent(glsl::kSpecRoughMin),
+    check_eq_dbl(glsl::specExponent(0.1f), glsl::specExponent(glsl::kSpecRoughMin),
           "specExponent floors roughness like specBrdf");
-    check(glsl::specExponent(1.0f) == 1.0f, "specExponent is floored at 1 for the roughest surface");
+    check_eq_dbl(glsl::specExponent(1.0f), 1.0f, "specExponent is floored at 1 for the roughest surface");
     check(glsl::specExponent(0.5f) > glsl::specExponent(0.8f), "a smoother surface gets a tighter highlight");
 
     check(!glsl::specOn(0u, 0u), "specOn is false with the setting off");
@@ -333,7 +333,7 @@ int main()
     check(glsl::specOn(1u, RB_FLAG_SPRITE | RB_FLAG_NO_DETILE), "specOn ignores flags that mark no liquid");
     check(!glsl::specOn(1u, RB_FLAG_LIQUID_NUKAGE), "specOn is false on nukage");
     check(!glsl::specOn(1u, RB_FLAG_LIQUID_LAVA), "specOn is false on lava");
-    check(glsl::kSpecLiquidFlags == (RB_FLAG_LIQUID_NUKAGE | RB_FLAG_LIQUID_LAVA),
+    check_eq_int(glsl::kSpecLiquidFlags, (RB_FLAG_LIQUID_NUKAGE | RB_FLAG_LIQUID_LAVA),
           "kSpecLiquidFlags equals rb_materials.h's two liquid bits");
 
     // INV-1: the guard rule fires on a bad call, so a pass below means something.
@@ -357,7 +357,7 @@ int main()
         std::snprintf(what, sizeof what, "%s calls specBrdf, so the guard scrape has work", rel);
         check(calls > 0, what);
         std::snprintf(what, sizeof what, "every specBrdf call in %s sits behind specOn", rel);
-        check(bad == 0, what);
+        check_eq_int(bad, 0, what);
     }
 
     // INV-2: the bake passes a zero view direction to every shadeSurface call and never
@@ -395,8 +395,8 @@ int main()
         }
         std::printf("  [INV-2] bake.comp: %d shadeSurface call(s), %d without a zero view\n", n, bad);
         check(n > 0, "bake.comp calls shadeSurface");
-        check(bad == 0, "every bake shadeSurface call passes vec3(0.0) as the view direction");
-        check(swapped == 0, "DOOM-0664: every bake shadeSurface call passes "
+        check_eq_int(bad, 0, "every bake shadeSurface call passes vec3(0.0) as the view direction");
+        check_eq_int(swapped, 0, "DOOM-0664: every bake shadeSurface call passes "
                             "emitCount = pc.misc.z and omniStart = pc.misc2.x");
         check(bake.find("specBrdf(") == std::string::npos, "bake.comp never calls specBrdf");
     }
@@ -458,10 +458,10 @@ int main()
                     terms, adds, badAdds);
         check(terms == 2 && adds == 2 && badAdds == 0,
               "the flashlight's and the point lights' highlights are each added to direct");
-        check(ambientMix == 0, "no ambient line touches the highlight");
+        check_eq_int(ambientMix, 0, "no ambient line touches the highlight");
         check(mf.find("specN    = specExponent(specR)") != std::string::npos,
               "the highlight's exponent comes from specExponent on the surface roughness");
-        check(unskipped == 0, "both blocks holding the highlight skip the weapon (FLAG_PSPRITE)");
+        check_eq_int(unskipped, 0, "both blocks holding the highlight skip the weapon (FLAG_PSPRITE)");
     }
 
     // INV-7: one definition, in specular.glsl.

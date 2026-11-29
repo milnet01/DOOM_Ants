@@ -24,14 +24,14 @@ static void test_hero_row() {
     check(rc == 1, "a well-formed hero row parses");
     if (rc != 1) return;
     check(strcmp(r.name, "STARTAN3") == 0, "hero row: name column");
-    check(r.is_hero == 1, "hero row: source 'hero' sets is_hero");
+    check_eq_int(r.is_hero, 1, "hero row: source 'hero' sets is_hero");
     check(strcmp(r.maps[RB_ALB], "heroes/m/a.png") == 0, "hero row: albedo map");
     check(strcmp(r.maps[RB_NRM], "heroes/m/n.png") == 0, "hero row: normal map");
-    check(r.maps[RB_RGH][0] == '\0', "hero row: blank cell means no map");
+    check_eq_int(r.maps[RB_RGH][0], '\0', "hero row: blank cell means no map");
     check(strcmp(r.maps[RB_AO], "heroes/m/o.png") == 0, "hero row: AO map");
     check(strcmp(r.maps[RB_HGT], "heroes/m/h.png") == 0, "hero row: height map");
     check(r.uv_scale == 2.0f, "hero row: uv_scale column");
-    check(r.flags == RB_FLAG_POM, "hero row: pom flag");
+    check_eq_int(r.flags, RB_FLAG_POM, "hero row: pom flag");
     {
         rb_matrow_t d;
         check(rb_parse_material_line("COMPTALL,hero,a.png,,,,,,,1.0,pom|noDetile", &d) == 1
@@ -44,12 +44,12 @@ static void test_derive_row_blank_maps() {
     int rc = rb_parse_material_line("FLOOR4_8,derive,,,,,,,,1.0,noPom", &r);
     check(rc == 1, "a derive row with no maps parses");
     if (rc != 1) return;
-    check(r.is_hero == 0, "derive row: is_hero clear");
+    check_eq_int(r.is_hero, 0, "derive row: is_hero clear");
     bool blank = true;
     for (int i = 0; i < RB_MAP_COUNT; i++) if (r.maps[i][0] != '\0') blank = false;
     check(blank, "derive row: every map cell is blank");
     check(r.uv_scale == 1.0f, "derive row: uv_scale column");
-    check(r.flags == RB_FLAG_NOPOM, "derive row: noPom set, pom not");
+    check_eq_int(r.flags, RB_FLAG_NOPOM, "derive row: noPom set, pom not");
 }
 
 static void test_comment_and_blank() {
@@ -59,15 +59,15 @@ static void test_comment_and_blank() {
 }
 
 static void test_flags_pom_and_nopom_clears_pom() {
-    check(rb_parse_flags("pom") == RB_FLAG_POM, "flags: pom");
-    check(rb_parse_flags("pom|noPom") == RB_FLAG_NOPOM, "flags: noPom wins over pom and clears it");
+    check_eq_int(rb_parse_flags("pom"), RB_FLAG_POM, "flags: pom");
+    check_eq_int(rb_parse_flags("pom|noPom"), RB_FLAG_NOPOM, "flags: noPom wins over pom and clears it");
     check((rb_parse_flags("bogus") & RB_FLAG_BAD) != 0, "flags: an unknown token sets RB_FLAG_BAD");
 }
 
 static void test_malformed_wrong_column_count() {
     rb_matrow_t r;
-    check(rb_parse_material_line("ONLY,three,cols", &r) == -1, "too few columns is rejected");
-    check(rb_parse_material_line("NAME,banana,,,,,,,,1.0,pom", &r) == -1, "unknown source is rejected");
+    check_eq_int(rb_parse_material_line("ONLY,three,cols", &r), -1, "too few columns is rejected");
+    check_eq_int(rb_parse_material_line("NAME,banana,,,,,,,,1.0,pom", &r), -1, "unknown source is rejected");
 }
 
 /* --- Task 3 additions --- */
@@ -98,7 +98,7 @@ static void test_span_and_depth() {
     rb_build_ctrl_table(rows, 2, 4, test_resolver, table, nullptr);
     check(table[2].uvScale == 0.25f && table[2].uvScaleV == 0.5f, "each axis keeps its own scale");
     check(table[2].pomDepth == 18.0f, "depth reaches the control table");
-    check(table[2].flags == (RB_FLAG_POM | RB_FLAG_NO_DETILE), "depth is not a flag bit");
+    check_eq_int(table[2].flags, (RB_FLAG_POM | RB_FLAG_NO_DETILE), "depth is not a flag bit");
     check(table[3].uvScale == 2.0f && table[3].uvScaleV == 2.0f, "one scale means both axes");
     check(table[3].pomDepth == 0.0f, "no depth means the default relief");
     check(table[0].uvScaleV == 1.0f && table[0].pomDepth == 0.0f, "an unmentioned material is untouched");
@@ -109,11 +109,11 @@ static void test_span_and_depth() {
           "a zero second scale falls back to 1.0");
     check(rb_parse_material_line("N,hero,a.png,,,,,,,0.5xnan,pom", &r) == 1 && r.uv_scale_v == 1.0f,
           "a NaN second scale falls back to 1.0");
-    check(rb_parse_material_line("N,hero,a.png,,,,,,,1.0,pom|depth=-3", &r) == -1,
+    check_eq_int(rb_parse_material_line("N,hero,a.png,,,,,,,1.0,pom|depth=-3", &r), -1,
           "a negative depth is malformed");
-    check(rb_parse_material_line("N,hero,a.png,,,,,,,1.0,pom|depth=nan", &r) == -1,
+    check_eq_int(rb_parse_material_line("N,hero,a.png,,,,,,,1.0,pom|depth=nan", &r), -1,
           "a NaN depth is malformed");
-    check(rb_parse_material_line("N,hero,a.png,,,,,,,1.0,pom|depth=", &r) == -1,
+    check_eq_int(rb_parse_material_line("N,hero,a.png,,,,,,,1.0,pom|depth=", &r), -1,
           "an empty depth is malformed");
 }
 
@@ -129,7 +129,7 @@ static void test_ctrl_table_build() {
         rb_matctrl_t table[16];
         int dups = -1;
         rb_build_ctrl_table(rows, 2, 16, test_resolver, table, &dups);
-        check(dups == 0, "ctrl table: no duplicate names");
+        check_eq_int(dups, 0, "ctrl table: no duplicate names");
         check(table[5].usePBR == 1 && table[5].flags == RB_FLAG_POM && table[5].uvScale == 1.5f,
               "ctrl table: hero row lands on its resolved id with its flags/scale");
         check(table[12].usePBR == 1 && table[12].flags == RB_FLAG_NOPOM,
@@ -154,7 +154,7 @@ static void test_ctrl_table_dup_last_wins() {
     if (rc0 == 1 && rc1 == 1) {
         rb_matctrl_t table[8]; int dups = 0;
         rb_build_ctrl_table(rows, 2, 8, test_resolver, table, &dups);
-        check(dups == 1, "duplicate name is counted");
+        check_eq_int(dups, 1, "duplicate name is counted");
         check(table[3].uvScale == 4.0f && table[3].flags == RB_FLAG_NOPOM,
               "duplicate name: the last row wins");
     }
@@ -174,7 +174,7 @@ static void test_ctrl_table_every_match() {
           "a row applies to EVERY id its name resolves to, not just the first");
     check(table[9].uvScale == 2.0f && table[9].flags == RB_FLAG_POM,
           "the second match carries the row's scale and flags too");
-    check(dups == 0, "two ids from one row are not counted as duplicates");
+    check_eq_int(dups, 0, "two ids from one row are not counted as duplicates");
     g_multi = nullptr;
 }
 
@@ -186,24 +186,24 @@ static void test_parser_rejects_what_it_used_to_truncate() {
     check(rb_parse_material_line("NAME,hero,a.png,,,,,,,inf,pom", &r) == 1 && r.uv_scale == 1.0f,
           "an infinite uv_scale falls back to 1.0");
     // DOOM-0553: a number with anything after it, or written in hex, is malformed too.
-    check(rb_parse_material_line("NAME,hero,a.png,,,,,,,2.0abc,pom", &r) == -1,
+    check_eq_int(rb_parse_material_line("NAME,hero,a.png,,,,,,,2.0abc,pom", &r), -1,
           "a uv_scale with junk after it is malformed, not read as 2.0");
-    check(rb_parse_material_line("NAME,hero,a.png,,,,,,,0.25x,pom", &r) == -1,
+    check_eq_int(rb_parse_material_line("NAME,hero,a.png,,,,,,,0.25x,pom", &r), -1,
           "a uv_scale with an empty second axis is malformed");
-    check(rb_parse_material_line("NAME,hero,a.png,,,,,,,0.5x0.5y,pom", &r) == -1,
+    check_eq_int(rb_parse_material_line("NAME,hero,a.png,,,,,,,0.5x0.5y,pom", &r), -1,
           "a second axis with junk after it is malformed");
-    check(rb_parse_material_line("NAME,hero,a.png,,,,,,,0x1p-2,pom", &r) == -1,
+    check_eq_int(rb_parse_material_line("NAME,hero,a.png,,,,,,,0x1p-2,pom", &r), -1,
           "a hex uv_scale is malformed, not read as 0.25");
-    check(rb_parse_material_line("NAME,hero,a.png,,,,,,,0.5x0x1p1,pom", &r) == -1,
+    check_eq_int(rb_parse_material_line("NAME,hero,a.png,,,,,,,0.5x0x1p1,pom", &r), -1,
           "a hex second axis is malformed");
-    check(rb_parse_material_line("TOOLONGNAME,hero,a.png,,,,,,,1.0,pom", &r) == -1,
+    check_eq_int(rb_parse_material_line("TOOLONGNAME,hero,a.png,,,,,,,1.0,pom", &r), -1,
           "a name over 8 characters is malformed, not truncated to a different name");
     std::string longPath(200, 'p');
     std::string line = "NAME,hero," + longPath + ",,,,,,,1.0,pom";
-    check(rb_parse_material_line(line.c_str(), &r) == -1,
+    check_eq_int(rb_parse_material_line(line.c_str(), &r), -1,
           "a map path longer than its buffer is malformed, not truncated");
     std::string longFlags = "NAME,hero,a.png,,,,,,,1.0," + std::string(130, 'x');
-    check(rb_parse_material_line(longFlags.c_str(), &r) == -1,
+    check_eq_int(rb_parse_material_line(longFlags.c_str(), &r), -1,
           "a flags field longer than its buffer is malformed");
 
     // A line that exactly fills the 1024-byte fgets buffer: 1022 characters plus
@@ -214,7 +214,7 @@ static void test_parser_rejects_what_it_used_to_truncate() {
     check(full.size() == 1023 && rb_parse_material_line(full.c_str(), &r) == 1,
           "a 1022-character line with its newline fills the buffer and still parses");
     std::string split = body + std::string(1023 - body.size(), ' ');
-    check(rb_parse_material_line(split.c_str(), &r) == -1,
+    check_eq_int(rb_parse_material_line(split.c_str(), &r), -1,
           "a buffer-full line with no newline was split by fgets and is rejected");
 }
 
@@ -224,9 +224,9 @@ static void test_parser_coverage_gaps() {
     int rc = rb_parse_material_line("NAME,hero,a.png,,,,,,,,pom", &r);
     check(rc == 1, "a blank uv_scale cell still parses");
     if (rc == 1) check(r.uv_scale == 1.0f, "a blank uv_scale cell defaults to 1.0");
-    check(rb_parse_material_line("NAME,hero,a.png,,,,,,,1.0,bogus", &r) == -1,
+    check_eq_int(rb_parse_material_line("NAME,hero,a.png,,,,,,,1.0,bogus", &r), -1,
           "an unknown flags token is rejected");
-    check(rb_parse_material_line("A,hero,x,x,x,x,x,x,x,1.0,pom,extra", &r) == -1,
+    check_eq_int(rb_parse_material_line("A,hero,x,x,x,x,x,x,x,1.0,pom,extra", &r), -1,
           "too many columns is rejected");
 }
 
@@ -240,7 +240,7 @@ static void test_budget_drops_lowest_traffic() {
     int   is_hero[3] = { 0, 0, 0 };
     int order[3] = { -1, -1, -1 }, nloaded = -1;
     rb_apply_budget(table, 3, traffic, est_mb, is_hero, 5.0f, order, &nloaded);
-    check(nloaded == 2, "budget: a 5 MB ceiling admits two 2 MB materials");
+    check_eq_int(nloaded, 2, "budget: a 5 MB ceiling admits two 2 MB materials");
     check(order[0] == 1 && order[1] == 0, "budget: load order is descending traffic");
     check(table[1].usePBR == 1 && table[0].usePBR == 1, "budget: the two busiest stay HD");
     check(table[2].usePBR == 0, "budget: the lowest-traffic material is dropped");
@@ -265,7 +265,7 @@ static void test_drop_unused_keeps_what_the_level_names() {
     const char used[4]   = { 1, 0, 0, 0 };
     const char exempt[4] = { 0, 0, 1, 0 };
     int dropped = rb_drop_unused(table, 4, used, exempt);
-    check(dropped == 1, "unused: only the HD material no wall names is dropped");
+    check_eq_int(dropped, 1, "unused: only the HD material no wall names is dropped");
     check(table[0].usePBR == 1, "unused: a material the level names stays HD");
     check(table[1].usePBR == 0, "unused: a material the level does not name goes paletted");
     check(table[2].usePBR == 1, "unused: a model's atlas is kept though no wall names it");

@@ -159,7 +159,7 @@ int main()
         }
         std::printf("  [INV-1] worst channel difference from pbr_derive.py: %d\n", worst);
         check(worst <= 1, "INV-1: normal x, y and height equal pbr_derive.py's within one 8-bit step");
-        check(out[3] == 179, "INV-1: alpha carries STARTAN3's roughness, 0.70 -> 179");
+        check_eq_int(out[3], 179, "INV-1: alpha carries STARTAN3's roughness, 0.70 -> 179");
     }
 
     // --- INV-2: family roughness -------------------------------------------------
@@ -173,7 +173,7 @@ int main()
             std::printf("  [INV-2] %-8s %.2f\n", c.name, got);
             char what[96];
             std::snprintf(what, sizeof what, "INV-2: %s gets roughness %.2f", c.name, c.want);
-            check(std::fabs(got - c.want) < 1e-6f, what);
+            check_near(got, c.want, 1e-6f, what);
         }
     }
 
@@ -238,7 +238,7 @@ int main()
         }
         std::printf("  [INV-6] %d surf helper call(s), %d unguarded\n", calls, unguarded);
         check(calls > 0, "INV-6: pathtrace.comp calls the surf helpers at all");
-        check(unguarded == 0, "INV-6: every surf helper call sits where usePBR is 0");
+        check_eq_int(unguarded, 0, "INV-6: every surf helper call sits where usePBR is 0");
     }
 
     // --- INV-4 (raster) / INV-7: mesh.frag, scraped ---------------------------------

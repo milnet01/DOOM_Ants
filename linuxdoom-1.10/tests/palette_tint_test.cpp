@@ -46,9 +46,9 @@ static void CheckFlash(const char* name, const int col[3], double a)
     for (int c = 0; c < 3; c++)
     {
         std::snprintf(what, sizeof what, "%s: channel %d scale is 1 - a", name, c);
-        check(std::fabs(t.scale[c] - (1.0 - a)) < 0.005, what);
+        check_near(t.scale[c], (1.0 - a), 0.005, what);
         std::snprintf(what, sizeof what, "%s: channel %d bias is col * a", name, c);
-        check(std::fabs(t.bias[c] - col[c] * a / 255.0) < 0.005, what);
+        check_near(t.bias[c], col[c] * a / 255.0, 0.005, what);
     }
 
     double worst = 0.0;

@@ -90,7 +90,7 @@ int main()
     const int guarded = scrape_count(dmain, std::regex(
         "!\\s*D_IsTestRun\\s*\\(\\s*myargc\\s*,\\s*myargv\\s*\\)\\s*\\)\\s*D_WriteLastGame\\s*\\("));
     check(calls >= 1, "d_main.c calls D_WriteLastGame");
-    check(guarded == calls, "d_main.c skips every D_WriteLastGame call on a test run");
+    check_eq_int(guarded, calls, "d_main.c skips every D_WriteLastGame call on a test run");
 
     return check_summary("lastgame_policy_test");
 }

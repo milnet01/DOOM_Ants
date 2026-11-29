@@ -15,13 +15,21 @@
 // compile away), it records the failure and keeps going, and the process exit
 // code comes from check_summary() at the end of main().
 //
+// Which one to use: check() for a true/false predicate (a "fits/refused" call,
+// an ordering, a scrape that finds or misses text). Where two VALUES must agree,
+// use the one that prints both when they do not: check_eq_int for integers,
+// check_eq_dbl for an exact float/double match, check_near for a float result
+// within a tolerance, check_eq_str for std::string.
+//
 // Usage:
 //     #include "check_util.h"
 //     int main() { check(x == y, "x equals y"); return check_summary("mytest"); }
 #ifndef DOOM_TESTS_CHECK_UTIL_H
 #define DOOM_TESTS_CHECK_UTIL_H
 
+#include <cmath>
 #include <cstdio>
+#include <string>
 
 static int g_failures = 0;
 
@@ -41,6 +49,35 @@ static int g_failures = 0;
     if (got != want)
     {
         std::printf("  FAIL: %s (got %ld, want %ld)\n", what, got, want);
+        g_failures++;
+    }
+}
+
+// Exact float/double equality (both sides promote to double without loss).
+[[maybe_unused]] static void check_eq_dbl(double got, double want, const char* what)
+{
+    if (!(got == want))
+    {
+        std::printf("  FAIL: %s (got %.9g, want %.9g)\n", what, got, want);
+        g_failures++;
+    }
+}
+
+// |got - want| <= tol. A NaN on either side fails.
+[[maybe_unused]] static void check_near(double got, double want, double tol, const char* what)
+{
+    if (!(std::fabs(got - want) <= tol))
+    {
+        std::printf("  FAIL: %s (got %.9g, want %.9g, tol %.9g)\n", what, got, want, tol);
+        g_failures++;
+    }
+}
+
+[[maybe_unused]] static void check_eq_str(const std::string& got, const std::string& want, const char* what)
+{
+    if (got != want)
+    {
+        std::printf("  FAIL: %s (got \"%s\", want \"%s\")\n", what, got.c_str(), want.c_str());
         g_failures++;
     }
 }

@@ -99,7 +99,7 @@ int main()
     rl_facts_t r = facts();
     check(RL_Open(f, &r, 1 << 16, 3) == 1, "a run opens");
     check(RL_Active() == 1, "the run is active");
-    check(RL_CurrentFrame() == -1, "no frame before the first RL_FrameBegin");
+    check_eq_int(RL_CurrentFrame(), -1, "no frame before the first RL_FrameBegin");
 
     check(RL_FrameBegin(100.0) == 0, "frame 0 begins");
     RL_SetSegment("level:e1m1");
@@ -108,7 +108,7 @@ int main()
     RL_PresentWait(0.5);
 
     check(RL_FrameBegin(110.0) == 0, "frame 1 begins");
-    check(RL_CurrentFrame() == 1, "the frame counter moved");
+    check_eq_int(RL_CurrentFrame(), 1, "the frame counter moved");
     RL_SetSegment("level:e1m2");        // as in the engine: the tics run before the readback
     RL_GpuPass(0, "trace", 0, 6.0);     // read back now, submitted by frame 0
     RL_GpuSpan(0, 7.0);
@@ -213,17 +213,17 @@ int main()
 
     // 9. SHA-256: the FIPS 180-4 vectors, then lengths around the padding's edge,
     // checked against sha256sum.
-    check(hash_of("") ==
+    check_eq_str(hash_of(""),
           "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "empty");
-    check(hash_of("abc") ==
+    check_eq_str(hash_of("abc"),
           "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "abc");
-    check(hash_of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+    check_eq_str(hash_of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
           "sha256:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
           "the 56-byte vector, which needs a second padding block");
-    check(hash_of(std::string(64, 'a')) ==
+    check_eq_str(hash_of(std::string(64, 'a')),
           "sha256:ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
           "exactly one block");
-    check(hash_of(std::string(119, 'a')) ==
+    check_eq_str(hash_of(std::string(119, 'a')),
           "sha256:31eba51c313a5c08226adf18d4a359cfdfd8d2e816b13f4af952f7ea6584dcfb",
           "one block and 55 bytes: the padding just fits");
 

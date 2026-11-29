@@ -69,11 +69,11 @@ int main()
         check(gain(s + 1) > gain(s), "a step right is brighter");
 
     // 2.
-    check(RB_ExposureEV(RB_EXPOSURE_DEFAULT) == -1.5f, "the default keeps its EV");
+    check_eq_dbl(RB_ExposureEV(RB_EXPOSURE_DEFAULT), -1.5f, "the default keeps its EV");
 
     // 3.
-    check(RB_ExposureEV(-5) == RB_ExposureEV(RB_EXPOSURE_MIN), "below the range is the left end");
-    check(RB_ExposureEV(99) == RB_ExposureEV(RB_EXPOSURE_MAX), "above the range is the right end");
+    check_eq_dbl(RB_ExposureEV(-5), RB_ExposureEV(RB_EXPOSURE_MIN), "below the range is the left end");
+    check_eq_dbl(RB_ExposureEV(99), RB_ExposureEV(RB_EXPOSURE_MAX), "above the range is the right end");
 
     return check_summary("exposure_slider_test");
 }

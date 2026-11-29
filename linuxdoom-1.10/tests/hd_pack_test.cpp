@@ -176,7 +176,7 @@ void roundTrip()
         const rb_hdpack_entry_t* e = RB_HdPackFind(&p, want.name.c_str());
         check(e != nullptr, "a written name is found");
         if (!e) continue;
-        check(std::string(RB_HdPackEntryName(&p, e), e->nameLen) == want.name, "the name reads back");
+        check_eq_str(std::string(RB_HdPackEntryName(&p, e), e->nameLen), want.name, "the name reads back");
         check_eq_int(e->format, want.format, "the format reads back");
         check_eq_int(e->width, want.w, "the width reads back");
         check_eq_int(e->height, want.h, "the height reads back");

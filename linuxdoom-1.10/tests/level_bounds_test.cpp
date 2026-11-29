@@ -46,8 +46,8 @@ static int is_tree(int n, const std::vector<unsigned short>& kidsIn)
     bool clean = true;
     for (int i = n; i < n + slack; i++) if (seen[i]) { clean = false; break; }
     check(clean, "LevelBspIsTree wrote past the numnodes bytes of seen[]");
-    check(seen[n + slack] == 0xAA, "LevelBspIsTree wrote far past the end of seen[]");
-    check(stack[n] == -12345, "LevelBspIsTree wrote past the end of stack[]");
+    check_eq_int(seen[n + slack], 0xAA, "LevelBspIsTree wrote far past the end of seen[]");
+    check_eq_int(stack[n], -12345, "LevelBspIsTree wrote past the end of stack[]");
     return r;
 }
 

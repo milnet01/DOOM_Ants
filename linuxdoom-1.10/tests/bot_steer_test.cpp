@@ -25,16 +25,16 @@
 int main()
 {
     // 1.
-    check(BOT_TurnFor(30000) == BOT_MAX_TURN, "a large left error turns left at the cap");
-    check(BOT_TurnFor(-30000) == -BOT_MAX_TURN, "a large right error turns right at the cap");
+    check_eq_int(BOT_TurnFor(30000), BOT_MAX_TURN, "a large left error turns left at the cap");
+    check_eq_int(BOT_TurnFor(-30000), -BOT_MAX_TURN, "a large right error turns right at the cap");
 
     // 2.
-    check(BOT_TurnFor(2000) == 600, "a small error closes in part");
+    check_eq_int(BOT_TurnFor(2000), 600, "a small error closes in part");
 
     // 3.
-    check(BOT_TurnFor(300) == 256, "a turn is at least one stored step");
-    check(BOT_TurnFor(-300) == -256, "in either direction");
-    check(BOT_TurnFor(100) == 0, "a negligible error does not turn");
+    check_eq_int(BOT_TurnFor(300), 256, "a turn is at least one stored step");
+    check_eq_int(BOT_TurnFor(-300), -256, "in either direction");
+    check_eq_int(BOT_TurnFor(100), 0, "a negligible error does not turn");
 
     // 4.
     const double pi = 3.14159265358979;
@@ -50,10 +50,10 @@ int main()
 
     // 5.
     BOT_MoveFor(0.0, 0.0, 0.5, 50, 40, &f, &s);
-    check(f == 25, "speed scales the move");
+    check_eq_int(f, 25, "speed scales the move");
 
     // 6.
-    check(std::fabs(BOT_RayToSegment(0, 0, 1, 0, 100, -50, 100, 50) - 100.0) < 1e-6,
+    check_near(BOT_RayToSegment(0, 0, 1, 0, 100, -50, 100, 50), 100.0, 1e-6,
           "a ray measures the wall it crosses");
     check(BOT_RayToSegment(0, 0, -1, 0, 100, -50, 100, 50) < 0, "a wall behind it is missed");
     check(BOT_RayToSegment(0, 0, 1, 0, 100, 10, 100, 50) < 0, "a wall to the side is missed");
@@ -66,7 +66,7 @@ int main()
     corridor[2] = corridor[6] = 20.0;
     const double goal = pi / 2;
     double m = BOT_RepelFrom(goal, open, 8, 64.0);
-    check(std::fabs(m - goal) < 1e-6, "open space leaves the move alone");
+    check_near(m, goal, 1e-6, "open space leaves the move alone");
     m = BOT_RepelFrom(goal, near_east, 8, 64.0);
     check(std::cos(m) < -0.1, "a near wall to the east pushes the move west");
     m = BOT_RepelFrom(0.0, corridor, 8, 64.0);
@@ -77,7 +77,7 @@ int main()
     for (int i = 0; i < 12; i++)
         blocked[i] = clear[i] = 800.0;
     blocked[0] = 40.0;
-    check(BOT_BestLook(clear, 12) == 0, "an open way keeps the look on the goal");
+    check_eq_int(BOT_BestLook(clear, 12), 0, "an open way keeps the look on the goal");
     check(BOT_BestLook(blocked, 12) != 0, "a wall in the way turns the look away");
     blocked[1] = 800.0;
     int look = BOT_BestLook(blocked, 12);

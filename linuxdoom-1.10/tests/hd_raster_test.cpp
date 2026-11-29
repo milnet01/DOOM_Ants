@@ -46,7 +46,7 @@ int main()
     const std::string vk = slurp(DOOM_TESTS_ROOT "/r_vulkan.cpp");
     check(!pt.empty() && !hs.empty() && !mf.empty() && !vk.empty(), "the sources are readable");
 
-    check(reads(pt, "texture") == 0, "pathtrace.comp has no implicit-LOD read of an HD map");
+    check_eq_int(reads(pt, "texture"), 0, "pathtrace.comp has no implicit-LOD read of an HD map");
     // DOOM-0600: explicit gradients (the anisotropic ray cone) are an explicit level too.
     check(pt.find("#define HD_TEX(i, uv)           textureGrad(") != std::string::npos,
           "pathtrace.comp's HD_TEX reads with explicit gradients");
@@ -54,7 +54,7 @@ int main()
           "hd_surface.glsl has no direct HD map read");
     check(mf.find("#define HD_TEX(i, uv)           textureGrad(") != std::string::npos,
           "mesh.frag's HD_TEX passes explicit gradients");
-    check(reads(mf, "texture") == 0, "mesh.frag has no implicit-LOD read of an HD map");
+    check_eq_int(reads(mf, "texture"), 0, "mesh.frag has no implicit-LOD read of an HD map");
 
     check(mf.find("layout(constant_id = 0) const bool kHdPipeline = false;") != std::string::npos,
           "mesh.frag's HD path is off by default");

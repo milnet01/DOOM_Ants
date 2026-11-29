@@ -81,7 +81,7 @@ int main()
         std::snprintf(what, sizeof what, "%s: still lit at half its range", k.name);
         check(RasterFalloff(0.5f * R, R, k.reach) > 0.0f, what);
     }
-    check(RasterLightRange(RASTER_LIGHT_CUTOFF) == 0.0f, "a light at the cutoff is not listed");
+    check_eq_dbl(RasterLightRange(RASTER_LIGHT_CUTOFF), 0.0f, "a light at the cutoff is not listed");
     check(RasterLightRange(100.0f) == RASTER_LIGHT_MAXRANGE, "a bright light's range is capped");
 
     // INV-3, static lists. A 12 x 10 grid of 64-unit cells; lights of mixed range, then
@@ -110,7 +110,7 @@ int main()
     check(allMatch, "every cell but the full one lists exactly the lights that reach it");
     check(st.overflow == 1, "one cell overflowed, and it is counted");
     check(list(rows, sidx, hot).size() == cap, "the full cell keeps cap lights");
-    check(st.worst == cap + 1, "the worst list is reported before the cap");
+    check_eq_int(st.worst, cap + 1, "the worst list is reported before the cap");
     // The full cell drops the light whose window is smallest at the cell: all seven sit
     // inside it (distance 0, window 1), so the tie keeps light order and drops the last.
     {
@@ -162,11 +162,11 @@ int main()
         const uint32_t all[1] = { 0 };
         std::vector<float> m(RASTER_POLAR_BINS);
         BuildPolarMap(0.0f, 0.0f, 400.0f, W.data(), all, 1, m.data());
-        check(PolarLit(m.data(), 150.0f, 0.0f) == 0.0f, "a point behind the wall reads blocked");
-        check(PolarLit(m.data(), 150.0f, 40.0f) == 0.0f, "so does one behind it near its end");
-        check(PolarLit(m.data(), 90.0f, 120.0f) == 1.0f,
+        check_eq_dbl(PolarLit(m.data(), 150.0f, 0.0f), 0.0f, "a point behind the wall reads blocked");
+        check_eq_dbl(PolarLit(m.data(), 150.0f, 40.0f), 0.0f, "so does one behind it near its end");
+        check_eq_dbl(PolarLit(m.data(), 90.0f, 120.0f), 1.0f,
               "a point as far away, beside the wall's end, reads open");
-        check(PolarLit(m.data(), 60.0f, 0.0f) == 1.0f, "a point before the wall reads open");
+        check_eq_dbl(PolarLit(m.data(), 60.0f, 0.0f), 1.0f, "a point before the wall reads open");
         // The wall's own lit face, tested RASTER_POLAR_NBIAS off it as mesh.frag does.
         bool faceLit = true;
         for (float y = -45.0f; y <= 45.0f; y += 1.0f)
@@ -175,16 +175,16 @@ int main()
 
         // Seen from behind, a one-sided wall is the inside of solid map and blocks nothing.
         BuildPolarMap(200.0f, 0.0f, 400.0f, W.data(), all, 1, m.data());
-        check(PolarLit(m.data(), -150.0f, 0.0f) == 1.0f, "a one-sided wall does not block its back");
+        check_eq_dbl(PolarLit(m.data(), -150.0f, 0.0f), 1.0f, "a one-sided wall does not block its back");
 
         // A shut door blocks from both sides; an open one from neither.
         std::vector<Wall2D> D2 = W;
         D2[0].kind = LW_CLOSED;
         BuildPolarMap(200.0f, 0.0f, 400.0f, D2.data(), all, 1, m.data());
-        check(PolarLit(m.data(), -150.0f, 0.0f) == 0.0f, "a shut door blocks from its back");
+        check_eq_dbl(PolarLit(m.data(), -150.0f, 0.0f), 0.0f, "a shut door blocks from its back");
         D2[0].kind = LW_OPEN;
         BuildPolarMap(200.0f, 0.0f, 400.0f, D2.data(), all, 1, m.data());
-        check(PolarLit(m.data(), -150.0f, 0.0f) == 1.0f, "an open door blocks nothing");
+        check_eq_dbl(PolarLit(m.data(), -150.0f, 0.0f), 1.0f, "an open door blocks nothing");
     }
 
     // The polar coordinate and its inverse agree all the way round.
@@ -384,9 +384,9 @@ int main()
     // Spec 4.5: placement. A layer inside a column's air stays; one less than a layer
     // outside moves in, so a room lower than dz still gets probes; a far one gets none.
     {
-        check(ProbeLayerZ(32.0f, 64.0f, 0.0f, 128.0f) == 32.0f, "a layer inside the air stays put");
+        check_eq_dbl(ProbeLayerZ(32.0f, 64.0f, 0.0f, 128.0f), 32.0f, "a layer inside the air stays put");
         check(ProbeLayerZ(-20.0f, 64.0f, 0.0f, 40.0f) == RB_PROBE_MARGIN, "a layer below a low room moves to its floor");
-        check(ProbeLayerZ(90.0f, 64.0f, 0.0f, 40.0f) == 40.0f - RB_PROBE_MARGIN, "a layer above it moves to its ceiling");
+        check_eq_dbl(ProbeLayerZ(90.0f, 64.0f, 0.0f, 40.0f), 40.0f - RB_PROBE_MARGIN, "a layer above it moves to its ceiling");
         check(std::isnan(ProbeLayerZ(200.0f, 64.0f, 0.0f, 40.0f)), "a layer more than dz away gets none");
         check(std::isnan(ProbeLayerZ(0.0f, 64.0f, 72.0f, 72.0f)), "a shut door has no air");
         const ProbeLattice big = MakeProbeLattice(0, 0, 64, 4, 4, -1000.0f, 3000.0f);

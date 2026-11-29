@@ -71,7 +71,7 @@ int main()
         std::snprintf(msg, sizeof msg,
                       "%s sits %.4f units off the line (map data says %.4f)",
                       c.what, before, c.off);
-        check(std::fabs(before - c.off) < 0.001, msg);
+        check_near(before - c.off, 0.0, 0.001, msg);
 
         // Half two: projecting puts it back on the line. The bar is 1/1000 of a
         // map unit — four orders below the ~1 unit hole, and far below one pixel
@@ -91,7 +91,7 @@ int main()
         std::snprintf(msg, sizeof msg,
                       "%s moves only by its perpendicular offset (%.4f vs %.4f)",
                       c.what, moved, before);
-        check(std::fabs(moved - before) < 0.001, msg);
+        check_near(moved, before, 0.001, msg);
     }
 
     // A degenerate linedef (zero length) must leave the point alone rather than

@@ -182,7 +182,7 @@ int main()
         std::string got;
         const bool clean = copy_stays_inside(1, 10, got);
         check(clean, "INV-1: cap 1 writes only the terminator");
-        check(got[0] == '\0', "INV-2: cap 1 leaves an empty string");
+        check_eq_int(got[0], '\0', "INV-2: cap 1 leaves an empty string");
     }
     // cap 0: nothing may be written at all.
     {
@@ -199,7 +199,7 @@ int main()
         char dst[8];
         std::memset(dst, 'z', sizeof dst);
         HU_CopyMessage(dst, sizeof dst, nullptr);
-        check(dst[0] == '\0', "INV-4: a NULL source yields an empty string");
+        check_eq_int(dst[0], '\0', "INV-4: a NULL source yields an empty string");
     }
 
     // ---- DOOM-0665: a map-name table is not read past either end ----
