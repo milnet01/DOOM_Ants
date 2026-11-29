@@ -11563,7 +11563,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0671] **Full review batch 8: shader bugs and leads in the traced and rasterised views.**
+- ✅ [DOOM-0671] **Full review batch 8: shader bugs and leads in the traced and rasterised views.**
   Review type: Codebase.
   Batch 8 of 43. 16 findings, and 3 earlier items.
   - pt_common.glsl:874 — directNEEVerify reads emitter record emitCount
@@ -11610,6 +11610,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-11-29: 15 fixed, 3 dismissed (bugs 122: only clusters with
+  power are listed, so none is empty; r-a 289: both callers guard
+  omniStart 0; r-a 294: a soft upsample weight, one frame's lag),
+  DOOM-0388's look-changing half left open there. Look changes owed a
+  look: the sky fog now follows the sun's direction; Ultra HD relief no
+  longer divides by the view angle. New tests/shader_guards_test.cpp (31
+  checks red on the old source). Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0671-close.md.
   **Layman:** Small drawing mistakes in the graphics-card programs for both 3D views.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -14425,6 +14433,15 @@ defect visible before a player finds it.
   Full review 2026-11-28 found this again: svgf_temporal.comp:56 — The
     code never calls temporalAlpha. Placed in DOOM-0671 (full-review
     batch 8 of 43); do it in that batch's session.
+  2026-11-29, DOOM-0671: half done. svgf_atrous now calls
+  edgeStoppingDepth and edgeStoppingLuminance (the same maths as the
+  inline copies, so no look change). Still open, because each changes
+  the look and needs a Workbench re-fit to the shipped values or a look
+  call: edgeStoppingNormal (fitted 128, shipped 64), temporalAlpha
+  (max(0.2, 1/(n+1)) against the matte max(0.03, 1/n) and the specular
+  roughness mix), spotConeFalloff (a linear ramp against the
+  flashlight's smoothstep 0.82-0.92), and the
+  taau/svgf_temporal/svgf_composite literals.
   **Layman:** The project's rule is that every tuning curve in the ray-tracing shaders must come from a generated file, so it can be re-fitted in one place. Four of those generated curves are never actually called — the shaders re-derive them inline instead, and two have already drifted to different numbers.
   Kind: fix.
   Source: review-code 2026-09-01, lane shaders-post.
@@ -15452,7 +15469,7 @@ defect visible before a player finds it.
   Source: review-code 2026-11-04, lane 2 (MEDIUM).
   Lanes: shaders.
 
-- 📋 [DOOM-0550] **In the rasterised view, bloom ignores the Spectre's bend and darkening, so a halo glows where the screen shows none.**
+- ✅ [DOOM-0550] **In the rasterised view, bloom ignores the Spectre's bend and darkening, so a halo glows where the screen shows none.**
   MEDIUM, composite.frag:67-79 against bloom_extract_raster.comp:66:
   the extract promises the value thresholded is the value shown (its
   header; composite.frag:44-47). The Spectre's screen bend and 0.7
@@ -15474,6 +15491,11 @@ defect visible before a player finds it.
   queued: user chose fix later 2026-11-04.
   Placed in DOOM-0671 (full-review batch 8 of 43); do it in that batch's
     session.
+  Fixed 2026-11-29 in DOOM-0671: formulas/spectre_bend.glsl is shared by
+  composite.frag and bloom_extract_raster.comp, so the extract
+  thresholds the bent, darkened texel. The mask is read with texelFetch,
+  the bend is clamped to the world corner, and the mask pipeline blends
+  alpha by MAX, so the sky keeps its far tag.
   **Layman:** When a Spectre stands in front of a lamp in Solid or Ultra's faster view, the lamp's glow is drawn in the wrong place and too bright.
   Kind: review-fix.
   Source: review-code 2026-11-04, lane 3 (MEDIUM and three LOWs).
@@ -16132,7 +16154,7 @@ defect visible before a player finds it.
   Source: peer-review-experirays-2026-11-25.
   Lanes: engine.
 
-- 📋 [DOOM-0663] **The path tracer's random numbers can reach 1.0, and its shadow offset vanishes on large maps.**
+- ✅ [DOOM-0663] **The path tracer's random numbers can reach 1.0, and its shadow offset vanishes on large maps.**
   Found reviewing ExperiRays d680e37, whose direct.glsl does both right.
   - shaders/pt_common.glsl rnd(): float(s) * (1/2^32) rounds up to
     exactly 1.0 for s near 2^32. Use the top 24 bits:
@@ -16146,6 +16168,11 @@ defect visible before a player finds it.
   Check: an Ultra RT capture of a large map's far corner, before and after.
   Placed in DOOM-0671 (full-review batch 8 of 43); do it in that batch's
     session.
+  Fixed 2026-11-29 in DOOM-0671: rnd and hash3 take the top 24 bits;
+  occluded() lifts by rayLift (1e-3 near the origin, about eight float
+  steps far out) and the muzzle flash and flashlight cast its ray; seeds
+  come from pixelSeed, the frame hashed apart. Not run: the far-corner
+  capture.
   **Layman:** Two small maths slips in the ray tracer could cause speckles or wrong shadows at the far edges of big levels.
   Kind: fix.
   Source: peer-review-experirays-2026-11-25.
