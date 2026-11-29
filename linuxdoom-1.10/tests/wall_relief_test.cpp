@@ -7,18 +7,14 @@
 #include <cstdio>
 #include <vector>
 
+#include <string>
+
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
+
 #include "../wall_relief.h"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what)
-{
-    if (!ok)
-    {
-        std::printf("FAIL: %s\n", what);
-        failures++;
-    }
-}
+#include "scrape_util.h"   // brings check() and check_summary() (check_util.h)
 
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-2f; }
 
@@ -232,11 +228,29 @@ int main()
     check(!RB_ReliefSpecialMoves(0), "no special moves nothing");
     check(!RB_ReliefSpecialMoves(12), "a light change moves nothing");
 
-    if (failures)
+    // DOOM-0544: the doors the line-tag scan cannot see.
+    check(RB_ReliefManualDoor(1) && RB_ReliefManualDoor(28) && RB_ReliefManualDoor(31)
+          && RB_ReliefManualDoor(34) && RB_ReliefManualDoor(117) && RB_ReliefManualDoor(118),
+          "the hand-opened doors open their back sector");
+    check(!RB_ReliefManualDoor(29) && !RB_ReliefManualDoor(0) && !RB_ReliefManualDoor(103),
+          "a switch door and no special are not hand-opened");
+    check(RB_ReliefSectorSpecialMoves(10) && RB_ReliefSectorSpecialMoves(14),
+          "the timed sector doors move their sector");
+    check(!RB_ReliefSectorSpecialMoves(9) && !RB_ReliefSectorSpecialMoves(0),
+          "a secret or a plain sector does not move");
     {
-        std::printf("wall_relief_test: %d failed\n", failures);
-        return 1;
+        // The scan in r_mesh.c uses both, and reads a tag-0 trigger as the engine does:
+        // P_FindSectorFromLineTag has no tag-0 guard, so it moves every tag-0 sector.
+        const std::string src = scrape_strip_comments(scrape_read(DOOM_TESTS_ROOT "/r_mesh.c"));
+        std::string body;
+        check(scrape_body_of(src, "relief_mark_moving", &body), "r_mesh.c defines relief_mark_moving");
+        check(body.find("RB_ReliefManualDoor(") != std::string::npos,
+              "relief_mark_moving marks a hand-opened door's back sector");
+        check(body.find("RB_ReliefSectorSpecialMoves(") != std::string::npos,
+              "relief_mark_moving marks the timed sector doors");
+        check(body.find("if (!ld->tag)") == std::string::npos,
+              "relief_mark_moving does not read a tag-0 trigger as a hand-opened door");
     }
-    std::printf("wall_relief_test: all passed\n");
-    return 0;
+
+    return check_summary("wall_relief_test");
 }

@@ -3,7 +3,7 @@
 // DOOM-0009 path tracer — build step 6b: SVGF edge-aware a-trous wavelet.
 //
 // Second denoiser pass, run several times by the host (one dispatch per
-// iteration) with a doubling hole step (1, 2, 4, 8, 16). Each pass is a 5x5
+// iteration) with a doubling hole step (1, 2, 4, 8). Each pass is a 5x5
 // cross-bilateral (B3-spline) blur of the demodulated illumination, edge-stopped
 // on three signals so it never smooths across real detail:
 //   * normal      — keeps separate faces apart,

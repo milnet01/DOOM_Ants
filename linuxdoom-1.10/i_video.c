@@ -823,7 +823,10 @@ static void I_GetEvent(SDL_Event* sdlevent)
       case SDL_WINDOWEVENT:
 	// DOOM-0211: a resize moves the picture, so the crisp menu's rectangle moves with it.
 	if (sdlevent->window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+	{
 	    I_ClassicMenuRect();
+	    RB_SetResolution (sdlevent->window.data1, sdlevent->window.data2);
+	}
 	break;
 
       case SDL_CONTROLLERDEVICEADDED:

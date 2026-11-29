@@ -304,6 +304,8 @@ typedef struct { int texnum; char name[9]; rb_relief_rect_t rect; } relief_row_t
 static relief_row_t   relief_rows[RELIEF_MAX_ROWS];
 static int            relief_count;
 static unsigned char* relief_moves;   // per sector, only while a mesh is being built
+static int            relief_verts;   // vertices this build's relief walls added
+static int            relief_thin;    // DOOM-0545: walls left flat, thinner than their art
 
 void RB_LoadWallRelief(const char* path)
 {
@@ -374,24 +376,33 @@ int RB_WallReliefLoaded(void)
 static void relief_mark_moving(void)
 {
     int i, s, again;
+    relief_verts = 0;
+    relief_thin  = 0;
     free(relief_moves);
     relief_moves = calloc((size_t)numsectors, 1);
     if (!relief_moves)
         return;
     for (s = 0; s < numsectors; s++)
-        if (sectors[s].tag == 666 || sectors[s].tag == 667)   // boss deaths move these
+        if (sectors[s].tag == 666 || sectors[s].tag == 667     // boss deaths move these
+            || RB_ReliefSectorSpecialMoves(sectors[s].special))  // DOOM-0544: timed doors
             relief_moves[s] = 1;
     for (i = 0; i < numlines; i++)
     {
         const line_t* ld = &lines[i];
         if (!RB_ReliefSpecialMoves(ld->special))
             continue;
-        if (!ld->tag)
+        // DOOM-0544: a hand-opened door opens its back sector, whatever its tag says.
+        if (RB_ReliefManualDoor(ld->special))
         {
-            if (ld->backsector)   // a door opened by hand
+            if (ld->backsector)
                 relief_moves[ld->backsector - sectors] = 1;
             continue;
         }
+        // Any other mover moves every sector with its tag, tag 0 too:
+        // P_FindSectorFromLineTag has no tag-0 guard. The back sector is marked as
+        // well, at the cost of a flat wall, for a tag-0 line whose special is unknown.
+        if (ld->tag == 0 && ld->backsector)
+            relief_moves[ld->backsector - sectors] = 1;
         for (s = 0; s < numsectors; s++)
             if (sectors[s].tag == ld->tag)
                 relief_moves[s] = 1;
@@ -460,6 +471,8 @@ static void relief_emit(const rb_relief_vert_t q[4], void* user)
     push_quad(c->bld, o[0], o[1], o[2], o[3]);
 }
 
+static int relief_fits_behind(const relief_ctx_t* c, float len, float depth, float zb, float zt);
+
 // Draws this wall with real depth and returns 1, or returns 0 and the caller draws it flat. Ultra
 // only, as the depth belongs to its art; RB_Vulkan_TierChanged rebuilds the mesh on a switch.
 static int emit_relief_wall(builder_t* bld, const seg_t* seg, int texnum, int flags, int pegkind,
@@ -467,9 +480,11 @@ static int emit_relief_wall(builder_t* bld, const seg_t* seg, int texnum, int fl
 {
     rb_relief_rect_t rects[RB_RELIEF_MAX_RECTS];
     relief_ctx_t     c = *base;
-    int              i, n = 0;
+    int              i, n = 0, built;
+    const int        verts0 = bld->count, ssid0 = bld->ssidcount;
 
-    if (rendermode != RB_RT3D || !relief_count || !relief_moves || pegkind == PEG_MID || vbot <= c.vtop)
+    if (rendermode != RB_RT3D || !relief_count || !relief_moves || pegkind == PEG_MID || vbot <= c.vtop
+        || relief_verts > RB_RELIEF_MAX_LEVEL_VERTS)
         return 0;
     if (relief_moves[seg->frontsector - sectors]
         || (seg->backsector && relief_moves[seg->backsector - sectors]))
@@ -479,16 +494,41 @@ static int emit_relief_wall(builder_t* bld, const seg_t* seg, int texnum, int fl
             rects[n++] = relief_rows[i].rect;
     if (!n)
         return 0;
+    {
+        float deepest = 0.0f;
+        for (i = 0; i < n; i++)
+            deepest = fmaxf(deepest, rects[i].depth);
+        if (!relief_fits_behind(&c, u1 - c.u0, deepest, c.zt - (vbot - c.vtop), c.zt))
+        {
+            relief_thin++;
+            return 0;
+        }
+    }
 
     c.bld = bld;
     c.texnum = texnum;
     c.flags = flags;
     // A seg that stops mid-linedef carries on along the same line, so its end stays open.
-    return RB_ReliefBuild(rects, n, (float)(texturewidthmask[texnum] + 1),
-                          textureheight[texnum] / (float)FRACUNIT, c.u0, u1, c.vtop, vbot,
-                          seg->offset == 0,
-                          seg->v2 == seg->linedef->v1 || seg->v2 == seg->linedef->v2,
-                          relief_emit, &c);
+    built = RB_ReliefBuild(rects, n, (float)(texturewidthmask[texnum] + 1),
+                           textureheight[texnum] / (float)FRACUNIT, c.u0, u1, c.vtop, vbot,
+                           seg->offset == 0,
+                           seg->v2 == seg->linedef->v1 || seg->v2 == seg->linedef->v2,
+                           relief_emit, &c);
+    if (!built)
+        return 0;
+    // A crafted relief.csv can give every wall millions of faces, so the level's total
+    // is capped. The wall that crosses it is taken back and drawn flat, as is every
+    // later one; the per-wall RB_RELIEF_MAX_CELLS bounds how far that one wall reached.
+    relief_verts += bld->count - verts0;
+    if (relief_verts > RB_RELIEF_MAX_LEVEL_VERTS)
+    {
+        bld->count     = verts0;
+        bld->ssidcount = ssid0;
+        printf("RB_BuildLevelMesh: relief walls passed %d vertices; the rest stay flat.\n",
+               RB_RELIEF_MAX_LEVEL_VERTS);
+        return 0;
+    }
+    return 1;
 }
 
 //
@@ -542,8 +582,16 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
     // top edge; 1 world unit == 1 texel, and the shader REPEAT-wraps the rest.
     {
         float texH = textureheight[texnum] / (float)FRACUNIT;
-        float h    = zt - zb;
+        // The edges the texture pegs to: a step's far edge is built clamped, but
+        // Classic pegs the art to the other sector's own plane (step_wall.h). The
+        // same as zb/zt wherever the step shows at load.
+        const float zbPeg = RB_StepPegEdge(bottomz, botplane == RB_PLANE_CEIL_STEP,
+                                           sectors[botsec].ceilingheight) / (float)FRACUNIT;
+        const float ztPeg = RB_StepPegEdge(topz, topplane == RB_PLANE_FLOOR_STEP,
+                                           sectors[topsec].floorheight) / (float)FRACUNIT;
+        float h    = ztPeg - zbPeg;
         int   lf   = seg->linedef->flags;
+        float rowz;
         // vtop = texel V at the top edge; anchorsec/anchorplane = the sector
         // plane the texture is pegged to (the top edge, the bottom edge, or --
         // for a DONTPEGBOTTOM lower -- a ceiling). On a door/lift that
@@ -562,7 +610,7 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
                     && RB_LowerPegFromBack(seg->frontsector->ceilingpic == skyflatnum,
                                            seg->backsector->ceilingpic == skyflatnum)
                     ? seg->backsector : seg->frontsector;
-                vtop = peg->ceilingheight / (float)FRACUNIT - zt;
+                vtop = peg->ceilingheight / (float)FRACUNIT - ztPeg;
                 anchorsec = (int)(peg - sectors); anchorplane = RB_PLANE_CEIL;
             }
             else { vtop = 0.0f; anchorsec = topsec; anchorplane = topplane; }
@@ -577,14 +625,18 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
         // other sector's own plane, as Classic's does.
         if (anchorplane == RB_PLANE_FLOOR_STEP)     anchorplane = RB_PLANE_FLOOR;
         else if (anchorplane == RB_PLANE_CEIL_STEP) anchorplane = RB_PLANE_CEIL;
-        // Texture row 0 sits at world height (vtop + zt) in texels(==world
-        // units); store it relative to the anchor plane's build height so
-        // RB_UpdateMeshHeights can re-derive v from the live anchor height.
+        // Texture row 0 sits at world height rowz in texels(==world units); store
+        // it relative to the anchor plane's build height so RB_UpdateMeshHeights
+        // can re-derive v from the live anchor height. vtop is then the texel V at
+        // the quad's built top edge, which a hidden step has clamped.
+        rowz = vtop + ztPeg;
+        if (ztPeg != zt)
+            vtop = rowz - zt;
         {
             float anchorz = (anchorplane == RB_PLANE_CEIL
                              ? sectors[anchorsec].ceilingheight
                              : sectors[anchorsec].floorheight) / (float)FRACUNIT;
-            vtexoff = (vtop + zt) - anchorz;
+            vtexoff = rowz - anchorz;
         }
     }
     vbot = vtop + (zt - zb);
@@ -1084,6 +1136,9 @@ rb_mesh_t* RB_BuildLevelMesh(void)
         h ^= h >> 15;  h *= 2654435761u;  h ^= h >> 13;
         mesh->wispAngle = (float)(h & 0xFFFFu) * (6.28318530718f / 65536.0f);
     }
+    if (rendermode == RB_RT3D && relief_count)
+        printf("RB_BuildLevelMesh: relief walls - %d vertices, %d wall(s) too thin for "
+               "their art left flat.\n", relief_verts, relief_thin);
     return mesh;
 }
 
@@ -1153,8 +1208,10 @@ const unsigned char* RB_RejectMatrix(int* sizeBytes)
 {
     // DOOM packs the matrix as numsectors*numsectors bits, row-major, LSB-first
     // (see P_CheckSight): bit (s1*numsectors+s2) set => s2 invisible from s1.
+    // 64-bit: the int product overflows past 46340 sectors. P_SetupLevel refused a
+    // matrix past MAXINT bytes, so the result fits.
     if (sizeBytes)
-        *sizeBytes = (numsectors * numsectors + 7) / 8;
+        *sizeBytes = (int)(((long long)numsectors * numsectors + 7) / 8);
     return (const unsigned char*)rejectmatrix;
 }
 
@@ -1259,7 +1316,7 @@ static float RB_SunHeading(float* ux, float* uy)
 static int RB_CellGeomAtPoint(float x, float y, fixed_t nudgeX, fixed_t nudgeY,
                               rb_cellgeom_t* out)
 {
-    fixed_t      fx = (fixed_t)(x * FRACUNIT), fy = (fixed_t)(y * FRACUNIT);
+    fixed_t      fx = RB_FloatToFixedClamped(x), fy = RB_FloatToFixedClamped(y);
     subsector_t* ss = R_PointInSubsector(fx, fy);
     sector_t*    sc;
     int          i;
@@ -1324,6 +1381,32 @@ static int RB_CellGeomAtPoint(float x, float y, fixed_t nudgeX, fixed_t nudgeY,
         }
     }
     return (int)(sc - sectors);
+}
+
+// DOOM-0545: whether a relief wall's recesses stay inside it. Nothing else checks how
+// much room is behind a wall, and DOOM walls are often thinner than a recess is deep, so
+// the faces would show in the next room. Probe behind the wall, one unit past the
+// deepest recess, every RELIEF_PROBE_STEP units along it: where a probe finds air
+// within the wall's height span, the wall is too thin and stays flat. The span test
+// covers every kind: behind a lower step the back floor stands above it, behind an upper
+// step the back ceiling hangs below it, and behind a one-sided wall is the void.
+#define RELIEF_PROBE_STEP 8.0f
+static int relief_fits_behind(const relief_ctx_t* c, float len, float depth, float zb, float zt)
+{
+    const float back  = depth + 1.0f;
+    const int   steps = (int)ceilf(len / RELIEF_PROBE_STEP);
+    int         k;
+    for (k = 0; k <= steps; k++)
+    {
+        // Inset one unit from each end, so a probe never sits on the next wall's line.
+        const float   t = fminf(fmaxf((float)k * RELIEF_PROBE_STEP, 1.0f), fmaxf(len - 1.0f, 1.0f));
+        rb_cellgeom_t g;
+        RB_CellGeomAtPoint(c->x1 + c->ux * t - c->nx * back, c->y1 + c->uy * t - c->ny * back,
+                           0, 0, &g);
+        if (!g.solid && g.fz < zt && g.cz > zb)
+            return 0;
+    }
+    return 1;
 }
 
 // DOOM-0289 (spec §4.4's 2026-07-30 amendment). A ray leaving height z is at
@@ -2387,7 +2470,7 @@ void RB_FreeAtlas(rb_atlas_t* atlas)
 
 // Sprite-lump pixel heights, cached on first use. Widths/offsets already live in
 // r_data.c's spritewidth/spriteoffset/spritetopoffset (fixed-point); only the
-// height has no table, so we read it from each patch header once.
+// height has no table, so we read it from each patch header once, clamped as the atlas is.
 static short* sprite_h = NULL;
 
 static void ensure_sprite_heights(void)
@@ -2401,10 +2484,17 @@ static void ensure_sprite_heights(void)
                 numspritelumps);
     for (i = 0; i < numspritelumps; i++)
     {
-        const patch_t* p = W_CacheLumpNum(firstspritelump + i, PU_CACHE);
+        int w, h;
         // DOOM-0221: a lump shorter than a patch header has no height to read.
-        sprite_h[i] = PatchHasHeader(W_LumpLength(firstspritelump + i))
-                    ? SHORT(p->height) : 0;
+        if (!PatchHasHeader(W_LumpLength(firstspritelump + i)))
+        {
+            sprite_h[i] = 0;
+            continue;
+        }
+        // The atlas tile's own height, clamped as tile_size clamps it, so the quad
+        // and the art it samples are the same size.
+        tile_size(numtextures + numflats + i, &w, &h);
+        sprite_h[i] = (short)h;
     }
 }
 
@@ -3054,12 +3144,12 @@ static int build_nearest_sprites(const rb_view_t* view, rb_vertex_t* out, int ma
     return n;
 }
 
-int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int models)
+int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int models,
+                    int* capWarned)
 {
     mobj_t*     thing;
     int         s, n = 0, dropped = 0;
     boolean     full = false;
-    static int  capWarned = 0;                  // rising-edge latch for the cap message
 
     if (numspritelumps <= 0)
         return 0;
@@ -3084,10 +3174,10 @@ int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int m
 
     // DOOM-0411: things past the cap used to vanish with no word. Say so once, when the
     // cap is first hit, rather than every frame.
-    if (dropped && !capWarned)
+    if (dropped && !*capWarned)
         printf("RB_BuildSprites: %d thing(s) did not fit the %d-vertex sprite buffer this frame.\n",
                dropped, maxverts);
-    capWarned = dropped != 0;
+    *capWarned = dropped != 0;
     return n;
 }
 
@@ -3217,6 +3307,9 @@ int RB_BuildBlobs(const rb_view_t* view, rb_vertex_t* out, int maxverts)
 // into 320x200) and map that rect to Vulkan NDC over the whole frame. z=0 plants
 // the quad at the near plane so the depth test (LESS) always lets it sit on top
 // of the world. Screen-space, so no camera/view is needed.
+_Static_assert (RB_PSPRITE_MAX_VERTS == 6 * NUMPSPRITES,
+                "RB_PSPRITE_MAX_VERTS is one quad per psprite");
+
 int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
 {
     player_t* player;

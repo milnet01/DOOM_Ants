@@ -227,7 +227,8 @@ int main()
         require_call_before(b, "tile_size", "PatchHasHeader", "->width",
                             "INV-2: the sprite branch checks the lump holds a header");
     if (get_body("r_mesh.c", mesh, "ensure_sprite_heights", &b))
-        require_call_before(b, "ensure_sprite_heights", "PatchHasHeader", "->height",
+        // It reads the height through tile_size (the atlas clamp, checked above).
+        require_call_before(b, "ensure_sprite_heights", "PatchHasHeader", "tile_size",
                             "INV-2: the sprite-height cache checks the lump holds a header");
     // R_InitSpriteLumps's header-length test moved into W_PatchLumpOk (DOOM-0432
     // spec 4.4); its ordering clause is DOOM-0432 INV-3 (header reader) below.

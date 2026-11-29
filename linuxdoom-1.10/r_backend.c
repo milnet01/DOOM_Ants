@@ -593,6 +593,11 @@ void RB_Present(void)
     active->Present();
 }
 
+void RB_SetResolution(int w, int h)
+{
+    active->SetResolution(w, h);
+}
+
 void RB_BuildLevel(void)
 {
     if (active->BuildLevel)

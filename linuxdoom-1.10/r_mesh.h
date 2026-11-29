@@ -369,8 +369,9 @@ int RB_NumSectors(void);
 
 // The packed REJECT bitmatrix and its byte length (set *sizeBytes). Bit
 // (s1*numsectors + s2) set => sector s2 is provably never visible from s1 (DOOM's
-// P_CheckSight convention, row-major LSB-first). Returns NULL / *sizeBytes 0 if the
-// level has no REJECT lump (then the caller skips the cull).
+// P_CheckSight convention, row-major LSB-first). P_SetupLevel always allocates the full
+// matrix and zero-fills what a short or missing lump leaves out (DOOM-0370), and a zero
+// bit means "visible", so a level with no REJECT lump culls nothing.
 const unsigned char* RB_RejectMatrix(int* sizeBytes);
 
 // Sector index containing world point (x, y) in float world units (the mesh's
@@ -498,7 +499,10 @@ typedef struct
 // because things move; must be called after a level is loaded.
 // `models`: 1 draws a pickup with a loaded model as that model (Ultra only), and every caller
 // passes 1; 0 keeps every thing a billboard.
-int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int models);
+// `capWarned`: the caller's own latch for the "did not fit" message, one per buffer, so a
+// buffer that overflows says so once and another buffer's frames do not re-arm it.
+int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int models,
+                    int* capWarned);
 
 // DOOM-0642 B3: the light triangles of every light Thing the map placed that can never move
 // or go: candles, lamps, torches, the burning barrel. Not a pickup, a monster, anything
@@ -531,6 +535,9 @@ int  RB_LevelShowsSprite(int sprite);
 // aspect instead of stretching on widescreen. Returns the vertex count (a
 // multiple of 6). Rebuilt every frame.
 int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect);
+// The most vertices RB_BuildPSprites writes: one 6-vertex quad per psprite (NUMPSPRITES).
+// A caller that builds other sprites into the same buffer first keeps this much free.
+#define RB_PSPRITE_MAX_VERTS 12
 
 // Build the sky backdrop as one full-screen quad in Vulkan NDC (z=0), flagged
 // RB_MESH_SKY with texnum = view->skytexnum. Drawn behind the world (depth test

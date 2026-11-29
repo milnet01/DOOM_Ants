@@ -63,6 +63,10 @@ void RB_Init(void);
 void RB_RenderPlayerView(player_t* player);
 void RB_Present(void);
 
+// The window's drawable size changed (i_video.c). Vulkan rebuilds its swapchain at the
+// next present: not every window system reports a resize as an out-of-date swapchain.
+void RB_SetResolution(int w, int h);
+
 // Render interpolation (DOOM-0048): the single-player loop snapshots the player
 // view each tic and sets a sub-tic fraction so the 3D back-ends can present a
 // smooth camera between 35 Hz tics. Render-only; the simulation is untouched.

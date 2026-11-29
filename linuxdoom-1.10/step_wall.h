@@ -29,6 +29,15 @@ static int RB_UpperStepBottom(int ownCeil, int otherCeil)
     return otherCeil < ownCeil ? otherCeil : ownCeil;
 }
 
+// The edge height a step's texture pegs to. The built far edge is clamped (above),
+// so a step not showing at load has it on the near side's plane; Classic pegs the
+// texture to the other side's own plane, so the peg reads that plane. A showing
+// step's edge is on that plane already, and a non-step edge is its own.
+static int RB_StepPegEdge(int builtEdge, int isStepEdge, int otherPlane)
+{
+    return isStepEdge ? otherPlane : builtEdge;
+}
+
 // DOOM-0635: which ceiling a lower-unpegged step's texture hangs from. Classic
 // hangs it from the front ceiling, except where both ceilings are sky: there
 // R_StoreWallRange sets worldtop = worldhigh first, so it hangs from the back

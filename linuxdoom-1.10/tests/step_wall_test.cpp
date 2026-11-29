@@ -13,6 +13,11 @@
 //   2  r_mesh.c builds both steps on every two-sided seg with the far edge on
 //      the clamped plane tags, and RB_UpdateMeshHeights moves those tags with
 //      the two helpers above. (Source scrape: the moving case needs a level.)
+//   3  RB_LowerPegFromBack picks the ceiling a lower-unpegged step hangs from.
+//   4  A step's texture pegs to the other side's own plane, not the clamped edge:
+//      RB_StepPegEdge, called by emit_wall for both edges. A step hidden at load
+//      pegged to the near side's plane, so its art was shifted by the difference
+//      once a plane moved and the step showed (full review 2026-11-28).
 //
 // Heights are fixed_t passed as int, so the numbers below are map units << 16.
 #include <cstdio>
@@ -101,6 +106,29 @@ int main()
         const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
         check(src.find("RB_LowerPegFromBack(") != std::string::npos,
               "3: r_mesh.c picks a lower-unpegged step's ceiling with RB_LowerPegFromBack");
+    }
+
+    // ---- 4: a step's texture pegs to the other side's real plane -----------
+    {
+        // E1M8's sector 30 at load: its lower step's top edge is built at its own
+        // floor (208), but the art pegs to sector 31's floor (0), as Classic's does.
+        check_eq_int(RB_StepPegEdge(RB_LowerStepTop(fx(208), fx(0)), 1, fx(0)), fx(0),
+                     "4: hidden lower step -> pegs to the other floor, not the clamped edge");
+        check_eq_int(RB_StepPegEdge(RB_LowerStepTop(fx(-136), fx(0)), 1, fx(0)), fx(0),
+                     "4: showing lower step -> the same height as its built edge");
+        check_eq_int(RB_StepPegEdge(RB_UpperStepBottom(fx(96), fx(256)), 1, fx(256)), fx(256),
+                     "4: hidden upper step -> pegs to the other ceiling");
+        check_eq_int(RB_StepPegEdge(fx(96), 0, fx(256)), fx(96),
+                     "4: not a step edge -> its own built height");
+
+        const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        std::string body;
+        check(scrape_body_of(src, "emit_wall", &body),
+              "4: r_mesh.c defines emit_wall");
+        check(body.find("RB_StepPegEdge(bottomz, botplane == RB_PLANE_CEIL_STEP") != std::string::npos,
+              "4: emit_wall pegs an upper step's bottom edge with RB_StepPegEdge");
+        check(body.find("RB_StepPegEdge(topz, topplane == RB_PLANE_FLOOR_STEP") != std::string::npos,
+              "4: emit_wall pegs a lower step's top edge with RB_StepPegEdge");
     }
 
     return check_summary("step_wall_test");

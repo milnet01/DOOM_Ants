@@ -145,6 +145,37 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **The gun no longer vanishes in a very crowded room in Solid's and Ultra's rasterised view** (DOOM-0573)
+  The monsters and items used to fill the sprite buffer first and leave
+  the weapon no room. The weapon's room is now kept for it.
+
+- **A step wall that appears when a floor or ceiling moves shows its texture at the right height** (DOOM-0670)
+  In Solid and Ultra, a step that was hidden when the level loaded
+  had its texture shifted by the height difference once a lift or the
+  E1M8 star moved and it came into view. It now lines up as in Classic.
+
+- **Ultra's deep walls above doors move with the door** (DOOM-0544)
+  Doors opened by hand on a tagged line, the doors that close by
+  themselves after 30 seconds or open after 5 minutes, and sectors a
+  tag-0 switch moves were built as fixed walls with real depth, left
+  hanging when the door opened. They are now drawn flat and follow it.
+
+- **Ultra's deep walls no longer poke through into the next room** (DOOM-0545)
+  A wall thinner than its art is deep is now drawn flat. Measured
+  2026-11-29: E1M1 and MAP29 each had two such walls.
+
+- **Resizing the window rebuilds the 3D picture at the new size** (DOOM-0670)
+  The 3D view used to wait for the graphics driver to report the
+  resize, which not every window system does. It now rebuilds on the
+  window's own resize event.
+
+- **The ray tracer no longer drops lights in very busy spots** (DOOM-0670)
+  A cell with more lights than its raster list holds read the cut list
+  when picking which lights to sample, and lost the ones past the cut.
+
+- **The profiler's first reading after `\` or a ray-tracing switch is of that view alone** (DOOM-0505)
+  It used to mix in old or rasterised-view frames.
+
 - **A graphics card missing a feature the 3D views need is no longer offered Solid or Ultra, only to stop the game when you pick one** (DOOM-0669)
   The menu's start-up check now asks the same questions as the 3D
   renderer does when it starts. Ray Tracing is offered only on a card

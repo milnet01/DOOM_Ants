@@ -681,6 +681,8 @@ struct VulkanState
     double      profMs[10]      = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     int         profFrames      = 0;
     int         profLastReport  = 0;      // I_GetTimeMS of the last printf
+    int         profSumKind     = -1;     // DOOM-0505: what profMs holds: 1 raster, 0 RT, -1 none
+    bool        profWasOn       = false;  // DOOM-0505: rb_profile at the last present
 
     // DOOM-0170 perf: CPU-side wall-clock profiler (same `\` toggle). The GPU pass
     // timers above only see GPU execution; this measures the CPU frame cost the
@@ -716,6 +718,7 @@ struct VulkanState
     VkDeviceMemory spriteVbufMemory = VK_NULL_HANDLE;
     void*          spriteMapped     = nullptr;
     uint32_t       spriteVertCap    = 0;
+    int            spriteCapWarned  = 0;   // DOOM-0573: RB_BuildSprites' latch for this buffer
     uint32_t       spriteVertCount  = 0;
     uint32_t       thingVertCount   = 0;   // the world sprites at the front of spriteVertCount
     uint32_t       skyVertCount     = 0;   // sky verts at the front of spriteVbuf
@@ -915,7 +918,8 @@ struct VulkanState
     // process's CPU time in Solid's rasterised view on E1M6 (the DOOM-0170 trap).
     std::vector<rb_vertex_t> sprWorldCpu;
     uint32_t       sprWorldVertCap   = 0;
-    uint32_t       sprWorldVertCount = 0;               // this frame's verts (6 per billboard)
+    int            sprWorldCapWarned = 0;               // DOOM-0573: its own overflow latch
+    uint32_t       sprWorldVertCount = 0;              // this frame's verts (6 per billboard)
     VkAccelerationStructureKHR spriteBlas        = VK_NULL_HANDLE;
     VkBuffer                   spriteBlasBuf     = VK_NULL_HANDLE;
     VkDeviceMemory             spriteBlasMem     = VK_NULL_HANDLE;
@@ -8948,12 +8952,9 @@ static void BuildNeeLists()
                 const lgrid::Grid& gr = g.rasterGrid;
                 if (!(lgrid::BoxDist(gr, (int)(c % (size_t)gr.w), (int)(c / (size_t)gr.w), l.x, l.y) < l.range))
                     return true;                 // past its map's range
-                // In range: the cell's raster list already holds every static light its
-                // polar map lets reach the cell (ListStaticLights), in light order.
-                if (2 * c + 1 >= g.rasterCells.size())
-                    return true;
-                const uint32_t* first = &g.rasterStatic[g.rasterIdxAt + g.rasterCells[2 * c]];
-                return std::binary_search(first, first + g.rasterCells[2 * c + 1], (uint32_t)li);
+                // In range: ask the polar map itself (spec 4.1), not the cell's raster
+                // list, which an overflowed cell has cut to RASTER_CELL_LIGHTS.
+                return RasterCellMaySee(c, &g.rasterStaticPolar[(size_t)li * lgrid::RASTER_POLAR_BINS], l);
             });
         printf("RB_Vulkan: DOOM-0653 NEE cell lists — %zu clusters over %d emitters, at most %u "
                "clusters in range of a cell, near (%.0f, %.0f) (cap %u, at most %u cells cut), "
@@ -9039,13 +9040,16 @@ static void RefreshRasterWalls()
         std::memcpy(&g.rasterStatic[g.rasterPolarAt + (size_t)i * B], map, B * sizeof(float));
         redrawn++;
     }
+    lgrid::ListStats st{};
     if (redrawn)
     {
-        ListStaticLights();
+        st = ListStaticLights();
         g.rasterGridGen++;
     }
-    printf("RB_Vulkan: DOOM-0652 %zu line(s) shut or opened, %u light wall maps redrawn (%.2f ms).\n",
-           flipped.size(), redrawn, CpuNowMs() - t0);
+    // DOOM-0652 INV-3: a re-list can overflow cells the load did not, so it is counted too.
+    printf("RB_Vulkan: DOOM-0652 %zu line(s) shut or opened, %u light wall maps redrawn, "
+           "%u cells over the cap (%.2f ms).\n",
+           flipped.size(), redrawn, st.overflow, CpuNowMs() - t0);
     fflush(stdout);
 }
 
@@ -9523,6 +9527,21 @@ static void RecordHostReadBarrier(VkCommandBuffer cb, VkPipelineStageFlags srcSt
                          1, &mb, 0, nullptr, 0, nullptr);
 }
 
+// Make every device write from an earlier submit visible to this command buffer. Waiting
+// on the earlier submit is not enough: the wait orders the two, but a fence's memory
+// dependency stops at availability. A barrier's first scope covers every command earlier
+// in submission order, so recording this first closes the gap. For the one-off chains
+// that wait between submits (the GI bake's bounces, -rtverify's passes).
+static void RecordPriorSubmitBarrier(VkCommandBuffer cb)
+{
+    VkMemoryBarrier mb = {};
+    mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+}
+
 // Run the GI bake (DOOM-0009 build step 4b-ii): dispatch bake.comp once over the
 // just-placed probe buffer, filling each probe's SH-L1 radiance, then read it back
 // to verify the bake produced finite, non-zero values. Called at the tail of
@@ -9645,6 +9664,8 @@ void RunGiBake()
         bp.prevProbeAddr  = BufferAddress(rbuf);
 
         VkCommandBuffer cb = BeginOneTime();
+        if (b > 0)
+            RecordPriorSubmitBarrier(cb);   // the last bounce's probes and direct light
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g.bakePipeline);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
                                 g.bakePipeLayout, 0, 2, sets, 0, nullptr);
@@ -9831,10 +9852,10 @@ bool RB_RtVerify()
     // Converge one estimator into the accumulator, then read it back into `out`
     // (pxCount * 4 floats: rgb radiance sum + sample count). Each step is its OWN
     // one-time submit: EndOneTime waits the queue idle, so the clear -> dispatches ->
-    // copy stay ordered (and the accumulator's read-add-write hazard between passes
-    // is covered) without any one submission running long enough to trip the GPU's
-    // timeout watchdog (a single all-dispatches submit device-loses on the heavier
-    // all-lights estimator). All accumulator ops run in GENERAL (clear/storage/copy).
+    // copy stay ordered, and each later step opens with RecordPriorSubmitBarrier, which
+    // makes the accumulator's last write visible. No one submission runs long enough to
+    // trip the GPU's timeout watchdog (a single all-dispatches submit device-loses on the
+    // heavier all-lights estimator). All accumulator ops run in GENERAL (clear/storage/copy).
     auto runEstimator = [&](uint32_t estimator, uint32_t dispatches, uint32_t sppPer,
                             std::vector<float>& out)
     {
@@ -9853,6 +9874,7 @@ bool RB_RtVerify()
         {
             pc.misc3[0] = d * sppPer;       // advance the per-sample seed base
             VkCommandBuffer cb = BeginOneTime();
+            RecordPriorSubmitBarrier(cb);   // the clear, or the last dispatch's sum
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, RtPipelineForMode(5u));
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
                                     g.rtPipeLayout, 0, 4, sets, 0, nullptr);
@@ -9866,6 +9888,7 @@ bool RB_RtVerify()
             VkBufferImageCopy region = {};
             region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
             region.imageExtent      = { W, H, 1 };
+            RecordPriorSubmitBarrier(cb);   // the last dispatch's sum
             vkCmdCopyImageToBuffer(cb, g.rtAccum, VK_IMAGE_LAYOUT_GENERAL, g.rtReadback, 1, &region);
             RecordHostReadBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
             EndOneTime(cb);
@@ -10588,8 +10611,9 @@ void RecordRtTrace(uint32_t idx)
     const uint32_t w = renderW, h = renderH;
 
     // DOOM-0090: per-pass GPU timer. Reset the pool + stamp the frame's GPU start,
-    // then stamp each pass boundary below. Read back next frame (single-frame-in-
-    // flight, so it's complete). Segments: sprite-AS / megakernel / denoise+TAAU / blit.
+    // then stamp each pass boundary below. Read back by the next present after its fence
+    // wait: one frame is on the GPU at a time (the slots are CPU build copies), so it is
+    // complete. The readback in RB_Vulkan_Present names what each of the 10 slots times.
     const bool prof = GpuTimersWanted();
     if (prof) {
         vkCmdResetQueryPool(g.cmd, g.gpuTimerPool, 0, 10);
@@ -10716,8 +10740,9 @@ void RecordRtTrace(uint32_t idx)
     // [0, omniStart) with no bound of its own.
     pc.misc4[1]    = (uint32_t)nee_omni_start((int)g.staticWgt.size(), (int)g.emitCount);
     // DOOM-0119: REJECT cull dimension (sector count). 0 when the level has no
-    // REJECT lump (rejectBuf absent), which disables the shader cull entirely.
-    pc.misc4[2]    = g.rejectBuf ? g.numSectors : 0u;
+    // REJECT lump (rejectBuf absent), which disables the shader cull entirely. DOOM-0526:
+    // also 0 past 65535 sectors, where the shader's 32-bit bit index would wrap.
+    pc.misc4[2]    = (g.rejectBuf && g.numSectors <= 65535u) ? g.numSectors : 0u;
     // DOOM-0141: sky wall-texture bindless id for the panorama sample (sky hit /
     // miss). 0xFFFFFFFF when the level has no sky geometry -> the shader falls back
     // to the flat SKY_COLOR fill (a miss in an enclosed level is degenerate anyway).
@@ -10899,7 +10924,7 @@ void RecordRtTrace(uint32_t idx)
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.svgfAtrous);
         for (int i = 0; i < N; i++) {
             svgfBarrier();
-            spc.misc[3]  = (uint32_t)(1 << i);   // hole step 1,2,4,8,16
+            spc.misc[3]  = (uint32_t)(1 << i);   // hole step 1,2,4,8
             spc.misc2[0] = ping;                 // source index
             spc.misc2[1] = (uint32_t)i;          // iter (0 -> writes history)
             vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
@@ -11737,7 +11762,9 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         // Sky backdrop first (verts [0,sky)); it draws behind the world with the
         // depth-off pipeline. Sprites + weapon follow and share the main draw.
         int sky = RB_BuildSky(&g.lastView, buf, (int)g.spriteVertCap);
-        int n   = RB_BuildSprites(&g.lastView, buf + sky, (int)g.spriteVertCap - sky, 1);
+        // DOOM-0573: the things leave the weapon its room, so a crowd cannot drop the gun.
+        const int thingRoom = std::max(0, (int)g.spriteVertCap - sky - RB_PSPRITE_MAX_VERTS);
+        int n   = RB_BuildSprites(&g.lastView, buf + sky, thingRoom, 1, &g.spriteCapWarned);
         g.thingVertCount = (uint32_t)n;
         // Weapon overlay shares the buffer/draw; appended last so it sits on top.
         // Pass the swapchain aspect so the gun keeps DOOM's 4:3 proportions.
@@ -11766,7 +11793,7 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         {
             const double tW0 = cprof ? CpuNowMs() : 0.0;
             g.sprWorldVertCount = (uint32_t)RB_BuildSprites(&g.lastView,
-                g.sprWorldCpu.data(), (int)g.sprWorldVertCap, 1);
+                g.sprWorldCpu.data(), (int)g.sprWorldVertCap, 1, &g.sprWorldCapWarned);
             const double tL0 = cprof ? CpuNowMs() : 0.0;
             if (cprof) g.cpuBuildMs[0] += tL0 - tW0;   // 2nd (world) sprite build -> sprites
             if (g.worldEmitDirty && g.vbufShadow)
@@ -11795,7 +11822,7 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         if (g.sprWorldMapped)
         {
             g.sprWorldVertCount = (uint32_t)RB_BuildSprites(&g.lastView,
-                g.sprWorldCpu.data(), (int)g.sprWorldVertCap, 1);
+                g.sprWorldCpu.data(), (int)g.sprWorldVertCap, 1, &g.sprWorldCapWarned);
             std::memcpy(g.sprWorldMapped, g.sprWorldCpu.data(),
                         (size_t)g.sprWorldVertCount * sizeof(rb_vertex_t));
         }
@@ -11931,7 +11958,7 @@ static void ApplyLightLab()
     if (want == g.labBaked)
         return;
     g.labBaked = want;
-    vkDeviceWaitIdle(g.device);
+    Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(light lab)");
     BuildStaticEmitterSet(g.vbufShadow ? g.vbufShadow : g.levelMesh->verts);
     FinalizeEmitters(nullptr, nullptr);   // static only: what the bake reads
     RunGiBake();
@@ -12048,6 +12075,16 @@ extern "C" void RB_Vulkan_Present(void)
     // wait above guarantees that frame is complete, so this never stalls), convert
     // ticks -> ms, and print the running averages once a second. Raster or RT (routed by
     // profRasterFrame) / opt-in.
+    // DOOM-0505: the sums start afresh when `\` turns the profiler on and when the timed
+    // view changes between raster and RT, so no print mixes old or foreign frames.
+    const auto resetProf = [](int now) {
+        for (double& m : g.profMs) m = 0.0;
+        g.profFrames     = 0;
+        g.profLastReport = now;
+    };
+    if (rb_profile && !g.profWasOn)
+        resetProf(I_GetTimeMS());
+    g.profWasOn = rb_profile != 0;
     if (g.gpuTimersInUse && g.gpuTimerPool)
     {
         uint64_t ts[10] = {};
@@ -12104,6 +12141,11 @@ extern "C" void RB_Vulkan_Present(void)
                     RL_GpuPass(fr, "blit", 0, ms(4, 3));
                     RL_GpuSpan(fr, ms(4, 0));
                 }
+            }
+            if (g.profSumKind != (g.profRasterFrame ? 1 : 0))
+            {
+                resetProf(I_GetTimeMS());
+                g.profSumKind = g.profRasterFrame ? 1 : 0;
             }
             if (g.profRasterFrame)
             {
@@ -12175,18 +12217,12 @@ extern "C" void RB_Vulkan_Present(void)
                            g.profMs[3] * f, omni < 0 ? 0 : omni, (int)g.emitCount);
                 }
                 fflush(stdout);
-                for (int pi = 0; pi < 10; pi++) g.profMs[pi] = 0.0;
-                g.profFrames = 0;
-                g.profLastReport = now;
+                resetProf(now);
             }
             // DOOM-0596: Dynamic keeps the timers on with the profiler off. Without this
             // the first line after `\` would average every frame since boot.
             if (!rb_profile)
-            {
-                for (int pi = 0; pi < 10; pi++) g.profMs[pi] = 0.0;
-                g.profFrames = 0;
-                g.profLastReport = now;
-            }
+                resetProf(now);
         }
         g.gpuTimersInUse = false;
     }
@@ -12398,7 +12434,8 @@ extern "C" void RB_Vulkan_Present(void)
     // shadow.vert) depth-only from the flashlight's viewpoint, so mesh.frag can PCF-test the
     // cone against it below. Recorded before (outside) the scene pass. Skipped — zero cost —
     // when the torch is off; g.shadowDs then still points at the last-parked depth image.
-    if (rb_flashlight && g.haveCamera && g.atlasReady && g.vbuf && g.vertexCount)
+    if (rb_flashlight && g.haveCamera && g.atlasReady && g.vbuf && g.vertexCount
+        && g.shadowUboMapped && g.shadowPipeline)
     {
         // Light view-projection: the torch sits in a right chest pocket, NOT at the eye. A light
         // co-located with the camera casts no VISIBLE shadow — every shadow falls directly behind

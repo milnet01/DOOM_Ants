@@ -19,6 +19,7 @@
 #define RB_RELIEF_MAX_RECTS 256
 #define RB_RELIEF_MAX_DEPTH 32.0f   // map units; a wall's far side is rarely closer
 #define RB_RELIEF_MAX_CELLS 4000000 // a wall that needs more stays flat
+#define RB_RELIEF_MAX_LEVEL_VERTS 4000000 // a level's relief walls past this stay flat
 
 typedef struct
 {
@@ -69,6 +70,28 @@ static inline int RB_ReliefSpecialMoves(int special)
         if (harmless[i] == special)
             return 0;
     return 1;
+}
+
+// Whether a linedef special opens the door on its own back sector, whatever its tag says
+// (EV_VerticalDoor, from P_UseSpecialLine).
+static inline int RB_ReliefManualDoor(int special)
+{
+    switch (special)
+    {
+    case 1: case 26: case 27: case 28:
+    case 31: case 32: case 33: case 34:
+    case 117: case 118:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+// Whether a sector special moves that sector's ceiling with no line at all (P_SpawnSpecials):
+// 10 closes a door after 30 seconds, 14 raises one after 5 minutes.
+static inline int RB_ReliefSectorSpecialMoves(int special)
+{
+    return special == 10 || special == 14;
 }
 
 static inline int rb_relief__cmpf(const void* a, const void* b)
