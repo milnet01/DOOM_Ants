@@ -157,8 +157,14 @@ static inline uint64_t RB_HdPackHeader(const unsigned char* b, size_t avail, uin
     memcpy(&claimed, b + 24, 8);
     if (version != RB_HDPACK_VERSION || claimed != fileBytes || fileBytes > RB_HDPACK_MAX_FILE)
         return 0;
-    if (*entries > RB_HDPACK_MAX_ENTRIES)   // bounds the index allocation; the rest is bounded
-        return 0;                           // by the tables having to fit the real file
+    if (*entries > RB_HDPACK_MAX_ENTRIES)   // bounds the entry table
+        return 0;
+    // DOOM-0669: the mip table and name block are bounded by what the entries can use,
+    // not only by the file, so a sparse file of the largest size cannot make the reader
+    // allocate and read gigabytes: each entry has at most a full chain and a longest name.
+    if (*mips > *entries * RB_HdPackLevels(RB_HDPACK_MAX_EDGE, RB_HDPACK_MAX_EDGE)
+        || *nameBytes > *entries * RB_HDPACK_MAX_NAME)
+        return 0;
     dataOffset = RB_HdPackDataOffset(*entries, *mips, *nameBytes);
     return dataOffset <= fileBytes ? dataOffset : 0;
 }
@@ -247,6 +253,23 @@ static inline int RB_HdPackParse(const void* data, size_t avail, uint64_t fileBy
 refuse:
     RB_HdPackFree(out);
     return 0;
+}
+
+// One row of hdpack_overrides.csv (spec § 4.2), edited in place: 1 = a `path,plain` row,
+// *path set; 0 = a blank line; -1 = a row the baker does not understand, for it to report.
+// A trailing CR is dropped, so a file saved with Windows line ends reads the same (DOOM-0669).
+static inline int RB_HdPackOverrideLine(char* line, const char** path)
+{
+    size_t n = strlen(line);
+    char*  comma;
+    while (n > 0 && (line[n - 1] == '\r' || line[n - 1] == '\n')) line[--n] = '\0';
+    *path = NULL;
+    if (n == 0) return 0;
+    comma = strchr(line, ',');
+    if (!comma || comma == line || strcmp(comma + 1, "plain") != 0) return -1;
+    *comma = '\0';
+    *path  = line;
+    return 1;
 }
 
 // Reads and validates an open pack's index. The file stays the caller's, for RB_HdPackReadLevel.

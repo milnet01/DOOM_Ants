@@ -3,6 +3,13 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <errno.h>
+#include <fcntl.h>
+#ifdef _WIN32
+#include <io.h>          /* open / close */
+#else
+#include <unistd.h>      /* close */
+#endif
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG            /* v1 ships PNG heroes/derived only */
@@ -35,7 +42,11 @@
 
 /* DOOM-0294: first free dev-shots/shot-NNNN.png, so a shot never silently
    replaces an earlier one. Lives here rather than in either present path because
-   both need it and they are in different languages and translation units. */
+   both need it and they are in different languages and translation units.
+   DOOM-0669: the name is claimed by an exclusive create, not checked and created
+   later, so two running games cannot pick the same one; the caller then writes over
+   the empty file, and removes it if that write fails. Any error but "already there"
+   hands the path back, so the caller's write fails and names the real cause. */
 int rb_devshot_path(char* out, int outsz) {
     int i;
 #ifdef _WIN32
@@ -44,11 +55,11 @@ int rb_devshot_path(char* out, int outsz) {
     mkdir("dev-shots", 0755);
 #endif
     for (i = 1; i <= 9999; i++) {
-        FILE* f;
+        int fd;
         snprintf(out, (size_t)outsz, "dev-shots/shot-%04d.png", i);
-        f = fopen(out, "rb");
-        if (!f) return 1;
-        fclose(f);
+        fd = open(out, O_WRONLY | O_CREAT | O_EXCL, 0644);
+        if (fd >= 0) { close(fd); return 1; }
+        if (errno != EEXIST) return 1;
     }
     out[0] = '\0';
     return 0;
@@ -65,6 +76,24 @@ int rb_image_load(const char* path, rb_image_t* out) {
 int rb_image_info(const char* path, int* w, int* h) {
     int comp = 0;
     return stbi_info(path, w, h, &comp) ? 1 : 0;
+}
+
+int rb_image_load_capped(const char* path, int max_edge, rb_image_t* out, int* w, int* h) {
+    int comp = 0, dw = 0, dh = 0, rc = RB_IMG_FAIL;
+    unsigned char* p;
+    FILE* f = stbi__fopen(path, "rb");     /* stb's own open: UTF-8 paths on Windows */
+    *w = *h = 0;
+    if (!f) return RB_IMG_FAIL;
+    if (stbi_info_from_file(f, w, h, &comp)) {          /* restores the file position */
+        if (*w > max_edge || *h > max_edge)
+            rc = RB_IMG_TOO_BIG;
+        else if ((p = stbi_load_from_file(f, &dw, &dh, &comp, 4)) != NULL) {
+            out->pixels = p; out->w = dw; out->h = dh;
+            rc = RB_IMG_OK;
+        }
+    }
+    fclose(f);
+    return rc;
 }
 
 void rb_image_fit_max(int w, int h, int max_edge, int* nw, int* nh) {

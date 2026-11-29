@@ -43,6 +43,20 @@ int main()
     int iw = 0, ih = 0;
     check(rb_image_info(SOLID, &iw, &ih) == 1 && iw == 64 && ih == 128,
           "rb_image_info reads the 64x128 size from the header without decoding");
+    {
+        // DOOM-0669: one open sizes and decodes the file, so no swap can slip between.
+        rb_image_t capped = {};
+        int cw = 0, ch = 0;
+        check(rb_image_load_capped(SOLID, 100, &capped, &cw, &ch) == RB_IMG_TOO_BIG
+                  && cw == 64 && ch == 128 && capped.pixels == nullptr,
+              "a capped load refuses an edge over the cap, reports the size, decodes nothing");
+        check(rb_image_load_capped(SOLID, 128, &capped, &cw, &ch) == RB_IMG_OK
+                  && capped.w == 64 && capped.h == 128 && capped.pixels != nullptr,
+              "a capped load decodes a picture whose longest edge equals the cap");
+        rb_image_free(&capped);
+        check(rb_image_load_capped("/does/not/exist.png", 128, &capped, &cw, &ch) == RB_IMG_FAIL,
+              "a capped load of a missing file fails cleanly");
+    }
     int fw = 0, fh = 0;
     rb_image_fit_max(64, 128, 32, &fw, &fh);
     check(fw == 16 && fh == 32, "rb_image_fit_max predicts the downscaled 16x32");

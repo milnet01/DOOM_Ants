@@ -986,7 +986,10 @@ static void I_DevShotClassic (void)
 	G_DevShotInfo (path, w, h);
     }
     else
+    {
 	fprintf (stderr, "dev: failed to write %s\n", path);
+	remove (path);                                  // the empty file rb_devshot_path claimed
+    }
 
     free (px);
     fflush (stdout);

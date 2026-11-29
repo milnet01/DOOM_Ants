@@ -239,6 +239,24 @@ void refusals()
         put<uint64_t>(h, 24, (uint64_t)RB_HDPACK_MAX_FILE);
         check(RB_HdPackHeader(h.data(), h.size(), RB_HDPACK_MAX_FILE, &a, &b, &c) == 0,
               "an entry count over its cap is refused");
+        // DOOM-0669: a sparse file of the largest size passes the fit-in-the-file test,
+        // so the mip and name counts are capped by what `ne` entries could use.
+        const uint32_t maxLevels = RB_HdPackLevels(RB_HDPACK_MAX_EDGE, RB_HDPACK_MAX_EDGE);
+        put<uint32_t>(h, 8, ne);
+        put<uint32_t>(h, 12, ne * maxLevels);
+        put<uint32_t>(h, 16, nb);
+        check(RB_HdPackHeader(h.data(), h.size(), RB_HDPACK_MAX_FILE, &a, &b, &c) != 0,
+              "a mip count of every entry's full chain is accepted");
+        put<uint32_t>(h, 12, ne * maxLevels + 1);
+        check(RB_HdPackHeader(h.data(), h.size(), RB_HDPACK_MAX_FILE, &a, &b, &c) == 0,
+              "a mip count beyond every entry's full chain is refused");
+        put<uint32_t>(h, 12, nm);
+        put<uint32_t>(h, 16, ne * RB_HDPACK_MAX_NAME);
+        check(RB_HdPackHeader(h.data(), h.size(), RB_HDPACK_MAX_FILE, &a, &b, &c) != 0,
+              "a name block of every entry's longest name is accepted");
+        put<uint32_t>(h, 16, ne * RB_HDPACK_MAX_NAME + 1);
+        check(RB_HdPackHeader(h.data(), h.size(), RB_HDPACK_MAX_FILE, &a, &b, &c) == 0,
+              "a name block beyond every entry's longest name is refused");
     }
     check(!accepted(good, data - 1, good.size()), "an index cut short is refused");
     check(!accepted(good, 31, good.size()), "a header cut short is refused");
@@ -380,10 +398,32 @@ void writer()
     check(bytesOf(ps).empty(), "the writer refuses a repeated name");
 }
 
+// DOOM-0669: an override row reads the same with Windows line ends, and a row the baker
+// does not understand is reported rather than silently ignored.
+void overrides()
+{
+    auto row = [](const char* text, std::string* path) {
+        std::string buf = text;
+        const char* p = nullptr;
+        const int rc = RB_HdPackOverrideLine(&buf[0], &p);
+        *path = p ? p : "";
+        return rc;
+    };
+    std::string path;
+    check(row("walls/a.png,plain", &path) == 1 && path == "walls/a.png", "a plain row names its picture");
+    check(row("walls/a.png,plain\r", &path) == 1 && path == "walls/a.png",
+          "a plain row saved with Windows line ends still names its picture");
+    check_eq_int(row("", &path), 0, "a blank line is skipped");
+    check_eq_int(row("\r", &path), 0, "a blank Windows line is skipped");
+    check_eq_int(row("walls/a.png,plian", &path), -1, "a misspelt row is reported");
+    check_eq_int(row("walls/a.png", &path), -1, "a row with no comma is reported");
+}
+
 }  // namespace
 
 int main()
 {
+    overrides();
     roundTrip();
     refusals();
     decision();

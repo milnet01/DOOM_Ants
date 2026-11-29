@@ -42,7 +42,7 @@
 #include <algorithm>   // std::equal (DOOM-0289's clearance-moved compare)
 #include <sys/stat.h>  // stat() for DOOM-0632's stale-PNG check; mkdir() for DOOM-0294's screenshots
 #include <memory>      // std::unique_ptr (DOOM-0273's per-tile mask)
-#include <unordered_map> // DOOM-0011 L3: emitter -> lattice-cell clustering for the fog lights
+#include <map>         // DOOM-0011 L3: emitter -> (lattice cell, room) clustering for the fog lights
 #include <vector>
 
 // POD-only, DOOM-header-free seam: the C geometry builder (r_mesh.c) and the
@@ -154,9 +154,13 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "assets/Oxanium-SemiBold.ttf.h"    // DOOM-0206 L4: bundled OFL menu font (oxanium_ttf[])
 #include "run_ledger.h"                     // DOOM-0502: per-frame rows for a benchmark run
 
-// DOOM-0225: the four Vulkan 1.2 descriptor-indexing features the bindless
-// material array needs. RB_VulkanProbe and PickPhysicalAndDevice both ask this.
-static bool DeviceHasBindless(VkPhysicalDevice d)
+// The core features every 3D tier needs (DOOM-0225, DOOM-0669): the four Vulkan 1.2
+// descriptor-indexing features of the bindless material array; bufferDeviceAddress,
+// because mesh.vert / mesh.frag declare GL_EXT_buffer_reference on every tier
+// (DOOM-0486); and geometryShader, because mesh.frag reads gl_PrimitiveID (DOOM-0170).
+// RB_VulkanProbe and PickPhysicalAndDevice both ask this, so the menu offers Solid
+// only on a device that device creation accepts.
+static bool DeviceCanRun3D(VkPhysicalDevice d)
 {
     VkPhysicalDeviceVulkan12Features f12 = {};
     f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -167,7 +171,9 @@ static bool DeviceHasBindless(VkPhysicalDevice d)
     return f12.runtimeDescriptorArray
         && f12.shaderSampledImageArrayNonUniformIndexing
         && f12.descriptorBindingVariableDescriptorCount
-        && f12.descriptorBindingPartiallyBound;
+        && f12.descriptorBindingPartiallyBound
+        && f12.bufferDeviceAddress
+        && f2.features.geometryShader;
 }
 
 // Tier values returned by RB_VulkanProbe — kept numerically in lockstep with
@@ -191,16 +197,51 @@ static std::vector<VkExtensionProperties> DeviceExtensions(VkPhysicalDevice d)
     return exts;
 }
 
+// Can this device run the ray-traced view? The extensions AND their feature bits
+// (accelerationStructure, rayQuery, and bufferDeviceAddress, which the AS build uses
+// to read the mesh): the extension strings alone don't make the feature usable.
+// RB_VulkanProbe and PickPhysicalAndDevice both ask this (DOOM-0669), so the tier the
+// menu offers is the tier device creation enables. The feature structs are chained
+// only once the extensions are known to be there.
+static bool DeviceHasRT(VkPhysicalDevice d)
+{
+    bool accel = false, rayq = false;
+    for (const VkExtensionProperties& e : DeviceExtensions(d))
+    {
+        if (!strcmp(e.extensionName, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME))
+            accel = true;
+        if (!strcmp(e.extensionName, VK_KHR_RAY_QUERY_EXTENSION_NAME))
+            rayq = true;
+    }
+    if (!accel || !rayq)
+        return false;
+    VkPhysicalDeviceRayQueryFeaturesKHR fRq = {};
+    fRq.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR fAs = {};
+    fAs.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+    fAs.pNext = &fRq;
+    VkPhysicalDeviceVulkan12Features f12 = {};
+    f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    f12.pNext = &fAs;
+    VkPhysicalDeviceFeatures2 f2 = {};
+    f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    f2.pNext = &f12;
+    vkGetPhysicalDeviceFeatures2(d, &f2);
+    return fAs.accelerationStructure && fRq.rayQuery && f12.bufferDeviceAddress;
+}
+
 //
 // RB_VulkanProbe — pick the best 3D tier this machine supports.
 //
-// RT3D     : a device exposing VK_KHR_acceleration_structure + VK_KHR_ray_query
+// RT3D     : a device that passes DeviceCanRun3D and DeviceHasRT
 //            (hardware ray tracing — the full path-traced tier).
-// Raster3D : a Vulkan device, but without those ray-tracing extensions.
+// Raster3D : a device that passes DeviceCanRun3D only.
 // Classic  : no usable Vulkan at all (caller stays on the software renderer).
 //
 // Headless: no SDL window or VkSurface is created, so this is safe to call at
 // startup before any window rework (per the spec's Window & device ownership).
+// The one thing it therefore cannot ask is whether a device can present: on a
+// machine where only a non-RT GPU drives the display, RT is offered and absent.
 //
 extern "C" int RB_VulkanProbe(void)
 {
@@ -248,26 +289,14 @@ extern "C" int RB_VulkanProbe(void)
         VkPhysicalDeviceProperties props = {};
         vkGetPhysicalDeviceProperties(d, &props);
 
-        // DOOM-0059: the 3D renderer is bindless-only — it needs the four Vulkan
-        // 1.2 descriptor-indexing features PickPhysicalAndDevice enables (and
-        // I_Errors without). Gate the tier here on the SAME four so a GPU lacking
-        // them is reported Classic-only and never offered Solid/Ultra, instead of
-        // aborting at device creation after the user has picked a 3D mode.
-        if (!DeviceHasBindless(d))
-            continue;  // cannot run the bindless 3D path — leave it on Classic.
+        // DOOM-0059: gate the tier on the SAME features PickPhysicalAndDevice
+        // requires, so a GPU lacking them is reported Classic-only and never
+        // offered Solid/Ultra, instead of aborting at device creation after the
+        // user has picked a 3D mode.
+        if (!DeviceCanRun3D(d))
+            continue;  // cannot run the 3D path — leave it on Classic.
 
-        const std::vector<VkExtensionProperties> exts = DeviceExtensions(d);
-
-        bool accel = false, rayq = false;
-        for (const VkExtensionProperties& e : exts)
-        {
-            if (!strcmp(e.extensionName, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME))
-                accel = true;
-            if (!strcmp(e.extensionName, VK_KHR_RAY_QUERY_EXTENSION_NAME))
-                rayq = true;
-        }
-
-        if (accel && rayq)
+        if (DeviceHasRT(d))
         {
             best = TIER_RT3D;
             snprintf(bestName, sizeof bestName, "%s", props.deviceName);   // DOOM-0434: always NUL-terminates
@@ -833,10 +862,10 @@ struct VulkanState
     // (INV-11).
     bool rtEnabled = false;
 
-    // Ray-tracing acceleration structures (DOOM-0009 build step 2b), rebuilt once
-    // per level from the static level mesh. The TLAS holds a single identity
-    // instance of the BLAS for now; per-frame sprites + moving-sector refit land
-    // in later build steps. All RT-gated — untouched while rtEnabled is false.
+    // Ray-tracing acceleration structures (DOOM-0009 build step 2b), built once per
+    // level from the static level mesh. The TLAS holds the world, the sky backdrop and
+    // the sprites (rebuilt each traced frame); a moving sector refits the world BLAS in
+    // place (RecordRefitAS). All RT-gated — untouched while rtEnabled is false.
     VkAccelerationStructureKHR blas        = VK_NULL_HANDLE;
     VkBuffer                   blasBuf     = VK_NULL_HANDLE;
     VkDeviceMemory             blasMem     = VK_NULL_HANDLE;
@@ -862,7 +891,7 @@ struct VulkanState
     // live texture id last frame; rebuild the NEE emitter set from the live vertex
     // buffer so a now-lit switch face pools light (and a reverted one stops).
     bool           worldEmitDirty  = false;
-    bool           refitTimed      = false;   // print the measured refit cost once
+    bool           refitAnnounced  = false;   // the one-time "refit active" line printed
 
     // DOOM-0100: world sprites (monsters/items/barrels) in the traced view. Each
     // frame the billboards RB_BuildSprites already produces (the raster path) are
@@ -1593,6 +1622,16 @@ inline void Check(VkResult r, const char* what)
         Fail(what, r);
 }
 
+// The fill half of a Vulkan two-call enumeration (DOOM-0412, DOOM-0669). VK_INCOMPLETE
+// is a success code: the list grew between the two calls, the array is full, and n says
+// how much was written. Only a negative result is a failure; each caller then resizes
+// its array to n.
+inline void CheckFill(VkResult r, const char* what)
+{
+    if (r < 0)
+        Fail(what, r);
+}
+
 // Is a named instance layer available? (Used to enable validation only when
 // the Vulkan SDK's validation layer is actually installed — INV-8.)
 bool HasInstanceLayer(const char* name)
@@ -1630,7 +1669,9 @@ void CreateInstance()
     if (!SDL_Vulkan_GetInstanceExtensions(window, &extCount, nullptr))
         I_Error("R_Vulkan: SDL_Vulkan_GetInstanceExtensions: %s", SDL_GetError());
     std::vector<const char*> exts(extCount);
-    SDL_Vulkan_GetInstanceExtensions(window, &extCount, exts.data());
+    if (!SDL_Vulkan_GetInstanceExtensions(window, &extCount, exts.data()))
+        I_Error("R_Vulkan: SDL_Vulkan_GetInstanceExtensions: %s", SDL_GetError());
+    exts.resize(extCount);
 
     // Enable validation + debug-utils only if the layer is present locally.
     const char* kValidation = "VK_LAYER_KHRONOS_validation";
@@ -1685,22 +1726,6 @@ void CreateInstance()
     }
 }
 
-// Does this device expose the hardware ray-tracing extensions? (Used to prefer
-// an RT-capable GPU when more than one device can present.)
-bool DeviceHasRT(VkPhysicalDevice d)
-{
-    const std::vector<VkExtensionProperties> exts = DeviceExtensions(d);
-    bool accel = false, rayq = false;
-    for (const VkExtensionProperties& e : exts)
-    {
-        if (!strcmp(e.extensionName, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME))
-            accel = true;
-        if (!strcmp(e.extensionName, VK_KHR_RAY_QUERY_EXTENSION_NAME))
-            rayq = true;
-    }
-    return accel && rayq;
-}
-
 // First queue family with graphics + present support for our surface, or -1.
 int FindGraphicsPresentFamily(VkPhysicalDevice d)
 {
@@ -1727,7 +1752,8 @@ void PickPhysicalAndDevice()
     Check(vkEnumeratePhysicalDevices(g.instance, &n, nullptr), "vkEnumeratePhysicalDevices(count)");
     std::vector<VkPhysicalDevice> devs(n);
     if (n)
-        Check(vkEnumeratePhysicalDevices(g.instance, &n, devs.data()), "vkEnumeratePhysicalDevices(fill)");
+        CheckFill(vkEnumeratePhysicalDevices(g.instance, &n, devs.data()), "vkEnumeratePhysicalDevices(fill)");
+    devs.resize(n);
 
     // DOOM-0225: judge every device on the three things that matter and let
     // RB_PickDevice (device_pick.h) choose: present + bindless + RT first, then
@@ -1739,7 +1765,7 @@ void PickPhysicalAndDevice()
     {
         families[i]      = FindGraphicsPresentFamily(devs[i]);
         caps[i].present  = families[i] >= 0;
-        caps[i].bindless = DeviceHasBindless(devs[i]);
+        caps[i].bindless = DeviceCanRun3D(devs[i]);
         caps[i].rt       = DeviceHasRT(devs[i]);
     }
     const int pick = RB_PickDevice(caps.data(), (int)caps.size());
@@ -1772,21 +1798,11 @@ void PickPhysicalAndDevice()
     // four features cannot run the 3D renderer — fail init clearly, the same way
     // a non-presenting device does above. This is effectively unreachable on real
     // hardware: any GPU whose driver exposes Vulkan 1.2 supports all four.
-    // RB_VulkanProbe now applies this same four-feature gate at probe time
-    // (DOOM-0059), so the menu never offers Solid/Ultra on such a GPU and this
-    // I_Error is a belt-and-braces backstop rather than the primary guard.
-    //
-    // The same features-2 query also reads the RT feature bits (accelerationStructure
-    // + rayQuery + bufferDeviceAddress, the AS build reads vertices by GPU address):
-    // the extension strings alone don't guarantee the feature is usable.
+    // RB_VulkanProbe gates the tier on DeviceCanRun3D, the same features checked
+    // here (DOOM-0059, DOOM-0669), so the menu never offers Solid/Ultra on such a
+    // GPU and these I_Errors are a backstop rather than the primary guard.
     VkPhysicalDeviceVulkan12Features have12 = {};
     have12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
-    VkPhysicalDeviceAccelerationStructureFeaturesKHR haveAccel = {};
-    haveAccel.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
-    VkPhysicalDeviceRayQueryFeaturesKHR haveRayQuery = {};
-    haveRayQuery.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
-    have12.pNext = &haveAccel;
-    haveAccel.pNext = &haveRayQuery;
     VkPhysicalDeviceFeatures2 have2 = {};
     have2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     have2.pNext = &have12;
@@ -1801,14 +1817,16 @@ void PickPhysicalAndDevice()
         I_Error("R_Vulkan: GPU lacks Vulkan 1.2 descriptor indexing "
                 "(runtimeDescriptorArray / nonUniform / variableCount / "
                 "partiallyBound) — the 3D renderer needs bindless materials.");
+    // DOOM-0486 / DOOM-0170 L1a: mesh.vert / mesh.frag declare GL_EXT_buffer_reference
+    // on every tier, and mesh.frag reads gl_PrimitiveID (SPIR-V's Geometry capability).
+    if (!have12.bufferDeviceAddress || !have2.features.geometryShader)
+        I_Error("R_Vulkan: GPU lacks %s — the 3D renderer's shaders need it.",
+                !have12.bufferDeviceAddress ? "bufferDeviceAddress" : "geometryShader");
 
-    // Ray tracing is enabled when the device advertises the extensions (DeviceHasRT,
-    // the same gate the tier-probe uses) AND the matching feature bits. Otherwise
-    // Ultra is silently unavailable (INV-11) and only the raster 3D path runs.
-    g.rtEnabled = DeviceHasRT(g.phys)
-                  && haveAccel.accelerationStructure
-                  && haveRayQuery.rayQuery
-                  && have12.bufferDeviceAddress;
+    // Ray tracing: DeviceHasRT, the same test the tier probe uses, checks the
+    // extensions and their feature bits. Otherwise Ultra is silently unavailable
+    // (INV-11) and only the raster 3D path runs.
+    g.rtEnabled = DeviceHasRT(g.phys);
 
     VkPhysicalDeviceVulkan12Features enable12 = {};
     enable12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -1818,8 +1836,8 @@ void PickPhysicalAndDevice()
     enable12.descriptorBindingPartiallyBound            = VK_TRUE;
     // DOOM-0486: mesh.vert / mesh.frag declare GL_EXT_buffer_reference on every tier, so
     // their modules need this feature even where ray tracing is off (where they never
-    // dereference an address). Enabled whenever the device has it, not only with RT.
-    enable12.bufferDeviceAddress = have12.bufferDeviceAddress;
+    // dereference an address). Checked above.
+    enable12.bufferDeviceAddress = VK_TRUE;
 
     VkPhysicalDeviceAccelerationStructureFeaturesKHR enableAccel = {};
     enableAccel.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
@@ -1866,12 +1884,8 @@ void PickPhysicalAndDevice()
 
     // DOOM-0170 L1a: the raster fragment shader reads gl_PrimitiveID (triangle ->
     // subsector -> GI probe / point-light list), which SPIR-V exposes only under the
-    // Geometry capability, so the geometryShader feature must be enabled or the
-    // shader module reads garbage / is rejected. Core Vulkan 1.0, effectively
-    // universal on desktop GPUs (RX 6600, GTX 1050/2060). Enable when present; if a
-    // device genuinely lacks it the pipeline create below fails loudly via Check().
-    if (have2.features.geometryShader)
-        enableBase.geometryShader = VK_TRUE;
+    // Geometry capability. Checked above.
+    enableBase.geometryShader = VK_TRUE;
     // DOOM-0600: anisotropic filtering of the HD maps (g.hdAnisoSampler). Optional:
     // without it that sampler is plain trilinear, as before.
     g.anisoSupported = have2.features.samplerAnisotropy;
@@ -1913,8 +1927,9 @@ void CreateSwapchain()
     if (fn == 0)
         I_Error("R_Vulkan: surface reports no formats");
     std::vector<VkSurfaceFormatKHR> formats(fn);
-    Check(vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, g.surface, &fn, formats.data()),
-          "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    CheckFill(vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, g.surface, &fn, formats.data()),
+              "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    formats.resize(fn);
     // Any 8-bit UNORM layout will do, in this order. The old fallback was formats[0]
     // with no word, and formats[0] can be _SRGB -- the double-gamma case above, which the
     // RT blit also assumes away -- or a 10-bit format the dev screenshot cannot encode.
@@ -2018,8 +2033,9 @@ void CreateSwapchain()
         Check(vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, g.surface, &pmCount, nullptr),
               "vkGetPhysicalDeviceSurfacePresentModesKHR(count)");
         std::vector<VkPresentModeKHR> modes(pmCount);
-        Check(vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, g.surface, &pmCount, modes.data()),
-              "vkGetPhysicalDeviceSurfacePresentModesKHR(modes)");
+        CheckFill(vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, g.surface, &pmCount, modes.data()),
+                  "vkGetPhysicalDeviceSurfacePresentModesKHR(modes)");
+        modes.resize(pmCount);
         for (VkPresentModeKHR m : modes)
             if (m == VK_PRESENT_MODE_MAILBOX_KHR) { presentMode = m; break; }
     }
@@ -2050,8 +2066,9 @@ void CreateSwapchain()
     Check(vkGetSwapchainImagesKHR(g.device, g.swapchain, &ic, nullptr),
           "vkGetSwapchainImagesKHR(count)");
     g.images.resize(ic);
-    Check(vkGetSwapchainImagesKHR(g.device, g.swapchain, &ic, g.images.data()),
-          "vkGetSwapchainImagesKHR(fill)");
+    CheckFill(vkGetSwapchainImagesKHR(g.device, g.swapchain, &ic, g.images.data()),
+              "vkGetSwapchainImagesKHR(fill)");
+    g.images.resize(ic);
 }
 
 // (Re)create the per-swapchain-image renderFinished semaphores, sized to the
@@ -2720,9 +2737,10 @@ void BuildAccelerationStructures()
 // build-time snapshot. An in-place UPDATE re-reads the same vertex buffer and reuses
 // the existing AS storage — far cheaper than a rebuild, and the persistent update
 // scratch means it allocates nothing. The whole-BLAS refit is the coarse option from
-// the spec's step-5 open question; on DOOM's ~2k-tri meshes it measures well under
-// budget (printed once), so splitting rigid caps into separate TLAS instances is
-// unnecessary. The TLAS itself is rebuilt unconditionally each traced frame (for the
+// the spec's step-5 open question; on DOOM's ~2k-tri meshes it was measured well under
+// budget, so splitting rigid caps into separate TLAS instances is unnecessary. Its
+// first use prints one line with the triangle count, not a time: the update is
+// recorded into the frame's command buffer, so it has no CPU-side cost to print. The TLAS itself is rebuilt unconditionally each traced frame (for the
 // sprite instance, DOOM-0100), so it picks up the refit BLAS extents there — no TLAS
 // refit needed here. Recorded as a one-time submit before the frame's command buffer;
 // the caller guarantees the previous frame finished.
@@ -2759,9 +2777,9 @@ void RecordRefitAS(VkCommandBuffer cb)
 
     g.pfnCmdBuildAS(cb, 1, &bgi, &pRange);
 
-    if (!g.refitTimed)          // resolve the spec's step-5 cost gate, once
+    if (!g.refitAnnounced)
     {
-        g.refitTimed = true;
+        g.refitAnnounced = true;
         printf("RB_Vulkan: moving-sector world-BLAS refit active (%u tris, in-place update).\n",
                triCount);
         fflush(stdout);
@@ -3000,9 +3018,14 @@ static inline double CpuNowMs()
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
 
+// The RT megakernel's push-constant range: the pipeline layout's size and the
+// RtPushConstants struct RecordRtTrace fills must be the same number (DOOM-0669).
+static constexpr uint32_t kRtPushBytes = 256;
+
 // Build the once-per-run compute pipeline: a descriptor set (TLAS + storage
-// image), an 88-byte push-constant range (camera basis + mode + vertex-buffer
-// address), and the pathtrace.comp megakernel. RT-only; never called without it.
+// image), a kRtPushBytes push-constant range (laid out below), and the
+// pathtrace.comp megakernel. RT-only; never called without it.
+
 void CreateRtComputePipeline()
 {
     VkDescriptorSetLayoutBinding binds[8] = {};
@@ -3055,8 +3078,8 @@ void CreateRtComputePipeline()
     // 9x uint64 (vertex / emitter / Le / probe-cache / tri-subsector / sprite-vert +
     // DOOM-0119 subsector-sector / emitter-sector / reject-matrix addresses) = 216 bytes,
     // + DOOM-0183 misc6 (8-byte std430 pad + uvec4) = 240 bytes, + DOOM-0273 misc7 (uvec4)
-    // = 256 bytes. MUST match
-    // sizeof(RtPushConstants) in RecordRtTrace — a short range silently drops the trailing
+    // = 256 bytes = kRtPushBytes, which RecordRtTrace static_asserts
+    // sizeof(RtPushConstants) against — a short range silently drops the trailing
     // fields, so the verify struct's 184-byte push (RB_RtVerify, which mirrors misc4/misc5
     // as padding) is a valid PREFIX of this 256-byte range. AT the 256-byte device limit.
     // Three sets: 0 = RT (TLAS + output image), 1 = the raster materials set
@@ -3068,7 +3091,7 @@ void CreateRtComputePipeline()
     // g.dsLayout + g.svgfDsLayout are created before this (Init order).
     // DOOM-0042: set 3 = the HD PBR material set (control SSBO + bindless RGBA8 array).
     VkDescriptorSetLayout setLayouts[4] = { g.rtDsLayout, g.dsLayout, g.svgfDsLayout, g.hdSetLayout };
-    CreateComputeLayout(setLayouts, 4, 256, "rt", &g.rtPipeLayout);
+    CreateComputeLayout(setLayouts, 4, kRtPushBytes, "rt", &g.rtPipeLayout);
 
     // DOOM-0129: keep the module alive — each view-mode is compiled into its own
     // specialised pipeline (RtPipelineForMode), built lazily from this module. Pre-
@@ -3768,8 +3791,11 @@ void CreateSampledImage(uint32_t w, uint32_t h, VkFormat fmt,
     toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     toRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     toRead.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    // Both stages: most of these images are sampled by fragment shaders, and the seep
+    // field and the fog noise by the traced view's compute megakernel (DOOM-0574).
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toRead);
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &toRead);
 
     EndOneTime(cb);
 
@@ -4223,6 +4249,9 @@ void RecordSeepRefresh(VkCommandBuffer cb)
             // correct ones this block just computed.
             RB_FreeSeepField(g.seepField);
             g.seepField = sf;                    // ownership transfers; do NOT free sf
+            // The new field's zLo/zHi were built from live heights, so the clearance is
+            // current: nothing is left for the clearance-only rebuild to do (DOOM-0669).
+            g.clearanceDirty = false;
         }
         else
         {
@@ -6500,7 +6529,7 @@ static void UploadSurfaceMaps(const rb_atlas_t* a)
     std::vector<uint8_t> rgb(maxTexels * 3);
     std::unique_ptr<bool[]> transparent(new bool[maxTexels]);
     int seeThrough = 0;   // walls with an uncovered texel: kept flat (§4.1)
-    const bool ok = UploadImageBatch(imgs, [&](int i, uint32_t, unsigned char* dst) {
+    const bool ok = UploadImageBatch(imgs, [&](int i, uint32_t level, unsigned char* dst) {
         const int ox = (int)a->rects[i].ox, oy = (int)a->rects[i].oy;
         const int w  = (int)a->rects[i].w,  h  = (int)a->rects[i].h;
         for (int row = 0; row < h; row++)
@@ -6511,8 +6540,9 @@ static void UploadSurfaceMaps(const rb_atlas_t* a)
                 std::memcpy(&rgb[t * 3], &a->playpal[a->pixels[at] * 3], 3);
                 transparent[t] = !a->covered[at];
             }
-        // Only a wall can have holes: a flat is a solid 64x64 block (§4.1).
-        if (i < a->numwall && std::find(transparent.get(), transparent.get() + w * h, true)
+        // Only a wall can have holes: a flat is a solid 64x64 block (§4.1). Counted at
+        // level 0, so the count stays one a wall if these maps ever gain mips (DOOM-0669).
+        if (level == 0 && i < a->numwall && std::find(transparent.get(), transparent.get() + w * h, true)
                               != transparent.get() + w * h)
             seeThrough++;
         surf::derive(rgb.data(), i < a->numwall ? transparent.get() : nullptr,
@@ -7056,7 +7086,6 @@ static const int   kHdMaxEdge   = 4096;
 // 2026-10-27).
 static const int   kHdSourceMaxEdge = 4096;
 static const float kHdBudgetMB  = 1024.0f; // per-map VRAM ceiling (DOOM-0042 spec; DOOM-0626)
-static const float kHdMipFactor = 4.0f / 3.0f;   // a full mip chain's share of an image (DOOM-0182)
 
 // Every map is uploaded. Roughness and metallic land in MatCtrl.maps[2] and [3], read by
 // DOOM-0103's lobe and DOOM-0517's metal in the traced view.
@@ -7109,6 +7138,17 @@ static float HdPackMB(const rb_hdpack_entry_t* e)
     uint64_t bytes = 0;
     for (uint32_t l = 0; l < e->mipLevels; l++)
         bytes += RB_HdPackLevelBytes(e->format, e->width, e->height, l);
+    return bytes / (1024.0f * 1024.0f);
+}
+
+// Video memory a picture loaded from its PNG takes, in MB: its RGBA8 levels' exact bytes,
+// a full chain as UploadImageBatch builds it (DOOM-0182; DOOM-0632 § 4.4, DOOM-0669).
+static float HdRgbaMB(int w, int h)
+{
+    uint64_t bytes = 0;
+    const uint32_t levels = RB_HdPackLevels((uint32_t)w, (uint32_t)h);
+    for (uint32_t l = 0; l < levels; l++)
+        bytes += RB_HdPackLevelBytes(RB_HDPACK_RGBA8_UNORM, (uint32_t)w, (uint32_t)h, l);
     return bytes / (1024.0f * 1024.0f);
 }
 
@@ -7406,7 +7446,7 @@ static bool LoadHdMaterials(bool usePack)
     // every picture loads from its PNG, as before there was a pack.
     HdPackFile pack;
     if (usePack) {
-        char pp[720];
+        char pp[RB_ASSET_PATH_MAX];
         pack.f = rb_asset_path(pp, sizeof(pp), RB_HDPACK_NAME) ? fopen(pp, "rb") : nullptr;
         if (!pack.f)
             printf("DOOM-0632: no %s - HD art loads from PNGs.\n", RB_HDPACK_NAME);
@@ -7438,15 +7478,20 @@ static bool LoadHdMaterials(bool usePack)
     };
 
     // 1. Load the sidecar (absent => all paletted; not an error).
-    char csvPath[512];
-    rb_asset_path(csvPath, sizeof(csvPath), "materials.csv");
+    char csvPath[RB_ASSET_PATH_MAX];
+    const bool csvPathFits = rb_asset_path(csvPath, sizeof(csvPath), "materials.csv");
     std::vector<rb_matrow_t> rows;
-    if (FILE* f = fopen(csvPath, "r")) {
-        char line[1024]; int lineno = 0;
-        while (fgets(line, sizeof(line), f)) {
+    if (!csvPathFits) {
+        // DOOM-0669: said apart from "no materials.csv", which would send the user
+        // looking for a file that is there.
+        printf("DOOM-0042: the HD asset path (%s) is too long - Ultra uses paletted art.\n",
+               rb_asset_root());
+    } else if (FILE* f = fopen(csvPath, "r")) {
+        char line[1024]; int lineno = 0, got;
+        while ((got = rb_read_csv_line(f, line, sizeof(line))) != 0) {
             lineno++;
             rb_matrow_t r;
-            int rc = rb_parse_material_line(line, &r);
+            int rc = got < 0 ? -1 : rb_parse_material_line(line, &r);
             if (rc == 1) rows.push_back(r);
             else if (rc == -1) printf("DOOM-0042: %s:%d malformed row - skipped.\n", csvPath, lineno);
         }
@@ -7494,14 +7539,15 @@ static bool LoadHdMaterials(bool usePack)
     struct LoadedModel { int sprite; int id; rb_model_t model; std::string name; };
     std::vector<LoadedModel> models;
     std::vector<char> isModel(N, 0);
-    char modelCsv[720];
+    char modelCsv[RB_ASSET_PATH_MAX];
     FILE* mf = rb_asset_path(modelCsv, sizeof(modelCsv), "models.csv") ? fopen(modelCsv, "r") : nullptr;
     if (mf) {
         char line[256];
-        while (fgets(line, sizeof(line), mf)) {
-            char spr[5], file[192], full[720];
+        int  got;
+        while ((got = rb_read_csv_line(mf, line, sizeof(line))) != 0) {
+            char spr[5], file[192], full[RB_ASSET_PATH_MAX];
             int       bubbles;
-            const int rc = RB_ModelCsvLine(line, spr, file, sizeof(file), &bubbles);
+            const int rc = got < 0 ? -1 : RB_ModelCsvLine(line, spr, file, sizeof(file), &bubbles);
             if (rc < 0) printf("DOOM-0539: %s: malformed row - skipped.\n", modelCsv);
             if (rc != 1) continue;
             int sprite;
@@ -7561,7 +7607,7 @@ static bool LoadHdMaterials(bool usePack)
     std::vector<int>   isHero(N, 0);
     auto mbOf = [](int w, int h) {
         int fw, fh; rb_image_fit_max(w, h, kHdMaxEdge, &fw, &fh);
-        return kHdMipFactor * fw * fh * 4.0f / (1024.0f*1024.0f);
+        return HdRgbaMB(fw, fh);
     };
 
     for (int id = 0; id < N; id++) {
@@ -7581,7 +7627,7 @@ static bool LoadHdMaterials(bool usePack)
                          r.name, ms.suffix);
                 relPath = rel;
             }
-            char full[720];
+            char full[RB_ASSET_PATH_MAX];
             int w = 0, h = 0;
             if (!rb_asset_path(full, sizeof(full), relPath)) {
                 printf("DOOM-0042: %s: %s map path too long - skipped.\n", r.name, ms.suffix);
@@ -7624,7 +7670,7 @@ static bool LoadHdMaterials(bool usePack)
     };
     float overlayMB = 0.0f;
     for (Overlay& o : overlays) {
-        char op[720]; int w = 0, h = 0;
+        char op[RB_ASSET_PATH_MAX]; int w = 0, h = 0;
         if (!rb_asset_path(op, sizeof(op), o.rel)) continue;
         o.packed = packEntry(o.rel, op, o.srgb);
         if (o.packed || (rb_image_info(op, &w, &h)
@@ -7656,17 +7702,19 @@ static bool LoadHdMaterials(bool usePack)
     std::vector<HdSrc> srcs;
     float usedMB = 0.0f;
     int   capDropped = 0;
-    auto srcMB = [&](const HdSrc& s) { return s.packed ? HdPackMB(s.packed) : mbOf(s.w, s.h); };
+    auto srcMB = [&](const HdSrc& s) { return s.packed ? HdPackMB(s.packed) : HdRgbaMB(s.w, s.h); };
     auto decode = [&](const char* path, const char* what, rb_image_t* img) -> bool {
         // The planning pass already refused oversized maps; this re-check guards a file
-        // replaced since then, because the limit exists to bound the decode itself.
+        // replaced since then, because the limit exists to bound the decode itself. One
+        // open sizes and decodes it, so no swap can slip between the two (DOOM-0669).
         int iw = 0, ih = 0;
-        if (rb_image_info(path, &iw, &ih) && (iw > kHdSourceMaxEdge || ih > kHdSourceMaxEdge)) {
+        const int rc = rb_image_load_capped(path, kHdSourceMaxEdge, img, &iw, &ih);
+        if (rc == RB_IMG_TOO_BIG) {
             printf("DOOM-0042: %s: %s is %dx%d, over the %d px source limit - skipped.\n",
                    what, path, iw, ih, kHdSourceMaxEdge);
             return false;
         }
-        if (!rb_image_load(path, img)) {
+        if (rc != RB_IMG_OK) {
             printf("DOOM-0042: %s: %s would not decode - skipped.\n", what, path);
             return false;
         }
@@ -7737,7 +7785,7 @@ static bool LoadHdMaterials(bool usePack)
     g.hdDirtIdx   = -1;
     for (int oi = 0; oi < 2; oi++) {
         Overlay& o = overlays[oi];
-        char op[720];
+        char op[RB_ASSET_PATH_MAX];
         if (srcs.empty() || (int)srcs.size() >= maxImages) break;   // no HD, or no room
         if (!o.present || !rb_asset_path(op, sizeof(op), o.rel)) {
             printf("%s: no %s - off.\n", o.tag, o.rel);
@@ -7853,7 +7901,7 @@ extern "C" int RB_Vulkan_HdArtFound(void)
     static int found = -1;
     if (found < 0) {
         SetHdAssetExeDir();
-        char csvPath[512];
+        char csvPath[RB_ASSET_PATH_MAX];
         FILE* f = rb_asset_path(csvPath, sizeof(csvPath), "materials.csv")
                 ? fopen(csvPath, "r") : nullptr;
         found = f != nullptr;
@@ -8255,8 +8303,13 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
     const bool flats = allKinds || LightKindOn(LAB_FLATS);
     // Both kinds off still runs the loop, which then keeps nothing: an early return here
     // would skip the dirty flag below, and the raster view kept the lights switched off.
+    // The one early return, for nothing to read, raises it too: the set was just emptied
+    // (DOOM-0669).
     if (!g.levelMesh || g.matEmissive.empty() || !v)
+    {
+        g.staticLightsDirty = true;
         return;
+    }
 
     const int matCount = (int)(g.matEmissive.size() / 3);
     const int numtris  = g.levelMesh->numverts / 3;
@@ -8534,7 +8587,8 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
 
     // key -> index into `out`. The key is the lattice cell, so the clustering is a pure
     // function of position: same map, same lights, in any emitter order.
-    std::unordered_map<uint64_t, int> byCell;
+    // Keyed by (cell, room) exactly, so two rooms never merge by a hash collision (DOOM-0669).
+    std::map<std::pair<uint64_t, int32_t>, int> byCell;
 
     for (int e = 0; e < staticN; e++)
     {
@@ -8577,15 +8631,15 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         uint64_t key = ((uint64_t)(kx & 0x1FFFFF) << 42)
                      | ((uint64_t)(ky & 0x1FFFFF) << 21)
                      |  (uint64_t)(kz & 0x1FFFFF);
-        if (bySector)
-            key = key * 1000003u ^ (uint64_t)(uint32_t)sec;   // a second room, a second light
+        // A second room, a second light; without bySector every room shares one.
+        const std::pair<uint64_t, int32_t> cellRoom(key, bySector ? sec : -1);
 
-        auto it = byCell.find(key);
+        auto it = byCell.find(cellRoom);
         int  ci;
         if (it == byCell.end())
         {
             ci = (int)out.size();
-            byCell.emplace(key, ci);
+            byCell.emplace(cellRoom, ci);
             RbLightCluster z = {};
             z.sector = sec;
             out.push_back(z);
@@ -10630,7 +10684,7 @@ void RecordRtTrace(uint32_t idx)
                                   // (RB_MaterialCount()); w = HD mip bias, BIT-CAST float
                                   // (DOOM-0598). 256 bytes, the device limit.
     } pc = {};
-    static_assert(sizeof(RtPushConstants) == 256, "RT push-constant layout must match the shader");
+    static_assert(sizeof(RtPushConstants) == kRtPushBytes, "RT push-constant layout must match the shader and the pipeline's range");
     static_assert(offsetof(RtPushConstants, misc7) == 240, "misc7 follows misc6, as in pathtrace.comp");
     pc.camPos[0] = g.lastView.x; pc.camPos[1] = g.lastView.y; pc.camPos[2] = g.lastView.z;
     pc.camDir[0] = c;            pc.camDir[1] = s;            pc.camDir[2] = 0.0f;
@@ -12973,7 +13027,10 @@ extern "C" void RB_Vulkan_Present(void)
                 G_DevShotInfo(path, (int)g.devShotW, (int)g.devShotH);
             }
             else
+            {
                 fprintf(stderr, "dev: failed to write %s\n", path);
+                remove(path);                       // the empty file rb_devshot_path claimed
+            }
             free(px);
             fflush(stdout);
         }

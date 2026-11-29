@@ -47,6 +47,12 @@ static inline char* rb_trim(char* s) {
     return s;
 }
 
+/* DOOM-0553: did strtof read [start, end) as hex? Only a hex number has an 'x' in it. */
+static inline int rb_has_x(const char* start, const char* end) {
+    return end > start && (memchr(start, 'x', (size_t)(end - start))
+                           || memchr(start, 'X', (size_t)(end - start)));
+}
+
 static inline unsigned int rb_parse_flags(const char* field, float* depth = nullptr) {
     unsigned int f = 0;
     char buf[128];
@@ -63,10 +69,12 @@ static inline unsigned int rb_parse_flags(const char* field, float* depth = null
                 else if (!strcmp(tok, "sprite")) f |= RB_FLAG_SPRITE;
                 else if (!strcmp(tok, "noDetile")) f |= RB_FLAG_NO_DETILE;
                 else if (!strncmp(tok, "depth=", 6)) {
-                    /* A value, not a bit. Malformed unless a positive finite number. */
+                    /* A value, not a bit. Malformed unless a positive finite decimal
+                       number: hex is refused as uv_scale refuses it (DOOM-0669). */
                     char* after;
                     const float d = strtof(tok + 6, &after);
-                    if (after == tok + 6 || *after || !isfinite(d) || d <= 0.0f) f |= RB_FLAG_BAD;
+                    if (after == tok + 6 || *after || rb_has_x(tok + 6, after)
+                        || !isfinite(d) || d <= 0.0f) f |= RB_FLAG_BAD;
                     else if (depth) *depth = d;
                 }
                 else                             f |= RB_FLAG_BAD;
@@ -79,10 +87,18 @@ static inline unsigned int rb_parse_flags(const char* field, float* depth = null
     return f;
 }
 
-/* DOOM-0553: did strtof read [start, end) as hex? Only a hex number has an 'x' in it. */
-static inline int rb_has_x(const char* start, const char* end) {
-    return end > start && (memchr(start, 'x', (size_t)(end - start))
-                           || memchr(start, 'X', (size_t)(end - start)));
+/* Read one line of a CSV table (materials.csv, models.csv) into buf with fgets (DOOM-0524). 1 = a whole line, 0 = end of
+   file, -1 = a line too long for buf: the rest of it is read and dropped, so its tail
+   cannot come back as a row of its own. A line that fills buf exactly is whole when the
+   file ends or its newline follows; only the reader can see that, so it decides here. */
+static inline int rb_read_csv_line(FILE* f, char* buf, int bufsz) {
+    if (!fgets(buf, bufsz, f)) return 0;
+    const size_t len = strlen(buf);
+    if (len + 1 < (size_t)bufsz || buf[len - 1] == '\n') return 1;
+    int c = fgetc(f);
+    if (c == EOF || c == '\n') return 1;
+    while ((c = fgetc(f)) != EOF && c != '\n') {}
+    return -1;
 }
 
 /* 1 = data row parsed, 0 = comment/blank (skip), -1 = malformed (log + skip).
@@ -91,12 +107,9 @@ static inline int rb_has_x(const char* start, const char* end) {
    later as "no usable albedo", naming the wrong cause. */
 static inline int rb_parse_material_line(const char* line, rb_matrow_t* out) {
     char buf[1024];
-    /* The caller reads with fgets into a buffer of the same size, so a line it had
-       to split arrives exactly full (1023 chars) with no newline. A full buffer that
-       DOES end in '\n' is a complete line and fits. */
+    /* A line fgets had to split is refused by the reader, rb_read_csv_line. */
     const size_t len = strlen(line);
     if (len >= sizeof(buf)) return -1;                /* over-long line */
-    if (len == sizeof(buf) - 1 && line[len - 1] != '\n') return -1;   /* split line */
     strncpy(buf, line, sizeof(buf) - 1); buf[sizeof(buf) - 1] = '\0';
     char* s = rb_trim(buf);
     if (!*s || *s == '#') return 0;             /* comment / blank */
@@ -254,8 +267,10 @@ static inline int rb_drop_unused(rb_matctrl_t* table, int nmaterials,
 
 /* The executable's directory, set once by the engine (rb_asset_set_exe_dir) so the
    default root does not depend on where the game was launched from (DOOM-0410).
-   Empty until set, which is the state the unit tests run in. */
-static char rb_asset_exe_root[512];
+   Empty until set, which is the state the unit tests run in. `inline`, not `static`:
+   one copy for the whole program, so a second file that includes this header reads
+   the root the engine set rather than an empty copy of its own (DOOM-0669). */
+inline char rb_asset_exe_root[512];
 
 /* Given the executable's directory (with a trailing separator, as SDL_GetBasePath
    returns it), adopt the first of these that really holds materials.csv: <exe>/assets/ultra/,
@@ -287,6 +302,10 @@ static inline const char* rb_asset_root(void) {
     if (rb_asset_exe_root[0]) return rb_asset_exe_root;
     return "assets/ultra/";
 }
+
+/* The size of every buffer rb_asset_path fills: a root as long as rb_asset_exe_root,
+   a separator, and a relative path as long as the loader's 192-byte name buffers. */
+#define RB_ASSET_PATH_MAX 720
 
 /* Join the asset root and a relative path into dst (e.g. root + "materials.csv").
    Returns 1, or 0 if the result would not fit (dst then holds nothing usable). */

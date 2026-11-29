@@ -273,9 +273,17 @@ static void emit_flat_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t 
 // that invisible to art of one tile. HD art spanning several (DOOM-0537) shows another stretch
 // on each wall, instead of every short wall starting on the same one. 24 is a multiple of the
 // spans in use. It is taken from the linedef, so all its segs agree and a mapper's alignment
-// along a run of walls holds.
-static int wall_span_tiles(const seg_t* seg, float nx, float ny)
+// along a run of walls holds: the normal too comes from the linedef's own dx/dy, not from
+// each seg's projected endpoints, which can round two segs of one line apart (DOOM-0553).
+static int wall_span_tiles(const seg_t* seg)
 {
+    const line_t* ld  = seg->linedef;
+    const float   ldx = ld->dx / (float)FRACUNIT, ldy = ld->dy / (float)FRACUNIT;
+    const float   len = sqrtf(ldx * ldx + ldy * ldy);
+    // The front side's normal, as emit_wall's (dy, -dx); a back-side seg runs v2->v1.
+    const float   flip = (ld->sidenum[1] >= 0 && seg->sidedef == &sides[ld->sidenum[1]]) ? -1.0f : 1.0f;
+    const float   nx = len > 0.0f ? flip * ldy / len : 0.0f;
+    const float   ny = len > 0.0f ? -flip * ldx / len : 0.0f;
     const int d = (int)lroundf(nx * (seg->linedef->v1->x / (float)FRACUNIT)
                              + ny * (seg->linedef->v1->y / (float)FRACUNIT));
     unsigned h = (unsigned)d * 2654435761u
@@ -522,7 +530,7 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
     // U (horizontal) in DOOM texels: along the wall from the seg + sidedef
     // offset. The shader divides by texture size; REPEAT wraps.
     u0 = (seg->offset + seg->sidedef->textureoffset) / (float)FRACUNIT
-       + wall_span_tiles(seg, nx, ny) * (float)(texturewidthmask[texnum] + 1);
+       + wall_span_tiles(seg) * (float)(texturewidthmask[texnum] + 1);
     u1 = u0 + len;
 
     // V (vertical) origin: faithfully port DOOM's wall pegging (r_segs.c). The

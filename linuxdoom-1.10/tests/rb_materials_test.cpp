@@ -15,6 +15,8 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
+#include <cstdio>
 #include "../rb_materials.h"   // header-only inline funcs; C++ TU, no extern "C"
 
 static void test_hero_row() {
@@ -115,6 +117,8 @@ static void test_span_and_depth() {
           "a NaN depth is malformed");
     check_eq_int(rb_parse_material_line("N,hero,a.png,,,,,,,1.0,pom|depth=", &r), -1,
           "an empty depth is malformed");
+    check_eq_int(rb_parse_material_line("N,hero,a.png,,,,,,,1.0,pom|depth=0x1p4", &r), -1,
+          "a hex depth is malformed, as a hex uv_scale is (DOOM-0669)");
 }
 
 static void test_ctrl_table_build() {
@@ -207,15 +211,50 @@ static void test_parser_rejects_what_it_used_to_truncate() {
           "a flags field longer than its buffer is malformed");
 
     // A line that exactly fills the 1024-byte fgets buffer: 1022 characters plus
-    // its newline is complete and parses; the same length without the newline is
-    // what fgets hands back for a split line, and is rejected.
+    // its newline is complete and parses.
     std::string body = "NAME,hero,a.png,,,,,,,1.0,pom";
     std::string full = body + std::string(1022 - body.size(), ' ') + "\n";
     check(full.size() == 1023 && rb_parse_material_line(full.c_str(), &r) == 1,
           "a 1022-character line with its newline fills the buffer and still parses");
-    std::string split = body + std::string(1023 - body.size(), ' ');
-    check_eq_int(rb_parse_material_line(split.c_str(), &r), -1,
-          "a buffer-full line with no newline was split by fgets and is rejected");
+}
+
+/* DOOM-0524: only the reader can tell a line fgets split from one that ends the file
+   exactly full, so rb_read_csv_line decides, and drains a split line's tail. */
+static int read_all(const std::string& text, std::vector<int>* codes, std::vector<std::string>* lines) {
+    std::FILE* f = std::tmpfile();
+    if (!f) return 0;
+    std::fwrite(text.data(), 1, text.size(), f);
+    std::rewind(f);
+    char buf[1024];
+    int rc;
+    while ((rc = rb_read_csv_line(f, buf, sizeof buf)) != 0) {
+        codes->push_back(rc);
+        lines->push_back(buf);
+    }
+    std::fclose(f);
+    return 1;
+}
+
+static void test_read_material_line() {
+    const std::string body = "NAME,hero,a.png,,,,,,,1.0,pom";
+    const std::string exact = body + std::string(1023 - body.size(), ' ');   // fills the buffer
+    rb_matrow_t r;
+    std::vector<int> codes; std::vector<std::string> lines;
+
+    check(read_all(exact, &codes, &lines) && codes.size() == 1 && codes[0] == 1
+              && rb_parse_material_line(lines[0].c_str(), &r) == 1,
+          "a 1023-character last line with no newline is whole and parses");
+
+    codes.clear(); lines.clear();
+    check(read_all(exact + "\nB,hero,b.png,,,,,,,1.0,pom\n", &codes, &lines) && codes.size() == 2
+              && codes[0] == 1 && codes[1] == 1,
+          "a 1023-character line with its newline is whole, and the next line reads");
+
+    codes.clear(); lines.clear();
+    const std::string tail = "TAIL,hero,t.png,,,,,,,1.0,pom";
+    check(read_all(exact + tail + "\nB,hero,b.png,,,,,,,1.0,pom\n", &codes, &lines) && codes.size() == 2
+              && codes[0] == -1 && codes[1] == 1 && lines[1].rfind("B,", 0) == 0,
+          "an over-long line is refused once, and its tail never comes back as a row");
 }
 
 /* --- Task 2 coverage gap: three missing parser branches --- */
@@ -352,6 +391,7 @@ int main() {
     test_flags_pom_and_nopom_clears_pom();
     test_malformed_wrong_column_count();
     test_parser_coverage_gaps();
+    test_read_material_line();
     test_span_and_depth();
     test_ctrl_table_build();
     test_ctrl_table_dup_last_wins();

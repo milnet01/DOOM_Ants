@@ -145,6 +145,29 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **A graphics card missing a feature the 3D views need is no longer offered Solid or Ultra, only to stop the game when you pick one** (DOOM-0669)
+  The menu's start-up check now asks the same questions as the 3D
+  renderer does when it starts. Ray Tracing is offered only on a card
+  where it will really turn on.
+
+- **A hand-edited HD table whose last line is exactly the longest a line may be is read, not refused** (DOOM-0524)
+  An over-long line in materials.csv or models.csv is now skipped once.
+  Before, its leftover end came back as a broken row of its own.
+
+- **An HD art folder path too long to use now says so, instead of reporting that materials.csv is missing** (DOOM-0669)
+
+- **The HD packer reads hdpack_overrides.csv saved with Windows line ends, and names any row it does not understand** (DOOM-0669)
+  Before, every row of such a file was silently ignored, so a picture
+  meant to be stored uncompressed was still compressed.
+
+- **Two games running at once no longer save their F12 screenshots over each other** (DOOM-0669)
+
+- **The HD load's video-memory total counts each picture's real bytes** (DOOM-0669)
+
+- **In the ray-traced view, the sky seen through a Spectre gets the same fog as the walls seen through it** (DOOM-0574)
+
+- **HD art spanning several tiles no longer risks a seam where one wall is split in two** (DOOM-0553)
+
 - **A wall of dim screens no longer darkens a bright lamp beside it** (DOOM-0649)
   In the rasterised view each spot of floor took light from only its
   16 nearest light pieces, so many dim ones could push a bright one
@@ -277,6 +300,8 @@ All notable changes to DOOM_Ants are documented here. The format follows
 - **TEKWALL1, the computer wall 0.8.0 left out of the download, now has its HD art in the Windows zip and the AppImage** (DOOM-0537)
 
 ### Security
+
+- **A specially made HD art pack or picture can no longer make the game use far more memory than its art needs** (DOOM-0669)
 
 - **A specially made map, demo, save or netgame packet can no longer crash the game or make it read memory it should not** (DOOM-0665)
   Fifteen holes found by the 2026-11-28 full review are closed, in

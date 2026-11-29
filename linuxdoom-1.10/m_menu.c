@@ -1388,10 +1388,13 @@ static unsigned char* M_DecodePatchRGBA(const char* lump, int brightPct, int* ou
     // DOOM-0432: the patch's offsets are its own; ask before following them.
     int lumpnum = W_CheckNumForName((char*)lump);   // legacy API takes char*
     if (lumpnum < 0 || !W_PatchLumpOk(lumpnum)) return NULL;
-    // PLAYPAL first: both are purgeable, and loading the palette second could
-    // free the patch this is about to walk (the DOOM-0406 shape).
-    const byte* pal = (const byte*)W_CacheLumpName("PLAYPAL", PU_CACHE);
-    if (!pal) return NULL;
+    // Both lumps are purgeable, so loading either can free the other (the DOOM-0406
+    // shape). The palette is copied out first, leaving the patch the only cached lump
+    // this walks (DOOM-0574).
+    const byte* cachedPal = (const byte*)W_CacheLumpName("PLAYPAL", PU_CACHE);
+    if (!cachedPal) return NULL;
+    byte pal[768];
+    memcpy(pal, cachedPal, sizeof pal);
     patch_t* p = (patch_t*)W_CacheLumpNum(lumpnum, PU_CACHE);
     if (!p) return NULL;
     int w = SHORT(p->width), h = SHORT(p->height);

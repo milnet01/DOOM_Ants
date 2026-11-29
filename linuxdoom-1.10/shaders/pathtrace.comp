@@ -1348,15 +1348,17 @@ PrimaryHit primaryHitSurface(Verts vb, uint i0, bool isSprite, vec2 hitUV, vec3 
             // map unit on the world's faces (hdBaseUV). DOOM-0641: a model's UVs run across
             // its own atlas, so it takes its triangle's rate, sqrt(UV area / world area).
             // The world's rate blurred the barrel's bands away.
-            const float w  = tHit * hdPixelAngle;
-            vec2        k  = vec2(h.mc.uvScale / texSz.x, h.mc.uvScaleV / texSz.y);
-            float       fw = w * h.mc.uvScale / texSz.x
-                           * float(textureSize(hdTex[nonuniformEXT(lodMap)], 0).x);
+            // DOOM-0553: the coarser of the two axes, as a mip level is isotropic; a "0.25x0.5"
+            // row scales them apart. The finer axis is the anisotropic filter's (hdGx/hdGy).
+            const float w     = tHit * hdPixelAngle;
+            vec2        k     = vec2(h.mc.uvScale / texSz.x, h.mc.uvScaleV / texSz.y);
+            const vec2  lodSz = vec2(textureSize(hdTex[nonuniformEXT(lodMap)], 0));
+            float       fw    = w * max(k.x * lodSz.x, k.y * lodSz.y);
             if (isSprite && (h.flags & FLAG_MODEL) != 0) {
                 const vec2 d1 = uv1 - uv0, d2 = uv2 - uv0;
                 k  = vec2(sqrt(abs(d1.x * d2.y - d1.y * d2.x) * k.x * k.y
                                / max(length(cross(p1 - p0, p2 - p0)), 1e-8)));
-                fw = w * k.x * float(textureSize(hdTex[nonuniformEXT(lodMap)], 0).x);
+                fw = w * k.x * lodSz.x;
             }
             hdLod    = log2(max(fw, 1.0));
             hdTexLod = log2(max(fw / sqrt(max(abs(dot(dir, n)), 0.2)), 1.0));
@@ -1578,7 +1580,7 @@ void main()
                               + pc.camRight.xyz * (ndcX * pc.camRight.w)
                               + pc.camUp.xyz    * (-ndcY * pc.camUp.w));
     // DOOM-0556: the eye. origin and dir become the bent ray after a Spectre; fog is still
-    // marched from here.
+    // marched from here, on the surfaces and the sky alike (DOOM-0574).
     const vec3 eye = origin;
 
     // DOOM-0129: the view-mode is a specialization constant, not a push-constant.
@@ -1937,7 +1939,7 @@ void main()
             // picks it up with no further wiring.
             if (pc.misc6[2] != 0u && ((px.x | px.y) & 1u) == 0u) {
                 float strength  = fogStrengthScale(pc.misc6.z);
-                float trans     = exp(-skyFogOpticalDepth(origin, dir, strength));
+                float trans     = exp(-skyFogOpticalDepth(eye, dir, strength));   // DOOM-0574: from the eye, as DOOM-0556's surface fog
                 // kSkyShaftStrength: the same in-scatter gain the world march applies
                 // (marchFog's skyAmbient). The closed form omitted it, which was a no-op
                 // only while the gain was 1.0; the moment it moves, the sky and the walls
@@ -1956,7 +1958,7 @@ void main()
             // Full-res here (mode 4 has no half-res grid to gate on).
             if (pc.misc6[2] != 0u) {
                 float strength = fogStrengthScale(pc.misc6.z);
-                float trans    = exp(-skyFogOpticalDepth(origin, dir, strength));  // see mode 6
+                float trans    = exp(-skyFogOpticalDepth(eye, dir, strength));  // see mode 6
                 // COLOUR SPACE (Q24b): skyPanorama returns a DISPLAY-encoded colour, but the
                 // in-scatter is LINEAR radiance -- the same units the world march works in.
                 // Adding them directly put the identical fog colour on screen ~2.5x darker on

@@ -289,11 +289,16 @@ int main(int argc, char** argv)
     std::map<std::string, bool> plain;
     {
         std::ifstream in(root + "/hdpack_overrides.csv");
+        int lineno = 0;
         for (std::string line; std::getline(in, line);)
         {
-            const size_t comma = line.find(',');
-            if (comma != std::string::npos && line.compare(comma + 1, std::string::npos, "plain") == 0)
-                plain[line.substr(0, comma)] = true;
+            lineno++;
+            const char* path = nullptr;
+            const int   rc   = RB_HdPackOverrideLine(&line[0], &path);
+            if (rc == 1)
+                plain[path] = true;
+            else if (rc < 0)
+                std::printf("hdpack: hdpack_overrides.csv:%d: not a `path,plain` row - ignored.\n", lineno);
         }
     }
 

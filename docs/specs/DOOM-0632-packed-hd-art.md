@@ -96,7 +96,9 @@ no padding beyond what is listed.
 | `fileBytes` | u64 | the whole file's length |
 
 The reader refuses a file of 2 GiB or more, so every offset fits a 32-bit seek on Windows, and
-a pack of more than 65536 entries.
+a pack of more than 65536 entries. It also refuses a mip table or name block longer than its
+entries could use, a full chain and a longest name each, so a mostly empty file cannot make it
+read the whole of its length.
 
 Then, in this order: the entry table, the mip table, the name block, the data. The data begins
 where the name block ends.
@@ -210,7 +212,7 @@ A header-only reader, `rb_hdpack.h`, shared by the game, the baker and the tests
   none, the existing rule: no albedo means the material is paletted, any other map stays default.
   In a developer build `-hdpackfail` makes the first read report failure, to exercise this.
 - **Logging.** The `HD load done` line gains the count of pictures from the pack and from PNGs.
-  Its total counts each picture's uploaded bytes, where today it assumes four bytes a pixel.
+  Its total counts each picture's uploaded bytes, its whole mip chain, packed or from a PNG.
   A stale entry (PNG present and different) is counted and logged once per load, not per picture.
 
 ### 4.5 The general compressor
