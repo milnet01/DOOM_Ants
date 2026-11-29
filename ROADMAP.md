@@ -11500,7 +11500,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0669] **Full review batch 6: Vulkan setup and resource-loading bugs and leads.**
+- ✅ [DOOM-0669] **Full review batch 6: Vulkan setup and resource-loading bugs and leads.**
   Review type: Codebase, Document.
   Batch 6 of 43. 21 findings, and 3 earlier items.
   - r_vulkan.cpp:256 — Tier probe checks only descriptor-indexing
@@ -11520,6 +11520,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-11-29, 6513d51: 21 findings closed, 18 fixed and 3 dismissed
+  (MAILBOX with 2 images is valid; shaders key sprites and sky on the
+  custom index, not the slot; a listed bright wall's Le is the same with
+  or without the faint path). Bug 6's remedy was changed:
+  STBI_MAX_DIMENSIONS would have turned the over-limit message into "no
+  map", so the file is sized and decoded from one open instead.
+  DOOM-0632 § 4.1 and § 4.4 amended. make, make test and make hdpack
+  green; Ultra starts headless on the RX 6600 with RT and the HD set.
   **Layman:** Small bugs in how the 3D views start up and load their art.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -15222,7 +15230,7 @@ defect visible before a player finds it.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.
 
-- 📋 [DOOM-0524] **A materials.csv whose last line is exactly 1023 characters, with no final newline, is rejected.**
+- ✅ [DOOM-0524] **A materials.csv whose last line is exactly 1023 characters, with no final newline, is rejected.**
   From the 2026-10-29 /code-review of PR #1. rb_parse_material_line
   (rb_materials.h) treats any exactly-full buffer without a trailing
   newline as a split line. At end of file that line is complete. Also,
@@ -15230,6 +15238,10 @@ defect visible before a player finds it.
   split line, so its tail is parsed as its own row on the next fgets.
   Placed in DOOM-0669 (full-review batch 6 of 43); do it in that batch's
     session.
+  2026-11-29, 6513d51: rb_read_csv_line now decides whether a full line
+  was split (it reads one more character) and drains a split line's
+  tail; materials.csv and models.csv both use it. Red first against a
+  plain-fgets stub.
   **Layman:** One rare hand-edited HD material file shape is wrongly refused.
   Kind: review-fix.
   Source: code-review-pr1-2026-10-29.
@@ -15503,7 +15515,7 @@ defect visible before a player finds it.
   Source: review-code 2026-11-04, lanes 2 and 3 (open question); review-readability 2026-11-04, lane 2 lead.
   Lanes: renderer.
 
-- 🚧 [DOOM-0553] **Review-code 2026-11-04 low tail: a silent gamma no-op, a lax table parser, a seg-normal seam and a guessed model mip level.**
+- ✅ [DOOM-0553] **Review-code 2026-11-04 low tail: a silent gamma no-op, a lax table parser, a seg-normal seam and a guessed model mip level.**
   Remedies unverified.
   - r_vulkan.cpp:10548: without TRANSFER_SRC on the surface the gamma
     setting does nothing and says nothing (the DOOM-0491 symptom). Print
@@ -15534,6 +15546,10 @@ defect visible before a player finds it.
   uvScaleV half stands: the world's fw still reads uvScale alone.
   Placed in DOOM-0669 (full-review batch 6 of 43); do it in that batch's
     session.
+  2026-11-29, 6513d51: the last two fixed. wall_span_tiles takes the
+  linedef's own normal, so every seg of one line slides alike; the
+  traced view's hdLod takes the coarser of the two UV axes (unchanged
+  where they are equal).
   **Layman:** Four small faults: the brightness setting can silently do nothing, a settings table accepts junk, a rare seam on HD walls, and 3D pickups can sparkle.
   Kind: review-fix.
   Source: review-code 2026-11-04, lanes 1, 2 and 4 (LOW); review-readability 2026-11-04, lane 3 lead.
@@ -15987,7 +16003,7 @@ defect visible before a player finds it.
   Source: review-code-perf-2026-11-09.
   Lanes: renderer.
 
-- 📋 [DOOM-0574] **Four correctness leads from the 2026-11-09 performance review: a barrier, sky fog, a palette purge, a device gate.**
+- ✅ [DOOM-0574] **Four correctness leads from the 2026-11-09 performance review: a barrier, sky fog, a palette purge, a device gate.**
   From review-code --performance 2026-11-09. Each is a reading, not a
   reproduction; confirm before fixing.
   - r_vulkan.cpp:3635: the seep-field/fog-noise upload barrier names only
@@ -16002,6 +16018,11 @@ defect visible before a player finds it.
     device lacking it may not fail loudly. Gate on it and I_Error.
   Placed in DOOM-0669 (full-review batch 6 of 43); do it in that batch's
     session.
+  2026-11-29, 6513d51: all four confirmed and fixed.
+  CreateSampledImage's read barrier names compute too; both sky branches
+  fog from the eye after a Spectre; M_DecodePatchRGBA copies PLAYPAL
+  before caching the patch; the probe and device creation require
+  geometryShader (DeviceCanRun3D).
   **Layman:** Four small suspected bugs found while reviewing speed; each needs checking before it is fixed.
   Kind: fix.
   Source: review-code-perf-2026-11-09.
