@@ -35,6 +35,7 @@
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU, no display.
 #include "check_util.h"
+#include "scrape_util.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -49,16 +50,11 @@
 // there on purpose ("on the floor", kBloomPresets) — so the comparison is >=.
 static const float kRampFloor = 1.0f;
 
+// scrape_read counts a file it cannot open as a failure; this test's own
+// reader printed FAIL and still passed.
 static std::string slurp(const char* path)
 {
-    std::FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
+    return scrape_read(path);
 }
 
 // Collapse every run of whitespace to one space, so an assertion about WHAT multiplies
@@ -142,21 +138,18 @@ int main()
     check(haveScale, "kBloomRasterScale is still a named constant in r_vulkan.cpp");
     check(chainScale > 0.0f, "kBloomRasterScale is positive");
 
-    const std::string exq = squeeze(ex);
+    const std::string exq = squeeze(scrape_strip_comments(ex));
 
-    // The operand pairing IS the invariant: chainScale multiplies the DIRECT term.
+    // The operand pairing IS the invariant: chainScale multiplies the DIRECT term,
+    // and that is its only use. Any second use -- on the recombined colour, the
+    // peak, AMBIENT, or a copy of chainScale in a local -- puts the division back,
+    // so the count is checked rather than a list of forbidden spellings.
     check(has(exq, "sp.direct * pc.chainScale"),
           "the raster extract scales the DIRECT term by chainScale");
-
-    // ...and nothing scales the recombined colour or the combined peak by it. Those
-    // are the two shapes that put the division back; `c` is the extracted colour and
-    // `peak` the value compared against the threshold.
-    check(!has(exq, "c.r, max(c.g, c.b)) * pc.chainScale"),
-          "the raster extract does not scale the recombined peak by chainScale");
-    check(!has(exq, "c * pc.chainScale") && !has(exq, "pc.chainScale * c"),
-          "the raster extract does not scale the recombined colour by chainScale");
-    check(!has(exq, "sp.ambient * pc.chainScale") && !has(exq, "pc.chainScale * sp.ambient"),
-          "the raster extract does not scale the AMBIENT term by chainScale");
+    int uses = 0;
+    for (size_t at = 0; (at = exq.find("pc.chainScale", at)) != std::string::npos; at += 13)
+        if (at + 13 >= exq.size() || !scrape_is_ident(exq[at + 13])) uses++;
+    check_eq_int(uses, 1, "the raster extract uses pc.chainScale once, on the DIRECT term");
 
     // Report the counterfactual, so a failure above explains itself rather than
     // merely firing: this is the number the 2026-08-21 breach actually ran at.

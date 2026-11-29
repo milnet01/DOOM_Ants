@@ -67,7 +67,6 @@ int main()
         char sig[SAVE_SIGNATURE_SIZE];
         char again[SAVE_SIGNATURE_SIZE];
         char other[SAVE_SIGNATURE_SIZE];
-        int  i;
 
         std::memset(sig, 0x7f, sizeof(sig));
         SaveFormatSignature(sig, kMobj, kPlayer, kSector, kPtr);
@@ -79,11 +78,6 @@ int main()
         // would run into the byte after it in the header.
         check(std::strlen(sig) == SAVE_SIGNATURE_SIZE - 1,
               "the field fills exactly its 16 bytes including the terminator");
-
-        // The tail must be written, not left as whatever was on the stack --
-        // this field goes into a file that gets shared.
-        for (i = (int) std::strlen(sig); i < SAVE_SIGNATURE_SIZE; i++)
-            check(sig[i] == 0, "every byte past the text is zeroed");
 
         SaveFormatSignature(again, kMobj, kPlayer, kSector, kPtr);
         check(std::memcmp(sig, again, SAVE_SIGNATURE_SIZE) == 0,

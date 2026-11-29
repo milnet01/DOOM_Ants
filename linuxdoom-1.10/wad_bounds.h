@@ -40,6 +40,24 @@ static inline int WadLumpFits (long pos, long size, long filelen)
     return size <= filelen - pos;
 }
 
+// DOOM-0093: does a WAD header's lump directory lie inside the file? The
+// header gives `numlumps` entries of `entrybytes` each, starting at
+// `infotableofs`; all three come from the file. W_AddFile and W_Reload both
+// ask this before reading the directory.
+//
+// No sum is formed: the count is bounded by the file first, so their product
+// is at most `filelen`, and the offset is compared against what is left. On
+// Windows `long` is 32 bits, and `infotableofs + numlumps*entrybytes` could wrap.
+static inline int WadDirFits (long numlumps, long infotableofs,
+			      long filelen, long entrybytes)
+{
+    if (numlumps < 0 || infotableofs < 0 || filelen < 0 || entrybytes <= 0)
+	return 0;
+    if (numlumps > filelen / entrybytes)
+	return 0;
+    return infotableofs <= filelen - numlumps * entrybytes;
+}
+
 // DOOM-0402: does a lump that declares its own entry count actually hold them?
 //
 // The shape recurs: a 4-byte count at the front of a lump, then that many

@@ -96,6 +96,7 @@ static const char* socket_strerror (int err)
 #include "i_system.h"
 #include "d_event.h"
 #include "d_net.h"
+#include "net_swap.h"
 #include "m_argv.h"
 
 #include "doomstat.h"
@@ -182,32 +183,15 @@ BindToLocalPort
 //
 void PacketSend (void)
 {
-    int		c;
     doomdata_t	sw;
 				
-    // byte swap
-    sw.checksum = htonl(netbuffer->checksum);
-    sw.player = netbuffer->player;
-    sw.retransmitfrom = netbuffer->retransmitfrom;
-    sw.starttic = netbuffer->starttic;
-    sw.numtics = netbuffer->numtics;
-    for (c=0 ; c< netbuffer->numtics ; c++)
-    {
-	sw.cmds[c].forwardmove = netbuffer->cmds[c].forwardmove;
-	sw.cmds[c].sidemove = netbuffer->cmds[c].sidemove;
-	sw.cmds[c].angleturn = htons(netbuffer->cmds[c].angleturn);
-	sw.cmds[c].consistancy = htons(netbuffer->cmds[c].consistancy);
-	sw.cmds[c].chatchar = netbuffer->cmds[c].chatchar;
-	sw.cmds[c].buttons = netbuffer->cmds[c].buttons;
-    }
+    NetPacketToWire (netbuffer, &sw);	// byte swap (net_swap.h)
 		
-    //printf ("sending %i\n",gametic);		
-    c = sendto (sendsocket , (const char *)&sw, doomcom->datalength
+    // Vanilla ignored a failed send (a lost packet is retransmitted).
+    (void) sendto (sendsocket , (const char *)&sw, doomcom->datalength
 		,0,(void *)&sendaddress[doomcom->remotenode]
 		,sizeof(sendaddress[doomcom->remotenode]));
-	
-    //	if (c == -1)
-    //		I_Error ("SendPacket error: %s",strerror(errno));
+
 }
 
 
@@ -218,7 +202,7 @@ void PacketGet (void)
 {
     int			i;
     int			c;
-    int			received;	// recvfrom's byte count, kept before c is reused
+    int			received;	// recvfrom's byte count
     struct sockaddr_in	fromaddress;
     socklen_t			fromlen;
     doomdata_t		sw;
@@ -255,14 +239,9 @@ void PacketGet (void)
 	
     doomcom->remotenode = i;			// good packet from a game player
     doomcom->datalength = c;
-    received = c;			// `c` becomes a loop counter below
+    received = c;
 	
-    // byte swap
-    netbuffer->checksum = ntohl(sw.checksum);
-    netbuffer->player = sw.player;
-    netbuffer->retransmitfrom = sw.retransmitfrom;
-    netbuffer->starttic = sw.starttic;
-    netbuffer->numtics = sw.numtics;
+    NetHeaderFromWire (&sw, netbuffer);	// byte swap (net_swap.h)
 
     // DOOM-0093: numtics is an attacker-controlled byte (0-255) but cmds[] holds
     // only BACKUPTICS entries -- a larger value overflows netbuffer->cmds (and
@@ -274,9 +253,9 @@ void PacketGet (void)
     }
 
     // DOOM-0386: that bounds numtics against the ARRAY and not against the bytes
-    // this datagram actually carried. recvfrom's count is in `c`, which the copy
-    // loop below reuses as its counter, so nothing downstream could have compared
-    // them. A 9-byte packet declaring 12 tics copied ~95 bytes of uninitialised
+    // this datagram actually carried. recvfrom's count was in `c`, which the copy
+    // loop then reused as its counter, so nothing downstream could compare them;
+    // it is kept in `received`. A 9-byte packet declaring 12 tics copied ~95 bytes of uninitialised
     // stack into netbuffer->cmds, and from there into netcmds[][] as movement,
     // buttons and consistancy -- from an unauthenticated UDP peer.
     if (!NetPacketHoldsTics (received, netbuffer->numtics,
@@ -287,15 +266,7 @@ void PacketGet (void)
 	return;
     }
 
-    for (c=0 ; c< netbuffer->numtics ; c++)
-    {
-	netbuffer->cmds[c].forwardmove = sw.cmds[c].forwardmove;
-	netbuffer->cmds[c].sidemove = sw.cmds[c].sidemove;
-	netbuffer->cmds[c].angleturn = ntohs(sw.cmds[c].angleturn);
-	netbuffer->cmds[c].consistancy = ntohs(sw.cmds[c].consistancy);
-	netbuffer->cmds[c].chatchar = sw.cmds[c].chatchar;
-	netbuffer->cmds[c].buttons = sw.cmds[c].buttons;
-    }
+    NetCmdsFromWire (&sw, netbuffer);
 }
 
 

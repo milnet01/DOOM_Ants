@@ -11,6 +11,7 @@
 
 #include "../net_checksum.h"
 #include "../d_net.h"
+#include "../net_swap.h"
 #include "check_util.h"
 
 int main()
@@ -78,8 +79,8 @@ int main()
     // covered. Nothing else tests that, and getting it wrong breaks netplay
     // outright rather than subtly.
     //
-    // This mirrors PacketSend and PacketGet exactly. A field either of them
-    // forgets to copy shows up here as a mismatch.
+    // This runs net_swap.h, the code PacketSend and PacketGet call. A field
+    // either side forgets to copy shows up here as a mismatch.
     {
         doomdata_t  sent;
         doomdata_t  sw;
@@ -111,37 +112,9 @@ int main()
         const unsigned before =
             NetPacketChecksum(&sent.retransmitfrom, size - kSpan);
 
-        // --- PacketSend's swap ---
-        sw.checksum        = htonl(sent.checksum);
-        sw.player          = sent.player;
-        sw.retransmitfrom  = sent.retransmitfrom;
-        sw.starttic        = sent.starttic;
-        sw.numtics         = sent.numtics;
-        for (c = 0; c < sent.numtics; c++)
-        {
-            sw.cmds[c].forwardmove = sent.cmds[c].forwardmove;
-            sw.cmds[c].sidemove    = sent.cmds[c].sidemove;
-            sw.cmds[c].angleturn   = htons(sent.cmds[c].angleturn);
-            sw.cmds[c].consistancy = htons(sent.cmds[c].consistancy);
-            sw.cmds[c].chatchar    = sent.cmds[c].chatchar;
-            sw.cmds[c].buttons     = sent.cmds[c].buttons;
-        }
-
-        // --- PacketGet's un-swap ---
-        got.checksum       = ntohl(sw.checksum);
-        got.player         = sw.player;
-        got.retransmitfrom = sw.retransmitfrom;
-        got.starttic       = sw.starttic;
-        got.numtics        = sw.numtics;
-        for (c = 0; c < got.numtics; c++)
-        {
-            got.cmds[c].forwardmove = sw.cmds[c].forwardmove;
-            got.cmds[c].sidemove    = sw.cmds[c].sidemove;
-            got.cmds[c].angleturn   = ntohs(sw.cmds[c].angleturn);
-            got.cmds[c].consistancy = ntohs(sw.cmds[c].consistancy);
-            got.cmds[c].chatchar    = sw.cmds[c].chatchar;
-            got.cmds[c].buttons     = sw.cmds[c].buttons;
-        }
+        NetPacketToWire (&sent, &sw);      // PacketSend
+        NetHeaderFromWire (&sw, &got);     // PacketGet, before its numtics checks
+        NetCmdsFromWire (&sw, &got);       // PacketGet, after them
 
         const unsigned after =
             NetPacketChecksum(&got.retransmitfrom, size - kSpan);
@@ -152,7 +125,9 @@ int main()
 
         // The poison proves the round trip actually wrote the span rather than
         // the two ends happening to start equal.
-        check(before != NetPacketChecksum("\x55\x55\x55\x55", 4),
+        unsigned char poison[sizeof(doomdata_t)];
+        std::memset(poison, 0x55, sizeof(poison));
+        check(before != NetPacketChecksum(poison, size - kSpan),
               "the receive buffer was really overwritten, not left poisoned");
 
         // doomdata_t must have no padding inside the checksummed span, or the

@@ -39,9 +39,14 @@ void case_boundary_value ()
     check (I_TicsFrom (1, kHangNsec, TICRATE) == 37,
 	   "the captured hang input yields 37, not the wrapped 33");
 
-    // The sub-second term alone, either side of where 32-bit arithmetic breaks.
-    check (I_TicsFrom (0, kHangNsec - 1, TICRATE) == 2, "just under the wrap: 2");
-    check (I_TicsFrom (0, kHangNsec, TICRATE) == 2,     "just over the wrap: 2");
+    // The sub-second term alone, either side of where 32-bit arithmetic breaks:
+    // 61356675 * 35 = 2147483625 fits in an int32, 61356676 * 35 does not.
+    const int64_t kLastUnwrapped = INT32_MAX / TICRATE;
+    check (kLastUnwrapped * TICRATE <= INT32_MAX && (kLastUnwrapped + 1) * TICRATE > INT32_MAX,
+	   "kLastUnwrapped is the largest nsec whose product fits in an int32");
+    check (I_TicsFrom (0, kLastUnwrapped, TICRATE) == 2,     "just under the wrap: 2");
+    check (I_TicsFrom (0, kLastUnwrapped + 1, TICRATE) == 2, "just over the wrap: 2");
+    check (I_TicsFrom (0, kHangNsec, TICRATE) == 2,          "the captured remainder: 2");
 }
 
 void case_range ()

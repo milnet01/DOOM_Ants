@@ -283,14 +283,9 @@ void W_AddFile (char *filename)
 	// DOOM-0093: validate the directory against the real file size before trusting
 	// numlumps/infotableofs -- a crafted numlumps overflows the int `length`
 	// (numlumps*16) and the fill loop reads an OOB / uninitialised directory.
-	{
-	    if (header.numlumps < 0
-		|| (long)header.numlumps > filelen / (long)sizeof(filelump_t)
-		|| header.infotableofs < 0
-		|| (long)header.infotableofs
-		   + (long)header.numlumps * (long)sizeof(filelump_t) > filelen)
-		I_Error ("W_AddFile: %s has a corrupt lump directory", filename);
-	}
+	if (!WadDirFits (header.numlumps, header.infotableofs,
+			 filelen, (long)sizeof(filelump_t)))
+	    I_Error ("W_AddFile: %s has a corrupt lump directory", filename);
 	length = header.numlumps*sizeof(filelump_t);
 	// alloca() is obsolete and numlumps is attacker-controlled, so a huge
 	// request must fail gracefully: use a checked heap allocation.
@@ -373,14 +368,9 @@ void W_Reload (void)
     header.infotableofs = LONG(header.infotableofs);
     // DOOM-0093: same directory validation as W_AddFile (reload path).
     filelen = filelength(handle);
-    {
-	if (lumpcount < 0
-	    || (long)lumpcount > filelen / (long)sizeof(filelump_t)
-	    || header.infotableofs < 0
-	    || (long)header.infotableofs
-	       + (long)lumpcount * (long)sizeof(filelump_t) > filelen)
-	    I_Error ("W_Reload: %s has a corrupt lump directory", reloadname);
-    }
+    if (!WadDirFits (lumpcount, header.infotableofs,
+		     filelen, (long)sizeof(filelump_t)))
+	I_Error ("W_Reload: %s has a corrupt lump directory", reloadname);
     // DOOM-0400: lumpinfo and lumpcache were sized at startup for the lumps this
     // file held THEN, and the loop below indexes both by the count read from the
     // file NOW. Growing the file between the two is a heap overflow in lumpinfo

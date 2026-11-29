@@ -86,8 +86,13 @@ int main()
 
     // The case that motivates the subtraction: a width read from the lump can
     // be large enough that width*4 would overflow if computed first.
-    check(PatchHeaderFits(100, 32767) == 0,
-          "a huge declared width is refused without overflowing the multiply");
+    // Past INT_MAX/4 columns, 8 + width*4 wraps a 32-bit int, so a check that
+    // multiplied first would see a small or negative size and accept it.
+    check(PatchHeaderFits(100, 32767) == 0, "a huge declared width is refused");
+    check(PatchHeaderFits(INT_MAX, INT_MAX / 4 + 1) == 0,
+          "a width whose offset table would wrap the multiply is refused");
+    check(PatchHeaderFits(INT_MAX, (INT_MAX - 8) / 4) != 0,
+          "the widest header a maximal lump can hold fits");
 
     // ---- PatchColumnFits ----
     //

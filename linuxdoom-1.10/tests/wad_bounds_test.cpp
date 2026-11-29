@@ -173,5 +173,24 @@ int main()
                      "DOOM-0432 INV-4: control: the aligned second slot holding the same value gives lump 1");
     }
 
+    // --- DOOM-0093: WadDirFits(numlumps, infotableofs, filelen, entrybytes). ---
+    // A 12-byte header and a 16-byte directory entry, as filelump_t is.
+    {
+        const long E = 16;
+        check(WadDirFits(0, 12, 12, E) != 0, "an empty directory at the end of the file fits");
+        check(WadDirFits(2, 12, 12 + 2 * E, E) != 0, "a directory that ends at the file's end fits");
+        check(WadDirFits(2, 13, 12 + 2 * E, E) == 0, "a directory one byte past the end is refused");
+        check(WadDirFits(3, 12, 12 + 2 * E, E) == 0, "one entry more than the file holds is refused");
+        check(WadDirFits(-1, 12, 1000, E) == 0, "a negative lump count is refused");
+        check(WadDirFits(1, -1, 1000, E) == 0, "a negative directory offset is refused");
+        check(WadDirFits(INT_MAX, 12, 1000, E) == 0,
+              "a count whose directory size would wrap an int is refused");
+        // The sum infotableofs + numlumps*16 passes LONG_MAX here, so a check that
+        // added first would wrap and accept it (`long` is 32 bits on Windows).
+        check(WadDirFits(LONG_MAX / E, LONG_MAX - 4, LONG_MAX, E) == 0,
+              "an offset whose sum with the directory size would wrap is refused");
+        check(WadDirFits(1, 0, 1000, 0) == 0, "a zero entry size is refused, not divided by");
+    }
+
     return check_summary("wad_bounds_test");
 }

@@ -147,6 +147,15 @@ static bool body_span(const std::string& src, const char* name, size_t* lo, size
     return false;
 }
 
+// `x` with every whitespace character removed, so a check can match an
+// expression however it is spaced.
+static std::string nows(const std::string& x)
+{
+    std::string c;
+    for (char ch : x) if (!std::isspace((unsigned char)ch)) c += ch;
+    return c;
+}
+
 // `name` as a whole token anywhere (call or not), or npos.
 static size_t whole_tok(const std::string& s, const char* name)
 {
@@ -685,8 +694,9 @@ int main()
                   whole_tok(st, "rb_fog") == std::string::npos,
                   "DOOM-0338: pc.misc6[2] is assigned from FogStrength(), not a bare rb_fog");
         if (get_body("r_vulkan.cpp", vk, "FogStrength", &b))
-            check(whole_tok(b, "rb_fog") != std::string::npos && b.find('3') != std::string::npos,
-                  "DOOM-0338: FogStrength clamps rb_fog (names rb_fog and the limit 3)");
+            check(nows(b).find("rb_fog<0?0") != std::string::npos &&
+                      nows(b).find("rb_fog>3?3") != std::string::npos,
+                  "DOOM-0338: FogStrength clamps rb_fog below at 0 and above at 3");
 
         // ---- DOOM-0232: FindResponseFile's file buffer has room for a terminator.
         {
@@ -1127,15 +1137,66 @@ int main()
         }
     }
 
+    // ---- DOOM-0093 / DOOM-0240: the 2026-07 hardening guards are still made.
+    // Each is a plain comparison inline in a function no test can link, so this
+    // holds that the comparison is there and comes before the read it guards.
+    {
+        const std::string wad = scrape_strip_code(slurp("w_wad.c"));
+        const char* const kWadFns[] = { "W_AddFile", "W_Reload" };
+        for (const char* fn : kWadFns)
+            if (get_body("w_wad.c", wad, fn, &b))
+            {
+                const std::string q = nows(b);
+                const size_t guard = q.find("if(!WadDirFits(");
+                const size_t read = q.find("malloc(");
+                check(guard != std::string::npos && read != std::string::npos && guard < read &&
+                          q.find("I_Error(", guard) < read,
+                      "DOOM-0093: W_AddFile and W_Reload refuse a lump directory outside the file before reading it");
+            }
+
+        const std::string net = scrape_strip_code(slurp("i_net.c"));
+        if (get_body("i_net.c", net, "PacketGet", &b))
+        {
+            const std::string q = nows(b);
+            const size_t guard = q.find("if(netbuffer->numtics>BACKUPTICS)");
+            const size_t copy = q.find("NetCmdsFromWire(");
+            check(guard != std::string::npos && copy != std::string::npos && guard < copy,
+                  "DOOM-0093: PacketGet drops a packet declaring more than BACKUPTICS tics before copying them");
+        }
+
+        const std::string dnet = scrape_strip_code(slurp("d_net.c"));
+        if (get_body("d_net.c", dnet, "GetPackets", &b))
+        {
+            const std::string q = nows(b);
+            const size_t guard = q.find("if(netconsole<0||netconsole>=MAXPLAYERS)continue;");
+            const size_t use = q.find("NetNodeSpeaksFor(");
+            check(guard != std::string::npos && use != std::string::npos && guard < use,
+                  "DOOM-0093: GetPackets drops a packet naming a player past MAXPLAYERS before using it");
+        }
+
+        const std::string snd = scrape_strip_code(slurp("s_sound.c"));
+        if (get_body("s_sound.c", snd, "S_StartSoundAtVolume", &b))
+        {
+            const std::string q = nows(b);
+            const size_t guard = q.find("if(sfx_id<1||sfx_id>=NUMSFX)I_Error(");
+            const size_t use = q.find("S_sfx[sfx_id]");
+            check(guard != std::string::npos && use != std::string::npos && guard < use,
+                  "DOOM-0093: S_StartSoundAtVolume refuses a sound number outside S_sfx before indexing it");
+        }
+
+        const std::string dmain = scrape_strip_comments(slurp("d_main.c"));  // keeps the '0' literal
+        if (get_body("d_main.c", dmain, "D_DoomMain", &b))
+        {
+            const std::string q = nows(b);
+            check(q.find("elseif(p<myargc-2){startepisode=myargv[p+1][0]-'0';") != std::string::npos,
+                  "DOOM-0093: -warp's episode/map form reads two arguments only when both are there");
+        }
+    }
+
     // ---- DOOM-0665: crafted maps, demos, saves and packets. Each guard below
     // is a pure decision (unit-tested in its own header's test) or a plain
     // check; this holds that the engine makes it, before the read it guards.
     {
-        auto nows = [](const std::string& x) {
-            std::string c;
-            for (char ch : x) if (!std::isspace((unsigned char)ch)) c += ch;
-            return c;
-        };
         // `a` must appear in `body`, and before the first `b` when b is given.
         auto before = [](const std::string& body, const char* a, const char* b, const char* what) {
             const size_t pa = body.find(a);

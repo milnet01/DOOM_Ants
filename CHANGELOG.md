@@ -297,6 +297,9 @@ All notable changes to DOOM_Ants are documented here. The format follows
   The last change, and one to the "lower floor and change texture"
   lines, alter how the 1993 game plays, so a demo recorded in the
   original game that relies on either may stop matching.
+- **On Windows, a specially made WAD can no longer slip a bad lump directory past the start-up check** (DOOM-0668)
+  The check added two numbers from the file, and on Windows the sum
+  could wrap round and pass.
 
 ## [0.8.0] - 2026-10-30
 

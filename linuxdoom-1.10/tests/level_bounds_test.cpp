@@ -186,8 +186,10 @@ int main()
           "one element past the limit is refused");
     check(LevelAllocFits(INT_MAX, kSeg) == 0,
           "INT_MAX segs is refused");
-    check(LevelAllocFits(INT_MAX, 2) == 0,
+    check(LevelAllocFits(1 << 30, 2) == 0,
           "a product of exactly INT_MAX+1 is refused");
+    check(LevelAllocFits((1 << 30) - 1, 2) != 0,
+          "a product of INT_MAX-1, just under it, fits");
     check(LevelAllocFits(INT_MAX / 2 + 1, kBig) == 0,
           "a large count of large elements is refused");
 

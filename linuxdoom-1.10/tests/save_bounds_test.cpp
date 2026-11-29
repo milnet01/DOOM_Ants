@@ -17,18 +17,25 @@
 //
 // p_saveg.c itself cannot be unit tested (P_UnArchiveThinkers wants Z_Malloc, a
 // loaded level and the thinker list), so the two decisions the cursor makes live
-// in save_bounds.h and are tested here. The cursor walk below is not a
-// re-implementation for its own sake: it composes those two exactly as
-// P_SaveNeed / P_SaveNeedAligned do, so a case here fails for the same reason the
-// engine would read out of bounds.
+// in save_bounds.h and are tested here. The cursor walk below composes those two
+// as P_SaveNeed / P_SaveNeedAligned do, so a case here fails for the same reason
+// the engine would read out of bounds. The walk is the test's own copy, so the
+// last block reads p_saveg.c and holds that the engine composes them the same
+// way: pad measured, then SaveFits asked with it, then the cursor moved.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
 
 #include "../save_bounds.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
@@ -300,6 +307,37 @@ int main()
     check(grow_and_verify(25, 40, &regrows), "forty records written through every regrow survive intact");
     check(regrows > 0, "a save past the starting size regrows instead of being refused");
     check(grow_and_verify(1, 40, &regrows), "a one-byte starting buffer still takes the whole save");
+
+    // --- p_saveg.c composes the two decisions as the walks above do. Each
+    // aligned form measures the pad, asks its Padded form (which asks SaveFits
+    // with that pad), and only then moves save_p. Moving it first is the bug
+    // DOOM-0255 fixed: a file ending mid-alignment walks the cursor off the end.
+    {
+        const std::string src =
+            scrape_strip_code(scrape_read(DOOM_TESTS_ROOT "/p_saveg.c"));
+        const struct { const char* fn; const char* padded; const char* limit; } kForms[] = {
+            { "P_SaveNeedAligned", "P_SaveNeedPadded", "save_end" },
+            { "P_SaveRoomAligned", "P_SaveRoomPadded", "save_max" },
+        };
+        for (const auto& f : kForms)
+        {
+            std::string body, padded;
+            const bool found = scrape_body_of(src, f.fn, &body) &&
+                               scrape_body_of(src, f.padded, &padded);
+            const std::string who = std::string(f.fn) + ": ";
+            check(found, (who + "it and its Padded form are found in p_saveg.c").c_str());
+            if (!found) continue;
+            const size_t measure = scrape_call_pos(body, "SavePadBytes");
+            const size_t ask = scrape_call_pos(body, f.padded);
+            const size_t move = body.find("save_p += pad");
+            check(measure != std::string::npos && ask != std::string::npos &&
+                      move != std::string::npos && measure < ask && ask < move,
+                  (who + "measures the pad, asks SaveFits, then moves save_p").c_str());
+            check(padded.find(std::string("(size_t)(") + f.limit + " - save_p)") != std::string::npos &&
+                      padded.find("SaveFits (left, pad, count)") != std::string::npos,
+                  (who + "its Padded form asks SaveFits with the room left and the pad apart from count").c_str());
+        }
+    }
 
     return check_summary("save_bounds_test");
 }
