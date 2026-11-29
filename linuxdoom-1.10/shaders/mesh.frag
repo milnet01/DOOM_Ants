@@ -122,6 +122,10 @@ layout(set = 1, binding = 0) uniform sampler2D shadowMap;
 // (-sourcedlight, DOOM-0642), 2 drops every surface's own glow; -skyonly sets both.
 layout(set = 1, binding = 1) uniform ShadowUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } shadow;
 
+// Both builds light with the flashlight, whose cone is formulas.glsl's doomFlashlightCone
+// (DOOM-0388). Its functions are guarded, so the second include below adds nothing.
+#include "formulas/formulas.glsl"
+
 // DOOM-0273: derived surface detail on walls and flats (one-sample parallax + the derived
 // normal for the flashlight and point lights). Not in the weapon overlay build, which
 // draws only the psprite.
@@ -594,7 +598,7 @@ void main()
         vec3  toFrag = vWorldPos - eye;
         float fdist  = length(toFrag);
         vec3  fdir   = toFrag / max(fdist, 1e-4);             // eye -> fragment
-        float spot   = smoothstep(0.82, 0.92, dot(fdir, fwd));    // cone ~35->23 deg
+        float spot   = doomFlashlightCone(dot(fdir, fwd));        // cone ~35->23 deg (formulas.glsl)
         float fall   = clamp(1.0 - fdist / 1200.0, 0.0, 1.0);     // near-bright beam
         float facing = max(dot(shadeN, -fdir), 0.0);              // surface faces lamp
         float lit    = spot * fall * facing;

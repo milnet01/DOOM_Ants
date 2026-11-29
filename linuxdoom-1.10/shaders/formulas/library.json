@@ -1,0 +1,3505 @@
+{
+  "formulas": [
+    {
+      "category": "rendering",
+      "coefficients": {
+        "a": 2.509999990463257,
+        "b": 0.029999999329447746,
+        "c": 2.430000066757202,
+        "d": 0.5899999737739563,
+        "e": 0.14000000059604645
+      },
+      "default_coefficients": {
+        "a": 2.509999990463257,
+        "b": 0.029999999329447746,
+        "c": 2.430000066757202,
+        "d": 0.5899999737739563,
+        "e": 0.14000000059604645
+      },
+      "description": "ACES filmic tone mapping curve (Narkowicz fit). Maps HDR radiance to [0,1] LDR with film-like shoulder and toe.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "x"
+          },
+          "op": "/",
+          "right": {
+            "left": {
+              "var": "x"
+            },
+            "op": "+",
+            "right": 1.0
+          }
+        },
+        "full": {
+          "left": {
+            "left": {
+              "var": "x"
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "left": {
+                  "var": "a"
+                },
+                "op": "*",
+                "right": {
+                  "var": "x"
+                }
+              },
+              "op": "+",
+              "right": {
+                "var": "b"
+              }
+            }
+          },
+          "op": "/",
+          "right": {
+            "left": {
+              "left": {
+                "var": "x"
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "left": {
+                    "var": "c"
+                  },
+                  "op": "*",
+                  "right": {
+                    "var": "x"
+                  }
+                },
+                "op": "+",
+                "right": {
+                  "var": "d"
+                }
+              }
+            },
+            "op": "+",
+            "right": {
+              "var": "e"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "x",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "aces_tonemap",
+      "output": {
+        "type": "float"
+      },
+      "source": "Narkowicz 2015 ACES fit; matches scene.frag.glsl acesToneMap(). APPROXIMATE = Reinhard 2002"
+    },
+    {
+      "category": "denoise",
+      "coefficients": {
+        "k": 8.0,
+        "nMax": 16.0,
+        "nMin": 1.0
+      },
+      "default_coefficients": {
+        "k": 8.0,
+        "nMax": 16.0,
+        "nMin": 1.0
+      },
+      "description": "Variance-driven adaptive sample count (spp): n = clamp(floor(k*sqrt(variance) + 0.5), nMin, nMax). Engine template, not a published formula — fit k/nMin/nMax to captured per-pixel variance.",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "nMax"
+          },
+          "op": "min",
+          "right": {
+            "left": {
+              "var": "nMin"
+            },
+            "op": "max",
+            "right": {
+              "arg": {
+                "left": {
+                  "left": {
+                    "var": "k"
+                  },
+                  "op": "*",
+                  "right": {
+                    "arg": {
+                      "var": "variance"
+                    },
+                    "fn": "sqrt"
+                  }
+                },
+                "op": "+",
+                "right": 0.5
+              },
+              "fn": "floor"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "variance",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "adaptive_sample_count",
+      "output": {
+        "type": "float"
+      },
+      "source": "engine template — fit k/nMin/nMax to captured variance"
+    },
+    {
+      "category": "wind",
+      "coefficients": {
+        "Cd": 0.4699999988079071
+      },
+      "default_coefficients": {
+        "Cd": 0.4699999988079071
+      },
+      "description": "Aerodynamic drag force magnitude on a surface panel. Multiply result by surface normal for force vector.",
+      "expressions": {
+        "full": {
+          "left": 0.5,
+          "op": "*",
+          "right": {
+            "left": {
+              "var": "Cd"
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "var": "airDensity"
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "surfaceArea"
+                },
+                "op": "*",
+                "right": {
+                  "var": "vDotN"
+                }
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "vDotN",
+          "type": "float",
+          "unit": "m/s"
+        },
+        {
+          "default": 1.0,
+          "name": "surfaceArea",
+          "type": "float",
+          "unit": "m2"
+        },
+        {
+          "default": 1.225000023841858,
+          "name": "airDensity",
+          "type": "float",
+          "unit": "kg/m3"
+        }
+      ],
+      "name": "aerodynamic_drag",
+      "output": {
+        "type": "float",
+        "unit": "N"
+      },
+      "source": "Classical aerodynamics; matches cloth_simulator.cpp implementation"
+    },
+    {
+      "category": "audio",
+      "coefficients": {
+        "baseRateHz": 400.0,
+        "maxRateHz": 2200.0,
+        "slopeHzPerMps": 300.0
+      },
+      "default_coefficients": {
+        "baseRateHz": 400.0,
+        "maxRateHz": 2200.0,
+        "slopeHzPerMps": 300.0
+      },
+      "description": "Aggregate footstep/impact speed (m/s) -> PhISEM grain rate (Hz). Higher speed spawns more micro-impact grains.",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "maxRateHz"
+          },
+          "op": "min",
+          "right": {
+            "left": {
+              "var": "baseRateHz"
+            },
+            "op": "+",
+            "right": {
+              "left": {
+                "var": "slopeHzPerMps"
+              },
+              "op": "*",
+              "right": {
+                "var": "approachSpeed"
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.5,
+          "name": "approachSpeed",
+          "type": "float",
+          "unit": "m/s"
+        }
+      ],
+      "name": "aggregate_event_rate",
+      "output": {
+        "type": "float",
+        "unit": "Hz"
+      },
+      "source": "Procedural-audio bundle (design §5b/§9); Cook PhISEM stochastic event model. Seed coefficients; refine/validate in the Workbench."
+    },
+    {
+      "category": "water",
+      "coefficients": {
+        "alpha": 0.4000000059604645
+      },
+      "default_coefficients": {
+        "alpha": 0.4000000059604645
+      },
+      "description": "Beer-Lambert absorption law. Models exponential light attenuation through a medium (water, fog).",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "I0"
+          },
+          "op": "*",
+          "right": {
+            "left": {
+              "left": 1.0,
+              "op": "-",
+              "right": {
+                "left": {
+                  "var": "alpha"
+                },
+                "op": "*",
+                "right": {
+                  "var": "depth"
+                }
+              }
+            },
+            "op": "max",
+            "right": 0.0
+          }
+        },
+        "full": {
+          "left": {
+            "var": "I0"
+          },
+          "op": "*",
+          "right": {
+            "arg": {
+              "arg": {
+                "left": {
+                  "var": "alpha"
+                },
+                "op": "*",
+                "right": {
+                  "var": "depth"
+                }
+              },
+              "fn": "negate"
+            },
+            "fn": "exp"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "I0",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "name": "depth",
+          "type": "float",
+          "unit": "m"
+        }
+      ],
+      "name": "beer_lambert",
+      "output": {
+        "type": "float"
+      },
+      "source": "Beer-Lambert law; matches water.frag.glsl absorption"
+    },
+    {
+      "category": "post_processing",
+      "default_coefficients": {},
+      "description": "Quadratic soft-knee bloom extract weight: a colour multiplier, 0 below the knee, (peak-threshold)/peak above it.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "left": 0.0,
+            "op": "max",
+            "right": {
+              "left": {
+                "var": "peak"
+              },
+              "op": "-",
+              "right": {
+                "var": "threshold"
+              }
+            }
+          },
+          "op": "/",
+          "right": {
+            "left": {
+              "var": "peak"
+            },
+            "op": "max",
+            "right": 9.999999747378752e-05
+          }
+        },
+        "full": {
+          "left": {
+            "left": {
+              "left": {
+                "left": {
+                  "left": {
+                    "left": {
+                      "left": {
+                        "left": {
+                          "var": "peak"
+                        },
+                        "op": "-",
+                        "right": {
+                          "var": "threshold"
+                        }
+                      },
+                      "op": "+",
+                      "right": {
+                        "var": "knee"
+                      }
+                    },
+                    "op": "max",
+                    "right": 0.0
+                  },
+                  "op": "min",
+                  "right": {
+                    "left": 2.0,
+                    "op": "*",
+                    "right": {
+                      "var": "knee"
+                    }
+                  }
+                },
+                "op": "*",
+                "right": {
+                  "left": {
+                    "left": {
+                      "left": {
+                        "left": {
+                          "var": "peak"
+                        },
+                        "op": "-",
+                        "right": {
+                          "var": "threshold"
+                        }
+                      },
+                      "op": "+",
+                      "right": {
+                        "var": "knee"
+                      }
+                    },
+                    "op": "max",
+                    "right": 0.0
+                  },
+                  "op": "min",
+                  "right": {
+                    "left": 2.0,
+                    "op": "*",
+                    "right": {
+                      "var": "knee"
+                    }
+                  }
+                }
+              },
+              "op": "/",
+              "right": {
+                "left": {
+                  "left": 4.0,
+                  "op": "*",
+                  "right": {
+                    "var": "knee"
+                  }
+                },
+                "op": "+",
+                "right": 9.999999747378752e-05
+              }
+            },
+            "op": "max",
+            "right": {
+              "left": {
+                "var": "peak"
+              },
+              "op": "-",
+              "right": {
+                "var": "threshold"
+              }
+            }
+          },
+          "op": "/",
+          "right": {
+            "left": {
+              "var": "peak"
+            },
+            "op": "max",
+            "right": 9.999999747378752e-05
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "peak",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "threshold",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 0.5,
+          "name": "knee",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "bloom_knee_quadratic",
+      "output": {
+        "type": "float"
+      },
+      "source": "Quadratic soft knee (Unity/UE post-processing bloom prefilter); form as shipped in DOOM_Ants bloom_extract_*.comp"
+    },
+    {
+      "category": "post_processing",
+      "coefficients": {
+        "knee": 0.5,
+        "threshold": 1.0
+      },
+      "default_coefficients": {
+        "knee": 0.5,
+        "threshold": 1.0
+      },
+      "description": "Soft bloom threshold extraction with knee curve. Produces smooth transition instead of hard cutoff.",
+      "expressions": {
+        "approximate": {
+          "left": 0.0,
+          "op": "max",
+          "right": {
+            "left": {
+              "var": "luminance"
+            },
+            "op": "-",
+            "right": {
+              "var": "threshold"
+            }
+          }
+        },
+        "full": {
+          "left": {
+            "left": 0.0,
+            "op": "max",
+            "right": {
+              "left": {
+                "var": "luminance"
+              },
+              "op": "-",
+              "right": {
+                "var": "threshold"
+              }
+            }
+          },
+          "op": "/",
+          "right": {
+            "left": {
+              "left": {
+                "var": "luminance"
+              },
+              "op": "-",
+              "right": {
+                "var": "threshold"
+              }
+            },
+            "op": "+",
+            "right": {
+              "var": "knee"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "luminance",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "bloom_threshold",
+      "output": {
+        "type": "float"
+      },
+      "source": "Soft bloom knee from Karis 2014 (UE4 bloom); common in post-processing"
+    },
+    {
+      "category": "water",
+      "coefficients": {
+        "g": 9.8100004196167
+      },
+      "default_coefficients": {
+        "g": 9.8100004196167
+      },
+      "description": "Archimedes buoyancy force magnitude. Returns upward force on a partially or fully submerged object.",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "fluidDensity"
+          },
+          "op": "*",
+          "right": {
+            "left": {
+              "var": "submergedVolume"
+            },
+            "op": "*",
+            "right": {
+              "var": "g"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 997.0,
+          "name": "fluidDensity",
+          "type": "float",
+          "unit": "kg/m3"
+        },
+        {
+          "default": 1.0,
+          "name": "submergedVolume",
+          "type": "float",
+          "unit": "m3"
+        }
+      ],
+      "name": "buoyancy",
+      "output": {
+        "type": "float",
+        "unit": "N"
+      },
+      "source": "Archimedes' principle; matches environment_forces.cpp buoyancy"
+    },
+    {
+      "category": "water",
+      "default_coefficients": {},
+      "description": "Caustic intensity fade with depth below water surface. Returns 1.0 at surface, 0.0 at maxDepth.",
+      "expressions": {
+        "approximate": {
+          "arg": {
+            "left": 1.0,
+            "op": "-",
+            "right": {
+              "left": {
+                "var": "depth"
+              },
+              "op": "/",
+              "right": {
+                "var": "maxDepth"
+              }
+            }
+          },
+          "fn": "saturate"
+        },
+        "full": {
+          "left": 1.0,
+          "op": "-",
+          "right": {
+            "left": {
+              "left": {
+                "arg": {
+                  "left": {
+                    "var": "depth"
+                  },
+                  "op": "/",
+                  "right": {
+                    "var": "maxDepth"
+                  }
+                },
+                "fn": "saturate"
+              },
+              "op": "*",
+              "right": {
+                "arg": {
+                  "left": {
+                    "var": "depth"
+                  },
+                  "op": "/",
+                  "right": {
+                    "var": "maxDepth"
+                  }
+                },
+                "fn": "saturate"
+              }
+            },
+            "op": "*",
+            "right": {
+              "left": 3.0,
+              "op": "-",
+              "right": {
+                "left": 2.0,
+                "op": "*",
+                "right": {
+                  "arg": {
+                    "left": {
+                      "var": "depth"
+                    },
+                    "op": "/",
+                    "right": {
+                      "var": "maxDepth"
+                    }
+                  },
+                  "fn": "saturate"
+                }
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "depth",
+          "type": "float",
+          "unit": "m"
+        },
+        {
+          "default": 5.0,
+          "name": "maxDepth",
+          "type": "float",
+          "unit": "m"
+        }
+      ],
+      "name": "caustic_depth_fade",
+      "output": {
+        "type": "float"
+      },
+      "source": "Matches scene.frag.glsl smoothstep(0, 5, depthBelowWater) depth fade"
+    },
+    {
+      "category": "sampling",
+      "default_coefficients": {},
+      "description": "Cosine-weighted hemisphere sampling PDF for a diffuse bounce: pdf = cosTheta / pi (1/pi encoded as a literal; the AST has no pi constant). Upper hemisphere only — the caller masks cosTheta < 0 (PDF is 0 there).",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "cosTheta"
+          },
+          "op": "*",
+          "right": 0.3183099031448364
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "cosTheta",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "cosine_hemisphere_pdf",
+      "output": {
+        "type": "float"
+      },
+      "source": "Pharr, Jakob & Humphreys, Physically Based Rendering 4th ed (2023), App. A.5.3 — pdf = cosTheta/pi."
+    },
+    {
+      "category": "physics",
+      "coefficients": {
+        "mu": 0.5
+      },
+      "default_coefficients": {
+        "mu": 0.5
+      },
+      "description": "Coulomb friction model. Clamps tangential force to mu * normal_force. Returns the clamped tangential force.",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "Ft"
+          },
+          "op": "min",
+          "right": {
+            "left": {
+              "var": "mu"
+            },
+            "op": "*",
+            "right": {
+              "var": "Fn"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "Ft",
+          "type": "float",
+          "unit": "N"
+        },
+        {
+          "name": "Fn",
+          "type": "float",
+          "unit": "N"
+        }
+      ],
+      "name": "coulomb_friction",
+      "output": {
+        "type": "float",
+        "unit": "N"
+      },
+      "source": "Coulomb friction; matches cloth_simulator.h friction model"
+    },
+    {
+      "category": "camera",
+      "coefficients": {
+        "aperture": 2.799999952316284,
+        "focalLength": 0.05000000074505806,
+        "focusDistance": 5.0
+      },
+      "default_coefficients": {
+        "aperture": 2.799999952316284,
+        "focalLength": 0.05000000074505806,
+        "focusDistance": 5.0
+      },
+      "description": "Circle of confusion (CoC) diameter for depth of field. Returns the blur disk size for a given depth.",
+      "expressions": {
+        "approximate": {
+          "arg": {
+            "left": {
+              "left": {
+                "var": "aperture"
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "focusDistance"
+                },
+                "op": "-",
+                "right": {
+                  "var": "depth"
+                }
+              }
+            },
+            "op": "/",
+            "right": {
+              "var": "focusDistance"
+            }
+          },
+          "fn": "abs"
+        },
+        "full": {
+          "arg": {
+            "left": {
+              "left": {
+                "var": "aperture"
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "focalLength"
+                },
+                "op": "*",
+                "right": {
+                  "left": {
+                    "var": "focusDistance"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "depth"
+                  }
+                }
+              }
+            },
+            "op": "/",
+            "right": {
+              "left": {
+                "var": "depth"
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "focusDistance"
+                },
+                "op": "-",
+                "right": {
+                  "var": "focalLength"
+                }
+              }
+            }
+          },
+          "fn": "abs"
+        }
+      },
+      "inputs": [
+        {
+          "default": 5.0,
+          "name": "depth",
+          "type": "float",
+          "unit": "m"
+        }
+      ],
+      "name": "dof_coc",
+      "output": {
+        "type": "float",
+        "unit": "m"
+      },
+      "source": "Thin-lens CoC equation; standard depth of field model"
+    },
+    {
+      "category": "lighting",
+      "coefficients": {
+        "outerCutoff": 0.82,
+        "innerCutoff": 0.92
+      },
+      "default_coefficients": {
+        "outerCutoff": 0.82,
+        "innerCutoff": 0.92
+      },
+      "description": "DOOM_Ants' flashlight cone: smoothstep(outerCutoff, innerCutoff, cosTheta), 0 at the beam edge (~35 deg) to 1 in its core (~23 deg).",
+      "expressions": {
+        "full": {
+          "left": {
+            "left": {
+              "arg": {
+                "left": {
+                  "left": {
+                    "var": "cosTheta"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "outerCutoff"
+                  }
+                },
+                "op": "/",
+                "right": {
+                  "left": {
+                    "var": "innerCutoff"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "outerCutoff"
+                  }
+                }
+              },
+              "fn": "saturate"
+            },
+            "op": "*",
+            "right": {
+              "arg": {
+                "left": {
+                  "left": {
+                    "var": "cosTheta"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "outerCutoff"
+                  }
+                },
+                "op": "/",
+                "right": {
+                  "left": {
+                    "var": "innerCutoff"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "outerCutoff"
+                  }
+                }
+              },
+              "fn": "saturate"
+            }
+          },
+          "op": "*",
+          "right": {
+            "left": 3.0,
+            "op": "-",
+            "right": {
+              "left": 2.0,
+              "op": "*",
+              "right": {
+                "arg": {
+                  "left": {
+                    "left": {
+                      "var": "cosTheta"
+                    },
+                    "op": "-",
+                    "right": {
+                      "var": "outerCutoff"
+                    }
+                  },
+                  "op": "/",
+                  "right": {
+                    "left": {
+                      "var": "innerCutoff"
+                    },
+                    "op": "-",
+                    "right": {
+                      "var": "outerCutoff"
+                    }
+                  }
+                },
+                "fn": "saturate"
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 0.9,
+          "name": "cosTheta",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "doom_flashlight_cone",
+      "output": {
+        "type": "float"
+      },
+      "source": "DOOM_Ants' flashlight (DOOM-0044, DOOM-0170), as shipped in both 3D views."
+    },
+    {
+      "category": "denoise",
+      "coefficients": {
+        "aTight": 0.2,
+        "aRough": 0.03,
+        "roughLo": 0.4,
+        "roughHi": 0.8
+      },
+      "default_coefficients": {
+        "aTight": 0.2,
+        "aRough": 0.03,
+        "roughLo": 0.4,
+        "roughHi": 0.8
+      },
+      "description": "DOOM_Ants' temporal blend factor: alpha = max(floor, 1/n), floor = aTight + (aRough - aTight) * smoothstep(roughLo, roughHi, rough). n is the history length, at least 1. rough 1 gives the matte light's 0.03 floor; a tight specular lobe gets 0.2 (DOOM-0103, DOOM-0565).",
+      "expressions": {
+        "full": {
+          "left": {
+            "left": {
+              "var": "aTight"
+            },
+            "op": "+",
+            "right": {
+              "left": {
+                "left": {
+                  "var": "aRough"
+                },
+                "op": "-",
+                "right": {
+                  "var": "aTight"
+                }
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "left": {
+                    "arg": {
+                      "left": {
+                        "left": {
+                          "var": "rough"
+                        },
+                        "op": "-",
+                        "right": {
+                          "var": "roughLo"
+                        }
+                      },
+                      "op": "/",
+                      "right": {
+                        "left": {
+                          "var": "roughHi"
+                        },
+                        "op": "-",
+                        "right": {
+                          "var": "roughLo"
+                        }
+                      }
+                    },
+                    "fn": "saturate"
+                  },
+                  "op": "*",
+                  "right": {
+                    "arg": {
+                      "left": {
+                        "left": {
+                          "var": "rough"
+                        },
+                        "op": "-",
+                        "right": {
+                          "var": "roughLo"
+                        }
+                      },
+                      "op": "/",
+                      "right": {
+                        "left": {
+                          "var": "roughHi"
+                        },
+                        "op": "-",
+                        "right": {
+                          "var": "roughLo"
+                        }
+                      }
+                    },
+                    "fn": "saturate"
+                  }
+                },
+                "op": "*",
+                "right": {
+                  "left": 3.0,
+                  "op": "-",
+                  "right": {
+                    "left": 2.0,
+                    "op": "*",
+                    "right": {
+                      "arg": {
+                        "left": {
+                          "left": {
+                            "var": "rough"
+                          },
+                          "op": "-",
+                          "right": {
+                            "var": "roughLo"
+                          }
+                        },
+                        "op": "/",
+                        "right": {
+                          "left": {
+                            "var": "roughHi"
+                          },
+                          "op": "-",
+                          "right": {
+                            "var": "roughLo"
+                          }
+                        }
+                      },
+                      "fn": "saturate"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "op": "max",
+          "right": {
+            "left": 1.0,
+            "op": "/",
+            "right": {
+              "var": "n"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "n",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "rough",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "doom_temporal_alpha",
+      "output": {
+        "type": "float"
+      },
+      "source": "DOOM_Ants svgf_temporal.comp's shipped blend (SVGF, Schied et al. 2017, §4.1, with a roughness floor)."
+    },
+    {
+      "category": "animation",
+      "default_coefficients": {},
+      "description": "Penner easeInSine easing function. Slow start using cosine. Compare FULL (trig) vs APPROXIMATE (polynomial) in the workbench.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "left": 1.2330000400543213,
+            "op": "*",
+            "right": {
+              "left": {
+                "var": "t"
+              },
+              "op": "pow",
+              "right": 2.0
+            }
+          },
+          "op": "+",
+          "right": {
+            "left": -0.2329999953508377,
+            "op": "*",
+            "right": {
+              "left": {
+                "var": "t"
+              },
+              "op": "pow",
+              "right": 3.0
+            }
+          }
+        },
+        "full": {
+          "left": 1.0,
+          "op": "-",
+          "right": {
+            "arg": {
+              "left": {
+                "var": "t"
+              },
+              "op": "*",
+              "right": 1.570796251296997
+            },
+            "fn": "cos"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "t",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "ease_in_sine",
+      "output": {
+        "type": "float"
+      },
+      "source": "Robert Penner easing equations; matches easing.cpp easeInSine()"
+    },
+    {
+      "category": "denoise",
+      "coefficients": {
+        "eps": 0.0010000000474974513,
+        "sigmaZ": 1.0
+      },
+      "default_coefficients": {
+        "eps": 0.0010000000474974513,
+        "sigmaZ": 1.0
+      },
+      "description": "SVGF depth edge-stopping weight: w_z = exp(-|dz| / (sigmaZ*gradTerm + eps)). dz = |z_p - z_q|, gradTerm = |grad(z)·(p-q)|. Re-fit sigmaZ.",
+      "expressions": {
+        "full": {
+          "arg": {
+            "arg": {
+              "left": {
+                "var": "dz"
+              },
+              "op": "/",
+              "right": {
+                "left": {
+                  "left": {
+                    "var": "sigmaZ"
+                  },
+                  "op": "*",
+                  "right": {
+                    "var": "gradTerm"
+                  }
+                },
+                "op": "+",
+                "right": {
+                  "var": "eps"
+                }
+              }
+            },
+            "fn": "negate"
+          },
+          "fn": "exp"
+        }
+      },
+      "inputs": [
+        {
+          "name": "dz",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "gradTerm",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "edge_stopping_depth",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schied et al. 2017, Eq. 3."
+    },
+    {
+      "category": "denoise",
+      "coefficients": {
+        "eps": 0.0010000000474974513,
+        "sigmaL": 4.0
+      },
+      "default_coefficients": {
+        "eps": 0.0010000000474974513,
+        "sigmaL": 4.0
+      },
+      "description": "SVGF luminance edge-stopping weight: w_l = exp(-|dl| / (sigmaL*sqrt(gVar) + eps)). dl = |l_p - l_q|, gVar = 3x3-Gaussian-prefiltered luminance variance. Re-fit sigmaL (paper uses 4).",
+      "expressions": {
+        "full": {
+          "arg": {
+            "arg": {
+              "left": {
+                "var": "dl"
+              },
+              "op": "/",
+              "right": {
+                "left": {
+                  "left": {
+                    "var": "sigmaL"
+                  },
+                  "op": "*",
+                  "right": {
+                    "arg": {
+                      "var": "gVar"
+                    },
+                    "fn": "sqrt"
+                  }
+                },
+                "op": "+",
+                "right": {
+                  "var": "eps"
+                }
+              }
+            },
+            "fn": "negate"
+          },
+          "fn": "exp"
+        }
+      },
+      "inputs": [
+        {
+          "name": "dl",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "gVar",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "edge_stopping_luminance",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schied et al. 2017, Eq. 5."
+    },
+    {
+      "category": "denoise",
+      "coefficients": {
+        "sigmaN": 64.0
+      },
+      "default_coefficients": {
+        "sigmaN": 64.0
+      },
+      "description": "SVGF normal edge-stopping weight: w_n = pow(max(0, n_p·n_q), sigmaN). DOOM_Ants ships sigmaN 64 (the paper uses 128).",
+      "expressions": {
+        "full": {
+          "left": {
+            "left": 0.0,
+            "op": "max",
+            "right": {
+              "var": "ndot"
+            }
+          },
+          "op": "pow",
+          "right": {
+            "var": "sigmaN"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "ndot",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "edge_stopping_normal",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schied et al. 2017, Eq. 4."
+    },
+    {
+      "category": "lighting",
+      "coefficients": {
+        "density": 0.009999999776482582
+      },
+      "default_coefficients": {
+        "density": 0.009999999776482582
+      },
+      "description": "Exponential fog visibility factor. Returns [0,1] where 0 is fully fogged and 1 is fully clear.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "left": 1.0,
+            "op": "-",
+            "right": {
+              "left": {
+                "var": "density"
+              },
+              "op": "*",
+              "right": {
+                "var": "distance"
+              }
+            }
+          },
+          "op": "max",
+          "right": 0.0
+        },
+        "full": {
+          "arg": {
+            "arg": {
+              "left": {
+                "var": "density"
+              },
+              "op": "*",
+              "right": {
+                "var": "distance"
+              }
+            },
+            "fn": "negate"
+          },
+          "fn": "exp"
+        }
+      },
+      "inputs": [
+        {
+          "name": "distance",
+          "type": "float",
+          "unit": "m"
+        }
+      ],
+      "name": "exponential_fog",
+      "output": {
+        "type": "float"
+      },
+      "source": "Exponential fog model; common in real-time rendering"
+    },
+    {
+      "category": "camera",
+      "coefficients": {
+        "calibration": 1.2000000476837158
+      },
+      "default_coefficients": {
+        "calibration": 1.2000000476837158
+      },
+      "description": "EV-based exposure multiplier. Converts exposure value to a linear multiplier for HDR rendering. 1.2 = middle-grey calibration.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "left": 2.0,
+            "op": "pow",
+            "right": {
+              "arg": {
+                "var": "ev"
+              },
+              "fn": "negate"
+            }
+          },
+          "op": "*",
+          "right": 0.8330000042915344
+        },
+        "full": {
+          "left": 1.0,
+          "op": "/",
+          "right": {
+            "left": {
+              "left": 2.0,
+              "op": "pow",
+              "right": {
+                "var": "ev"
+              }
+            },
+            "op": "*",
+            "right": {
+              "var": "calibration"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "ev",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "exposure_ev",
+      "output": {
+        "type": "float"
+      },
+      "source": "Standard EV exposure model; matches camera exposure calculations"
+    },
+    {
+      "category": "animation",
+      "default_coefficients": {},
+      "description": "Negative exponential and its fast rational polynomial approximation. Used in spring-damper trajectory prediction. APPROXIMATE: Holden's rational polynomial (no exp() call).",
+      "expressions": {
+        "approximate": {
+          "left": 1.0,
+          "op": "/",
+          "right": {
+            "left": 1.0,
+            "op": "+",
+            "right": {
+              "left": {
+                "var": "x"
+              },
+              "op": "+",
+              "right": {
+                "left": {
+                  "left": 0.47999998927116394,
+                  "op": "*",
+                  "right": {
+                    "left": {
+                      "var": "x"
+                    },
+                    "op": "pow",
+                    "right": 2.0
+                  }
+                },
+                "op": "+",
+                "right": {
+                  "left": 0.23499999940395355,
+                  "op": "*",
+                  "right": {
+                    "left": {
+                      "var": "x"
+                    },
+                    "op": "pow",
+                    "right": 3.0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "full": {
+          "arg": {
+            "arg": {
+              "var": "x"
+            },
+            "fn": "negate"
+          },
+          "fn": "exp"
+        }
+      },
+      "inputs": [
+        {
+          "name": "x",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "fast_neg_exp",
+      "output": {
+        "type": "float"
+      },
+      "source": "Daniel Holden 'Spring-It-On' (2020); matches trajectory_predictor.cpp fastNegexp()"
+    },
+    {
+      "category": "water",
+      "coefficients": {
+        "F0": 0.019999999552965164
+      },
+      "default_coefficients": {
+        "F0": 0.019999999552965164
+      },
+      "description": "Schlick approximation of Fresnel reflectance. F0=0.02 for water (n=1.33).",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "F0"
+          },
+          "op": "+",
+          "right": {
+            "left": {
+              "left": 1.0,
+              "op": "-",
+              "right": {
+                "var": "F0"
+              }
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "left": 1.0,
+                "op": "-",
+                "right": {
+                  "var": "cosTheta"
+                }
+              },
+              "op": "pow",
+              "right": 3.0
+            }
+          }
+        },
+        "full": {
+          "left": {
+            "var": "F0"
+          },
+          "op": "+",
+          "right": {
+            "left": {
+              "left": 1.0,
+              "op": "-",
+              "right": {
+                "var": "F0"
+              }
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "left": 1.0,
+                "op": "-",
+                "right": {
+                  "var": "cosTheta"
+                }
+              },
+              "op": "pow",
+              "right": 5.0
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "cosTheta",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "fresnel_schlick",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schlick 1994; matches water.frag.glsl implementation"
+    },
+    {
+      "category": "lighting",
+      "default_coefficients": {},
+      "description": "Schlick Fresnel with F0 as an input: F(cosTheta, f0).",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "f0"
+          },
+          "op": "+",
+          "right": {
+            "left": {
+              "left": 1.0,
+              "op": "-",
+              "right": {
+                "var": "f0"
+              }
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "left": 1.0,
+                "op": "-",
+                "right": {
+                  "var": "cosTheta"
+                }
+              },
+              "op": "pow",
+              "right": 5.0
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "cosTheta",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 0.03999999910593033,
+          "name": "f0",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "fresnel_schlick_f0",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schlick 1994"
+    },
+    {
+      "category": "lighting",
+      "default_coefficients": {},
+      "description": "Schlick Fresnel with a colour F0: F(cosTheta, f0) for a vec3 f0, e.g. mix(vec3(0.04), albedo, metallic).",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "f0"
+          },
+          "op": "+",
+          "right": {
+            "left": {
+              "left": 1.0,
+              "op": "-",
+              "right": {
+                "var": "f0"
+              }
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "left": 1.0,
+                "op": "-",
+                "right": {
+                  "var": "cosTheta"
+                }
+              },
+              "op": "pow",
+              "right": 5.0
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "cosTheta",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 0.03999999910593033,
+          "name": "f0",
+          "type": "vec3",
+          "unit": ""
+        }
+      ],
+      "name": "fresnel_schlick_metallic",
+      "output": {
+        "type": "vec3"
+      },
+      "source": "Schlick 1994; F0 from albedo per the metallic workflow (Karis 2013)"
+    },
+    {
+      "category": "water",
+      "coefficients": {
+        "amplitude": 0.5,
+        "k": 1.0,
+        "omega": 1.0,
+        "phase": 0.0
+      },
+      "default_coefficients": {
+        "amplitude": 0.5,
+        "k": 1.0,
+        "omega": 1.0,
+        "phase": 0.0
+      },
+      "description": "Single Gerstner wave displacement (vertical component). Sum multiple waves for realistic water surface.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "amplitude"
+          },
+          "op": "*",
+          "right": {
+            "arg": {
+              "left": {
+                "left": {
+                  "left": {
+                    "var": "k"
+                  },
+                  "op": "*",
+                  "right": {
+                    "var": "x"
+                  }
+                },
+                "op": "-",
+                "right": {
+                  "left": {
+                    "var": "omega"
+                  },
+                  "op": "*",
+                  "right": {
+                    "var": "t"
+                  }
+                }
+              },
+              "op": "+",
+              "right": {
+                "var": "phase"
+              }
+            },
+            "fn": "cos"
+          }
+        },
+        "full": {
+          "left": {
+            "var": "amplitude"
+          },
+          "op": "*",
+          "right": {
+            "arg": {
+              "left": {
+                "left": {
+                  "left": {
+                    "var": "k"
+                  },
+                  "op": "*",
+                  "right": {
+                    "var": "x"
+                  }
+                },
+                "op": "-",
+                "right": {
+                  "left": {
+                    "var": "omega"
+                  },
+                  "op": "*",
+                  "right": {
+                    "var": "t"
+                  }
+                }
+              },
+              "op": "+",
+              "right": {
+                "var": "phase"
+              }
+            },
+            "fn": "sin"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "x",
+          "type": "float",
+          "unit": "m"
+        },
+        {
+          "name": "t",
+          "type": "float",
+          "unit": "s"
+        }
+      ],
+      "name": "gerstner_wave",
+      "output": {
+        "type": "float",
+        "unit": "m"
+      },
+      "source": "Gerstner wave equation; matches water_surface.h Wave config"
+    },
+    {
+      "category": "lighting",
+      "coefficients": {
+        "alpha": 0.25
+      },
+      "default_coefficients": {
+        "alpha": 0.25
+      },
+      "description": "GGX / Trowbridge-Reitz normal distribution function (NDF). Core of the Cook-Torrance specular BRDF. alpha = roughness^2.",
+      "expressions": {
+        "full": {
+          "left": {
+            "left": {
+              "var": "alpha"
+            },
+            "op": "pow",
+            "right": 2.0
+          },
+          "op": "/",
+          "right": {
+            "left": 3.1415927410125732,
+            "op": "*",
+            "right": {
+              "left": {
+                "left": {
+                  "left": {
+                    "left": {
+                      "var": "NdotH"
+                    },
+                    "op": "pow",
+                    "right": 2.0
+                  },
+                  "op": "*",
+                  "right": {
+                    "left": {
+                      "left": {
+                        "var": "alpha"
+                      },
+                      "op": "pow",
+                      "right": 2.0
+                    },
+                    "op": "-",
+                    "right": 1.0
+                  }
+                },
+                "op": "+",
+                "right": 1.0
+              },
+              "op": "pow",
+              "right": 2.0
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "NdotH",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "ggx_distribution",
+      "output": {
+        "type": "float"
+      },
+      "source": "GGX (Trowbridge-Reitz 1975, Walter et al. 2007); matches scene.frag.glsl distributionGGX()"
+    },
+    {
+      "category": "lighting",
+      "default_coefficients": {},
+      "description": "GGX / Trowbridge-Reitz NDF with alpha as an input: D(NdotH, alpha), alpha = roughness^2.",
+      "expressions": {
+        "full": {
+          "left": {
+            "left": {
+              "var": "alpha"
+            },
+            "op": "*",
+            "right": {
+              "var": "alpha"
+            }
+          },
+          "op": "/",
+          "right": {
+            "left": 3.1415927410125732,
+            "op": "*",
+            "right": {
+              "left": {
+                "left": {
+                  "left": {
+                    "left": {
+                      "var": "NdotH"
+                    },
+                    "op": "*",
+                    "right": {
+                      "var": "NdotH"
+                    }
+                  },
+                  "op": "*",
+                  "right": {
+                    "left": {
+                      "left": {
+                        "var": "alpha"
+                      },
+                      "op": "*",
+                      "right": {
+                        "var": "alpha"
+                      }
+                    },
+                    "op": "-",
+                    "right": 1.0
+                  }
+                },
+                "op": "+",
+                "right": 1.0
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "left": {
+                    "left": {
+                      "var": "NdotH"
+                    },
+                    "op": "*",
+                    "right": {
+                      "var": "NdotH"
+                    }
+                  },
+                  "op": "*",
+                  "right": {
+                    "left": {
+                      "left": {
+                        "var": "alpha"
+                      },
+                      "op": "*",
+                      "right": {
+                        "var": "alpha"
+                      }
+                    },
+                    "op": "-",
+                    "right": 1.0
+                  }
+                },
+                "op": "+",
+                "right": 1.0
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "NdotH",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 0.25,
+          "name": "alpha",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "ggx_distribution_param",
+      "output": {
+        "type": "float"
+      },
+      "source": "GGX (Trowbridge-Reitz 1975, Walter et al. 2007)"
+    },
+    {
+      "category": "sampling",
+      "default_coefficients": {},
+      "description": "GGX visible-normal (VNDF) sampling PDF of the reflected direction: pdf(L) = G1 * D / (4 * NdotV). Reflection lobe, single-scattering, isotropic. Supply G1 (Smith masking for V) and D (GGX NDF at H) from the shipped schlick_geometry / ggx_distribution templates. Roughness remap alpha = perceptualRoughness^2 is the caller's.",
+      "expressions": {
+        "full": {
+          "left": {
+            "left": {
+              "var": "G1"
+            },
+            "op": "*",
+            "right": {
+              "var": "D"
+            }
+          },
+          "op": "/",
+          "right": {
+            "left": 4.0,
+            "op": "*",
+            "right": {
+              "var": "NdotV"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "G1",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "D",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "NdotV",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "ggx_vndf_pdf",
+      "output": {
+        "type": "float"
+      },
+      "source": "Heitz, 'Sampling the GGX Distribution of Visible Normals', JCGT 7(4) 2018 (D_visible, Eq. 3); Walter et al., EGSR 2007 (reflection Jacobian 1/(4|V·H|))."
+    },
+    {
+      "category": "terrain",
+      "coefficients": {
+        "blendSharpness": 0.10000000149011612
+      },
+      "default_coefficients": {
+        "blendSharpness": 0.10000000149011612
+      },
+      "description": "Height-based texture blending for terrain. Produces more natural transitions than linear blending by using height data.",
+      "expressions": {
+        "approximate": {
+          "else": 0.0,
+          "if": {
+            "left": 0.0,
+            "op": "max",
+            "right": {
+              "left": {
+                "left": {
+                  "var": "heightA"
+                },
+                "op": "-",
+                "right": {
+                  "var": "heightB"
+                }
+              },
+              "op": "+",
+              "right": {
+                "var": "blendFactor"
+              }
+            }
+          },
+          "then": 1.0
+        },
+        "full": {
+          "arg": {
+            "left": {
+              "left": {
+                "left": {
+                  "var": "heightA"
+                },
+                "op": "-",
+                "right": {
+                  "var": "heightB"
+                }
+              },
+              "op": "+",
+              "right": {
+                "var": "blendFactor"
+              }
+            },
+            "op": "/",
+            "right": {
+              "var": "blendSharpness"
+            }
+          },
+          "fn": "saturate"
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "heightA",
+          "type": "float",
+          "unit": "m"
+        },
+        {
+          "name": "heightB",
+          "type": "float",
+          "unit": "m"
+        },
+        {
+          "default": 0.5,
+          "name": "blendFactor",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "height_blend",
+      "output": {
+        "type": "float"
+      },
+      "source": "Height-based blending from GPU Gems 3; common terrain rendering technique"
+    },
+    {
+      "category": "physics",
+      "coefficients": {
+        "k": 100.0
+      },
+      "default_coefficients": {
+        "k": 100.0
+      },
+      "description": "Hooke's law spring force. Negative sign indicates restoring force toward rest length.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "k"
+          },
+          "op": "*",
+          "right": {
+            "arg": {
+              "left": {
+                "var": "x"
+              },
+              "op": "-",
+              "right": {
+                "var": "restLength"
+              }
+            },
+            "fn": "abs"
+          }
+        },
+        "full": {
+          "arg": {
+            "left": {
+              "var": "k"
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "var": "x"
+              },
+              "op": "-",
+              "right": {
+                "var": "restLength"
+              }
+            }
+          },
+          "fn": "negate"
+        }
+      },
+      "inputs": [
+        {
+          "name": "x",
+          "type": "float",
+          "unit": "m"
+        },
+        {
+          "default": 1.0,
+          "name": "restLength",
+          "type": "float",
+          "unit": "m"
+        }
+      ],
+      "name": "hooke_spring",
+      "output": {
+        "type": "float",
+        "unit": "N"
+      },
+      "source": "Hooke's law; used in cloth XPBD solver distance constraints"
+    },
+    {
+      "category": "audio",
+      "coefficients": {
+        "decayPerMps": 0.4000000059604645
+      },
+      "default_coefficients": {
+        "decayPerMps": 0.4000000059604645
+      },
+      "description": "Impact approach speed (m/s) -> linear loudness gain [0,1]. Saturating; drives procedural strike amplitude.",
+      "expressions": {
+        "full": {
+          "arg": {
+            "left": 1.0,
+            "op": "-",
+            "right": {
+              "arg": {
+                "arg": {
+                  "left": {
+                    "var": "approachSpeed"
+                  },
+                  "op": "*",
+                  "right": {
+                    "var": "decayPerMps"
+                  }
+                },
+                "fn": "negate"
+              },
+              "fn": "exp"
+            }
+          },
+          "fn": "saturate"
+        }
+      },
+      "inputs": [
+        {
+          "default": 2.0,
+          "name": "approachSpeed",
+          "type": "float",
+          "unit": "m/s"
+        }
+      ],
+      "name": "impact_loudness_gain",
+      "output": {
+        "type": "float",
+        "unit": "gain"
+      },
+      "source": "Procedural-audio bundle (design §9); perceptual loudness rises with impact velocity (Lloyd et al. I3D 2011). Seed coefficient; refine/validate in the Workbench against listening references."
+    },
+    {
+      "category": "audio",
+      "coefficients": {
+        "basePitch": 0.8500000238418579,
+        "pitchDecayPerMps": 0.30000001192092896,
+        "pitchRange": 0.4000000059604645
+      },
+      "default_coefficients": {
+        "basePitch": 0.8500000238418579,
+        "pitchDecayPerMps": 0.30000001192092896,
+        "pitchRange": 0.4000000059604645
+      },
+      "description": "Impact approach speed (m/s) -> pitch multiplier (~0.85..1.25). Harder strikes ring brighter.",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "basePitch"
+          },
+          "op": "+",
+          "right": {
+            "left": {
+              "var": "pitchRange"
+            },
+            "op": "*",
+            "right": {
+              "left": 1.0,
+              "op": "-",
+              "right": {
+                "arg": {
+                  "arg": {
+                    "left": {
+                      "var": "approachSpeed"
+                    },
+                    "op": "*",
+                    "right": {
+                      "var": "pitchDecayPerMps"
+                    }
+                  },
+                  "fn": "negate"
+                },
+                "fn": "exp"
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 2.0,
+          "name": "approachSpeed",
+          "type": "float",
+          "unit": "m/s"
+        }
+      ],
+      "name": "impact_pitch_scale",
+      "output": {
+        "type": "float",
+        "unit": "multiplier"
+      },
+      "source": "Procedural-audio bundle (design §9). Seed coefficients; refine/validate in the Workbench."
+    },
+    {
+      "category": "lighting",
+      "coefficients": {
+        "constant": 1.0,
+        "linear": 0.09000000357627869,
+        "quadratic": 0.03200000151991844
+      },
+      "default_coefficients": {
+        "constant": 1.0,
+        "linear": 0.09000000357627869,
+        "quadratic": 0.03200000151991844
+      },
+      "description": "Light attenuation with configurable constant, linear, and quadratic terms. Standard OpenGL attenuation model.",
+      "expressions": {
+        "approximate": {
+          "left": 1.0,
+          "op": "/",
+          "right": {
+            "left": 1.0,
+            "op": "+",
+            "right": {
+              "left": {
+                "var": "quadratic"
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "distance"
+                },
+                "op": "pow",
+                "right": 2.0
+              }
+            }
+          }
+        },
+        "full": {
+          "left": 1.0,
+          "op": "/",
+          "right": {
+            "left": {
+              "var": "constant"
+            },
+            "op": "+",
+            "right": {
+              "left": {
+                "left": {
+                  "var": "linear"
+                },
+                "op": "*",
+                "right": {
+                  "var": "distance"
+                }
+              },
+              "op": "+",
+              "right": {
+                "left": {
+                  "var": "quadratic"
+                },
+                "op": "*",
+                "right": {
+                  "left": {
+                    "var": "distance"
+                  },
+                  "op": "pow",
+                  "right": 2.0
+                }
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "distance",
+          "type": "float",
+          "unit": "m"
+        }
+      ],
+      "name": "inverse_square_falloff",
+      "output": {
+        "type": "float"
+      },
+      "source": "Standard OpenGL attenuation; matches scene.frag.glsl"
+    },
+    {
+      "category": "color",
+      "default_coefficients": {},
+      "description": "linear → sRGB encode (one channel, [0,1]). FULL: c <= 0.0031308 ? 12.92*c : 1.055*pow(c, 1/2.4) - 0.055. APPROXIMATE: pow(c, 1/2.2). Predicate max(0, 0.0031308-c) is nonzero (true) for c < 0.0031308.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "c"
+          },
+          "op": "pow",
+          "right": 0.45454543828964233
+        },
+        "full": {
+          "else": {
+            "left": {
+              "left": 1.0549999475479126,
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "c"
+                },
+                "op": "pow",
+                "right": 0.4166666567325592
+              }
+            },
+            "op": "-",
+            "right": 0.054999999701976776
+          },
+          "if": {
+            "left": 0.0,
+            "op": "max",
+            "right": {
+              "left": 0.0031308000907301903,
+              "op": "-",
+              "right": {
+                "var": "c"
+              }
+            }
+          },
+          "then": {
+            "left": 12.920000076293945,
+            "op": "*",
+            "right": {
+              "var": "c"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "c",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "linear_to_srgb",
+      "output": {
+        "type": "float"
+      },
+      "source": "IEC 61966-2-1:1999; exponent 1/2.4 = 0.41666…."
+    },
+    {
+      "category": "sampling",
+      "default_coefficients": {},
+      "description": "Multiple-importance-sampling weight for two strategies (single sample each). FULL: power heuristic beta=2, w = pdfA^2 / (pdfA^2 + pdfB^2). APPROXIMATE: balance heuristic, w = pdfA / (pdfA + pdfB). The two strategies' weights sum to 1; vanishes where pdfA is 0.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "pdfA"
+          },
+          "op": "/",
+          "right": {
+            "left": {
+              "var": "pdfA"
+            },
+            "op": "+",
+            "right": {
+              "var": "pdfB"
+            }
+          }
+        },
+        "full": {
+          "left": {
+            "left": {
+              "var": "pdfA"
+            },
+            "op": "pow",
+            "right": 2.0
+          },
+          "op": "/",
+          "right": {
+            "left": {
+              "left": {
+                "var": "pdfA"
+              },
+              "op": "pow",
+              "right": 2.0
+            },
+            "op": "+",
+            "right": {
+              "left": {
+                "var": "pdfB"
+              },
+              "op": "pow",
+              "right": 2.0
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "pdfA",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "pdfB",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "mis_power_heuristic",
+      "output": {
+        "type": "float"
+      },
+      "source": "Veach & Guibas, 'Optimally Combining Sampling Techniques for Monte Carlo Rendering', SIGGRAPH '95, Eq. 14 (power), §3.3 (balance)."
+    },
+    {
+      "category": "pathtrace",
+      "coefficients": {
+        "pMax": 0.949999988079071,
+        "pMin": 0.05000000074505806
+      },
+      "default_coefficients": {
+        "pMax": 0.949999988079071,
+        "pMin": 0.05000000074505806
+      },
+      "description": "Russian-roulette path survival probability: p = clamp(maxThroughput, pMin, pMax). Common engine variant (max-channel + two-sided clamp). PBRT §14.5.4 uses luminance + a single floor q=max(0.05,1-lum). RR stays unbiased but adds variance — apply only after early bounces (e.g. depth > 3). Survivors rescale throughput by 1/p (caller's job). maxThroughput = max(throughput.rgb) is a vec3 reduction outside the AST.",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "pMax"
+          },
+          "op": "min",
+          "right": {
+            "left": {
+              "var": "pMin"
+            },
+            "op": "max",
+            "right": {
+              "var": "maxThroughput"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "maxThroughput",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "rr_survival",
+      "output": {
+        "type": "float"
+      },
+      "source": "Arvo & Kirk, 'Particle Transport and Image Synthesis', SIGGRAPH '90; PBRT §13.7 / §14.5.4 (PBRT form differs — see description)."
+    },
+    {
+      "category": "lighting",
+      "coefficients": {
+        "k": 0.125
+      },
+      "default_coefficients": {
+        "k": 0.125
+      },
+      "description": "Schlick-GGX geometry function (one side of Smith's method). k=(roughness+1)^2/8 for direct, k=roughness^2/2 for IBL.",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "NdotV"
+          },
+          "op": "/",
+          "right": {
+            "left": {
+              "left": {
+                "var": "NdotV"
+              },
+              "op": "*",
+              "right": {
+                "left": 1.0,
+                "op": "-",
+                "right": {
+                  "var": "k"
+                }
+              }
+            },
+            "op": "+",
+            "right": {
+              "var": "k"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "NdotV",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "schlick_geometry",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schlick 1994, applied to GGX (Karis 2013); matches scene.frag.glsl geometrySchlickGGX()"
+    },
+    {
+      "category": "lighting",
+      "default_coefficients": {},
+      "description": "Height-correlated Smith GGX visibility V(NdotV, NdotL, alpha), alpha = roughness^2. Includes 1/(4 NdotV NdotL): specular = D * V * F.",
+      "expressions": {
+        "approximate": {
+          "left": 0.5,
+          "op": "/",
+          "right": {
+            "left": {
+              "left": 2.0,
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "NdotL"
+                },
+                "op": "*",
+                "right": {
+                  "var": "NdotV"
+                }
+              }
+            },
+            "op": "+",
+            "right": {
+              "left": {
+                "left": {
+                  "left": {
+                    "var": "NdotL"
+                  },
+                  "op": "+",
+                  "right": {
+                    "var": "NdotV"
+                  }
+                },
+                "op": "-",
+                "right": {
+                  "left": 2.0,
+                  "op": "*",
+                  "right": {
+                    "left": {
+                      "var": "NdotL"
+                    },
+                    "op": "*",
+                    "right": {
+                      "var": "NdotV"
+                    }
+                  }
+                }
+              },
+              "op": "*",
+              "right": {
+                "var": "alpha"
+              }
+            }
+          }
+        },
+        "full": {
+          "left": 0.5,
+          "op": "/",
+          "right": {
+            "left": {
+              "left": {
+                "var": "NdotL"
+              },
+              "op": "*",
+              "right": {
+                "arg": {
+                  "left": {
+                    "left": {
+                      "left": {
+                        "var": "NdotV"
+                      },
+                      "op": "*",
+                      "right": {
+                        "var": "NdotV"
+                      }
+                    },
+                    "op": "*",
+                    "right": {
+                      "left": 1.0,
+                      "op": "-",
+                      "right": {
+                        "left": {
+                          "var": "alpha"
+                        },
+                        "op": "*",
+                        "right": {
+                          "var": "alpha"
+                        }
+                      }
+                    }
+                  },
+                  "op": "+",
+                  "right": {
+                    "left": {
+                      "var": "alpha"
+                    },
+                    "op": "*",
+                    "right": {
+                      "var": "alpha"
+                    }
+                  }
+                },
+                "fn": "sqrt"
+              }
+            },
+            "op": "+",
+            "right": {
+              "left": {
+                "var": "NdotV"
+              },
+              "op": "*",
+              "right": {
+                "arg": {
+                  "left": {
+                    "left": {
+                      "left": {
+                        "var": "NdotL"
+                      },
+                      "op": "*",
+                      "right": {
+                        "var": "NdotL"
+                      }
+                    },
+                    "op": "*",
+                    "right": {
+                      "left": 1.0,
+                      "op": "-",
+                      "right": {
+                        "left": {
+                          "var": "alpha"
+                        },
+                        "op": "*",
+                        "right": {
+                          "var": "alpha"
+                        }
+                      }
+                    }
+                  },
+                  "op": "+",
+                  "right": {
+                    "left": {
+                      "var": "alpha"
+                    },
+                    "op": "*",
+                    "right": {
+                      "var": "alpha"
+                    }
+                  }
+                },
+                "fn": "sqrt"
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "NdotV",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "NdotL",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 0.25,
+          "name": "alpha",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "smith_ggx_visibility",
+      "output": {
+        "type": "float"
+      },
+      "source": "Heitz, 'Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs', JCGT 3(2) 2014; approximation: Hammon, 'PBR Diffuse Lighting for GGX+Smith Microsurfaces', GDC 2017"
+    },
+    {
+      "category": "lighting",
+      "coefficients": {
+        "innerCutoff": 0.9659000039100647,
+        "outerCutoff": 0.9063000082969666
+      },
+      "default_coefficients": {
+        "innerCutoff": 0.9659000039100647,
+        "outerCutoff": 0.9063000082969666
+      },
+      "description": "Spot light cone intensity falloff. Returns 1.0 inside the inner cone, 0.0 outside the outer cone, smooth blend between.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "left": {
+              "arg": {
+                "left": {
+                  "left": {
+                    "var": "theta"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "outerCutoff"
+                  }
+                },
+                "op": "/",
+                "right": {
+                  "left": {
+                    "var": "innerCutoff"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "outerCutoff"
+                  }
+                }
+              },
+              "fn": "saturate"
+            },
+            "op": "*",
+            "right": {
+              "arg": {
+                "left": {
+                  "left": {
+                    "var": "theta"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "outerCutoff"
+                  }
+                },
+                "op": "/",
+                "right": {
+                  "left": {
+                    "var": "innerCutoff"
+                  },
+                  "op": "-",
+                  "right": {
+                    "var": "outerCutoff"
+                  }
+                }
+              },
+              "fn": "saturate"
+            }
+          },
+          "op": "*",
+          "right": {
+            "left": 3.0,
+            "op": "-",
+            "right": {
+              "left": 2.0,
+              "op": "*",
+              "right": {
+                "arg": {
+                  "left": {
+                    "left": {
+                      "var": "theta"
+                    },
+                    "op": "-",
+                    "right": {
+                      "var": "outerCutoff"
+                    }
+                  },
+                  "op": "/",
+                  "right": {
+                    "left": {
+                      "var": "innerCutoff"
+                    },
+                    "op": "-",
+                    "right": {
+                      "var": "outerCutoff"
+                    }
+                  }
+                },
+                "fn": "saturate"
+              }
+            }
+          }
+        },
+        "full": {
+          "arg": {
+            "left": {
+              "left": {
+                "var": "theta"
+              },
+              "op": "-",
+              "right": {
+                "var": "outerCutoff"
+              }
+            },
+            "op": "/",
+            "right": {
+              "left": {
+                "var": "innerCutoff"
+              },
+              "op": "-",
+              "right": {
+                "var": "outerCutoff"
+              }
+            }
+          },
+          "fn": "saturate"
+        }
+      },
+      "inputs": [
+        {
+          "default": 0.949999988079071,
+          "name": "theta",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "spot_cone_falloff",
+      "output": {
+        "type": "float"
+      },
+      "source": "Standard spot light model; matches scene.frag.glsl spot calculation"
+    },
+    {
+      "category": "color",
+      "default_coefficients": {},
+      "description": "sRGB → linear decode (one channel, [0,1]). FULL: c <= 0.04045 ? c/12.92 : pow((c+0.055)/1.055, 2.4). APPROXIMATE: pow(c, 2.2). Predicate max(0, 0.04045-c) is nonzero (true) for c < 0.04045; the equality point lands on the high branch, matching the standard's > boundary.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "c"
+          },
+          "op": "pow",
+          "right": 2.200000047683716
+        },
+        "full": {
+          "else": {
+            "left": {
+              "left": {
+                "left": {
+                  "var": "c"
+                },
+                "op": "+",
+                "right": 0.054999999701976776
+              },
+              "op": "/",
+              "right": 1.0549999475479126
+            },
+            "op": "pow",
+            "right": 2.4000000953674316
+          },
+          "if": {
+            "left": 0.0,
+            "op": "max",
+            "right": {
+              "left": 0.040449999272823334,
+              "op": "-",
+              "right": {
+                "var": "c"
+              }
+            }
+          },
+          "then": {
+            "left": {
+              "var": "c"
+            },
+            "op": "/",
+            "right": 12.920000076293945
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "c",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "srgb_to_linear",
+      "output": {
+        "type": "float"
+      },
+      "source": "IEC 61966-2-1:1999; W3C CSS Color 4 reference code. Rounded breakpoint 0.04045 (= 12.92·0.0031308). Not perfectly C1 / not an exact inverse of the encode — use rounded IEC constants."
+    },
+    {
+      "category": "wind",
+      "coefficients": {
+        "mu": 1.809999957913533e-05
+      },
+      "default_coefficients": {
+        "mu": 1.809999957913533e-05
+      },
+      "description": "Stokes drag for small spherical particles at low Reynolds number. Valid for dust, rain drops, small debris.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "mu"
+          },
+          "op": "*",
+          "right": {
+            "left": {
+              "var": "radius"
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "var": "velocity"
+              },
+              "op": "*",
+              "right": 18.850000381469727
+            }
+          }
+        },
+        "full": {
+          "left": 6.0,
+          "op": "*",
+          "right": {
+            "left": 3.1415927410125732,
+            "op": "*",
+            "right": {
+              "left": {
+                "var": "mu"
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "radius"
+                },
+                "op": "*",
+                "right": {
+                  "var": "velocity"
+                }
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "velocity",
+          "type": "float",
+          "unit": "m/s"
+        },
+        {
+          "default": 0.0010000000474974513,
+          "name": "radius",
+          "type": "float",
+          "unit": "m"
+        }
+      ],
+      "name": "stokes_drag",
+      "output": {
+        "type": "float",
+        "unit": "N"
+      },
+      "source": "Stokes' law (1851); valid for Re < 1"
+    },
+    {
+      "category": "denoise",
+      "coefficients": {
+        "aMin": 0.20000000298023224
+      },
+      "default_coefficients": {
+        "aMin": 0.20000000298023224
+      },
+      "description": "Temporal exponential-moving-average blend factor with a floor: alpha = max(aMin, 1/(n+1)). n is the accumulated history length; at n=0 alpha=1 (full reset on a disocclusion). Re-fit aMin to taste (SVGF uses 0.2).",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "aMin"
+          },
+          "op": "max",
+          "right": {
+            "left": 1.0,
+            "op": "/",
+            "right": {
+              "left": {
+                "var": "n"
+              },
+              "op": "+",
+              "right": 1.0
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "n",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "temporal_alpha",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schied et al., 'Spatiotemporal Variance-Guided Filtering', HPG '17, §4.1 (temporal integration; disocclusion → alpha=1)."
+    },
+    {
+      "category": "physics",
+      "coefficients": {
+        "Cd": 0.4699999988079071,
+        "g": 9.8100004196167
+      },
+      "default_coefficients": {
+        "Cd": 0.4699999988079071,
+        "g": 9.8100004196167
+      },
+      "description": "Terminal velocity of a falling object in a fluid. Balances gravitational and drag forces.",
+      "expressions": {
+        "full": {
+          "arg": {
+            "left": {
+              "left": 2.0,
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "mass"
+                },
+                "op": "*",
+                "right": {
+                  "var": "g"
+                }
+              }
+            },
+            "op": "/",
+            "right": {
+              "left": {
+                "var": "airDensity"
+              },
+              "op": "*",
+              "right": {
+                "left": {
+                  "var": "area"
+                },
+                "op": "*",
+                "right": {
+                  "var": "Cd"
+                }
+              }
+            }
+          },
+          "fn": "sqrt"
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "mass",
+          "type": "float",
+          "unit": "kg"
+        },
+        {
+          "default": 1.0,
+          "name": "area",
+          "type": "float",
+          "unit": "m2"
+        },
+        {
+          "default": 1.225000023841858,
+          "name": "airDensity",
+          "type": "float",
+          "unit": "kg/m3"
+        }
+      ],
+      "name": "terminal_velocity",
+      "output": {
+        "type": "float",
+        "unit": "m/s"
+      },
+      "source": "Derived from drag equation equilibrium with gravity"
+    },
+    {
+      "category": "terrain",
+      "coefficients": {
+        "erosionRate": 0.5,
+        "talusAngle": 0.5770000219345093
+      },
+      "default_coefficients": {
+        "erosionRate": 0.5,
+        "talusAngle": 0.5770000219345093
+      },
+      "description": "Thermal erosion sediment transfer rate. Models material sliding down slopes that exceed the talus angle.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "erosionRate"
+          },
+          "op": "*",
+          "right": {
+            "left": {
+              "arg": {
+                "left": {
+                  "var": "slope"
+                },
+                "op": "-",
+                "right": {
+                  "var": "talusAngle"
+                }
+              },
+              "fn": "saturate"
+            },
+            "op": "*",
+            "right": {
+              "var": "dt"
+            }
+          }
+        },
+        "full": {
+          "left": {
+            "var": "erosionRate"
+          },
+          "op": "*",
+          "right": {
+            "left": {
+              "left": 0.0,
+              "op": "max",
+              "right": {
+                "left": {
+                  "var": "slope"
+                },
+                "op": "-",
+                "right": {
+                  "var": "talusAngle"
+                }
+              }
+            },
+            "op": "*",
+            "right": {
+              "var": "dt"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "slope",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 0.01600000075995922,
+          "name": "dt",
+          "type": "float",
+          "unit": "s"
+        }
+      ],
+      "name": "thermal_erosion",
+      "output": {
+        "type": "float"
+      },
+      "source": "Musgrave 1989 thermal erosion model; common in procedural terrain generation"
+    },
+    {
+      "category": "post_processing",
+      "coefficients": {
+        "falloff": 2.0,
+        "intensity": 0.5
+      },
+      "default_coefficients": {
+        "falloff": 2.0,
+        "intensity": 0.5
+      },
+      "description": "Radial vignette darkening effect. Returns a multiplier [0,1] that darkens pixels further from screen center.",
+      "expressions": {
+        "approximate": {
+          "left": 0.0,
+          "op": "max",
+          "right": {
+            "left": 1.0,
+            "op": "-",
+            "right": {
+              "left": {
+                "var": "intensity"
+              },
+              "op": "*",
+              "right": {
+                "var": "distance"
+              }
+            }
+          }
+        },
+        "full": {
+          "left": 1.0,
+          "op": "-",
+          "right": {
+            "left": {
+              "var": "intensity"
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "var": "distance"
+              },
+              "op": "pow",
+              "right": {
+                "var": "falloff"
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "name": "distance",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "vignette",
+      "output": {
+        "type": "float"
+      },
+      "source": "Standard vignette post-processing effect"
+    },
+    {
+      "category": "water",
+      "default_coefficients": {},
+      "description": "Per-channel water light absorption (Beer-Lambert). Red light absorbed fastest (0.4), green medium (0.2), blue slowest (0.1). Apply per-channel in shader.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "left": 1.0,
+            "op": "-",
+            "right": {
+              "left": {
+                "var": "absorptionCoeff"
+              },
+              "op": "*",
+              "right": {
+                "var": "thickness"
+              }
+            }
+          },
+          "op": "max",
+          "right": 0.0
+        },
+        "full": {
+          "arg": {
+            "arg": {
+              "left": {
+                "var": "absorptionCoeff"
+              },
+              "op": "*",
+              "right": {
+                "var": "thickness"
+              }
+            },
+            "fn": "negate"
+          },
+          "fn": "exp"
+        }
+      },
+      "inputs": [
+        {
+          "name": "thickness",
+          "type": "float",
+          "unit": "m"
+        },
+        {
+          "default": 0.4000000059604645,
+          "name": "absorptionCoeff",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "water_absorption",
+      "output": {
+        "type": "float"
+      },
+      "source": "Beer-Lambert with water-specific coefficients from water.frag.glsl"
+    },
+    {
+      "category": "material",
+      "coefficients": {
+        "darkFactor": 0.5
+      },
+      "default_coefficients": {
+        "darkFactor": 0.5
+      },
+      "description": "Wet surface albedo darkening. Wet surfaces appear darker due to total internal reflection trapping light.",
+      "expressions": {
+        "approximate": {
+          "left": {
+            "var": "albedo"
+          },
+          "op": "*",
+          "right": {
+            "left": 1.0,
+            "op": "-",
+            "right": {
+              "left": {
+                "var": "wetness"
+              },
+              "op": "*",
+              "right": 0.5
+            }
+          }
+        },
+        "full": {
+          "left": {
+            "var": "albedo"
+          },
+          "op": "*",
+          "right": {
+            "left": 1.0,
+            "op": "-",
+            "right": {
+              "left": {
+                "var": "wetness"
+              },
+              "op": "*",
+              "right": {
+                "var": "darkFactor"
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "albedo",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "name": "wetness",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "wet_darkening",
+      "output": {
+        "type": "float"
+      },
+      "source": "Common PBR technique; physically based on Snell/Fresnel at water-surface interface"
+    },
+    {
+      "category": "wind",
+      "default_coefficients": {},
+      "description": "Wind-driven bending displacement for vegetation. Height-squared gives realistic base-anchored deformation.",
+      "expressions": {
+        "full": {
+          "left": {
+            "var": "windSpeed"
+          },
+          "op": "*",
+          "right": {
+            "left": {
+              "var": "flexibility"
+            },
+            "op": "*",
+            "right": {
+              "left": {
+                "var": "height"
+              },
+              "op": "pow",
+              "right": 2.0
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "windSpeed",
+          "type": "float",
+          "unit": "m/s"
+        },
+        {
+          "default": 1.0,
+          "name": "flexibility",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "height",
+          "type": "float",
+          "unit": "m"
+        }
+      ],
+      "name": "wind_deformation",
+      "output": {
+        "type": "float",
+        "unit": "m"
+      },
+      "source": "GPU Gems 3 Ch.6 vegetation animation"
+    }
+  ]
+}

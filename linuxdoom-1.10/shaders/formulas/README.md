@@ -7,13 +7,23 @@ rule). Two provenances live here:
 ## Generated — `formulas.glsl`
 
 The Vestige **Formula Workbench** export of the scalar closed-form curves (BRDF
-terms, PDFs, exposure, sRGB encode, …). **Do not hand-edit** — regenerate:
+terms, PDFs, exposure, sRGB encode, …), from `library.json` beside it. **Do not
+hand-edit either file's curves into the shaders** — edit `library.json` and
+regenerate:
 
 ```
-# from the Vestige tree (tools/formula_workbench built as build/bin/formula_workbench)
-formula_workbench --export-glsl --out <tmp> --tier full
+# formula_workbench is Vestige's tools/formula_workbench, built as build/bin/formula_workbench
+formula_workbench --export-glsl linuxdoom-1.10/shaders/formulas/library.json --out <tmp> --tier full
 cp <tmp>/formulas.glsl linuxdoom-1.10/shaders/formulas/formulas.glsl
 ```
+
+`library.json` is DOOM_Ants' own copy of Vestige's library
+(`formula_workbench --dump-library`), so DOOM's tuned looks do not change
+Vestige's defaults or ExperiRays' exports. It differs from Vestige's in three
+places: `edge_stopping_normal` at sigmaN 64, and two DOOM formulas,
+`doom_temporal_alpha` (the SVGF blend, with its roughness floor) and
+`doom_flashlight_cone` (the flashlight's smoothstep cone, in both 3D views).
+A formula Vestige adds or fixes reaches DOOM only when it is copied in.
 
 The file banner records the Workbench version + library hash. Output is
 name-sorted and deterministic, so a regenerate diffs cleanly. The path tracer

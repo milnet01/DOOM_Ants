@@ -541,7 +541,7 @@ $(SHADER_DIR)/pathtrace.comp.spv.h $(SHADER_DIR)/bake.comp.spv.h \
 $(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
 		$(SHADER_DIR)/formulas/specular.glsl
 # DOOM-0549 — specular.glsl includes formulas.glsl, and make does not follow that, so bake
-# names it itself. svgf_temporal includes formulas.glsl directly (temporalAlpha).
+# names it itself. svgf_temporal includes formulas.glsl directly (doomTemporalAlpha).
 $(SHADER_DIR)/bake.comp.spv.h $(SHADER_DIR)/svgf_temporal.comp.spv.h: \
 		$(SHADER_DIR)/formulas/formulas.glsl
 

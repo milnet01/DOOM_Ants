@@ -33,7 +33,7 @@ layout(push_constant) uniform PC {
 } pc;
 
 #include "formulas/svgf_shared.glsl"   // lum (DOOM-0440)
-#include "formulas/formulas.glsl"      // DOOM-0388: the depth and luminance edge stops
+#include "formulas/formulas.glsl"      // DOOM-0388: the normal, depth and luminance edge stops
 
 // DOOM-0603: the shading normal's tilt, as pathtrace.comp packs it into gnorm.w.
 // Only valid where gnorm.w > 0.5; 0 means none was stored.
@@ -68,9 +68,6 @@ void main()
     float lC   = lum(c.rgb);
 
     const float kern[3] = float[3](1.0, 2.0 / 3.0, 1.0 / 6.0);  // B3-spline row
-    // Normal sharpness. Not formulas.glsl's edgeStoppingNormal yet: that one is fitted
-    // to 128, and moving to it changes the denoised look (DOOM-0388).
-    const float sigN = 64.0;
     const float sigB = 0.12;   // bump falloff, in shading-normal tilt (specular only)
 
     float lVar = max(c.a, 1e-8);
@@ -102,7 +99,7 @@ void main()
         vec4 gnq = imageLoad(gnorm[cur], q);
         vec3 nq  = gnq.xyz;
 
-        float wN = pow(max(dot(nC, nq), 0.0), sigN);
+        float wN = edgeStoppingNormal(dot(nC, nq));
         float planeD  = abs(dot(posC - gq.xyz, nC));
         float spanD   = length(posC - gq.xyz);
         float wZ = edgeStoppingDepth(planeD, spanD);         // 1 if coplanar

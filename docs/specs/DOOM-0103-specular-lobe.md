@@ -217,10 +217,11 @@ differs.
   (`specOn` false), the other three pixels skip NEE.
 - It then blends `gspec` with its own history, `hspec[2]`, ping-ponged by the
   same parity as `hcol[2]`, at a faster rate than
-  `gillum`: the Workbench's `temporalAlpha(newHist - 1)`, whose floor is 0.2
-  (B2, 2026-11-03). A rough lobe takes the matte light's 0.03 floor
-  instead, blended in by `smoothstep(0.4, 0.8, roughness)`: its highlight
-  barely moves with the eye (DOOM-0565, 2026-11-09). Disocclusion and the
+  `gillum`: `doomTemporalAlpha(newHist, roughness)` from `formulas.glsl`,
+  whose floor is 0.2 for a tight lobe (B2, 2026-11-03). A rough lobe takes
+  the matte light's 0.03 floor instead, blended in by
+  `smoothstep(0.4, 0.8, roughness)`: its highlight barely moves with the eye
+  (DOOM-0565, 2026-11-09). The matte blend is the same curve at roughness 1. Disocclusion and the
   anti-ghost gradient test reject history exactly as they do for `gillum`.
 - `hspec.a` holds the highlight's second luminance moment. Its first moment
   is the luminance of `hspec.rgb`, since the blend and the luminance are

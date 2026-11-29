@@ -53,7 +53,7 @@ layout(push_constant) uniform PC {
 } pc;
 
 #include "formulas/svgf_shared.glsl"   // lum, svgfReprojectPrev (DOOM-0440)
-#include "formulas/formulas.glsl"      // temporalAlpha: the specular history's blend
+#include "formulas/formulas.glsl"      // doomTemporalAlpha: both histories' blend (DOOM-0388)
 
 void main()
 {
@@ -187,7 +187,7 @@ void main()
     }
 
     // --- exponential blend + moments -------------------------------------------
-    float alpha = max(1.0 / newHist, 0.03);    // EMA; ~33-frame floor for deep, blur-free
+    float alpha = doomTemporalAlpha(newHist, 1.0);   // EMA; ~33-frame floor for deep, blur-free
                                                // convergence on still surfaces. Safe to be
                                                // this low because the adaptive anti-ghosting
                                                // above resets history on a real lighting
@@ -195,8 +195,8 @@ void main()
                                                // stay responsive, which the gradient now does.
     vec3  outC = valid ? mix(histC, illum, alpha) : illum;
     // DOOM-0103 §4.2: a highlight moves with the view while history is reprojected by
-    // surface position, so it blends faster than the matte light: temporalAlpha's 0.2
-    // floor, not the 0.03 above. newHist already carries the disocclusion and
+    // surface position, so it blends faster than the matte light: a 0.2 floor, not the
+    // 0.03 above. newHist already carries the disocclusion and
     // anti-ghost resets, so history is rejected exactly where the matte light's is.
     //
     // DOOM-0565: the 0.2 floor is for a TIGHT lobe, whose highlight slides across the
@@ -204,9 +204,9 @@ void main()
     // left it about five frames of history and no spatial filter: the film grain the
     // user reported on rough ceilings beside light panels. Rough lobes take the matte
     // light's 0.03 floor; the anti-ghost reset above still clears a real change.
-    // 1/n warm-up only: temporalAlpha's own 0.2 floor would win the max and void 0.03.
-    float specAlpha = max(safeDiv(1.0, newHist),
-                          mix(0.2, 0.03, smoothstep(0.4, 0.8, rough)));
+    // doomTemporalAlpha ramps the floor from 0.2 to 0.03 over roughness 0.4 to 0.8; the matte
+    // blend above is the same curve at roughness 1.
+    float specAlpha = doomTemporalAlpha(newHist, rough);
     vec3  outS = valid ? mix(histS, spec, specAlpha) : spec;
     if (any(isnan(outS)) || any(isinf(outS))) outS = vec3(0.0);
     // The highlight's own moments, for the a-trous luminance stop. The first moment is

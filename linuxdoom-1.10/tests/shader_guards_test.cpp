@@ -149,7 +149,27 @@ int main()
     check(scrape_call_pos(sa, "edgeStoppingDepth") != std::string::npos &&
           scrape_call_pos(sa, "edgeStoppingLuminance") != std::string::npos,
           "svgf_atrous calls edgeStoppingDepth and edgeStoppingLuminance");
-    check(!has(sa, "sigZ") && !has(sa, "sigL"), "svgf_atrous keeps no inline sigZ or sigL");
+    check(scrape_call_pos(sa, "edgeStoppingNormal") != std::string::npos,
+          "svgf_atrous calls edgeStoppingNormal");
+    check(!has(sa, "sigZ") && !has(sa, "sigL") && !has(sa, "sigN"),
+          "svgf_atrous keeps no inline sigN, sigZ or sigL");
+    // DOOM-0388: both temporal blends and both flashlight cones come from formulas.glsl, and
+    // the export carries DOOM's values (sigmaN 64, the 0.82-0.92 cone).
+    check(has(st, "alpha = doomTemporalAlpha(newHist, 1.0);") &&
+          has(st, "specAlpha = doomTemporalAlpha(newHist, rough);"),
+          "svgf_temporal blends both histories with doomTemporalAlpha");
+    check(!has(pt, "smoothstep(FLASHLIGHT_COS") && has(pt, "doomFlashlightCone(dot(-fwi"),
+          "the traced flashlight cone is doomFlashlightCone");
+    check(!has(mf, "smoothstep(0.82, 0.92") && has(mf, "doomFlashlightCone(dot(fdir"),
+          "the rasterised flashlight cone is doomFlashlightCone");
+    {
+        const std::string fx = code("shaders/formulas/formulas.glsl");
+        check(has(body(fx, "edgeStoppingNormal"), "safePow(max(0.0, ndot), 64.0)"),
+              "the exported edgeStoppingNormal is fitted to 64");
+        check(has(body(fx, "doomFlashlightCone"), "0.81999999") &&
+              has(body(fx, "doomFlashlightCone"), "0.92000002"),
+              "the exported doomFlashlightCone runs 0.82 to 0.92");
+    }
 
     return check_summary("shader_guards_test");
 }

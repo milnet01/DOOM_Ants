@@ -403,12 +403,11 @@ const float MUZZLE_DROP     = 8.0;
 // (the host forwards the on/off bit in misc2.w). Same hard ray-traced shadow +
 // DOOM-unit 1/dist^2 falloff as the muzzle flash, plus a cone so it reads as a
 // focused beam: full-bright inside ~23 deg, falling to zero by ~35 deg off-axis.
-// Warm-white beam. INV-7 inline tunables (the cone + intensity get their real
-// tune in a Workbench pass, like the muzzle-flash and scene-light constants).
+// Warm-white beam. The cone is formulas.glsl's doomFlashlightCone, shared with
+// mesh.frag; the colour, intensity and radius are INV-7 inline tunables still owed
+// a Workbench pass, like the muzzle-flash and scene-light constants.
 const vec3  FLASHLIGHT_COLOR     = vec3(1.0, 0.97, 0.88);
 const float FLASHLIGHT_INTENSITY = 6.0e4;
-const float FLASHLIGHT_COS_IN    = 0.92;   // cos(~23 deg): full-bright cone core
-const float FLASHLIGHT_COS_OUT   = 0.82;   // cos(~35 deg): beam edge fades to 0
 const float FLASHLIGHT_RADIUS2   = 2.5e4;  // (~158 u)^2 near-field softening: the falloff
                                            // becomes 1/(dist^2 + R^2), so the 1/dist^2 term
                                            // can't blow up to a white blob when the player is
@@ -575,8 +574,7 @@ vec3 flashlightDelta(vec3 hitP, vec3 n, vec3 albedo, SpecIn sp, inout vec3 spec)
     float fdist = sqrt(fl2);
     vec3  fwi   = fl / fdist;
     float fcos  = dot(n, fwi);
-    float spot  = smoothstep(FLASHLIGHT_COS_OUT, FLASHLIGHT_COS_IN,
-                             dot(-fwi, pc.camDir.xyz));
+    float spot  = doomFlashlightCone(dot(-fwi, pc.camDir.xyz));   // formulas.glsl, DOOM-0388
     if (fcos <= 0.0 || spot <= 0.0 || fl2 <= 1.0) return vec3(0.0);
     if (occluded(hitP, n, fwi, fdist)) return vec3(0.0);
     if (specOn(sp.setting, sp.ctrlFlags))
