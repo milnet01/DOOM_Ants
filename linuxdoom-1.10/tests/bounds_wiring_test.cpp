@@ -1396,5 +1396,37 @@ int main()
                  "DOOM-0522: thing intercepts grow the list");
     }
 
+    // DOOM-0673 (full-review batch 10): software-renderer and video-output fixes.
+    {
+        std::string b;
+        auto body_has = [&](const char* file, const char* fn, const char* want,
+                            bool absent, const char* what) {
+            if (get_body(file, scrape_strip_code(slurp(file)), fn, &b))
+                check((nows(b).find(want) == std::string::npos) == absent, what);
+        };
+        const std::string rd = nows(scrape_strip_code(slurp("r_data.c")));
+        check(rd.find("int**texturecolumnlump;") != std::string::npos
+              && rd.find("short*collump") == std::string::npos,
+              "DOOM-0673: texture column lump numbers are int, so lumps past 32767 stay positive");
+        body_has("r_data.c", "R_InitTextures", "texture->width*sizeof(**texturecolumnlump)", false,
+                 "DOOM-0673: the column lump table is sized by its element");
+        body_has("v_video.c", "V_CopyRect", "ORIGHEIGHT", true,
+                 "DOOM-0673: V_CopyRect bounds rows by each buffer's own height");
+        body_has("v_video.c", "V_CopyRect", "slh=screenheight[srcscrn]/sf;dlh=screenheight[destscrn]/df;", false,
+                 "DOOM-0673: V_CopyRect reads both buffers' heights");
+        for (const char* fn : { "R_DrawSpan", "R_DrawSpanLow" })
+            body_has("r_draw.c", fn, "(unsigned)ds_y>=SCREENHEIGHT", false,
+                     (std::string("DOOM-0673: ") + fn + " refuses the row past the bottom").c_str());
+        check(nows(scrape_strip_code(slurp("i_video.c"))).find("!key->repeat&&!menuactive&&!chat_on") != std::string::npos,
+              "DOOM-0673: debug keys are dead while the menu or chat takes keys");
+        for (const char* k : { "f", "BACKQUOTE", "BACKSLASH", "RIGHTBRACKET", "LEFTBRACKET",
+                               "QUOTE", "SEMICOLON", "SLASH" })
+            body_has("i_video.c", "I_GetEvent",
+                     (std::string("sdlevent->key.keysym.sym==SDLK_") + k + "&&I_HotkeyLive(&sdlevent->key)").c_str(),
+                     false, (std::string("DOOM-0673: the SDLK_") + k + " debug key asks I_HotkeyLive").c_str());
+        body_has("i_video.c", "I_GetEvent", "lightlab&&I_HotkeyLive(&sdlevent->key)", false,
+                 "DOOM-0673: the light-lab number keys ask I_HotkeyLive");
+    }
+
     return check_summary("bounds_wiring");
 }

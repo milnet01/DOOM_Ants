@@ -183,6 +183,7 @@ V_CopyRect
     int		ssw, dsw;	// per-buffer strides
     int		sf, df;		// per-buffer scale factors
     int		slw, dlw;	// per-buffer LOGICAL widths (stride / scale)
+    int		slh, dlh;	// and heights: the status-bar scratch is ST_HEIGHT tall (DOOM-0673)
     int		lx, ly, rx, ry;
 
     // All coordinates/dimensions are logical (320x200 space); each side scales
@@ -206,16 +207,18 @@ V_CopyRect
     // At 4:3 both reduce to ORIGWIDTH, so the bound is identical (zero-diff).
     slw = ssw / sf;
     dlw = dsw / df;
+    slh = screenheight[srcscrn] / sf;
+    dlh = screenheight[destscrn] / df;
 
 #ifdef RANGECHECK
     if (srcx<0
 	|| srcx+width > slw
 	|| srcy<0
-	|| srcy+height>ORIGHEIGHT
+	|| srcy+height>slh
 	|| destx<0
 	|| destx+width > dlw
 	|| desty<0
-	|| desty+height>ORIGHEIGHT)
+	|| desty+height>dlh)
     {
 	I_Error ("Bad V_CopyRect");
     }

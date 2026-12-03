@@ -145,6 +145,16 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Typing a save name or a chat line no longer toggles debug features** (DOOM-0673)
+  The keys ~ \\ [ ] ' ; / and F switched ray tracing, the profiler, fog,
+  the flashlight and other test options even while you typed a save name
+  or a chat message. They now type normally there.
+
+- **Walls from very large mod WADs draw correctly** (DOOM-0673)
+  In the Classic view, a wall made from a patch past the 32,767th
+  entry in the loaded files read and wrote the wrong memory, so it
+  could draw garbage or crash. It now draws from its patch.
+
 - **Mistakes in id Software's original 1997 game code are fixed** (DOOM-0672)
   An Arch-vile's flame no longer starts at the wrong spot. A monster's
   sight check no longer misjudges a spot lying exactly on an east-west

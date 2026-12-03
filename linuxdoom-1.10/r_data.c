@@ -166,7 +166,8 @@ int*			texturewidthmask;
 // needed for texture pegging
 fixed_t*		textureheight;		
 int*			texturecompositesize;
-short**			texturecolumnlump;
+// DOOM-0673: int, not short; a short lump number went negative past 32767.
+int**			texturecolumnlump;
 // DOOM-0432: a full lump offset. A 16-bit entry truncated the offset of a
 // patch over 64K, and the masked wall walk then started mid-lump.
 unsigned int**		texturecolumnofs;
@@ -276,7 +277,7 @@ void R_GenerateComposite (int texnum)
     int			x2;
     int			i;
     column_t*		patchcol;
-    short*		collump;
+    int*		collump;
     unsigned int*	colofs;
     unsigned int*	copyofs;
 
@@ -433,7 +434,7 @@ void R_GenerateLookup (int texnum)
     int			x1;
     int			x2;
     int			i;
-    short*		collump;
+    int*		collump;
     unsigned int*	colofs;
 	
     texture = textures[texnum];
@@ -806,7 +807,7 @@ void R_InitTextures (void)
 			 texture->name);
 	    }
 	}		
-	texturecolumnlump[i] = Z_Malloc (texture->width*2, PU_STATIC,0);
+	texturecolumnlump[i] = Z_Malloc (texture->width*sizeof(**texturecolumnlump), PU_STATIC,0);
 	texturecolumnofs[i] = Z_Malloc (texture->width*sizeof(**texturecolumnofs), PU_STATIC,0);
 	texturecolumncopy[i] = Z_Malloc (texture->width*sizeof(**texturecolumncopy), PU_STATIC,0);
 

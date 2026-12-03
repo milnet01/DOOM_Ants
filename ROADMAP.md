@@ -11666,7 +11666,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0673] **Full review batch 10: software-renderer and video-output bugs and leads.**
+- ✅ [DOOM-0673] **Full review batch 10: software-renderer and video-output bugs and leads.**
   Review type: Codebase.
   Batch 10 of 43. 12 findings, plus 1 merged duplicate.
   - r_data.c:478 — texturecolumnlump is short; a patch at lump index >
@@ -11701,6 +11701,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-12-03. Fixed (5): texturecolumnlump and its collump locals
+  are int, so a patch past lump 32767 no longer goes negative;
+  V_CopyRect bounds rows by each buffer's own height; one gate
+  (I_HotkeyLive) keeps the debug keys and F out of save names and chat,
+  F12 still works in menus; R_DrawSpan and R_DrawSpanLow refuse ds_y ==
+  SCREENHEIGHT. Dismissed (7 leads, read and found correct): R_CheckBBox
+  edges, texturecolumn = 0, the top[] sentinel, memcpy 2*,
+  screenheightarray size, scalelight's width ratio, header statics. Red:
+  16 new checks in bounds_wiring_test failed on HEAD, pass now. Classic
+  demos (4:3 and widescreen) ran full length; the 68-map boot sweep is
+  clean. Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0673-close.md (local).
   **Layman:** Small bugs in the original Classic renderer and the screen output.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -12323,6 +12335,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Found while closing DOOM-0673 (2026-12-03):
+  docs/specs/DOOM-0027-hires.md's bounds section says V_CopyRect checks
+  against ORIGWIDTH / ORIGHEIGHT. The code checks each buffer's own
+  logical width (since DOOM-0147) and height (since DOOM-0673).
   **Layman:** Design documents and house rules that no longer match what the code does.
   Kind: doc-fix.
   Source: full-review-2026-11-28.

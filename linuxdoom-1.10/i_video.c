@@ -573,6 +573,14 @@ static void I_LightLabKey(int digit)
     I_DebugKeyMessage(msg);
 }
 
+// DOOM-0673: the debug keys are printable characters, and save names and chat lines
+// are typed with them, so none fires while the menu or chat is taking keys.
+static boolean I_HotkeyLive(const SDL_KeyboardEvent* key)
+{
+    extern boolean chat_on;             // hu_stuff.c
+    return !key->repeat && !menuactive && !chat_on;
+}
+
 static void I_GetEvent(SDL_Event* sdlevent)
 {
     event_t event;
@@ -598,8 +606,8 @@ static void I_GetEvent(SDL_Event* sdlevent)
       case SDL_KEYDOWN:
 	// F toggles the player flashlight (DOOM-0044) on its press edge, like the
 	// `~` debug cycle below. Not a DOOM key, so flip the renderer flag directly.
-	// Gated on !menuactive so F still types normally in save-name / menu entry.
-	if (sdlevent->key.keysym.sym == SDLK_f && !sdlevent->key.repeat && !menuactive)
+	// Gated by I_HotkeyLive so F still types normally in a save name or chat.
+	if (sdlevent->key.keysym.sym == SDLK_f && I_HotkeyLive(&sdlevent->key))
 	{
 	    rb_flashlight = !rb_flashlight;
 	    break;
@@ -607,7 +615,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	// DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
 	// The number pad works too, read by scancode so Num Lock does not matter; SDL
 	// numbers KP_1..KP_9 in a row and puts KP_0 after them.
-	if (lightlab && !menuactive && !sdlevent->key.repeat)
+	if (lightlab && I_HotkeyLive(&sdlevent->key))
 	{
 	    SDL_Keycode   sym  = sdlevent->key.keysym.sym;
 	    SDL_Scancode  scan = sdlevent->key.keysym.scancode;
@@ -633,7 +641,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	// mode 5 (headless -rtverify) is skipped. Not a DOOM key, so flip the renderer
 	// flag directly instead of posting an event; the Vulkan present path reads it,
 	// no-op without RT.
-	if (sdlevent->key.keysym.sym == SDLK_BACKQUOTE && !sdlevent->key.repeat)
+	if (sdlevent->key.keysym.sym == SDLK_BACKQUOTE && I_HotkeyLive(&sdlevent->key))
 	{
 	    I_ToggleRtView();           // DOOM-0135/0136: shared with the touchpad
 	    break;
@@ -641,7 +649,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	// Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints the
 	// path tracer's per-stage GPU cost (sprites/megakernel/denoise/blit) to the
 	// terminal once a second. RT-only; no-op under Classic/Solid.
-	if (sdlevent->key.keysym.sym == SDLK_BACKSLASH && !sdlevent->key.repeat)
+	if (sdlevent->key.keysym.sym == SDLK_BACKSLASH && I_HotkeyLive(&sdlevent->key))
 	{
 	    extern int rb_profile;          // r_vulkan.cpp
 	    rb_profile = !rb_profile;
@@ -652,7 +660,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	// Right-bracket (`]`) cycles the Ultra RT de-tile quality (DOOM-0181): off ->
 	// 2-tap -> 4-tap -> off. Lets the de-tiling be A/B'd live for the perf pass.
 	// Ultra RT + HD-materials only; a no-op elsewhere (the populate site forces 0).
-	if (sdlevent->key.keysym.sym == SDLK_RIGHTBRACKET && !sdlevent->key.repeat)
+	if (sdlevent->key.keysym.sym == SDLK_RIGHTBRACKET && I_HotkeyLive(&sdlevent->key))
 	{
 	    extern int rb_detile;           // r_vulkan.cpp
 	    static const char* det_name[3] = { "OFF", "2-tap", "4-tap" };
@@ -664,7 +672,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	// Left-bracket (`[`) toggles the Ultra RT dirt-stain filth on/off (DOOM-0187).
 	// Lets the stain layer be A/B'd live for the perf pass; also a standing perf option.
 	// Ultra RT only; a no-op elsewhere.
-	if (sdlevent->key.keysym.sym == SDLK_LEFTBRACKET && !sdlevent->key.repeat)
+	if (sdlevent->key.keysym.sym == SDLK_LEFTBRACKET && I_HotkeyLive(&sdlevent->key))
 	{
 	    extern int rb_filth;            // r_vulkan.cpp
 	    rb_filth = !rb_filth;
@@ -676,7 +684,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	// the sheen, nukage ripples, and goo-puddle wet. The glow/cast-light is permanent
 	// (CPU-built), so this is a sheen/ripple/puddle A/B, not a whole-feature switch.
 	// Ultra RT only; a no-op elsewhere.
-	if (sdlevent->key.keysym.sym == SDLK_QUOTE && !sdlevent->key.repeat)
+	if (sdlevent->key.keysym.sym == SDLK_QUOTE && I_HotkeyLive(&sdlevent->key))
 	{
 	    extern int rb_wet;              // r_vulkan.cpp
 	    rb_wet = !rb_wet;
@@ -687,7 +695,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	// Semicolon (`;`) cycles the volumetric-fog strength (DOOM-0011): Off -> Low ->
 	// Med -> High -> Off. Lets the fog be A/B'd live for the per-layer look + perf pass.
 	// RT engaged only (modes 4/6, either tier); a no-op on the raster/Classic path.
-	if (sdlevent->key.keysym.sym == SDLK_SEMICOLON && !sdlevent->key.repeat)
+	if (sdlevent->key.keysym.sym == SDLK_SEMICOLON && I_HotkeyLive(&sdlevent->key))
 	{
 	    extern int rb_fog;              // r_vulkan.cpp
 	    static const char* fog_msg[4] = { "Volumetric fog: OFF",
@@ -727,7 +735,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	// standing and every linedef of the sector they are in, with both sides'
 	// live heights and textures. Lets a geometry bug that only reproduces at one
 	// spot be analysed offline against the WAD. REMOVE once DOOM-0267 is closed.
-	if (sdlevent->key.keysym.sym == SDLK_SLASH && !sdlevent->key.repeat)
+	if (sdlevent->key.keysym.sym == SDLK_SLASH && I_HotkeyLive(&sdlevent->key))
 	{
 	    mobj_t*   pm = players[consoleplayer].mo;
 	    if (pm)
