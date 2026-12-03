@@ -145,6 +145,22 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **The demos that come with the game play from the command line** (DOOM-0503, DOOM-0674)
+  `-playdemo demo1` and `-timedemo demo1` refused the demos in doom.wad and
+  doom2.wad, because they were recorded by DOOM 1.9. They now play, so the
+  timing benchmark works without a home-made demo. The title screen still
+  skips them, because this fork's gameplay fixes can send an old recording
+  off course.
+
+- **Start-up and multiplayer options are checked** (DOOM-0674)
+  A response file (`@file`) no longer cuts a path in two at `~ { | }` or at
+  an accented letter. `-bootsmoke 0`, a `-port` outside 1 to 65535, an
+  unreadable `-net` address and a negative `-frameledger-frames` now stop
+  with a message instead of doing something else. `-dup 10` now means 9,
+  the most it allows, not 1. Switching games from the menu in a
+  multiplayer game now tells the other players it left, and the new game can
+  use the network port.
+
 - **Typing a save name or a chat line no longer toggles debug features** (DOOM-0673)
   The keys ~ \\ [ ] ' ; / and F switched ray tracing, the profiler, fog,
   the flashlight and other test options even while you typed a save name

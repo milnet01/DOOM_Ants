@@ -13,7 +13,8 @@
 //   5. A segment change writes event/cut on the new segment's first frame only.
 //   6. With a frame limit, the extra drawn frame is never written, but the last
 //      recorded frame still gets its GPU row.
-//   7. RL_Finish rewrites the load readings without moving a byte after them.
+//   7. RL_Finish rewrites the load readings without moving a byte after them,
+//      and any padding follows the header's closing brace (FLED-0001 § 4.1).
 //   8. A full buffer drops rows and counts them; it never loses the close line.
 //   9. RL_HashFile matches the published SHA-256 vectors, at every padding length.
 //  10. Each frame's rows are written when the next frame begins, never saved up
@@ -169,7 +170,14 @@ int main()
 
     // 7. The rewrite.
     check(has(text, "\"load\":{\"start\":0.250,\"end\":12.500"), "the end load was written, wider than the start");
-    check(has(text, "}\nrun_id,segment,"), "the header line still ends cleanly");
+    check(has(text, "\"end\":12.500}"), "no padding inside the header object");
+    {
+        const std::string line1 = text.substr(0, text.find('\n'));
+        const size_t brace = line1.find_last_not_of(' ');
+        check(brace != std::string::npos && line1[brace] == '}',
+              "the header line is its object, then only spaces");
+    }
+    check(has(text, "\nrun_id,segment,"), "the column line follows the header line");
 
     // A quit, with no limit: the frame being drawn gets no wall.
     f = tmpfile();

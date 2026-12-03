@@ -148,8 +148,14 @@ int UDPsocket (void)
 {
     int	s;
 	
-    // allocate a socket
+    // allocate a socket. Close-on-exec where there is one, so the game-select
+    // relaunch (D_RelaunchWithIwad) does not hand the bound port to the new
+    // engine, which then could not bind it.
+#ifdef SOCK_CLOEXEC
+    s = socket (PF_INET, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
+#else
     s = socket (PF_INET, SOCK_DGRAM, IPPROTO_UDP);
+#endif
     if (s<0)
 	I_Error ("can't create socket: %s", socket_strerror(socket_errno));
 		
@@ -157,7 +163,7 @@ int UDPsocket (void)
 }
 
 //
-// BindToLocalPort
+// BindToLocalPort: `port` in host order, as -port gives it.
 //
 void
 BindToLocalPort
@@ -170,7 +176,7 @@ BindToLocalPort
     memset (&address, 0, sizeof(address));
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
-    address.sin_port = port;
+    address.sin_port = htons (port);
 			
     v = bind (s, (void *)&address, sizeof(address));
     if (v == -1)
@@ -221,7 +227,17 @@ void PacketGet (void)
     {
 	static int first=1;
 	if (first)
-	    printf("len=%d:p=[0x%x 0x%x] \n", c, *(int*)&sw, *((int*)&sw+1));
+	{
+	    // Only bytes that arrived: a packet shorter than 8 leaves the rest of sw unset.
+	    int w[2];
+	    if (c >= (int)sizeof w)
+	    {
+		memcpy (w, &sw, sizeof w);
+		printf ("len=%d:p=[0x%x 0x%x] \n", c, w[0], w[1]);
+	    }
+	    else
+		printf ("len=%d\n", c);
+	}
 	first = 0;
     }
 
@@ -276,7 +292,6 @@ void PacketGet (void)
 //
 void I_InitNetwork (void)
 {
-    boolean		trueval = true;
     int			i;
     int			p;
     struct hostent*	hostentry;	// host information entry
@@ -290,7 +305,7 @@ void I_InitNetwork (void)
     i = M_CheckParm ("-dup");
     if (i && i< myargc-1)
     {
-	doomcom->ticdup = myargv[i+1][0]-'0';
+	doomcom->ticdup = atoi (myargv[i+1]);
 	if (doomcom->ticdup < 1)
 	    doomcom->ticdup = 1;
 	if (doomcom->ticdup > 9)
@@ -308,6 +323,8 @@ void I_InitNetwork (void)
     if (p && p<myargc-1)
     {
 	DOOMPORT = atoi (myargv[p+1]);
+	if (DOOMPORT < 1 || DOOMPORT > 65535)
+	    I_Error ("I_InitNetwork: -port takes 1 to 65535, not %s", myargv[p+1]);
 	printf ("using alternate port %i\n",DOOMPORT);
     }
     
@@ -368,14 +385,19 @@ void I_InitNetwork (void)
 	{
 	    sendaddress[doomcom->numnodes].sin_addr.s_addr 
 		= inet_addr (myargv[i]+1);
+	    if (sendaddress[doomcom->numnodes].sin_addr.s_addr == INADDR_NONE)
+		I_Error ("I_InitNetwork: %s is not an IPv4 address", myargv[i]+1);
 	}
 	else
 	{
 	    hostentry = gethostbyname (myargv[i]);
 	    if (!hostentry)
 		I_Error ("gethostbyname: couldn't find %s", myargv[i]);
-	    sendaddress[doomcom->numnodes].sin_addr.s_addr 
-		= *(int *)hostentry->h_addr_list[0];
+	    if (hostentry->h_addrtype != AF_INET
+		|| hostentry->h_length != (int)sizeof (struct in_addr))
+		I_Error ("gethostbyname: %s has no IPv4 address", myargv[i]);
+	    memcpy (&sendaddress[doomcom->numnodes].sin_addr,
+		    hostentry->h_addr_list[0], sizeof (struct in_addr));
 	}
 	doomcom->numnodes++;
     }
@@ -385,12 +407,19 @@ void I_InitNetwork (void)
     
     // build message to receive
     insocket = UDPsocket ();
-    BindToLocalPort (insocket,htons(DOOMPORT));
+    BindToLocalPort (insocket,DOOMPORT);
+    {
+	// Non-blocking, or PacketGet would wait for a packet every tic.
 #ifdef _WIN32
-    ioctlsocket (insocket, FIONBIO, (u_long *)&trueval);
+	u_long nonblock = 1;
+	if (ioctlsocket (insocket, FIONBIO, &nonblock) != 0)
 #else
-    ioctl (insocket, FIONBIO, &trueval);
+	int nonblock = 1;
+	if (ioctl (insocket, FIONBIO, &nonblock) != 0)
 #endif
+	    I_Error ("I_InitNetwork: cannot make the socket non-blocking: %s",
+		     socket_strerror (socket_errno));
+    }
 
     sendsocket = UDPsocket ();
 }

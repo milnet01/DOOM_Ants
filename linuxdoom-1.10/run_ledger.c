@@ -7,6 +7,11 @@
 #include "run_ledger.h"
 
 #define RL_HEADER_MAX	8192
+
+// FLED-0001 § 4.1: spaces after line 1's closing brace are ignored. The end
+// readings are learnt only at the close, so line 1 opens with this much room for
+// them and is rewritten at the same length.
+#define RL_HEADER_SLACK	32
 #define RL_SEGMENT_MAX	(2 * FLED_PART_MAX + 2)
 
 static struct
@@ -18,6 +23,7 @@ static struct
 
     rl_facts_t	facts;
     char	header[RL_HEADER_MAX];
+    size_t	header_len;	// line 1's JSON with its padding, fixed at open
 
     long long	frame;		// the frame being drawn; -1 before the first
     long long	limit;
@@ -84,11 +90,10 @@ static void RL_AppendInt (char** p, char* end, const char* key, long long value)
     RL_Append (p, end, text);
 }
 
-// {"start":a,"end":b} with b padded to a fixed width, so the header can be
-// rewritten in place at the end of the run without moving a byte after it.
+// {"start":a,"end":b}. The room b may grow into is after the header's brace.
 static void RL_AppendSpan (char** p, char* end, const char* key, double start, double last)
 {
-    char text[32], slot[32];
+    char text[32];
     RL_Append (p, end, ",\"");
     RL_Append (p, end, key);
     RL_Append (p, end, "\":{\"start\":");
@@ -96,8 +101,7 @@ static void RL_AppendSpan (char** p, char* end, const char* key, double start, d
     RL_Append (p, end, text);
     RL_Append (p, end, ",\"end\":");
     RL_Fixed3 (text, sizeof text, last);
-    snprintf (slot, sizeof slot, "%-12s", text);
-    RL_Append (p, end, slot);
+    RL_Append (p, end, text);
     RL_Append (p, end, "}");
 }
 
@@ -154,6 +158,17 @@ static void RL_BuildHeader (double load_end, double gpu_busy_end)
     RL_Append (&p, end, "}");
 }
 
+// Spaces after the header's brace up to `width`; 0 when it is already wider.
+static int RL_PadHeader (size_t width)
+{
+    const size_t n = strlen (rl.header);
+    if (n > width || width >= sizeof rl.header)
+	return 0;
+    memset (rl.header + n, ' ', width - n);
+    rl.header[width] = 0;
+    return 1;
+}
+
 static void RL_Flush (void)
 {
     const char* bytes;
@@ -183,6 +198,9 @@ int RL_Open (FILE* f, const rl_facts_t* facts, size_t cap, long long frames)
     // The ends start at the opening values, so a run that dies early still has a
     // legal header, and the close line's absence is what says it died.
     RL_BuildHeader (facts->load_start, facts->gpu_busy_start);
+    rl.header_len = strlen (rl.header) + RL_HEADER_SLACK;
+    if (!RL_PadHeader (rl.header_len))
+	rl.header_len = strlen (rl.header);	// no room to spare: the close leaves it
     if (fled_open (&rl.writer, rl.buf, cap, facts->run_id, rl.header, NULL) != FLED_OK)
     {
 	free (rl.buf);
@@ -314,14 +332,22 @@ void RL_Finish (double now_ms, double load_end, double gpu_busy_end)
     frames = past_limit ? rl.limit : rl.frame + 1;
     if (rl.frame >= 0 && !past_limit)
 	RL_CloseFrame (now_ms, 0);		// a quit: the frame being drawn is the last
-    fled_close (&rl.writer, frames);
-    RL_Flush ();
+    RL_Flush ();				// line 1 is in the file before it is rewritten
 
+    // The finished header goes in before the close line. A run that dies between
+    // them has no close line, so it reads as unfinished, never as finished with
+    // its opening readings.
     RL_BuildHeader (load_end >= 0 ? load_end : rl.facts.load_start,
 		    gpu_busy_end >= 0 ? gpu_busy_end : rl.facts.gpu_busy_start);
     fflush (rl.file);
-    if (fseek (rl.file, (long)strlen ("# frameledger "), SEEK_SET) == 0)
+    if (RL_PadHeader (rl.header_len)
+	&& fseek (rl.file, (long)strlen ("# frameledger "), SEEK_SET) == 0)
 	fwrite (rl.header, 1, strlen (rl.header), rl.file);
+    fflush (rl.file);
+    fseek (rl.file, 0, SEEK_END);
+
+    fled_close (&rl.writer, frames);
+    RL_Flush ();
     fflush (rl.file);
 
     free (rl.buf);

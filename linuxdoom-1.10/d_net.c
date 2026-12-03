@@ -26,6 +26,7 @@
 static const char rcsid[] __attribute__((used)) = "$Id: d_net.c,v 1.3 1997/02/03 22:01:47 b1 Exp $";
 
 
+#include <stddef.h>		// offsetof
 #include <stdint.h>
 #include "m_menu.h"
 #include "i_system.h"
@@ -98,7 +99,8 @@ doomdata_t	reboundstore;
 //
 int NetbufferSize (void)
 {
-    return (int)(intptr_t)&(((doomdata_t *)0)->cmds[netbuffer->numtics]); 
+    return (int)(offsetof (doomdata_t, cmds)
+		 + netbuffer->numtics * sizeof (netbuffer->cmds[0]));
 }
 
 //
@@ -652,22 +654,27 @@ void D_CheckNetGame (void)
 void D_QuitNetGame (void)
 {
     int             i, j;
-	
-    if (debugfile)
-	fclose (debugfile);
-		
-    if (!netgame || !usergame || consoleplayer == -1 || demoplayback)
-	return;
-	
-    // send a bunch of packets for security
-    netbuffer->player = consoleplayer;
-    netbuffer->numtics = 0;
-    for (i=0 ; i<4 ; i++)
+
+    if (netgame && usergame && consoleplayer != -1 && !demoplayback)
     {
-	for (j=1 ; j<doomcom->numnodes ; j++)
-	    if (nodeingame[j])
-		HSendPacket (j, NCMD_EXIT);
-	I_WaitVBL (1);
+	// send a bunch of packets for security
+	netbuffer->player = consoleplayer;
+	netbuffer->numtics = 0;
+	for (i=0 ; i<4 ; i++)
+	{
+	    for (j=1 ; j<doomcom->numnodes ; j++)
+		if (nodeingame[j])
+		    HSendPacket (j, NCMD_EXIT);
+	    I_WaitVBL (1);
+	}
+    }
+
+    // After the packets, which HSendPacket logs here, and forgotten once closed:
+    // I_Error and I_Quit can both reach this.
+    if (debugfile)
+    {
+	fclose (debugfile);
+	debugfile = NULL;
     }
 }
 

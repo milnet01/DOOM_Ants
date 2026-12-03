@@ -1428,5 +1428,83 @@ int main()
                  "DOOM-0673: the light-lab number keys ask I_HotkeyLive");
     }
 
+    // DOOM-0674 (full-review batch 11): game-loop, netgame and startup fixes.
+    {
+        std::string b;
+        auto body_has = [&](const char* file, const char* fn, const char* want,
+                            bool absent, const char* what, bool keep_literals = false) {
+            const std::string raw = slurp(file);
+            const std::string src = keep_literals ? scrape_strip_comments(raw) : scrape_strip_code(raw);
+            if (get_body(file, src, fn, &b))
+                check((nows(b).find(want) == std::string::npos) == absent, what);
+        };
+        auto in_order = [&](const char* file, const char* fn, const char* first,
+                            const char* second, const char* what) {
+            if (!get_body(file, scrape_strip_comments(slurp(file)), fn, &b)) return;
+            const std::string n = nows(b);
+            const size_t a = n.find(first), z = n.find(second);
+            check(a != std::string::npos && z != std::string::npos && a < z, what);
+        };
+
+        body_has("d_net.c", "NetbufferSize", "offsetof(doomdata_t,cmds)", false,
+                 "DOOM-0674: NetbufferSize measures with offsetof");
+        body_has("d_net.c", "NetbufferSize", "(doomdata_t*)0", true,
+                 "DOOM-0674: NetbufferSize takes no member address through a null pointer");
+        in_order("d_net.c", "D_QuitNetGame", "HSendPacket(", "fclose(debugfile);debugfile=NULL;",
+                 "DOOM-0674: D_QuitNetGame closes the debug file after the packets it logs, and forgets it");
+
+        body_has("g_game.c", "G_CheckDemoStatus", "written=M_WriteFile(", false,
+                 "DOOM-0674: a recorded demo's write result is kept");
+        body_has("g_game.c", "G_CheckDemoStatus", "if(!written)", false,
+                 "DOOM-0674: a failed demo write is reported as a failure");
+        body_has("g_game.c", "G_Ticker", "if(slot>=SAVEGAME_SLOTS)", false,
+                 "DOOM-0674: a net save request names one of the menu's slots");
+        body_has("g_game.c", "G_DoPlayDemo", "DemoVersionAccepted(", false,
+                 "DOOM-0503: an asked-for demo may be id's version 109");
+
+        in_order("d_main.c", "IdentifyVersion", "char*doomwaddir", "#ifdefNORMALUNIX",
+                 "DOOM-0674: doomwaddir is set on every build, since the no-IWAD message names it");
+        body_has("d_main.c", "FindResponseFile", "(unsignedchar)infile[k]>''", false,
+                 "DOOM-0674: a response-file token runs over every byte above a space", true);
+        body_has("d_main.c", "FindResponseFile", "'z'", true,
+                 "DOOM-0674: a response file no longer splits on bytes past 'z'", true);
+        body_has("d_main.c", "D_DoomMain", "setbuf(stdout,NULL)", true,
+                 "DOOM-0674: D_DoomMain keeps i_main's line-buffered stdout");
+        body_has("d_main.c", "D_DoomMain", "bootsmoke_tics<=0)I_Error(", false,
+                 "DOOM-0674: -bootsmoke refuses a count it would replace with 105");
+        body_has("d_main.c", "D_DoomMain", "\"e3m1\",\"e3m2\",\"e3m3\"", false,
+                 "DOOM-0674: the registered-IWAD check asks for e3m2", true);
+        in_order("d_main.c", "D_RelaunchWithIwad", "D_LedgerFinish(", "execv(",
+                 "DOOM-0674: the Linux relaunch closes the frame ledger first");
+        in_order("d_main.c", "D_RelaunchWithIwad", "D_QuitNetGame(", "execv(",
+                 "DOOM-0674: the Linux relaunch leaves the net game first");
+
+        body_has("i_net.c", "UDPsocket", "SOCK_DGRAM|SOCK_CLOEXEC", false,
+                 "DOOM-0674: the sockets close across the relaunch's exec");
+        body_has("i_net.c", "BindToLocalPort", "address.sin_port=htons(port)", false,
+                 "DOOM-0674: BindToLocalPort takes a port in host order");
+        body_has("i_net.c", "PacketGet", "*(int*)&sw", true,
+                 "DOOM-0674: the first-packet print reads only bytes that arrived");
+        body_has("i_net.c", "I_InitNetwork", "ticdup=atoi(myargv[i+1])", false,
+                 "DOOM-0674: -dup reads the whole number");
+        body_has("i_net.c", "I_InitNetwork", "DOOMPORT<1||DOOMPORT>65535", false,
+                 "DOOM-0674: -port refuses a number no port has");
+        body_has("i_net.c", "I_InitNetwork", "s_addr==INADDR_NONE", false,
+                 "DOOM-0674: a host address inet_addr cannot read is refused");
+        body_has("i_net.c", "I_InitNetwork", "*(int*)hostentry", true,
+                 "DOOM-0674: a looked-up address is copied, not read through an int");
+        body_has("i_net.c", "I_InitNetwork", "FIONBIO,&nonblock)!=0", false,
+                 "DOOM-0674: a socket that cannot be made non-blocking is an error");
+        body_has("i_net.c", "I_InitNetwork", "BindToLocalPort(insocket,DOOMPORT)", false,
+                 "DOOM-0674: the caller passes the port in host order");
+
+        body_has("d_ledger.c", "D_LedgerInit", "ledger_frames<0)I_Error(", false,
+                 "DOOM-0674: -frameledger-frames refuses a negative count");
+        body_has("d_ledger.c", "D_LedgerOpen", "if(!utc||!strftime(", false,
+                 "DOOM-0608: the ledger checks gmtime and strftime before using the stamp");
+        in_order("run_ledger.c", "RL_Finish", "fwrite(rl.header", "fled_close(",
+                 "DOOM-0662: the finished header is written before the close line");
+    }
+
     return check_summary("bounds_wiring");
 }

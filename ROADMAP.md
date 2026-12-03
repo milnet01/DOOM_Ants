@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=710 -->
+<!-- ants-roadmap-id-high-water: DOOM=711 -->
 
 # Roadmap
 
@@ -11717,7 +11717,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0674] **Full review batch 11: game-loop, netgame and startup bugs.**
+- ✅ [DOOM-0674] **Full review batch 11: game-loop, netgame and startup bugs.**
   Review type: Codebase.
   Batch 11 of 43. 16 findings, plus 2 merged duplicates, and 3 earlier
     items.
@@ -11760,6 +11760,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-12-03. Fixed (all 16 findings and the 2 merged
+  duplicates): D_QuitNetGame closes and forgets its debug file after the
+  exit packets; a failed demo write is reported; stdout stays
+  line-buffered; the Linux relaunch finishes the frame ledger and leaves
+  the net game, and the sockets are close-on-exec; response files split
+  on whitespace only; -port, -net addresses, FIONBIO,
+  -frameledger-frames and -bootsmoke 0 are checked; -dup reads the whole
+  number; e3m2 is checked; the first-packet print, the host-address
+  copy, BindToLocalPort's byte order, doomwaddir and NetbufferSize are
+  corrected; a net save request outside the six menu slots is ignored.
+  Red: 27 new bounds_wiring checks and a run_ledger check failed on HEAD
+  and pass now. Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0674-close.md (local).
   **Layman:** Small bugs in the main loop, multiplayer and start-up code.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -16121,7 +16134,7 @@ defect visible before a player finds it.
   Source: review-code-perf-2026-11-09.
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0608] **The frame ledger passes gmtime's result to strftime unchecked.**
+- ✅ [DOOM-0608] **The frame ledger passes gmtime's result to strftime unchecked.**
   d_ledger.c builds started_utc with strftime(..., gmtime(&now)). gmtime
   returns NULL for a time_t out of range, and strftime is then handed
   NULL. Found while answering the frameledger session's FLED-0070
@@ -16129,6 +16142,8 @@ defect visible before a player finds it.
   write a fixed stamp.
   Placed in DOOM-0674 (full-review batch 11 of 43); do it in that
     batch's session.
+  Closed 2026-12-03 in DOOM-0674. D_LedgerOpen checks gmtime and
+  strftime; with no usable time the run writes no file and says so.
   **Layman:** The performance log's start time is written without checking that the clock gave a usable time.
   Kind: fix.
   Source: found-2026-11-13.
@@ -16184,7 +16199,7 @@ defect visible before a player finds it.
   Kind: test.
   Source: vestige-code-review-2026-11-22.
 
-- 📋 [DOOM-0662] **The frame ledger closes its file before writing the finished header.**
+- ✅ [DOOM-0662] **The frame ledger closes its file before writing the finished header.**
   Found while reviewing ExperiRays ed4f848, whose 5ae490a fixed the
   same order. run_ledger.c RL_Finish runs fled_close and RL_Flush, then
   RL_BuildHeader and the in-place rewrite of line 1. A crash or failed
@@ -16195,6 +16210,9 @@ defect visible before a player finds it.
   puts the padding after the closing brace. Check: run_ledger_test.
   Placed in DOOM-0674 (full-review batch 11 of 43); do it in that
     batch's session.
+  Closed 2026-12-03 in DOOM-0674. RL_Finish rewrites the header before
+  fled_close and the last flush, and the padding sits after the closing
+  brace (FLED-0001 § 4.1). run_ledger_test checks the padding.
   **Layman:** If the game dies at the wrong moment while saving a frame-time recording, the file looks complete but holds the wrong start-of-run numbers.
   Kind: fix.
   Source: peer-review-experirays-2026-11-25.
@@ -16236,6 +16254,19 @@ defect visible before a player finds it.
   Kind: fix.
   Source: DOOM-0388 remainder, 2026-11-29.
   Lanes: renderer, shaders.
+
+- 📋 [DOOM-0711] **A net game waiting for its players ignores a normal stop signal.**
+  Found in DOOM-0674's testing: `-net 1 .127.0.0.1` with no peer sits in
+  D_ArbitrateNetStart, and `timeout 8` (SIGTERM) did not stop it; only
+  SIGKILL did. Likely cause, not yet checked: SDL turns SIGTERM into an
+  SDL_QUIT event, and the wait loop
+  reads no events. Vanilla behaviour, not caused by the batch. Fix: let
+  the wait loop see a quit request, or restore SIGTERM's default before
+  SDL starts.
+  **Layman:** A multiplayer game waiting for the other players cannot be closed the normal way, only forced shut.
+  Kind: fix.
+  Source: found-2026-12-03.
+  Lanes: engine.
 
 ## 0.11.0 — The frame budget
 
@@ -16984,7 +17015,7 @@ against.
   Source: user-request-2026-09-12.
   Lanes: renderer, tooling.
 
-- 📋 [DOOM-0503] **-timedemo cannot time the shipped IWAD demos, and reports through I_Error.**
+- ✅ [DOOM-0503] **-timedemo cannot time the shipped IWAD demos, and reports through I_Error.**
   doom.wad's demos are version 109 and the engine is 110, so g_game.c's
   version check prints "Demo is truncated or from a different game
   version!" and quits with no timing line
@@ -16995,6 +17026,11 @@ against.
   anything that benchmarks needs a crafted or v110 demo.
   Placed in DOOM-0674 (full-review batch 11 of 43); do it in that
     batch's session.
+  Closed 2026-12-03 in DOOM-0674. -playdemo and -timedemo now play id's
+  version-109 demos (doom.wad demo1: 1710 gametics; doom2.wad: 1205);
+  the title loop still refuses them. The I_Error timing line is
+  unchanged on purpose: DOOM-0431 spec § 4.8 keeps it without -benchlog,
+  and its B3 adds the exit-0 path.
   **Layman:** The built-in benchmark refuses the demos that come with the game, and when it does finish it exits as if it had crashed.
   Kind: fix.
   Source: ut-ants-review-2026-10-24.

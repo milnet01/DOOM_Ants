@@ -936,12 +936,13 @@ void IdentifyVersion (void)
     char	freedoom1wad[PATH_MAX];
     char	freedoom2wad[PATH_MAX];
 
-#ifdef NORMALUNIX
-    char *home;
-    char *doomwaddir;
-    doomwaddir = getenv("DOOMWADDIR");
+    // Outside the NORMALUNIX guard: the "no IWAD found" message below names it.
+    char *doomwaddir = getenv("DOOMWADDIR");
     if (!doomwaddir)
 	doomwaddir = ".";
+
+#ifdef NORMALUNIX
+    char *home;
 
     // Commercial.
     D_IwadPath(doom2wad, sizeof(doom2wad), doomwaddir, "doom2.wad");
@@ -1233,8 +1234,12 @@ void D_RelaunchWithIwad (const char* iwadpath)
     exit(0);
 #else
     // execv replaces the process image; the kernel reclaims the window, GPU and
-    // audio device with the old image, so only the config must be saved by hand
-    // (atexit does not run across execv). execv returns only on failure.
+    // audio device with the old image. Our own shutdown does not run across
+    // execv, so the frame ledger's close line, the net game's goodbye packets and
+    // the config are done by hand. i_net.c opens its sockets close-on-exec, so
+    // the new engine can bind the port. execv returns only on failure.
+    D_LedgerFinish();
+    D_QuitNetGame();
     M_SaveDefaults();
     execv(exe, newargv);
     I_Error("game-select: relaunch failed: %s", strerror(errno));
@@ -1326,13 +1331,15 @@ void FindResponseFile (void)
 		if (indexinfile + index >= MAXARGVS)
 		    I_Error ("FindResponseFile: response file has more than "
 			     "%d arguments", MAXARGVS);
+		// Tokens split on spaces, tabs, line ends and other control
+		// bytes, and nothing else. Vanilla also split on { | } ~ and,
+		// through a signed char, on every byte past 127, which cut a
+		// path holding any of them in two.
 		myargv[indexinfile++] = infile+k;
-		while(k < size &&
-		      ((*(infile+k)>= ' '+1) && (*(infile+k)<='z')))
+		while(k < size && (unsigned char)infile[k] > ' ')
 		    k++;
 		*(infile+k) = 0;
-		while(k < size &&
-		      ((*(infile+k)<= ' ') || (*(infile+k)>'z')))
+		while(k < size && (unsigned char)infile[k] <= ' ')
 		    k++;
 	    } while(k < size);
 			
@@ -1372,7 +1379,6 @@ void D_DoomMain (void)
     if (gamemode != indetermined && !D_IsTestRun (myargc, myargv))
 	D_WriteLastGame (wadfiles[0]);
 
-    setbuf (stdout, NULL);
     modifiedgame = false;
 	
     nomonsters = M_CheckParm ("-nomonsters");
@@ -1559,8 +1565,10 @@ void D_DoomMain (void)
     {
 	bootsmoke_tics = (p < myargc-1 && myargv[p+1][0] != '-')
 		       ? atoi (myargv[p+1]) : 105;   // default 105 tics ~= 3 s @ 35 Hz
+	// 0 would switch the boot-smoke off and leave the game running.
 	if (bootsmoke_tics <= 0)
-	    bootsmoke_tics = 105;
+	    I_Error ("-bootsmoke takes a positive number of tics, not %s",
+		     myargv[p+1]);
     }
 
     // get skill / episode / map from parms
@@ -1672,7 +1680,7 @@ void D_DoomMain (void)
 	char name[23][8]=
 	{
 	    "e2m1","e2m2","e2m3","e2m4","e2m5","e2m6","e2m7","e2m8","e2m9",
-	    "e3m1","e3m3","e3m3","e3m4","e3m5","e3m6","e3m7","e3m8","e3m9",
+	    "e3m1","e3m2","e3m3","e3m4","e3m5","e3m6","e3m7","e3m8","e3m9",
 	    "dphoof","bfgga0","heada1","cybra1","spida1d1"
 	};
 	int i;

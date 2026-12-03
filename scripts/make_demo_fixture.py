@@ -2,9 +2,10 @@
 """Build a one-lump PWAD holding a crafted DEMO1, for security-guard testing.
 
 Written for DOOM-0371, where the shipped IWAD demos could not exercise the fix:
-they are recorded at demo version 109 and this engine is 110, so all six take
-the version-mismatch path and never reach playback at all. A crafted lump is
-the only way to run that code.
+they are recorded at demo version 109 and this engine is 110, so all six took
+the version-mismatch path and never reached playback at all. Since DOOM-0503,
+-playdemo and -timedemo play them, but they cannot carry a malformed header,
+so a crafted lump is still the only way to run that code.
 
 The PWAD replaces the IWAD's DEMO1, so `-file <out>.wad -timedemo demo1` plays
 it. `-timedemo` reports "timed N gametics", and that count IS the observable:

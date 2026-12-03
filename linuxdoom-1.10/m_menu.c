@@ -794,6 +794,9 @@ enum
     load_end
 } load_e;
 
+_Static_assert (load_end == SAVEGAME_SLOTS,
+		"g_game.h's SAVEGAME_SLOTS must count these menu slots");
+
 menuitem_t LoadMenu[]=
 {
     {1,"", M_LoadSelect,'1'},

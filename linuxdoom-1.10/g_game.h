@@ -26,7 +26,9 @@
 #include "doomdef.h"
 #include "d_event.h"
 
-
+// The save slots the load and save menus offer. m_menu.c checks its menu
+// against this, and G_Ticker refuses a net save request naming any other.
+#define SAVEGAME_SLOTS	6
 
 //
 // GAME

@@ -107,7 +107,12 @@ void D_LedgerInit (void)
 
     p = M_CheckParm ("-frameledger-frames");
     if (p && p + 1 < myargc)
+    {
 	ledger_frames = atoll (myargv[p + 1]);
+	if (ledger_frames < 0)
+	    I_Error ("-frameledger-frames takes 0 (no limit) or more, not %s",
+		     myargv[p + 1]);
+    }
     p = M_CheckParm ("-frameledger-scene");
     if (p && p + 1 < myargc)
 	ledger_scene = myargv[p + 1];
@@ -165,9 +170,17 @@ static void D_LedgerOpen (void)
     static char		run_id[FLED_RUN_ID_MAX], started[32], scene[32];
     rl_facts_t		f;
     time_t		now = time (NULL);
+    const struct tm*	utc = gmtime (&now);
 
+    // gmtime has no answer for a clock outside its range, and a run with no
+    // start time is not one the analyser can place.
+    if (!utc || !strftime (started, sizeof started, "%Y-%m-%dT%H:%M:%SZ", utc))
+    {
+	printf ("-frameledger: the clock gave no usable time; this run writes no file.\n");
+	ledger_failed = true;
+	return;
+    }
     memset (&f, 0, sizeof f);
-    strftime (started, sizeof started, "%Y-%m-%dT%H:%M:%SZ", gmtime (&now));
     snprintf (run_id, sizeof run_id, "doom-%s-%llu", started,
 	      (unsigned long long)(SDL_GetPerformanceCounter () % 1000000));
     D_LevelName (scene, sizeof scene);

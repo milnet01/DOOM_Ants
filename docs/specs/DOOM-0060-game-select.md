@@ -206,7 +206,7 @@ D_DoomMain
   D_DoomLoop()                           # never returns
 
 Pick "the other game"  ->  [confirm iff usergame]  ->  D_RelaunchWithIwad(other)
-                             # POSIX:   M_SaveDefaults(), then execv  (kernel reclaims A/V)
+                             # POSIX:   ledger, net quit, config, then execv  (kernel reclaims A/V)
                              # Windows: I_Quit teardown minus exit(), then _spawnv + exit
                              # (see "The relaunch mechanism" for the full per-platform rule)
 Pick "this game"       ->  M_ClearMenus()  (instant, no reload)
@@ -220,7 +220,7 @@ requirement differs by platform (below). The engine already has the exact teardo
 sequence to reuse — `I_Quit` (i_system.c:140–148) runs
 `D_QuitNetGame → I_ShutdownSound → I_ShutdownMusic → M_SaveDefaults → I_ShutdownGraphics → exit(0)`.
 The Windows relaunch is "the `I_Quit` body verbatim minus the final `exit(0)`, then
-spawn"; POSIX needs only `M_SaveDefaults` before `execv` (see Step 3).
+spawn"; POSIX needs the shutdown steps the kernel cannot do before `execv` (see Step 3).
 
 **Step 1 — resolve the executable path (both platforms).** Linux:
 `readlink("/proc/self/exe")`; Windows: `GetModuleFileNameA`. **Not** `myargv[0]`
@@ -237,8 +237,11 @@ title screen (deliberate limitation, not an oversight).
 
 **Step 3 — relaunch, per platform:**
 
-- **POSIX:** `M_SaveDefaults()` (persist config; `atexit` won't run), then
-  `execv(exePath, argv)`. Manual A/V teardown is **not** required: `execv` replaces
+- **POSIX:** `D_LedgerFinish()` (the frame ledger's close line),
+  `D_QuitNetGame()` (the other players' exit packets) and `M_SaveDefaults()`
+  (persist config), since `atexit` won't run; then `execv(exePath, argv)`. The
+  net sockets are opened close-on-exec, so the child can bind the port.
+  Manual A/V teardown is **not** required: `execv` replaces
   the process image, and the kernel reclaims the window, GPU context, and audio
   device with the old image, so the child boots on a clean slate. `execv` **returns
   only on failure**; on return, `I_Error("game-select: relaunch failed: %s",
@@ -438,3 +441,4 @@ a list of prior findings; entries are count-summaries so a re-read stays indepen
   strictly decreased each pass (HIGH+MED → MED → MED → ROADMAP-only → LOW-only) and
   every code citation independently re-verified line-for-line across passes.
 - **impl (2026-10-22, DOOM-0494)** — not a review; no reviewer dispatched. Recorded the Freedoom names added to each family's preference order, built and verified in the same commit (game_select_test, boots of both Freedoom WADs). No gate: the amendment only records existing code.
+- **impl (2026-12-03, DOOM-0674)** — not a review; no reviewer dispatched. The POSIX relaunch now also closes the frame ledger and leaves the net game before `execv`, and i_net.c opens its sockets close-on-exec; Step 3 and the flow sketch say so. Checked by bounds_wiring_test's DOOM-0674 block, seen red before the fix.

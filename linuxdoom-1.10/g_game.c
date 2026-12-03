@@ -1011,12 +1011,19 @@ void G_Ticker (void)
 		    break; 
 					 
 		  case BTS_SAVEGAME: 
+		  {
+		    // The mask carries 0-7, and a peer's packet can carry any of
+		    // them, but the menu has SAVEGAME_SLOTS: a save to slot 6 or 7
+		    // could never be loaded.
+		    int slot = (players[i].cmd.buttons & BTS_SAVEMASK)>>BTS_SAVESHIFT;
+		    if (slot >= SAVEGAME_SLOTS)
+			break;
 		    if (!savedescription[0]) 
 			strcpy (savedescription, "NET GAME"); 
-		    savegameslot =  
-			(players[i].cmd.buttons & BTS_SAVEMASK)>>BTS_SAVESHIFT; 
+		    savegameslot = slot;
 		    gameaction = ga_savegame; 
 		    break; 
+		  }
 		} 
 	    } 
 	}
@@ -2082,7 +2089,11 @@ void G_DoPlayDemo (void)
     // console player is not in the game, which no recorder writes and which
     // left that player with no body for the first frame to dereference.
     // demo_bounds.h owns the decision and its test.
-    if (!DemoHeaderPlayable (demobuffer, demolength, VERSION, MAXPLAYERS))
+    // DOOM-0503: a demo asked for by name may also be id's 1.9 version.
+    if (!DemoHeaderPlayable (demobuffer, demolength,
+			     DemoVersionAccepted (demobuffer, demolength, VERSION,
+						  singledemo || timingdemo),
+			     MAXPLAYERS))
     {
       fprintf( stderr, "Demo is truncated, from a different game version, "
 	       "or names a player who is not in it!\n");
@@ -2190,10 +2201,14 @@ boolean G_CheckDemoStatus (void)
  
     if (demorecording) 
     { 
+	boolean written;
+
 	*demo_p++ = DEMOMARKER; 
-	M_WriteFile (demoname, demobuffer, demo_p - demobuffer); 
+	written = M_WriteFile (demoname, demobuffer, demo_p - demobuffer); 
 	Z_Free (demobuffer); 
 	demorecording = false; 
+	if (!written)
+	    I_Error ("Demo %s could not be written", demoname);
 	I_Error ("Demo %s recorded",demoname); 
     } 
 	 

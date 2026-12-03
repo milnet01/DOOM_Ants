@@ -74,5 +74,16 @@ int main()
     check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
 	  "a demo from DOOM 1.9 is refused by version");
 
+    // --- DOOM-0503: a 1.9 demo plays when asked for by name, and only then. ---
+    check(DemoHeaderPlayable(h, 13, DemoVersionAccepted(h, 13, kVersion, 1), kPlayers) != 0,
+	  "a 1.9 demo asked for by name plays");
+    check(DemoVersionAccepted(h, 13, kVersion, 0) == kVersion,
+	  "the title loop still checks a 1.9 demo against this engine's version");
+    h[0] = 108;
+    check(DemoVersionAccepted(h, 13, kVersion, 1) == kVersion,
+	  "only 1.9 is let in, not any older version");
+    check(DemoVersionAccepted(h, 0, kVersion, 1) == kVersion,
+	  "an empty lump is not read for its version");
+
     return check_summary("demo_bounds");
 }

@@ -48,4 +48,19 @@ static inline int DemoHeaderPlayable (const unsigned char* header, int length,
 	   != 0;
 }
 
+// DOOM-0503: id's 1.9 executables recorded demo version 109, and the shipped
+// IWADs' demos are those. 1.10 writes the same bytes, so a demo asked for by name
+// (`asked`: -playdemo or -timedemo) may carry 109 too: a benchmark needs them.
+// The title loop still refuses them, because this fork's gameplay fixes can send
+// an old recording somewhere it never went. Returns the version to check against.
+#define DEMO_VERSION_19	109
+
+static inline int DemoVersionAccepted (const unsigned char* header, int length,
+				       int version, int asked)
+{
+    if (asked && header && length > 0 && header[0] == DEMO_VERSION_19)
+	return DEMO_VERSION_19;
+    return version;
+}
+
 #endif // DEMO_BOUNDS_H
