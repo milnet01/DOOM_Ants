@@ -1,7 +1,9 @@
 // save_signature.h — DOOM-0426: which builds' savegames this build may read.
 //
 // A .dsg is a raw image of the engine's structs, so what it means depends on how
-// a particular binary lays player_t, mobj_t and sector_t out.
+// a particular binary lays out the structs it copies whole: player_t, mobj_t
+// and the seven special thinkers (ceiling_t through glow_t). sector_t is not
+// one of them -- P_ArchiveWorld writes it field by field (DOOM-0675).
 //
 // The only gate on that was a strncmp against "version %i" of VERSION -- id's
 // DOOM 1.10 number, which has not moved since 1997 and does not move when this
@@ -38,7 +40,7 @@
 
 // Fold the layout-defining sizes into one 32-bit id.
 //
-// FNV-1a over the four values, byte by byte and least-significant first. Byte
+// FNV-1a over the `count` values, byte by byte and least-significant first. Byte
 // by byte rather than by value so that no two fields can be swapped without
 // changing the answer; a plain sum or xor would let a byte gained by mobj_t and
 // lost by player_t cancel out, which is exactly the change this is meant to
@@ -46,17 +48,14 @@
 // number for a given set of sizes -- the point is to compare BUILDS, and a
 // signature that varied by compiler would refuse a build's own saves.
 static unsigned SaveLayoutId
-( unsigned	mobjsize,
-  unsigned	playersize,
-  unsigned	sectorsize,
-  unsigned	ptrsize )
+( const unsigned*	sizes,
+  int			count )
 {
-    const unsigned	sizes[4] = { mobjsize, playersize, sectorsize, ptrsize };
     unsigned		h = 2166136261u;	// FNV-1a offset basis
     int			i;
     int			b;
 
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < count; i++)
     {
 	for (b = 0; b < 4; b++)
 	{
@@ -72,11 +71,9 @@ static unsigned SaveLayoutId
 // the field is zero-filled first so the unused tail is never uninitialised
 // stack on its way into a file.
 static void SaveFormatSignature
-( char*		out,
-  unsigned	mobjsize,
-  unsigned	playersize,
-  unsigned	sectorsize,
-  unsigned	ptrsize )
+( char*			out,
+  const unsigned*	sizes,
+  int			count )
 {
     int	i;
 
@@ -84,7 +81,7 @@ static void SaveFormatSignature
 	out[i] = 0;
 
     snprintf (out, SAVE_SIGNATURE_SIZE, "layout %08x",
-	      SaveLayoutId (mobjsize, playersize, sectorsize, ptrsize));
+	      SaveLayoutId (sizes, count));
 }
 
 #endif // SAVE_SIGNATURE_H

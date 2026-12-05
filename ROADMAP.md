@@ -11777,7 +11777,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0675] **Full review batch 12: config, save, WAD and sound bugs.**
+- ✅ [DOOM-0675] **Full review batch 12: config, save, WAD and sound bugs.**
   Review type: Codebase.
   Batch 12 of 43. 19 findings, plus 1 merged duplicate.
   - g_game.c:1595 — Save signature omits seven archived special structs
@@ -11800,6 +11800,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-12-05: 18 fixed, 2 dismissed (bugs 50: no overflow, the
+  allocation fits; r-a 321: the NULL cannot happen). Saves from earlier
+  builds are refused by the new layout signature. Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0675-close.md.
   **Layman:** Small bugs in settings, saved games, game-data files and sound.
   Kind: review-fix.
   Source: full-review-2026-11-28.

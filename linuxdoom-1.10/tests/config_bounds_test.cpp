@@ -15,6 +15,7 @@
 // whole globals table -- so the decisions it makes live in config_bounds.h and
 // are tested here, exactly as the other five *_bounds.h headers are.
 #include <cstdio>
+#include <cstring>
 
 #include "../config_bounds.h"
 #include "../gfx_settings.h"
@@ -124,6 +125,22 @@ int main()
         check(preset == GFX_CUSTOM && s.rtMode == RTM_FULL && s.rtShadows == 0
               && s.rtAo == 0 && s.rtQuality == RTQ_FULL,
               "the top of each gfx/rt range is kept");
+    }
+
+    // ---- ConfigUnquote (DOOM-0675) ----
+    //
+    // Vanilla cut the last character off every string value whether or not it
+    // was the closing quote, so `"abc` came back as `ab`.
+    {
+        char a[] = "\"abc\"";
+        char b[] = "\"abc";
+        char c[] = "\"";
+        char d[] = "\"\"";
+        check(std::strcmp(ConfigUnquote(a), "abc") == 0, "a quoted value loses both quotes");
+        check(std::strcmp(ConfigUnquote(b), "abc") == 0,
+              "a value missing its closing quote keeps its last character");
+        check(std::strcmp(ConfigUnquote(c), "") == 0, "a lone quote is the empty string");
+        check(std::strcmp(ConfigUnquote(d), "") == 0, "two quotes are the empty string");
     }
 
     return check_summary("config_bounds");

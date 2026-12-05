@@ -635,8 +635,15 @@ I_InitSound()
 #endif
     
   // Bring up the SDL audio subsystem (SDL2_mixer needs it too).
+  // DOOM-0675: not fatal, the same as a device that will not open in
+  // I_InitMusic -- the game runs silent. sound_ok stays false, so nothing
+  // below or in the effect and music calls touches the mixer.
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0)
-    I_Error("I_InitSound: SDL audio init failed: %s", SDL_GetError());
+  {
+    fprintf(stderr, "I_InitSound: SDL audio init failed (%s); sound disabled\n",
+	    SDL_GetError());
+    return;
+  }
 
   // DOOM-0016/0047: open the ONE SDL2_mixer device (shared by effects AND music)
   // and set up music. I_InitMusic sets mixer_freq + sound_ok when the device opens,

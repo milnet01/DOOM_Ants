@@ -393,6 +393,12 @@ int mus2mid(const unsigned char *mus, size_t muslen_real, unsigned char **mid_ou
                         goto fail;
                     break;
 
+                // A malformed event -- a system event outside 10-14, a
+                // controller outside 0-9, an unknown event type -- rejects
+                // the whole lump, as in Chocolate Doom: controller_map has
+                // no entry for it, and a lump that says it is garbled once
+                // cannot be trusted for the rest. The song is skipped
+                // (I_RegisterSong) and the game plays on.
                 case mus_systemevent:
                     READ_BYTE(controllernumber);
                     if (controllernumber < 10 || controllernumber > 14)

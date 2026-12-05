@@ -1506,5 +1506,91 @@ int main()
                  "DOOM-0662: the finished header is written before the close line");
     }
 
+    // DOOM-0675 (full-review batch 12): config, save, WAD and sound fixes.
+    {
+        std::string b;
+        auto body_has = [&](const char* file, const char* fn, const char* want,
+                            bool absent, const char* what) {
+            const std::string src = scrape_strip_code(slurp(file));
+            if (get_body(file, src, fn, &b))
+                check((nows(b).find(want) == std::string::npos) == absent, what);
+        };
+        auto in_order = [&](const char* file, const char* fn, const char* first,
+                            const char* second, const char* what) {
+            if (!get_body(file, scrape_strip_code(slurp(file)), fn, &b)) return;
+            const std::string n = nows(b);
+            const size_t a = n.find(first), z = n.find(second);
+            check(a != std::string::npos && z != std::string::npos && a < z, what);
+        };
+
+        body_has("m_misc.c", "M_LoadDefaults", "ConfigUnquote(strparm)", false,
+                 "DOOM-0675: a string default strips a closing quote only when it has one");
+        body_has("m_misc.c", "M_LoadDefaults", "strparm[len-1]=0", true,
+                 "DOOM-0675: a string default no longer drops its last character blind");
+        body_has("m_misc.c", "M_WriteFileAtomic", "O_EXCL", false,
+                 "DOOM-0675: the temp file is created, never opened through what is there");
+        body_has("m_misc.c", "M_WriteFileAtomic", "O_NOFOLLOW", false,
+                 "DOOM-0675: the temp file is not opened through a symlink");
+        in_order("m_misc.c", "M_WriteFileAtomic", "remove(tmpfile)", "open(tmpfile",
+                 "DOOM-0675: a leftover temp file is removed before the exclusive create");
+        body_has("m_misc.c", "M_ReadFile", "fileinfo.st_size>INT_MAX", false,
+                 "DOOM-0675: M_ReadFile refuses a file whose size an int cannot hold");
+        in_order("m_misc.c", "M_ScreenShot", "memcpy(palette,", "WritePCXfile(",
+                 "DOOM-0675: the screenshot copies PLAYPAL before WritePCXfile allocates");
+        body_has("m_misc.c", "M_ScreenShot", "if(WritePCXfile(", false,
+                 "DOOM-0675: the screenshot message follows the write's result");
+        body_has("m_misc.c", "WritePCXfile", "ok=M_WriteFile(", false,
+                 "DOOM-0675: WritePCXfile keeps M_WriteFile's result");
+
+        for (const char* t : { "mobj_t", "player_t", "ceiling_t", "vldoor_t", "floormove_t",
+                               "plat_t", "lightflash_t", "strobe_t", "glow_t" })
+            body_has("g_game.c", "G_SaveSignature", (std::string("sizeof(") + t + ")").c_str(), false,
+                     (std::string("DOOM-0675: the save signature measures ") + t).c_str());
+        body_has("g_game.c", "G_SaveSignature", "sizeof(sector_t)", true,
+                 "DOOM-0675: the save signature leaves out sector_t, which is archived field by field");
+        body_has("g_game.c", "G_DoLoadGame", "G_SaveSignature(scheck)", false,
+                 "DOOM-0675: the load path asks the one signature function");
+        body_has("g_game.c", "G_DoSaveGame", "G_SaveSignature((char*)save_p)", false,
+                 "DOOM-0675: the save path asks the one signature function");
+        body_has("g_game.c", "G_DoLoadGame", "P_SaveNeed(SAVESTRINGSIZE", true,
+                 "DOOM-0675: a save too short for its header is refused, not I_Error'd");
+        body_has("g_game.c", "G_DoLoadGame", "P_SaveNeed(3+MAXPLAYERS", true,
+                 "DOOM-0675: a save too short for its skill and player bytes is refused too");
+        in_order("g_game.c", "G_DoLoadGame", "if(length<SAVE_HEADER_SIZE)", "strncmp(",
+                 "DOOM-0675: the header length is checked before the version is read");
+
+        body_has("p_saveg.c", "P_ArchiveSpecials", "activeplats[i]==(plat_t*)th", false,
+                 "DOOM-0675: a platform in stasis is archived");
+        body_has("p_saveg.c", "P_UnArchiveThinkers", "mobj->sprite=mobj->state->sprite", false,
+                 "DOOM-0675: a loaded mobj's sprite comes from its checked state");
+        body_has("p_saveg.c", "P_UnArchiveThinkers", "mobj->frame=mobj->state->frame", false,
+                 "DOOM-0675: a loaded mobj's frame comes from its checked state");
+
+        {
+            const std::string w = scrape_strip_code(slurp("w_wad.c"));
+            const std::string h = scrape_strip_code(slurp("w_wad.h"));
+            check(whole_tok(w, "W_Profile") == std::string::npos
+                      && whole_tok(h, "W_Profile") == std::string::npos,
+                  "DOOM-0675: the dead W_Profile, which read past its table, is gone");
+        }
+        in_order("w_wad.c", "W_AddFile", "read(handle,&header", "reloadname=filename",
+                 "DOOM-0675: only a WAD can register as the ~ reload file");
+
+        body_has("i_sound.c", "I_InitSound", "I_Error(", true,
+                 "DOOM-0675: a failed SDL audio init leaves the game running silent");
+        body_has("s_sound.c", "S_ChangeMusic", "I_Error(", true,
+                 "DOOM-0675: a music number with no song is not fatal");
+        body_has("s_sound.c", "S_StartMusicInfo", "W_GetNumForName(", true,
+                 "DOOM-0675: a missing music lump is not fatal");
+        body_has("s_sound.c", "S_StartMusicInfo", "if(!music->handle)", false,
+                 "DOOM-0675: a song that cannot be registered is not retried");
+        body_has("s_sound.c", "S_StartSoundAtVolume", "if(!sfx->data&&!warned_uncached)", false,
+                 "DOOM-0675: the not-pre-cached warning is printed once");
+        body_has("i_system.c", "I_WaitVBL", "usleep(", true,
+                 "DOOM-0675: I_WaitVBL does not hand usleep a second or more");
+        body_has("i_system.c", "I_Sleep", "usleep(ms*1000)", true,
+                 "DOOM-0675: I_Sleep does not hand usleep a second or more");
+    }
+
     return check_summary("bounds_wiring");
 }

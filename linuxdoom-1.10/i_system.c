@@ -213,9 +213,15 @@ void I_Quit (void)
     exit(0);
 }
 
+// DOOM-0675: usleep may refuse a second or more (POSIX allows EINVAL), so
+// whole seconds go to sleep() and only the remainder to usleep.
 void I_Sleep (int ms)
 {
-    usleep (ms * 1000);
+    if (ms <= 0)
+	return;
+    if (ms >= 1000)
+	sleep (ms / 1000);
+    usleep ((ms % 1000) * 1000);
 }
 
 void I_WaitVBL(int count)
@@ -226,7 +232,7 @@ void I_WaitVBL(int count)
 #ifdef SUN
     sleep(0);
 #else
-    usleep (count * (1000000/70) );                                
+    I_Sleep (count * 1000 / 70);	// DOOM-0675: 105 tics is 1.5 s
 #endif
 #endif
 }

@@ -145,6 +145,27 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Saved games keep stopped lifts, and say clearly when they cannot load** (DOOM-0675)
+  A lift stopped part-way by a switch was left out of saved games; it is
+  now saved. A save file too short to hold its header now shows "load
+  failed" instead of closing the game. Saves made by earlier builds of
+  DOOM_Ants no longer load and show that message, because the check that
+  tells builds apart now measures the right parts of the save.
+
+- **Sound and music problems no longer close the game** (DOOM-0675)
+  If the computer's sound system cannot start, the game now runs silent
+  instead of quitting. A mod that lacks a level's music, or a level past
+  MAP32, plays on without music instead of stopping with an error. Music
+  that cannot play is no longer retried and logged on every level change.
+
+- **Smaller fixes to settings, screenshots and mod files** (DOOM-0675)
+  A text setting in the config file missing its closing quote keeps its
+  last letter. A screenshot that cannot be written now says "screen shot
+  failed". Adding a non-WAD file with -file ~name no longer crashes the
+  next level load; it is added as an ordinary file. The quit sound is no
+  longer cut short on systems that refuse a pause of a second or more.
+  Saving a game creates its temporary file safely.
+
 - **The demos that come with the game play from the command line** (DOOM-0503, DOOM-0674)
   `-playdemo demo1` and `-timedemo demo1` refused the demos in doom.wad and
   doom2.wad, because they were recorded by DOOM 1.9. They now play, so the

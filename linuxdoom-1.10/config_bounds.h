@@ -17,7 +17,9 @@
 //      start the game -- which is unrecoverable from a text file, because the
 //      menu is how you would have fixed it.
 //
-// Both decisions live here, rather than inline in m_misc.c, so
+// ConfigUnquote (DOOM-0675) reads a string value's text out of its quotes.
+//
+// The decisions live here, rather than inline in m_misc.c, so
 // tests/config_bounds_test.cpp can hold the boundary cases against them with no
 // config file and no globals -- the same reason level_bounds.h, wad_bounds.h,
 // save_bounds.h, net_bounds.h and render_bounds.h exist.
@@ -25,6 +27,7 @@
 #define CONFIG_BOUNDS_H
 
 #include <stdio.h>
+#include <string.h>
 
 // Parse one config value. Returns 1 and writes *out on success, 0 on a
 // malformed value -- in which case *out is 0 rather than indeterminate, so a
@@ -69,6 +72,20 @@ static inline int ConfigClamp (int value, int lo, int hi, int fallback)
 	return fallback;
 
     return value;
+}
+
+// DOOM-0675: the text of a string value, which the file writes as "text".
+// `text` starts with the opening quote. The closing quote is cut only when it
+// is there: vanilla cut the last character blind, so "abc lost its c.
+// Writes into `text`, and returns the text after the opening quote.
+static inline char* ConfigUnquote (char* text)
+{
+    size_t	len = strlen (text);
+
+    if (len >= 2 && text[len - 1] == '"')
+	text[len - 1] = 0;
+
+    return text + 1;
 }
 
 #endif // CONFIG_BOUNDS_H

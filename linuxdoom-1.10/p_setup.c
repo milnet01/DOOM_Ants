@@ -805,7 +805,6 @@ P_SetupLevel
 	Z_FreeTags (PU_LEVEL, PU_PURGELEVEL-1);
 
 
-    // UNUSED W_Profile ();
     P_InitThinkers ();
     P_FindBrainTargets ();	// DOOM-0665: empty list, no stale pointers
 

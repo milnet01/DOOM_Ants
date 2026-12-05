@@ -12,55 +12,74 @@
 // functions as pure arithmetic, which is all they are.
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 #include "../save_signature.h"
 #include "check_util.h"
+
+// The engine passes an array of sizes; these keep each case on one line.
+static unsigned id(std::initializer_list<unsigned> l)
+{
+    return SaveLayoutId(l.begin(), (int)l.size());
+}
+
+static void sigf(char* out, std::initializer_list<unsigned> l)
+{
+    SaveFormatSignature(out, l.begin(), (int)l.size());
+}
 
 int main()
 {
     // The layout this build actually had when the item was fixed, kept as a
     // worked example rather than as a requirement -- it is here so the shape of
     // a real call is visible.
-    const unsigned kMobj = 224, kPlayer = 320, kSector = 128, kPtr = 8;
+    const unsigned kMobj = 224, kPlayer = 320, kCeiling = 128, kPtr = 8;
 
     // ---- SaveLayoutId ----
-    check(SaveLayoutId(kMobj, kPlayer, kSector, kPtr)
-              == SaveLayoutId(kMobj, kPlayer, kSector, kPtr),
+    check(id({kMobj, kPlayer, kCeiling, kPtr})
+              == id({kMobj, kPlayer, kCeiling, kPtr}),
           "the same layout always gives the same id");
 
     // Each input must matter on its own, or a struct could change size without
     // the signature moving -- which is the whole failure being fixed.
-    check(SaveLayoutId(kMobj + 1, kPlayer, kSector, kPtr)
-              != SaveLayoutId(kMobj, kPlayer, kSector, kPtr),
+    check(id({kMobj + 1, kPlayer, kCeiling, kPtr})
+              != id({kMobj, kPlayer, kCeiling, kPtr}),
           "a change in mobj_t's size changes the id");
-    check(SaveLayoutId(kMobj, kPlayer + 1, kSector, kPtr)
-              != SaveLayoutId(kMobj, kPlayer, kSector, kPtr),
+    check(id({kMobj, kPlayer + 1, kCeiling, kPtr})
+              != id({kMobj, kPlayer, kCeiling, kPtr}),
           "a change in player_t's size changes the id");
-    check(SaveLayoutId(kMobj, kPlayer, kSector + 1, kPtr)
-              != SaveLayoutId(kMobj, kPlayer, kSector, kPtr),
-          "a change in sector_t's size changes the id");
+    check(id({kMobj, kPlayer, kCeiling + 1, kPtr})
+              != id({kMobj, kPlayer, kCeiling, kPtr}),
+          "a change in ceiling_t's size changes the id");
 
     // The case the item names explicitly: a 32-bit build against a 64-bit one.
-    check(SaveLayoutId(kMobj, kPlayer, kSector, 4)
-              != SaveLayoutId(kMobj, kPlayer, kSector, 8),
+    check(id({kMobj, kPlayer, kCeiling, 4})
+              != id({kMobj, kPlayer, kCeiling, 8}),
           "a 32-bit build and a 64-bit build get different ids");
 
     // No cancellation. A byte gained by one struct and lost by another must not
     // produce the same id -- a plain sum or xor would let exactly that through,
     // and it is a realistic shape for a field moving between two structs.
-    check(SaveLayoutId(kMobj + 1, kPlayer - 1, kSector, kPtr)
-              != SaveLayoutId(kMobj, kPlayer, kSector, kPtr),
+    check(id({kMobj + 1, kPlayer - 1, kCeiling, kPtr})
+              != id({kMobj, kPlayer, kCeiling, kPtr}),
           "a byte moved from player_t to mobj_t still changes the id");
 
     // Position matters: two structs swapping sizes is a different layout.
-    check(SaveLayoutId(kPlayer, kMobj, kSector, kPtr)
-              != SaveLayoutId(kMobj, kPlayer, kSector, kPtr),
+    check(id({kPlayer, kMobj, kCeiling, kPtr})
+              != id({kMobj, kPlayer, kCeiling, kPtr}),
           "swapping two struct sizes changes the id");
 
     // The C-versus-C++ divergence found while fixing this is itself a worked
     // example of the thing being detected, so it is pinned as one.
-    check(SaveLayoutId(224, 320, 128, 8) != SaveLayoutId(224, 272, 128, 8),
+    check(id({224, 320, 128, 8}) != id({224, 272, 128, 8}),
           "the C and C++ views of player_t give different ids");
+
+    // DOOM-0675: the signature now measures nine structs, not four values, so
+    // the count is part of the layout too. A struct added at the end with a
+    // size of zero bytes is not realistic, but a list that grows must not
+    // collide with the shorter one.
+    check(id({kMobj, kPlayer, kCeiling, kPtr, 0}) != id({kMobj, kPlayer, kCeiling, kPtr}),
+          "a longer list of sizes gives a different id");
 
     // ---- SaveFormatSignature ----
     {
@@ -69,7 +88,7 @@ int main()
         char other[SAVE_SIGNATURE_SIZE];
 
         std::memset(sig, 0x7f, sizeof(sig));
-        SaveFormatSignature(sig, kMobj, kPlayer, kSector, kPtr);
+        sigf(sig, {kMobj, kPlayer, kCeiling, kPtr});
 
         check(std::strncmp(sig, "layout ", 7) == 0,
               "the field is tagged, so a human reading a .dsg can see what it is");
@@ -79,11 +98,11 @@ int main()
         check(std::strlen(sig) == SAVE_SIGNATURE_SIZE - 1,
               "the field fills exactly its 16 bytes including the terminator");
 
-        SaveFormatSignature(again, kMobj, kPlayer, kSector, kPtr);
+        sigf(again, {kMobj, kPlayer, kCeiling, kPtr});
         check(std::memcmp(sig, again, SAVE_SIGNATURE_SIZE) == 0,
               "the same layout formats to the same bytes, so a save round-trips");
 
-        SaveFormatSignature(other, kMobj, kPlayer, kSector, 4);
+        sigf(other, {kMobj, kPlayer, kCeiling, 4});
         check(std::memcmp(sig, other, SAVE_SIGNATURE_SIZE) != 0,
               "a different layout formats to different bytes, so it is refused");
     }
@@ -97,7 +116,7 @@ int main()
         const char legacy[SAVE_SIGNATURE_SIZE] =
             { 2, 1, 1, 1, 0, 0, 0, 0, 0, '/', 0, 0, 'H', 0x7f, 0x1f, 5 };
 
-        SaveFormatSignature(sig, kMobj, kPlayer, kSector, kPtr);
+        sigf(sig, {kMobj, kPlayer, kCeiling, kPtr});
         check(std::memcmp(sig, legacy, SAVE_SIGNATURE_SIZE) != 0,
               "a pre-signature save's header bytes cannot be mistaken for one");
     }

@@ -505,6 +505,12 @@ void P_UnArchiveThinkers (void)
 	    save_p += sizeof(*mobj);
 	    mobj->state = &states[P_SaveIndex ((int)(intptr_t)mobj->state,
 					       NUMSTATES, "mobj state")];
+	    // DOOM-0675: sprite and frame came raw from the file and index
+	    // sprites[] and its frames when drawn. Only P_SetMobjState and
+	    // P_SpawnMobj write them, both from the state, so they are taken
+	    // from the state just checked.
+	    mobj->sprite = mobj->state->sprite;
+	    mobj->frame = mobj->state->frame;
 	    mobj->target = NULL;
 	    // tracer is the other mobj pointer in the image, and vanilla left it
 	    // as the raw address it held in the session that SAVED -- every mobj
@@ -620,6 +626,27 @@ void P_ArchiveSpecials (void)
 		memcpy (ceiling, th, sizeof(*ceiling));
 		save_p += sizeof(*ceiling);
 		ceiling->sector = (sector_t *)(ceiling->sector - sectors);
+		continue;
+	    }
+
+	    // DOOM-0675: a platform in stasis (P_StopPlat) has a NULL function
+	    // too, and vanilla saved only ceilings from this branch -- so a
+	    // stopped lift vanished from the save and stayed stopped forever,
+	    // since nothing was left for P_ActivateInStasis to wake. The loader
+	    // already keeps a NULL function NULL for tc_plat.
+	    for (i = 0; i < MAXPLATS; i++)
+		if (activeplats[i] == (plat_t *)th)
+		    break;
+
+	    if (i<MAXPLATS)
+	    {
+		P_SaveRoom (1, "special tag");
+		*save_p++ = tc_plat;
+		P_SaveRoomAligned (sizeof(*plat), "platform");
+		plat = (plat_t *)save_p;
+		memcpy (plat, th, sizeof(*plat));
+		save_p += sizeof(*plat);
+		plat->sector = (sector_t *)(plat->sector - sectors);
 	    }
 	    continue;
 	}

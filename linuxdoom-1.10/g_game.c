@@ -1523,6 +1523,57 @@ void G_LoadGame (char* name)
  
 #define VERSIONSIZE		16 
 
+// The fixed-size header: description, version, layout signature, then skill,
+// episode, map, one in-game flag per player and three bytes of leveltime.
+#define SAVE_HEADER_SIZE	(SAVESTRINGSIZE + VERSIONSIZE + SAVE_SIGNATURE_SIZE \
+				 + 3 + MAXPLAYERS + 3)
+
+//
+// G_SaveSignature
+// DOOM-0426: the layout signature stamped into a save and checked on load.
+// DOOM-0675: it measures what P_ArchiveThinkers, P_ArchivePlayers and
+// P_ArchiveSpecials copy whole -- mobj_t, player_t and the seven special
+// thinkers -- plus the pointer width. sector_t is left out: P_ArchiveWorld
+// writes it field by field, so its size says nothing about the file. One
+// function, so the save and load paths cannot measure different lists.
+//
+static void G_SaveSignature (char* out)
+{
+    const unsigned	sizes[] =
+    {
+	sizeof(mobj_t), sizeof(player_t),
+	sizeof(ceiling_t), sizeof(vldoor_t), sizeof(floormove_t),
+	sizeof(plat_t), sizeof(lightflash_t), sizeof(strobe_t),
+	sizeof(glow_t), sizeof(void *)
+    };
+
+    SaveFormatSignature (out, sizes, (int)(sizeof(sizes)/sizeof(sizes[0])));
+}
+
+//
+// G_RefuseLoad
+// A save G_DoLoadGame will not read: free it, say so, and keep the game the
+// player is in. With no player body there is no level to return to, so fall
+// back to the title -- DOOM-0400: leaving P_Ticker to run with a NULL mobj
+// segfaulted. gamestate moves here, not in D_StartTitle, which only raises a
+// flag D_DoomLoop reads on its NEXT pass, after this call has reached P_Ticker.
+// The test is the body, not gamestate: GS_LEVEL is the first enumerator, so
+// an untouched gamestate already reads as "in a level".
+//
+static void G_RefuseLoad (void)
+{
+    free (savebuffer);
+    savebuffer = NULL;
+
+    players[consoleplayer].message = GGLOADFAIL;
+
+    if (!players[consoleplayer].mo)
+    {
+        gamestate = GS_DEMOSCREEN;
+        D_StartTitle ();
+    }
+}
+
 
 void G_DoLoadGame (void) 
 { 
@@ -1541,11 +1592,17 @@ void G_DoLoadGame (void)
     save_p = savebuffer;
     save_end = savebuffer + length;
 
-    // The header is fixed-size, so it is bounded in one go: the description
-    // field, then the version field the compare below reads. strncmp rather than
-    // strcmp for that compare — the stored version is exactly VERSIONSIZE bytes
-    // and a crafted file need not put a terminator in it.
-    P_SaveNeed (SAVESTRINGSIZE + VERSIONSIZE + SAVE_SIGNATURE_SIZE, "header");
+    // The header is fixed-size, so it is bounded in one go. DOOM-0675: a file
+    // too short for it is refused like a wrong version, not I_Error'd -- a
+    // truncated save in the menu should not quit the game. strncmp rather than
+    // strcmp for the version compare: the stored version is exactly
+    // VERSIONSIZE bytes and a crafted file need not put a terminator in it.
+    if (length < SAVE_HEADER_SIZE)
+    {
+	printf ("G_DoLoadGame: %s is too short to be a save\n", savename);
+	G_RefuseLoad ();
+	return;
+    }
     save_p += SAVESTRINGSIZE;
 
     // skip the description field
@@ -1553,41 +1610,12 @@ void G_DoLoadGame (void)
     sprintf (vcheck,"version %i",VERSION);
     if (strncmp ((char *)save_p, vcheck, VERSIONSIZE))
     {
-	free (savebuffer);		// bad version: free the buffer M_ReadFile
-	savebuffer = NULL;		// allocated, matching the normal path's
-					// free below (DOOM-0031)
-
 	// DOOM-0399: this returned in silence, so from the menu a save written
 	// by another build simply did nothing -- no message, no diagnostic, and
-	// nothing to tell it apart from a load that worked.
-	players[consoleplayer].message = GGLOADFAIL;
+	// nothing to tell it apart from a load that worked. DOOM-0400: and with
+	// -loadgame it left the game with no level, which G_RefuseLoad handles.
 	printf ("G_DoLoadGame: %s is not a \"%s\" save\n", savename, vcheck);
-
-	// DOOM-0400: and it left the game with NO level. d_main.c skips its
-	// title-screen and autostart branch entirely when -loadgame set
-	// gameaction, so this early return was the only thing left to establish
-	// one -- and P_Ticker then ran with a NULL player mobj and the game
-	// segfaulted instead of refusing the save.
-	//
-	// The test is the player's body, not gamestate: GS_LEVEL is the first
-	// enumerator, so an untouched gamestate already reads as "in a level"
-	// and cannot tell the two apart. No body means no level to return to,
-	// so fall back to the title. A player who IS in a game keeps it, which
-	// is what a failed load from the in-game menu should do.
-	//
-	// gamestate must move HERE and not be left to D_StartTitle. That only
-	// raises the advancedemo flag, which D_DoomLoop reads at the top of the
-	// NEXT iteration -- while this function falls straight from the
-	// gameaction switch into the gamestate switch, reaching P_Ticker on this
-	// same call. GS_DEMOSCREEN is where D_DoAdvanceDemo is about to put it.
-	//
-	// Found by reading a core dump this refusal produced, not by the review.
-	if (!players[consoleplayer].mo)
-	{
-	    gamestate = GS_DEMOSCREEN;
-	    D_StartTitle ();
-	}
-
+	G_RefuseLoad ();
 	return;
     }
     save_p += VERSIONSIZE;
@@ -1602,60 +1630,29 @@ void G_DoLoadGame (void)
     {
 	char	scheck[SAVE_SIGNATURE_SIZE];
 
-	SaveFormatSignature (scheck,
-			     (unsigned) sizeof(mobj_t),
-			     (unsigned) sizeof(player_t),
-			     (unsigned) sizeof(sector_t),
-			     (unsigned) sizeof(void *));
+	G_SaveSignature (scheck);
 
 	if (memcmp (save_p, scheck, SAVE_SIGNATURE_SIZE))
 	{
-	    free (savebuffer);
-	    savebuffer = NULL;
-
-	    players[consoleplayer].message = GGLOADFAIL;
 	    printf ("G_DoLoadGame: %s was written by a build whose data layout "
 		    "differs from this one -- refusing it rather than reading "
 		    "it as this build's structs\n", savename);
-
-	    // The same recovery the version refusal above takes: without a
-	    // player body there is no level to return to, so fall back to the
-	    // title rather than letting P_Ticker run with a NULL mobj.
-	    if (!players[consoleplayer].mo)
-	    {
-		gamestate = GS_DEMOSCREEN;
-		D_StartTitle ();
-	    }
-
+	    G_RefuseLoad ();
 	    return;
 	}
     }
     save_p += SAVE_SIGNATURE_SIZE;
 
-    // skill, episode and map, then one in-game flag per player, then the three
-    // bytes of leveltime read after G_InitNew.
-    P_SaveNeed (3 + MAXPLAYERS + 3, "header");
-
     // The in-game flags come from the file, and nothing else marks the console
     // player present: with its flag clear, no body is spawned or archived for
     // it, and the first rendered frame dereferences players[consoleplayer].mo.
-    // Checked before any game state is overwritten, so the refusal can take the
-    // same recovery as the signature refusal above instead of quitting.
+    // Checked before any game state is overwritten, so the refusal can keep
+    // the game instead of quitting.
     if (!save_p[3 + consoleplayer])
     {
-	free (savebuffer);
-	savebuffer = NULL;
-
-	players[consoleplayer].message = GGLOADFAIL;
 	printf ("G_DoLoadGame: %s has no player %d in it -- refusing it\n",
 		savename, consoleplayer + 1);
-
-	if (!players[consoleplayer].mo)
-	{
-	    gamestate = GS_DEMOSCREEN;
-	    D_StartTitle ();
-	}
-
+	G_RefuseLoad ();
 	return;
     }
 
@@ -1741,8 +1738,7 @@ void G_DoSaveGame (void)
     // DOOM-0374: every write below is asked for first, so the buffer is grown
     // before it is overrun rather than overrun first. The header is fixed-size,
     // so it is bounded in one go, mirroring the load path above.
-    P_SaveRoom (SAVESTRINGSIZE + VERSIONSIZE + SAVE_SIGNATURE_SIZE
-		+ 3 + MAXPLAYERS + 3, "header");
+    P_SaveRoom (SAVE_HEADER_SIZE, "header");
 
     memcpy (save_p, description, SAVESTRINGSIZE);
     save_p += SAVESTRINGSIZE; 
@@ -1754,11 +1750,7 @@ void G_DoSaveGame (void)
     // DOOM-0426: VERSION is id's 1.10 number and does not move when this fork
     // changes an archived struct, so it cannot tell two builds apart. Stamp the
     // layout the file is actually written in. save_signature.h owns the format.
-    SaveFormatSignature ((char *)save_p,
-			 (unsigned) sizeof(mobj_t),
-			 (unsigned) sizeof(player_t),
-			 (unsigned) sizeof(sector_t),
-			 (unsigned) sizeof(void *));
+    G_SaveSignature ((char *)save_p);
     save_p += SAVE_SIGNATURE_SIZE;
 	 
     *save_p++ = gameskill; 

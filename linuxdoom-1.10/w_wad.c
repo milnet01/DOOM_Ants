@@ -218,18 +218,18 @@ void W_AddFile (char *filename)
     filelump_t*		fileinfo_heap = NULL;	// malloc'd base (WAD branch); freed at end, NULL-safe for the single-lump path
     filelump_t		singleinfo;
     int			storehandle;
+    boolean		reload;
     long		filelen;
     
     // open the file and add to directory
 
-    // handle reload indicator.
-    if (filename[0] == '~')
-    {
+    // handle reload indicator. DOOM-0675: it registers only once the file has
+    // opened and proved to be a WAD -- W_Reload reads a WAD header back, so a
+    // ~ on a single-lump file crashed the next level load, and a ~ on a file
+    // that would not open left a reload name nothing could read.
+    reload = (filename[0] == '~');
+    if (reload)
 	filename++;
-	reloadname = filename;
-	reloadlump = numlumps;
-	reloadcount = 0;		// set below, once the count is known
-    }
 		
     if ( (handle = open (filename,O_RDONLY | O_BINARY)) == -1)
     {
@@ -259,6 +259,9 @@ void W_AddFile (char *filename)
 	singleinfo.size = LONG((int)filelen);
 	ExtractFileBase (filename, singleinfo.name);
 	numlumps++;
+	if (reload)
+	    printf (" %s is not a WAD, so ~ cannot reload it; added as "
+		    "an ordinary file\n", filename);
     }
     else 
     {
@@ -277,6 +280,12 @@ void W_AddFile (char *filename)
 	    }
 	    
 	    // ???modifiedgame = true;		
+	}
+	if (reload)
+	{
+	    reloadname = filename;
+	    reloadlump = startlump;
+	    reloadcount = 0;		// set below, once the count is known
 	}
 	header.numlumps = LONG(header.numlumps);
 	header.infotableofs = LONG(header.infotableofs);
@@ -798,77 +807,3 @@ boolean W_PatchOk (const void* patch)
 
     return W_PatchVerdict (lump, patch, W_LumpLength (lump));
 }
-
-
-//
-// W_Profile
-//
-int		info[2500][10];
-int		profilecount;
-
-void W_Profile (void)
-{
-    int		i;
-    memblock_t*	block;
-    void*	ptr;
-    char	ch;
-    FILE*	f;
-    int		j;
-    char	name[9];
-	
-	
-    for (i=0 ; i<numlumps ; i++)
-    {	
-	ptr = lumpcache[i];
-	if (!ptr)
-	{
-	    ch = ' ';
-	    continue;
-	}
-	else
-	{
-	    block = (memblock_t *) ( (byte *)ptr - sizeof(memblock_t));
-	    if (block->tag < PU_PURGELEVEL)
-		ch = 'S';
-	    else
-		ch = 'P';
-	}
-	// DOOM-0400: info is int[2500][10] and both indices were unbounded --
-	// numlumps comes from the WAD directory and profilecount only grows.
-	// The function is dead (its one call site in p_setup.c is commented
-	// out), so this is a trap laid for whoever uncomments it rather than a
-	// live defect. Bounded here rather than deleted: it is id's code, and
-	// the trap is what needed removing.
-	if (i < (int)(sizeof(info)/sizeof(info[0]))
-	    && profilecount < (int)(sizeof(info[0])/sizeof(info[0][0])))
-	    info[i][profilecount] = ch;
-    }
-
-    if (profilecount < (int)(sizeof(info[0])/sizeof(info[0][0])))
-	profilecount++;
-	
-    f = fopen ("waddump.txt","w");
-    name[8] = 0;
-
-    for (i=0 ; i<numlumps ; i++)
-    {
-	memcpy (name,lumpinfo[i].name,8);
-
-	for (j=0 ; j<8 ; j++)
-	    if (!name[j])
-		break;
-
-	for ( ; j<8 ; j++)
-	    name[j] = ' ';
-
-	fprintf (f,"%s ",name);
-
-	for (j=0 ; j<profilecount ; j++)
-	    fprintf (f,"    %c",info[i][j]);
-
-	fprintf (f,"\n");
-    }
-    fclose (f);
-}
-
-

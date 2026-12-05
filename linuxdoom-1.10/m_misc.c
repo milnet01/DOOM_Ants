@@ -139,7 +139,13 @@ M_WriteFileAtomic
 	return false;
     }
 
-    handle = open (tmpfile, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0666);
+    // DOOM-0675: the temp name is predictable, so it is created exclusively and
+    // never opened through a symlink someone left there -- the same guard
+    // M_SaveDefaults has (DOOM-0400). A crash can leave a stale temp, so it is
+    // removed first.
+    remove (tmpfile);
+    handle = open (tmpfile, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_BINARY,
+		   0666);
 
     if (handle == -1)
 	return false;
@@ -210,7 +216,12 @@ M_ReadFile
 	I_Error ("Couldn't read file %s", name);
     if (fstat (handle,&fileinfo) == -1)
 	I_Error ("Couldn't read file %s", name);
-    length = fileinfo.st_size;
+    // DOOM-0675: st_size is 64-bit and length an int, so a file of 4 GB and
+    // 100 bytes would read as 100 bytes long and load as a whole file.
+    if (fileinfo.st_size > INT_MAX)
+	I_Error ("%s is too large to read (%lld bytes)", name,
+		 (long long) fileinfo.st_size);
+    length = (int) fileinfo.st_size;
     buf = malloc (length ? length : 1);	// malloc(0) may be NULL; an empty
 						// file must reach the header check
     if (!buf)
@@ -556,7 +567,6 @@ extern byte	scantokey[128];
 void M_LoadDefaults (void)
 {
     int		i;
-    int		len;
     FILE*	f;
     char	def[80];
     char	strparm[100];
@@ -599,13 +609,13 @@ void M_LoadDefaults (void)
 		if (strparm[0] == '"')
 		{
 		    // get a string default
+		    char*	text = ConfigUnquote (strparm);
+
 		    isstring = true;
-		    len = strlen(strparm);
-		    newstring = (char *) malloc(len);
+		    newstring = (char *) malloc(strlen(text) + 1);
 		    if (!newstring)
 			I_Error ("M_LoadDefaults: out of memory for string default");
-		    strparm[len-1] = 0;
-		    strcpy(newstring, strparm+1);
+		    strcpy(newstring, text);
 		}
 		// DOOM-0383: vanilla ignored sscanf's return into a `parm` it
 		// never initialised, so a malformed value silently kept the
@@ -786,7 +796,10 @@ typedef struct
 //
 // WritePCXfile
 //
-void
+// DOOM-0675: returns M_WriteFile's result, which was dropped, so a failed
+// write still showed "screen shot".
+//
+static boolean
 WritePCXfile
 ( char*		filename,
   byte*		data,
@@ -796,6 +809,7 @@ WritePCXfile
 {
     int		i;
     int		length;
+    boolean	ok;
     pcx_t*	pcx;
     byte*	pack;
 	
@@ -839,9 +853,10 @@ WritePCXfile
     
     // write output file
     length = pack - (byte *)pcx;
-    M_WriteFile (filename, pcx, length);
+    ok = M_WriteFile (filename, pcx, length);
 
     Z_Free (pcx);
+    return ok;
 }
 
 
@@ -853,6 +868,7 @@ void M_ScreenShot (void)
     int		i;
     byte*	linear;
     char	lbmname[12];
+    byte	palette[768];
     
     // munge planar buffer to linear
     linear = screens[2];
@@ -871,12 +887,17 @@ void M_ScreenShot (void)
     if (i==100)
 	I_Error ("M_ScreenShot: Couldn't create a PCX");
     
+    // DOOM-0675: copied, because PLAYPAL is cached PU_CACHE and the Z_Malloc
+    // inside WritePCXfile may purge it before the palette is written.
+    memcpy (palette, W_CacheLumpName ("PLAYPAL",PU_CACHE), sizeof(palette));
+
     // save the pcx file
-    WritePCXfile (lbmname, linear,
-		  SCREENWIDTH, SCREENHEIGHT,
-		  W_CacheLumpName ("PLAYPAL",PU_CACHE));
-	
-    players[consoleplayer].message = "screen shot";
+    if (WritePCXfile (lbmname, linear,
+		      SCREENWIDTH, SCREENHEIGHT,
+		      palette))
+	players[consoleplayer].message = "screen shot";
+    else
+	players[consoleplayer].message = "screen shot failed";
 }
 
 

@@ -131,6 +131,15 @@ static int		mus_pending_looping;
 static int		mus_pending_at_ms;	// I_GetTimeMS() when the retry is due
 static int		mus_retries_left;
 #define MUS_RETRY_MAX		4
+
+// DOOM-0675: a song with no lump, or one I_RegisterSong refused (no MIDI
+// support, not MUS data), fails the same way every time. Remembered, so it is
+// not looked up, logged and retried again on every music change.
+static boolean		mus_unplayable[NUMMUSIC];
+
+// DOOM-0675: with no audio device every effect is "not pre-cached", and the
+// warning below printed once per sound played. Once is enough.
+static boolean		warned_uncached;
 #define MUS_RETRY_DELAY_MS	400
 
 // following is set
@@ -384,10 +393,12 @@ S_StartSoundAtVolume
 
 #ifndef SNDSRV
   // cache data if necessary
-  if (!sfx->data)
+  if (!sfx->data && !warned_uncached)
   {
+    warned_uncached = true;
     fprintf( stderr,
-	     "S_StartSoundAtVolume: 16bit and not pre-cached - wtf?\n");
+	     "S_StartSoundAtVolume: 16bit and not pre-cached - wtf? "
+	     "(said once)\n");
 
     // DOS remains, 8bit handling
     //sfx->data = (void *) W_CacheLumpNum(sfx->lumpnum, PU_MUSIC);
@@ -698,19 +709,46 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
     // DOOM-0327: -nomusic (or -nosound). Without this the register below fails,
     // which the DOOM-0165 cold-start path reads as a failed start and retries
     // four times over 1.6 s, logging each attempt -- on every music change.
-    if (nomusic)
+    if (nomusic || mus_unplayable[music - S_music])
+    {
+	mus_pending = 0;
 	return;
+    }
 
-    // get lumpnum if neccessary
+    // get lumpnum if neccessary. DOOM-0675: a PWAD or IWAD without this
+    // song's lump plays no music, under DOOM-0016's rule that sound is never
+    // fatal; W_GetNumForName I_Error'd.
     if (!music->lumpnum)
     {
+	int	lump;
+
 	sprintf(namebuf, "d_%s", music->name);
-	music->lumpnum = W_GetNumForName(namebuf);
+	lump = W_CheckNumForName(namebuf);
+	if (lump < 0)
+	{
+	    fprintf(stderr, "S_ChangeMusic: no %s lump; no music for it\n",
+		    namebuf);
+	    mus_unplayable[music - S_music] = true;
+	    mus_pending = 0;
+	    return;
+	}
+	music->lumpnum = lump;
     }
 
     // load & register it
     music->data = (void *) W_CacheLumpNum(music->lumpnum, PU_MUSIC);
     music->handle = I_RegisterSong(music->data, W_LumpLength(music->lumpnum));
+
+    // DOOM-0675: no handle is not the cold start the retry below is for --
+    // that one registers and then fails to play. I_RegisterSong has said why.
+    if (!music->handle)
+    {
+	Z_ChangeTag(music->data, PU_CACHE);
+	music->data = 0;
+	mus_unplayable[music - S_music] = true;
+	mus_pending = 0;
+	return;
+    }
 
     // play it
     I_PlaySong(music->handle, looping);
@@ -760,13 +798,16 @@ S_ChangeMusic
 {
     musicinfo_t*	music;
 
+    // DOOM-0675: not fatal (DOOM-0016). S_Start asks for mus_runnin + gamemap
+    // - 1, which is past the table on a PWAD's MAP33 and up.
     if ( (musicnum <= mus_None)
 	 || (musicnum >= NUMMUSIC) )
     {
-	I_Error("Bad music number %d", musicnum);
+	fprintf(stderr, "S_ChangeMusic: no song number %d; music unchanged\n",
+		musicnum);
+	return;
     }
-    else
-	music = &S_music[musicnum];
+    music = &S_music[musicnum];
 
     if (mus_playing == music)
 	return;
