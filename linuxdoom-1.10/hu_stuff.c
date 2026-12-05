@@ -673,7 +673,7 @@ void HU_Ticker(void)
 {
 
     int i, rc;
-    char c;
+    unsigned char c;	// a peer's chat byte: 0x80 and up must not read as a destination
 
     // DOOM-0158: tick down the centred secret popup
     if (secret_counter)
@@ -718,7 +718,7 @@ void HU_Ticker(void)
 		else
 		{
 		    if (c >= 'a' && c <= 'z')
-			c = (char) shiftxform[(unsigned char) c];
+			c = shiftxform[c];
 		    rc = HUlib_keyInIText(&w_inputbuffer[i], c);
 		    if (rc && c == KEY_ENTER)
 		    {

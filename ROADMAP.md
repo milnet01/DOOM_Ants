@@ -11808,7 +11808,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0676] **Full review batch 13: menu, HUD, automap and intermission bugs.**
+- ✅ [DOOM-0676] **Full review batch 13: menu, HUD, automap and intermission bugs.**
   Review type: Codebase.
   Batch 13 of 43. 17 findings, plus 2 merged duplicates.
   - m_menu.c:3931 — Game Select crisp skull ignores the widescreen delta
@@ -11826,6 +11826,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Done 2026-12-05: 12 fixed, 1 fixed earlier (DOOM-0669), 4 dismissed
+  with reasons; ledger DOOM-0676-close.md (local).
   **Layman:** Small bugs in the menus, on-screen messages, map screen and level-end screen.
   Kind: review-fix.
   Source: full-review-2026-11-28.

@@ -145,6 +145,22 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Safer cheat codes, multiplayer chat and level-end map** (DOOM-0676)
+  Reading a cheat code's typed number now stays inside its buffer. A chat
+  byte from another player can no longer be mistaken for who the message is
+  for. The level-end map no longer reads past its one "splat" picture when the
+  picture does not fit.
+
+- **Menus, the map screen and the level-end screen behave on widescreen and in odd cases** (DOOM-0676)
+  On a widescreen display, the skull cursor on the Game Select screen and the
+  fallback skull in the crisp menus sit beside their rows again, and the
+  numbered marks you place on the automap draw where you placed them (marks on
+  the right side of the map were not drawn at all). The quit prompt no longer
+  shows two messages run together, or "THIS IS NO MESSAGE! Page intentionally
+  left blank". A letter key in the Video menu no longer jumps to a row that is
+  hidden. Starting a new game during the level-end screen no longer leaves that
+  screen's pictures stuck in memory.
+
 - **Saved games keep stopped lifts, and say clearly when they cannot load** (DOOM-0675)
   A lift stopped part-way by a switch was left out of saved games; it is
   now saved. A save file too short to hold its header now shows "load

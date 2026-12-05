@@ -74,28 +74,30 @@ cht_CheckCheat
     return rc;
 }
 
+// Copy the typed parameter (the bytes after the 1 marker) into buffer, at most
+// size-1 of them, terminated, and clear those slots for the next try. A sequence
+// with no marker gives an empty parameter; the walk never passes the 0xff end.
 void
 cht_GetParam
 ( cheatseq_t*	cht,
-  char*		buffer )
+  char*		buffer,
+  int		size )
 {
+    unsigned char *p = cht->sequence;
+    int n = 0;
 
-    unsigned char *p, c;
-
-    p = cht->sequence;
-    while (*(p++) != 1);
-    
-    do
+    if (size < 1)
+	return;
+    while (*p != 1 && *p != 0xff)
+	p++;
+    if (*p == 1)
+	p++;
+    while (*p != 0xff && *p && n < size - 1)
     {
-	c = *p;
-	*(buffer++) = c;
+	buffer[n++] = *p;
 	*(p++) = 0;
     }
-    while (c && *p!=0xff );
-
-    if (*p==0xff)
-	*buffer = 0;
-
+    buffer[n] = 0;
 }
 
 

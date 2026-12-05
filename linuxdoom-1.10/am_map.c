@@ -1272,9 +1272,11 @@ void AM_drawMarks(void)
 	    fx = CXMTOF(markpoints[i].x);
 	    fy = CYMTOF(markpoints[i].y);
 	    if (fx >= f_x && fx <= f_w - w && fy >= f_y && fy <= f_h - h)
-		// fx/fy are physical frame coords; V_DrawPatch wants logical, so
-		// divide by HIRES and let the scaler put it back (DOOM-0027).
-		V_DrawPatch(fx/HIRES, fy/HIRES, FB, marknums[i]);
+		// fx/fy are physical frame coords; the patch call wants logical, so
+		// divide by HIRES and let the scaler put it back (DOOM-0027). The
+		// frame is the whole wide buffer, not 320-wide UI art, so draw in
+		// the buffer's own space: no widescreen re-centring (DOOM-0676).
+		V_DrawPatchAbs(fx/HIRES, fy/HIRES, FB, marknums[i]);
 	}
     }
 

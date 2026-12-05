@@ -1592,5 +1592,82 @@ int main()
                  "DOOM-0675: I_Sleep does not hand usleep a second or more");
     }
 
+    // DOOM-0676 (full-review batch 13): menu, HUD, automap and intermission fixes.
+    {
+        std::string b;
+        auto body_has = [&](const char* file, const char* fn, const char* want,
+                            bool absent, const char* what) {
+            const std::string src = scrape_strip_code(slurp(file));
+            if (get_body(file, src, fn, &b))
+                check((nows(b).find(want) == std::string::npos) == absent, what);
+        };
+        auto in_order = [&](const char* file, const char* fn, const char* first,
+                            const char* second, const char* what) {
+            if (!get_body(file, scrape_strip_code(slurp(file)), fn, &b)) return;
+            const std::string n = nows(b);
+            const size_t a = n.find(first), z = n.find(second);
+            check(a != std::string::npos && z != std::string::npos && a < z, what);
+        };
+
+        in_order("f_wipe.c", "wipe_initMelt", "meltcols=width/2", "Z_Malloc(meltcols*sizeof(int)",
+                 "DOOM-0676: the melt allocates one entry per moving column");
+        body_has("f_wipe.c", "wipe_initMelt", "i<width;", true,
+                 "DOOM-0676: the melt fills only the columns it moves");
+
+        body_has("m_menu.c", "M_Drawer", "UI_ToDisplayX(vx", false,
+                 "DOOM-0676: the Game Select skull maps through the widescreen offset");
+        body_has("m_menu.c", "M_Drawer", "vx*dW/ORIGWIDTH", true,
+                 "DOOM-0676: the Game Select skull no longer scales 320 to the display blind");
+        body_has("m_menu.c", "M_DrawCrispMenu", "UI_FromDisplayX(colX", false,
+                 "DOOM-0676: the fallback skull maps back through the widescreen offset");
+        body_has("am_map.c", "AM_drawMarks", "V_DrawPatchAbs(", false,
+                 "DOOM-0676: automap marks draw in the frame's own space");
+        body_has("am_map.c", "AM_drawMarks", "V_DrawPatch(", true,
+                 "DOOM-0676: automap marks are not re-centred as 320-wide UI art");
+
+        body_has("wi_stuff.c", "WI_loadData", "if(lnames)WI_unloadData();", false,
+                 "DOOM-0676: an intermission left without WI_End is unloaded before the next loads");
+        body_has("wi_stuff.c", "WI_unloadData", "lnames=NULL", false,
+                 "DOOM-0676: WI_unloadData records that nothing is loaded");
+        body_has("wi_stuff.c", "WI_unloadData", "wbs->epsd", true,
+                 "DOOM-0676: WI_unloadData frees the episode it loaded, not the current one");
+        body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(i,&splat,1)", false,
+                 "DOOM-0676: the splat is passed as one picture, not two");
+        body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(wbs->next,yah,2)", false,
+                 "DOOM-0676: the you-are-here pair is passed as two pictures");
+
+        body_has("hu_stuff.c", "HU_Ticker", "unsignedcharc;", false,
+                 "DOOM-0676: a chat byte at or above 0x80 is not read as a destination");
+
+        in_order("m_menu.c", "M_Responder", "cd->syncRows()", "caseKEY_DOWNARROW:",
+                 "DOOM-0676: hidden rows are brought up to date before a key moves the cursor");
+        {
+            std::string r;
+            if (get_body("m_menu.c", scrape_strip_code(slurp("m_menu.c")), "M_Responder", &r))
+            {
+                const std::string n = nows(r), k = "menuitems[i].status!=-1&&currentMenu->menuitems[i].alphaKey==ch";
+                const size_t a = n.find(k);
+                check(a != std::string::npos && n.find(k, a + 1) != std::string::npos,
+                      "DOOM-0676: both jump-key searches skip hidden rows and spacers");
+            }
+        }
+        {
+            const std::string m = nows(scrape_strip_code(slurp("m_menu.c")));
+            for (const char* e : { "main_end+1<=MAXCRISPROWS", "ep_end<=MAXCRISPROWS",
+                                   "newg_end<=MAXCRISPROWS", "opt_end+1<=MAXCRISPROWS",
+                                   "sound_end<=MAXCRISPROWS", "vid_end<=MAXCRISPROWS",
+                                   "rm_end<=MAXCRISPROWS" })
+                check(m.find(e) != std::string::npos,
+                      (std::string("DOOM-0676: the build refuses a crisp menu longer than its row cap: ") + e).c_str());
+        }
+
+        body_has("m_cheat.c", "cht_GetParam", "while(*(p++)!=1);", true,
+                 "DOOM-0676: the parameter-marker walk is bounded by the end marker");
+        body_has("st_stuff.c", "ST_Responder", "cht_GetParam(&cheat_mus,buf,sizeofbuf)", false,
+                 "DOOM-0676: idmus hands cht_GetParam its buffer size");
+        body_has("st_stuff.c", "ST_Responder", "cht_GetParam(&cheat_clev,buf,sizeofbuf)", false,
+                 "DOOM-0676: idclev hands cht_GetParam its buffer size");
+    }
+
     return check_summary("bounds_wiring");
 }

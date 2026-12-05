@@ -393,7 +393,9 @@ static patch_t*		p[MAXPLAYERS];
 static patch_t*		bp[MAXPLAYERS];
 
  // Name graphics of each level (centered)
-static patch_t**	lnames;
+static patch_t**	lnames;		// NULL while no intermission's lumps are loaded
+static int		loadedEpsd;	// the episode WI_loadData loaded lumps for (DOOM-0676)
+void WI_unloadData(void);	// WI_loadData calls it before WI_End's own declaration
 
 //
 // CODE
@@ -447,7 +449,8 @@ void WI_drawEL(void)
 void
 WI_drawOnLnode
 ( int		n,
-  patch_t*	c[] )
+  patch_t*	c[],
+  int		nc )	// how many pictures c holds: try each in turn (DOOM-0676)
 {
 
     int		i;
@@ -476,9 +479,9 @@ WI_drawOnLnode
 	{
 	    i++;
 	}
-    } while (!fits && i!=2);
+    } while (!fits && i!=nc);
 
-    if (fits && i<2)
+    if (fits && i<nc)
     {
 	V_DrawPatch(lnodes[wbs->epsd][n].x, lnodes[wbs->epsd][n].y,
 		    FB, c[i]);
@@ -783,15 +786,15 @@ void WI_drawShowNextLoc(void)
 
 	// draw a splat on taken cities.
 	for (i=0 ; i<=last ; i++)
-	    WI_drawOnLnode(i, &splat);
+	    WI_drawOnLnode(i, &splat, 1);
 
 	// splat the secret level?
 	if (wbs->didsecret)
-	    WI_drawOnLnode(8, &splat);
+	    WI_drawOnLnode(8, &splat, 1);
 
 	// draw flashing ptr
 	if (snl_pointeron)
-	    WI_drawOnLnode(wbs->next, yah); 
+	    WI_drawOnLnode(wbs->next, yah, 2);
     }
 
     // draws which level you are entering..
@@ -1539,6 +1542,12 @@ void WI_loadData(void)
     char	name[40];
     anim_t*	a;
 
+    // DOOM-0676: an intermission left through the menu (new game, load) never
+    // reaches WI_End, so its lumps are still locked; release them first.
+    if (lnames)
+	WI_unloadData();
+    loadedEpsd = wbs->epsd;
+
     if (gamemode == commercial)
 	strcpy(name, "INTERPIC");
     else 
@@ -1732,18 +1741,20 @@ void WI_unloadData(void)
 	for (i=0 ; i<NUMMAPS ; i++)
 	    Z_ChangeTag(lnames[i], PU_CACHE);
 	
-	if (wbs->epsd < 3)
+	// The episode loaded, which wbs may no longer name (DOOM-0676).
+	if (loadedEpsd < 3)
 	{
-	    for (j=0;j<NUMANIMS[wbs->epsd];j++)
+	    for (j=0;j<NUMANIMS[loadedEpsd];j++)
 	    {
-		if (wbs->epsd != 1 || j != 8)
-		    for (i=0;i<anims[wbs->epsd][j].nanims;i++)
-			Z_ChangeTag(anims[wbs->epsd][j].p[i], PU_CACHE);
+		if (loadedEpsd != 1 || j != 8)
+		    for (i=0;i<anims[loadedEpsd][j].nanims;i++)
+			Z_ChangeTag(anims[loadedEpsd][j].p[i], PU_CACHE);
 	    }
 	}
     }
     
     Z_Free(lnames);
+    lnames = NULL;
 
     Z_ChangeTag(percent, PU_CACHE);
     Z_ChangeTag(colon, PU_CACHE);

@@ -47,7 +47,8 @@ cht_CheckCheat
 void
 cht_GetParam
 ( cheatseq_t*		cht,
-  char*			buffer );
+  char*			buffer,
+  int			size );
 
 
 #endif

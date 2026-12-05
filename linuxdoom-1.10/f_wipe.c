@@ -90,10 +90,11 @@ wipe_initMelt
     
     // setup initial column positions
     // (y<0 => not ready to scroll yet)
-    y = (int *) Z_Malloc(width*sizeof(int), PU_STATIC, 0);
+    // One entry per moving column: the melt moves two-pixel columns.
     meltcols = width/2;
+    y = (int *) Z_Malloc(meltcols*sizeof(int), PU_STATIC, 0);
     y[0] = -(M_Random()%16);
-    for (i=1;i<width;i++)
+    for (i=1;i<meltcols;i++)
     {
 	r = (M_Random()%3) - 1;
 	y[i] = y[i-1] + r;

@@ -597,7 +597,7 @@ ST_Responder (event_t* ev)
 	int		musnum;
 	
 	plyr->message = STSTR_MUS;
-	cht_GetParam(&cheat_mus, buf);
+	cht_GetParam(&cheat_mus, buf, sizeof buf);
 	
 	// The two characters are whatever keys were typed. Vanilla bounded
 	// the number above only, so "idmus00" (or any key below '0') became a
@@ -685,7 +685,7 @@ ST_Responder (event_t* ev)
       int		epsd;
       int		map;
       
-      cht_GetParam(&cheat_clev, buf);
+      cht_GetParam(&cheat_clev, buf, sizeof buf);
       
       if (gamemode == commercial)
       {

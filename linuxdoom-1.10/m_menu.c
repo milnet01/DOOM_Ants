@@ -71,6 +71,7 @@ rcsid[] __attribute__((used)) = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp 
 #include "gfx_settings.h" // the preset and ray-tracing rows (DOOM-0617)
 #include "render_scale.h" // the Render Scale row's sizes (DOOM-0622)
 #include "st_stuff.h"    // ST_Y: 320x200 status-bar top, the classic HUD-safe bound (DOOM-0206 L6)
+#include "ui_map.h"      // UI x to display x through the widescreen offset (DOOM-0676)
 
 
 
@@ -581,7 +582,7 @@ menuitem_t VideoMenu[]=
     {1,"",	M_ChangeRenderer,'r'},
     {1,"",	M_ChangePreset,'n'},
     {1,"",	M_ChangeRayTracing,'t'},
-    // No jump keys on rows that can be hidden: the alphaKey search does not skip them.
+    // Rows that can be hidden: the jump-key search skips them while hidden (DOOM-0676).
     {1,"",	M_ChangeRtShadows,0},
     {1,"",	M_ChangeRtAo,0},
     {1,"",	M_ChangeRtQuality,0},
@@ -1811,9 +1812,10 @@ static int M_VideoRowHidden(int i)
 }
 
 // A hidden row must be skipped by the cursor too, and M_Responder skips status -1
-// rows (spacers); DOOM-0206 INV-4 keeps M_Responder untouched. Every row that can
-// hide is a status 1 row when shown. A cursor left on a row that has just hidden
-// (the `~` key can hide them with the menu open) moves up to the nearest shown row.
+// rows (spacers), so a hidden row is given status -1. Every row that can hide is a
+// status 1 row when shown. A cursor left on a row that has just hidden (the `~` key
+// can hide them with the menu open) moves up to the nearest shown row. M_Responder
+// calls this before it reads a key, and the draw calls it too (DOOM-0676).
 static void M_VideoSyncRows(void)
 {
     int i;
@@ -1884,8 +1886,19 @@ static void M_DevCrispValue(int i, crispval_t* cv)
 }
 #endif
 
-// The most rows a crisp menu can list. The Video menu is the longest.
+// The most rows a crisp menu can list. The Video menu is the longest. The
+// draw lists no row past the cap, so the build refuses a menu longer than it.
 #define MAXCRISPROWS	64
+_Static_assert (main_end + 1 <= MAXCRISPROWS, "MainDef (with Game Select) exceeds MAXCRISPROWS");
+_Static_assert (ep_end <= MAXCRISPROWS, "EpiDef exceeds MAXCRISPROWS");
+_Static_assert (newg_end <= MAXCRISPROWS, "NewDef exceeds MAXCRISPROWS");
+_Static_assert (opt_end + 1 <= MAXCRISPROWS, "OptionsDef (with Developer) exceeds MAXCRISPROWS");
+_Static_assert (sound_end <= MAXCRISPROWS, "SoundDef exceeds MAXCRISPROWS");
+_Static_assert (vid_end <= MAXCRISPROWS, "VideoDef exceeds MAXCRISPROWS");
+_Static_assert (rm_end <= MAXCRISPROWS, "RendererDef exceeds MAXCRISPROWS");
+#ifdef DOOM_DEV
+_Static_assert (dev_end <= MAXCRISPROWS, "DeveloperDef exceeds MAXCRISPROWS");
+#endif
 
 typedef struct
 {
@@ -2166,7 +2179,8 @@ static void M_DrawCrispMenu(menu_t* menu)
 	    patch_t* skp = (patch_t*)W_CacheLumpName(skullName[whichSkull], PU_CACHE);
 	    int rowCenter = rowTopY + rowH / 2;
 	    int vy = (int)((double)rowCenter * (double)ORIGHEIGHT / (double)dispH) - SHORT(skp->height) / 2;
-	    int vx = (int)((double)colX * (double)ORIGWIDTH / (double)dispW) - SHORT(skp->width) - 4;
+	    int vx = UI_FromDisplayX(colX, WIDESCREENDELTA, SCREENWIDTH / HIRES, dispW)
+		     - SHORT(skp->width) - 4;
 	    V_DrawPatchDirect(vx, vy, 0, skp);
 	}
     }
@@ -3574,6 +3588,14 @@ boolean M_Responder (event_t* ev)
     }
 
     
+    // DOOM-0676: bring hidden rows up to date before a key moves the cursor. The
+    // draw does this too, but a key can arrive first (`~` hides rows mid-frame).
+    {
+	const crispmenu_t* cd = M_FindCrispMenu(currentMenu);
+	if (cd && cd->syncRows)
+	    cd->syncRows();
+    }
+
     // Keys usable within menu
     switch (ch)
     {
@@ -3657,15 +3679,18 @@ boolean M_Responder (event_t* ev)
 	return true;
 	
       default:
+	// A hidden row or a spacer (status -1) is never a jump target.
 	for (i = itemOn+1;i < currentMenu->numitems;i++)
-	    if (currentMenu->menuitems[i].alphaKey == ch)
+	    if (currentMenu->menuitems[i].status != -1
+		&& currentMenu->menuitems[i].alphaKey == ch)
 	    {
 		itemOn = i;
 		S_StartSound(NULL,sfx_pstop);
 		return true;
 	    }
 	for (i = 0;i <= itemOn;i++)
-	    if (currentMenu->menuitems[i].alphaKey == ch)
+	    if (currentMenu->menuitems[i].status != -1
+		&& currentMenu->menuitems[i].alphaKey == ch)
 	    {
 		itemOn = i;
 		S_StartSound(NULL,sfx_pstop);
@@ -3937,7 +3962,8 @@ void M_Drawer (void)
     // the paletted M_SKULL at plain palette brightness -- dull beside the crisp menus' brightened
     // skull. Wherever the crisp skull is ready (every tier since DOOM-0211), draw the brightened
     // crisp skull (the same M_SKULL1 lump, same size) in its place. Map the classic skull's
-    // 320x200 virtual placement to display pixels; height comes from the patch so the size
+    // 320x200 virtual placement to display pixels, through the widescreen offset the
+    // overlay draws it at (DOOM-0676); height comes from the patch so the size
     // matches the classic skull (user: brighten, keep the size).
     if (currentMenu == &GameSelectDef && rb_menu_cursor_ready())
     {
@@ -3946,7 +3972,8 @@ void M_Drawer (void)
 	int vx = x + SKULLXOFF, vy = currentMenu->y - 5 + itemOn*LINEHEIGHT;
 	rb_text_begin();
 	rb_menu_text_active = 1;
-	rb_menu_draw_cursor(vx * dW / ORIGWIDTH, vy * dH / ORIGHEIGHT,
+	rb_menu_draw_cursor(UI_ToDisplayX(vx, WIDESCREENDELTA, SCREENWIDTH / HIRES, dW),
+			    vy * dH / ORIGHEIGHT,
 			    SHORT(sk->height) * dH / ORIGHEIGHT);
     }
     else
