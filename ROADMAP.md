@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=711 -->
+<!-- ants-roadmap-id-high-water: DOOM=712 -->
 
 # Roadmap
 
@@ -17727,6 +17727,24 @@ against.
   **Layman:** A more accurate way of darkening corners and creases, swapped in for the current one only if it looks better without slowing the game.
   Kind: investigate.
   Source: user-request-2026-11-29 (render-pipeline deck).
+
+- 📋 [DOOM-0712] **Dump 16 frames of the SVGF denoiser's inputs and outputs for ExperiRays' parity test (EXRAY-0032 § 4.7).**
+  Asked by ExperiRays for the SVGF port (EXRAY-0032 § 14 Q2). Medium task:
+  - Add TRANSFER_SRC to the SVGF images (CreateSvgfTargets makes them
+    STORAGE | TRANSFER_DST only).
+  - A -svgfdump <dir> <n> flag that clears history itself when it starts
+    (images, svgfFrame, previous camera, svgfPrevW), then after the four
+    a-trous steps copies the w x h region of gpos, gnorm, gillum, gspec,
+    atrous and satrous each frame, converts float16 to float32, and writes
+    little-endian RGBA rows from the top plus capture.json (size, each
+    pass's SvgfPC fields, GPU, driver, glslc version).
+  - A "turn" mode in scripts/make_demo_fixture.py; run E1M1 under
+    -timedemo with -rtview 6, render_scale_dynamic 0 and a fixed scale,
+    on a private display (Vulkan needs a surface).
+  Not committed; ExperiRays reads it through EXPERIRAYS_SVGF_CAPTURE.
+  **Layman:** Record what the ray-traced view's noise filter sees and makes, so ExperiRays can prove its copy of the filter gives the same picture.
+  Kind: test.
+  Source: experirays-request-2026-12-05.
 
 ## 0.12.0 — Light and materials
 
