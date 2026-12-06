@@ -145,6 +145,17 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Build, release and art tools stop failing quietly** (DOOM-0677)
+  The tool that builds Ultra's generated material maps now reports how many it
+  made and fails if it skipped any, where before a wrong game file skipped them
+  all and still said it had worked. It also refuses broken or oversized texture
+  data instead of reading the wrong art or running for hours, and its glow maps
+  now follow the same rule the game uses to decide what is a light. The release
+  script refuses to publish when it cannot reach GitHub, rather than treating an
+  error as "no release yet", and works with every kind of GitHub address. The
+  screenshot-compare tools accept relative folders and report a bad region
+  instead of printing nan.
+
 - **Safer cheat codes, multiplayer chat and level-end map** (DOOM-0676)
   Reading a cheat code's typed number now stays inside its buffer. A chat
   byte from another player can no longer be mistaken for who the message is

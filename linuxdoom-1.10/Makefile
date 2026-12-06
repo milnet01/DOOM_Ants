@@ -236,6 +236,10 @@ endif
 # it and rebuilds, switching nothing rebuilds nothing.
 DEVSTAMP=$(O)/.dev-$(if $(filter 1,$(DEV)),on,off)
 
+# A recipe that fails part-way (xxd, glslc, a compile) must not leave a truncated
+# target that the next make takes as up to date.
+.DELETE_ON_ERROR:
+
 .PHONY:	all clean windows generated test nee-test hdpack compile_commands.json
 
 all:	 $(O)/$(BIN)
@@ -247,7 +251,7 @@ print-%:
 
 clean:
 	rm -f *.o *~ *.flc
-	rm -f linux/* mingw/*
+	rm -f linux/* mingw/* linux/.dev-* mingw/.dev-*
 	rm -f $(SHADER_DIR)/*.spv $(SHADER_DIR)/*.spv.h
 	rm -f $(ASSET_DIR)/*.ttf.h
 
@@ -322,14 +326,14 @@ nee-test:	$(O)/nee_sampling_test
 #     linux/hdpack ../assets/ultra
 # bc7enc.cpp and the two LZ4 files are vendored (dependencies standard) and are built without
 # warnings on. The baker is built without DEFS and the SDL flags: it uses neither.
-HDPACK_CXXFLAGS=-g -O2 -Wall $(CXXSTD)
+HDPACK_CXXFLAGS=-g $(OPTFLAGS) -Wall $(CXXSTD)
 hdpack:	$(O)/hdpack
 
 $(O)/hdpack:	hdpack.cpp bc7enc.cpp rb_image.c lz4.c lz4hc.c | $(O)
 	$(CXX) $(HDPACK_CXXFLAGS) -w -c bc7enc.cpp -o $(O)/hdpack_bc7enc.o
-	$(CC) -g -O2 -Wall $(CSTD) -c rb_image.c -o $(O)/hdpack_rb_image.o
-	$(CC) -g -O2 -w $(CSTD) -c lz4.c -o $(O)/hdpack_lz4.o
-	$(CC) -g -O2 -w $(CSTD) -c lz4hc.c -o $(O)/hdpack_lz4hc.o
+	$(CC) -g $(OPTFLAGS) -Wall $(CSTD) -c rb_image.c -o $(O)/hdpack_rb_image.o
+	$(CC) -g $(OPTFLAGS) -w $(CSTD) -c lz4.c -o $(O)/hdpack_lz4.o
+	$(CC) -g $(OPTFLAGS) -w $(CSTD) -c lz4hc.c -o $(O)/hdpack_lz4hc.o
 	$(CXX) $(HDPACK_CXXFLAGS) -MMD -MP -MF $(O)/hdpack.d -MT $@ hdpack.cpp $(O)/hdpack_bc7enc.o $(O)/hdpack_rb_image.o $(O)/hdpack_lz4.o $(O)/hdpack_lz4hc.o -o $@ -lpthread
 
 -include $(O)/hdpack.d

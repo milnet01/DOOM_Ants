@@ -32,7 +32,10 @@
 set -e
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$1"; NAME="$2"; X="$3"; Y="$4"; DEG="$5"; shift 5
-mkdir -p "$OUT"; cd "$OUT"
+# Both paths are used after the cd below, so make them absolute first.
+mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
+[ -z "${DOOMCFG:-}" ] || DOOMCFG="$(realpath -- "$DOOMCFG")"
+cd "$OUT"
 
 # NEVER point the engine at ~/.doomrc — it rewrites the user's live config on
 # exit. Copy it and override there. Fog off by default so a surface-lighting A/B
@@ -43,7 +46,9 @@ if [ -z "$CFG" ]; then
     # Drop any rt_fog line and append one, rather than rewrite it in place: a
     # ~/.doomrc with no rt_fog line left the substitution matching nothing, and
     # the capture ran at the engine default while this said fog was off (DOOM-0413).
-    grep -v '^rt_fog[[:space:]]' ~/.doomrc > "$CFG" || true
+    [ -f ~/.doomrc ] || { echo "FAIL $NAME — no ~/.doomrc to copy; set DOOMCFG"; exit 1; }
+    # grep exits 1 when every line was an rt_fog line; anything else is an error.
+    grep -v '^rt_fog[[:space:]]' ~/.doomrc > "$CFG" || [ $? -eq 1 ]
     printf 'rt_fog\t\t0\n' >> "$CFG"
 fi
 

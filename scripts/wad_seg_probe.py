@@ -47,6 +47,9 @@ from wad import read_directory
 
 # The ten lumps that follow a map marker, in order (we only need four of them).
 MAP_LUMPS = 10
+MAP_LUMP_NAMES = {"THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS",
+                  "NODES", "SECTORS", "REJECT", "BLOCKMAP"}
+NEEDED = ("VERTEXES", "LINEDEFS", "SEGS", "SIDEDEFS", "SECTORS")
 
 
 def read_map(path, mapname):
@@ -58,7 +61,12 @@ def read_map(path, mapname):
         sys.exit(f"{path}: no map named {mapname}")
     out = {}
     for name, fp, sz in directory[start + 1:start + 1 + MAP_LUMPS]:
-        out[name] = data[fp:fp + sz]
+        if name.upper() not in MAP_LUMP_NAMES:
+            break                                      # the next marker or a foreign lump
+        out[name.upper()] = data[fp:fp + sz]
+    missing = [n for n in NEEDED if n not in out]
+    if missing:
+        sys.exit(f"{path}: map {mapname} has no {', '.join(missing)} lump")
     return out
 
 
@@ -148,8 +156,11 @@ def survey(m, cam=None):
         s0, s1 = m.sector_of(ld, 0), m.sector_of(ld, 1)
         gx, gy = ax + dx * gt, ay + dy * gt
         dist = ((gx - cam[0]) ** 2 + (gy - cam[1]) ** 2) ** 0.5 if cam else None
+        # A seg can claim a side whose sidenum is -1; that side has no sector.
+        f0, c0 = s0[:2] if s0 else (None, None)
+        f1, c1 = s1[:2] if s1 else (None, None)
         rows.append(dict(gap=gap, ld=ld, x=gx, y=gy, dist=dist,
-                         f0=s0[0], c0=s0[1], f1=s1[0], c1=s1[1],
+                         f0=f0, c0=c0, f1=f1, c1=c1,
                          diagonal=dx != 0 and dy != 0))
     rows.sort(key=lambda r: (r["dist"] if cam else -r["gap"]))
     return rows
@@ -202,8 +213,9 @@ def main():
     for r in rows:
         step = "  <-- FLOOR STEP" if r["f0"] != r["f1"] else ""
         d = f"  {r['dist']:8.1f}" if cam else ""
-        print(f" {r['gap']:5.2f}  {r['ld']:5d}  ({r['x']:7.1f},{r['y']:8.1f})  "
-              f"{r['f0']:5d}/{r['c0']:5d}  {r['f1']:5d}/{r['c1']:5d}{d}{step}")
+        fc = "  ".join("  none     " if r[f] is None else f"{r[f]:5d}/{r[c]:5d}"
+                       for f, c in (("f0", "c0"), ("f1", "c1")))
+        print(f" {r['gap']:5.2f}  {r['ld']:5d}  ({r['x']:7.1f},{r['y']:8.1f})  {fc}{d}{step}")
     if rows:
         print(f"\ndump one with:  {sys.argv[0]} {wad} {mapname} {rows[0]['ld']}")
 

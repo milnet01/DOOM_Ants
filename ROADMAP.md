@@ -11832,7 +11832,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0677] **Full review batch 14: build, release and Python tool bugs.**
+- ✅ [DOOM-0677] **Full review batch 14: build, release and Python tool bugs.**
   Review type: Codebase.
   Batch 14 of 43. 29 findings, plus 2 merged duplicates, and 3 earlier
     items.
@@ -11856,6 +11856,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-06: 31 findings closed: 29 fixed, 2 leads dismissed (r-b 343:
+  make -j1 does override MAKEFLAGS+=-j, tested on make 4.4.1; r-b 344:
+  FluidR3_GS.sf2 is 3.2 MB, the claim is true). DOOM-0393 and DOOM-0394
+  fixed with it; DOOM-0248 found fixed earlier. Red/green: 28 script
+  checks red on HEAD, green now; make and make test green. Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0677-close.md (local
+  only).
   **Layman:** Bugs in the scripts that build, package and release the game, and in the art tools.
   Kind: review-fix.
   Source: full-review-2026-11-28.
@@ -12951,6 +12958,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-06 (found in DOOM-0677): windows-build.sh (STAGE),
+  windows-smoke.sh (SANDBOX) and mingw-deps.sh (WORK) still create temp
+  dirs in /tmp, which is RAM on this machine. release.sh's matching case
+  was fixed in DOOM-0677 (mktemp -p "$DIST").
   **Layman:** Remove copied steps from the build and release scripts and fix their comments.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -13369,7 +13380,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
 
-- 📋 [DOOM-0248] **cppcheck cannot parse r_vulkan.cpp, so the largest file in the project gets ZERO static-analysis coverage.**
+- ✅ [DOOM-0248] **cppcheck cannot parse r_vulkan.cpp, so the largest file in the project gets ZERO static-analysis coverage.**
   The 2026-07-26 full audit reported parse_failures for r_vulkan.cpp (plus stb_image.h / stb_image_write.h). A file cppcheck cannot parse is absent from the findings, which reads as "clean" — the most dangerous kind of false negative, on the file holding the entire Vulkan renderer. The same C++23-frontend limitation makes the editor's clangd red on this file. Fix: feed cppcheck the real include paths / a compile_commands.json (the Makefile knows the SDL2 + Vulkan flags), or move it to clang-tidy which already resolves the compile DB.
   **Layman:** The automatic bug-scanner silently skips our biggest source file — it reports clean because it never looked.
   Kind: audit-fix.
@@ -13377,6 +13388,10 @@ defect visible before a player finds it.
   Finding (2026-07-26): re-ran cppcheck by hand with -I/usr/include/SDL2. The missing include path is NOT the whole story -- it then fails with `internalAstError: AST broken, 'toDst' doesn't have a parent` at r_vulkan.cpp:4752 (a vkCmdPipelineBarrier call with a std::vector .data() argument). So cppcheck's C++ frontend cannot parse this TU regardless of includes; routing the file to clang-tidy is the realistic path to coverage.
   Placed in DOOM-0677 (full-review batch 14 of 43); do it in that
     batch's session.
+  2026-12-06 (DOOM-0677): no longer true. cppcheck 2.22 with the
+  Makefile's defines and include paths checks the whole of r_vulkan.cpp
+  (findings up to line 7118, no syntax or AST error); `make
+  compile_commands.json` (c692438) supplies them to a sweep.
 
 - 📋 [DOOM-0249] **Decide a policy for the ~1000 cppcheck style findings on id Software's 1997 tree.**
   The full audit returned 2291 findings; ~1000 are cppcheck style on the original engine (316 staticLinkage, 219 variableScope, 93+68 constPointer, 64 unusedFunction). None were fixed in the debt sweep: mass-editing id's code violates the surgical-edit rule and would bury real signal in churn. Needs a deliberate policy — an .audit_allowlist.json baseline suppressing these rules on the pre-fork files so NEW findings stand out, versus a one-off cleanup sweep. Prefer the baseline.
@@ -14506,7 +14521,7 @@ defect visible before a player finds it.
   Source: review-code 2026-09-01, lane shaders-post.
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0393] **ab_diff.py, the tool whose numbers specs quote as evidence, controls only one of its two arms.**
+- ✅ [DOOM-0393] **ab_diff.py, the tool whose numbers specs quote as evidence, controls only one of its two arms.**
   This matters more than its severity suggests: DOOM-0331 INV-4's amendment quotes
   this tool verbatim ("0.60 mean / 5.1% of pixels, noise 0.16 / 0.3%"), so a defect
   here silently weakens evidence already recorded as verified.
@@ -14539,12 +14554,21 @@ defect visible before a player finds it.
   screenshots, previously-quoted region numbers measured the wrong rows.
   Placed in DOOM-0677 (full-review batch 14 of 43); do it in that
     batch's session.
+  2026-12-06 (DOOM-0677): ab_diff.py takes an optional
+  <off-control.png>, and NOISE becomes the larger of the two arms'
+  wobble. A region outside the cropped frame, reversed or negative, is
+  refused. The block map covers every row and column. A usage line is
+  printed, and frames of different sizes are refused. STATUS_BAR keeps
+  0.805, with its reason written down. Open question answered: the crop
+  removes rows from the bottom only, so full-screenshot coordinates
+  equal cropped ones above it, and earlier region numbers measured the
+  right rows.
   **Layman:** This is the script the project uses to decide whether a visual change worked, and its numbers are copied into specs as proof. It measures how much the test harness wobbles using only one of the two pictures it compares, so wobble in the other picture is counted as a real effect.
   Kind: fix.
   Source: review-code 2026-09-01, lane asset-tooling.
   Lanes: tooling, verification.
 
-- 📋 [DOOM-0394] **The HD material generator reports success when it derived nothing, and its emissive gate has drifted from the engine's.**
+- ✅ [DOOM-0394] **The HD material generator reports success when it derived nothing, and its emissive gate has drifted from the engine's.**
     - scripts/pbr_derive.py:381 -- a broad except prints SKIP to stderr, then
       unconditionally prints "wrote derived maps to" and exits 0. A run pointed at
       the wrong IWAD, or at a CSV naming textures absent from it, skips every row
@@ -14579,6 +14603,12 @@ defect visible before a player finds it.
       composites the wrong patch into a shipped material set.
   Placed in DOOM-0677 (full-review batch 14 of 43); do it in that
     batch's session.
+  2026-12-06 (DOOM-0677): pbr_derive.py prints 'derived N of M' and
+  exits 1 on any skip. Its emissive map applies emissive_derive.h's
+  region gate and kBrightLum colour threshold. Negative patch indexes
+  and column offsets are refused. hero_ao.py refuses a height name that
+  does not end in _hgt.png. The lit panels that peak near 0.53 still do
+  not glow: that half is DOOM-0309's.
   **Layman:** Two problems in the offline tool that builds the high-definition textures. Pointed at the wrong game file it skips every texture, prints ‘wrote maps’ and reports success — after which the game quietly falls back to the old art. And its rule for deciding which texels glow has drifted from the engine's own copy, in a way that makes DOOM's lit computer panels come out black.
   Kind: fix.
   Source: review-code 2026-09-01, lane asset-tooling.

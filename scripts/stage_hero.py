@@ -35,6 +35,9 @@ import importlib.util
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEROES = os.path.join(ROOT, "assets", "ultra", "heroes")
 MAXPX = 1024
+# Uncompressed bytes a --zip may unpack. A 4K EXR set runs to hundreds of MB;
+# this refuses an archive that would fill the disk before any file is written.
+MAX_EXTRACT_BYTES = 4 << 30
 
 # suffix -> (regex over the source filename, is-sRGB, is-grayscale-single-channel)
 MAP_RULES = [
@@ -73,7 +76,7 @@ def tint_to_doom(alb_path, wad_path, doom_name, chroma_keep=0.12):
     gray = (src @ W)[..., None]                         # HD luminance detail (HxWx1)
     tinted = gray * factor                              # DOOM hue * HD detail
     out = (1.0 - chroma_keep) * tinted + chroma_keep * src * (doom_lum / max(float(src.reshape(-1,3).mean(0) @ W), 1e-3))
-    Image.fromarray(np.clip(out, 0, 255).astype("uint8"), "RGB").save(alb_path)
+    Image.fromarray(np.clip(out, 0, 255).astype("uint8")).save(alb_path)
     print("  tint <- DOOM %s palette (luma x mean-colour)" % doom_name)
 
 
@@ -118,10 +121,19 @@ def collect_sources(zip_path, dir_path):
         scratch = os.path.join(ROOT, "assets", "ultra", "derived")
         os.makedirs(scratch, exist_ok=True)
         tmp = tempfile.mkdtemp(prefix="hero_", dir=scratch)
-        with zipfile.ZipFile(zip_path) as z:
-            for n in z.namelist():
-                if n.lower().endswith((".png", ".jpg", ".jpeg", ".exr")) and not n.endswith("/"):
-                    z.extract(n, tmp)
+        try:
+            with zipfile.ZipFile(zip_path) as z:
+                wanted = [i for i in z.infolist() if not i.is_dir()
+                          and i.filename.lower().endswith((".png", ".jpg", ".jpeg", ".exr"))]
+                total = sum(i.file_size for i in wanted)
+                if total > MAX_EXTRACT_BYTES:
+                    raise ValueError("%s would unpack %d bytes; the cap is %d"
+                                     % (zip_path, total, MAX_EXTRACT_BYTES))
+                for i in wanted:
+                    z.extract(i, tmp)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)    # main's cleanup never sees this tmp
+            raise
         files = glob.glob(os.path.join(tmp, "**", "*.*"), recursive=True)
     else:
         files = glob.glob(os.path.join(dir_path, "**", "*.*"), recursive=True)

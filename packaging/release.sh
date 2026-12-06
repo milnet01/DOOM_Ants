@@ -169,7 +169,10 @@ fi
 command -v gh >/dev/null || { echo "release.sh: gh CLI not found; cannot --publish" >&2; exit 1; }
 
 # Repo slug from origin (gh otherwise defaults to the fork parent id-Software/DOOM).
-SLUG="$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
+# shellcheck source=packaging/github-slug.sh
+source "$REPO/packaging/github-slug.sh"
+SLUG="$(github_slug)"
+[ -n "$SLUG" ] || { echo "release.sh: origin is not a GitHub repository" >&2; exit 1; }
 BASE_URL="https://github.com/$SLUG"
 
 # A tag with no GitHub release is a publish that failed after tagging (a push or
@@ -181,8 +184,11 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   TAG_EXISTS=1
   echo "==> Tag $TAG already exists on HEAD; resuming the publish"
 fi
-if gh release view "$TAG" -R "$SLUG" >/dev/null 2>&1; then
+# Only "release not found" means there is none; a network or auth error is not an answer.
+if VIEW="$(gh release view "$TAG" -R "$SLUG" 2>&1)"; then
   echo "release.sh: a GitHub release $TAG already exists; refusing to overwrite" >&2; exit 1
+elif [ "$VIEW" != "release not found" ]; then
+  echo "release.sh: cannot tell whether $TAG has a GitHub release: $VIEW" >&2; exit 1
 fi
 # Don't fold stray edits into the release commit.
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -216,8 +222,10 @@ else
   echo "==> Adding CHANGELOG compare links for $VERSION..."
   # `|| true`: under set -euo pipefail a grep that finds nothing would end the
   # script right here, with no message, before the diagnostic below (DOOM-0413).
-  PREV="$(grep -m1 '^\[Unreleased\]:' CHANGELOG.md | sed -E 's#.*/compare/(.+)\.\.\.HEAD.*#\1#' || true)"
-  if [ -z "$PREV" ]; then echo "release.sh: could not find [Unreleased] compare link" >&2; exit 1; fi
+  # sed -n ... p prints only on a match, so a link of another shape leaves PREV
+  # empty rather than holding the whole line.
+  PREV="$(grep -m1 '^\[Unreleased\]:' CHANGELOG.md | sed -nE 's#.*/compare/(.+)\.\.\.HEAD$#\1#p' || true)"
+  if [ -z "$PREV" ]; then echo "release.sh: could not find an [Unreleased] .../compare/<tag>...HEAD link" >&2; exit 1; fi
   UL_NEW="[Unreleased]: $BASE_URL/compare/$TAG...HEAD"
   VER_LINK="[$VERSION]: $BASE_URL/compare/$PREV...$TAG"
   awk -v UL="$UL_NEW" -v NL="$VER_LINK" '
@@ -291,7 +299,7 @@ gh release create "$TAG" -R "$SLUG" \
 # were built from HEAD; this proves the published assets are those artifacts. A
 # release that passes both carries the commit it claims.
 echo "==> Verifying the published assets are the ones just built..."
-VERIFY_DIR="$(mktemp -d)"
+VERIFY_DIR="$(mktemp -d -p "$DIST")"   # on disk beside the artifacts: /tmp is RAM here
 trap 'rm -rf "$VERIFY_DIR"' EXIT
 gh release download "$TAG" -R "$SLUG" -D "$VERIFY_DIR" --clobber
 for f in "$APPIMAGE" "$WINZIP"; do

@@ -67,7 +67,8 @@ fetch() {
     dest="$TOOLS/$1"
 
     if [ ! -f "$dest" ]; then
-        curl -fsSL -o "$dest" "$2" || { rm -f "$dest"; exit 1; }
+        # A stalled download fails rather than hanging the build.
+        curl -fsSL --connect-timeout 20 --max-time 600 -o "$dest" "$2" || { rm -f "$dest"; exit 1; }
     fi
 
     got="$(sha256sum "$dest" | cut -d' ' -f1)"

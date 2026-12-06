@@ -86,7 +86,7 @@ trap 'rm -rf "$WORK"' EXIT
 # The third argument is the expected SHA-256; a download that does not match is
 # refused, never unpacked.
 fetch() {
-  curl -fsSL --connect-timeout 20 --retry 5 --retry-delay 3 --retry-all-errors \
+  curl -fsSL --connect-timeout 20 --max-time 600 --retry 5 --retry-delay 3 --retry-all-errors \
     -o "$1" "$2"
   local got
   got="$(sha256sum < "$1" | cut -d' ' -f1)"

@@ -37,6 +37,10 @@ AO_STRENGTH = 5.0
 
 def bake(height_rel):
     """height_rel -> (ao_rel, wrote_path). AO PNG sits beside the height map."""
+    if not height_rel.endswith("_hgt.png"):
+        # The AO name is made by swapping the suffix; without it the AO map
+        # would be written over the authored height map.
+        raise ValueError("%s: a hero height map must end in _hgt.png" % height_rel)
     height_path = os.path.join(ASSET_ROOT, height_rel)
     im = Image.open(height_path).convert("L").resize((AO_RES, AO_RES), Image.LANCZOS)
     # derive_ao reads an RGB buffer and lumas it back to a height field; a grayscale
@@ -56,6 +60,9 @@ def main():
         rows = [r for r in csv.reader(fh) if r and not r[0].startswith("#")]
 
     for r in rows:
+        if len(r) < 9:                                 # name..height columns
+            print("skip short row: %s" % ",".join(r), file=sys.stderr)
+            continue
         name, source, ao_col, height_col = r[0], r[1], r[6], r[8]
         if source != "hero" or not height_col or ao_col:
             continue

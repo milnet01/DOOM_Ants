@@ -80,7 +80,7 @@ def main():
     grime = np.clip(grime, 0.04, 0.96)
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    Image.fromarray((grime * 255.0 + 0.5).astype("uint8"), "L").save(args.out)
+    Image.fromarray((grime * 255.0 + 0.5).astype("uint8")).save(args.out)
     print("wrote %s  (%dx%d, mean %.3f, min %.3f, max %.3f)"
           % (os.path.relpath(args.out, ROOT), n, n, grime.mean(), grime.min(), grime.max()))
 

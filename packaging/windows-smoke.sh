@@ -100,7 +100,7 @@ INC=(-I"$WIN_PREFIX/include" -I"$WIN_PREFIX/include/SDL2" -I"$ENG")
 # a hard-coded copy here drifted to -std=gnu++20 without -Wall, so this gate was
 # not checking the tree with the flags the real build uses.
 mkvar() { make -s --no-print-directory -C "$ENG" "print-$1"; }
-CSTD=$(mkvar CSTD); CXXSTD=$(mkvar CXXSTD); DEFS=$(mkvar DEFS)
+CSTD=$(mkvar CSTD); CXXSTD=$(mkvar CXXSTD); DEFS=$(mkvar DEFS); OPTFLAGS=$(mkvar OPTFLAGS)
 [ -n "$CSTD" ] && [ -n "$CXXSTD" ] && [ -n "$DEFS" ] \
   || { echo "FAIL: could not read CSTD/CXXSTD/DEFS from the Makefile"; exit 1; }
 # DOOM-0452: one TU per job, as many jobs as the Makefile's RAM cap allows
@@ -207,7 +207,8 @@ WINEDEBUG=-all timeout 60 wineboot -i >/dev/null 2>&1
 # differs from Linux (text mode, a 32-bit long). The boot below is Classic and
 # opens no pack, so the reader's own test is run here as a Windows program.
 echo "==> Running the HD pack reader's test under Wine..."
-x86_64-w64-mingw32-g++ "$CXXSTD" -O2 -static "$ENG/tests/hd_pack_test.cpp" -o "$STAGE/hd_pack_test.exe" \
+# shellcheck disable=SC2086  # OPTFLAGS is several flags
+x86_64-w64-mingw32-g++ "$CXXSTD" $OPTFLAGS -static "$ENG/tests/hd_pack_test.cpp" -o "$STAGE/hd_pack_test.exe" \
   || { echo "FAIL: hd_pack_test does not build for Windows"; exit 1; }
 PACK_LOG="$SANDBOX/hd_pack_test.log"
 if ! ( cd "$STAGE" && timeout 120 wine hd_pack_test.exe ) > "$PACK_LOG" 2>&1; then

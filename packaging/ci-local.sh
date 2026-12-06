@@ -77,6 +77,8 @@ DEPS_FILE="packaging/ci-deps.txt"           # shared apt package list (build.yml
 # which is short of space; autoclean drops packages the
 # index no longer offers. One cache per job: the two containers run at the same
 # time, and apt locks its cache directory, so a shared one would fail the second.
+# Two gate runs at once still share each job's cache, so apt_cached (below) waits
+# on a lock in it rather than failing on apt's own.
 # SCRATCH: this machine's per-project scratch folder where it exists, else the
 # repo's gitignored scratch/. DOOM_ANTS_SCRATCH overrides both.
 SCRATCH_HOME="/mnt/Emulators/.claude/Scratchpad/DOOM_Ants"
@@ -148,7 +150,9 @@ if [ "$DOCS_MODE" = 1 ]; then
     [ -n "${ANTS_PUSH_REFS:-}" ] || { echo "    (no pushed refs given)"; return 1; }
     command -v gh >/dev/null 2>&1 || { echo "    (gh is not installed)"; return 1; }
     # gh would otherwise ask the fork parent (id-Software/DOOM), not this repo.
-    repo="$(git remote get-url origin 2>/dev/null | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
+    # shellcheck source=packaging/github-slug.sh
+    source "$REPO/packaging/github-slug.sh"
+    repo="$(github_slug)"
     [ -n "$repo" ] || { echo "    (no GitHub origin)"; return 1; }
     while read -r _ _ remote_ref _; do
       [ -n "$remote_ref" ] || continue
@@ -273,6 +277,7 @@ else
     echo "APT::Sandbox::User \"root\";" > /etc/apt/apt.conf.d/99doom-cache
     echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/99doom-unsafe-io
     apt-get update
+    apt_cached() { flock /var/cache/apt/archives/.ci-local.lock apt-get "$@"; }
   '
 
   # Runs one job's script in a fresh container over its own HEAD export. As root,
@@ -290,9 +295,9 @@ else
   # shellcheck disable=SC2016  # the $(...) expand inside the container, not here
   LINUX_JOB='
     set -o pipefail
-    apt-get install -y --no-install-recommends \
+    apt_cached install -y --no-install-recommends \
       $(awk "NF && \$1 !~ /^#/ {print \$1}" '"$DEPS_FILE"') freedoom
-    apt-get autoclean -y >/dev/null
+    apt_cached autoclean -y >/dev/null
     echo "container: $(gcc --version | head -1)"
     make -C linuxdoom-1.10
     make -C linuxdoom-1.10 test
@@ -317,10 +322,10 @@ else
   # was not found" noise the workflow documents, rather than a different
   # "pkg-config: No such file or directory"; nothing here links against SDL2.
   WINDOWS_JOB='
-    apt-get install -y --no-install-recommends \
+    apt_cached install -y --no-install-recommends \
       gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 glslc xxd \
       make curl ca-certificates pkg-config
-    apt-get autoclean -y >/dev/null
+    apt_cached autoclean -y >/dev/null
     packaging/windows-smoke.sh --syntax-only
   '
 

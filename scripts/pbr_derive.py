@@ -25,6 +25,16 @@ import argparse
 
 from wad import read_directory
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The largest side a texture or patch may declare. Vanilla's own art stays at or
+# under 1024; a crafted 32767x32767 entry would ask for a gigabyte (DOOM-0677).
+MAX_SIDE = 4096
+
+
+def _check_size(what, w, h):
+    if not (0 < w <= MAX_SIDE and 0 < h <= MAX_SIDE):
+        raise ValueError("%s declares %dx%d; sides must be 1..%d" % (what, w, h, MAX_SIDE))
+
 
 # ---------------------------------------------------------------------------
 # PNG writer — grayscale (1ch), RGB (3ch), or RGBA (4ch) from a flat byte buffer.
@@ -116,11 +126,16 @@ class Wad:
     def _decode_patch(self, lumpname):
         d = self._lump(lumpname)
         w, h, _lo, _to = struct.unpack_from("<hhhh", d, 0)
+        _check_size("patch " + lumpname, w, h)
         colofs = struct.unpack_from("<%di" % w, d, 8)
         idx = bytearray(w * h)
         mask = bytearray(w * h)                        # 1 = opaque texel written
         for col in range(w):
             p = colofs[col]
+            if not 0 <= p < len(d):
+                # Negative would index from the lump's end in Python.
+                raise ValueError("patch %s column %d starts at %d, outside its %d bytes"
+                                 % (lumpname, col, p, len(d)))
             while True:
                 topdelta = d[p]
                 if topdelta == 0xFF:
@@ -139,8 +154,13 @@ class Wad:
     def texture_rgb(self, name):
         tex = self.textures[name.upper()]
         w, h = tex["w"], tex["h"]
+        _check_size("texture " + name.upper(), w, h)
         idx = bytearray(w * h)                         # transparent gaps stay index 0 (black)
         for ox, oy, pidx in tex["patches"]:
+            if not 0 <= pidx < len(self.pnames):
+                # Negative would pick a patch from the end of PNAMES in Python.
+                raise ValueError("texture %s names patch %d of %d"
+                                 % (name.upper(), pidx, len(self.pnames)))
             pname = self.pnames[pidx]
             pidxbuf, pmask, pw, ph = self._decode_patch(pname)
             for py in range(ph):
@@ -296,17 +316,28 @@ def derive_metallic(rgb, w, h, name):
     return bytes([int(m * 255 + 0.5)]) * (w * h), 1
 
 
+# emissive_derive.h's gate, value for value: derive_material_le there decides
+# whether a tile is a light, and this map must agree with it.
+_EMIT_PEAK = 0.9               # kEmitterPeakLum: a texel this bright counts toward the region
+_EMIT_MIN_FRAC = 0.0015        # kEmitterMinBrightFrac
+_EMIT_MIN_TEXELS = 8           # kEmitterMinBrightTexels
+_EMIT_BRIGHT = 0.5             # kBrightLum: a texel brighter than this contributes colour
+
+
 def derive_emissive(rgb, w, h):
-    """Black except at near-fullbright texels (value = max channel >= peak gate, mirroring
-    emissive_derive.h): a bright texel keeps its sRGB albedo colour, all others go black. A
-    texture with no fullbright region yields an all-black map (no glow) — the common case."""
-    peak = 0.9                                         # emissive_derive.h kEmitterPeakLum
+    """Black unless the tile is a light by emissive_derive.h's rule: enough texels at
+    linear value (max channel) >= the peak gate to make a region, not a speck. In a
+    tile that qualifies, every texel above kBrightLum keeps its sRGB albedo colour and
+    the rest go black. Most textures yield an all-black map (no glow)."""
+    vals = [max(_srgb2lin(rgb[i * 3] / 255.0), _srgb2lin(rgb[i * 3 + 1] / 255.0),
+                _srgb2lin(rgb[i * 3 + 2] / 255.0)) for i in range(w * h)]
     out = bytearray(w * h * 3)
-    for i in range(w * h):
-        r, g, b = rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]
-        val = max(_srgb2lin(r / 255.0), _srgb2lin(g / 255.0), _srgb2lin(b / 255.0))
-        if val >= peak:
-            out[i * 3], out[i * 3 + 1], out[i * 3 + 2] = r, g, b
+    min_bright = max(_EMIT_MIN_TEXELS, int(_EMIT_MIN_FRAC * w * h))
+    if sum(1 for v in vals if v >= _EMIT_PEAK) < min_bright:
+        return bytes(out), 3
+    for i, v in enumerate(vals):
+        if v > _EMIT_BRIGHT:
+            out[i * 3:i * 3 + 3] = rgb[i * 3:i * 3 + 3]
     return bytes(out), 3
 
 
@@ -354,8 +385,8 @@ def emit_maps(wad, name, out_dir):
     try:
         for suffix, (pixels, ch) in maps:
             final = os.path.join(out_dir, "%s_%s.png" % (name, suffix))
+            parts.append(final)                        # before the write: a failed one leaves a .part too
             write_png(final + ".part", w, h, pixels, ch)
-            parts.append(final)
         for final in parts:
             os.replace(final + ".part", final)
     finally:
@@ -369,7 +400,8 @@ def main():
     ap = argparse.ArgumentParser(description="DOOM-0042 offline PBR-map derive generator")
     ap.add_argument("--wad", required=True, help="path to the IWAD (e.g. wads/doom.wad)")
     ap.add_argument("--csv", help="materials.csv; derive its `derive` rows")
-    ap.add_argument("--out", default="assets/ultra/derived", help="output dir for derived PNGs")
+    ap.add_argument("--out", default=os.path.join(ROOT, "assets", "ultra", "derived"),
+                    help="output dir for derived PNGs (default: the repo's gitignored assets/ultra/derived)")
     ap.add_argument("--dump", help="write <NAME>_dump.png of one texture/flat and exit (Stage-1 check)")
     args = ap.parse_args()
 
@@ -392,13 +424,18 @@ def main():
     if not names:
         print("no derive rows in", args.csv)
         return
+    done = 0
     for name in names:
         try:
             w, h = emit_maps(wad, name, args.out)
             print("derived %-10s %dx%d -> 7 maps" % (name, w, h))
+            done += 1
         except (KeyError, IndexError, ValueError, struct.error) as e:
             print("SKIP %s: %s" % (name, e), file=sys.stderr)   # bad/missing lump -> skip, keep going
-    print("wrote derived maps to", args.out)
+    print("derived %d of %d into %s" % (done, len(names), args.out))
+    if done != len(names):
+        # A skipped row renders paletted art in Ultra; a wrong IWAD skips them all.
+        sys.exit(1)
 
 
 if __name__ == "__main__":

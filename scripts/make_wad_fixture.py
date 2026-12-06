@@ -156,6 +156,10 @@ def build(mode, iwad=None):
         data, directory = read_directory(iwad)
         names = [n.upper() for n, _, _ in directory]
 
+        def last(name):
+            # The engine's W_GetNumForName takes the LAST lump of a name.
+            return len(names) - 1 - names[::-1].index(name)
+
         def broken(index):
             # Column offset 0 rewritten to a value no lump reaches. The field is
             # a signed 32-bit offset from the start of the patch.
@@ -165,15 +169,15 @@ def build(mode, iwad=None):
             return name, bytes(patch)
 
         if mode == "badpatch-ui":
-            lumps = [broken(names.index("STBAR"))]
+            lumps = [broken(last("STBAR"))]
         elif mode == "badpatch-wall":
-            at = names.index("PNAMES")
+            at = last("PNAMES")
             first = data[directory[at][1] + 4:directory[at][1] + 12]
             first = first.split(b"\0")[0].decode("latin-1").upper()
-            lumps = [broken(names.index(first))]
+            lumps = [broken(last(first))]
         elif mode == "badpatch-sprite":
             start, end = names.index("S_START"), names.index("S_END")
-            target = names.index("PISGA0")
+            target = last("PISGA0")
             lumps = [("S_START", b"")]
             for i in range(start + 1, end):
                 name, off, size = directory[i]

@@ -218,7 +218,7 @@ def mutate_twosidedstub(group):
         raise SystemExit("sidedef 0 names sector %d, which does not exist" % target)
     tags = [struct.unpack_from("<h", sectors, i * SECTOR_SIZE + SECTOR_TAG_OFF)[0]
             for i in range(nsectors)]
-    tag = max(tags) + 1
+    tag = max(tags, default=0) + 1
     if tag > 0x7FFF:
         raise SystemExit("no spare sector tag below the 16-bit limit")
     struct.pack_into("<h", sectors, target * SECTOR_SIZE + SECTOR_TAG_OFF, tag)
@@ -297,7 +297,7 @@ def mutate_lowerchange(group):
 
     tags = [struct.unpack_from("<h", sectors, i * SECTOR_SIZE + SECTOR_TAG_OFF)[0]
             for i in range(nsectors)]
-    tag = max(tags) + 1
+    tag = max(tags, default=0) + 1
     if tag > 0x7FFF:
         raise SystemExit("no spare sector tag below the 16-bit limit")
     for i in range(nsectors):

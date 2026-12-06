@@ -75,5 +75,5 @@ b *= grainm
 rgb = np.clip(np.stack([r, g, b], axis=-1), 0, 1)
 img = (rgb * 255 + 0.5).astype(np.uint8)
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
-Image.fromarray(img, "RGB").save(OUT)
+Image.fromarray(img).save(OUT)
 print(f"wrote {OUT}  {N}x{N}  mean_rgb={img.reshape(-1,3).mean(0).round(1)}")

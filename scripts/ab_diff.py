@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 """Compare two ab_capture.sh frames against a same-build control.
 
-    ab_diff.py <on.png> <off.png> <control.png> [x0,y0,x1,y1,label ...]
+    ab_diff.py <on.png> <off.png> <control.png> [<off-control.png>] [x0,y0,x1,y1,label ...]
 
-SIGNAL is |on - off|; NOISE is |on - control|. Quote the two together and never
-the first alone — a signal only means something relative to what the harness
-moves on its own. With -inspect -freeze the noise floor lands at 0.01/255.
+SIGNAL is |on - off|; NOISE is |on - control|, where control is a second capture
+of the ON settings. Quote the two together and never the first alone — a signal
+only means something relative to what the harness moves on its own. With
+-inspect -freeze the noise floor lands at 0.01/255.
+
+That NOISE watches the ON arm only: harness wobble in the OFF arm reads as signal.
+Pass a second capture of the OFF settings as <off-control.png> and NOISE becomes
+the larger of the two arms' wobble, per pixel.
+
+A region is x0,y0,x1,y1 in pixels of the full screenshot, which share the
+cropped frame's coordinates (the crop takes rows off the bottom only). A region
+must lie inside the cropped frame; one that does not is refused.
 
 The block map exists so "where did it move" is READ rather than guessed; pick
 the named regions from it afterwards, not from memory of the screenshot. The
@@ -18,7 +27,16 @@ import sys
 import numpy as np
 from PIL import Image
 
-STATUS_BAR = 0.805      # crop it: the HUD is not part of the look
+# Crop the HUD: it is not part of the look. The bar starts at ST_Y/ORIGHEIGHT =
+# 0.84 of the frame (st_stuff.h); cutting at 0.805 also drops a strip of view
+# above it. Kept, so numbers quoted before stay comparable.
+STATUS_BAR = 0.805
+USAGE = "usage: ab_diff.py <on.png> <off.png> <control.png> [<off-control.png>] [x0,y0,x1,y1,label ...]"
+
+
+def fail(msg):
+    print(f"ab_diff: {msg}", file=sys.stderr)
+    sys.exit(2)
 
 
 def load(path):
@@ -26,12 +44,25 @@ def load(path):
     return a[:int(a.shape[0] * STATUS_BAR)]
 
 
-on, off, ctrl = (load(p) for p in sys.argv[1:4])
+args = sys.argv[1:]
+if len(args) < 3:
+    fail("need three frames\n" + USAGE)
+frames = args[:3]
+if len(args) > 3 and "," not in args[3]:
+    frames.append(args[3])
+regions = args[len(frames):]
+imgs = [load(p) for p in frames]
+if any(a.shape != imgs[0].shape for a in imgs):
+    fail("frames differ in size: " + ", ".join(f"{p} {a.shape[1]}x{a.shape[0]}" for p, a in zip(frames, imgs)))
+on, off, ctrl = imgs[:3]
 sig = np.abs(on - off).mean(axis=2)
 noise = np.abs(on - ctrl).mean(axis=2)
+if len(imgs) == 4:
+    noise = np.maximum(noise, np.abs(off - imgs[3]).mean(axis=2))
 H, W = sig.shape
 
 print(f"frame {W}x{H} (status bar cropped)")
+print("NOISE covers " + ("both arms" if len(imgs) == 4 else "the ON arm only (no <off-control.png>)"))
 for name, d in (("SIGNAL on-vs-off ", sig), ("NOISE  on-vs-ctrl", noise)):
     print(f"{name}: mean {d.mean():6.2f}/255  max {d.max():6.1f}  "
           f"pixels>2: {100 * (d > 2).mean():5.1f}%")
@@ -53,18 +84,24 @@ if n:
 else:
     print()
 
-bh, bw = H // 8, W // 12
+# Block edges spread the remainder, so every row and column is in a block.
+ys, xs = np.linspace(0, H, 9).astype(int), np.linspace(0, W, 13).astype(int)
 for name, d in (("SIGNAL", sig), ("NOISE", noise)):
     print(f"\n{name} block map (mean delta/255, top row first):")
     for r in range(8):
-        print("  " + " ".join(f"{d[r * bh:(r + 1) * bh, c * bw:(c + 1) * bw].mean():5.1f}"
+        print("  " + " ".join(f"{d[ys[r]:ys[r + 1], xs[c]:xs[c + 1]].mean():5.1f}"
                               for c in range(12)))
 
-if len(sys.argv) > 4:
+if regions:
     print("\nregion                          signal  noise   meanRGB(on)         meanRGB(off)")
-    for spec in sys.argv[4:]:
-        x0, y0, x1, y1, label = spec.split(",", 4)
-        x0, y0, x1, y1 = (int(v) for v in (x0, y0, x1, y1))
+    for spec in regions:
+        try:
+            x0, y0, x1, y1, label = spec.split(",", 4)
+            x0, y0, x1, y1 = (int(v) for v in (x0, y0, x1, y1))
+        except ValueError:
+            fail(f"region {spec!r} is not x0,y0,x1,y1,label")
+        if not (0 <= x0 < x1 <= W and 0 <= y0 < y1 <= H):
+            fail(f"region {label} {x0},{y0},{x1},{y1} is not inside the cropped {W}x{H} frame")
         a = on[y0:y1, x0:x1].reshape(-1, 3).mean(axis=0)
         b = off[y0:y1, x0:x1].reshape(-1, 3).mean(axis=0)
         print(f"{label:30s} {sig[y0:y1, x0:x1].mean():6.2f} {noise[y0:y1, x0:x1].mean():6.2f}"
