@@ -17781,6 +17781,8 @@ against.
   two images equal). Layout agreed with ExperiRays 2026-12-06: misc3 as
   recorded; gpos/prevPos in map units; capture.json carries render_scale
   and render_scale_dynamic 0; misc2.zw equal to the current size.
+  2026-12-06: scheduled by the user: run right after full-review batch
+  15 (DOOM-0678), before batch 16.
   **Layman:** Record what the ray-traced view's noise filter sees and makes, so ExperiRays can prove its copy of the filter gives the same picture.
   Kind: test.
   Source: experirays-request-2026-12-05.
