@@ -1251,12 +1251,17 @@ void I_FinishUpdate (void)
     // session.
     if (SDL_LockTexture(texture, NULL, &pixels, &pitch) != 0)
 	return;
+    // DOOM-0682: locals, as in R_DrawColumn (DOOM-0445). Each store to dst may
+    // alias the globals, so the compiler would reload them for every pixel.
+    const int sw = SCREENWIDTH;
+    const int sh = SCREENHEIGHT;
     src = screens[0];
-    for (y=0 ; y<SCREENHEIGHT ; y++)
+    for (y=0 ; y<sh ; y++)
     {
 	Uint32* dst = (Uint32*)((Uint8*)pixels + y*pitch);
-	for (x=0 ; x<SCREENWIDTH ; x++)
-	    dst[x] = palette[src[y*SCREENWIDTH + x]];
+	const byte* row = src + y*sw;
+	for (x=0 ; x<sw ; x++)
+	    dst[x] = palette[row[x]];
     }
     SDL_UnlockTexture(texture);
 

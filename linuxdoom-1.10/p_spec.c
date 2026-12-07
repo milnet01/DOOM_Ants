@@ -439,20 +439,78 @@ fixed_t	P_FindHighestCeilingSurrounding(sector_t* sec)
 
 
 //
+// P_InitTagLists
+// DOOM-0682: chains the sectors by tag, so a tagged activation walks its own
+// sectors rather than every sector on the map. A sector joins bucket
+// (tag, read as unsigned, mod numsectors), and each chain runs in ascending
+// order, the order the scan it replaces returned. Built at level load, and
+// again after a save restores the tags.
+//
+static int P_TagBucket (short tag)
+{
+    return (int)((unsigned)(unsigned short)tag % (unsigned)numsectors);
+}
+
+void P_InitTagLists (void)
+{
+    int	i;
+
+    for (i=0 ; i<numsectors ; i++)
+	sectors[i].firsttag = -1;
+
+    for (i=numsectors-1 ; i>=0 ; i--)
+    {
+	const int b = P_TagBucket (sectors[i].tag);
+
+	sectors[i].nexttag = sectors[b].firsttag;
+	sectors[b].firsttag = i;
+    }
+}
+
+
+//
 // RETURN NEXT SECTOR # THAT LINE TAG REFERS TO
 //
 int
 P_FindSectorFromLineTag
-( line_t*	line,
+( const line_t*	line,
   int		start )
 {
     int	i;
-	
-    for (i=start+1;i<numsectors;i++)
-	if (sectors[i].tag == line->tag)
-	    return i;
-    
-    return -1;
+
+    if (numsectors <= 0)
+	return -1;
+
+    if (start < 0)
+	i = sectors[P_TagBucket (line->tag)].firsttag;
+    else if (start < numsectors && sectors[start].tag == line->tag)
+	i = sectors[start].nexttag;
+    else
+    {
+	// A start on another tag, as EV_BuildStairs passes after walking up a
+	// stair: it is not on this chain, so keep the scan's answer.
+	for (i=start+1;i<numsectors;i++)
+	    if (sectors[i].tag == line->tag)
+		return i;
+	return -1;
+    }
+
+    while (i >= 0 && sectors[i].tag != line->tag)
+	i = sectors[i].nexttag;
+
+#ifdef DOOM_DEV
+    {
+	int	j;
+
+	for (j=(start < 0 ? 0 : start+1) ; j<numsectors ; j++)
+	    if (sectors[j].tag == line->tag)
+		break;
+	if (i != (j < numsectors ? j : -1))
+	    I_Error ("P_FindSectorFromLineTag: chain gave %d, scan %d",
+		     i, j < numsectors ? j : -1);
+    }
+#endif
+    return i;
 }
 
 

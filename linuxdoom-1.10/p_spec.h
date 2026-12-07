@@ -97,8 +97,10 @@ fixed_t P_FindHighestCeilingSurrounding(sector_t* sec);
 
 int
 P_FindSectorFromLineTag
-( line_t*	line,
+( const line_t*	line,
   int		start );
+
+void P_InitTagLists (void);	// DOOM-0682: after the sectors' tags load
 
 int
 P_FindMinSurroundingLight

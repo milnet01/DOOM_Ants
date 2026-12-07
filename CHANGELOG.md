@@ -75,6 +75,17 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Classic draws walls faster, and crowded maps spend less time on teleports and lost souls.** (DOOM-0682)
+  Wall columns whose texture height is a power of two take a cheaper
+  path, and the finished frame is copied to the screen in about 70 µs
+  instead of 120. In Classic, drawing the view takes about 10-14% less
+  time (E1M1: 741 to 665 ms over a 2,100-frame demo, measured
+  2026-12-07). Tagged actions, teleports and pain elementals no longer
+  search the whole map or every thing in it: each tag keeps its own list
+  of sectors, teleporters keep a list of their destinations, and the game
+  keeps a running count of lost souls. The picture and gameplay are
+  unchanged; demos play back the same.
+
 - **Ultra's HD art loads with a quarter of the staging memory, and launch and sound loads do less work.** (DOOM-0681)
   The HD art now uploads through two small staging buffers that take
   turns, so reading the next pictures overlaps the copy of the last

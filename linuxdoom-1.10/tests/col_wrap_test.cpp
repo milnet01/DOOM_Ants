@@ -15,6 +15,10 @@
 //      inside the column and is the true row modulo 72.
 //   3. r_draw.c draws through these helpers and no longer masks with &127
 //      (source scrape), so the arithmetic tested here is the engine's.
+//   4. DOOM-0682: for a power-of-two height, R_StepFracPow2 gives
+//      R_StepFrac's row for every frac and step in the column, and
+//      R_FracIsPow2 picks out exactly those heights. r_draw.c takes the mask
+//      path (source scrape).
 #include <cstdint>
 #include <string>
 
@@ -109,6 +113,30 @@ int main()
               "3: r_draw.c steps down the column with R_StepFrac");
         check(scrape_count(src, std::regex("&\\s*127\\s*\\]")) == 0,
               "3: r_draw.c no longer masks a column read with &127");
+        check(scrape_call_pos(src, "R_StepFracPow2") != std::string::npos,
+              "4: r_draw.c steps a power-of-two column with R_StepFracPow2");
+    }
+
+    // ---- 4: the power-of-two mask path steps as R_StepFrac does --------------
+    {
+        uint32_t seed = 682;
+        bool same = true;
+        for (unsigned h = 1; h <= 1024 && same; h <<= 1)
+        {
+            const unsigned hf = h << FRACBITS;
+            for (int c = 0; c < 4000; c++)
+            {
+                const unsigned frac = next(seed) % hf;
+                const unsigned st = next(seed) % hf;
+                if (R_StepFracPow2(frac, st, hf - 1) != R_StepFrac(frac, st, hf))
+                    same = false;
+            }
+        }
+        check(same, "4: R_StepFracPow2 steps as R_StepFrac for heights 1..1024");
+        check(R_FracIsPow2(128u << FRACBITS) && R_FracIsPow2(1u << FRACBITS),
+              "4: 128- and 1-row columns take the mask path");
+        check(!R_FracIsPow2(72u << FRACBITS) && !R_FracIsPow2(0),
+              "4: a 72-row column and a zero height do not");
     }
 
     return check_summary("col_wrap_test");

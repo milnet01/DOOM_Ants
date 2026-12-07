@@ -483,6 +483,8 @@ void P_MobjThinker (mobj_t* mobj)
 }
 
 
+int		p_skullcount;	// DOOM-0682: see p_local.h
+
 //
 // P_SpawnMobj
 //
@@ -540,6 +542,12 @@ P_SpawnMobj
 	
     P_AddThinker (&mobj->thinker);
 
+    // DOOM-0682: see p_local.h
+    if (type == MT_SKULL)
+	p_skullcount++;
+    else if (type == MT_TELEPORTMAN)
+	P_TeleportMenChanged ();
+
     return mobj;
 }
 
@@ -547,6 +555,7 @@ P_SpawnMobj
 //
 // P_RemoveMobj
 //
+
 mapthing_t	itemrespawnque[ITEMQUESIZE];
 int		itemrespawntime[ITEMQUESIZE];
 int		iquehead;
@@ -574,6 +583,12 @@ void P_RemoveMobj (mobj_t* mobj)
     
     // stop any playing sound
     S_StopSound (mobj);
+
+    // DOOM-0682: see p_local.h
+    if (mobj->type == MT_SKULL)
+	p_skullcount--;
+    else if (mobj->type == MT_TELEPORTMAN)
+	P_TeleportMenChanged ();
     
     // free block
     P_RemoveThinker ((thinker_t*)mobj);

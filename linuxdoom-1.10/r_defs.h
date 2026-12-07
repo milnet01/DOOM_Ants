@@ -108,6 +108,12 @@ typedef	struct
     short	special;
     short	tag;
 
+    // DOOM-0682: the tag chains P_InitTagLists builds. firsttag heads the
+    // chain for bucket number (this sector's index); nexttag is the next
+    // sector, in ascending order, in this sector's own bucket. -1 ends both.
+    int		firsttag;
+    int		nexttag;
+
     // 0 = untraversed, 1,2 = sndlines -1
     int		soundtraversed;
 

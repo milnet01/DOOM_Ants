@@ -12074,7 +12074,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0682] **Full review batch 19: gameplay CPU cost in crowded PWADs, and Classic's hot loops.**
+- ✅ [DOOM-0682] **Full review batch 19: gameplay CPU cost in crowded PWADs, and Classic's hot loops.**
   Review type: Codebase.
   Batch 19 of 43. 9 findings, plus 1 merged duplicate.
   p_map.c:177, p_map.c:1335 and p_telept.c:79 are MEDIUM by user ruling
@@ -12101,6 +12101,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-12-07. Fixed: perf 46 (I_FinishUpdate reads the screen
+  size into locals; the copy loop 121 -> 72 us a frame), perf 47 (a
+  power-of-two column steps with a mask; Classic render 10-14% faster,
+  E1M1 741 -> 665 ms per 2,100 tics), perf 55 / readability-b 323
+  (EV_Teleport takes sectors from the tag chains and destinations from a
+  list kept beside the thinkers), perf 56 (a running lost-soul count;
+  0.74 -> 0.06 ms per 82 calls on a 2,500-monster map), perf 57 (sector
+  tag chains; relief_mark_moving now uses them too). Playsim hash
+  identical on 19 demos; screen identical at 16 sampled frames; DEV
+  cross-checks silent. Dismissed: perf 53 (at most about 0.33 ms a tic
+  with 2,500 monsters crowding; a demo-safe finer grid is a redesign),
+  perf 54 (about 2 us a call), perf 58 (developer-only -botplay), perf 62
+  (W_PatchOk's lookup is O(1)). Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0682-close.md.
   **Layman:** Make maps packed with monsters run smoothly, and trim the Classic renderer's busiest loops.
   Kind: perf.
   Source: full-review-2026-11-28.

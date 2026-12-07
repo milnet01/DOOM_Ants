@@ -369,6 +369,7 @@ void P_UnArchiveWorld (void)
 	sec->specialdata = 0;
 	sec->soundtarget = 0;
     }
+    P_InitTagLists ();		// DOOM-0682: the chains follow the tags just read
     
     // do lines
     for (i=0, li = lines ; i<numlines ; i++,li++)
@@ -542,6 +543,8 @@ void P_UnArchiveThinkers (void)
 	    P_SetThingPosition (mobj);
 	    mobj->info = &mobjinfo[P_SaveIndex (mobj->type, NUMMOBJTYPES,
 						"mobj type")];
+	    if (mobj->type == MT_SKULL)
+		p_skullcount++;		// DOOM-0682: see p_local.h
 	    // Two more raw ints from the file that index tables before anything
 	    // checks them. movedir indexes p_enemy.c's opposite[] in
 	    // P_NewChaseDir and xspeed[]/yspeed[] in A_VileChase; it is a

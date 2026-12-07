@@ -70,6 +70,13 @@ extern	thinker_t	thinkercap;
 
 
 void P_InitThinkers (void);
+
+// DOOM-0682: kept in step with the thinker list by P_SpawnMobj, P_RemoveMobj,
+// P_InitThinkers and the savegame loader. The live lost souls, for
+// A_PainShootSkull's limit; and a mark that EV_Teleport's list of teleport
+// destinations must be gathered again.
+extern int	p_skullcount;
+void P_TeleportMenChanged (void);
 void P_AddThinker (thinker_t* thinker);
 void P_RemoveThinker (thinker_t* thinker);
 

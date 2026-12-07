@@ -53,6 +53,10 @@ thinker_t	thinkercap;
 void P_InitThinkers (void)
 {
     thinkercap.prev = thinkercap.next  = &thinkercap;
+
+    // DOOM-0682: what is kept beside the list starts again with it.
+    p_skullcount = 0;
+    P_TeleportMenChanged ();
 }
 
 

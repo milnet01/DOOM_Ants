@@ -142,6 +142,18 @@ void R_DrawColumn (void)
     // may alias it and the compiler must reload it per pixel; a local cannot be
     // aliased. It is set once in I_InitWidescreen, before R_Init.
     const int sw = SCREENWIDTH;
+    if (R_FracIsPow2 (hf))
+    {
+	// DOOM-0682: a power-of-two column wraps with a mask (col_wrap.h).
+	const unsigned mask = hf - 1;
+	do
+	{
+	    *dest = dc_colormap[dc_source[frac>>FRACBITS]];
+	    dest += sw;
+	    frac = R_StepFracPow2 (frac, fracstep, mask);
+	} while (count--);
+	return;
+    }
     do 
     {
 	// Re-map color indices from wall texture column
@@ -249,6 +261,18 @@ void R_DrawColumnLow (void)
     frac = R_WrapFrac (dc_texturemid + (int64_t)(dc_yl-centery)*(uint32_t)dc_iscale, hf);
     
     const int sw = SCREENWIDTH;   // DOOM-0445: see R_DrawColumn
+    if (R_FracIsPow2 (hf))
+    {
+	const unsigned mask = hf - 1;   // DOOM-0682: see R_DrawColumn
+	do
+	{
+	    *dest2 = *dest = dc_colormap[dc_source[frac>>FRACBITS]];
+	    dest += sw;
+	    dest2 += sw;
+	    frac = R_StepFracPow2 (frac, fracstep, mask);
+	} while (count--);
+	return;
+    }
     do 
     {
 	// Hack. Does not work corretly.

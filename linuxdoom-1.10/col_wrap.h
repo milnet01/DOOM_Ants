@@ -29,4 +29,18 @@ static inline unsigned R_StepFrac(unsigned frac, unsigned step, unsigned hf)
     return frac >= hf ? frac - hf : frac;
 }
 
+// DOOM-0682: the same step for a power-of-two height, where one AND does the
+// compare and subtract above. mask is hf-1. Gives R_StepFrac's answer for
+// every frac and step in [0,hf), so a drawer may take it whenever hf is a
+// power of two.
+static inline unsigned R_StepFracPow2(unsigned frac, unsigned step, unsigned mask)
+{
+    return (frac + step) & mask;
+}
+
+static inline int R_FracIsPow2(unsigned hf)
+{
+    return hf != 0 && (hf & (hf - 1)) == 0;
+}
+
 #endif

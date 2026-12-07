@@ -373,45 +373,28 @@ int RB_WallReliefLoaded(void)
 
 // Which sectors can move. Relief vertices stand still, so a wall on such a sector stays a plain
 // quad that follows it. Better a flat wall than one that a door leaves hanging in the air.
-// Sectors are chained by tag once, and the stair walk follows each sector's own lines, so a big
-// map costs about lines + sectors per mover rather than lines x sectors (DOOM-0681).
+// A line's tagged sectors come from the playsim's tag chains (P_FindSectorFromLineTag, DOOM-0682),
+// and the stair walk follows each sector's own lines, so a big map costs about lines + sectors per
+// mover rather than lines x sectors (DOOM-0681).
 static void relief_mark_moving(void)
 {
-    int      i, s, k, n;
-    unsigned mask = 1;
-    int *    head, *next, *queue;
+    int    i, s, k, n;
+    int *  queue;
     relief_verts = 0;
     relief_thin  = 0;
     free(relief_moves);
     relief_moves = calloc((size_t)numsectors, 1);
     if (!relief_moves)
         return;
-    while (mask < (unsigned)numsectors)
-        mask <<= 1;
-    head  = malloc(mask * sizeof(*head));
-    next  = malloc((size_t)(numsectors ? numsectors : 1) * sizeof(*next));
     queue = malloc((size_t)(numsectors ? numsectors : 1) * sizeof(*queue));
-    if (!head || !next || !queue)
+    if (!queue)
     {
-        free(head);
-        free(next);
-        free(queue);
         free(relief_moves);   // no table: no wall gets relief, as when the calloc fails
         relief_moves = NULL;
         return;
     }
-    mask--;
-    for (i = 0; i <= (int)mask; i++)
-        head[i] = -1;
-    for (s = numsectors - 1; s >= 0; s--)
-    {
-        const unsigned h = (unsigned)sectors[s].tag & mask;
-        next[s] = head[h];
-        head[h] = s;
-    }
-#define FOR_TAGGED(t, s) \
-    for (s = head[(unsigned)(t) & mask]; s >= 0; s = next[s]) \
-        if (sectors[s].tag == (t))
+#define FOR_TAGGED(ld, s) \
+    for (s = P_FindSectorFromLineTag(ld, -1); s >= 0; s = P_FindSectorFromLineTag(ld, s))
 
     for (s = 0; s < numsectors; s++)
         if (sectors[s].tag == 666 || sectors[s].tag == 667     // boss deaths move these
@@ -434,7 +417,7 @@ static void relief_mark_moving(void)
         // well, at the cost of a flat wall, for a tag-0 line whose special is unknown.
         if (ld->tag == 0 && ld->backsector)
             relief_moves[ld->backsector - sectors] = 1;
-        FOR_TAGGED(ld->tag, s)
+        FOR_TAGGED(ld, s)
             relief_moves[s] = 1;
     }
     // Stairs and donuts also move sectors with no tag of their own. A stair spreads across two-sided
@@ -445,7 +428,7 @@ static void relief_mark_moving(void)
         if (!lines[i].tag || !(sp == 7 || sp == 8 || sp == 9 || sp == 100 || sp == 127))
             continue;
         n = 0;
-        FOR_TAGGED(lines[i].tag, s)
+        FOR_TAGGED(&lines[i], s)
         {
             relief_moves[s] |= 2;           // 2 marks this walk's frontier
             queue[n++] = s;
@@ -476,8 +459,6 @@ static void relief_mark_moving(void)
             relief_moves[queue[k]] = 1;
     }
 #undef FOR_TAGGED
-    free(head);
-    free(next);
     free(queue);
 }
 

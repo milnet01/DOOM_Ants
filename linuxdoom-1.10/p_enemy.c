@@ -1589,19 +1589,25 @@ A_PainShootSkull
     angle_t	an;
     int		prestep;
     int		count;
-    thinker_t*	currentthinker;
 
-    // count total number of skull currently on the level
-    count = 0;
+    // count total number of skull currently on the level. DOOM-0682: kept
+    // as things spawn and go (p_local.h), not counted over every thinker.
+    count = p_skullcount;
 
-    currentthinker = thinkercap.next;
-    while (currentthinker != &thinkercap)
+#ifdef DOOM_DEV
     {
-	if (   (currentthinker->function.acp1 == (actionf_p1)P_MobjThinker)
-	    && ((mobj_t *)currentthinker)->type == MT_SKULL)
-	    count++;
-	currentthinker = currentthinker->next;
+	thinker_t*	th;
+	int		walked = 0;
+
+	for (th = thinkercap.next; th != &thinkercap; th = th->next)
+	    if (th->function.acp1 == (actionf_p1)P_MobjThinker
+		&& ((mobj_t *)th)->type == MT_SKULL)
+		walked++;
+	if (walked != count)
+	    I_Error ("A_PainShootSkull: %d lost souls live, %d counted",
+		     walked, count);
     }
+#endif
 
     // if there are allready 20 skulls on the level,
     // don't spit another one. DOOM-0672: id wrote count > 20, which let a
