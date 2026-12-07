@@ -516,6 +516,8 @@ struct VulkanState
     // rtWeaponPipeline (below) instead.
     VkPipeline       pipeline       = VK_NULL_HANDLE;
     VkPipeline       hdPipeline     = VK_NULL_HANDLE;   // DOOM-0182: the world, with Ultra's HD art
+    VkPipeline       noSpecPipeline   = VK_NULL_HANDLE; // DOOM-0680: pipeline, specular compiled out
+    VkPipeline       hdNoSpecPipeline = VK_NULL_HANDLE; // DOOM-0680: hdPipeline, the same
     // DOOM-0170 L2a step 3: 8-bit twin of `pipeline` (same shaders/state) built against
     // renderPass, for the RT/Ultra weapon overlay which draws onto the 8-bit swapchain
     // after the traced blit — the one place the world pipeline still meets an 8-bit target.
@@ -5614,6 +5616,25 @@ void CreatePipeline()
         pci.pStages = hdStages;
         Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
                                         &g.hdPipeline), "vkCreateGraphicsPipelines(hd)");
+        pci.pStages = stages;
+    }
+
+    // DOOM-0680: both again with mesh.frag's kNoSpecular on, drawn while the Specular
+    // setting is off. The setting is uniform for the frame, so the shader would skip the
+    // highlight anyway, but compiled out the light loop runs about 8% faster.
+    {
+        const VkBool32 on[2] = { VK_TRUE, VK_TRUE };   // kHdPipeline, kNoSpecular
+        const VkSpecializationMapEntry entries[2] = { { 2, 4, sizeof on[1] }, { 0, 0, sizeof on[0] } };
+        VkPipelineShaderStageCreateInfo nsStages[2] = { stages[0], stages[1] };
+        pci.pStages = nsStages;
+        const VkSpecializationInfo plain = { 1, &entries[0], sizeof on, on };
+        nsStages[1].pSpecializationInfo = &plain;
+        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
+                                        &g.noSpecPipeline), "vkCreateGraphicsPipelines(no spec)");
+        const VkSpecializationInfo hd = { 2, entries, sizeof on, on };
+        nsStages[1].pSpecializationInfo = &hd;
+        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
+                                        &g.hdNoSpecPipeline), "vkCreateGraphicsPipelines(hd, no spec)");
         pci.pStages = stages;
     }
 
@@ -12213,7 +12234,25 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         int sky = RB_BuildSky(&g.lastView, buf, (int)g.spriteVertCap);
         // DOOM-0573: the things leave the weapon its room, so a crowd cannot drop the gun.
         const int thingRoom = std::max(0, (int)g.spriteVertCap - sky - RB_PSPRITE_MAX_VERTS);
-        int n   = RB_BuildSprites(&g.lastView, buf + sky, thingRoom, 1, &g.spriteCapWarned);
+        // The point lights below need the world sprite set as well. It is built first, and
+        // the draw takes a copy of it when it fits (DOOM-0680): a build whose walk never ran
+        // out of room gives the same vertices into any buffer with room for them, and this
+        // buffer's room never exceeds the set's. A crowd that does not fit is built again
+        // here, so the draw keeps its own nearest-first choice.
+        const bool worldSet = g.rtEnabled && g.sprWorldMapped;
+        if (worldSet)
+            g.sprWorldVertCount = (uint32_t)RB_BuildSprites(&g.lastView,
+                g.sprWorldCpu.data(), (int)g.sprWorldVertCap, 1, &g.sprWorldCapWarned);
+        int n;
+        if (worldSet && !rb_spritesFull && (int)g.sprWorldVertCount <= thingRoom
+            && thingRoom <= (int)g.sprWorldVertCap)
+        {
+            n = (int)g.sprWorldVertCount;
+            std::memcpy(buf + sky, g.sprWorldCpu.data(), (size_t)n * sizeof(rb_vertex_t));
+            g.spriteCapWarned = 0;
+        }
+        else
+            n = RB_BuildSprites(&g.lastView, buf + sky, thingRoom, 1, &g.spriteCapWarned);
         g.thingVertCount = (uint32_t)n;
         // Weapon overlay shares the buffer/draw; appended last so it sits on top.
         // Pass the swapchain aspect so the gun keeps DOOM's 4:3 proportions.
@@ -12231,20 +12270,14 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         if (cprof) g.cpuBuildMs[0] += CpuNowMs() - tSpr0;   // sky/sprite/psprite/blob builds
 
         // DOOM-0170 L1b: the raster point-light stack needs this frame's emissive
-        // sprites (torches/lamps/barrels) in the NEE emitter list. The traced branch
-        // below builds the world sprites into g.sprWorldCpu; the raster branch above
-        // only built the drawn billboards (into g.spriteMapped), so build the world-
-        // sprite set here too, refresh the emitter list, then rebuild the light grid's
+        // sprites (torches/lamps/barrels) in the NEE emitter list: the world-sprite set
+        // built above. Refresh the emitter list from it, then rebuild the light grid's
         // per-cell lists the fragment shader reads. RT-GPU only (no
-        // emitters/probes without a bake); costs one sprite build + the <=1 ms cull.
+        // emitters/probes without a bake); costs the <=1 ms cull.
         // The set stays in RAM: no raster pass reads g.sprWorldBuf (DOOM-0569).
-        if (g.rtEnabled && g.sprWorldMapped)
+        if (worldSet)
         {
-            const double tW0 = cprof ? CpuNowMs() : 0.0;
-            g.sprWorldVertCount = (uint32_t)RB_BuildSprites(&g.lastView,
-                g.sprWorldCpu.data(), (int)g.sprWorldVertCap, 1, &g.sprWorldCapWarned);
             const double tL0 = cprof ? CpuNowMs() : 0.0;
-            if (cprof) g.cpuBuildMs[0] += tL0 - tW0;   // 2nd (world) sprite build -> sprites
             if (g.worldEmitDirty && g.vbufShadow)
             {
                 if (!RetexStaticEmitters(g.vbufShadow))   // DOOM-0258
@@ -13050,8 +13083,11 @@ extern "C" void RB_Vulkan_Present(void)
         // Wireframe debug view (rb_wireframe, gamepad Share): draw the world and
         // sprites as lines over the filled sky so what the mesh actually emits is
         // visible. Falls back to the fill pipeline if the wire one was not built.
-        VkPipeline worldPipe = (rb_wireframe && g.wirePipeline)
-                             ? g.wirePipeline : g.hdBuilt ? g.hdPipeline : g.pipeline;
+        // DOOM-0680: with Specular off, the twin that has it compiled out.
+        const bool noSpec = !rb_specular && g.noSpecPipeline && g.hdNoSpecPipeline;
+        VkPipeline worldPipe = (rb_wireframe && g.wirePipeline) ? g.wirePipeline
+                             : g.hdBuilt ? (noSpec ? g.hdNoSpecPipeline : g.hdPipeline)
+                             : (noSpec ? g.noSpecPipeline : g.pipeline);
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
         if (g.vbuf && g.vertexCount)
         {
@@ -13889,6 +13925,8 @@ extern "C" void RB_Vulkan_Shutdown(void)
 
     DestroyFramebufferResources();   // framebuffers, depth, swapchain image views
     if (g.pipeline)       vkDestroyPipeline(g.device, g.pipeline, nullptr);
+    if (g.noSpecPipeline)   vkDestroyPipeline(g.device, g.noSpecPipeline, nullptr);
+    if (g.hdNoSpecPipeline) vkDestroyPipeline(g.device, g.hdNoSpecPipeline, nullptr);
     if (g.hdPipeline)     vkDestroyPipeline(g.device, g.hdPipeline, nullptr);
     if (g.spectrePipeline) vkDestroyPipeline(g.device, g.spectrePipeline, nullptr);
     if (g.rtWeaponPipeline) vkDestroyPipeline(g.device, g.rtWeaponPipeline, nullptr);

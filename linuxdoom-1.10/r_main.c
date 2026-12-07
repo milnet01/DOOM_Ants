@@ -34,6 +34,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: r_main.c,v 1.5 1997/02/0
 
 #include "doomdef.h"
 #include "d_net.h"
+#include "doomstat.h"	// gametic, for R_MarkAutomapLines
 
 #include "m_bbox.h"
 
@@ -949,8 +950,29 @@ boolean		rb_mapmarkonly = false;
 // R_Subsector skips the visplane/sprite setup. So it reveals exactly what the
 // player can see -- same result as the Classic automap -- with no pixels drawn.
 //
+// The walk reads only the map and the view, which change no faster than the game tic,
+// and the 3D views present several frames a tic, so a frame whose tic, map and view match
+// the last walk's would mark nothing new and skips it (DOOM-0680).
 void R_MarkAutomapLines (player_t* player)
 {
+    static int		lastTic = -1, lastWidth;
+    static line_t*	lastLines;
+    static fixed_t	lastX, lastY, lastZ;
+    static angle_t	lastAngle;
+    const mobj_t*	mo = player->mo;
+
+    if (gametic == lastTic && lines == lastLines && viewwidth == lastWidth
+	&& mo->x == lastX && mo->y == lastY && player->viewz == lastZ
+	&& mo->angle + viewangleoffset == lastAngle)
+	return;
+    lastTic = gametic;
+    lastLines = lines;
+    lastWidth = viewwidth;
+    lastX = mo->x;
+    lastY = mo->y;
+    lastZ = player->viewz;
+    lastAngle = mo->angle + viewangleoffset;
+
     rb_mapmarkonly = true;
     R_SetupFrame (player);
     R_ClearClipSegs ();

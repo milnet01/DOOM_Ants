@@ -510,6 +510,9 @@ typedef struct
 // buffer that overflows says so once and another buffer's frames do not re-arm it.
 int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int models,
                     int* capWarned);
+// 1 when the last RB_BuildSprites call ran out of room in walk order. A call that did not
+// gives the same vertices into any buffer with room for them (DOOM-0680).
+extern int rb_spritesFull;
 
 // DOOM-0642 B3: the light triangles of every light Thing the map placed that can never move
 // or go: candles, lamps, torches, the burning barrel. Not a pickup, a monster, anything

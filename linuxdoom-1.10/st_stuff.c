@@ -479,15 +479,24 @@ extern char*	mapnames[];
 //
 void ST_Stop(void);
 
+// BG holds only the bar's art, and nothing else writes it, so it is drawn once a level.
+// The 3D views refresh the bar every frame (d_main.c), and redrawing the art each time
+// cost more than the rest of the refresh together (DOOM-0680).
+static boolean	st_bgdrawn;
+
 void ST_refreshBackground(void)
 {
 
     if (st_statusbaron)
     {
-	V_DrawPatch(ST_X, 0, BG, sbar);
+	if (!st_bgdrawn)
+	{
+	    V_DrawPatch(ST_X, 0, BG, sbar);
 
-	if (netgame)
-	    V_DrawPatch(ST_FX, 0, BG, faceback);
+	    if (netgame)
+		V_DrawPatch(ST_FX, 0, BG, faceback);
+	    st_bgdrawn = true;
+	}
 
 	// DOOM-0147: centre the 320-wide bar in a widescreen frame (delta 0 at 4:3).
 	V_CopyRect(ST_X, 0, BG, ST_WIDTH, ST_HEIGHT, ST_X+WIDESCREENDELTA, ST_Y, FG);
@@ -1227,6 +1236,7 @@ void ST_initData(void)
     int		i;
 
     st_firsttime = true;
+    st_bgdrawn = false;
     plyr = &players[consoleplayer];
 
     st_statusbaron = true;

@@ -7,7 +7,8 @@
 //   - The shared code samples through the includer's HD_TEX macros only, so mesh.frag's
 //     explicit gradients reach every read, across de-tile cell edges too.
 //   - mesh.frag's HD path is off unless g.hdPipeline set it, so Solid stays free of it,
-//     and only the world's twin turns it on.
+//     and only the world's twins turn it on: g.hdPipeline, and g.hdNoSpecPipeline with
+//     specular compiled out (DOOM-0680).
 //   - An HD material takes no derived surface map (DOOM-0273 INV-6's raster half).
 //   - The HD tangent frame carries the sign that makes it dP/du, dP/dv. Without it every
 //     surface had both axes reversed, seen 2026-10-30 by painting them by direction.
@@ -59,10 +60,10 @@ int main()
     check(mf.find("layout(constant_id = 0) const bool kHdPipeline = false;") != std::string::npos,
           "mesh.frag's HD path is off by default");
     check(scrape_count(vk, std::regex("\\bhdStages\\s*\\[\\s*1\\s*\\]\\s*\\.\\s*pSpecializationInfo\\s*=\\s*&\\s*si\\s*;")) == 1
-              && count(vk, "&g.hdPipeline)") == 1,
-          "exactly one pipeline, g.hdPipeline, is built with it on");
-    check(vk.find("g.hdBuilt ? g.hdPipeline : g.pipeline") != std::string::npos,
-          "the world draws with g.hdPipeline only when the HD set is built");
+              && count(vk, "&g.hdPipeline)") == 1 && count(vk, "&g.hdNoSpecPipeline)") == 1,
+          "two pipelines, g.hdPipeline and g.hdNoSpecPipeline, are built with it on");
+    check(vk.find("g.hdBuilt ? (noSpec ? g.hdNoSpecPipeline : g.hdPipeline)") != std::string::npos,
+          "the world draws with an HD pipeline only when the HD set is built");
 
     check(mf.find("vec3 T = (py * dux.x + px * duy.x) * hand;") != std::string::npos
               && mf.find("const float hand = sign(dot(n, cross(dpx, dpy)));") != std::string::npos,

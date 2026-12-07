@@ -142,6 +142,9 @@ layout(set = 1, binding = 1) uniform ShadowUbo { mat4 lightVP; uvec4 flags; uvec
 layout(constant_id = 0) const bool kHdPipeline = false;
 // DOOM-0508: on only in g.spectrePipeline, which draws just the Spectres' shape. See main().
 layout(constant_id = 1) const bool kSpectreMask = false;
+// DOOM-0680: on in g.noSpecPipeline and g.hdNoSpecPipeline, drawn while Specular is off.
+// specLit is then false at compile time and the light loop carries no highlight.
+layout(constant_id = 2) const bool kNoSpecular = false;
 #include "formulas/formulas.glsl"         // srgbToLinear, linearToSrgb
 #include "formulas/specular.glsl"         // DOOM-0103: specExponent
 #include "formulas/pcg_hash.glsl"
@@ -563,7 +566,7 @@ void main()
     // then has no matte part) and by the normalised lobe's (n + 8) / 8, so a broad highlight
     // is faint and a tight one bright. With the setting off, metal is matte as before.
 #ifndef SINGLE_TARGET
-    const bool  specLit  = shadow.flags.y != 0u && worldSurf;
+    const bool  specLit  = !kNoSpecular && shadow.flags.y != 0u && worldSurf;
     const float diffW    = specLit ? 1.0 - metal : 1.0;
     const vec3  specCol  = specLit ? specF0(albedo, metal) : vec3(0.0);
     const float specN    = specExponent(specR);

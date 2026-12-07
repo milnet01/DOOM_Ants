@@ -75,6 +75,14 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **The rasterised views redo less work each frame, most with specular highlights off.** (DOOM-0680)
+  Things are built once a frame instead of twice (Ultra E1M1: 0.4 to
+  0.1 ms). The status bar's background art is drawn once a level, not
+  every frame (0.08 to 0.045 ms), and the automap's line marking is
+  skipped on a frame where the view has not moved. With highlights off,
+  the world draws with a shader that has them compiled out (Ultra: about
+  0.07 ms less GPU time a frame). The picture is unchanged.
+
 - **Solid's rasterised view does less work each frame on maps with animated lights.** (DOOM-0679)
   An animated wall or floor used to make Solid re-read the whole level
   (about 1.6 ms, every few tics on E1M1). Now it looks only at the

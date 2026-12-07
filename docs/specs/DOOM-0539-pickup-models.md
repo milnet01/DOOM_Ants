@@ -21,9 +21,10 @@ and casting its own light from points set inside the model. Nothing about play c
 ## 2. Where this sits
 
 `RB_BuildSprites` in `r_mesh.c` fills the vertex buffer its caller passes. `sprite_quad` writes six
-`rb_vertex_t` per Thing. The rasterised view calls it into `g.spriteVbuf`, which it draws through
-`mesh.frag` and its torch shadow pass (`shadow.frag`), and, where the GPU can trace, again into
-`g.sprWorldCpu`, which feeds the emitters. The traced view calls it into `g.sprWorldCpu`, copies
+`rb_vertex_t` per Thing. The rasterised view draws `g.spriteVbuf` through `mesh.frag` and its torch
+shadow pass (`shadow.frag`). Where the GPU can trace, it calls it into `g.sprWorldCpu`, which feeds
+the emitters, and copies that set into `g.spriteVbuf` when it fits (DOOM-0680); otherwise it calls it
+into `g.spriteVbuf` directly. The traced view calls it into `g.sprWorldCpu`, copies
 that to `g.sprWorldBuf`, and builds its sprite BLAS from the copy (DOOM-0569). So a triangle added
 there reaches both views.
 

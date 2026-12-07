@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=716 -->
+<!-- ants-roadmap-id-high-water: DOOM=718 -->
 
 # Roadmap
 
@@ -11967,7 +11967,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0680] **Full review batch 17: per-frame work in Solid's rasterised view and the status bar.**
+- ✅ [DOOM-0680] **Full review batch 17: per-frame work in Solid's rasterised view and the status bar.**
   Review type: Codebase.
   Batch 17 of 43. 13 findings, plus 1 merged duplicate, and 3 earlier
     items.
@@ -12006,6 +12006,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-12-07: 6 fixed (perf 39 sprites built once; perf 40 fade
+  flags passed in, no read-back from mapped memory; perf 43/45 automap
+  mark skipped while the view is still; perf 50/60 status-bar background
+  art drawn once a level; perf 33 specular-off pipeline twins, Ultra
+  raster scene 0.96-0.99 -> 0.89-0.92 ms), 1 settled (perf 63: real play
+  presents more often than it tics, so per-tic skips pay there). Queued:
+  perf 34+38 -> DOOM-0718. Dismissed: perf 41 (sector table measured no
+  gain, reverted), perf 36 (SSAO ceiling 0.1 ms, remedy adds a render
+  target), perf 37 (bloom at 100% is 0.13 ms in total, remedy changes
+  pixels), perf 61 (the 3D views always refresh, so a widget skip would
+  never fire).
   **Layman:** Keep the fastest view fast by trimming repeated work each frame.
   Kind: perf.
   Source: full-review-2026-11-28.
@@ -13066,6 +13077,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   full-screen pass, outside the profiler. Gamma 0 (the default) records
   nothing. The fix touches the composite, tonemap and overlay shaders in
   both views; the GPU cost is not measured yet.
+  DOOM-0570 listed the same gamma copy (r_vulkan.cpp, render into
+  gammaImage directly); DOOM-0570 closed 2026-12-07 pointing here.
   **Layman:** With brightness raised, every frame does an extra full-screen copy that could be avoided.
   Kind: optimize.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
@@ -16368,6 +16381,12 @@ defect visible before a player finds it.
   Source: found-2026-12-03.
   Lanes: engine.
 
+- 📋 [DOOM-0717] **The Makefile runs one compile job per core; cap it at 4.**
+  linuxdoom-1.10/Makefile's JOBS default is min(nproc, free GB of RAM), so a roomy machine compiles on every core. The machine-wide rule (~/.claude/standards/coding.md § 6 "Share the machine", 2026-12-07) caps workers at 4 because RAM keeps running low. Change the default to min(4, nproc, free GB); an explicit make -jN still overrides it. Update the Makefile comment above JOBS, and the -j"$(nproc)" line in docs/plans/DOOM-0431-bench-harness.md. Also ci-local.sh's -j$(nproc), if it still passes one. Scanned 2026-12-07: no Python script in the repo sizes a pool by cpu_count.
+  **Layman:** Building the game should leave room for everything else running on the computer.
+  Kind: chore.
+  Source: claude-config share-the-machine rules, 2026-12-07.
+
 ## 0.11.0 — The frame budget
 
 Performance and pacing, and the benchmark harness that makes a regression
@@ -16489,10 +16508,12 @@ against.
   Kind: perf.
   Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
 
-- 📋 [DOOM-0223] **Hoist emitSecMapped out of the BuildRasterPointLights double loop (avoid WC readback).**
+- ✅ [DOOM-0223] **Hoist emitSecMapped out of the BuildRasterPointLights double loop (avoid WC readback).**
   r_vulkan.cpp:6548 re-reads write-combined emitSecMapped[e] inside the per-subsector x per-emitter loop though it's loop-invariant; DOOM-0170 warns against WC readback. Hoist es[staticN..emitN) to RAM once.
   Placed in DOOM-0680 (full-review batch 17 of 43); do it in that
     batch's session.
+  Closed 2026-12-07 in DOOM-0680: already fixed. BuildRasterPointLights
+  no longer reads emitSecMapped; it is only written.
   **Layman:** A small performance nit in the light build loop; reads slow write-combined GPU memory repeatedly.
   Kind: perf.
   Source: indie-review 2026-07-23 (vulkan-rt-render, LOW).
@@ -17288,7 +17309,7 @@ against.
   Source: review-code-perf-2026-11-09.
   Lanes: renderer.
 
-- 📋 [DOOM-0570] **Raster shaders and the status-bar blit do avoidable per-pixel work every frame.**
+- ✅ [DOOM-0570] **Raster shaders and the status-bar blit do avoidable per-pixel work every frame.**
   From review-code --performance 2026-11-09 (lanes 1, 3, 7, 9).
   Unmeasured: measure the rb_profile pass named (or -frameledger for
   CPU work) at the same render scale, before and after.
@@ -17316,6 +17337,15 @@ against.
     BG buffer rebuilt from STBAR every 3D frame because d_main… Placed
     in DOOM-0680 (full-review batch 17 of 43); do it in that batch's
     session.
+  Closed 2026-12-07 in DOOM-0680: v_video/status bar fixed (background
+  art drawn once a level). Queued to DOOM-0718: PCF via sampler2DShadow,
+  mip-0 surface reads, de-tile hash sharing. Gamma copy: covered by
+  DOOM-0716. Dismissed: Spectre mask pass (skipping non-Spectre draws
+  measured no gain), display depth clear (the whole display pass is 0.02
+  ms), point-light colour (already normalised on the host), composite
+  double fetch (the compiler merges identical reads; the sampler is
+  linear, so merging by hand changes pixels), palette decode texelFetch
+  (no measurable gain).
   **Layman:** Some drawing work in Solid's rasterised view is repeated or wasted; trimming it would make that view faster still.
   Kind: perf.
   Source: review-code-perf-2026-11-09.
@@ -17678,7 +17708,7 @@ against.
   Kind: fix.
   Source: user-report-2026-11-11.
 
-- 📋 [DOOM-0605] **BuildRasterPointLights compares every subsector with every light emitter each frame.**
+- ✅ [DOOM-0605] **BuildRasterPointLights compares every subsector with every light emitter each frame.**
   Split from DOOM-0569 when it closed, 2026-11-13. This is what that item
   left undone.
   MEASURED 2026-11-12 on E1M6, Solid raster, render scale 50, private
@@ -17703,6 +17733,11 @@ against.
   - the second sprite build and the FinalizeEmitters rewrite.
   Placed in DOOM-0680 (full-review batch 17 of 43); do it in that
     batch's session.
+  Closed 2026-12-07 in DOOM-0680: fixed by earlier work. The light grid
+  replaced the subsector x emitter loop (DOOM-0652), and DOOM-0679
+  measured BuildRasterPointLights at 0.003 ms on E1M1 Solid. Its
+  carried-over list measures under 0.02 ms each, and its second sprite
+  build is fixed in DOOM-0680.
   **Layman:** Each frame, Solid and Ultra measure the distance from every piece of the map to every light, which is the largest processor cost left in busy levels.
   Kind: perf.
   Source: split-from-DOOM-0569-2026-11-13.
@@ -17870,6 +17905,17 @@ against.
   **Layman:** Record what the ray-traced view's noise filter sees and makes, so ExperiRays can prove its copy of the filter gives the same picture.
   Kind: test.
   Source: experirays-request-2026-12-05.
+
+- 📋 [DOOM-0718] **The rasterised views' shaders still do work a cheaper form would skip.**
+  Queued from DOOM-0680 (full-review batch 17), 2026-12-07. Measured at render scale 50, E1M1 (details in docs/private/full-review-2026-11-28/ledger/DOOM-0680-close.md):
+  - perf 34 / perf 38: discard in the opaque world and shadow pipelines. An experiment with no discards measured Ultra raster scene 1.04 -> 0.925 ms and shadow 0.36 -> 0.33 ms (torch on). Doing it for real needs wall winding fixed (some walls are culled wrongly without the alpha test) and a separate no-discard pipeline for opaque surfaces.
+  - DOOM-0570 #7: mesh.frag's 9-tap PCF in ALU; use sampler2DShadow with a comparison sampler.
+  - DOOM-0570 #4: surface maps read at mip 0; needs mips first.
+  - DOOM-0570 #5: hd_surface.glsl recomputes the de-tile cell hashes per map; share them, skip zero-weight taps.
+  Time each before and after; keep any measured gain.
+  **Layman:** A few more ways to make the rasterised views' drawing cheaper, each needing more than a small change.
+  Kind: perf.
+  Source: full-review-2026-11-28 (queued from DOOM-0680).
 
 ## 0.12.0 — Light and materials
 

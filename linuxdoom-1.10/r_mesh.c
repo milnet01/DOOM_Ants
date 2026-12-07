@@ -2989,8 +2989,10 @@ static model_place_t model_place(const mobj_t* thing)
 }
 
 // A model's triangles. Each UV is scaled by the first lump's size because the shaders divide
-// by that material's size.
-static void model_verts(const mobj_t* thing, const rb_model_t* m, rb_vertex_t* out)
+// by that material's size. extraFlags joins the flags as each vertex is stored, because out
+// may be mapped GPU memory, which is slow to read back.
+static void model_verts(const mobj_t* thing, const rb_model_t* m, rb_vertex_t* out,
+                        int extraFlags)
 {
     const model_place_t p = model_place(thing);
     const float         w = spritewidth[p.lump] / (float)FRACUNIT;
@@ -3003,7 +3005,8 @@ static void model_verts(const mobj_t* thing, const rb_model_t* m, rb_vertex_t* o
         const float* v = RB_ModelVert(m, i);
         out[i] = mkv(p.tx + c*v[0] - s*v[1], p.ty + s*v[0] + c*v[1], p.tz + v[2],
                      c*v[3] - s*v[4], s*v[3] + c*v[4], v[5],
-                     v[6] * w, v[7] * h, p.lump, RB_MESH_SPRITE | RB_MESH_MODEL, p.light);
+                     v[6] * w, v[7] * h, p.lump, RB_MESH_SPRITE | RB_MESH_MODEL | extraFlags,
+                     p.light);
     }
 }
 
@@ -3100,7 +3103,7 @@ static int thing_verts(const rb_view_t* view, mobj_t* thing, int models,
     // The model alone: nearer than the fade band, or in it with no sprite to share with.
     if (fade > 0 && !quad && (int)m->numVerts + lights <= room)
     {
-        model_verts(thing, m, out);
+        model_verts(thing, m, out, 0);
         model_lights(thing, m, out + m->numVerts);
         return (int)m->numVerts + lights;
     }
@@ -3116,9 +3119,7 @@ static int thing_verts(const rb_view_t* view, mobj_t* thing, int models,
     if (fade > 0 && fade < 16 && quad && (int)m->numVerts + quad + lights <= room)
     {
         // DOOM-0631: in the fade band both draw, and the dither shares the pixels.
-        model_verts(thing, m, out);
-        for (k = 0; k < (int)m->numVerts; k++)
-            out[k].flags |= fade << RB_MESH_FADE_SHIFT;
+        model_verts(thing, m, out, fade << RB_MESH_FADE_SHIFT);
         for (k = 0; k < quad; k++)
             q[k].flags |= (fade << RB_MESH_FADE_SHIFT) | RB_MESH_FADE_INV;
         out += m->numVerts;
@@ -3191,6 +3192,8 @@ static int build_nearest_sprites(const rb_view_t* view, rb_vertex_t* out, int ma
     return n;
 }
 
+int rb_spritesFull;
+
 int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int models,
                     int* capWarned)
 {
@@ -3198,6 +3201,7 @@ int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int m
     int         s, n = 0, dropped = 0;
     boolean     full = false;
 
+    rb_spritesFull = 0;
     if (numspritelumps <= 0)
         return 0;
     ensure_sprite_heights();
@@ -3216,6 +3220,7 @@ int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int m
                 n += w;
         }
     }
+    rb_spritesFull = full;
     if (full)
         n = build_nearest_sprites(view, out, maxverts, models, &dropped);
 
