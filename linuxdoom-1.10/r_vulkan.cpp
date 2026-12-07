@@ -149,6 +149,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "shaders/bloom_extract_raster.comp.spv.h"   // DOOM-0331 L2: raster bright pass
 #include "shaders/bloom_blur.comp.spv.h"             // DOOM-0331 L3: separable blur (both chains)
 #include "shaders/svgf_composite_split.comp.spv.h"   // DOOM-0345 R1: composite, -DBLOOM_SPLIT
+#include "shaders/svgf_atrous_tile.comp.spv.h"       // DOOM-0678: a-trous, -DATROUS_TILE
 #include "shaders/rt_tonemap.comp.spv.h"             // DOOM-0345 R1: RT expose + tone-map + combine
 #include "shaders/bloom_extract_rt.comp.spv.h"       // DOOM-0345 R2: RT bright pass
 #include "assets/Oxanium-SemiBold.ttf.h"    // DOOM-0206 L4: bundled OFL menu font (oxanium_ttf[])
@@ -1113,6 +1114,7 @@ struct VulkanState
     VkPipelineLayout      svgfPipeLayout = VK_NULL_HANDLE;
     VkPipeline            svgfTemporal   = VK_NULL_HANDLE;
     VkPipeline            svgfAtrous     = VK_NULL_HANDLE;
+    VkPipeline            svgfAtrousTile = VK_NULL_HANDLE;   // DOOM-0678: hole steps 1 and 2
     VkPipeline            svgfComposite  = VK_NULL_HANDLE;
     // On-screen path-tracer mode label (debug). Re-uses svgfDsLayout (binding 7 =
     // rtImage) with its own push range; stamps the mode title before the blit.
@@ -3215,11 +3217,14 @@ void CreateSvgfPipelines()
     // DOOM-0345 R1: the fourth entry is the SAME composite source built with
     // -DBLOOM_SPLIT. Same pipeline layout and same push block — only the surface store and
     // binding 7's format qualifier differ — so it binds interchangeably with the third.
-    struct { const unsigned char* code; unsigned len; VkPipeline* out; } passes[4] = {
+    // DOOM-0678: the fifth is svgf_atrous.comp built with -DATROUS_TILE, for the narrow
+    // hole steps (RecordRtTrace).
+    struct { const unsigned char* code; unsigned len; VkPipeline* out; } passes[5] = {
         { svgf_temporal_comp_spv,  svgf_temporal_comp_spv_len,  &g.svgfTemporal  },
         { svgf_atrous_comp_spv,    svgf_atrous_comp_spv_len,    &g.svgfAtrous    },
         { svgf_composite_comp_spv, svgf_composite_comp_spv_len, &g.svgfComposite },
         { svgf_composite_split_comp_spv, svgf_composite_split_comp_spv_len, &g.svgfCompositeSplit },
+        { svgf_atrous_tile_comp_spv, svgf_atrous_tile_comp_spv_len, &g.svgfAtrousTile },
     };
     for (auto& p : passes)
         CreateComputePipe(p.code, p.len, g.svgfPipeLayout, "svgf", p.out);
@@ -10897,7 +10902,7 @@ void RecordRtTrace(uint32_t idx)
         spc.misc[1] = w; spc.misc[2] = h;
         // DOOM-0096 brightness: map the rb_exposure slider to a photographic EV and hand it
         // to the composite tonemap via misc3.x (bit-cast float). Only svgf_composite reads
-        // misc3 here.
+        // misc3.x.
         {
             float ev = RB_ExposureEV(rb_exposure);
             std::memcpy(&spc.misc3[0], &ev, sizeof(float));
@@ -10928,16 +10933,25 @@ void RecordRtTrace(uint32_t idx)
         // (hole step 16) — it only smooths very-low-frequency residual noise, the
         // least visible level, so removing it trims the denoiser's cost (its second-
         // hotspot ~36 ms at native / ~8.5 ms at 50%) with minimal visual change.
+        // DOOM-0678: steps up to kAtrousTileMaxStep run the shared-memory tile build in
+        // 16x16 groups (svgf_atrous.comp's kTileMaxStep); misc3.y tells the pass whether the
+        // specular channel is on. The composite below overwrites misc3.y with its own lane.
         const int N = 4;
+        const uint32_t kAtrousTileMaxStep = 2;
         uint32_t ping = 0;
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.svgfAtrous);
+        spc.misc3[1] = SpecularLane();
         for (int i = 0; i < N; i++) {
             svgfBarrier();
-            spc.misc[3]  = (uint32_t)(1 << i);   // hole step 1,2,4,8
+            const uint32_t step  = 1u << i;
+            const bool     tiled = g.svgfAtrousTile && step <= kAtrousTileMaxStep;
+            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              tiled ? g.svgfAtrousTile : g.svgfAtrous);
+            spc.misc[3]  = step;                 // hole step 1,2,4,8
             spc.misc2[0] = ping;                 // source index
             spc.misc2[1] = (uint32_t)i;          // iter (0 -> writes history)
             vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
-            vkCmdDispatch(g.cmd, gx, gy, 1);
+            if (tiled) vkCmdDispatch(g.cmd, (w + 15) / 16, (h + 15) / 16, 1);
+            else       vkCmdDispatch(g.cmd, gx, gy, 1);
             ping ^= 1u;                           // last written buffer = final result
         }
         if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 6);
@@ -10962,7 +10976,8 @@ void RecordRtTrace(uint32_t idx)
         // DOOM-0455: the powerup mode (misc3.z) and THIS frame's camera for the visor
         // (misc2.zw, misc3.w as bit-cast floats). prevPos is the previous denoised
         // frame's camera, so it will not do. Only the composite reads these lanes:
-        // the temporal and a-trous passes read misc2.xy alone, and no misc3.
+        // the temporal and a-trous passes read misc2.xy alone, and of misc3 only the
+        // a-trous pass's y lane (DOOM-0678), set above.
         spc.misc3[2] = (uint32_t)g.lastView.fixedMode;
         std::memcpy(&spc.misc2[2], &g.lastView.x, sizeof(float));
         std::memcpy(&spc.misc2[3], &g.lastView.y, sizeof(float));
@@ -13326,6 +13341,7 @@ extern "C" void RB_Vulkan_Shutdown(void)
         // SVGF denoiser pipelines (step 6); its images are freed by DestroyRtTargets.
         if (g.svgfTemporal)   vkDestroyPipeline(g.device, g.svgfTemporal, nullptr);
         if (g.svgfAtrous)     vkDestroyPipeline(g.device, g.svgfAtrous, nullptr);
+        if (g.svgfAtrousTile) vkDestroyPipeline(g.device, g.svgfAtrousTile, nullptr);
         if (g.svgfComposite)  vkDestroyPipeline(g.device, g.svgfComposite, nullptr);
         // DOOM-0345 R1 — the BLOOM_SPLIT composite variant and the pass it feeds. The two
         // extra descriptor SETS ride svgfDsPool / rtTonemapDsPool below; the images

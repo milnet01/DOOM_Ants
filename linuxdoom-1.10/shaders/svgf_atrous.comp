@@ -14,7 +14,16 @@
 // iteration's luminance edge-stop. Iteration 0 also writes its result to the
 // colour history (hcol[cur]) — the temporal pass reprojects that next frame.
 //
+// DOOM-0678: built twice. The ATROUS_TILE build runs the hole steps up to
+// kTileMaxStep: a 16x16 group first copies every texel its taps reach into shared
+// memory, so each tap is a shared read rather than four image loads. Wider steps
+// leave gaps between the taps, so they keep the plain build and its image loads.
+// Both compute the same sums from the same values.
+#ifdef ATROUS_TILE
+layout(local_size_x = 16, local_size_y = 16) in;
+#else
 layout(local_size_x = 8, local_size_y = 8) in;
+#endif
 
 layout(set = 0, binding = 0, rgba32f) uniform image2D gpos[2];
 layout(set = 0, binding = 1, rgba16f) uniform image2D gnorm[2];
@@ -29,7 +38,7 @@ layout(push_constant) uniform PC {
     vec4  prevPos; vec4 prevDir; vec4 prevRight; vec4 prevUp;
     uvec4 misc;   // x = cur parity, y = width, z = height, w = hole step
     uvec4 misc2;  // x = ping (source index), y = iter
-    uvec4 misc3;
+    uvec4 misc3;  // y = the specular setting (0 = off); the composite reuses the lane
 } pc;
 
 #include "formulas/svgf_shared.glsl"   // lum (DOOM-0440)
@@ -39,18 +48,62 @@ layout(push_constant) uniform PC {
 // Only valid where gnorm.w > 0.5; 0 means none was stored.
 vec2 tiltOf(float t) { t -= 1.0; return vec2(floor(t / 32.0), t - 32.0 * floor(t / 32.0)) / 31.0; }
 
+#ifdef ATROUS_TILE
+const int kTileGroup   = 16;
+const int kTileMaxStep = 2;                               // r_vulkan.cpp kAtrousTileMaxStep
+const int kTileDim     = kTileGroup + 4 * kTileMaxStep;   // the group and two taps a side
+// The rgba16f images are kept as packed halves, which hold their values exactly.
+shared vec4  tPos[kTileDim * kTileDim];
+shared uvec2 tCol[kTileDim * kTileDim];
+shared uvec2 tSpc[kTileDim * kTileDim];
+shared uvec2 tNrm[kTileDim * kTileDim];
+ivec2 tileOrg;                                            // image texel at tile index 0
+
+uvec2 packH(vec4 v)   { return uvec2(packHalf2x16(v.xy), packHalf2x16(v.zw)); }
+vec4  unpackH(uvec2 u) { return vec4(unpackHalf2x16(u.x), unpackHalf2x16(u.y)); }
+int   tileAt(ivec2 q) { ivec2 l = q - tileOrg; return l.y * kTileDim + l.x; }
+
+vec4 posAt(ivec2 q)  { return tPos[tileAt(q)]; }
+vec4 colAt(ivec2 q)  { return unpackH(tCol[tileAt(q)]); }
+vec4 spcAt(ivec2 q)  { return unpackH(tSpc[tileAt(q)]); }
+vec4 nrmAt(ivec2 q)  { return unpackH(tNrm[tileAt(q)]); }
+#else
+vec4 posAt(ivec2 q)  { return imageLoad(gpos[pc.misc.x], q); }
+vec4 colAt(ivec2 q)  { return imageLoad(atrous[pc.misc2.x], q); }
+vec4 spcAt(ivec2 q)  { return imageLoad(satrous[pc.misc2.x], q); }
+vec4 nrmAt(ivec2 q)  { return imageLoad(gnorm[pc.misc.x], q); }
+#endif
+
 void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     int   w = int(pc.misc.y), h = int(pc.misc.z);
-    if (p.x >= w || p.y >= h) return;
     uint cur  = pc.misc.x;
     int  step = int(pc.misc.w);
     uint ping = pc.misc2.x, pong = ping ^ 1u;
+    // DOOM-0678: with specular off the highlight images hold nothing to filter; the
+    // composite then reads zero, which is what a filtered zero was.
+    bool specOn = pc.misc3.y != 0u;
 
-    vec4 gp = imageLoad(gpos[cur], p);
-    vec4 c  = imageLoad(atrous[ping], p);
-    vec4 cs = imageLoad(satrous[ping], p);   // DOOM-0565: the specular channel
+#ifdef ATROUS_TILE
+    tileOrg = ivec2(gl_WorkGroupID.xy) * kTileGroup - 2 * step;
+    int dim = kTileGroup + 4 * step;
+    for (int i = int(gl_LocalInvocationIndex); i < dim * dim; i += kTileGroup * kTileGroup) {
+        ivec2 q = tileOrg + ivec2(i % dim, i / dim);
+        if (q.x < 0 || q.y < 0 || q.x >= w || q.y >= h) continue;   // never read
+        int t = tileAt(q);
+        tPos[t] = imageLoad(gpos[cur], q);
+        tCol[t] = packH(imageLoad(atrous[ping], q));
+        tNrm[t] = packH(imageLoad(gnorm[cur], q));
+        if (specOn) tSpc[t] = packH(imageLoad(satrous[ping], q));
+    }
+    barrier();
+#endif
+    if (p.x >= w || p.y >= h) return;
+
+    vec4 gp = posAt(p);
+    vec4 c  = colAt(p);
+    vec4 cs = specOn ? spcAt(p) : vec4(0.0);   // DOOM-0565: the specular channel
 
     // Sky: passthrough (and seed the colour history on the first iteration).
     if (gp.w < 0.0) {
@@ -60,7 +113,7 @@ void main()
         return;
     }
 
-    vec4  gnC  = imageLoad(gnorm[cur], p);
+    vec4  gnC  = nrmAt(p);
     vec3  nC   = gnC.xyz;
     vec2  tC   = tiltOf(gnC.w);
     bool  hasT = gnC.w > 0.5;
@@ -92,11 +145,10 @@ void main()
         ivec2 q = p + ivec2(dx, dy) * step;
         if (q.x < 0 || q.y < 0 || q.x >= w || q.y >= h) continue;
 
-        vec4 gq = imageLoad(gpos[cur], q);
+        vec4 gq = posAt(q);
         if (gq.w < 0.0) continue;                  // skip sky neighbours
-        vec4 cq = imageLoad(atrous[ping], q);
-        vec4 cqs = imageLoad(satrous[ping], q);
-        vec4 gnq = imageLoad(gnorm[cur], q);
+        vec4 cq = colAt(q);
+        vec4 gnq = nrmAt(q);
         vec3 nq  = gnq.xyz;
 
         float wN = edgeStoppingNormal(dot(nC, nq));
@@ -111,6 +163,8 @@ void main()
         sumV  += cq.a   * wgt * wgt;
         wsum  += wgt;
 
+        if (!specOn) continue;
+        vec4  cqs  = spcAt(q);
         float wLs  = edgeStoppingLuminance(abs(lCs - lum(cqs.rgb)), lVarS);
         // DOOM-0603: stop the highlight at the normal map's bumps, which the geometric
         // normal cannot see; without it the filter averages them into a haze.

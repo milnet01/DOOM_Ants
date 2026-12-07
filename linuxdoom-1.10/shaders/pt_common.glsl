@@ -396,8 +396,8 @@ float fogDensity(vec3 p, float baseZ, float poolH) {
 // your feet without a white wall at distance, and it is why this cannot be folded into
 // fogDensity(): the two layers must keep separate e-fold heights.
 float floorFogDensity(vec3 p, float baseZ, float t) {
-    return kFloorFogDensity * exp(-max(0.0, p.z - baseZ) / kFloorFogPool)
-                            * exp(-t / kFloorFogRange);
+    // One exp of the summed exponents: the march calls this every sample (DOOM-0678).
+    return kFloorFogDensity * exp(-(max(0.0, p.z - baseZ) / kFloorFogPool + t / kFloorFogRange));
 }
 
 // rb_fog strength level (pc.misc6.z: 1=Low 2=Med 3=High; 0 is gated out by the caller)

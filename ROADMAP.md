@@ -11867,7 +11867,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0678] **Full review batch 15: path-tracer and denoiser shader speed-ups.**
+- ✅ [DOOM-0678] **Full review batch 15: path-tracer and denoiser shader speed-ups.**
   Review type: Codebase.
   Batch 15 of 43. 11 findings.
   Time before and after at the same render scale, headless. Keep a fix
@@ -11901,6 +11901,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-07: 11 findings closed: 6 fixed, 3 dismissed, 1 queued, 1
+  annotated. Fixed: non-grid pixels skip the matte-only terms and, with
+  specular off, the shading normal; the dead gnorm store; one exp per
+  fog sample; the a-trous pass skips the highlight with specular off
+  and runs steps 1 and 2 from a shared-memory tile. Timed at render
+  scale 50 (1920x1080 traced), E1M1, per-frame medians: megakernel
+  3.06 -> 3.04 ms (specular on), 2.55 -> 2.50 (off); a-trous 0.94 ->
+  0.91 (on), 0.93 -> 0.59 (off). Dismissed: rows 27 (opaque BLAS: 1%
+  at most, measured), 28 and 32 (shaderstats: VGPR-bound, loop not
+  unrolled). Queued: row 26 on DOOM-0648. Captures: no change beyond
+  noise. Ledger: docs/private/full-review-2026-11-28/ledger/
+  DOOM-0678-close.md (local only).
   **Layman:** Make the ray-traced view faster by cutting work the graphics card throws away.
   Kind: perf.
   Source: full-review-2026-11-28.
@@ -12173,6 +12185,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-07 (found in DOOM-0678): the DOOM-0295 comment in
+  pathtrace.comp's fog march says the megakernel's occupancy ceiling is
+  LDS. RADV shaderstats today: 96 VGPRs, 4,096 B LDS, 10 subgroups/SIMD,
+  so VGPRs set it.
   **Layman:** Comments in the graphics-card programs that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
@@ -16590,6 +16606,11 @@ against.
     placed in a batch: this is the umbrella frame-rate goal; batches
     15-17 (DOOM-0678 to DOOM-0680) are the review's concrete steps
     toward it.
+  2026-12-07 (DOOM-0678): E1M1 start, Ultra traced, render scale 50 fixed
+  on a 3840x2160 display (1920x1080 traced), RX 6600: megakernel 3.0 ms,
+  denoise+post+taau 1.4 ms per-frame medians; about 69 FPS by
+  present-total. The 31.01 ms of 2026-11-15 is not what this spot
+  measures today; other maps not timed.
   **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
   Kind: perf.
   Lanes: renderer, shaders.
@@ -23318,6 +23339,12 @@ in CLAUDE.md describes.
   stage by stage, so this is the place to measure first. Scalable
   ray tracing work lives in project ExperiRays; check there before
   designing here. Needs a spec.
+  2026-12-07 (DOOM-0678, full review perf row 26): the traced view's RIS
+  loop (pt_common.glsl shadeSurface) visits every sprite light for every
+  shaded pixel, culled only by REJECT; 59 of 271 lights a frame at the
+  E1M1 start. The review's fix, drawing sprite lights from DOOM-0653's
+  cell lists, needs per-frame lists for moving lights and a resampling
+  change, so it is queued here rather than fixed in a speed batch.
   **Layman:** A way for a room to be lit by many lights at once without slowing down, so adding lights never costs other lights their share.
   Kind: research.
   Source: user-request-2026-11-21.

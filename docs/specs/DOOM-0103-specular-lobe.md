@@ -238,7 +238,8 @@ differs.
   stop. The matte light uses neither. (Amended 2026-11-12 by DOOM-0603
   and DOOM-0597; the highlight had only the stops above.) The two
   channels never take each other's samples, and the highlight never meets
-  albedo there.
+  albedo there. With the setting off they skip the highlight and write it
+  as zero (DOOM-0678).
 - `svgf_composite.comp` adds the last `satrous` as `spec`:
   `L = albedo * illum + spec + shownEmission(…)`.
 - Mode 4 (no denoiser) adds the specular sum straight to the pixel, in the

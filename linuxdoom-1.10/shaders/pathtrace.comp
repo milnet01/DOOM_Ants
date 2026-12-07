@@ -1516,34 +1516,38 @@ PrimaryLight primaryHitLighting(PrimaryHit h, bool isSprite, int prim, vec3 n)
 // DOOM-0103: the deltas' highlights go to `spec`. DOOM-0517: a metal's deltas cast no
 // matte light, but its GI term keeps the albedo: with no reflections yet (DOOM-0104), that
 // stands in for a rough metal mirroring the room.
+// DOOM-0678: matte is false where the caller keeps only `spec` (the feed's non-grid pixels,
+// whose matte sum the temporal pass discards), so the GI, ambient and wet terms are skipped.
 vec3 primaryHitAddTerms(vec3 L, PrimaryHit h, PrimaryLight s, vec3 n, float secLight,
-                        vec3 modAlbedo, SpecIn sp, inout vec3 spec)
+                        vec3 modAlbedo, SpecIn sp, bool matte, inout vec3 spec)
 {
-    // Indirect GI (build step 4c) + DOOM-0043 sector-light ambient floor. The probe holds
-    // the bounced solution; the floor is a deliberate, designer-driven ambient seeded by the
-    // sector lightlevel (§4.2). max() keeps GI wherever it already exceeds the floor, so lit
-    // rooms are untouched (no double-count) and only dim/unprobed surfaces get lifted.
-    // DOOM-0630: the room's light through the same horror curve as the rasterised view.
-    vec3 ambient = vec3(max(horrorSectorShade(secLight) * AMBIENT_SECTOR_SCALE, AMBIENT_FLOOR));
-    if (sourcedLightOnly()) ambient = vec3(0.0);   // DOOM-0642: the bounce alone
-    // subId is the unknown id for sprites and when no bake ran (see the read above);
-    // the lookup itself goes by position.
-    vec3 gi      = (s.subId != 0xFFFFFFFFu) ? giIrradianceAt(pc.probes, h.hitP, s.shadeN)
-                                            : vec3(0.0);
-    L += modAlbedo * max(gi, ambient) * h.ao;   // AO dims fill light only
+    if (matte) {
+        // Indirect GI (build step 4c) + DOOM-0043 sector-light ambient floor. The probe holds
+        // the bounced solution; the floor is a deliberate, designer-driven ambient seeded by the
+        // sector lightlevel (§4.2). max() keeps GI wherever it already exceeds the floor, so lit
+        // rooms are untouched (no double-count) and only dim/unprobed surfaces get lifted.
+        // DOOM-0630: the room's light through the same horror curve as the rasterised view.
+        vec3 ambient = vec3(max(horrorSectorShade(secLight) * AMBIENT_SECTOR_SCALE, AMBIENT_FLOOR));
+        if (sourcedLightOnly()) ambient = vec3(0.0);   // DOOM-0642: the bounce alone
+        // subId is the unknown id for sprites and when no bake ran (see the read above);
+        // the lookup itself goes by position.
+        vec3 gi      = (s.subId != 0xFFFFFFFFu) ? giIrradianceAt(pc.probes, h.hitP, s.shadeN)
+                                                : vec3(0.0);
+        L += modAlbedo * max(gi, ambient) * h.ao;   // AO dims fill light only
 
-    // DOOM-0183 L3/L5: wet sheen (direct-light specular, INV-3 — no reflection ray) on
-    // nukage + goo puddles, plus a faint additive glow on goo puddles. Added AFTER
-    // shadeSurface so it does not perturb diffuse GI. Puddles use the UN-rippled normal
-    // `n` (a thin film, not a deep pool — no ripples, §4.6). NOT multiplied by modAlbedo:
-    // on the demodulated feed svgf_composite re-applies albedo, so there the sheen is tinted
-    // by the surface (a bright GREEN glint on nukage — on-theme); a neutral wet surface
-    // would need a separate full-res specular channel (a DOOM-0103 follow-up).
-    if (wetOn()) {
-        if (s.nukage) L += wetSheen(h.hitP, s.shadeN);
-        if (h.gooWet > 0.0) {
-            L += wetSheen(h.hitP, n) * (h.gooWet * kPuddleSheenScale);
-            if (!sourcedLightOnly()) L += kPuddleGlow * kGooColour * h.gooWet;
+        // DOOM-0183 L3/L5: wet sheen (direct-light specular, INV-3 — no reflection ray) on
+        // nukage + goo puddles, plus a faint additive glow on goo puddles. Added AFTER
+        // shadeSurface so it does not perturb diffuse GI. Puddles use the UN-rippled normal
+        // `n` (a thin film, not a deep pool — no ripples, §4.6). NOT multiplied by modAlbedo:
+        // on the demodulated feed svgf_composite re-applies albedo, so there the sheen is tinted
+        // by the surface (a bright GREEN glint on nukage — on-theme); a neutral wet surface
+        // would need a separate full-res specular channel (a DOOM-0103 follow-up).
+        if (wetOn()) {
+            if (s.nukage) L += wetSheen(h.hitP, s.shadeN);
+            if (h.gooWet > 0.0) {
+                L += wetSheen(h.hitP, n) * (h.gooWet * kPuddleSheenScale);
+                if (!sourcedLightOnly()) L += kPuddleGlow * kGooColour * h.gooWet;
+            }
         }
     }
 
@@ -1742,7 +1746,7 @@ void main()
                                   h.emisW,
                                   s.hitSec, pc.misc4.z, pc.emitSec, pc.reject,
                                   NeeLists(seep.neeAddr), neeCellAt(s.shadeP), sp.v, sp.rough, sp.f0, sp.setting, sp.ctrlFlags, spec, seed);
-            L = primaryHitAddTerms(L, h, s, n, vb.v[i0 + 10u], h.albedo, sp, spec);   // display: keeps albedo
+            L = primaryHitAddTerms(L, h, s, n, vb.v[i0 + 10u], h.albedo, sp, true, spec);   // display: keeps albedo
             L += spec;   // DOOM-0103: not multiplied by albedo, as the composite adds hspec
 
             // DOOM-0042 (Task 13): HD self-radiance on the primary hit. Added after the lit
@@ -1838,7 +1842,6 @@ void main()
             // flags a real sample (1) vs a pixel to reconstruct (0).
             uint par = pc.misc3.w;
             imageStore(gpos[par],  ivec2(px), vec4(h.hitP, float(h.id)));
-            imageStore(gnorm[par], ivec2(px), vec4(n, 0.0));
             // DOOM-0302: galbedo.a carries the full emission WEIGHT, not a 0/1 enable
             // -- the enable times the per-texel mask. The mask used to be recomputed in
             // svgf_composite.comp from this same albedo, which meant two shaders had to
@@ -1852,7 +1855,8 @@ void main()
             // jumped as the TAAU jitter moved the grid sample to another texel: far
             // floors shimmered at render scale 50 (2026-11-11). The matte light still
             // comes from the grid pixel alone (gillum.a), since per-pixel matte noise
-            // doubled close flicker; the other three pixels' matte sum is discarded.
+            // doubled close flicker; the other three pixels' matte sum is discarded, so
+            // they skip the matte-only terms (DOOM-0678, primaryHitAddTerms' matte).
             const bool gridPx = ((px.x | px.y) & 1u) == 0u;
 
             // DOOM-0011 L1: half-res fog march, one sample per 2x2 grid block, at the
@@ -1878,9 +1882,19 @@ void main()
             // variance estimate is non-zero (a frozen seed defeats the denoiser).
             uint seed  = pixelSeed(px, pc.misc3.x);
             // Lighting uses the normal-mapped, rippled shading normal; the G-buffer normal
-            // above stays GEOMETRIC (the SVGF edge-stopping wants low-frequency normals, not
+            // (gnorm.xyz) stays GEOMETRIC (the SVGF edge-stopping wants low-frequency normals, not
             // the high-frequency map detail, or it treats bumps as edges and under-denoises),
             // and gpos stored the TRUE hitP, so only the shadow rays use the lifted point.
+            SpecIn sp = primarySpecIn(h, dir, n);
+            // With the lobe off there is no highlight to trace, so the other three
+            // pixels skip NEE as they did before DOOM-0597. DOOM-0678: and the shading
+            // normal too: gnorm.w stores no tilt, which only the highlight's filter reads.
+            if (!gridPx && !specOn(sp.setting, sp.ctrlFlags)) {
+                imageStore(gnorm[par], ivec2(px), vec4(n, 0.0));
+                imageStore(gillum, ivec2(px), vec4(0.0));
+                imageStore(gspec,  ivec2(px), vec4(vec3(0.0), sp.rough));
+                return;
+            }
             PrimaryLight s = primaryHitLighting(h, isSprite, prim, n);
             {   // DOOM-0603: gnorm.xyz stays geometric; gnorm.w carries the shading normal's
                 // tilt in n's tangent plane, 5 bits a component (exact in fp16), plus 1 so
@@ -1891,14 +1905,6 @@ void main()
                 vec2 qd = floor((d + 0.5) * 31.0 + 0.5);
                 imageStore(gnorm[par], ivec2(px), vec4(n, qd.x * 32.0 + qd.y + 1.0));
             }
-            SpecIn sp = primarySpecIn(h, dir, n);
-            // With the lobe off there is no highlight to trace, so the other three
-            // pixels skip NEE as they did before DOOM-0597.
-            if (!gridPx && !specOn(sp.setting, sp.ctrlFlags)) {
-                imageStore(gillum, ivec2(px), vec4(0.0));
-                imageStore(gspec,  ivec2(px), vec4(vec3(0.0), sp.rough));
-                return;
-            }
             vec3 spec;
             vec3 illum = shadeSurface(s.shadeP, s.shadeN, vec3(sp.diffW), h.id, pc.misc2.x, pc.misc4.y,
                                       pc.emit, pc.matEmis, NEE_SAMPLES, false,
@@ -1907,7 +1913,7 @@ void main()
                                       s.hitSec, pc.misc4.z, pc.emitSec, pc.reject,
                                       NeeLists(seep.neeAddr), neeCellAt(s.shadeP), sp.v, sp.rough, sp.f0, sp.setting, sp.ctrlFlags, spec, seed);
             // Demodulated: the composite re-applies albedo, so modAlbedo is vec3(1.0).
-            illum = primaryHitAddTerms(illum, h, s, n, vb.v[i0 + 10u], vec3(1.0), sp, spec);
+            illum = primaryHitAddTerms(illum, h, s, n, vb.v[i0 + 10u], vec3(1.0), sp, gridPx, spec);
 
             if (any(isnan(illum)) || any(isinf(illum))) illum = vec3(0.0);
             imageStore(gillum, ivec2(px), vec4(illum, gridPx ? 1.0 : 0.0));

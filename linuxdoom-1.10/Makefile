@@ -113,6 +113,9 @@ SHADER_HDRS=$(SHADER_SRCS:=.spv.h)
 # when the bloom dial is on. Not derived from a source file of its own, so it needs the
 # explicit rule below and is appended here so it builds + gates r_vulkan.o like the rest.
 SHADER_HDRS+=$(SHADER_DIR)/svgf_composite_split.comp.spv.h
+# DOOM-0678 — a second build of svgf_atrous.comp with -DATROUS_TILE (the shared-memory tile
+# for the narrow hole steps). Same explicit-rule reason as the composite split above.
+SHADER_HDRS+=$(SHADER_DIR)/svgf_atrous_tile.comp.spv.h
 # DOOM-0170 L2b — a second build of mesh.frag with -DSINGLE_TARGET (one combined colour
 # output) for the RT weapon overlay, which draws into the single-attachment swapchain pass.
 # Not derived from a source file of its own (it IS mesh.frag), so it needs the explicit rule
@@ -493,6 +496,7 @@ $(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
 # DOOM-0440 — lum and the previous-frame reprojection are shared by the SVGF passes;
 # DOOM-0609 — the sky marker in the motion vector by the composite and the upscaler.
 $(SHADER_DIR)/svgf_temporal.comp.spv.h $(SHADER_DIR)/svgf_atrous.comp.spv.h \
+$(SHADER_DIR)/svgf_atrous_tile.comp.spv.h \
 $(SHADER_DIR)/svgf_composite.comp.spv.h $(SHADER_DIR)/svgf_composite_split.comp.spv.h \
 $(SHADER_DIR)/taau.comp.spv.h: \
 		$(SHADER_DIR)/formulas/svgf_shared.glsl
@@ -503,7 +507,8 @@ $(SHADER_DIR)/bloom_extract_raster.comp.spv.h $(SHADER_DIR)/bloom_extract_rt.com
 		$(SHADER_DIR)/formulas/formulas.glsl
 
 # DOOM-0388 — the a-trous pass calls formulas.glsl's depth and luminance edge stops.
-$(SHADER_DIR)/svgf_atrous.comp.spv.h: $(SHADER_DIR)/formulas/formulas.glsl
+$(SHADER_DIR)/svgf_atrous.comp.spv.h $(SHADER_DIR)/svgf_atrous_tile.comp.spv.h: \
+		$(SHADER_DIR)/formulas/formulas.glsl
 
 # DOOM-0550 — the Spectre's bend and darkening are shared by the composite, which shows
 # them, and the raster bloom extract, which thresholds them. Same missing-auto-dep hazard.
@@ -554,6 +559,10 @@ $(SHADER_DIR)/bake.comp.spv.h $(SHADER_DIR)/svgf_temporal.comp.spv.h: \
 # svgf_composite.comp so editing the shader rebuilds both variants.
 $(SHADER_DIR)/svgf_composite_split.comp.spv.h:	$(SHADER_DIR)/svgf_composite.comp
 	$(call spv_embed,$<,svgf_composite_split.comp,-DBLOOM_SPLIT)
+
+# DOOM-0678 — the ATROUS_TILE variant of svgf_atrous.comp. Explicit rule, as above.
+$(SHADER_DIR)/svgf_atrous_tile.comp.spv.h:	$(SHADER_DIR)/svgf_atrous.comp
+	$(call spv_embed,$<,svgf_atrous_tile.comp,-DATROUS_TILE)
 
 # DOOM-0170 L2b — the SINGLE_TARGET variant of mesh.frag (RT weapon overlay). Explicit rule
 # (the pattern rule above can't produce it — there is no mesh_overlay.frag source); depends on

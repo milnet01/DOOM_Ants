@@ -75,6 +75,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **The ray-traced view's denoiser is faster, most with specular highlights off.** (DOOM-0678)
+  The denoiser's spatial pass skips the highlight channel when highlights
+  are off (0.93 to 0.59 ms at render scale 50, 1920x1080 traced) and reads
+  its two finest steps from shared memory. The path tracer skips lighting
+  work the denoiser threw away. The picture is unchanged.
+
 - **Ultra's 3D pickups and props fade into their flat sprites with distance instead of popping** (DOOM-0631)
   A pickup or prop far from you draws as its original sprite, and near
   you as its 3D model. The change between the two used to happen in one

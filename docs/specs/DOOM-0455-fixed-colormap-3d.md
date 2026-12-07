@@ -247,7 +247,7 @@ matches Classic, whose inversion is absolute.
 | `mesh.vert` / `mesh.frag` `Push` | 124 bytes: 31 floats | `uint fixedMode` at offset 124, making 128 bytes, the guaranteed `maxPushConstantsSize` floor. Host: `pcr.size`, both `float pcData[31]` arrays (the raster draw and `RecordRtOverlay`), the `31 * sizeof(float)` size both of their `vkCmdPushConstants` calls pass, and `lastWeaponPc` grow to 32 entries. The wipe's weapon redraw copies `lastWeaponPc` whole, so it follows. |
 | `composite.frag` `Push` | 16 bytes | `uint fixedMode` appended: 20 bytes. Host: `cpc.size`, the `float coPush[4]` write and `lastCoPush` grow to 5 entries. The wipe's composite redraw pushes `lastCoPush` whole, so it follows. |
 | `rt_tonemap.comp` `Push` | 16 bytes, `RtTonemapPC` | `uint fixedMode` appended: 20 bytes. Host: its `static_assert` and the `16` its `CreateComputeLayout` call passes move to 20. |
-| `SvgfPC` | 120 bytes | No growth: `misc3[2]` carries the mode, and `misc2[2]`, `misc2[3]` and `misc3[3]` the camera position, set before the composite's push. The temporal and a-trous passes read only `misc2[0]` and `misc2[1]` of these, and no SVGF pass reads `misc3` but the composite. |
+| `SvgfPC` | 120 bytes | No growth: `misc3[2]` carries the mode, and `misc2[2]`, `misc2[3]` and `misc3[3]` the camera position, set before the composite's push. The temporal and a-trous passes read only `misc2[0]` and `misc2[1]` of these. Of `misc3`, the a-trous pass reads only `misc3[1]`, the specular setting the host sets before it (DOOM-0678); the composite reads the rest. |
 
 The mesh block is then full. The next field needs another channel: a uniform
 buffer, or a lane freed elsewhere. Recorded here so it is not found by a
