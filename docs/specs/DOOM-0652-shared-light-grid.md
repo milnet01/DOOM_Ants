@@ -106,8 +106,8 @@ Its value and slope reach zero at `R`.
 
 A 2D grid with the seep field's origin and cell size. Each cell lists every light whose range
 reaches the cell's box, with no ranking. Static lights are listed at load and when the light
-set changes (`g.staticLightsDirty`). Dynamic lights are added each frame, but only to the cells
-inside their range.
+set changes (`g.staticLightsDirty`). Dynamic lights are listed on each frame where they, the
+lines or the static lists changed, and only in the cells inside their range (DOOM-0679).
 
 The cell cap is `RASTER_CELL_LIGHTS`, sized from the worst cell over the IWADs' maps (§ 7 B1
 measures it). A cell that overflows drops the light whose window is smallest at the cell's
@@ -139,7 +139,7 @@ two nearest bins, and the light fades out over `RASTER_POLAR_SOFT` past it
 A static light's map changes only when a line in its range shuts or opens; a plane moving
 between two open heights changes no 2D map. A plane move re-reads the lines' state, and a flip
 redraws the maps of the static lights in range and the cell lists. Dynamic lights' maps are
-redrawn each frame. None of it needs ray tracing hardware.
+redrawn with their lists (§ 4.3). None of it needs ray tracing hardware.
 
 REJECT is no longer used for raster lights. The cell lists use the maps instead: a cell keeps a
 light only if some point of it can be lit (`lgrid::PolarBoxMaySee`).

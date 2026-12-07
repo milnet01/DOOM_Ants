@@ -75,6 +75,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Solid's rasterised view does less work each frame on maps with animated lights.** (DOOM-0679)
+  An animated wall or floor used to make Solid re-read the whole level
+  (about 1.6 ms, every few tics on E1M1). Now it looks only at the
+  faces that changed. Moving lights' wall maps and lists are kept
+  between frames when nothing moved. The picture is unchanged.
+
 - **The ray-traced view's denoiser is faster, most with specular highlights off.** (DOOM-0678)
   The denoiser's spatial pass skips the highlight channel when highlights
   are off (0.93 to 0.59 ms at render scale 50, 1920x1080 traced) and reads

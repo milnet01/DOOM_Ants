@@ -1557,42 +1557,68 @@ static void RB_SunClearanceMarchAll(rb_seep_t* field)
 int RB_RefreshSunClearance(rb_seep_t* field)
 {
     rb_cellgeom_t* geom;
-    float*         snap;
-    size_t         n;
-    int            i, moved;
+    float          ux, uy, m;
+    int            i, w, h, moved = 0;
+    int            x0, x1, y0, y1, ix, iy;
 
     if (!field || !field->geom || !field->zLo || !field->zHi)
         return 0;
     geom = (rb_cellgeom_t*)field->geom;
-    n    = (size_t)field->w * (size_t)field->h;
+    w = field->w;
+    h = field->h;
+    x0 = w; x1 = -1; y0 = h; y1 = -1;   // the box of cells whose heights changed, empty
 
     // Refresh the cached HEIGHTS from the live sectors. The void verdict is geometry,
     // not height -- walls do not move in DOOM -- so it is kept from the build rather than
     // re-derived, which is the whole reason the cache is retained: re-deriving it means
     // re-descending the BSP once per cell.
-    for (i = 0; i < (int)n; i++)
+    for (i = 0; i < w * h; i++)
     {
-        sector_t* sc;
+        sector_t*     sc;
+        rb_cellgeom_t c;
         if (geom[i].sec < 0)
             continue;                        // the void ring: written once, never moves
         sc = &sectors[geom[i].sec];
-        geom[i].fz    = sc->floorheight   / (float)FRACUNIT;
-        geom[i].cz    = sc->ceilingheight / (float)FRACUNIT;
-        geom[i].sky   = (unsigned char)(sc->ceilingpic == skyflatnum);
-        geom[i].solid = (unsigned char)(geom[i].isvoid || geom[i].cz <= geom[i].fz);
+        c       = geom[i];
+        c.fz    = sc->floorheight   / (float)FRACUNIT;
+        c.cz    = sc->ceilingheight / (float)FRACUNIT;
+        c.sky   = (unsigned char)(sc->ceilingpic == skyflatnum);
+        c.solid = (unsigned char)(c.isvoid || c.cz <= c.fz);
+        if (c.fz == geom[i].fz && c.cz == geom[i].cz && c.sky == geom[i].sky && c.solid == geom[i].solid)
+            continue;
+        geom[i] = c;
+        if (i % w < x0) x0 = i % w;
+        if (i % w > x1) x1 = i % w;
+        if (i / w < y0) y0 = i / w;
+        if (i / w > y1) y1 = i / w;
     }
+    if (x1 < 0)
+        return 0;                            // no cell moved: the clearance cannot have either
 
-    snap = (float*)malloc(n * 2 * sizeof(float));
-    if (!snap)
-        I_Error("RB_RefreshSunClearance: out of memory for %d cells", (int)n);
-    memcpy(snap,     field->zLo, n * sizeof(float));
-    memcpy(snap + n, field->zHi, n * sizeof(float));
-
-    RB_SunClearanceMarchAll(field);
-
-    moved = (memcmp(snap,     field->zLo, n * sizeof(float)) != 0) ||
-            (memcmp(snap + n, field->zHi, n * sizeof(float)) != 0);
-    free(snap);
+    // DOOM-0679: re-march only the cells whose march can reach a changed cell. A march
+    // steps one cell at a time toward the sun, never back, and visits at most
+    // RB_SUN_MARCH_MAX cells, so it starts at most that many cells sunward-behind any
+    // cell it reads. Every other cell would march to the answer it already holds.
+    m = RB_SunHeading(&ux, &uy);
+    if (ux > 0.0f) x0 -= RB_SUN_MARCH_MAX; else x1 += RB_SUN_MARCH_MAX;
+    if (uy > 0.0f) y0 -= RB_SUN_MARCH_MAX; else y1 += RB_SUN_MARCH_MAX;
+    if (x0 < 1) x0 = 1;
+    if (y0 < 1) y0 = 1;
+    if (x1 > w - 2) x1 = w - 2;              // the ring is not marched (RB_SunClearanceMarchAll)
+    if (y1 > h - 2) y1 = h - 2;
+    for (iy = y0; iy <= y1; iy++)
+        for (ix = x0; ix <= x1; ix++)
+        {
+            const int c = iy * w + ix;
+            float lo, hi;
+            RB_SunClearance(geom, w, h, ix, iy, field->cell, ux, uy, m, &lo, &hi);
+            if (memcmp(&lo, &field->zLo[c], sizeof lo) != 0 || memcmp(&hi, &field->zHi[c], sizeof hi) != 0)
+            {
+                field->zLo[c] = lo;
+                field->zHi[c] = hi;
+                moved = 1;
+            }
+        }
     return moved;
 }
 
@@ -2070,6 +2096,25 @@ static float vert_live_light(const rb_vertex_t* v)
     }
 }
 
+int rb_retexFirst[RB_RETEX_MAX], rb_retexCount[RB_RETEX_MAX];
+int rb_retexN, rb_retexLost;
+
+// DOOM-0258: record vertices [first, first + count) as retextured, joined to the last range
+// when they continue it (a flat's vertices retexture one after another).
+static void note_retex(int first, int count)
+{
+    if (rb_retexN > 0 && rb_retexFirst[rb_retexN - 1] + rb_retexCount[rb_retexN - 1] == first)
+        rb_retexCount[rb_retexN - 1] += count;
+    else if (rb_retexN < RB_RETEX_MAX)
+    {
+        rb_retexFirst[rb_retexN] = first;
+        rb_retexCount[rb_retexN] = count;
+        rb_retexN++;
+    }
+    else
+        rb_retexLost = 1;
+}
+
 int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* shadow)
 {
     int i;
@@ -2104,6 +2149,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
             {
                 for (k = first; k < end; k++)
                     shadow[k].texnum = dst[k].texnum = newtex;
+                note_retex(first, end - first);
                 retex = 1;
             }
             if (newlight >= 0.0f && float_bits_differ(shadow[first].light, newlight))
@@ -2147,6 +2193,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
         if (newtex != shadow[i].texnum)
         {
             shadow[i].texnum = dst[i].texnum = newtex;
+            note_retex(i, 1);
             retex = 1;
         }
         // DOOM-0629: flicker, strobe, glow and light switches. Light moves no geometry,

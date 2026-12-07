@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=712 -->
+<!-- ants-roadmap-id-high-water: DOOM=716 -->
 
 # Roadmap
 
@@ -11917,7 +11917,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0679] **Full review batch 16: per-frame CPU work in the ray-traced view.**
+- ✅ [DOOM-0679] **Full review batch 16: per-frame CPU work in the ray-traced view.**
   Review type: Codebase.
   Batch 16 of 43. 14 findings, plus 1 merged duplicate, and 2 earlier
     items.
@@ -11957,6 +11957,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-12-07: 8 fixed (perf 1+42, 6, 15, 16, 17, 18, DOOM-0258),
+  4 queued (DOOM-0713 perf 19+21, DOOM-0714 perf 4, DOOM-0715 perf 5,
+  DOOM-0716 perf 20), 2 dismissed (perf 2: re-flood 0.3-0.4 ms a door
+  flip and it reads playsim state, so it cannot move to a worker; perf
+  22: a light index for the fog bake measured no gain), perf 3 noted on
+  DOOM-0305, which stays open.
   **Layman:** Stop the ray-traced view redoing work every frame that only changes now and then.
   Kind: perf.
   Source: full-review-2026-11-28.
@@ -13021,6 +13027,48 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** Another player in a network game can stop the game for all players with one message.
   Kind: security.
   Source: found-during-DOOM-0665-2026-11-28.
+
+- 📋 [DOOM-0713] **A moving lit face or a door flip rebuilds the whole static light grid and the traced NEE lists.**
+  Queued from DOOM-0679 (perf 19 r_vulkan.cpp:8988, perf 21 :8922).
+  Measured 2026-12-07 on doom2 mixmap.wad, Ultra traced, render scale 50
+  fixed: 275 full rebuilds in 2,100 tics, each about 0.9 ms of grid,
+  3.5-5 ms of BuildNeeLists and 0.25 ms in UploadNeeLists' vkDeviceWaitIdle.
+  Cause: an emitter on a moving plane changes its vertices, so the set
+  counts as changed (RetexStaticEmitters falls back to the full scan).
+  A door flip in Solid relists every cell: 0.7-0.9 ms. Needs design: an
+  incremental relist of the cells near the moved lights and a per-slot
+  NEE buffer and address, not a one-line fix.
+  **Layman:** A lift carrying a glowing panel makes the renderer redo all its light lists instead of the few near the lift.
+  Kind: perf.
+  Source: full-review-2026-11-28 (queued from DOOM-0679).
+
+- 📋 [DOOM-0714] **Measure whether a full world-BLAS rebuild after doors settle beats the refit.**
+  Queued from DOOM-0679 (perf 4, r_vulkan.cpp:2747): the world BLAS is
+  only refit (MODE_UPDATE) after level load. Not measured: it needs a
+  scratch ceiling test (MODE_BUILD on settle) and per-frame megakernel
+  medians before and after doors open, on a busy GPU.
+  **Layman:** Check whether the ray tracer gets slower after doors have moved, and rebuild its search structure if so.
+  Kind: investigate.
+  Source: full-review-2026-11-28 (queued from DOOM-0679).
+
+- 📋 [DOOM-0715] **Free the traced view's full-size images while the rasterised view is shown.**
+  Queued from DOOM-0679 (perf 5, r_vulkan.cpp:3476). SVGF, TAAU and trace
+  images are display-sized and held in raster view. Freeing them saves
+  memory, not frame time, and turns the ~ toggle into a re-allocation
+  hitch: a trade the user should choose.
+  **Layman:** The ray-traced view keeps about 1.4 GB of video memory even when you play without ray tracing.
+  Kind: optimize.
+  Source: full-review-2026-11-28 (queued from DOOM-0679).
+
+- 📋 [DOOM-0716] **Fold the gamma exponent into the last full-screen pass.**
+  Queued from DOOM-0679 (perf 20, r_vulkan.cpp:11797, related DOOM-0504).
+  At gamma > 0 RecordGamma copies the swapchain image and draws one more
+  full-screen pass, outside the profiler. Gamma 0 (the default) records
+  nothing. The fix touches the composite, tonemap and overlay shaders in
+  both views; the GPU cost is not measured yet.
+  **Layman:** With brightness raised, every frame does an extra full-screen copy that could be avoided.
+  Kind: optimize.
+  Source: full-review-2026-11-28 (queued from DOOM-0679).
 
 ## 0.9.0 — What a player meets is correct
 
@@ -16449,10 +16497,14 @@ against.
   Kind: perf.
   Source: indie-review 2026-07-23 (vulkan-rt-render, LOW).
 
-- 📋 [DOOM-0258] **Animated-texture retex dirties the whole static point-light cache every frame.**
+- ✅ [DOOM-0258] **Animated-texture retex dirties the whole static point-light cache every frame.**
   RB_UPD_RETEX sets staticLightsDirty unconditionally (r_vulkan.cpp:6656, 8027), re-running the O(subsectors x emitters) cull the DOOM-0170 split removed. Only dirty when the retexed face is emissive.
   Placed in DOOM-0679 (full-review batch 16 of 43); do it in that
     batch's session.
+  Fixed in DOOM-0679 (2026-12-07): RB_UpdateMeshHeights records the
+  retextured vertex ranges and RetexStaticEmitters checks those
+  triangles alone; a retexture that moves no light dirties nothing.
+  Solid E1M1 demo: 525 full scans of 1.8 ms -> 1.
   **Layman:** Scrolling/animated wall textures make the renderer redo light work it already did.
   Kind: perf.
   Source: indie-review-2026-07-26 vk-frame.
@@ -19334,6 +19386,10 @@ in CLAUDE.md describes.
     cap rebake every 4 s for a never-settling mover, then… Placed in
     DOOM-0679 (full-review batch 16 of 43); do it in that batch's
     session.
+  DOOM-0679 (2026-12-07) measured the cap re-bake: 1.0-2.4 ms a bake
+  (E1M1, MAP03, mixmap), so the recurring hitch is small. This item
+  stays open: the latency fix needs the per-sector dirty set and waits
+  on the DOOM-0296 play-test, as above.
   **Layman:** If any platform anywhere on the map is moving, opening a door makes the mist wait a few seconds to catch the torchlight instead of a fraction of one.
   Kind: enhancement.
   Source: in-session-2026-08-02.

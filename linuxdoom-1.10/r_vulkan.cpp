@@ -658,6 +658,8 @@ struct VulkanState
     VkDeviceSize   lightSlotBytes[kFramesInFlight]  = {};   // DOOM-0652: each copy's size
     uint32_t       lightSlotGen[kFramesInFlight]    = { ~0u, ~0u };  // static grid it holds
     uint32_t       lightSlotColGen[kFramesInFlight] = { ~0u, ~0u };  // ...and its colours
+    uint32_t       lightSlotDynGen[kFramesInFlight] = { ~0u, ~0u };  // moving-light lists it holds
+    uint32_t       lightSlotDynAt[kFramesInFlight]  = { 0, 0 };      // ...at this offset
     bool           lastRtActive = false;   // last frame's render mode (toggle -> drain)
 
     // DOOM-0090: opt-in per-pass GPU timer (toggled by rb_profile / the `\` key).
@@ -1213,6 +1215,11 @@ struct VulkanState
     // DOOM-0497: each static emitter's subsector (the mesh's tri_ss), parallel to
     // staticWgt: the room each one's light faces (ClusterStaticLights).
     std::vector<int32_t> staticEmitSs;
+    // DOOM-0258: each static emitter's mesh triangle (ascending, parallel to staticWgt) and
+    // the light-lab kinds (bit 0 walls, bit 1 flats) the set was built with, so a retexture
+    // can look at the changed triangles alone (RetexStaticEmitters).
+    std::vector<int32_t> staticEmitTri;
+    int                  staticEmitKinds = 0;
     std::vector<int>     liquidMatIds;              // unified ids of the liquid flats
 
     // GI bake probes (DOOM-0009 build step 4, DOOM-0652 B3). The probes stand on a 3D
@@ -1267,6 +1274,8 @@ struct VulkanState
     uint32_t                rasterStaticLights = 0;
     uint32_t                rasterGridGen = 0;
     uint32_t                rasterColourGen = 0; // bumped when only the colours changed
+    uint32_t                rasterWallsGen = 0;  // bumped when a line shut or opened (DOOM-0679)
+    uint32_t                rasterDynGen = 0;    // bumped when the moving lights' lists are rebuilt
     std::vector<int32_t>    rasterClusterLight;  // cluster -> static light index, -1 unlisted
     bool                    rasterBySector = false;   // clusters keyed on sector too
     std::vector<lgrid::Light2D> rasterStaticL2;  // the static lights, for re-listing
@@ -4306,12 +4315,21 @@ void RecordSeepRefresh(VkCommandBuffer cb)
             g.seepZLo.assign(g.seepField->zLo, g.seepField->zLo + g.seepZLo.size());
             g.seepZHi.assign(g.seepField->zHi, g.seepField->zHi + g.seepZHi.size());
             needUpload = true;
-            int nNoSun = 0;
-            for (size_t c = 0; c < g.seepZLo.size(); c++)
-                if (g.seepZLo[c] > g.seepZHi[c]) nNoSun++;
-            printf("RB_Vulkan: DOOM-0289 clearance rebuild (%.2f ms), %d no-sun cells.\n",
-                   CpuNowMs() - tc0, nNoSun);
-            fflush(stdout);
+            // A lift rebuilds this every tic it moves, so the line is printed at most once
+            // a second, counting the rebuilds since the last one (DOOM-0679).
+            static uint32_t lastMs = 0, since = 0;
+            since++;
+            if (SDL_GetTicks() - lastMs >= 1000u)
+            {
+                int nNoSun = 0;
+                for (size_t c = 0; c < g.seepZLo.size(); c++)
+                    if (g.seepZLo[c] > g.seepZHi[c]) nNoSun++;
+                printf("RB_Vulkan: DOOM-0289 clearance rebuild (%.2f ms, %u since the last line), "
+                       "%d no-sun cells.\n", CpuNowMs() - tc0, since, nNoSun);
+                fflush(stdout);
+                lastMs = SDL_GetTicks();
+                since  = 0;
+            }
         }
     }
 
@@ -8165,7 +8183,8 @@ void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float
 //   [0, RASTER_GRID_HEADER)  the header below
 //   static lights, their polar wall maps, two words per cell (first, count), the static
 //     indices (written when they change)
-//   dynamic lights, two words per cell, the dynamic indices, their polar maps (every frame)
+//   dynamic lights (every frame), two words per cell, the dynamic indices, their polar maps
+//     (written when they change)
 // A light record is RASTER_LIGHT_FLOATS words: position[3] range colour[3] reach. Light i's
 // polar map is the RASTER_POLAR_BINS floats at its block's start + i * RASTER_POLAR_BINS
 // (light_grid.h, spec 4.4).
@@ -8262,9 +8281,12 @@ void BuildDynamicEmitters()
     const rb_vertex_t* v    = g.sprWorldCpu.data();
     const uint32_t tris     = g.sprWorldVertCount / 3u;
 
-    std::vector<float> emit, wgt;
-    std::vector<uint32_t> dynSec;            // DOOM-0119: per-emitter sector (REJECT cull)
-    std::vector<float>    dynReach;          // DOOM-0482: per-emitter raster reach
+    // Kept between frames so their memory is reused (DOOM-0679); dynReach trades places
+    // with g.frameDynReach below, so the two buffers alternate.
+    static std::vector<float> emit, wgt;
+    static std::vector<uint32_t> dynSec;     // DOOM-0119: per-emitter sector (REJECT cull)
+    static std::vector<float>    dynReach;   // DOOM-0482: per-emitter raster reach
+    emit.clear(); wgt.clear(); dynSec.clear(); dynReach.clear();
     uint32_t litSprites = 0;
     float maxLe = 0.0f;
     for (uint32_t t = 0; t < tris; t++)
@@ -8335,8 +8357,11 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
     g.staticWgt.clear();
     g.staticEmitLiquid.clear();
     g.staticEmitSs.clear();
+    g.staticEmitTri.clear();
+    rb_retexN = rb_retexLost = 0;                // this scan reads every triangle
     const bool walls = allKinds || LightKindOn(LAB_WALLS);
     const bool flats = allKinds || LightKindOn(LAB_FLATS);
+    g.staticEmitKinds = (walls ? 1 : 0) | (flats ? 2 : 0);
     // Both kinds off still runs the loop, which then keeps nothing: an early return here
     // would skip the dirty flag below, and the raster view kept the lights switched off.
     // The one early return, for nothing to read, raises it too: the set was just emptied
@@ -8391,6 +8416,7 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
         g.staticEmitLiquid.push_back(std::find(g.liquidMatIds.begin(), g.liquidMatIds.end(), id)
                                      != g.liquidMatIds.end() ? 1u : 0u);
         g.staticEmitSs.push_back(g.levelMesh->tri_ss[t]);
+        g.staticEmitTri.push_back(t);
     }
 
     // DOOM-0170 perf: static set changed -> recache point lights. DOOM-0436: unless every
@@ -8404,6 +8430,94 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
         g.staticLightLeDirty = true;
     else
         g.staticLightsDirty = true;
+}
+
+// DOOM-0258: an animated texture or a switch changed some faces' live texture. Instead of
+// rescanning the whole mesh (Solid's is about 200,000 triangles: 1.6 ms, every few tics on
+// E1M1), look at the retextured triangles rb_retexFirst/rb_retexCount name and at the
+// emitters already in the set. Returns false when only a full BuildStaticEmitterSet gives
+// the right answer: a triangle joins or leaves the set, an emitter moved (a lit face on a
+// lift), the range list overflowed, or the light lab changed which kinds count. Otherwise
+// the set is what the full scan would build, Le and weights included, and only a change of
+// Le raises staticLightLeDirty: a retexture of faces that give no light dirties nothing.
+static bool RetexStaticEmitters(const rb_vertex_t* v)
+{
+    const int kinds = (LightKindOn(LAB_WALLS) ? 1 : 0) | (LightKindOn(LAB_FLATS) ? 2 : 0);
+    if (rb_retexLost || !v || !g.levelMesh || g.matEmissive.empty() || kinds != g.staticEmitKinds ||
+        g.staticEmitTri.size() != g.staticWgt.size() || g.staticEmit.size() != g.staticWgt.size() * 14)
+        return false;
+    const int numtris  = g.levelMesh->numverts / 3;
+    const int matCount = (int)(g.matEmissive.size() / 3);
+    // The same tests, in the same arithmetic, as BuildStaticEmitterSet: le is null for a
+    // triangle that is no light, else its Le, with *w its power weight.
+    auto light = [&](int t, float* w) -> const float* {
+        const rb_vertex_t* tri = &v[t * 3];
+        const bool isFlat = (tri->flags & RB_MESH_FLAT) != 0;
+        if (!(kinds & (isFlat ? 2 : 1)))
+            return nullptr;
+        const int id = isFlat ? g.matNumWall + tri->texnum : tri->texnum;
+        if (id < 0 || id >= matCount)
+            return nullptr;
+        const float* le = &g.matEmissive[(size_t)id * 3];
+        if (le[0] + le[1] + le[2] <= 0.0f)
+            return nullptr;
+        const float ex1 = tri[1].x - tri[0].x, ey1 = tri[1].y - tri[0].y, ez1 = tri[1].z - tri[0].z;
+        const float ex2 = tri[2].x - tri[0].x, ey2 = tri[2].y - tri[0].y, ez2 = tri[2].z - tri[0].z;
+        const float cx = ey1 * ez2 - ez1 * ey2;
+        const float cy = ez1 * ex2 - ex1 * ez2;
+        const float cz = ex1 * ey2 - ey1 * ex2;
+        const float area = 0.5f * std::sqrt(cx * cx + cy * cy + cz * cz);
+        *w = emis::luminance(le[0], le[1], le[2]) * area;
+        return (*w > 0.0f) ? le : nullptr;
+    };
+    // Every emitter still where the set has it; a moved one changes the clusters.
+    for (size_t e = 0; e < g.staticEmitTri.size(); e++)
+    {
+        const rb_vertex_t* tri = &v[g.staticEmitTri[e] * 3];
+        const float* rec = &g.staticEmit[e * 14];
+        for (int k = 0; k < 3; k++)
+            if (rec[k * 3] != tri[k].x || rec[k * 3 + 1] != tri[k].y || rec[k * 3 + 2] != tri[k].z)
+                return false;
+    }
+    static std::vector<int32_t> tris;
+    tris.clear();
+    for (int r = 0; r < rb_retexN; r++)
+        for (int t = rb_retexFirst[r] / 3; t <= (rb_retexFirst[r] + rb_retexCount[r] - 1) / 3; t++)
+            if (t < numtris) tris.push_back(t);
+    std::sort(tris.begin(), tris.end());
+    tris.erase(std::unique(tris.begin(), tris.end()), tris.end());
+    // Membership first, so a false return leaves the set untouched.
+    for (int32_t t : tris)
+    {
+        float w;
+        const bool inSet = std::binary_search(g.staticEmitTri.begin(), g.staticEmitTri.end(), t);
+        if (inSet != (light(t, &w) != nullptr))
+            return false;
+    }
+    bool leMoved = false;
+    for (int32_t t : tris)
+    {
+        float w;
+        const float* le = light(t, &w);
+        if (!le)
+            continue;
+        const size_t e = (size_t)(std::lower_bound(g.staticEmitTri.begin(), g.staticEmitTri.end(), t)
+                                  - g.staticEmitTri.begin());
+        const rb_vertex_t* tri = &v[t * 3];
+        const int id = (tri->flags & RB_MESH_FLAT) ? g.matNumWall + tri->texnum : tri->texnum;
+        g.staticEmitLiquid[e] = std::find(g.liquidMatIds.begin(), g.liquidMatIds.end(), id)
+                                != g.liquidMatIds.end() ? 1u : 0u;
+        float* rec = &g.staticEmit[e * 14];
+        if (rec[9] == le[0] && rec[10] == le[1] && rec[11] == le[2] && g.staticWgt[e] == w)
+            continue;
+        rec[9] = le[0]; rec[10] = le[1]; rec[11] = le[2];
+        g.staticWgt[e] = w;
+        leMoved = true;
+    }
+    rb_retexN = 0;
+    if (leMoved)
+        g.staticLightLeDirty = true;
+    return true;
 }
 
 // Build this level's NEE emitter list (DOOM-0009 build step 3b): the subset of
@@ -9034,7 +9148,7 @@ static void UploadNeeLists()
 
 // DOOM-0652 B2: a plane moved, so re-read which lines block. Where a door shut or opened,
 // redraw the polar map of every static light in range of it and list the cells again.
-// The moving lights redraw theirs every frame anyway.
+// The moving lights redraw theirs on the next frame (rasterWallsGen).
 static void RefreshRasterWalls()
 {
     g.rasterWallsDirty = false;
@@ -9053,6 +9167,7 @@ static void RefreshRasterWalls()
         }
     if (flipped.empty())
         return;
+    g.rasterWallsGen++;                           // the moving lights' wall maps are stale too
     const double t0 = CpuNowMs();
     const size_t B = lgrid::RASTER_POLAR_BINS;
     uint32_t redrawn = 0;
@@ -9093,19 +9208,33 @@ static void RefreshRasterWalls()
 static void RefreshStaticLightColours(int staticN)
 {
     g.staticLightLeDirty = false;
-    const auto clusters = ClusterStaticLights(staticN, g.rasterBySector, RASTER_LIGHT_CLUSTER);
-    if (clusters.size() != g.rasterClusterLight.size())
+    // The rebuild kept each emitter's cluster (g.neeEmitCluster), so the colours are summed
+    // through it rather than clustering again (DOOM-0679): same emitters, same order, so
+    // the same sums ClusterStaticLights makes.
+    const int n = std::min(staticN, (int)(g.staticEmit.size() / 14));
+    if (g.neeEmitCluster.size() != (size_t)staticN || n != staticN || !g.emitMapped)
     {
         RebuildStaticLightGrid(staticN);          // not the same clusters after all
         return;
     }
-    for (size_t ci = 0; ci < clusters.size(); ci++)
+    static std::vector<float> col;
+    col.assign(g.rasterClusterLight.size() * 3, 0.0f);
+    for (int e = 0; e < n; e++)
+    {
+        const int32_t ci = g.neeEmitCluster[(size_t)e];
+        if (ci < 0 || (size_t)ci >= g.rasterClusterLight.size())
+            continue;
+        float c[3];
+        RasterLightColour(&g.staticEmit[(size_t)e * 14 + 9], 0.0f, c);
+        for (int k = 0; k < 3; k++) col[(size_t)ci * 3 + k] += c[k];
+    }
+    for (size_t ci = 0; ci < g.rasterClusterLight.size(); ci++)
     {
         const int32_t li = g.rasterClusterLight[ci];
         if (li < 0)
             continue;
         uint32_t* rec = &g.rasterStatic[g.rasterLightsAt + (size_t)li * RASTER_LIGHT_FLOATS];
-        std::memcpy(&rec[4], clusters[ci].col, 3 * sizeof(float));
+        std::memcpy(&rec[4], &col[ci * 3], 3 * sizeof(float));
     }
     g.rasterColourGen++;
 }
@@ -9131,6 +9260,7 @@ static void EnsureLightSlot(VkDeviceSize bytes)
     g.lightSlotBytes[s] = want;
     g.lightSlotGen[s]   = ~0u;                    // the static part must be written again
     g.lightSlotColGen[s] = ~0u;
+    g.lightSlotDynGen[s] = ~0u;
     g.lightBuf    = g.lightBufSlot[s];
     g.lightMem    = g.lightMemSlot[s];
     g.lightMapped = g.lightMappedSlot[s];
@@ -9188,7 +9318,6 @@ void BuildRasterPointLights()
 
     // The moving lights. DOOM-0437: read from FinalizeEmitters' RAM copies, not the
     // write-combined mapped buffers.
-    lgrid::ClearDynLists(g.rasterDynCells, g.rasterDynTouched);
     g.rasterDynRec.clear();
     g.rasterDynL2.clear();
     const float*    em  = g.frameDynEmit.data();
@@ -9210,21 +9339,39 @@ void BuildRasterPointLights()
         PackRasterLight(g.rasterDynRec, x, y, z, range, col, reach);
         g.rasterDynL2.push_back(lgrid::Light2D{ x, y, range });
     }
-    // Their polar wall maps, redrawn every frame: they move (spec 4.4).
-    const size_t B = lgrid::RASTER_POLAR_BINS;
-    g.rasterDynPolar.resize(g.rasterDynL2.size() * B);
-    for (size_t i = 0; i < g.rasterDynL2.size(); i++)
+    // Their polar wall maps (spec 4.4) and cell lists. Both follow only the lights, the
+    // walls and the static lists, and frames outnumber tics while the lights move once a
+    // tic, so a frame whose lights match the last one's keeps its answer (DOOM-0679).
+    static std::vector<lgrid::Light2D> prevL2;
+    static uint32_t        prevGen = ~0u, prevWallsGen = ~0u;
+    static lgrid::ListStats prevSt;
+    const bool same = prevGen == g.rasterGridGen && prevWallsGen == g.rasterWallsGen &&
+                      prevL2.size() == g.rasterDynL2.size() &&
+                      (prevL2.empty() || std::memcmp(prevL2.data(), g.rasterDynL2.data(),
+                                                     prevL2.size() * sizeof(lgrid::Light2D)) == 0);
+    if (!same)
     {
-        const lgrid::Light2D& l = g.rasterDynL2[i];
-        DrawRasterPolar(l.x, l.y, l.range, &g.rasterDynPolar[i * B]);
+        lgrid::ClearDynLists(g.rasterDynCells, g.rasterDynTouched);
+        const size_t B = lgrid::RASTER_POLAR_BINS;
+        g.rasterDynPolar.resize(g.rasterDynL2.size() * B);
+        for (size_t i = 0; i < g.rasterDynL2.size(); i++)
+        {
+            const lgrid::Light2D& l = g.rasterDynL2[i];
+            DrawRasterPolar(l.x, l.y, l.range, &g.rasterDynPolar[i * B]);
+        }
+        prevSt = lgrid::BuildDynLists(g.rasterGrid, g.rasterDynL2.data(),
+            (int)g.rasterDynL2.size(), g.rasterCells, lgrid::RASTER_CELL_LIGHTS,
+            g.rasterDynCells, g.rasterDynIdx, g.rasterDynTouched,
+            [](size_t c, uint32_t i) {
+                return RasterCellMaySee(c, &g.rasterDynPolar[(size_t)i * lgrid::RASTER_POLAR_BINS],
+                                        g.rasterDynL2[i]);
+            });
+        prevL2 = g.rasterDynL2;
+        g.rasterDynGen++;
+        prevGen = g.rasterGridGen;
+        prevWallsGen = g.rasterWallsGen;
     }
-    const lgrid::ListStats st = lgrid::BuildDynLists(g.rasterGrid, g.rasterDynL2.data(),
-        (int)g.rasterDynL2.size(), g.rasterCells, lgrid::RASTER_CELL_LIGHTS,
-        g.rasterDynCells, g.rasterDynIdx, g.rasterDynTouched,
-        [](size_t c, uint32_t i) {
-            return RasterCellMaySee(c, &g.rasterDynPolar[(size_t)i * lgrid::RASTER_POLAR_BINS],
-                                    g.rasterDynL2[i]);
-        });
+    const lgrid::ListStats st = prevSt;
     // An overflow drops a light at a cell edge, so it is reported -- once a second at
     // most, since this runs every frame.
     static uint32_t lastOverMs = 0;
@@ -9238,8 +9385,8 @@ void BuildRasterPointLights()
     }
 
     // Lay the buffer out, grow this slot's copy if it is short, then write it: the static
-    // block only when this slot holds an older one, the moving part every frame, and the
-    // header last.
+    // block only when this slot holds an older one, the moving lights' records every frame,
+    // their cells, lists and maps when they changed, and the header last.
     const uint32_t H       = RASTER_GRID_HEADER;
     const uint32_t dynAt   = H + (uint32_t)g.rasterStatic.size();
     const uint32_t dCells  = dynAt + (uint32_t)g.rasterDynRec.size();
@@ -9264,11 +9411,18 @@ void BuildRasterPointLights()
     }
     if (!g.rasterDynRec.empty())
         std::memcpy(out + dynAt, g.rasterDynRec.data(), g.rasterDynRec.size() * sizeof(uint32_t));
-    std::memcpy(out + dCells, g.rasterDynCells.data(), g.rasterDynCells.size() * sizeof(uint32_t));
-    if (!g.rasterDynIdx.empty())
-        std::memcpy(out + dIdx, g.rasterDynIdx.data(), g.rasterDynIdx.size() * sizeof(uint32_t));
-    if (!g.rasterDynPolar.empty())
-        std::memcpy(out + dPolar, g.rasterDynPolar.data(), g.rasterDynPolar.size() * sizeof(float));
+    // The cell table spans the whole grid, so it and the lists after it are copied only when
+    // this slot holds older ones or holds them elsewhere (DOOM-0679).
+    if (g.lightSlotDynGen[s] != g.rasterDynGen || g.lightSlotDynAt[s] != dCells)
+    {
+        std::memcpy(out + dCells, g.rasterDynCells.data(), g.rasterDynCells.size() * sizeof(uint32_t));
+        if (!g.rasterDynIdx.empty())
+            std::memcpy(out + dIdx, g.rasterDynIdx.data(), g.rasterDynIdx.size() * sizeof(uint32_t));
+        if (!g.rasterDynPolar.empty())
+            std::memcpy(out + dPolar, g.rasterDynPolar.data(), g.rasterDynPolar.size() * sizeof(float));
+        g.lightSlotDynGen[s] = g.rasterDynGen;
+        g.lightSlotDynAt[s]  = dCells;
+    }
 
     uint32_t hd[RASTER_GRID_HEADER] = {};
     const float hf[3] = { g.rasterGrid.ox, g.rasterGrid.oy, 1.0f / g.rasterGrid.cell };
@@ -10098,6 +10252,7 @@ void BuildProbes()
             std::memset(g.lightMappedSlot[s], 0, (size_t)lsz);
             g.lightSlotBytes[s] = lsz;
             g.lightSlotGen[s]   = ~0u;
+            g.lightSlotDynGen[s] = ~0u;
         }
         g.lightBuf    = g.lightBufSlot[g.frameSlot];
         g.lightMem    = g.lightMemSlot[g.frameSlot];
@@ -12092,7 +12247,8 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
             if (cprof) g.cpuBuildMs[0] += tL0 - tW0;   // 2nd (world) sprite build -> sprites
             if (g.worldEmitDirty && g.vbufShadow)
             {
-                BuildStaticEmitterSet(g.vbufShadow);   // RAM twin of g.vbufMapped (DOOM-0443)
+                if (!RetexStaticEmitters(g.vbufShadow))   // DOOM-0258
+                    BuildStaticEmitterSet(g.vbufShadow);   // RAM twin of g.vbufMapped (DOOM-0443)
                 g.worldEmitDirty = false;
             }
             BuildDynamicEmitters();     // refill g.emitBuf (static + emissive sprites)
@@ -12127,7 +12283,8 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         // it reverts. Cheap and rare (only on an actual texture change).
         if (g.worldEmitDirty && g.vbufShadow)
         {
-            BuildStaticEmitterSet(g.vbufShadow);   // RAM twin of g.vbufMapped (DOOM-0443)
+            if (!RetexStaticEmitters(g.vbufShadow))   // DOOM-0258
+                BuildStaticEmitterSet(g.vbufShadow);   // RAM twin of g.vbufMapped (DOOM-0443)
             g.worldEmitDirty = false;
         }
 

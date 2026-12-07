@@ -204,9 +204,15 @@ inline ListStats BuildDynLists(const Grid& g, const Light2D* L, int n,
             if (BoxDist(g, ix, iy, L[i].x, L[i].y) < R && keep((size_t)iy * g.w + ix, (uint32_t)i))
                 fn((size_t)iy * g.w + ix, ix, iy);
     };
+    // Each passing (cell, light) pair is kept in visit order, so pass 2 fills from them
+    // without running the range test and keep() a second time (DOOM-0679).
+    static std::vector<uint32_t> pairs;
+    pairs.clear();
     for (int i = 0; i < n; i++)
         forCells(i, [&](size_t c, int, int) {
             if (cells[2 * c + 1]++ == 0) touched.push_back((uint32_t)c);
+            pairs.push_back((uint32_t)c);
+            pairs.push_back((uint32_t)i);
         });
 
     // Starts, with each cell's room under the cap.
@@ -222,8 +228,11 @@ inline ListStats BuildDynLists(const Grid& g, const Light2D* L, int n,
     for (uint32_t c : touched) cells[2 * c + 1] = 0;
 
     // Pass 2: fill.
-    for (int i = 0; i < n; i++)
-        forCells(i, [&](size_t c, int, int) { idx[cells[2 * c] + cells[2 * c + 1]++] = (uint32_t)i; });
+    for (size_t p = 0; p < pairs.size(); p += 2)
+    {
+        const uint32_t c = pairs[p];
+        idx[cells[2 * c] + cells[2 * c + 1]++] = pairs[p + 1];
+    }
 
     // Cut the cells over the cap, keeping the largest windows, in light order.
     std::vector<std::pair<float, uint32_t>> rank;

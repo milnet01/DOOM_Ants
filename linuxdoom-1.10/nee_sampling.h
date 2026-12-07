@@ -250,7 +250,9 @@ static inline int nee_merge_emitters(const float* staticRec, const float* static
     if (n > cap) n = cap;                 // drop excess sprites past the buffer cap
     if (n <= 0) return 0;
 
-    std::vector<float> wgt(n), cdf(n), pdf(n);
+    // Kept between calls so a frame's merge allocates nothing (DOOM-0679).
+    static std::vector<float> wgt, cdf, pdf;
+    wgt.assign((size_t)n, 0.0f); cdf.assign((size_t)n, 0.0f); pdf.assign((size_t)n, 0.0f);
     for (int i = 0; i < staticN && i < n; i++)        wgt[i]            = staticWgt[i];
     for (int i = 0; i < dynN && staticN + i < n; i++) wgt[staticN + i]  = dynWgt[i];
     nee_build_cdf(wgt.data(), n, cdf.data(), pdf.data());

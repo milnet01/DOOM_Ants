@@ -341,6 +341,13 @@ void RB_FreeMesh(rb_mesh_t* mesh);
 // Every read comes from the shadow and a field is written to both only when it
 // changes, because `dst` is mapped GPU memory where reads are slow.
 int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* shadow);
+// DOOM-0258: the vertex ranges whose live texture id RB_UpdateMeshHeights changed, added
+// to by every call until the caller has read them and set rb_retexN back to 0, so the
+// NEE emitter set can look at those triangles alone instead of the whole mesh. Past
+// RB_RETEX_MAX ranges rb_retexLost is raised and the caller must rescan everything.
+#define RB_RETEX_MAX 1024
+extern int rb_retexFirst[RB_RETEX_MAX], rb_retexCount[RB_RETEX_MAX];
+extern int rb_retexN, rb_retexLost;
 
 // DOOM-0009 build step 4 (static GI bake): one irradiance probe per subsector.
 // The position is the subsector's convex BSP-leaf centroid (mean of its seg
