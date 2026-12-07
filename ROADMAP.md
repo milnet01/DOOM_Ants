@@ -17781,7 +17781,7 @@ against.
   Kind: investigate.
   Source: user-request-2026-11-29 (render-pipeline deck).
 
-- 📋 [DOOM-0712] **Dump 16 frames of the SVGF denoiser's inputs and outputs for ExperiRays' parity test (EXRAY-0032 § 4.7).**
+- ✅ [DOOM-0712] **Dump 16 frames of the SVGF denoiser's inputs and outputs for ExperiRays' parity test (EXRAY-0032 § 4.7).**
   Asked by ExperiRays for the SVGF port (EXRAY-0032 § 14 Q2). Medium task:
   - Add TRANSFER_SRC to the SVGF images (CreateSvgfTargets makes them
     STORAGE | TRANSFER_DST only).
@@ -17804,6 +17804,17 @@ against.
   and render_scale_dynamic 0; misc2.zw equal to the current size.
   2026-12-06: scheduled by the user: run right after full-review batch
   15 (DOOM-0678), before batch 16.
+  2026-12-07: -svgfdump <dir> <n> (r_vulkan.cpp) and the turn demo
+  (scripts/make_demo_fixture.py turn). After 35 denoised frames it clears
+  the denoiser's history, captures n frames and exits; refused with
+  render_scale_dynamic on. Captured 16 frames of E1M1, Ultra traced,
+  render scale 50 fixed, 854x400, RX 6600 RADV, glslc 2026.4: the camera
+  turned on every frame (prevDir differs on 14 of 14), gnorm 19% different
+  frame to frame, gpos in map units, misc2.zw = 854,400. ExperiRays'
+  test_svgf_parity (its gate-optimised build) passed all 16 frames, 0
+  pixels outside the bound. Capture (501 MB, not committed):
+  /mnt/Emulators/.claude/Scratchpad/DOOM_Ants/d0678/cap0712. make test
+  green.
   **Layman:** Record what the ray-traced view's noise filter sees and makes, so ExperiRays can prove its copy of the filter gives the same picture.
   Kind: test.
   Source: experirays-request-2026-12-05.

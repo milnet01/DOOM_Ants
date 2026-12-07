@@ -44,6 +44,8 @@
 #include <memory>      // std::unique_ptr (DOOM-0273's per-tile mask)
 #include <map>         // DOOM-0011 L3: emitter -> (lattice cell, room) clustering for the fog lights
 #include <vector>
+#include <string>
+#include <filesystem>  // DOOM-0712: -svgfdump's output folders
 
 // POD-only, DOOM-header-free seam: the C geometry builder (r_mesh.c) and the
 // per-frame camera (rb_view_t).
@@ -3499,6 +3501,38 @@ void DestroySvgfTargets()
     }
 }
 
+// Clear the denoiser's history images to "nothing seen yet", in GENERAL layout.
+// CreateSvgfTargets and -svgfdump (DOOM-0712) share it.
+static void ClearSvgfHistory(VkCommandBuffer cb)
+{
+    VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    VkClearColorValue sky = {};  sky.float32[3] = -1.0f;   // matId < 0 -> never validates
+    VkClearColorValue zero = {};
+    // DOOM-0011 L1: neutral no-fog value (rgb=0 inscatter, a=1 transmittance) so any
+    // half-res texel never written by this frame's megakernel (there is no rb_fog==0
+    // gate on this clear — it just guarantees no uninitialised/NaN read ever occurs,
+    // see fetchFogBilinear) reads as a no-op fold.
+    VkClearColorValue fogNeutral = {}; fogNeutral.float32[3] = 1.0f;
+    const int clearSky[2]  = { SV_GPOS0, SV_GPOS1 };
+    const int clearZero[9] = { SV_HCOL0, SV_HCOL1, SV_HMOM0, SV_HMOM1,
+                               SV_SPEC, SV_HSPEC0, SV_HSPEC1, SV_SATROUS0, SV_SATROUS1 };
+    const int clearFog[1]  = { SV_FOG };
+    for (int i : clearSky)  vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &sky,  1, &range);
+    for (int i : clearZero) vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    for (int i : clearFog)  vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &fogNeutral, 1, &range);
+}
+
+// The frame parity and the previous camera, so the next denoised frame starts a fresh
+// temporal history.
+static void ResetSvgfCamera()
+{
+    g.svgfFrame = 0;
+    std::memset(g.prevCamPos,   0, sizeof(g.prevCamPos));
+    std::memset(g.prevCamDir,   0, sizeof(g.prevCamDir));
+    std::memset(g.prevCamRight, 0, sizeof(g.prevCamRight));
+    std::memset(g.prevCamUp,    0, sizeof(g.prevCamUp));
+}
+
 // Create the swapchain-sized SVGF G-buffer + history images, park them all in
 // GENERAL (storage read+write for their whole life), clear the histories (gpos
 // histories to matId = -1 so a stale prev pixel can never validate against this
@@ -3520,7 +3554,9 @@ void CreateSvgfTargets()
         // is enough; the composite upsamples it back (fetchFogBilinear).
         VkExtent3D ext = (i == SV_FOG) ? VkExtent3D{ (W + 1u) / 2u, (H + 1u) / 2u, 1u }
                                        : VkExtent3D{ W, H, 1u };
-        CreateImage(ext, fmt, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        // TRANSFER_SRC: -svgfdump copies them out (DOOM-0712).
+        CreateImage(ext, fmt, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                              | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                     VK_IMAGE_ASPECT_COLOR_BIT, "svgf", &g.svImg[i], &g.svMem[i], &g.svView[i]);
     }
 
@@ -3543,30 +3579,12 @@ void CreateSvgfTargets()
                              VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              0, 0, nullptr, 0, nullptr, SV_COUNT, toGen);
 
-        VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        VkClearColorValue sky = {};  sky.float32[3] = -1.0f;   // matId < 0 -> never validates
-        VkClearColorValue zero = {};
-        // DOOM-0011 L1: neutral no-fog value (rgb=0 inscatter, a=1 transmittance) so any
-        // half-res texel never written by this frame's megakernel (there is no rb_fog==0
-        // gate on this clear — it just guarantees no uninitialised/NaN read ever occurs,
-        // see fetchFogBilinear) reads as a no-op fold.
-        VkClearColorValue fogNeutral = {}; fogNeutral.float32[3] = 1.0f;
-        const int clearSky[2]  = { SV_GPOS0, SV_GPOS1 };
-        const int clearZero[9] = { SV_HCOL0, SV_HCOL1, SV_HMOM0, SV_HMOM1,
-                                   SV_SPEC, SV_HSPEC0, SV_HSPEC1, SV_SATROUS0, SV_SATROUS1 };
-        const int clearFog[1]  = { SV_FOG };
-        for (int i : clearSky)  vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &sky,  1, &range);
-        for (int i : clearZero) vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
-        for (int i : clearFog)  vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &fogNeutral, 1, &range);
+        ClearSvgfHistory(cb);
         EndOneTime(cb);
     }
 
     WriteSvgfDescriptor();
-    g.svgfFrame = 0;
-    std::memset(g.prevCamPos,   0, sizeof(g.prevCamPos));
-    std::memset(g.prevCamDir,   0, sizeof(g.prevCamDir));
-    std::memset(g.prevCamRight, 0, sizeof(g.prevCamRight));
-    std::memset(g.prevCamUp,    0, sizeof(g.prevCamUp));
+    ResetSvgfCamera();
 }
 
 // Point the TAAU descriptor set at the current views (build step 6-d): the render-
@@ -10593,6 +10611,254 @@ static bool RecordBloomBlur(VkImageMemoryBarrier ib, VkPipelineStageFlags pass1R
     return true;
 }
 
+// DOOM-0712: -svgfdump <dir> <n>, the capture ExperiRays' SVGF parity test reads
+// (EXRAY-0032 INV-4; the format is in its tests/device/test_svgf_parity.cpp). After
+// kSvgfDumpWarmup denoised frames it clears the denoiser's history, then for n frames
+// copies the render-size region of gpos, gnorm, gillum and gspec (the passes' inputs)
+// and of the last a-trous step's atrous and satrous out of the GPU, with the temporal
+// and four a-trous push blocks. It writes <dir>/frame-NN/<image>.f32 (RGBA float32,
+// little-endian, rows from the top) and <dir>/capture.json, then exits. Refused with
+// render_scale_dynamic on: the size must not move between frames. The camera has to
+// move between frames for INV-4 to mean anything; scripts/make_demo_fixture.py turn
+// makes a demo that does.
+#ifndef DOOM_GLSLC_VERSION
+#define DOOM_GLSLC_VERSION "unknown"
+#endif
+static const int kSvgfDumpWarmup = 35;
+struct SvgfDumpPC {   // SvgfPC less matEmis
+    float    prevPos[4], prevDir[4], prevRight[4], prevUp[4];
+    uint32_t misc[4], misc2[4], misc3[4];
+};
+static_assert(sizeof(SvgfDumpPC) == 112, "SvgfDumpPC must be SvgfPC's first 112 bytes");
+struct SvgfDumpImage { const char* name; int sv; bool fp32; };
+static struct {
+    std::string dir;
+    int         want = 0, done = 0, warm = 0;
+    bool        on = false, live = false, pending = false;
+    uint32_t    w = 0, h = 0;
+    SvgfDumpPC  temporal = {}, atrous[4] = {};
+    std::string frames;              // capture.json's frame entries so far
+    VkBuffer       buf = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    void*          map = nullptr;
+    VkDeviceSize   cap = 0;
+} svgfDump;
+// The six images in file order. gpos and gnorm take the frame's parity half, atrous and
+// satrous the last step's output half (SvgfDumpRecordCopies).
+static const SvgfDumpImage kSvgfDumpImages[6] = {
+    { "gpos",   SV_GPOS0,   true  }, { "gnorm",  SV_GNORM0, false }, { "gillum", SV_ILLUM, false },
+    { "gspec",  SV_SPEC,    false }, { "atrous", SV_ATROUS0, false }, { "satrous", SV_SATROUS0, false },
+};
+
+static float SvgfDumpHalf(uint16_t h)
+{
+    const uint32_t sign = (uint32_t)(h & 0x8000u) << 16, e = (h >> 10) & 0x1fu, m = h & 0x3ffu;
+    uint32_t bits;
+    if (e == 31u)     bits = sign | 0x7f800000u | (m << 13);             // inf, NaN
+    else if (e != 0u) bits = sign | ((e + 112u) << 23) | (m << 13);       // normal
+    else if (m == 0u) bits = sign;                                        // zero
+    else {                                                                // subnormal
+        int shift = 0;
+        uint32_t mm = m;
+        while (!(mm & 0x400u)) { mm <<= 1; shift++; }
+        bits = sign | ((uint32_t)(113 - shift) << 23) | ((mm & 0x3ffu) << 13);
+    }
+    float f;
+    std::memcpy(&f, &bits, 4);
+    return f;
+}
+
+static void SvgfDumpPCJson(std::string& out, const SvgfDumpPC& p)
+{
+    char b[128];
+    auto f4 = [&](const char* k, const float* v, const char* sep) {
+        std::snprintf(b, sizeof b, "\"%s\": [%.9g, %.9g, %.9g, %.9g]%s", k, v[0], v[1], v[2], v[3], sep);
+        out += b;
+    };
+    auto u4 = [&](const char* k, const uint32_t* v, const char* sep) {
+        std::snprintf(b, sizeof b, "\"%s\": [%u, %u, %u, %u]%s", k, v[0], v[1], v[2], v[3], sep);
+        out += b;
+    };
+    out += "{";
+    f4("prevPos", p.prevPos, ", ");  f4("prevDir", p.prevDir, ", ");
+    f4("prevRight", p.prevRight, ", "); f4("prevUp", p.prevUp, ", ");
+    u4("misc", p.misc, ", "); u4("misc2", p.misc2, ", "); u4("misc3", p.misc3, "");
+    out += "}";
+}
+
+static std::string SvgfDumpJsonString(const char* s)
+{
+    std::string o = "\"";
+    for (; *s; s++) {
+        const unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
+        else if (c < 0x20) { char e[8]; std::snprintf(e, sizeof e, "\\u%04x", c); o += e; }
+        else o += (char)c;
+    }
+    return o + "\"";
+}
+
+// Reads -svgfdump once; true while frames are still to be captured.
+static bool SvgfDumpWanted()
+{
+    static bool parsed = false;
+    if (!parsed) {
+        parsed = true;
+        const int p = M_CheckParm("-svgfdump");
+        if (p) {
+            char* end = nullptr;
+            const long n = (p + 2 < myargc) ? std::strtol(myargv[p + 2], &end, 10) : 0;
+            if (p + 2 >= myargc || *end != '\0' || n < 1 || n > 100)
+                I_Error("-svgfdump <dir> <n>: n must be a whole number from 1 to 100");
+            svgfDump.dir  = myargv[p + 1];
+            svgfDump.want = (int)n;
+            svgfDump.on   = true;
+        }
+    }
+    return svgfDump.on && svgfDump.done < svgfDump.want;
+}
+
+// Called at the top of a denoised frame. After the warm-up it clears the history, so
+// the first captured frame starts a fresh one, as the lab's passes do.
+static void SvgfDumpBeginFrame(uint32_t w, uint32_t h)
+{
+    if (!SvgfDumpWanted()) return;
+    if (!svgfDump.live) {
+        if (++svgfDump.warm <= kSvgfDumpWarmup) return;
+        if (rb_drs)
+            I_Error("-svgfdump: set render_scale_dynamic 0, so the size holds still");
+        VkCommandBuffer cb = BeginOneTime();
+        ClearSvgfHistory(cb);
+        EndOneTime(cb);
+        ResetSvgfCamera();
+        g.svgfPrevW = g.svgfPrevH = 0;
+        svgfDump.live = true;
+        svgfDump.w = w; svgfDump.h = h;
+        std::filesystem::create_directories(svgfDump.dir);
+        fprintf(stderr, "-svgfdump: capturing %d frames at %ux%u into %s\n",
+                svgfDump.want, w, h, svgfDump.dir.c_str());
+    }
+    if (w != svgfDump.w || h != svgfDump.h)
+        I_Error("-svgfdump: the render size moved from %ux%u to %ux%u", svgfDump.w, svgfDump.h, w, h);
+}
+
+// True on a frame whose denoiser pushes and images are being captured.
+static bool SvgfDumpCapturing()
+{
+    return svgfDump.live && svgfDump.done < svgfDump.want;
+}
+
+// Records the copies after the last a-trous step: parity picks gpos and gnorm, fin the
+// a-trous output half.
+static void SvgfDumpRecordCopies(VkCommandBuffer cmd, uint32_t parity, uint32_t fin)
+{
+    const VkDeviceSize px = (VkDeviceSize)svgfDump.w * svgfDump.h;
+    const VkDeviceSize need = px * 16u + px * 8u * 5u;
+    if (svgfDump.cap < need) {
+        if (svgfDump.buf) {
+            vkDestroyBuffer(g.device, svgfDump.buf, nullptr);
+            vkFreeMemory(g.device, svgfDump.mem, nullptr);
+        }
+        CreateRtBuffer(need, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                       &svgfDump.buf, &svgfDump.mem, "svgfdump");
+        Check(vkMapMemory(g.device, svgfDump.mem, 0, VK_WHOLE_SIZE, 0, &svgfDump.map), "vkMapMemory(svgfdump)");
+        svgfDump.cap = need;
+    }
+    VkMemoryBarrier toCopy = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+    toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 1, &toCopy, 0, nullptr, 0, nullptr);
+    VkDeviceSize off = 0;
+    for (const SvgfDumpImage& im : kSvgfDumpImages) {
+        const int half = (im.sv == SV_GPOS0 || im.sv == SV_GNORM0) ? (int)parity
+                       : (im.sv == SV_ATROUS0 || im.sv == SV_SATROUS0) ? (int)fin : 0;
+        VkBufferImageCopy r = {};
+        r.bufferOffset     = off;
+        r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        r.imageExtent      = { svgfDump.w, svgfDump.h, 1 };
+        vkCmdCopyImageToBuffer(cmd, g.svImg[im.sv + half], VK_IMAGE_LAYOUT_GENERAL, svgfDump.buf, 1, &r);
+        off += px * (im.fp32 ? 16u : 8u);
+    }
+    // The host reads the buffer after this frame's fence; the next frame's shader writes
+    // to these images wait on the copies.
+    VkMemoryBarrier after = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+    after.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    after.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         0, 1, &after, 0, nullptr, 0, nullptr);
+    svgfDump.pending = true;
+}
+
+// After the fence: write the frame the last submit captured; after the last frame,
+// write capture.json and exit.
+static void SvgfDumpCollect()
+{
+    if (!svgfDump.pending) return;
+    svgfDump.pending = false;
+    char sub[32];
+    std::snprintf(sub, sizeof sub, "/frame-%02d", svgfDump.done);
+    const std::string fdir = svgfDump.dir + sub;
+    std::filesystem::create_directories(fdir);
+    const size_t px = (size_t)svgfDump.w * svgfDump.h;
+    const unsigned char* src = (const unsigned char*)svgfDump.map;
+    std::vector<float> out(px * 4);
+    for (const SvgfDumpImage& im : kSvgfDumpImages) {
+        if (im.fp32) {
+            std::memcpy(out.data(), src, px * 16u);
+            src += px * 16u;
+        } else {
+            for (size_t k = 0; k < px * 4; k++) {
+                uint16_t hv;
+                std::memcpy(&hv, src + k * 2, 2);
+                out[k] = SvgfDumpHalf(hv);
+            }
+            src += px * 8u;
+        }
+        const std::string path = fdir + "/" + im.name + ".f32";
+        FILE* f = std::fopen(path.c_str(), "wb");
+        const bool ok = f && std::fwrite(out.data(), 16u, px, f) == px;
+        if (!f || std::fclose(f) != 0 || !ok)
+            I_Error("-svgfdump: cannot write %s", path.c_str());
+    }
+    if (!svgfDump.frames.empty()) svgfDump.frames += ",\n    ";
+    svgfDump.frames += "{\"temporal\": ";
+    SvgfDumpPCJson(svgfDump.frames, svgfDump.temporal);
+    svgfDump.frames += ", \"atrous\": [";
+    for (int s = 0; s < 4; s++) {
+        if (s) svgfDump.frames += ", ";
+        SvgfDumpPCJson(svgfDump.frames, svgfDump.atrous[s]);
+    }
+    svgfDump.frames += "]}";
+    if (++svgfDump.done < svgfDump.want) return;
+
+    VkPhysicalDeviceDriverProperties dp = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
+    VkPhysicalDeviceProperties2 p2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+    p2.pNext = &dp;
+    vkGetPhysicalDeviceProperties2(g.phys, &p2);
+    char driver[VK_MAX_DRIVER_NAME_SIZE + VK_MAX_DRIVER_INFO_SIZE + 2];
+    std::snprintf(driver, sizeof driver, "%s %s", dp.driverName, dp.driverInfo);
+    char line[160];
+    std::snprintf(line, sizeof line, "{\n  \"width\": %u, \"height\": %u,\n", svgfDump.w, svgfDump.h);
+    std::string js = line;
+    js += "  \"device\": " + SvgfDumpJsonString(p2.properties.deviceName) + ",\n";
+    js += "  \"driver\": " + SvgfDumpJsonString(driver) + ",\n";
+    js += "  \"glslc\": " + SvgfDumpJsonString(DOOM_GLSLC_VERSION) + ",\n";
+    std::snprintf(line, sizeof line, "  \"render_scale\": %d, \"render_scale_dynamic\": %d,\n",
+                  rb_renderscale, rb_drs);
+    js += line;
+    js += "  \"frames\": [\n    " + svgfDump.frames + "\n  ]\n}\n";
+    const std::string path = svgfDump.dir + "/capture.json";
+    FILE* f = std::fopen(path.c_str(), "wb");
+    const bool ok = f && std::fwrite(js.data(), 1, js.size(), f) == js.size();
+    if (!f || std::fclose(f) != 0 || !ok)
+        I_Error("-svgfdump: cannot write %s", path.c_str());
+    fprintf(stderr, "-svgfdump: wrote %d frames to %s\n", svgfDump.done, svgfDump.dir.c_str());
+    exit(0);
+}
+
 void RecordRtTrace(uint32_t idx)
 {
     const uint32_t dispW = g.extent.width, dispH = g.extent.height;
@@ -10623,6 +10889,7 @@ void RecordRtTrace(uint32_t idx)
     // From here `w`,`h` are the RENDER dimensions driving the trace + SVGF + the TAAU
     // input; `dispW`,`dispH` are the display dimensions for the label + final blit.
     const uint32_t w = renderW, h = renderH;
+    if (rb_rtdebug == 6) SvgfDumpBeginFrame(w, h);   // DOOM-0712: -svgfdump
 
     // DOOM-0090: per-pass GPU timer. Reset the pool + stamp the frame's GPU start,
     // then stamp each pass boundary below. Read back by the next present after its fence
@@ -10923,6 +11190,7 @@ void RecordRtTrace(uint32_t idx)
         spc.misc2[2] = g.svgfPrevW ? g.svgfPrevW : w;
         spc.misc2[3] = g.svgfPrevH ? g.svgfPrevH : h;
         vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
+        if (SvgfDumpCapturing()) std::memcpy(&svgfDump.temporal, &spc, sizeof(SvgfDumpPC));
         vkCmdDispatch(g.cmd, gx, gy, 1);
         // DOOM-0144: split the denoise+TAAU bucket into its sub-passes (slots 5/6/7).
         if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 5);
@@ -10950,11 +11218,13 @@ void RecordRtTrace(uint32_t idx)
             spc.misc2[0] = ping;                 // source index
             spc.misc2[1] = (uint32_t)i;          // iter (0 -> writes history)
             vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
+            if (SvgfDumpCapturing()) std::memcpy(&svgfDump.atrous[i], &spc, sizeof(SvgfDumpPC));
             if (tiled) vkCmdDispatch(g.cmd, (w + 15) / 16, (h + 15) / 16, 1);
             else       vkCmdDispatch(g.cmd, gx, gy, 1);
             ping ^= 1u;                           // last written buffer = final result
         }
         if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 6);
+        if (SvgfDumpCapturing()) SvgfDumpRecordCopies(g.cmd, svgfParity, ping);   // DOOM-0712
 
         // 3) composite: re-modulate albedo + re-add emission + tonemap -> rtImage.
         // DOOM-0345 R1: with the bloom dial on, the -DBLOOM_SPLIT variant runs instead and
@@ -12084,6 +12354,7 @@ extern "C" void RB_Vulkan_Present(void)
 
     const double tFence0 = cprof ? CpuNowMs() : 0.0;
     Check(vkWaitForFences(g.device, 1, &g.inFlight, VK_TRUE, UINT64_MAX), "vkWaitForFences(inFlight)");
+    SvgfDumpCollect();   // DOOM-0712: -svgfdump writes the frame that just finished
     // The CPU blocks here until the PREVIOUS frame's GPU work signals the fence. With
     // DOOM-0074 build-ahead the steady-state raster build already ran above (overlapping
     // that GPU work), so this residual wait shrinks toward max(0, GPU - build): a large

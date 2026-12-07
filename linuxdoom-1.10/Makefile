@@ -578,6 +578,8 @@ $(ASSET_DIR)/Oxanium-SemiBold.ttf.h:	$(ASSET_DIR)/Oxanium-SemiBold.ttf
 
 # The Vulkan back-end embeds the compiled shaders and the bundled menu font.
 $(O)/r_vulkan.o:	$(SHADER_HDRS) $(ASSET_HDRS)
+# DOOM-0712: -svgfdump names the glslc that built the shaders in its capture.json.
+$(O)/r_vulkan.o: CXXFLAGS += -DDOOM_GLSLC_VERSION='"$(shell glslc --version 2>/dev/null | head -n1)"'
 
 #############################################################
 #

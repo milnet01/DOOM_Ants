@@ -17,7 +17,7 @@ it says how many tics the engine actually read. Measured on DOOM-0371:
     consoleplayer    no timing line      30 gametics
       = 200            printed at all
 
-Usage:  make_demo_fixture.py {valid|badplayer|noterm|walk|walkuse} <out.wad>
+Usage:  make_demo_fixture.py {valid|badplayer|noterm|walk|walkuse|walkfire|turn} <out.wad>
 
 Not a map fixture. Proving the DOOM-0369/0370/0372/0381 guards fire needs a
 crafted MAP, which is a bigger job and is filed separately -- see the roadmap.
@@ -89,6 +89,11 @@ CASES = {
     # (DOOM-0418). Turning as well, so the flood reaches more of the map.
     "walkfire":  lambda: demo(0, 350, True, forwardmove=50, fire=True,
                               angleturn=2),
+    # Turning on the spot, about three degrees a tic, for twenty seconds: the
+    # moving camera -svgfdump needs (DOOM-0712). ExperiRays' parity test checks
+    # the denoiser's use of the previous frame's images, which a still camera
+    # leaves equal to the current ones.
+    "turn":      lambda: demo(0, 700, True, angleturn=2),
 }
 
 
