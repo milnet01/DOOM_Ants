@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=719 -->
+<!-- ants-roadmap-id-high-water: DOOM=720 -->
 
 # Roadmap
 
@@ -16398,6 +16398,18 @@ defect visible before a player finds it.
   **Layman:** Building the game should leave room for everything else running on the computer.
   Kind: chore.
   Source: claude-config share-the-machine rules, 2026-12-07.
+
+- ✅ [DOOM-0720] **ShellCheck 0.12 flags packaging/mingw-deps.sh's cp -r (SC2336); use cp -R.**
+  ShellCheck went from 0.11 to 0.12 on this machine (openSUSE update,
+  2026-12-07, reported by claude-config). Its new SC2336 flags four
+  cp -r lines in packaging/mingw-deps.sh: -r's behaviour is
+  implementation-defined, -R is POSIX. GNU cp treats the two alike, so
+  nothing changes on this machine. No SC2337 in the tree.
+  Closed 2026-12-07: the four lines use cp -R; shellcheck on the file is
+  clean and the tree has no SC2336 or SC2337 left.
+  **Layman:** A script-checking tool got stricter; one packaging script needs a tiny wording change so the checks stay green.
+  Kind: chore.
+  Source: claude-config shellcheck 0.12 notice, 2026-12-07.
 
 ## 0.11.0 — The frame budget
 

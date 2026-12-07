@@ -120,10 +120,10 @@ VULKAN_SRC="$WORK/Vulkan-Headers-vulkan-sdk-$VULKAN_VER/include"
 
 echo "==> Assembling $PREFIX..."
 mkdir -p "$PREFIX/include" "$PREFIX/lib" "$PREFIX/bin"
-cp -r "$SDL2_SRC/include/SDL2"   "$PREFIX/include/"
-cp -r "$MIXER_SRC/include/SDL2/." "$PREFIX/include/SDL2/"
-cp -r "$VULKAN_SRC/vulkan"       "$PREFIX/include/"
-cp -r "$VULKAN_SRC/vk_video"     "$PREFIX/include/"
+cp -R "$SDL2_SRC/include/SDL2"   "$PREFIX/include/"
+cp -R "$MIXER_SRC/include/SDL2/." "$PREFIX/include/SDL2/"
+cp -R "$VULKAN_SRC/vulkan"       "$PREFIX/include/"
+cp -R "$VULKAN_SRC/vk_video"     "$PREFIX/include/"
 
 if [ "$HEADERS_ONLY" = 1 ]; then
   echo "$WANT" > "$STAMP"
