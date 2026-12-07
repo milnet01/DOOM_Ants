@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=718 -->
+<!-- ants-roadmap-id-high-water: DOOM=719 -->
 
 # Roadmap
 
@@ -12021,7 +12021,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0681] **Full review batch 18: level-load, HD-load and sound-load stalls.**
+- ✅ [DOOM-0681] **Full review batch 18: level-load, HD-load and sound-load stalls.**
   Review type: Codebase.
   Batch 18 of 43. 14 findings, and 1 earlier item.
   Time before and after (cold and warm cache); keep a small real gain.
@@ -12058,6 +12058,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  Closed 2026-12-07. Fixed: perf 7/8 (HD upload through a ring of two 16
+  MB staging buffers; staging 115 -> 32 MB at E1M1, fill overlaps copy),
+  perf 12 (surface maps derived on up to four threads, 66 -> 35 ms
+  median), perf 13 (hdpack LZ4 on the thread pool, re-pack 12.1 -> 3.8
+  s, byte-identical), perf 44 / bugs 41 (relief_mark_moving by tag chain
+  and per-sector walk, 68/68 maps identical), perf 52 (sound lumps
+  PU_CACHE), perf 48 in part (converted buffer handed to the chunk).
+  Queued: perf 51 -> DOOM-0719. Dismissed: perf 9, 11 (PNG path only;
+  releases ship the pack), perf 10 (DOOM-0628, shelved), perf 14 (dev
+  tool), perf 49 (remedy moves no work), perf 48's prebuild (about 60 MB
+  for 0.25 ms). DOOM-0427 was already fixed by DOOM-0435. Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0681-close.md.
   **Layman:** Shorten the pauses when a level, the HD art or a sound loads.
   Kind: perf.
   Source: full-review-2026-11-28.
@@ -16988,7 +17000,7 @@ against.
   **Layman:** The game's speed wobbles instead of holding steady. Even at a good average frame rate, uneven frames read as stutter -- this is about making each frame take the same time as the last.
   Kind: perf.
 
-- 📋 [DOOM-0427] **W_CheckNumForName scans every lump for every name, so sprite init is quadratic in a PWAD's lump count.**
+- ✅ [DOOM-0427] **W_CheckNumForName scans every lump for every name, so sprite init is quadratic in a PWAD's lump count.**
   Split out of DOOM-0400, whose other findings shipped 2026-09-07. Held back
   because it is a self-contained optimisation of the hottest lookup in WAD
   handling, and squeezing it into a mixed fix batch is how a core path gets a
@@ -17012,6 +17024,9 @@ against.
   clean.
   Placed in DOOM-0681 (full-review batch 18 of 43); do it in that
     batch's session.
+  Closed 2026-12-07 in DOOM-0681: already fixed by DOOM-0435, whose hash
+  chain in w_wad.c answers W_CheckNumForName and is checked against the
+  backward scan on every lump in DEV builds.
   **Layman:** Looking up anything in a WAD searches the whole file list from the end. Sprite setup does that once per sprite name, so a downloaded WAD with a lot of entries makes startup crawl.
   Kind: perf.
   Source: review-code 2026-09-01, lane wad-io; split out of DOOM-0400 on 2026-09-07.
@@ -17916,6 +17931,21 @@ against.
   **Layman:** A few more ways to make the rasterised views' drawing cheaper, each needing more than a small change.
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0680).
+
+- 📋 [DOOM-0719] **Saving a game stalls the game for the length of a disk flush; write the save on its own thread.**
+  Queued from DOOM-0681 (full-review batch 18, perf 51), 2026-12-07.
+  M_WriteFileAtomic (m_misc.c) writes the temp file, fsyncs it and
+  renames it on the game thread. Measured 2026-12-07 (200 KB, write +
+  fsync + rename, 10 trials): 134-314 ms (median 200) on the hard drive
+  the game runs from, 5.0-6.9 ms on the SSD; the drive was shared with
+  other jobs. Fix: hand the save buffer to a writer thread. Hazards the
+  fix must close: two saves to one slot in a row (the temp name is
+  fixed), quitting or loading while a write is in flight (join first),
+  and reporting a failed write back to the player. The fsync stays:
+  DOOM-0399's atomic save depends on it.
+  **Layman:** Saving on a hard drive freezes the game for about a fifth of a second; the save could be written in the background instead.
+  Kind: perf.
+  Source: full-review-2026-11-28 (queued from DOOM-0681).
 
 ## 0.12.0 — Light and materials
 

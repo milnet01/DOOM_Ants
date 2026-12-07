@@ -46,6 +46,8 @@
 #include <vector>
 #include <string>
 #include <filesystem>  // DOOM-0712: -svgfdump's output folders
+#include <atomic>      // DOOM-0681: the surface-map derive's work counter
+#include <thread>      // DOOM-0681: the surface-map derive's threads
 
 // POD-only, DOOM-header-free seam: the C geometry builder (r_mesh.c) and the
 // per-frame camera (rb_view_t).
@@ -6301,8 +6303,8 @@ static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out
 // backed by ONE device allocation -- a minimal sub-allocator, each image bound at
 // its own aligned offset, which keeps the allocation count at 1 instead of N, well
 // clear of the driver's limit on big WADs (ADR 0001 tracks replacing it with VMA).
-// Every copy rides one staging buffer and one submission: a per-image submit+wait
-// would be thousands of GPU stalls at level load. fill(i, level, dst) writes one level of
+// The copies ride a ring of two staging buffers, one submission per chunk (DOOM-0681): a
+// per-image submit+wait would be thousands of GPU stalls at level load. fill(i, level, dst) writes one level of
 // image i, tightly packed, and returns false if it could not. level is 0 except for an image
 // with levelBytes.
 // mips: blit a full chain from the top level (DOOM-0182). The format must allow blits and
@@ -6346,7 +6348,7 @@ static bool TryCreateStagingBuffer(VkDeviceSize size, VkBuffer* buf, VkDeviceMem
 }
 
 // DOOM-0257: returns false only in mayFail mode, when one of the two large
-// allocations (the images' device memory, the staging buffer) is refused. It
+// allocations (the images' device memory, the staging buffers) is refused. It
 // has then destroyed everything it made, and `images`, `views` and `memory`
 // are empty. In the default mode a refused allocation is fatal, as before.
 // injectFail makes the first allocation report failure without asking the
@@ -6434,51 +6436,76 @@ static bool UploadImageBatch(const std::vector<BatchImage>& imgs, Fill fill,
     // image. Each offset is 4-byte aligned (vkCmdCopyBufferToImage requires
     // bufferOffset % 4 == 0), and 16 for a prebuilt image: the offset must also be a
     // multiple of the format's block size, and a BC7 block is 16 bytes.
-    struct Staged { int img; uint32_t level; VkDeviceSize offset; };
+    struct Staged { int img; uint32_t level; VkDeviceSize bytes, offset; };
     std::vector<Staged> staged;
-    VkDeviceSize stageBytes = 0;
+    VkDeviceSize total = 0, biggest = 0;   // each with room for its alignment
     for (int i = 0; i < n; i++)
-    {
-        const VkDeviceSize align = prebuilt(i) ? 16 : 4;
         for (uint32_t l = 0; l < (prebuilt(i) ? levelsOf(i) : 1u); l++)
         {
             const VkDeviceSize sz = prebuilt(i)
                 ? imgs[i].levelBytes[l]
                 : (VkDeviceSize)imgs[i].w * imgs[i].h * imgs[i].texelBytes;
-            stageBytes = (stageBytes + align - 1) & ~(align - 1);
-            staged.push_back({ i, l, stageBytes });
-            stageBytes += (sz + 3) & ~(VkDeviceSize)3;
+            const VkDeviceSize room = ((sz + 3) & ~(VkDeviceSize)3) + 16;
+            staged.push_back({ i, l, sz, 0 });
+            total += room;
+            biggest = std::max(biggest, room);
         }
-    }
-    VkBuffer staging = VK_NULL_HANDLE;
-    VkDeviceMemory stagingMem = VK_NULL_HANDLE;
-    if (mayFail)
-    {
-        if (!TryCreateStagingBuffer(stageBytes, &staging, &stagingMem))
-            return giveUp();
-    }
-    else
-        CreateRtBuffer(stageBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                       &staging, &stagingMem, "batch staging");
-    unsigned char* sp = nullptr;
-    Check(vkMapMemory(g.device, stagingMem, 0, stageBytes, 0, (void**)&sp), what("vkMapMemory staging"));
     std::stable_sort(staged.begin(), staged.end(), [&](const Staged& a, const Staged& b) {
         return imgs[a.img].fillOrder < imgs[b.img].fillOrder;
     });
-    bool filled = true;
-    for (const Staged& s : staged)
-        if (!fill(s.img, s.level, sp + s.offset)) { filled = false; break; }
-    vkUnmapMemory(g.device, stagingMem);
-    if (!filled)
+
+    // DOOM-0681: the copies ride a ring of two staging buffers, a chunk of the batch each,
+    // so the next chunk fills while the GPU copies the last, and the staging memory is two
+    // chunks rather than the whole batch. A batch that fits one chunk takes one buffer and
+    // one submission, as before.
+    const VkDeviceSize kStageChunk = 16u << 20;
+    const VkDeviceSize chunk = std::min(total, std::max(kStageChunk, biggest));
+    const int nbuf = total > chunk ? 2 : 1;
+    VkBuffer        stg[2]    = {};
+    VkDeviceMemory  stgMem[2] = {};
+    unsigned char*  stgPtr[2] = {};
+    VkFence         fence[2]  = {};
+    VkCommandBuffer inFlight[2] = {};
+    auto waitSlot = [&](int b) {
+        if (!inFlight[b]) return;
+        Check(vkWaitForFences(g.device, 1, &fence[b], VK_TRUE, UINT64_MAX), what("vkWaitForFences staging"));
+        Check(vkResetFences(g.device, 1, &fence[b]), what("vkResetFences staging"));
+        vkFreeCommandBuffers(g.device, g.cmdPool, 1, &inFlight[b]);
+        inFlight[b] = VK_NULL_HANDLE;
+    };
+    auto freeRing = [&]() {
+        for (int b = 0; b < 2; b++)
+        {
+            waitSlot(b);
+            if (fence[b]) vkDestroyFence(g.device, fence[b], nullptr);
+            if (stgPtr[b]) vkUnmapMemory(g.device, stgMem[b]);
+            if (stg[b]) vkDestroyBuffer(g.device, stg[b], nullptr);
+            if (stgMem[b]) vkFreeMemory(g.device, stgMem[b], nullptr);
+        }
+    };
+    for (int b = 0; b < nbuf; b++)
     {
-        vkDestroyBuffer(g.device, staging, nullptr);
-        vkFreeMemory(g.device, stagingMem, nullptr);
-        return giveUp();
+        if (mayFail)
+        {
+            if (!TryCreateStagingBuffer(chunk, &stg[b], &stgMem[b]))
+            {
+                freeRing();
+                return giveUp();
+            }
+        }
+        else
+            CreateRtBuffer(chunk, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                           &stg[b], &stgMem[b], "batch staging");
+        Check(vkMapMemory(g.device, stgMem[b], 0, chunk, 0, (void**)&stgPtr[b]), what("vkMapMemory staging"));
+        VkFenceCreateInfo fci = {};
+        fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        Check(vkCreateFence(g.device, &fci, nullptr, &fence[b]), what("vkCreateFence staging"));
     }
 
-    // One command buffer: all UNDEFINED->TRANSFER_DST barriers, all copies, then
-    // all TRANSFER_DST->SHADER_READ barriers.
+    // The first submission moves every image to TRANSFER_DST, the last makes the mips and
+    // moves every image to reading. Submissions run in order on the one queue, so each
+    // barrier covers the copies submitted before and after it.
     std::vector<VkImageMemoryBarrier> toDst(n), toRead(n);
     for (int i = 0; i < n; i++)
     {
@@ -6499,67 +6526,100 @@ static bool UploadImageBatch(const std::vector<BatchImage>& imgs, Fill fill,
         b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         toRead[i] = b;
     }
-    VkCommandBuffer cb = BeginOneTime();
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         0, 0, nullptr, 0, nullptr, (uint32_t)n, toDst.data());
-    for (const Staged& s : staged)
+    bool filled = true;
+    for (size_t k = 0, b = 0; k < staged.size(); b = (b + 1) % nbuf)
     {
-        VkBufferImageCopy region = {};
-        region.bufferOffset = s.offset;
-        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        region.imageSubresource.mipLevel = s.level;
-        region.imageSubresource.layerCount = 1;
-        region.imageExtent = { std::max(imgs[s.img].w >> s.level, 1u),
-                               std::max(imgs[s.img].h >> s.level, 1u), 1 };
-        vkCmdCopyBufferToImage(cb, staging, images[s.img],
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    }
-    // DOOM-0182: each level from the one above. Every level but the last ends as a blit
-    // source and goes to reading here; the last is still a blit target, which toRead handles.
-    for (int i = 0; i < n; i++)
-    {
-        const uint32_t levels = levelsOf(i);
-        if (levels == 1 || prebuilt(i))
-            continue;
-        VkImageMemoryBarrier b = toRead[i];
-        b.subresourceRange.levelCount = 1;
-        int32_t w = (int32_t)imgs[i].w, h = (int32_t)imgs[i].h;
-        for (uint32_t l = 1; l < levels; l++)
+        waitSlot((int)b);   // the GPU is done with this buffer's last chunk
+        const size_t k0 = k;
+        VkDeviceSize at = 0;
+        for (; k < staged.size(); k++)
         {
-            b.subresourceRange.baseMipLevel = l - 1;
-            b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 0, 0, nullptr, 0, nullptr, 1, &b);
-            const int32_t nw = std::max(w / 2, 1), nh = std::max(h / 2, 1);
-            VkImageBlit blit = {};
-            blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1 };
-            blit.srcOffsets[1]  = { w, h, 1 };
-            blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 };
-            blit.dstOffsets[1]  = { nw, nh, 1 };
-            vkCmdBlitImage(cb, images[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           images[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-            w = nw;
-            h = nh;
+            Staged& s = staged[k];
+            const VkDeviceSize align = prebuilt(s.img) ? 16 : 4;
+            const VkDeviceSize o = (at + align - 1) & ~(align - 1);
+            if (k > k0 && o + s.bytes > chunk)
+                break;
+            s.offset = o;
+            at = o + ((s.bytes + 3) & ~(VkDeviceSize)3);
+            if (!fill(s.img, s.level, stgPtr[b] + o)) { filled = false; break; }
         }
-        b.subresourceRange.baseMipLevel = 0;
-        b.subresourceRange.levelCount = levels - 1;
-        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        b.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, readStage,
-                             0, 0, nullptr, 0, nullptr, 1, &b);
-        toRead[i].subresourceRange.baseMipLevel = levels - 1;
-        toRead[i].subresourceRange.levelCount = 1;
+        if (!filled)
+            break;
+
+        VkCommandBuffer cb = BeginOneTime();
+        if (k0 == 0)
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 0, 0, nullptr, 0, nullptr, (uint32_t)n, toDst.data());
+        for (size_t c = k0; c < k; c++)
+        {
+            const Staged& s = staged[c];
+            VkBufferImageCopy region = {};
+            region.bufferOffset = s.offset;
+            region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region.imageSubresource.mipLevel = s.level;
+            region.imageSubresource.layerCount = 1;
+            region.imageExtent = { std::max(imgs[s.img].w >> s.level, 1u),
+                                   std::max(imgs[s.img].h >> s.level, 1u), 1 };
+            vkCmdCopyBufferToImage(cb, stg[b], images[s.img],
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        }
+        if (k == staged.size())
+        {
+            // DOOM-0182: each level from the one above. Every level but the last ends as a blit
+            // source and goes to reading here; the last is still a blit target, which toRead handles.
+            for (int i = 0; i < n; i++)
+            {
+                const uint32_t levels = levelsOf(i);
+                if (levels == 1 || prebuilt(i))
+                    continue;
+                VkImageMemoryBarrier b = toRead[i];
+                b.subresourceRange.levelCount = 1;
+                int32_t w = (int32_t)imgs[i].w, h = (int32_t)imgs[i].h;
+                for (uint32_t l = 1; l < levels; l++)
+                {
+                    b.subresourceRange.baseMipLevel = l - 1;
+                    b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                    b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                    b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                         0, 0, nullptr, 0, nullptr, 1, &b);
+                    const int32_t nw = std::max(w / 2, 1), nh = std::max(h / 2, 1);
+                    VkImageBlit blit = {};
+                    blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1 };
+                    blit.srcOffsets[1]  = { w, h, 1 };
+                    blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 };
+                    blit.dstOffsets[1]  = { nw, nh, 1 };
+                    vkCmdBlitImage(cb, images[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   images[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+                    w = nw;
+                    h = nh;
+                }
+                b.subresourceRange.baseMipLevel = 0;
+                b.subresourceRange.levelCount = levels - 1;
+                b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                b.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, readStage,
+                                     0, 0, nullptr, 0, nullptr, 1, &b);
+                toRead[i].subresourceRange.baseMipLevel = levels - 1;
+                toRead[i].subresourceRange.levelCount = 1;
+            }
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, readStage,
+                                 0, 0, nullptr, 0, nullptr, (uint32_t)n, toRead.data());
+        }
+        Check(vkEndCommandBuffer(cb), what("vkEndCommandBuffer staging"));
+        VkSubmitInfo si = {};
+        si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        si.commandBufferCount = 1;
+        si.pCommandBuffers = &cb;
+        Check(vkQueueSubmit(g.queue, 1, &si, fence[b]), what("vkQueueSubmit staging"));
+        inFlight[b] = cb;
     }
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, readStage,
-                         0, 0, nullptr, 0, nullptr, (uint32_t)n, toRead.data());
-    EndOneTime(cb);
-    vkDestroyBuffer(g.device, staging, nullptr);
-    vkFreeMemory(g.device, stagingMem, nullptr);
+    freeRing();   // waits for every submission
+    if (!filled)
+        return giveUp();
 
     for (int i = 0; i < n; i++)
     {
@@ -6600,28 +6660,46 @@ static void UploadSurfaceMaps(const rb_atlas_t* a)
         maxTexels = std::max<size_t>(maxTexels, (size_t)w * h);
     }
 
-    // One tile's RGB and see-through mask at a time, derived straight into staging.
-    std::vector<uint8_t> rgb(maxTexels * 3);
-    std::unique_ptr<bool[]> transparent(new bool[maxTexels]);
-    int seeThrough = 0;   // walls with an uncovered texel: kept flat (§4.1)
-    const bool ok = UploadImageBatch(imgs, [&](int i, uint32_t level, unsigned char* dst) {
-        const int ox = (int)a->rects[i].ox, oy = (int)a->rects[i].oy;
-        const int w  = (int)a->rects[i].w,  h  = (int)a->rects[i].h;
-        for (int row = 0; row < h; row++)
-            for (int col = 0; col < w; col++)
+    // DOOM-0681: every tile is derived first, on up to four threads (each tile is
+    // independent and surf::derive keeps no state), then copied into staging.
+    std::vector<size_t> at0(n + 1, 0);
+    for (int i = 0; i < n; i++)
+        at0[i + 1] = at0[i] + (size_t)imgs[i].w * imgs[i].h * 4;
+    std::vector<uint8_t> derived(at0[n]);
+    std::vector<char> holed(n, 0);   // walls with an uncovered texel: kept flat (§4.1)
+    {
+        std::atomic<int> next{ 0 };
+        auto work = [&]() {
+            std::vector<uint8_t> rgb(maxTexels * 3);
+            std::unique_ptr<bool[]> transparent(new bool[maxTexels]);
+            for (int i; (i = next++) < n;)
             {
-                const size_t at = (size_t)(oy + row) * a->atlasw + ox + col;
-                const size_t t  = (size_t)row * w + col;
-                std::memcpy(&rgb[t * 3], &a->playpal[a->pixels[at] * 3], 3);
-                transparent[t] = !a->covered[at];
+                const int ox = (int)a->rects[i].ox, oy = (int)a->rects[i].oy;
+                const int w  = (int)a->rects[i].w,  h  = (int)a->rects[i].h;
+                for (int row = 0; row < h; row++)
+                    for (int col = 0; col < w; col++)
+                    {
+                        const size_t at = (size_t)(oy + row) * a->atlasw + ox + col;
+                        const size_t t  = (size_t)row * w + col;
+                        std::memcpy(&rgb[t * 3], &a->playpal[a->pixels[at] * 3], 3);
+                        transparent[t] = !a->covered[at];
+                    }
+                // Only a wall can have holes: a flat is a solid 64x64 block (§4.1).
+                holed[i] = i < a->numwall && std::find(transparent.get(), transparent.get() + w * h, true)
+                                                != transparent.get() + w * h;
+                surf::derive(rgb.data(), i < a->numwall ? transparent.get() : nullptr,
+                             w, h, a->names[i], &derived[at0[i]]);
             }
-        // Only a wall can have holes: a flat is a solid 64x64 block (§4.1). Counted at
-        // level 0, so the count stays one a wall if these maps ever gain mips (DOOM-0669).
-        if (level == 0 && i < a->numwall && std::find(transparent.get(), transparent.get() + w * h, true)
-                              != transparent.get() + w * h)
-            seeThrough++;
-        surf::derive(rgb.data(), i < a->numwall ? transparent.get() : nullptr,
-                     w, h, a->names[i], dst);
+        };
+        const unsigned extra = std::min(3u, std::max(1u, std::thread::hardware_concurrency()) - 1);
+        std::vector<std::thread> pool;
+        for (unsigned t = 0; t < extra; t++) pool.emplace_back(work);
+        work();
+        for (std::thread& t : pool) t.join();
+    }
+    const int seeThrough = (int)std::count(holed.begin(), holed.end(), 1);
+    const bool ok = UploadImageBatch(imgs, [&](int i, uint32_t, unsigned char* dst) {
+        std::memcpy(dst, &derived[at0[i]], at0[i + 1] - at0[i]);
         return true;
     }, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
        "surface map", g.surfImages, g.surfViews, g.surfMemory, /*mayFail=*/true);

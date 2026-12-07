@@ -335,10 +335,10 @@ int main(int argc, char** argv)
     std::vector<std::vector<uint32_t>> stored(pics.size());
     std::vector<std::vector<uint8_t>>  codec(pics.size());
     std::vector<rb_hdpack_src_t> srcs;
-    for (size_t i = 0; i < pics.size(); i++)
-    {
-        // Spec § 4.5: a level goes on disk LZ4-compressed only when that is at least 5%
-        // smaller. The same bytes in give the same bytes out, on any number of threads.
+    // Spec § 4.5: a level goes on disk LZ4-compressed only when that is at least 5%
+    // smaller. The same bytes in give the same bytes out, on any number of threads, so the
+    // pictures compress in parallel (DOOM-0681).
+    forRows((int)pics.size(), [&](int i) {
         for (auto& d : pics[i].levels)
         {
             std::vector<unsigned char> z(LZ4_compressBound((int)d.size()));
@@ -350,9 +350,10 @@ int main(int argc, char** argv)
             stored[i].push_back((uint32_t)d.size());
             codec[i].push_back(smaller ? RB_HDPACK_LZ4 : RB_HDPACK_STORED);
         }
+    });
+    for (size_t i = 0; i < pics.size(); i++)
         srcs.push_back({ pics[i].name.c_str(), (uint8_t)pics[i].format, (uint16_t)pics[i].w, (uint16_t)pics[i].h,
                          pics[i].srcBytes, pics[i].srcMtime, ptrs[i].data(), stored[i].data(), codec[i].data() });
-    }
     const std::string tmp = out + ".tmp";
     FILE* f = std::fopen(tmp.c_str(), "wb");
     const bool wrote = f && RB_HdPackWrite(f, srcs.data(), (uint32_t)srcs.size());

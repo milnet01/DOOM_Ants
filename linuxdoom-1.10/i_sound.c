@@ -115,7 +115,7 @@ static int flag = 0;            // only referenced by the SNDINTR interrupt path
 
 // DOOM-0047/0156: effects play through SDL2_mixer as chunks on the SAME device as
 // the music (the Chocolate-Doom approach); the old hand-rolled software mixer has
-// been removed. Each sound's raw 8-bit lump is kept cached, and S16-stereo chunks
+// been removed. Each sound's raw 8-bit lump is read from the WAD, and S16-stereo chunks
 // are built LAZILY per pitch bucket, so repeated sounds keep DOOM's subtle pitch
 // variation (DOOM-0156) without pre-expanding every pitch of every sound. Playback
 // is Mix_PlayChannel + Mix_SetPanning.
@@ -142,7 +142,7 @@ static int flag = 0;            // only referenced by the SNDINTR interrupt path
 typedef struct
 {
     boolean	loaded;				// source lump found + parsed
-    int		lumpnum;			// 8-bit source lump (kept cached)
+    int		lumpnum;			// 8-bit source lump (purgeable, DOOM-0681)
     int		rate;				// source sample rate (Hz)
     int		nsamp;				// source sample count
     Mix_Chunk*	pitched[SFX_PITCH_BUCKETS];	// lazily-built S16 chunks (NULL = not yet)
@@ -277,8 +277,9 @@ int I_GetSfxLumpNum(sfxinfo_t* sfx)
 // on demand (per pitch). The 8-byte lump header holds the sample rate at bytes 2-3
 // and the sample count at 4-7. Non-fatal: a sound absent from this IWAD (e.g. a
 // DOOM 2 effect under DOOM 1) is simply skipped -- it just won't play. Aliases
-// (sfx->link) share their primary and are resolved at play time. The lump is kept
-// cached (PU_STATIC) so I_BuildPitched can re-read it.
+// (sfx->link) share their primary and are resolved at play time. The lump is left
+// purgeable (PU_CACHE) once read, so the sounds do not pin the zone; I_BuildPitched
+// reads it back when it needs it (DOOM-0681).
 static boolean I_CacheSfx(int sfxid)
 {
     char	namebuf[16];
@@ -297,7 +298,7 @@ static boolean I_CacheSfx(int sfxid)
     if (lumplen <= 8)
 	return false;
 
-    lump = (byte*) W_CacheLumpNum(lumpnum, PU_STATIC);	// kept cached for pitch builds
+    lump = (byte*) W_CacheLumpNum(lumpnum, PU_STATIC);
     sfx_snd[sfxid].lumpnum = lumpnum;
     sfx_snd[sfxid].rate    = lump[2] | (lump[3] << 8);
     if (sfx_snd[sfxid].rate < SFX_RATE_MIN || sfx_snd[sfxid].rate > SFX_RATE_MAX)
@@ -317,6 +318,7 @@ static boolean I_CacheSfx(int sfxid)
 	else
 	    sfx_snd[sfxid].nsamp = (int)declared;
     }
+    Z_ChangeTag (lump, PU_CACHE);	// I_BuildPitched reads it back (DOOM-0681)
     sfx_snd[sfxid].loaded = true;
     return true;
 }
@@ -350,7 +352,6 @@ static Mix_Chunk* I_BuildPitched(int id, int bucket)
 			  AUDIO_S16SYS, 2, mixer_freq) < 0)
 	return NULL;
 
-    lump = (byte*) W_CacheLumpNum(sfx_snd[id].lumpnum, PU_STATIC);
     convertor.len = sfx_snd[id].nsamp;
     {
 	// DOOM-0386: len_mult is SDL's upsample factor and both operands trace
@@ -366,7 +367,9 @@ static Mix_Chunk* I_BuildPitched(int id, int bucket)
     }
     if (!convertor.buf)
 	return NULL;
+    lump = (byte*) W_CacheLumpNum(sfx_snd[id].lumpnum, PU_STATIC);
     memcpy(convertor.buf, lump + 8, sfx_snd[id].nsamp);
+    Z_ChangeTag (lump, PU_CACHE);
     if (SDL_ConvertAudio(&convertor) < 0)
     {
 	free(convertor.buf);
@@ -379,18 +382,16 @@ static Mix_Chunk* I_BuildPitched(int id, int bucket)
 	free(convertor.buf);
 	return NULL;
     }
+    // The converted samples become the chunk's own: no second buffer and copy on the
+    // game thread (DOOM-0681). Shrunk to what the conversion wrote, which can be less
+    // than the room it needed.
     chunk->allocated = 1;
-    chunk->abuf = (Uint8*) malloc(convertor.len_cvt);
-    if (!chunk->abuf)
     {
-	free(chunk);
-	free(convertor.buf);
-	return NULL;
+	Uint8*	fit = (Uint8*) realloc(convertor.buf, convertor.len_cvt > 0 ? convertor.len_cvt : 1);
+	chunk->abuf = fit ? fit : convertor.buf;
     }
-    memcpy(chunk->abuf, convertor.buf, convertor.len_cvt);
     chunk->alen = convertor.len_cvt;
     chunk->volume = MIX_MAX_VOLUME;
-    free(convertor.buf);
 
     sfx_snd[id].pitched[bucket] = chunk;
     return chunk;

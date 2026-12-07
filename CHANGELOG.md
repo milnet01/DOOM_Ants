@@ -75,6 +75,17 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Ultra's HD art loads with a quarter of the staging memory, and launch and sound loads do less work.** (DOOM-0681)
+  The HD art now uploads through two small staging buffers that take
+  turns, so reading the next pictures overlaps the copy of the last
+  (staging memory at E1M1: 115 to 32 MB). The surface maps made at
+  launch are derived on up to four threads (about 66 to 35 ms). Sound
+  lumps no longer stay pinned in the game's 6 MB memory zone (up to
+  1.2 MB freed), and a sound's first play at a new pitch skips one copy.
+  Which sectors can move is worked out in one pass per mover, which
+  matters on very large maps. The HD pack baker compresses on its worker
+  threads (a re-pack: 12 to 4 s). The picture is unchanged.
+
 - **The rasterised views redo less work each frame, most with specular highlights off.** (DOOM-0680)
   Things are built once a frame instead of twice (Ultra E1M1: 0.4 to
   0.1 ms). The status bar's background art is drawn once a level, not

@@ -373,15 +373,46 @@ int RB_WallReliefLoaded(void)
 
 // Which sectors can move. Relief vertices stand still, so a wall on such a sector stays a plain
 // quad that follows it. Better a flat wall than one that a door leaves hanging in the air.
+// Sectors are chained by tag once, and the stair walk follows each sector's own lines, so a big
+// map costs about lines + sectors per mover rather than lines x sectors (DOOM-0681).
 static void relief_mark_moving(void)
 {
-    int i, s, again;
+    int      i, s, k, n;
+    unsigned mask = 1;
+    int *    head, *next, *queue;
     relief_verts = 0;
     relief_thin  = 0;
     free(relief_moves);
     relief_moves = calloc((size_t)numsectors, 1);
     if (!relief_moves)
         return;
+    while (mask < (unsigned)numsectors)
+        mask <<= 1;
+    head  = malloc(mask * sizeof(*head));
+    next  = malloc((size_t)(numsectors ? numsectors : 1) * sizeof(*next));
+    queue = malloc((size_t)(numsectors ? numsectors : 1) * sizeof(*queue));
+    if (!head || !next || !queue)
+    {
+        free(head);
+        free(next);
+        free(queue);
+        free(relief_moves);   // no table: no wall gets relief, as when the calloc fails
+        relief_moves = NULL;
+        return;
+    }
+    mask--;
+    for (i = 0; i <= (int)mask; i++)
+        head[i] = -1;
+    for (s = numsectors - 1; s >= 0; s--)
+    {
+        const unsigned h = (unsigned)sectors[s].tag & mask;
+        next[s] = head[h];
+        head[h] = s;
+    }
+#define FOR_TAGGED(t, s) \
+    for (s = head[(unsigned)(t) & mask]; s >= 0; s = next[s]) \
+        if (sectors[s].tag == (t))
+
     for (s = 0; s < numsectors; s++)
         if (sectors[s].tag == 666 || sectors[s].tag == 667     // boss deaths move these
             || RB_ReliefSectorSpecialMoves(sectors[s].special))  // DOOM-0544: timed doors
@@ -403,9 +434,8 @@ static void relief_mark_moving(void)
         // well, at the cost of a flat wall, for a tag-0 line whose special is unknown.
         if (ld->tag == 0 && ld->backsector)
             relief_moves[ld->backsector - sectors] = 1;
-        for (s = 0; s < numsectors; s++)
-            if (sectors[s].tag == ld->tag)
-                relief_moves[s] = 1;
+        FOR_TAGGED(ld->tag, s)
+            relief_moves[s] = 1;
     }
     // Stairs and donuts also move sectors with no tag of their own. A stair spreads across two-sided
     // lines to neighbours with the same floor picture; a donut moves the tagged sector's neighbours.
@@ -414,35 +444,41 @@ static void relief_mark_moving(void)
         const int sp = lines[i].special;
         if (!lines[i].tag || !(sp == 7 || sp == 8 || sp == 9 || sp == 100 || sp == 127))
             continue;
-        for (s = 0; s < numsectors; s++)
-            if (sectors[s].tag == lines[i].tag)
-                relief_moves[s] |= 2;       // 2 marks this walk's frontier
-        do
+        n = 0;
+        FOR_TAGGED(lines[i].tag, s)
         {
-            int k;
-            again = 0;
-            for (k = 0; k < numlines; k++)
+            relief_moves[s] |= 2;           // 2 marks this walk's frontier
+            queue[n++] = s;
+        }
+        for (k = 0; k < n; k++)             // a donut only reads the tagged sectors
+        {
+            const sector_t* sec = &sectors[queue[k]];
+            int             j;
+            for (j = 0; j < sec->linecount; j++)
             {
-                const line_t* ld = &lines[k];
-                int f, b;
+                const line_t* ld = sec->lines[j];
+                int           o;
                 if (!ld->frontsector || !ld->backsector)
                     continue;
-                f = (int)(ld->frontsector - sectors);
-                b = (int)(ld->backsector - sectors);
-                if ((relief_moves[f] & 2) == (relief_moves[b] & 2))
+                o = (int)((ld->frontsector == sec ? ld->backsector : ld->frontsector) - sectors);
+                if (relief_moves[o] & 2)
                     continue;
-                if (sp == 9 || sectors[f].floorpic == sectors[b].floorpic)
+                if (sp == 9)
+                    relief_moves[o] |= 1;
+                else if (sectors[o].floorpic == sec->floorpic)
                 {
-                    const int to = (relief_moves[f] & 2) ? b : f;
-                    relief_moves[to] |= sp == 9 ? 1 : 2;
-                    again = sp != 9;
+                    relief_moves[o] |= 2;
+                    queue[n++] = o;
                 }
             }
-        } while (again);
-        for (s = 0; s < numsectors; s++)
-            if (relief_moves[s] & 2)
-                relief_moves[s] = 1;
+        }
+        for (k = 0; k < n; k++)
+            relief_moves[queue[k]] = 1;
     }
+#undef FOR_TAGGED
+    free(head);
+    free(next);
+    free(queue);
 }
 
 typedef struct
