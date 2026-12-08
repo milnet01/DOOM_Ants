@@ -183,6 +183,7 @@ const int FLAG_MODEL   = 0x400; // matches RB_MESH_MODEL in r_mesh.h
 const int FLAG_PSPRITE = 0x8;   // matches RB_MESH_PSPRITE in r_mesh.h
 const int FLAG_SKY     = 0x10;  // matches RB_MESH_SKY in r_mesh.h (NDC backdrop quad)
 const int FLAG_SKYDOME = 0x40;  // matches RB_MESH_SKYDOME (world-space sky occluder)
+const int FLAG_BLOB    = 0x80;  // matches RB_MESH_BLOB in r_mesh.h (blob-shadow decal)
 
 const float PI = 3.14159265358979;
 
@@ -366,7 +367,7 @@ void main()
     // winding-agnostic. Flats, sprites, the psprite, both sky kinds and blob decals
     // are excluded; none of them is a sidedef face.
     if ((vFlags & (FLAG_FLAT | FLAG_SPRITE | FLAG_PSPRITE
-                 | FLAG_SKY | FLAG_SKYDOME | 0x80)) == 0
+                 | FLAG_SKY | FLAG_SKYDOME | FLAG_BLOB)) == 0
         && dot(vNormal, vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ)) > 0.0)
         discard;
 

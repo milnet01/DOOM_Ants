@@ -71,7 +71,7 @@ int main()
     check_eq_int(font.px_height, 48, "baked px_height is the requested size");
 
     bool boundsOk = true;
-    for (int i = 0; i < 96; i++)
+    for (int i = 0; i < RB_TEXT_GLYPHS; i++)
         if (font.glyphs[i].x1 < font.glyphs[i].x0 || font.glyphs[i].y1 < font.glyphs[i].y0)
             boundsOk = false;
     check(boundsOk, "every glyph rect is well-formed (x1>=x0, y1>=y0)");

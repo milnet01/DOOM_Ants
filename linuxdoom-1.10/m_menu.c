@@ -2018,7 +2018,7 @@ static void M_DrawCrispMenu(menu_t* menu)
 
     // Row pitch. Label-only menus (few rows: main / episode / skill) get extra
     // vertical breathing space so rows aren't cramped and the skull cursor clears its
-    // neighbours; value menus (e.g. the 19-row Video list) stay tight so the whole
+    // neighbours; value menus (e.g. the long Video list) stay tight so the whole
     // list still fits above the HUD without scrolling.
     rowStride = labelOnly ? rowH + rowH / 2 : rowH;
 
@@ -2802,8 +2802,8 @@ void M_DevBack(int choice)
 // registry; this is the same content in the paletted HUD font at one size for
 // every row (INV-7).
 //
-// This menu is taller than a 320x200 screen can hold (16 rows x LINEHEIGHT =
-// 256px against ~144px of usable height above the status bar), so it scrolls the
+// This menu is taller than a 320x200 screen can hold (dev_end rows x LINEHEIGHT
+// against ~144px of usable height above the status bar), so it scrolls the
 // same way the crisp renderer does: a window derived from itemOn alone, no
 // M_Responder change (INV-4). The generic HUD-safe shift assumes every row is
 // drawn and would push the top of a list this long off-screen, so the placement
@@ -3876,7 +3876,7 @@ void M_Drawer (void)
 	{
 	    // One line: up to the next '\n' or the end. string[] is 40 bytes and
 	    // nothing bounded the copy, so a line of 40 or more characters ran off
-	    // the stack -- and two of today's lines are already 39. A longer one
+	    // the stack -- and the About text's longest line is already 39. A longer one
 	    // is cut to fit rather than overflow.
 	    size_t	len = strcspn(messageString+start, "\n");
 	    size_t	n = len < sizeof(string)-1 ? len : sizeof(string)-1;

@@ -805,8 +805,8 @@ static void emit_sky_cap(builder_t* bld, const poly_t* p, fixed_t height, int up
     }
 }
 
-// Emit a subsector's floor and ceiling from its carved convex cell (sky flats
-// are skipped: those openings render as the sky backdrop, not a flat).
+// Emit a subsector's floor and ceiling from its carved convex cell. A sky-flat cap
+// goes to the separate sky list (emit_sky_cap), not the world mesh.
 static void emit_subsector_caps(builder_t* bld, int ssnum, const poly_t* cell)
 {
     subsector_t* ss  = &subsectors[ssnum];
@@ -1443,7 +1443,8 @@ static void RB_SunClearance(const rb_cellgeom_t* geom, int gw, int gh,
 {
     const rb_cellgeom_t* own = &geom[iy * gw + ix];
     float lo = -1e30f, hi = 1e30f;        // running bounds
-    float zLo = 1e30f, zHi = -1e30f;      // the hull, empty
+    float zLo = 1e30f, zHi = -1e30f;      // the hull, empty. hi only falls, so the first
+                                          // window's hi is final (the saturation exit relies on it)
     float s = 0.0f;                       // entry distance of the current cell, world units
     float tMaxX, tMaxY, tDeltaX, tDeltaY;
     int   cx = ix, cy = iy, stepX, stepY, k;
@@ -3382,10 +3383,9 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
     float     baselight;
     int       i, n = 0;
     int       fl = RB_MESH_SPRITE | RB_MESH_PSPRITE;
-    // DOOM's weapon lives in 320x200 (displayed 4:3). Mapping it to the full
-    // widescreen NDC stretched it ~33% wide on 16:9; scale x by (4:3)/aspect
-    // about screen centre so the gun keeps DOOM's 1.2 pixel aspect (y stays
-    // full-height). 1.0 at 4:3, ~0.75 at 16:9.
+    // DOOM's weapon lives in 320x200, displayed 4:3. x is scaled by (4/3)/aspect
+    // about screen centre so the gun keeps DOOM's 1.2 pixel aspect at any width
+    // (y stays full-height): 1.0 at 4:3, 0.75 at 16:9.
     float     xscale = (4.0f / 3.0f) / aspect;
     // The weapon belongs to the active view window, not the whole frame. Map the
     // 200-tall HUD canvas onto the view's vertical span [viewwindowy,

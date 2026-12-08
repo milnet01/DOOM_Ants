@@ -474,8 +474,9 @@ void D_DoomLoop (void)
 	else if (uncapped)
 	{
 	    // Non-blocking equivalent of TryRunTics for one node: NetUpdate() reads
-	    // input and advances maketic at 35 Hz; run each available tic, capped at
-	    // a second so a long stall can't spiral.
+	    // input and advances maketic at 35 Hz; run each available tic. NetUpdate
+	    // itself stops making tics BACKUPTICS/2-1 ahead, which is what bounds a
+	    // stall; the TICRATE guard below is a backstop that cannot bind today.
 	    int guard = 0;
 	    NetUpdate ();
 	    while (gametic < maketic && guard++ < TICRATE)
@@ -585,13 +586,12 @@ void D_DoomLoop (void)
 	    I_Quit ();
 	}
 
+	// Both are empty: SDL2_mixer mixes and outputs on its own audio thread. Kept
+	// for the original sound API.
 #ifndef SNDSERV
-	// Sound mixing for the buffer is snychronous.
 	I_UpdateSound();
 #endif	
-	// Synchronous sound output is explicitly called.
 #ifndef SNDINTR
-	// Update sound output.
 	I_SubmitSound();
 #endif
     }

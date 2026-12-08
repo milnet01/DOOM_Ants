@@ -646,9 +646,9 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	    I_ToggleRtView();           // DOOM-0135/0136: shared with the touchpad
 	    break;
 	}
-	// Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints the
-	// path tracer's per-stage GPU cost (sprites/megakernel/denoise/blit) to the
-	// terminal once a second. RT-only; no-op under Classic/Solid.
+	// Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints each
+	// pass's GPU cost to the terminal once a second, in the rasterised and the traced
+	// view alike. Classic has no GPU passes, so there it prints nothing.
 	if (sdlevent->key.keysym.sym == SDLK_BACKSLASH && I_HotkeyLive(&sdlevent->key))
 	{
 	    extern int rb_profile;          // r_vulkan.cpp

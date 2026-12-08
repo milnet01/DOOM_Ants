@@ -23,7 +23,8 @@
 #include <math.h>
 
 #define RB_SKYVIS_DIRS   32         // 11.25 degrees apart
-#define RB_SKYVIS_RANGE  1536.0f    // 4 seep falloffs: past it the seep grade is under 2 %
+#define RB_SKYVIS_RANGE  1536.0f    // 4 seep falloffs: 4 * RB_SEEP_FALLOFF (r_mesh.h), which
+                                    // r_vulkan.cpp asserts; past it the seep grade has faded
 
 // 1 when cell (ix, iy) is open-sky air a sight line can end in.
 typedef int (*rb_skyvis_outdoor_fn)(void* ctx, int ix, int iy);

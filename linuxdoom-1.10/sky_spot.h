@@ -23,7 +23,7 @@ typedef struct {
 
 static const rb_sky_spot_t kRbSkySpots[] = {
     // E2M1: the start room and its south window onto the yard (sectors 77 and 78). The
-    // user's pick, 2026-11-24, from the x16 trial (Scratchpad d0658/sky16grid.png).
+    // user's pick, 2026-11-24, from a trial at x16.
     { 0, 2, 1, 92, 415, { -128.0f, -128.0f, 0.0f }, { 128.0f, 384.0f, 128.0f }, 16.0f },
 };
 

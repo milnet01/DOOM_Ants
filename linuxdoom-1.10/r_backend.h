@@ -16,8 +16,8 @@
 //
 // DESCRIPTION:
 //    Renderer back-end seam (DOOM-0026). Lets the Classic software renderer
-//    and a future 3D renderer be selected at runtime, behind one plain-C
-//    interface. See docs/specs/DOOM-0026-renderer-backend.md.
+//    and the Vulkan 3D renderer (Solid and Ultra) be selected at runtime,
+//    behind one plain-C interface. See docs/specs/DOOM-0026-renderer-backend.md.
 //
 //-----------------------------------------------------------------------------
 
@@ -30,8 +30,8 @@
 typedef enum
 {
     RB_CLASSIC,         // the original software renderer
-    RB_RT3D,            // future: Vulkan hybrid with hardware ray tracing
-    RB_RASTER3D,        // future: Vulkan raster-only (no hardware RT)
+    RB_RT3D,            // Ultra: Vulkan, HD art; needs hardware ray tracing
+    RB_RASTER3D,        // Solid: Vulkan, the original art; runs without hardware RT
     RB_NUMMODES
 } rendermode_t;
 

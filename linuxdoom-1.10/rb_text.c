@@ -15,11 +15,11 @@
 #include "stb_truetype.h"
 #pragma GCC diagnostic pop
 
-#define RB_FIRST_CHAR 32
-#define RB_NUM_CHARS  96   /* printable ASCII 32..127, matches rb_glyph_t glyphs[96] */
+#define RB_FIRST_CHAR RB_TEXT_FIRST_CHAR
+#define RB_NUM_CHARS  RB_TEXT_GLYPHS
 
 /* Atlas square size to try, doubling until stbtt_BakeFontBitmap's "crappy packing"
-   fits every glyph (it returns <=0 on partial/no fit). 512 comfortably fits 96
+   fits every glyph (it returns <=0 on partial/no fit). 512 comfortably fits the
    glyphs at typical menu px_heights; doubling covers unusually large px_height
    without a per-call size argument in the public API. */
 #define RB_ATLAS_START 512

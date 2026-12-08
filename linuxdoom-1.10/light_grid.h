@@ -101,13 +101,13 @@ struct ListStats {
     size_t   worstCell = 0;  // where the longest list is (row-major cell index)
 };
 
+struct KeepAll { bool operator()(size_t, uint32_t) const { return true; } };
+
 // Fill `cells` with two words per cell, cells in row-major order: the cell's first entry
 // in `idx` and its count; `idx` holds the lists end to end. A cell lists every light whose range reaches its box, in light order. A cell over
 // the cap keeps the cap lights whose window is largest at the cell's nearest point and
 // is counted in the overflow (spec INV-3). keep(cell, light) may veto a light the cell's
 // rooms provably cannot see (the REJECT cull); the shader would skip it anyway.
-struct KeepAll { bool operator()(size_t, uint32_t) const { return true; } };
-
 template <class Keep = KeepAll>
 inline ListStats BuildCellLists(const Grid& g, const Light2D* L, int n, uint32_t cap,
                                 std::vector<uint32_t>& cellsOut, std::vector<uint32_t>& idx,
@@ -610,7 +610,8 @@ inline bool ProbeBlendSH(const float* buf, float px, float py, float pz, float s
 // most of its static-light samples from that list (nee_sampling.h, the mixture pick).
 // ---------------------------------------------------------------------------------------
 
-// Clusters listed per cell. Sized from the worst cell over every IWAD map (spec 7 B1).
+// Clusters listed per cell. NEE_CELL_LIGHTS, NEE_NEAR and NEE_LIST_RANGE are set in
+// docs/specs/DOOM-0653-cell-light-pick.md § 5.
 static const uint32_t NEE_CELL_LIGHTS = 32;
 // The estimate's distance floor, so a cluster at the cell does not take its whole list.
 static const float    NEE_NEAR        = 16.0f;

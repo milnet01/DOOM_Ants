@@ -12175,7 +12175,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0684] **Full review batch 21: false comments in frame recording and the mesh builder.**
+- ✅ [DOOM-0684] **Full review batch 21: false comments in frame recording and the mesh builder.**
   Review type: Document.
   Batch 21 of 43. 21 findings, and 2 earlier items.
   DOOM-0572 also lists i_system.c, i_sound.c, d_main.c and m_menu.c
@@ -12202,6 +12202,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-08: every finding re-verified by its quoted text and fixed, except
+  ra 73, already fixed by DOOM-0683. Comments now match the code. Behaviour
+  unchanged: the label glyphs come from one font string (LabelGlyphs), the
+  glyph count is RB_TEXT_GLYPHS, a static_assert ties RB_SKYVIS_RANGE to
+  RB_SEEP_FALLOFF, and mesh.frag names FLAG_BLOB. Also closes DOOM-0572 and
+  DOOM-0506. Ledger: DOOM-0684-close.md (local).
   **Layman:** Code comments in the per-frame 3D code that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
@@ -12438,6 +12444,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   docs/specs/DOOM-0027-hires.md's bounds section says V_CopyRect checks
   against ORIGWIDTH / ORIGHEIGHT. The code checks each buffer's own
   logical width (since DOOM-0147) and height (since DOOM-0673).
+  Found by DOOM-0684's sweep: docs/specs/DOOM-0103-specular-lobe.md INV-4's
+  "Breaks when" says the composite adds hspec; since DOOM-0565 it adds
+  satrous. Fix it in this batch.
   **Layman:** Design documents and house rules that no longer match what the code does.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
@@ -16222,7 +16231,7 @@ defect visible before a player finds it.
   Source: review-code-perf-2026-11-09.
   Lanes: renderer, shaders, engine.
 
-- 📋 [DOOM-0572] **Comments the 2026-11-09 performance review found false: pipelines, push lanes, sound buffer, timers, menus.**
+- ✅ [DOOM-0572] **Comments the 2026-11-09 performance review found false: pipelines, push lanes, sound buffer, timers, menus.**
   From review-code --performance 2026-11-09 (P5). DOOM-0562 and
   DOOM-0563 hold the ones filed earlier.
   - r_vulkan.cpp:4573: names the wrong pipeline for the 8-bit pass.
@@ -16249,6 +16258,15 @@ defect visible before a player finds it.
     BUFMUL, MIXBUFFERSIZE, SAMPLESIZE and SOUND_INTERVAL are… Placed in
     DOOM-0684 (full-review batch 21 of 43); do it in that batch's
     session.
+  2026-12-08, DOOM-0684: the comments still false are fixed: the 8-bit
+  overlay pipeline (g.rtWeaponPipeline), the composite's 4-sampler set and
+  20-byte push, "once per level" on the fog-light grid and seep field,
+  pathtrace.comp's misc lanes and mode list, svgf_temporal's hspec (the
+  composite's unread hspec declaration was removed), FLAG_BLOB, i_sound.c's
+  SNDINTR-only macros and volume clamp, d_main.c's tic bound and empty
+  sound calls, and m_menu.c's counts. Already true: geometryShader,
+  CreateDescriptors, vbufShadow, i_system.c's 35 Hz. Level-build order
+  comments match the code, so that item is dismissed.
   **Layman:** Code comments that say the wrong thing; someone trusting them would change the wrong number.
   Kind: doc-fix.
   Source: review-code-perf-2026-11-09.
@@ -17258,13 +17276,15 @@ against.
   Source: ut-ants-review-2026-10-24.
   Lanes: renderer.
 
-- 📋 [DOOM-0506] **Fix the stale profiler comments now that the raster path is timed too.**
+- ✅ [DOOM-0506] **Fix the stale profiler comments now that the raster path is timed too.**
   "RT-only (the raster path never reads it)" in r_vulkan.cpp beside
   rb_profile; "RT-only; no-op under Classic/Solid" in i_video.c's `\\`
   handler; "profMs accumulates the four segment costs" in r_vulkan.cpp
   (there are now ten slots). All three checked present 2026-10-24.
   Placed in DOOM-0684 (full-review batch 21 of 43); do it in that
     batch's session.
+  2026-12-08, DOOM-0684: rb_profile's comment and i_video.c's \ handler say
+  the profiler covers both views; the timer block names the per-pass slots.
   **Layman:** Some code comments still say the profiler only works with ray tracing on; it now works in both.
   Kind: doc-fix.
   Source: ut-ants-review-2026-10-24.

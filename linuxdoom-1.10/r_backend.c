@@ -85,11 +85,10 @@ static void    Classic_Shutdown(void)               { }
 // Vulkan 3D back-end (DOOM-0008), implemented in r_vulkan.cpp and declared in
 // rb_vulkan.h, which both sides include — DOOM-0405 replaced the hand-written
 // copies that used to sit here, and that header says why it is not r_backend.h.
-// The seam struct is assembled from those entry points below. RT3D and Raster3D
-// share one implementation — they differ only in
-// the capability they require (hardware ray tracing vs. plain Vulkan) and, in
-// later increments, the integrator path; this Stage-1 increment presents a
-// cleared frame for both, proving the device + swapchain + present loop.
+// The seam struct is assembled from those entry points below. RT3D (Ultra) and
+// Raster3D (Solid) share one implementation: they differ in the capability they
+// require (hardware ray tracing vs. plain Vulkan) and in the art (Ultra loads the
+// HD set). Each has a rasterised and a ray-traced view (rt_mode).
 //
 
 // Software-renderer automap "seen" marking (r_main.c). The 3D back-ends bypass
@@ -300,8 +299,7 @@ static renderer_backend_t backends[RB_NUMMODES] =
 };
 
 // Player-facing names for the menu (DOOM-0008). Classic = 1997 software
-// renderer; Solid = real 3D with the original flat-shaded look (raster); Ultra
-// = 3D with ray-traced lighting. The rendermode_t enum values are frozen for
+// renderer; Solid = 3D with DOOM's own art, enhanced; Ultra = 3D with HD art. The rendermode_t enum values are frozen for
 // config/tier lockstep, so the menu's cycle order lives in cycleOrder[] below.
 static const char* modeNames[RB_NUMMODES] =
 {
@@ -478,37 +476,16 @@ static void RB_ApplyTierRt(void)
 {
     extern int rb_rtdebug;          // r_vulkan.cpp
 
-    // DOOM-0380: Debug Views guards the rt_mode view only (RB_ApplyRtMode), never
-    // the -rtview pin below -- rb_rtdebug_menu is persisted, so a config left with
-    // Debug Views on would otherwise make every -rtview N a silent no-op.
+    // Debug Views (rb_rtdebug_menu) guards this rt_mode view only, never the -rtview
+    // pin below: it is persisted, so a config left with it on would make -rtview a no-op.
     RB_SetRtMode(rt_mode);
 
-    // DOOM-0351: `-rtview N` pins the path-tracer view for a headless run, applied AFTER
-    // the rt_mode view so it wins -- which is the whole point. rt_mode owns rb_rtdebug
-    // from a config, so `rt_view 6` is silently overridden at startup, and
-    // the two ways to reach Solid-with-RT (the `~` key, the menu's Ray Tracing row) are
-    // both runtime-only and unreachable under -noinput. That left the one arm that
-    // separates "the ray-traced CHAIN looks different" from "the HD ART looks different"
-    // impossible to photograph, since Ultra changes both at once (EnsureHdMaterials loads
-    // the HD set on that tier alone).
-    //
-    // It pins NOTHING ELSE, deliberately: -shotverify also forces rb_rtdebug = 6 but drags
-    // the whole canonical golden config with it, which is right for a reproducible gate and
-    // exactly wrong for an A/B over one toggle (DOOM-0303's reasoning, same trap).
-    //
-    // Same accepted set as the sanitiser in RB_Init: {0,1,2,3,4,6}. 5 is the headless
-    // verify-only path (-rtverify) and is not a view; an out-of-range value is ignored
-    // rather than clamped, so a typo leaves the tier default rather than silently
-    // selecting a view nobody asked for.
-    //
-    // DOOM-0405: a refused value SAYS SO. rb_argparse.h's own preamble names the
-    // original defect as garbage accepted with nothing printed; wiring the parser
-    // in changed which wrong thing happens and kept the silence. That silence is
-    // worst on exactly this flag, whose whole purpose is a reproducible headless
-    // capture: a typo'd -rtview leaves the run on the tier default, the capture
-    // succeeds, and the resulting image is filed as evidence for a view it never
-    // rendered. It still does not exit -- DOOM-0026 INV-3 -- so the message is the
-    // entire difference between a wrong capture and a wrong capture you can see.
+    // `-rtview N` pins the path-tracer view for a headless run (DOOM-0351). It is applied
+    // after the rt_mode view so it wins, and it pins nothing else, so it can A/B one
+    // toggle (-shotverify, by contrast, loads the whole golden config). Accepted: 0-4
+    // and 6, as RB_Init's sanitiser; 5 is -rtverify's path, not a view. A refused value
+    // is printed and ignored, never clamped and never fatal (DOOM-0026 INV-3): the
+    // message is what tells a headless capture it rendered the tier default instead.
     {
         int p = M_CheckParm("-rtview");
         if (p)

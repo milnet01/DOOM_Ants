@@ -32,7 +32,7 @@ typedef struct
     int rtShadows;     // 0, 1
     int rtAo;          // 0, 1
     int rtQuality;     // RTQ_*
-    int renderScale;   // percent: 100, 75, 67 or 50
+    int renderScale;   // percent of output height, RS_CLAMP_MIN..RS_MAX_PCT (render_scale.h)
 } gfx_settings_t;
 
 // Spec § 4.4. The traced rows matter only in Effects; a preset with another

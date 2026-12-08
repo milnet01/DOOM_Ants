@@ -2,8 +2,9 @@
 //
 // The power-importance emitter-sampling math, factored out so the ONE
 // implementation is shared by:
-//   • the CPU emitter-list builder (r_vulkan.cpp BuildEmitterList), which bakes
-//     the per-emitter (cdf, pdf) table into the GPU emitter buffer, and
+//   • the CPU emitter-list merge (r_vulkan.cpp FinalizeEmitters, through
+//     nee_merge_emitters), which bakes the per-emitter (cdf, pdf) table into the
+//     GPU emitter buffer, and
 //   • the unbiasedness test (tests/nee_sampling_test.cpp), which proves the
 //     table + selection reproduce the intended distribution exactly.
 // nee_pick mirrors the shader's binary search (pathtrace.comp) byte-for-byte in
@@ -230,9 +231,7 @@ static inline int nee_pick_mixture(const float* cdf, const float* pdf, int omniS
 // copied first and the copy stops at n. That is the intended policy and holds
 // whenever staticN <= cap. It does NOT hold when staticN alone exceeds cap: n is
 // then cap, the static copy itself stops short, and STATIC lights are dropped too
-// -- lamps, which is the worst thing to lose. The comment here claimed static
-// records were never dropped, which is why this says otherwise (DOOM-0406).
-// Nothing reports either drop.
+// -- lamps, which is the worst thing to lose (DOOM-0406). Nothing reports either drop.
 //
 // `out` must hold cap*NEE_EMIT_STRIDE floats. Returns n (the emitter count the
 // shader iterates).

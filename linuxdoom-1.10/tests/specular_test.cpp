@@ -401,7 +401,7 @@ int main()
         check(bake.find("specBrdf(") == std::string::npos, "bake.comp never calls specBrdf");
     }
 
-    // INV-3: gspec is stored undivided, the composite adds hspec without albedo, and the
+    // INV-3: gspec is stored undivided, the composite adds satrous without albedo, and the
     // a-trous passes never touch either.
     {
         const std::string pt = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/pathtrace.comp"));

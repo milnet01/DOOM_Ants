@@ -9,11 +9,15 @@ extern "C" {
    (and the later GPU text pipeline) never need to see stb_truetype.h. */
 typedef struct { unsigned short x0,y0,x1,y1; float xoff,yoff,xadvance; } rb_glyph_t;
 
-/* R8 (single-channel) atlas bitmap + metrics for printable ASCII 32..127 (96 glyphs). */
+/* The baked range: printable ASCII from RB_TEXT_FIRST_CHAR, RB_TEXT_GLYPHS of them (32..127). */
+#define RB_TEXT_FIRST_CHAR 32
+#define RB_TEXT_GLYPHS     96
+
+/* R8 (single-channel) atlas bitmap + metrics for that range. */
 typedef struct {
     unsigned char* pixels;   /* w*h bytes, R8; caller frees via rb_text_free_font */
     int w, h;
-    rb_glyph_t glyphs[96];
+    rb_glyph_t glyphs[RB_TEXT_GLYPHS];
     int px_height;
     int ascent, descent, line_gap;
 } rb_atlas_font_t;

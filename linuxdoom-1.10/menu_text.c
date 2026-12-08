@@ -95,7 +95,7 @@ static void EmitTextQuads(const char* s, float x, float y, float scale,
         int idx = (int)*p - 32;
         const rb_glyph_t* gl;
         float x0, y0;
-        if (idx < 0 || idx >= 96) continue;   /* non-printable / out of the baked ASCII range */
+        if (idx < 0 || idx >= RB_TEXT_GLYPHS) continue;   /* non-printable / out of the baked ASCII range */
         gl = &font.glyphs[idx];
         x0 = penX + gl->xoff * scale;
         y0 = baseY + gl->yoff * scale;

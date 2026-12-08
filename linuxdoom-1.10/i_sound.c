@@ -88,20 +88,12 @@ void I_SoundDelTimer( void );
 static int flag = 0;            // only referenced by the SNDINTR interrupt path
 #endif
 
-// The number of internal mixing channels,
-//  the samples calculated for each mixing step,
-//  the size of the 16bit, 2 hardware channel (stereo)
-//  mixing buffer, and the samplerate of the raw data.
-
-
-// Needed for calling the actual sound output.
-// 1024 frames @ 44100 Hz is a ~23 ms buffer -- low latency but enough margin to
-// avoid WASAPI underruns on Windows at the higher output rate (DOOM-0047).
+// SAMPLECOUNT and BUFMUL size the 1997 software mix, which only the SNDINTR path reads
+// (and that path no longer compiles). SDL2_mixer mixes now; its device buffer is the
+// chunk size I_InitMusic passes to Mix_OpenAudioDevice.
 #define SAMPLECOUNT		1024
 #define NUM_CHANNELS		8
-// It is 2 for 16bit, and 2 for two channels.
 #define BUFMUL                  4
-#define MIXBUFFERSIZE		(SAMPLECOUNT*BUFMUL)
 
 // DOOM-0047: the SFX mixer OUTPUT rate. Raised 11025 -> 44100 because SDL's Windows
 // WASAPI backend resamples an 11025 Hz device badly (near-silent effects; SDL bug
@@ -111,7 +103,6 @@ static int flag = 0;            // only referenced by the SNDINTR interrupt path
 // rate so pitch is unchanged. Linux was already fine and stays bit-identical.
 #define SAMPLERATE		44100	// Hz (SFX mixer output / device rate)
 #define SFXRATE			11025	// Hz (DOOM sound-lump source rate)
-#define SAMPLESIZE		2   	// 16bit
 
 // DOOM-0047/0156: effects play through SDL2_mixer as chunks on the SAME device as
 // the music (the Chocolate-Doom approach); the old hand-rolled software mixer has
@@ -249,8 +240,8 @@ void I_SetMusicVolume(int volume)
   {
     // Scale 0-15 -> SDL2_mixer's 0-128, but cap well below full: rendered MIDI is
     // perceptibly louder than the sound-effect chunks at equal settings, so it
-    // would drown the effects (DOOM-0047). SFX can't be boosted (a channel volume
-    // >127 is a hard I_Error in I_UpdateSoundParams), so the rebalance lives on
+    // would drown the effects (DOOM-0047). SFX can't be boosted (I_SetChanVolPan
+    // clamps a channel to MIX_MAX_VOLUME at most), so the rebalance lives on
     // the music side. 48/128 (~38%) at max; tunable by ear. The gap is MIDI-vs-PCM,
     // not a rate or device difference -- both play on one 44.1 kHz device.
     int v = (volume * 48) / 15;

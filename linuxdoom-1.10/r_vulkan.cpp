@@ -63,6 +63,7 @@
 #include "emissive_derive.h"
 #include "light_grid.h"     // DOOM-0652: the raster light grid
 #include "sky_vis.h"        // DOOM-0651: what outdoor air a fog cell can see
+static_assert(RB_SKYVIS_RANGE == 4.0f * RB_SEEP_FALLOFF, "sky_vis.h's range is 4 seep falloffs");
 #include "sky_spot.h"       // DOOM-0658: stronger sky fill at a picked spot
 #include "surface_derive.h"     // DOOM-0273: surf::kLiquidFlats, the surface-map derive
 
@@ -597,10 +598,10 @@ struct VulkanState
     // with renderPass, so it reuses g.framebuffers and the world/overlay pipelines.
     VkRenderPass     rtOverlayPass   = VK_NULL_HANDLE;
 
-    // DOOM-0170 L2a composite pass: its own 1-sampler descriptor set (the scene target),
-    // kept separate from g.dsLayout whose variable-count material array must stay the last
-    // binding. compositePipeLayout binds this set + a vec2 push constant (the
-    // render-scale UV fraction the composite upscales from -- L2a step 2).
+    // DOOM-0170 L2a composite pass: its own 4-sampler descriptor set (ambient and direct
+    // scene targets, half-res AO, blurred bloom), kept separate from g.dsLayout whose
+    // variable-count material array must stay the last binding. compositePipeLayout binds
+    // this set + the 20-byte push block g.lastCoPush.
     VkPipeline            compositePipeline   = VK_NULL_HANDLE;
     VkPipelineLayout      compositePipeLayout = VK_NULL_HANDLE;
     VkDescriptorSetLayout compositeDsLayout   = VK_NULL_HANDLE;
@@ -663,10 +664,11 @@ struct VulkanState
     bool           lastRtActive = false;   // last frame's render mode (toggle -> drain)
 
     // DOOM-0090: opt-in per-pass GPU timer (toggled by rb_profile / the `\` key).
-    // A timestamp query pool is sampled at the path tracer's pass boundaries in
-    // RecordRtTrace and read back at the top of the next frame. Single-frame-in-
-    // flight means that frame is already complete by then, so the read adds no
-    // stall. profMs accumulates the four segment costs; printed once a second.
+    // A timestamp query pool is sampled at the pass boundaries of whichever view
+    // recorded the frame (raster or traced; profRasterFrame says which) and read back
+    // after the next top-of-frame fence wait, when that frame is complete, so the read
+    // adds no stall. profMs accumulates the per-pass costs (slots below); printed once
+    // a second.
     VkQueryPool gpuTimerPool    = VK_NULL_HANDLE;
     float       timestampPeriod = 0.0f;   // ns per tick (0 = timestamps unusable)
     bool        gpuTimersInUse  = false;  // last frame wrote timestamps
@@ -690,8 +692,7 @@ struct VulkanState
     bool        profWasOn       = false;  // DOOM-0505: rb_profile at the last present
 
     // DOOM-0170 perf: CPU-side wall-clock profiler (same `\` toggle). The GPU pass
-    // timers above only see GPU execution; this measures the CPU frame cost the
-    // single-frame-in-flight design can't overlap — the fence WAIT (CPU blocked on the
+    // timers above only see GPU execution; this measures the CPU side — the fence WAIT (CPU blocked on the
     // previous frame's GPU: large => GPU-bound, ~0 => CPU-bound), plus CPU prep
     // (sprite/emitter/point-light build) and command recording. Printed on the same
     // 1-second cadence as the GPU line so both land together.
@@ -1224,8 +1225,8 @@ struct VulkanState
 
     // GI bake probes (DOOM-0009 build step 4, DOOM-0652 B3). The probes stand on a 3D
     // lattice (BuildProbes), baked once per level load; the buffer's layout is
-    // light_grid.h's (header, index, records). A host-visible device-address SSBO — the
-    // CPU writes the positions, the bake compute pass writes the SH and reach, and
+    // light_grid.h's (header, index, records). A device-local device-address SSBO — the
+    // CPU uploads the positions, the bake compute pass writes the SH and reach, and
     // mesh.frag and the megakernel blend it by world position (giIrradianceAt). RT-gated.
     VkBuffer       probeBuf   = VK_NULL_HANDLE;
     VkDeviceMemory probeMem   = VK_NULL_HANDLE;
@@ -1406,8 +1407,8 @@ static const float kSsaoIntensity = 1.3f;
 static const float kSsaoPower     = 1.5f;
 
 // DOOM-0090: per-pass GPU profiler toggle (the `\` key; persisted as rt_profile).
-// When on, the path tracer's per-stage GPU cost is timestamped and printed to the
-// terminal once a second. Off by default; RT-only (the raster path never reads it).
+// When on, each pass's GPU cost and the CPU frame cost are timestamped and printed to
+// the terminal once a second, in the rasterised and the traced view alike. Off by default.
 extern "C" { int rb_profile = 0; }
 extern "C" int I_GetTimeMS(void);   // i_system.c; for the rt_profile once-a-second report
 
@@ -3362,28 +3363,32 @@ void CreateBloomPipeline()
     }
 }
 
-// Map an RT debug mode to its on-screen title as label.comp glyph indices (font
-// order: 0=space, A C D E F H I N O R S T U X Y). Returns the character count.
+// label.comp's FONT, in its order: glyph i draws kLabelFont[i]. Keep the two in step.
+static const char kLabelFont[] = " ACDEFHINORSTUXYPL";
+
+// Write `text` (at most 12 characters, label.comp's chars[]) as label.comp glyph
+// indices; a character the font lacks draws as a space. Returns the character count.
+static uint32_t LabelGlyphs(const char* text, uint32_t* out)
+{
+    uint32_t n = 0;
+    for (; text[n] && n < 12; n++) {
+        const char* p = std::strchr(kLabelFont, text[n]);
+        out[n] = p ? (uint32_t)(p - kLabelFont) : 0u;
+    }
+    return n;
+}
+
+// Map an RT debug mode to its on-screen title as label.comp glyph indices.
 uint32_t ModeLabel(int mode, uint32_t* out)
 {
-    // Indices: A1 C2 D3 E4 F5 H6 I7 N8 O9 R10 S11 T12 U13 X14 Y15.
-    static const uint32_t HITS[]     = { 6,7,12,11 };               // mode 1
-    static const uint32_t FURNACE[]  = { 5,13,10,8,1,2,4 };         // mode 2
-    static const uint32_t TEXTURED[] = { 12,4,14,12,13,10,4,3 };    // mode 3
-    static const uint32_t NOISY[]    = { 8,9,7,11,15 };             // mode 4
-    static const uint32_t DENOISED[] = { 3,4,8,9,7,11,4,3 };        // mode 6
-    static const uint32_t RT[]       = { 10,12 };                   // fallback
-    const uint32_t* s; uint32_t n;
     switch (mode) {
-        case 1: s = HITS;     n = 4; break;
-        case 2: s = FURNACE;  n = 7; break;
-        case 3: s = TEXTURED; n = 8; break;
-        case 4: s = NOISY;    n = 5; break;
-        case 6: s = DENOISED; n = 8; break;
-        default: s = RT;      n = 2; break;
+        case 1:  return LabelGlyphs("HITS", out);
+        case 2:  return LabelGlyphs("FURNACE", out);
+        case 3:  return LabelGlyphs("TEXTURED", out);
+        case 4:  return LabelGlyphs("NOISY", out);
+        case 6:  return LabelGlyphs("DENOISED", out);
+        default: return LabelGlyphs("RT", out);
     }
-    for (uint32_t i = 0; i < n; i++) out[i] = s[i];
-    return n;
 }
 
 // Write every binding of one set on svgfDsLayout, with binding 7 (the output) at
@@ -4934,8 +4939,8 @@ void CreateRenderPass()
     // the composite tone-map), left in COLOR_ATTACHMENT_OPTIMAL (an explicit barrier after
     // the pass transitions it to SHADER_READ_ONLY for the composite sample) instead of the
     // swapchain in PRESENT_SRC. Because the colour format now differs from renderPass, the
-    // world/sky/wire pipelines are built against THIS pass (see g.scenePipeline &co below);
-    // the 8-bit g.pipeline is kept only for the RT weapon overlay. Built from copies so the
+    // world/sky/wire pipelines (g.pipeline and its siblings) are built against THIS pass;
+    // the 8-bit twin for the RT weapon overlay is g.rtWeaponPipeline, on renderPass. Built from copies so the
     // shared att/dep/rpci stay intact for the rtOverlayPass below.
     // DOOM-0170 L2b — the scene pass gains a SECOND colour attachment: attachment 0 =
     // AMBIENT (sceneImage), attachment 1 = DIRECT (sceneDirImage), attachment 2 = depth.
@@ -5242,8 +5247,8 @@ void CreateDescriptors()
     Check(vkCreateSampler(g.device, &lci, nullptr, &g.compositeSampler),
           "vkCreateSampler(composite)");
 
-    // DOOM-0170 L2a composite descriptor: one combined-image-sampler (the scene target),
-    // its own layout/pool/set + a pipeline layout binding only it. Separate from
+    // DOOM-0170 L2a composite descriptor: its own layout/pool/set of combined-image-
+    // samplers (listed below) + a pipeline layout binding only it. Separate from
     // g.dsLayout so the variable-count material array there stays the last binding.
     {
         // DOOM-0170 L2b — three combined-image-samplers: binding 0 = AMBIENT scene target,
@@ -5285,8 +5290,8 @@ void CreateDescriptors()
         Check(vkAllocateDescriptorSets(g.device, &cdsai, &g.compositeDs),
               "vkAllocateDescriptorSets(composite)");
 
-        // DOOM-0170 L2a step 2: a vec2 push constant carries the fraction of the
-        // scene target the render-scaled world actually filled, so composite.frag
+        // DOOM-0170 L2a step 2: the push block (g.lastCoPush) leads with a vec2, the
+        // fraction of the scene target the render-scaled world actually filled, so composite.frag
         // samples only that [0,scale] corner and upscales it to the full swapchain.
         VkPushConstantRange cpc = {};
         cpc.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -5975,7 +5980,7 @@ void CreatePipeline()
     // DOOM-0170 L2a composite pipeline: vertexless full-screen tri (composite.vert) that
     // samples the off-screen scene target (composite.frag) into the swapchain via
     // renderPass. Depth off (reuse skyDs + the overlay's empty vertex input); binds only
-    // g.compositePipeLayout (the 1-sampler composite set), not g.pipelineLayout.
+    // g.compositePipeLayout (the composite set), not g.pipelineLayout.
     VkShaderModule coVert = MakeShader(composite_vert_spv, composite_vert_spv_len);
     VkShaderModule coFrag = MakeShader(composite_frag_spv, composite_frag_spv_len);
     VkPipelineShaderStageCreateInfo coStages[2] = { ovStages[0], ovStages[1] };
@@ -8698,7 +8703,8 @@ void BuildEmitterList()
 // curve, it is VISIBILITY: with no occlusion test a torch lights the air through a wall,
 // and since DOOM-0292 gated the sky's share on sky exposure, a leak like that is the
 // brightest thing in a dark room. A ray per light per sample is exactly what DOOM-0289
-// deleted, so the answer is baked instead, once, at level load.
+// deleted, so the answer is baked instead: at level load, and again from RecordSeepRefresh
+// once moving planes settle (DOOM-0296).
 //
 // It is the same substitution DOOM-0276 and DOOM-0289 already made twice over: the static
 // world plus the static emitter set means "can this air see that torch" is decidable
@@ -9819,7 +9825,7 @@ static void RecordPriorSubmitBarrier(VkCommandBuffer cb)
 // Run the GI bake (DOOM-0009 build step 4b-ii): dispatch bake.comp once over the
 // just-placed probe buffer, filling each probe's SH-L1 radiance, then read it back
 // to verify the bake produced finite, non-zero values. Called at the tail of
-// BuildProbes (positions uploaded, SH zeroed). Needs the per-level TLAS + the
+// BuildProbes (positions uploaded, SH zeroed) and again by ApplyLightLab. Needs the per-level TLAS + the
 // materials/emitter/Le buffers, so it runs after BuildAccelerationStructures and
 // BuildEmitterList. The probe buffer lives in the card's memory; the last pass copies it
 // into a host-cached read buffer, whose host-read barrier makes the copy visible to the
@@ -10281,8 +10287,8 @@ bool RB_RtVerify()
 // Place this level's GI-bake probes (DOOM-0009 build step 4b-i, DOOM-0652 B3): a 3D
 // lattice over the seep field, uploaded with the SH payload zeroed —
 // the bake compute pass (4b-ii) fills it, the megakernel reads it (4c). Rebuilt
-// per level; no-op without RT. The buffer is host-visible so the bake's GPU writes
-// stay coherent for the trace's reads.
+// per level; no-op without RT. Both probe buffers live in the card's memory (DOOM-0652
+// B4); RunGiBake reads the result back through a separate host-cached copy.
 void BuildProbes()
 {
     if (g.probeBuf)  { vkDestroyBuffer(g.device, g.probeBuf, nullptr);  g.probeBuf  = VK_NULL_HANDLE; }
@@ -10619,8 +10625,8 @@ extern "C" void RB_Vulkan_BuildLevel(void)
            g.levelMesh->numtris, g.levelMesh->numverts);
     fflush(stdout);
 
-    // DOOM-0011 L1d: the outdoor-proximity seep field, rebuilt for this map. Runs
-    // once per level beside the mesh build; the device is already drained above, so
+    // DOOM-0011 L1d: the outdoor-proximity seep field, rebuilt for this map (and re-flooded
+    // mid-play by RecordSeepRefresh, DOOM-0281); the device is already drained above, so
     // replacing the image the last frame sampled is safe here.
     if (g.rtEnabled)
     {
@@ -10773,7 +10779,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     // here rather than beside either one.
     BuildFogLightGrid();
 
-    // Build step 4b-i: place this level's per-subsector GI probes. (The bake that
+    // Build step 4b-i: place this level's GI probes on their lattice. (The bake that
     // fills them — 4b-ii — runs after this; 4c reads them in the megakernel.)
     BuildProbes();
 }
@@ -11196,9 +11202,10 @@ void RecordRtTrace(uint32_t idx)
         float    camUp[4];      // w = tan(vFov/2)
         uint32_t misc[4];       // mode, width, height, numWall (flat-id offset)
         uint32_t misc2[4];      // emitterCount, probeCount, muzzle-flash(z), flashlight(w)
-        uint32_t misc3[4];      // 4d verify only (seed/spp/estimator); 0 for display
-        uint32_t misc4[4];      // DOOM-0100: x = sprite material base (numWall+numFlat); rest reserved
-        uint32_t misc5[4];      // DOOM-0179: x = world-grime overlay id in hdTex[] (0xFFFFFFFF = none)
+        // misc3..misc7: each lane is listed in docs/standards/renderer.md's push-constant table.
+        uint32_t misc3[4];      // x = seed base, y = spp, z = estimator (y, z: -rtverify only), w = SVGF parity
+        uint32_t misc4[4];      // x = sprite material base, y = omniStart, z = REJECT numSectors, w = sky texnum
+        uint32_t misc5[4];      // x = grime id, y = de-tile quality, z = dirt id, w = filth on
         uint64_t vertsAddr;
         uint64_t emitAddr;      // step-3b emitter list (0 if none)
         uint64_t matEmisAddr;   // per-material Le table
@@ -11436,10 +11443,9 @@ void RecordRtTrace(uint32_t idx)
 
         // 2) edge-aware a-trous: N iterations, hole step doubling, ping-ponging
         //    atrous[0]<->atrous[1]. Iteration 0 also writes the colour history.
-        // DOOM-0090: 4 a-trous iterations (was 5). The dropped pass is the coarsest
-        // (hole step 16) — it only smooths very-low-frequency residual noise, the
-        // least visible level, so removing it trims the denoiser's cost (its second-
-        // hotspot ~36 ms at native / ~8.5 ms at 50%) with minimal visual change.
+        // DOOM-0090: N = 4, so the hole steps are 1, 2, 4 and 8. A coarser step would
+        // smooth only very-low-frequency residual noise, the least visible level, for
+        // the cost of a whole extra pass.
         // DOOM-0678: steps up to kAtrousTileMaxStep run the shared-memory tile build in
         // 16x16 groups (svgf_atrous.comp's kTileMaxStep); misc3.y tells the pass whether the
         // specular channel is on. The composite below overwrites misc3.y with its own lane.
@@ -11726,9 +11732,7 @@ void RecordRtTrace(uint32_t idx)
             vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
                                  1, &mb, 0, nullptr, 0, nullptr);
-            static const uint32_t PROFILER[8] = { 16,10,9,5,7,17,4,10 };  // P R O F I L E R
-            for (int i = 0; i < 8; i++) lpc.chars[i] = PROFILER[i];
-            lpc.count = 8u;
+            lpc.count = LabelGlyphs("PROFILER", lpc.chars);
             lpc.scale |= (1u << 8);   // line 1 (below the mode title)
             vkCmdPushConstants(g.cmd, g.labelPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
                                0, sizeof(lpc), &lpc);
@@ -12189,14 +12193,6 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
 }
 
 
-// DOOM-0074: the per-frame CPU "build" — sky/sprite/weapon billboards, the NEE emitter
-// refill + per-subsector point-light cull, and moving-sector re-height. Split out of
-// RB_Vulkan_Present so it can run BEFORE the top-of-frame fence wait (build-ahead: the
-// CPU prepares the next frame's data while the GPU still renders the current one) in
-// steady-state raster, or after it (serialized) on a traced / mode-changing frame. It
-// writes the active frame-slot copies of g.spriteVbuf / g.lightBuf / g.vbuf and reads
-// live game state (sectors[], sprites). `cprof` gates the CPU profiler sub-timers; the
-// build total lands in g.cpuMs[1].
 // Re-height moving sectors (doors/lifts) in the static level buffer from the live
 // sector heights. host-coherent, no flush. A non-zero return means geometry actually
 // shifted this frame -> latch the BLAS dirty so the trace refits it (build step 5).
@@ -12274,6 +12270,15 @@ static void BuildFrameReheight(bool cprof, bool ownTotal)
     }
 }
 
+// DOOM-0074: the per-frame CPU "build" — sky/sprite/weapon billboards, the NEE emitter
+// refill + per-subsector point-light cull, and moving-sector re-height. Split out of
+// RB_Vulkan_Present so it can run BEFORE the top-of-frame fence wait (build-ahead: the
+// CPU prepares the next frame's data while the GPU still renders the current one) in
+// steady-state raster, or after it (serialized) on a traced / mode-changing frame. It
+// writes the active frame-slot copies of g.spriteVbuf / g.lightBuf / g.vbuf and reads
+// live game state (sectors[], sprites). `cprof` gates the CPU profiler sub-timers; the
+// build total lands in g.cpuMs[1].
+//
 // `doReheight` is false only on the traced path, where BuildFrameReheight has already
 // run ahead of the fence (DOOM-0197). Note the consequence for ordering: the re-height
 // then happens BEFORE the emitter rebuild rather than after it, so a switch that changed
@@ -12720,7 +12725,7 @@ extern "C" void RB_Vulkan_Present(void)
                 g.profMs[3] += (double)(ts[4] - ts[3]) * k;   // label + blit + present
                 // DOOM-0144 sub-breakdown of that bucket, DOOM-0345 R3 extending it:
                 g.profMs[4] += (double)(ts[5] - ts[2]) * k;   // temporal accumulation
-                g.profMs[5] += (double)(ts[6] - ts[5]) * k;   // a-trous (4 iterations)
+                g.profMs[5] += (double)(ts[6] - ts[5]) * k;   // a-trous, every pass
                 g.profMs[6] += (double)(ts[7] - ts[6]) * k;   // composite
                 // TAAU's interval MOVES with the append: ts[3] - ts[7] would now span bloom
                 // and rt_tonemap as well, which is exactly the silent absorption INV-7

@@ -34,7 +34,8 @@ layout(set = 0, binding = 5, rgba32f) uniform image2D hmom[2];   // .r m1, .g m2
 layout(set = 0, binding = 6, rgba16f) uniform image2D atrous[2]; // [0] = integrated colour + .a variance
 // DOOM-0103 §4.2: the specular channel. gspec is this frame's noisy sum (NEE pixels only,
 // NOT demodulated); hspec is its own history, read [prev] and written [cur]. It never
-// enters atrous[]: the composite adds hspec[cur] after the albedo re-multiply.
+// enters atrous[]: it is filtered in satrous[] (DOOM-0565), and the composite adds that
+// result after the albedo re-multiply.
 layout(set = 0, binding = 10, rgba16f) uniform image2D gspec;
 layout(set = 0, binding = 11, rgba16f) uniform image2D hspec[2];
 // DOOM-0565: the specular channel's own a-trous ping-pong. Iteration 0 reads [0], which

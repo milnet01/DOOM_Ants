@@ -195,8 +195,8 @@ typedef struct
     // disagree about where the cloud was, which is visible as fog on the walls and none
     // on the ground in front of them. Density must be a function of a point in space
     // and nothing else. Known limit: one deep outdoor pit drags the layer down under
-    // the rest of the map, thinning it everywhere; E1M1's open-sky floors span 80 units
-    // against a 112-unit falloff, so it does not bite there.
+    // the rest of the map, thinning it everywhere, by as much as the open-sky floors'
+    // spread is against kFogPoolHeight (pt_common.glsl), the layer's e-fold height.
     float        fogFloorZ;
     // DOOM-0300: the heading the fog wisps drift along on this map, in radians. The two
     // noise octaves are exactly opposed (pt_common.glsl), so this turns the pair as a unit
@@ -218,8 +218,9 @@ rb_mesh_t* RB_BuildLevelMesh(void);
 // THROUGH OPEN SPACE -- i.e. the walk through doorways and windows, never the
 // straight line through a wall. The fog uses it to fade indoor haze in at a
 // threshold and out as you go deeper, instead of the flat indoor floor L1b ships
-// (which cuts off hard at a roofline). Built once per level; the runtime cost is
-// one texture tap per fog sample.
+// (which cuts off hard at a roofline). Built at level load and re-flooded when a door
+// or lift opens or shuts an opening (DOOM-0281); the runtime cost is one texture tap
+// per fog sample.
 //
 // Distances are in world units and saturate at RB_SEEP_DMAX, which doubles as the
 // "unreachable" sentinel for a sealed room and for the void ring around the map.
@@ -247,8 +248,7 @@ rb_mesh_t* RB_BuildLevelMesh(void);
 // has to be small enough that it cannot leave that leaf: BSP leaves are far smaller than
 // a 64-unit cell, and a quarter-cell (16-unit) nudge -- which is what DOOM-0289's plan
 // originally specified -- pushed any cell centre within 16 units of one of its own segs
-// outside its leaf and reported it as VOID. Measured on E1M1: 588 of 920 open-sky cells
-// falsely solid, unmoved by sun elevation, i.e. most of the courtyard's shafts deleted.
+// outside its leaf and reported it as VOID, deleting most of a courtyard's shafts.
 #define RB_SUN_NUDGE       1.0f
 #define RB_SUN_MARCH_MAX   32       // cells; a backstop -- geometry terminates far sooner
 
