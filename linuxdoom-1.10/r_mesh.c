@@ -15,9 +15,9 @@
 // GNU General Public License for more details.
 //
 // DESCRIPTION:
-//    DOOM-0008 Stage 1 geometry conversion (see r_mesh.h). Walls come from
-//    segs, floor/ceiling caps from subsectors. Sky-flat surfaces are left out
-//    (a ray miss into the sky environment, not solid geometry).
+//    DOOM-0008 geometry conversion (see r_mesh.h). Walls come from segs,
+//    floor/ceiling caps from subsectors. Sky surfaces go into their own sky
+//    list (emit_sky_wall, emit_sky_cap; DOOM-0141), not the solid mesh.
 //
 //-----------------------------------------------------------------------------
 
@@ -997,23 +997,19 @@ rb_mesh_t* RB_BuildLevelMesh(void)
 
         int bi = (int)(back - sectors);
 
-        // Upper step (front ceiling higher than back). Skipped only when BOTH
-        // ceilings are sky -- DOOM's outdoor height-change hack (r_segs.c:530),
-        // which hides the seam between two open-sky areas of differing heights.
-        // When only the front ceiling is sky (e.g. a doorway cut into an outdoor
-        // wall), the top texture above the opening IS drawn, with the sky
-        // backdrop showing above it; guarding on the front ceiling alone left a
-        // see-through hole there (the missing lintel above E1M1's exit door).
-        // Bottom edge = back ceiling (the door face on a door sector), top edge
-        // = front ceiling -- so a rising door ceiling shrinks this wall.
-        // DOOM-0322: both ceilings sky -> nothing. Classic draws sky in that
-        // gap and lets the taller side show over the lower ceiling; the raised
-        // lid gives the 3D view the same (RB_UpperStepKind, sky_seal.h).
-        // DOOM-0500: built whichever ceiling is higher now. The bottom edge is
-        // RB_PLANE_CEIL_STEP, never above the front ceiling, so a step that is
-        // not showing has zero height and grows if a ceiling moves past its
-        // neighbour's (step_wall.h). The sky fill is static, so it keeps the
-        // load-time test.
+        // Upper step: the wall between the two ceilings. RB_UpperStepKind
+        // (sky_seal.h) picks what fills it. Both ceilings sky -> nothing: DOOM's
+        // outdoor height-change hack (r_segs.c), where Classic draws sky in the
+        // gap; the raised lid gives the 3D view the same (DOOM-0322). Otherwise a
+        // top texture is drawn when the side has one -- including when only the
+        // front ceiling is sky, a doorway cut into an outdoor wall (the lintel
+        // above E1M1's exit door) -- else the back ceiling's flat or the sky.
+        // DOOM-0500: built whichever ceiling is higher now. Top edge = front
+        // ceiling; bottom edge = RB_PLANE_CEIL_STEP, never above the front
+        // ceiling, so a step that is not showing has zero height and grows if a
+        // ceiling moves past its neighbour's (step_wall.h), and a rising door
+        // ceiling shrinks it. The sky fill is static, so it keeps the load-time
+        // test.
         {
             fixed_t stepz = RB_UpperStepBottom(front->ceilingheight,
                                                back->ceilingheight);
@@ -2256,8 +2252,9 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
 }
 
 //
-// Atlas packing. Each tile is a wall texture (id = texnum) or a flat
-// (id = numtextures + flatnum). Tiles are placed by a simple shelf packer into
+// Atlas packing. Each tile is a wall texture (id = texnum), a flat
+// (id = numtextures + flatnum) or a sprite lump (id = numtextures + numflats +
+// sprite lump index). Tiles are placed by a simple shelf packer into
 // a fixed-width atlas that grows in height; a tile never bleeds into its
 // neighbour because the shader wraps UVs strictly within [origin, origin+size)
 // and samples nearest, so no inter-tile padding is needed.

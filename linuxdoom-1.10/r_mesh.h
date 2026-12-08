@@ -118,9 +118,7 @@ typedef struct
                               // Ordinary ammo pickups are neither and stay dark. Only
                               // these self-glow + cast NEE light in the path tracer; the
                               // per-texel value mask then localises the glow to the
-                              // sprite's bright pixels. (The second half was missing
-                              // until DOOM-0406, though the setting site's own comment
-                              // had it right.)
+                              // sprite's bright pixels.
 #define RB_MESH_BLOB    0x80  // DOOM-0170 L2d: blob-shadow decal — a horizontal quad on
                               // the floor under a Thing, drawn by blob.frag as a soft
                               // dark radial oval (u,v carry [-1,1] radial coords). Uses

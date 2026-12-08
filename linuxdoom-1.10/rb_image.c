@@ -13,12 +13,8 @@
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG            /* v1 ships PNG heroes/derived only */
-/* NOTE: deliberately NOT defining STBI_NO_STDIO. stb_image guards its file-path
-   loader (stbi_load(path, ...)) with `#ifndef STBI_NO_STDIO` — merely defining
-   the macro, even to 0, satisfies that guard and strips the function out. The
-   brief's original `#define STBI_NO_STDIO 0` therefore failed to compile
-   (`stbi_load` not declared); omitting the define entirely is stb's documented
-   way to keep stdio support (the default). */
+/* Do NOT define STBI_NO_STDIO, not even to 0: stb_image tests it with #ifndef,
+   so any definition strips out the file-path loader stbi_load(path, ...). */
 /* STBI_ONLY_PNG leaves two int-overflow helpers (stbi__mul2shorts_valid /
    stbi__addints_valid) compiled-but-unused, so vendored stb_image.h trips
    -Wunused-function under -Wall. We don't edit vendored code (dependency rule),

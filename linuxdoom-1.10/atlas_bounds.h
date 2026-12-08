@@ -3,17 +3,8 @@
 // r_mesh.c packs every wall texture, flat and sprite into one CPU-side atlas and
 // the Vulkan back-end then cuts each tile back out as its own image. A tile's
 // size is whatever the WAD's texture definition or patch header says, and a WAD
-// is untrusted input (docs/standards/security.md). Two things went wrong:
-//
-//   1. Width was clamped to the atlas width; height was only kept above zero.
-//      A header may declare a height up to 32767, which became an image taller
-//      than a device need accept -- invalid usage at vkCreateImage, not a
-//      failure the driver has to report.
-//
-//   2. The packer summed shelf heights with no ceiling. The blitters index the
-//      atlas as (row * width) in int, so a few dozen maximum-size tiles pushed
-//      that product past INT_MAX and the write landed before the buffer -- after
-//      a calloc of several gigabytes had already been asked for.
+// is untrusted input (docs/standards/security.md), so both a tile's size and
+// the atlas's height are capped; each limit's reason is beside its macro below.
 //
 // The decisions live here, rather than inline in r_mesh.c, so
 // tests/atlas_bounds_test.cpp can hold the boundary cases against them with no
@@ -25,8 +16,9 @@
 #define RB_ATLAS_WIDTH		2048
 
 // The tallest tile kept. 4096 is the smallest maxImageDimension2D a Vulkan
-// device may report, so a tile this size is a valid image everywhere; the
-// tallest stock DOOM texture is far below it.
+// device may report, so a tile this size is a valid image everywhere (a header
+// may declare up to 32767, which no device need accept); the tallest stock DOOM
+// texture is far below it.
 #define RB_ATLAS_MAX_TILE_H	4096
 
 // The most rows the atlas may reach. With RB_ATLAS_WIDTH this is 512 MiB of

@@ -19,11 +19,10 @@
 //    renderer_backend_t seam (DOOM-0026). See docs/specs/DOOM-0008-3d-renderer.md
 //    and ADR docs/decisions/0001-renderer-language-and-api.md.
 //
-//    Built up incrementally. So far: the headless tier probe (RT3D / Raster3D
-//    / Classic), the Vulkan device + swapchain, and a depth-buffered raster
-//    pass that draws the converted level mesh (r_mesh.c) from the player's
-//    camera with simple bring-up shading. Materials/textures, sprites, the UI
-//    composite, and the path tracer land in following increments.
+//    Holds the headless tier probe, the Vulkan device and swapchain, the
+//    rasterised view (materials, sprites, light grid, bloom, the 2D overlay
+//    composite) and the ray-traced view (path tracer, SVGF denoiser, TAAU
+//    upscale, bloom), plus the level and HD-art loaders that feed both.
 //
 //-----------------------------------------------------------------------------
 
@@ -327,15 +326,12 @@ extern "C" int RB_VulkanProbe(void)
 
 //=============================================================================
 //
-// DOOM-0008 Stage 1 — Vulkan device + swapchain + raster primary visibility.
+// Vulkan device, swapchain and the two 3D views.
 //
 // The C++ side of the renderer_backend_t seam (DOOM-0026) for the RB_RT3D /
-// RB_RASTER3D slots. It recreates the SDL window as a Vulkan window, owns a
-// surface + swapchain + depth buffer, and draws the converted level mesh
-// (r_mesh.c) in a depth-buffered render pass from the player's camera, then
-// presents. Materials/textures, sprites, the UI composite, and the path tracer
-// land in following increments — this proves geometry, camera, and the draw
-// loop end to end (the rasterised G-buffer the spec's integrator builds on).
+// RB_RASTER3D slots. It recreates the SDL window as a Vulkan window, owns the
+// surface, swapchain and render targets, and draws each frame either rasterised
+// or path traced, then composites the 2D overlay and presents.
 //
 // Once Available() has reported a tier usable, a later failure is a genuine bug
 // (not a capability gap), so these abort loudly via I_Error rather than
@@ -940,7 +936,7 @@ struct VulkanState
     VkDeviceMemory             tlasBuildScratchMem = VK_NULL_HANDLE;
 
     // DOOM-0141: RT-only sky backdrop. A STATIC BLAS over the level's sky ceilings/
-    // borders (rb_mesh_t.sky), on a 3rd TLAS instance (custom index 2, mask 0x04)
+    // borders (rb_mesh_t.sky), on TLAS instance 1 (custom index 2, mask 0x04)
     // that ONLY primary rays see — so it occludes the view like classic DOOM's sky
     // without casting shadows or perturbing the GI bake (both cull to mask 0x01).
     // The vert buffer is created in RB_Vulkan_BuildLevel (with g.vbuf); the BLAS in
@@ -1248,7 +1244,7 @@ struct VulkanState
     // (per level); rejectBuf is the WAD REJECT visibility bitmatrix packed as uint
     // words (per level); emitSecBuf is per-emitter sector, host-visible + refilled
     // each frame alongside emitBuf (static records carry a 0xFFFFFFFF sentinel = no
-    // cull). numSectors gates the shader cull (0 = no REJECT lump -> cull off).
+    // cull). numSectors gates the shader cull (0 = cull off, e.g. before any level).
     VkBuffer       subSecBuf     = VK_NULL_HANDLE;
     VkDeviceMemory subSecMem     = VK_NULL_HANDLE;
     VkBuffer       rejectBuf     = VK_NULL_HANDLE;
@@ -1267,7 +1263,7 @@ struct VulkanState
     VkDeviceMemory lightMem    = VK_NULL_HANDLE;
     void*          lightMapped = nullptr;
     std::vector<rb_probe_t> subCentroid;         // per-subsector centroid (light facing)
-    std::vector<int32_t>    subSecSector;        // per-subsector sector (raster light clusters; empty = no REJECT lump)
+    std::vector<int32_t>    subSecSector;        // per-subsector sector (raster light clusters; empty = cull off)
     // The static part, rebuilt by RebuildStaticLightGrid only when the static set changes
     // (it is camera- and frame-invariant), and copied into a slot only when that slot
     // holds an older generation.
@@ -1486,7 +1482,7 @@ static uint32_t FogStrength()
 // DOOM-0331 L1: bloom strength dial (persisted as rt_bloom; menu row only, no debug
 // key -- see the spec's §9). 0 = Off, 1 = Low, 2 = Medium, 3 = High. Default 2, so the
 // effect ships visible (§3 decision 4) and is pinned in the -shotverify block below.
-// Nothing reads this yet: L1 is the dial doing nothing, and the passes arrive at L2/L3.
+// Read only through CurrentBloomPreset, which clamps it.
 extern "C" { int rb_bloom = 2; }
 
 // DOOM-0331 §4.5: the ONE place the bright-pass tuning lives. Both chains read this
@@ -1516,12 +1512,6 @@ static const struct BloomPreset { float threshold, knee, intensity; } kBloomPres
     { 1.35f, 0.35f, 0.39f },   // High    ramp starts 1.00 (on the floor)
 };
 
-// §4.5: rb_bloom is clamped at EVERY site that indexes an array with it -- ~/.doomrc is
-// hand-editable and `rt_bloom 9` would otherwise read past this four-entry table. The
-// menu already guards its own bloomNames[] lookup, the way fogNames does; this is the
-// engine-side guard, in the shape rb_renderscale already uses here. It arrived at L2 with
-// its first reader (the bright pass's push constants) rather than at L1, where it would
-// have been an accessor with no caller. DOOM-0345's chain is the second reader.
 // DOOM-0331 10 Q3 -- the named per-chain scale (DOOM-0345 INV-8), answering the user's
 // 2026-08-20 look call: the traced view glowed and the rasterised one did not, and the
 // cause measured as the CHAIN rather than the HD art. The two chains carry different
@@ -1589,6 +1579,11 @@ static const float kAmbientSectorMax = 0.75f;
 // the same test.
 static const float kGiBounceStrength = 1.0f;
 
+// §4.5: rb_bloom is clamped at EVERY site that indexes an array with it -- ~/.doomrc is
+// hand-editable and `rt_bloom 9` would otherwise read past kBloomPresets. The menu
+// guards its own bloomNames[] lookup, the way fogNames does; this is the engine-side
+// guard, and both bloom chains (the rasterised bright pass and DOOM-0345's traced chain)
+// read the table only through it.
 static const BloomPreset& CurrentBloomPreset()
 {
     const int i = rb_bloom < 0 ? 0 : (rb_bloom > 3 ? 3 : rb_bloom);
@@ -1935,13 +1930,13 @@ void CreateSwapchain()
     Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, g.surface, &caps),
           "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
 
-    // Surface format: prefer 8-bit BGRA *UNORM* (not _SRGB). The bring-up shader
-    // writes DOOM's palette colours, which are already display-encoded (sRGB)
-    // values; a _SRGB swapchain would apply the sRGB transfer a second time and
-    // wash the image out (and lift the dark background to a glowing grey). A
+    // Surface format: prefer 8-bit BGRA *UNORM* (not _SRGB). Everything written here
+    // is already display-encoded: DOOM's palette colours are sRGB values, and both 3D
+    // views tonemap and encode their linear radiance first (rt_tonemap.comp,
+    // composite.frag). A _SRGB swapchain would apply the sRGB transfer a second time
+    // and wash the image out (and lift the dark background to a glowing grey). A
     // UNORM swapchain presents our bytes as-is, matching the software renderer's
-    // output exactly. The scene-linear workflow + a real tonemap (writing linear
-    // radiance into an _SRGB target) arrives with the path tracer (DOOM-0009).
+    // output exactly.
     uint32_t fn = 0;
     Check(vkGetPhysicalDeviceSurfaceFormatsKHR(g.phys, g.surface, &fn, nullptr),
           "vkGetPhysicalDeviceSurfaceFormatsKHR(count)");
@@ -2010,8 +2005,8 @@ void CreateSwapchain()
     sci.imageColorSpace = fmt.colorSpace;
     sci.imageExtent = g.extent;
     sci.imageArrayLayers = 1;
-    // TRANSFER_DST so the clear path can vkCmdClearColorImage directly; later
-    // increments add COLOR_ATTACHMENT for the G-buffer/composite passes.
+    // TRANSFER_DST for the traced view's blit and the clear path; COLOR_ATTACHMENT for
+    // the render passes that draw into it (raster view, composite, 2D overlay).
     sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     // DOOM-0491's gamma pass and DOOM-0294's developer screenshot read the finished
     // swapchain image back, which needs TRANSFER_SRC. The spec does not guarantee a surface
@@ -2131,7 +2126,8 @@ void CreateCommandsAndSync()
     Check(vkCreateSemaphore(g.device, &semci, nullptr, &g.imageAvailable), "vkCreateSemaphore");
     CreateRenderFinishedSemaphores();   // one per swapchain image (g.images is up)
 
-    // Created signalled so the first frame's wait passes (single frame in flight).
+    // Created signalled so the first frame's wait passes. One fence, so the GPU runs one
+    // frame at a time; kFramesInFlight's two slots are CPU build-ahead only (see there).
     VkFenceCreateInfo fci = {};
     fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
@@ -2695,8 +2691,8 @@ void BuildAccelerationStructures()
     VkAccelerationStructureBuildGeometryInfoKHR tbgi = {};
     tbgi.sType         = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
     tbgi.type          = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-    // No ALLOW_UPDATE: the TLAS is fully rebuilt each traced frame (cheap for 2
-    // instances) so the sprite instance's BLAS extents are always current.
+    // No ALLOW_UPDATE: the TLAS is fully rebuilt each traced frame (cheap for at most
+    // kMaxTlasInstances) so the sprite instance's BLAS extents are always current.
     tbgi.flags         = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
     tbgi.mode          = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
     tbgi.geometryCount = 1;
@@ -2810,8 +2806,9 @@ void RecordRefitAS(VkCommandBuffer cb)
 // DOOM-0100: record this frame's sprite BLAS rebuild + TLAS rebuild into g.cmd,
 // before the trace dispatch. The host has already filled g.sprWorldBuf (the
 // billboards) and set g.sprWorldVertCount this frame. When sprites are present we
-// (re)build the throwaway sprite BLAS over them and add it to the TLAS as instance
-// 1 (mask 0x02); otherwise the TLAS is rebuilt with the world instance only. A
+// (re)build the throwaway sprite BLAS over them and add it to the TLAS in the slot
+// after the static instances (mask 0x02); otherwise the TLAS is rebuilt with the
+// static instances only. A
 // barrier orders each AS write before its reader (TLAS reads the BLAS extents; the
 // compute trace reads the TLAS). Returns nothing: no caller needed the instance
 // count it used to return (DOOM-0411).
@@ -3043,9 +3040,9 @@ static inline double CpuNowMs()
 // RtPushConstants struct RecordRtTrace fills must be the same number (DOOM-0669).
 static constexpr uint32_t kRtPushBytes = 256;
 
-// Build the once-per-run compute pipeline: a descriptor set (TLAS + storage
-// image), a kRtPushBytes push-constant range (laid out below), and the
-// pathtrace.comp megakernel. RT-only; never called without it.
+// Build the once-per-run compute pipeline: four descriptor sets (listed below), a
+// kRtPushBytes push-constant range, and the pathtrace.comp megakernel. RT-only;
+// never called without it.
 
 void CreateRtComputePipeline()
 {
@@ -3093,22 +3090,15 @@ void CreateRtComputePipeline()
 
     CreateComputeSets(binds, 8, "rt", &g.rtDsLayout, &g.rtDsPool, { &g.rtDs });
 
-    // Push constant: 4x vec4 (camera) + 5x uvec4 (mode/w/h/numWall, emitter+probe
-    // counts, verify seed/spp/estimator, DOOM-0100 sprite base + omni-emitter start +
-    // DOOM-0119 REJECT sector count + DOOM-0141 sky id, DOOM-0179 grime-overlay id) +
-    // 9x uint64 (vertex / emitter / Le / probe-cache / tri-subsector / sprite-vert +
-    // DOOM-0119 subsector-sector / emitter-sector / reject-matrix addresses) = 216 bytes,
-    // + DOOM-0183 misc6 (8-byte std430 pad + uvec4) = 240 bytes, + DOOM-0273 misc7 (uvec4)
-    // = 256 bytes = kRtPushBytes, which RecordRtTrace static_asserts
-    // sizeof(RtPushConstants) against — a short range silently drops the trailing
-    // fields, so the verify struct's 184-byte push (RB_RtVerify, which mirrors misc4/misc5
-    // as padding) is a valid PREFIX of this 256-byte range. AT the 256-byte device limit.
-    // Three sets: 0 = RT (TLAS + output image), 1 = the raster materials set
+    // Push constant: RtPushConstants (laid out in RecordRtTrace, which static_asserts
+    // its size against kRtPushBytes — a short range silently drops the trailing fields).
+    // RB_RtVerify's smaller push is a valid PREFIX of it. AT the 256-byte device limit.
+    // Four sets: 0 = RT (TLAS + output image), 1 = the raster materials set
     // (g.dsLayout: PLAYPAL LUT + bindless material array), reused verbatim so the
     // textured trace (step 3a) decodes surfaces with no parallel material path,
     // 2 = the SVGF denoiser G-buffer (step 6; mode 6 writes its feed half). The
     // megakernel statically references set 2 (mode 6), so EVERY dispatch of this
-    // pipeline must bind all three sets — RecordRtTrace + RB_RtVerify both do.
+    // pipeline must bind every set — RecordRtTrace + RB_RtVerify both do.
     // g.dsLayout + g.svgfDsLayout are created before this (Init order).
     // DOOM-0042: set 3 = the HD PBR material set (control SSBO + bindless RGBA8 array).
     VkDescriptorSetLayout setLayouts[4] = { g.rtDsLayout, g.dsLayout, g.svgfDsLayout, g.hdSetLayout };
@@ -3921,21 +3911,26 @@ static uint16_t FloatToHalf(float f)
 //   .a  zHi -- highest, before a solid ceiling stops it          (DOOM-0289)
 // Swap .b and .a and every cell reads as never-sunlit, since the shader's test becomes
 // `p.z >= zHi && p.z <= zLo`.
+// Half-floats per cell in the seep staging buffer: the four above, then the one
+// sky-visibility channel after every cell's seep (UploadSeepField sizes it).
+static constexpr size_t kSeepChannels   = 4;
+static constexpr size_t kSkyVisChannels = 1;
 static void PackSeepTexels(uint16_t* dst)
 {
     const size_t n = (size_t)g.seepW * (size_t)g.seepH;
     for (size_t i = 0; i < n; i++)
     {
-        dst[i * 4 + 0] = FloatToHalf(g.seepCur[i]);   // RB_SEEP_DMAX = "unreachable"
-        dst[i * 4 + 1] = FloatToHalf(g.seepSky[i]);   // 0 = "roofed"
-        dst[i * 4 + 2] = FloatToHalf(g.seepZLo[i]);
-        dst[i * 4 + 3] = FloatToHalf(g.seepZHi[i]);   // zHi < zLo = "the sun never gets here"
+        uint16_t* t = dst + i * kSeepChannels;
+        t[0] = FloatToHalf(g.seepCur[i]);   // RB_SEEP_DMAX = "unreachable"
+        t[1] = FloatToHalf(g.seepSky[i]);   // 0 = "roofed"
+        t[2] = FloatToHalf(g.seepZLo[i]);
+        t[3] = FloatToHalf(g.seepZHi[i]);   // zHi < zLo = "the sun never gets here"
     }
 }
 
 // DOOM-0011 L1d: (re)upload the outdoor-proximity seep field and re-point set 0's
-// bindings 4 and 5 at it. Called once at pipeline creation with a 1x1 placeholder
-// -- the descriptors have to be valid before the first dispatch, and the first level
+// bindings 4 and 5 at it, and binding 7 at DOOM-0651's sky-visibility image. Called
+// once at pipeline creation with a 1x1 placeholder -- the descriptors have to be valid before the first dispatch, and the first level
 // is not built until later -- then again from RB_Vulkan_BuildLevel with the real
 // field. `f` may be null, which means "use the placeholder": every cell reads
 // RB_SEEP_DMAX and "roofed", so the seep contributes nothing and every fog sample
@@ -4039,8 +4034,10 @@ void UploadSeepField(rb_seep_t* f)
     if (g.seepStaging)    { vkDestroyBuffer(g.device, g.seepStaging, nullptr); g.seepStaging = VK_NULL_HANDLE; }
     if (g.seepStagingMem) { vkFreeMemory(g.device, g.seepStagingMem, nullptr); g.seepStagingMem = VK_NULL_HANDLE; }
     {
-        // Four channels of seep, then DOOM-0651's one channel of visibility.
-        const VkDeviceSize bytes = (VkDeviceSize)w * h * 5 * sizeof(uint16_t);
+        // The staging layout: kSeepChannels half-floats per cell of seep (PackSeepTexels),
+        // then kSkyVisChannels of DOOM-0651's visibility (RecordSeepRefresh).
+        const VkDeviceSize bytes =
+            (VkDeviceSize)w * h * (kSeepChannels + kSkyVisChannels) * sizeof(uint16_t);
         CreateRtBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        &g.seepStaging, &g.seepStagingMem, "seep staging");
@@ -4136,11 +4133,13 @@ void UploadSeepField(rb_seep_t* f)
 
 // DOOM-0281: keep the seep field honest while the map moves.
 //
-// Three jobs, in order: re-flood when an opening has flipped since the last flood;
-// re-march DOOM-0289's sun clearance when a plane moved without flipping anything;
-// then ease what the GPU is sampling toward the new answer and copy it into the live
-// image. All three are skipped outright on a map where nothing has moved, which is
-// nearly every frame.
+// Five jobs, in order: bake DOOM-0651's sky visibility (BuildSkyVis, CPU) when it is
+// stale and the room light is off, and copy it to its image; re-flood when an opening
+// has flipped since the last flood; re-march DOOM-0289's sun clearance when a plane
+// moved without flipping anything; re-bake DOOM-0296's fog-light grid
+// (BuildFogLightGrid, CPU) once the moving planes settle; then ease what the GPU is
+// sampling toward the new answer and copy it into the live image. The seep jobs are
+// skipped outright on a map where nothing has moved, which is nearly every frame.
 //
 // The two halves have different triggers and different update rules, and mixing them
 // up is the defect DOOM-0289 had to fix here: the seep is CONNECTIVITY-keyed and EASES
@@ -4224,10 +4223,10 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     {
         g.skyVisDirty = false;
         const size_t n   = (size_t)g.seepW * g.seepH;
-        uint16_t*    dst = (uint16_t*)g.seepStagingMapped + n * 4;
+        uint16_t*    dst = (uint16_t*)g.seepStagingMapped + n * kSeepChannels;
         for (size_t i = 0; i < n; i++)
             dst[i] = FloatToHalf(g.seepVis[i]);
-        RecordSeepStagingCopy(cb, g.skyVisImage, (VkDeviceSize)n * 4 * sizeof(uint16_t));
+        RecordSeepStagingCopy(cb, g.skyVisImage, (VkDeviceSize)n * kSeepChannels * sizeof(uint16_t));
     }
 
     // DOOM-0289. Declared OUTSIDE the dirty block: a multi-frame ease still needs its
@@ -5011,17 +5010,6 @@ void CreateRenderPass()
               "vkCreateRenderPass(ao)");
     }
 
-    // DOOM-0094: a LOAD-variant for the path-traced present path. RecordRtTrace blits
-    // the traced world to the swapchain and leaves it in PRESENT_SRC; this pass LOADs
-    // that colour (loadOp=LOAD, initialLayout PRESENT_SRC) and draws the weapon + the
-    // 2D overlay on top, handing the image back in PRESENT_SRC. Depth is still cleared
-    // (the weapon is a screen-space psprite that always sits on top). Same attachment
-    // formats, so it is render-pass-compatible with g.framebuffers and the pipelines.
-    // DOOM-0115 family 2: only the loadOp/initialLayout may differ here — those two
-    // are the exemptions compatibility allows. `dep` is deliberately left UNTOUCHED
-    // (it already carries the TRANSFER src that orders the incoming blit); mutating
-    // it here is what made this pass incompatible with the framebuffers/pipelines
-    // it is used with.
     // DOOM-0379: the melt's capture pass, renderPass's twin drawn into g.wipeImage, so the
     // composite and weapon pipelines built for renderPass draw in it. Colour stays in
     // COLOR_ATTACHMENT on both sides and RecordWipeCapture moves it, explicitly, before
@@ -5038,6 +5026,18 @@ void CreateRenderPass()
               "vkCreateRenderPass(wipe)");
     }
 
+    // DOOM-0094: a LOAD-variant for the path-traced present path. RecordRtTrace blits
+    // the traced world to the swapchain and leaves it in PRESENT_SRC; this pass LOADs
+    // that colour (loadOp=LOAD, initialLayout PRESENT_SRC) and draws the weapon + the
+    // 2D overlay on top, handing the image back in PRESENT_SRC. Depth is still cleared
+    // (the weapon is a screen-space psprite that always sits on top). Same attachment
+    // formats, so it is render-pass-compatible with g.framebuffers and the pipelines.
+    // DOOM-0115 family 2: only the loadOp/initialLayout may differ here — those two
+    // are the exemptions compatibility allows. `dep` is deliberately left UNTOUCHED
+    // (it already carries the TRANSFER src that orders the incoming blit); mutating
+    // it here is what made this pass incompatible with the framebuffers/pipelines
+    // it is used with.
+    // att[0] is changed IN PLACE, on purpose: this is the last pass built from it.
     att[0].loadOp        = VK_ATTACHMENT_LOAD_OP_LOAD;
     att[0].initialLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;   // keep the blitted trace
     Check(vkCreateRenderPass(g.device, &rpci, nullptr, &g.rtOverlayPass),
@@ -5127,9 +5127,10 @@ static uint32_t BindlessMaterialCount()
     return (uint32_t)(pal + surf + 2 <= SampledImageRoom() ? pal + surf : pal);
 }
 
-// Descriptor set 0 for the materials pass: the paletted atlas, the PLAYPAL LUT,
-// and the per-id atlas-rect storage buffer. Plus the nearest/clamped sampler
-// shared by both images (the shader wraps UVs itself, so addressing is clamp).
+// Creates the raster materials set layout (g.dsLayout: PLAYPAL LUT, HUD overlay, the
+// bindless material array), four samplers (nearest/repeat texSampler, linear hdSampler
+// and hdAnisoSampler, linear/clamp compositeSampler), the composite and SSAO descriptor
+// layouts with their sets and pipeline layouts, and the shadow-map descriptor layout.
 void CreateDescriptors()
 {
     // Three bindings: PLAYPAL LUT (0) + HUD/menu overlay (1) are single images the
@@ -6244,9 +6245,12 @@ static void ForceLiquidEmissive(const rb_atlas_t* a, std::vector<float>& out)
 // Fill out[3*n] with each material's emitted radiance Le (linear RGB). The per-tile
 // derivation (bright-texel colour + the near-fullbright peak-region emitter gate)
 // lives in emissive_derive.h so it is shared with tests/emissive_derive_test.cpp;
-// this just decodes the palette once and walks every atlas tile through it. The id
-// ordering matches RB_BuildAtlas (walls, then flats, then sprites), so the shader
-// indexes Le by the same unified id the textured decode uses.
+// this decodes the palette once and walks every atlas tile through it. On the way it
+// applies the overrides: walls emit only if on the curated wall-light list (DOOM-0307),
+// scaled by their cast strength (DOOM-0511); then nukage/lava get their forced glow
+// (ForceLiquidEmissive, which also refills g.liquidMatIds) and the GATE1-3 teleporter
+// flats theirs (DOOM-0660). The id ordering matches RB_BuildAtlas (walls, then flats,
+// then sprites), so the shader indexes Le by the same unified id the textured decode uses.
 static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out)
 {
     const int n = a->numwall + a->numflat + a->numsprite;
@@ -7206,26 +7210,22 @@ static void FlushMenuText()
         }
     }
 
-    // DOOM-0206 (L2 review fix): consume-and-reset. rb_menu_text_active is a per-frame gate that
-    // m_menu.c sets to 1 only on a frame it actually queued a dim/text draw; resetting it here
-    // (the path that actually drew) rather than every frame means the NEXT frame's gate value
-    // reflects only what THAT frame's M_Drawer call decided. So the frame after the menu closes
-    // -- where M_Drawer doesn't run at all -- sees the gate already 0 and this function's early
-    // return above skips the draw, and the dim disappears immediately instead of sticking.
+    // DOOM-0206: the gate is reset here, where it drew, so a closed menu stops drawing on the
+    // next frame. rb_menu_text_active is a per-frame gate m_menu.c sets to 1 only on a frame
+    // it queued a dim/text draw. The frame after the menu closes -- where M_Drawer does not run
+    // at all -- sees the gate already 0, the early return above skips the draw, and the dim
+    // disappears at once instead of sticking.
     rb_menu_text_active = 0;
 }
 
 // ===========================================================================
-// DOOM-0042 — Ultra HD PBR material loader (walls + flats, RT view).
+// DOOM-0042 — Ultra HD PBR material loader: walls and flats, plus DOOM-0539's pickup
+// models, which take control rows of their own. Other sprites stay paletted.
 //
-// A parallel bindless RGBA8 PBR image array + a per-material control SSBO live in
-// a NEW descriptor set (set 3 of the RT pipeline) beside the R8 paletted array
-// (set 1). The hit shader (DOOM-0042 Task 10) reads the control SSBO to branch
-// paletted-vs-HD per material. This file builds/uploads those resources; the
-// per-frame BIND of set 3 + the shader that samples it land together in Task 10.
-//
-// v1 scope: single-mip images (mip-gen is a fast-follow); walls+flats only (sprites
-// stay paletted).
+// A bindless RGBA8 PBR image array (each image with its mip chain, the whole set held
+// under kHdBudgetMB) and a per-material control SSBO live in their own descriptor set,
+// beside the R8 paletted array: set 3 of the RT pipeline and set 2 of the raster world
+// pipeline. The shaders read the control SSBO to branch paletted-vs-HD per material.
 // ===========================================================================
 
 static const int   kHdMaxImages = 4096;    // bindless image-array upper bound
@@ -7233,10 +7233,11 @@ static const int   kHdMaxImages = 4096;    // bindless image-array upper bound
 // several tiles so a long wall stops repeating needs the width, and 1024 halved it silently.
 // kHdBudgetMB still bounds the total.
 static const int   kHdMaxEdge   = 4096;
-// Largest HD source image decoded at all. The clamp above runs AFTER the decode, which
-// allocates the full image first: a 2^24-px PNG (stb's own limit) would ask for ~2 GB
-// for a moment. 4096 bounds that at 64 MB and still admits 4K source art (user decision
-// 2026-10-27).
+// Largest HD source image edge decoded at all. The clamp above runs AFTER the decode,
+// which allocates the full image first, and stb's own limits (2^24 px per edge, an
+// int-sized total) would let one PNG ask for up to ~2 GB for a moment. 4096 per edge
+// bounds that at 64 MB (4096 x 4096 x 4 bytes) and still admits 4K source art (user
+// decision 2026-10-27).
 static const int   kHdSourceMaxEdge = 4096;
 static const float kHdBudgetMB  = 1024.0f; // per-map VRAM ceiling (DOOM-0042 spec; DOOM-0626)
 
@@ -7306,7 +7307,8 @@ static float HdRgbaMB(int w, int h)
 }
 
 // Resolve a DOOM material name to its unified bindless id (walls direct, flats after
-// numWall). Sprites are excluded from v1 HD. Mirrors r_vulkan.cpp's id math (:5098).
+// numWall), the same id order as RB_BuildAtlas. A sprite name resolves to nothing; models
+// get their rows in LoadHdMaterials.
 // Every match, not the first (DOOM-0410): a name that is both a wall texture and a flat
 // gets HD on both, as the spec says. Returns the count; 0 = not in this WAD.
 static int ResolveDoomName(const char* name, int* out_ids, int max_ids)
@@ -7321,7 +7323,7 @@ static int ResolveDoomName(const char* name, int* out_ids, int max_ids)
         int flatIdx = lump - firstflat;
         if (flatIdx >= 0 && flatIdx < numflats) out_ids[cnt++] = g.matNumWall + flatIdx;  // flat
     }
-    return cnt;                                                  // 0: not in this WAD (sprite: v1 skips)
+    return cnt;                                                  // 0: not in this WAD, or a sprite
 }
 
 // Free the per-level HD GPU resources (pool/set, images, control buffer). Keeps
@@ -8042,6 +8044,8 @@ extern "C" void RB_Vulkan_TierChanged(void)
         g.hdBuilt = false;
     }
     // DOOM-0541: only Ultra's walls have real depth, so the level's mesh differs by tier.
+    // Not cheap: with relief art loaded, every tier change waits for the device to go
+    // idle and rebuilds the whole level (mesh, acceleration structures, bakes).
     if (g.levelMesh && RB_WallReliefLoaded())
         RB_Vulkan_BuildLevel();
 }
@@ -8310,13 +8314,6 @@ static const float    RASTER_PICKUP_LIGHT_REACH       = 96.0f;
 // floor lamps stand 16 units from their walls. Stored negative: see dynReach below.
 static const float    RASTER_LAMP_POOL_REACH          = 160.0f;
 
-// DOOM-0084: each frame, scan this frame's world-sprite billboards (already
-// built into g.sprWorldCpu, DOOM-0100 and DOOM-0569) for emissive ones — a sprite
-// whose material has a non-zero Le (the same area-weighted bright-texel mean that
-// flags emissive lamp/computer textures, so TLMP/TLP2 floor lamps, candelabra and
-// burning barrels qualify automatically, no hand-kept name list). Append each
-// emissive sprite's two quad triangles as NEE area emitters so it pools light +
-// casts world-occluded shadows onto its surroundings, then re-finalise the list.
 // DOOM-0084: one sprite or model-light triangle as an omni emitter record (14 floats) and
 // its power weight. False when it is no light: not flagged emissive, a billboard whose model
 // casts instead, or a picture with no Le. The frame's sprite lights and the bake's light
@@ -8369,6 +8366,13 @@ static bool AppendSpriteEmitter(const rb_vertex_t* tri, std::vector<float>& emit
     return true;
 }
 
+// DOOM-0084: each frame, scan this frame's world-sprite billboards (already
+// built into g.sprWorldCpu, DOOM-0100 and DOOM-0569) for emissive ones — a sprite
+// whose material has a non-zero Le (the same area-weighted bright-texel mean that
+// flags emissive lamp/computer textures, so TLMP/TLP2 floor lamps, candelabra and
+// burning barrels qualify automatically, no hand-kept name list). Append each
+// emissive sprite's two quad triangles as NEE area emitters so it pools light +
+// casts world-occluded shadows onto its surroundings, then re-finalise the list.
 void BuildDynamicEmitters()
 {
     if (!g.emitMapped || g.matEmissive.empty() || !g.sprWorldMapped || !LightKindOn(LAB_LAMPS))
@@ -8652,8 +8656,9 @@ void BuildEmitterList()
         return;
 
     // Fill the cached static emitter set from the baked mesh. A later switch press
-    // or animated-texture swap re-runs BuildStaticEmitterSet on the LIVE vertex
-    // buffer (g.vbufMapped) so a now-lit switch enters the light set (DOOM-0082).
+    // or animated-texture swap re-runs BuildStaticEmitterSet on the live vertices, read
+    // through g.vbufShadow (the RAM twin of g.vbufMapped, DOOM-0443), so a now-lit switch
+    // enters the light set (DOOM-0082).
     BuildStaticEmitterSet(g.levelMesh->verts, LightLab());
 
     // Host-visible, persistently-mapped emitter buffer sized for the static set plus
@@ -8736,27 +8741,10 @@ static const float    RB_FOG_LIGHT_CUTOFF   = 0.04f;
 static const float    RB_FOG_LIGHT_MAXREACH = 512.0f;
 // DOOM-0330: a pool's intensity is multiplied by this ON THE WAY INTO THE FOG GRID ONLY —
 // the surface's own Le, the NEE direct light and the GI bake all keep the unscaled value.
-//
-// It exists because a point light is the wrong stand-in for a POOL, and the error is
-// one-directional. Measured on E1M1 (the open-sky pool at 1831,-3254): the nukage clusters
-// are not dim and are not starved — 23 of them, the brightest at intensity 12239 against a
-// median light of 6104, reach capped at 512, vis 1.00, and they hold BOTH slots of every
-// cell over and around the pool. Yet the air above them reads grey. Two reasons, and both
-// are geometry rather than tuning:
-//   - Air a few tens of units above a broad flat sheet is inside its near field, where the
-//     real falloff is ~1/d, not the 1/d^2 a point light applies. A torch's air is at its
-//     peak (kTorchSoftR2 caps it); a pool's air is already 100-300 units from every
-//     clustered centroid, so the inverse square has spent most of the light before it gets
-//     there.
-//   - Only kFogLightsPerCell (2) of the 23 pool clusters are summed, and the pool's real
-//     contribution is spread across all of them rather than concentrated in the nearest.
-// Raising kTorchShaftStrength instead would have brightened every torch shaft in the game
-// (its own comment records that constant being calibrated against a median light), so the
-// gain is scoped to the material that is under-read.
-//
-// Calibrated by build A/B at that fixture: the whole term at 1x reads as no glow, 3x as a
-// faint cast on the air just over the pool, 5x as a clear green rise into the fog, 10x as
-// the accentuated look the user named as an ANTI-target. Sits in the muted half of that.
+// A point light under-reads a broad POOL: the air just above the sheet is in its near
+// field (~1/d, not 1/d^2), and only kFogLightsPerCell of its many clusters are summed.
+// Scoped to pools because raising kTorchShaftStrength would brighten every torch shaft.
+// The E1M1 measurements and the 1x/3x/5x/10x calibration are on the DOOM-0330 bullet.
 static const float    RB_FOG_LIGHT_GOO_GAIN = 4.0f;
 // Height above a cell's floor at which visibility is tested. Indoors the fog is a knee-high
 // pool (kFogIndoorPool = 18, an e-fold above the floor), so this is where the air that the
@@ -8812,7 +8800,7 @@ static void RasterLightColour(const float* Le, float reach, float out[3])
 // keys on the triangle's sector, so a raster light's centre stays in its own room instead
 // of averaging across the wall between two; the fog passes false and gets exactly its
 // DOOM-0011 L3 clusters.
-// [0, staticN) only — INV-2. Dynamic sprite emitters (flying fireballs, the muzzle flash,
+// Reads only the static records, [0, staticN) (INV-2). Dynamic sprite emitters (flying fireballs, the muzzle flash,
 // the flashlight) must never scatter, and they are also not knowable at bake time.
 // emitCluster, when given, gets each static emitter's cluster index, -1 for a degenerate
 // triangle (DOOM-0653's per-emitter cluster id).
@@ -8842,7 +8830,8 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
     for (int e = 0; e < staticN; e++)
     {
         const float* rec = &em[(size_t)e * 14];
-        // Record layout (pt_common.glsl:52-56): v0[3] v1[3] v2[3] Le[3] cdf pdf.
+        // Record layout (pt_common.glsl, the "14 floats/record" emitter-list comment):
+        // v0[3] v1[3] v2[3] Le[3] cdf pdf.
         const float e1[3] = { rec[3] - rec[0], rec[4] - rec[1], rec[5] - rec[2] };
         const float e2[3] = { rec[6] - rec[0], rec[7] - rec[1], rec[8] - rec[2] };
         float nx = e1[1] * e2[2] - e1[2] * e2[1];
@@ -8871,9 +8860,6 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
             { nx = -nx; ny = -ny; nz = -nz; }
         }
 
-        // Le is RADIANCE (emissive_derive.h: palette mean x kEmissiveScale). A point
-        // light wants INTENSITY, which is radiance x area — so a big light panel really
-        // does glow more than a small one, without a size dial to set.
         const int64_t kx = (int64_t)floorf(cx / lattice);
         const int64_t ky = (int64_t)floorf(cy / lattice);
         const int64_t kz = (int64_t)floorf(cz / lattice);
@@ -8906,6 +8892,9 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         RasterLightColour(&rec[9], 0.0f, col);
 
         RbLightCluster& L = out[(size_t)ci];
+        // Le is RADIANCE (emissive_derive.h: palette mean x kEmissiveScale). A point
+        // light wants INTENSITY, which is radiance x area — so a big light panel really
+        // does glow more than a small one, without a size dial to set.
         L.x  += cx * a;  L.y += cy * a;  L.z += cz * a;   // area-weighted centroid
         for (int k = 0; k < 3; k++)
         {
@@ -9583,10 +9572,6 @@ void UploadFogLightGrid(const std::vector<float>& grid, uint32_t cells)
     vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
 }
 
-// Bake the per-cell torch list for the current level and upload it. Runs once per level,
-// after both the seep field (which owns the grid and its per-cell geometry) and the static
-// emitter set exist. Safe to call with neither: it uploads an empty grid, and the shader's
-// reach == 0 test then skips every slot, so the fog is exactly its pre-L3 self.
 // DOOM-0651: bake g.seepVis, how much outdoor air each seep cell can see
 // (RB_SkyVisCell). The fog's sky light is graded by the seep distance, which follows
 // open space round corners; this is the line-of-sight half. Open-sky cells read 1.
@@ -9649,6 +9634,10 @@ void BuildSkyVis()
     fflush(stdout);
 }
 
+// Bake the per-cell torch list for the current level and upload it. Runs at level load,
+// and again from RecordSeepRefresh once moving planes settle (DOOM-0296), after both the seep field (which owns the grid and its per-cell geometry) and the static
+// emitter set exist. Safe to call with neither: it uploads an empty grid, and the shader's
+// reach == 0 test then skips every slot, so the fog is exactly its pre-L3 self.
 void BuildFogLightGrid()
 {
     const rb_seep_t* f = g.seepField;
@@ -10526,20 +10515,19 @@ void BuildProbes()
     // (same order as the probes/tri_ss above), and reject is the WAD REJECT bitmatrix
     // uploaded as uint words (the shader extracts the byte then the bit). The
     // megakernel skips an omni sprite light whose sector this hit's sector provably
-    // can't see. Left disabled (numSectors 0) when the level has no REJECT lump.
+    // can't see. A level with no REJECT lump gets an all-zero matrix (DOOM-0370), so
+    // the cull runs and culls nothing.
     int rejectBytes = 0;
     const unsigned char* reject = RB_RejectMatrix(&rejectBytes);
     const int numSec = RB_NumSectors();
-    // The matrix must be big enough for the sector count it is indexed with. Both
-    // readers below address it as bit (secA * numSec + secE) -- the CPU cull at
-    // BuildRasterPointLights and the megakernel over the uploaded copy -- so a REJECT
-    // lump shorter than numSec^2 bits reads past the end of a PU_LEVEL allocation on
-    // the CPU and past the buffer on the GPU. The lump's length is attacker-controlled
-    // (it is whatever the PWAD says), and nothing upstream ties it to numSec: a 5000-
-    // sector map shipping an 8-byte REJECT is a well-formed WAD. Size is checked in
-    // 64-bit so the product itself cannot overflow the comparison. Too small = leave
-    // the cull off (numSectors stays 0), which is the same path a REJECT-less level
-    // already takes and costs only the cull's speed-up.
+    // The matrix must be big enough for the sector count it is indexed with: both readers
+    // below address it as bit (secA * numSec + secE) -- the CPU cull at
+    // BuildRasterPointLights and the megakernel over the uploaded copy -- so a short
+    // matrix would be read past its end. Since DOOM-0370, P_SetupLevel allocates the full
+    // matrix (a short or missing lump is zero-filled) and RB_RejectMatrix reports that
+    // size, so this check cannot fail today; it stays as the readers' own guard in case
+    // either changes. Checked in 64-bit so the product cannot overflow the comparison.
+    // Too small = leave the cull off (numSectors stays 0), costing only its speed-up.
     const long long rejectNeed = ((long long)numSec * (long long)numSec + 7) / 8;
     if (reject && numSec > 0 && (long long)rejectBytes >= rejectNeed)
     {
@@ -10565,9 +10553,9 @@ void BuildProbes()
     }
     else if (reject && rejectBytes > 0 && numSec > 0)
     {
-        // Present but too small to index safely. Say so rather than dropping the cull
-        // silently -- on a map that ships a REJECT this is a malformed lump, and the
-        // only visible symptom otherwise would be lost frame rate no one can explain.
+        // Unreachable today (see above). Should it ever fire, say so rather than
+        // dropping the cull silently: the only visible symptom otherwise would be lost
+        // frame rate no one can explain.
         printf("RB_Vulkan: DOOM-0119 REJECT cull OFF -- lump is %d bytes, "
                "%lld needed for %d sectors.\n", rejectBytes, rejectNeed, numSec);
         fflush(stdout);
@@ -10588,12 +10576,9 @@ void BuildProbes()
 
 extern "C" void RB_Vulkan_BuildLevel(void)
 {
-    // Convert the freshly-loaded map to a 3D triangle mesh (r_mesh.c) and upload
-    // it to a GPU vertex buffer for the raster pass. The ray-tracing accel-
-    // eration structure (BLAS/TLAS) for the path tracer lands in a later
-    // increment; a host-visible buffer (and plain device memory rather than VMA)
-    // is enough for one static per-level mesh — VMA arrives with the many
-    // image/buffer allocations of the materials increment.
+    // Convert the freshly-loaded map to a 3D triangle mesh (r_mesh.c), upload it to
+    // the per-slot vertex buffers, and build everything per-level that hangs off it:
+    // the acceleration structures, emitter sets, GI probes and light grids.
 
     // DOOM-0093/indie-review: this rebuild frees and recreates live GPU buffers
     // (vertex slots, sky mesh, and via the rebuild the emitter/probe/light buffers)
@@ -11229,12 +11214,12 @@ void RecordRtTrace(uint32_t idx)
         // 184-byte -rtverify prefix, so verify is unaffected; stays within the 256-byte limit.
         // DOOM-0011: the outdoor fog layer's base altitude (bit-cast float, world units,
         // from RB_BuildLevelMesh). It lives in the FIRST of the two pad words the misc6
-        // alignment already forced, so the push range stays 240 bytes and -rtverify's
-        // 184-byte prefix is untouched.
+        // alignment already forced, so it adds no bytes and -rtverify's 184-byte prefix is
+        // untouched.
         uint32_t fogFloorZ;
         // DOOM-0300: this level's wisp drift heading (bit-cast float, radians, from
         // RB_BuildLevelMesh). Takes the SECOND of those two pad words -- misc6 is full --
-        // so the push range stays 240 bytes and the 184-byte -rtverify prefix is untouched.
+        // so it adds no bytes and the 184-byte -rtverify prefix is untouched.
         uint32_t wispAngle;       // (with fogFloorZ, pads rejectAddr's 216 tail to 224)
         uint32_t misc6[4];        // x = ripple time (float bits, seconds); y = bit 0 wet toggle, bit 1 -sourcedlight;
                                   // z = fog strength (rb_fog 0..3, DOOM-0011); w = hell-haze (L4)

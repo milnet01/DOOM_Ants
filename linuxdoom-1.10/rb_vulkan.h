@@ -27,15 +27,14 @@
 //
 //    Why it is not r_backend.h. That header pulls d_player.h and the rest of the
 //    DOOM C headers, which are not C++-clean, so r_vulkan.cpp cannot include it
-//    -- which is exactly how the copies came about. This header includes nothing
-//    but r_mesh.h, which is pure C POD by its own description and is already
-//    included by both sides. Keep it that way: anything added here that drags in
+//    -- which is exactly how the copies came about. This header includes only
+//    r_mesh.h and run_ledger.h, neither of which pulls in a DOOM header. Keep it that way: anything added here that drags in
 //    a DOOM header puts r_vulkan.cpp back on its own hand-written copies.
 //
 //    Two symbols r_vulkan.cpp exports are deliberately NOT here, because a
-//    header cannot check them. `rendermode` and `gamestate` are mirrored inside
+//    header cannot check them. `rendermode` and `gamemode` are mirrored inside
 //    r_vulkan.cpp as plain ints with the reasoning written at the mirror site;
-//    gamestate is an enum whose width this relies on. They are the same class of
+//    gamemode is an enum whose width this relies on. They are the same class of
 //    unchecked copy and they need the type, not a declaration, so they are
 //    untouched here.
 //

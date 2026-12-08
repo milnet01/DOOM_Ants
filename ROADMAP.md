@@ -12119,7 +12119,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0683] **Full review batch 20: false comments in Vulkan setup and resource code.**
+- ✅ [DOOM-0683] **Full review batch 20: false comments in Vulkan setup and resource code.**
   Review type: Document.
   Batch 20 of 43. 27 findings, and 1 earlier item.
   - r_vulkan.cpp:5050 — This is false. The function creates no storage
@@ -12157,6 +12157,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   upload comment says a short lump can reach the cull and keeps a "too
   small" branch. Since DOOM-0370, P_SetupLevel always allocates the full
   matrix and RB_RejectMatrix reports that size, so the test cannot fail.
+  Closed 2026-12-08. Fixed 26 of the 27 findings and the DOOM-0670
+  sweep note: header and banner comments now say what r_vulkan.cpp, the
+  HD loader, CreateDescriptors, RecordSeepRefresh and UploadSeepField do
+  today; stranded headers moved onto BuildDynamicEmitters,
+  BuildFogLightGrid, rtOverlayPass and the fog-light intensity sum; TLAS
+  slots, push-constant sets, the fence model, rb_bloom's readers and the
+  rb_vulkan.h mirrors corrected; history trimmed from rb_argparse.h,
+  rb_image.c, atlas_bounds.h and the DOOM-0330 gain; the seep staging
+  layout is named once (kSeepChannels, kSkyVisChannels). The REJECT size
+  check is now described as unreachable since DOOM-0370. Dismissed: the
+  length of CreateTextResources (a lead, no false
+  comment). Comment-only apart from the two constants; make and make
+  test green. DOOM-0562 closed with it. Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0683-close.md.
   **Layman:** Code comments in the 3D start-up and loading code that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
@@ -16024,7 +16038,7 @@ defect visible before a player finds it.
   Source: review-readability 2026-11-04, lanes 1 and 2 (long functions).
   Lanes: renderer.
 
-- 📋 [DOOM-0562] **Renderer host comments that describe an older design: the HD loader banner, TLAS instances, push-constant size and more.**
+- ✅ [DOOM-0562] **Renderer host comments that describe an older design: the HD loader banner, TLAS instances, push-constant size and more.**
   Comment-only fixes; remedies unverified; grade in brackets.
   - r_vulkan.cpp:6682 [MEDIUM]: HD loader banner says single-mip and no
     sprites; kHdMipFactor (6697) budgets mips and DOOM-0539 gives model
@@ -16058,6 +16072,15 @@ defect visible before a player finds it.
     descriptor-binding flags array; r_mesh.c:19 — The file header says
     sky surfaces are omitted. Placed in DOOM-0683 (full-review batch 20
     of 43); do it in that batch's session.
+  Closed 2026-12-08 in DOOM-0683 (full-review batch 20). Fixed: the
+  HD loader banner, the ':5098' pointer, TLAS instance counts and the
+  sprite slot, the 240-byte push notes, RB_Vulkan_BuildLevel's
+  "later increment", the swapchain usage and tonemap notes, the
+  TierChanged cost, r_mesh.c's sky header, the upper-step comment, the
+  r_mesh.h pre-DOOM-0406 note and the atlas banner's sprite range.
+  Dismissed: the r_mesh.c half of the "keep the trust reason" point. It
+  was cited by line number only, and no comment matching it could be
+  found. Its r_mesh.h half is fixed.
   **Layman:** Notes in the renderer's setup code describe how it used to work, so the next person to change it is misled.
   Kind: doc-fix.
   Source: review-readability 2026-11-04, lanes 1 and 2 (stale comments).
