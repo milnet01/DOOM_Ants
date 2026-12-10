@@ -1,13 +1,15 @@
 // light_grid.h — DOOM-0652 B1: the rasterised view's shared light grid.
 //
 // Every raster light fades to exactly nothing at a finite range, and every cell of a
-// 2D grid (the seep field's) lists every light whose range reaches it. mesh.frag finds
-// a fragment's cell from its world position and sums that cell's list, so a light is
+// 2D grid (the seep field's) lists every light whose range reaches it. The shaders
+// (raster_lights.glsl) find a point's cell from its world position and sum that cell's
+// list, so a light is
 // either on both sides of any line in the world or contributes zero at it: no light
 // stops at a BSP split (spec INV-1).
 //
 // Pure functions only, so tests/light_grid_test.cpp can check them without the engine.
-// The falloff here mirrors mesh.frag's; shader_mirror_test.cpp holds the constants equal.
+// The falloff here mirrors raster_lights.glsl's; shader_mirror_test.cpp holds the
+// constants equal.
 #ifndef LIGHT_GRID_H
 #define LIGHT_GRID_H
 
@@ -23,7 +25,7 @@
 
 namespace lgrid {
 
-// The half-bright distance of a raster light (world units). MUST equal mesh.frag's
+// The half-bright distance of a raster light (world units). MUST equal raster_lights.glsl's
 // RASTER_LIGHT_RADIUS (shader_mirror_test.cpp).
 static const float RASTER_LIGHT_RADIUS = 256.0f;
 // A light's range is where its peak channel times the falloff drops to this. One
@@ -37,7 +39,7 @@ static const float RASTER_LIGHT_MAXRANGE = 512.0f;
 // each map's worst cell and any overflow.
 static const uint32_t RASTER_CELL_LIGHTS = 128;
 
-// The falloff mesh.frag applies before the window: 1 / (1 + d^2 / radius^2).
+// The falloff raster_lights.glsl applies before the window: 1 / (1 + d^2 / radius^2).
 inline float RasterAtt(float d2)
 {
     return 1.0f / (1.0f + d2 / (RASTER_LIGHT_RADIUS * RASTER_LIGHT_RADIUS));
@@ -62,8 +64,8 @@ inline float RasterLightRange(float peak)
     return std::min(R, RASTER_LIGHT_MAXRANGE);
 }
 
-// mesh.frag's whole falloff for one light at distance d, before colour and facing: a
-// copy of the shader's, for tests/light_grid_test.cpp. reach > 0 is a pickup, whose own
+// raster_lights.glsl's whole falloff for one light at distance d, before colour and
+// facing: a copy of the shader's, for tests/light_grid_test.cpp. reach > 0 is a pickup, whose own
 // roll-off already ends at its range; anything else is windowed to its range.
 inline float RasterFalloff(float d, float range, float reach)
 {
@@ -271,19 +273,19 @@ inline void ClearDynLists(std::vector<uint32_t>& cells, const std::vector<uint32
 // RASTER_POLAR_BINS directions round it, the 2D distance to the nearest wall that blocks
 // it. A fragment is lit by the light when it is nearer than the wall in its direction.
 // The direction is a "diamond angle" -- monotonic in the true angle and free of
-// trigonometry -- scaled to bins. mesh.frag computes the same coordinate and samples the
-// map the same way; shader_mirror_test.cpp holds the constants equal.
+// trigonometry -- scaled to bins. raster_lights.glsl computes the same coordinate and
+// samples the map the same way; shader_mirror_test.cpp holds the constants equal.
 // ---------------------------------------------------------------------------------------
 
 // Directions per light: at the 512-unit range cap a bin is about 8 units wide on the axes
 // and 16 on the diagonals (PolarCoord is a diamond angle, not an even one). MUST
-// equal mesh.frag's RASTER_POLAR_BINS.
+// equal raster_lights.glsl's RASTER_POLAR_BINS.
 static const uint32_t RASTER_POLAR_BINS  = 256;
 // A fragment is tested this far off its own surface along its geometric normal, so a wall
 // facing the light is not shadowed by itself. A floor's normal has no 2D part, so floor
-// light still stops at the wall's foot. MUST equal mesh.frag's.
+// light still stops at the wall's foot. MUST equal raster_lights.glsl's.
 static const float    RASTER_POLAR_NBIAS = 4.0f;
-// The shadow fades over this many units past the wall. MUST equal mesh.frag's.
+// The shadow fades over this many units past the wall. MUST equal raster_lights.glsl's.
 static const float    RASTER_POLAR_SOFT  = 4.0f;
 
 // What a linedef does to light, in 2D. RB_LightWalls (r_lightwall.c) fills these.
@@ -394,7 +396,7 @@ inline void BuildPolarMap(float lx, float ly, float R, const Wall2D* walls,
 // interpolated between the two nearest bin centres, then a step RASTER_POLAR_SOFT wide
 // past it. The distance is interpolated rather than the test, so a lit wall stays lit:
 // the distance to a straight wall is convex in the angle, and the chord never falls short
-// of it. mesh.frag's copy is the one that runs; this one is what the tests read.
+// of it. raster_lights.glsl's copy is the one that runs; this one is what the tests read.
 inline float PolarLit(const float* map, float dx, float dy)
 {
     const int   B  = (int)RASTER_POLAR_BINS;

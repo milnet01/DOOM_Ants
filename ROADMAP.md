@@ -23490,6 +23490,20 @@ in CLAUDE.md describes.
   2.6 % in traced (grain), so a single 10 % Solid run was noise (rerun
   1.1-3.8 %). Raster unchanged apart from animated nukage.
   Captures: Scratchpad d0642/b4/sheets. Next: B5.
+  B5, 2026-12-10: monsters, items and models in the rasterised
+  view take the same point lights and baked bounce as walls. Per pixel
+  cost too much: Solid raster, scale 100, E1M5 x 624 y 1184 facing 90
+  (two imps filling the screen), scene pass +1.1 ms, about 6 % of the
+  frame against the 5 % budget. So mesh.vert lights each Thing at its
+  vertices through formulas/raster_lights.glsl, which mesh.frag now
+  shares for walls. Re-timed, three interleaved runs an arm, 3000 frames
+  each, desktop busy: crowd frame 17.81 -> 17.86 ms (+0.3 %), scene
+  +0.20 ms; E1M1 start scene +0.13 ms, frame within noise. INV-3 under
+  -sourcedlight: imp by the E1M1 lamps 2 -> 62 of 255, zombieman in the
+  unlit nukage room 0 -> 7. Only Things change, nothing darker, no bloom
+  on them. To watch: a wide sprite whose corners sit in a wall may read
+  a little dark at that edge; not seen in captures. Captures: Scratchpad
+  d0642/b5/sheets. Next: B6.
   **Layman:** A room with no lamp, glowing panel, window or sky should be quite dark instead of evenly lit from nowhere.
   Kind: investigate.
   Source: user-request-2026-11-20.

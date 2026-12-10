@@ -90,8 +90,9 @@ void main()
         // views; kBloomRasterGain at the combine (r_vulkan.cpp) carries the magnitude. It
         // decides what blooms, never how bright the halo is. It scales DIRECT only: scaling
         // the sum divides every preset's ramp start and blooms plain lit walls (INV-4; the
-        // measurement is in the DOOM-0331 spec). A sprite's DIRECT is its sector shade, not
-        // light (DOOM-0378), so a sprite texel is taken unscaled.
+        // measurement is in the DOOM-0331 spec). A sprite's DIRECT is its whole shade, sector
+        // light included (DOOM-0378), so a sprite texel is taken unscaled. Since DOOM-0642 B5
+        // it holds point light too, so a sprite blooms later than a wall lit the same.
         bool  sprite = sp.viewZ < 0.0;
         vec3  pk   = (sprite ? sp.direct : sp.direct * pc.chainScale) + sp.ambient;
         float peak = max(pk.r, max(pk.g, pk.b));

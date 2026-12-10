@@ -13,9 +13,9 @@
 //   - the words per light record: RASTER_LIGHT_FLOATS on both sides (DOOM-0482).
 //     A mismatch reads every light after the first from the wrong offset.
 //   - DOOM-0652: the raster light grid's header words, r_vulkan.cpp's RG_* enum in
-//     order against mesh.frag's RG_* constants. A mismatch reads the grid's shape or
-//     its lists from the wrong word. And the half-bright radius, mesh.frag's
-//     RASTER_LIGHT_RADIUS against light_grid.h's RASTER_LIGHT_RADIUS, which each light's
+//     order against raster_lights.glsl's RG_* constants. A mismatch reads the grid's
+//     shape or its lists from the wrong word. And the half-bright radius,
+//     raster_lights.glsl's RASTER_LIGHT_RADIUS against light_grid.h's RASTER_LIGHT_RADIUS, which each light's
 //     range is derived from: a mismatch ends lights where they are still bright.
 //     And the polar wall map's RASTER_POLAR_BINS, _NBIAS and _SOFT (B2): a bin-count
 //     mismatch reads every wall map at the wrong angle.
@@ -172,17 +172,21 @@ int main()
 
     same(ms, "FLASH_OFF_RIGHT", vk, "kFlashOffRight");
     same(ms, "FLASH_OFF_UP",    vk, "kFlashOffUp");
-    same(ms, "RASTER_LIGHT_FLOATS", vk, "RASTER_LIGHT_FLOATS");
+    // DOOM-0642 B5: the light grid's read side moved to raster_lights.glsl, which both
+    // mesh.frag and mesh.vert include.
+    const std::string rl = slurp(DOOM_TESTS_ROOT "/shaders/formulas/raster_lights.glsl");
+    check(!rl.empty(), "raster_lights.glsl is readable");
+    same(rl, "RASTER_LIGHT_FLOATS", vk, "RASTER_LIGHT_FLOATS");
 
     // DOOM-0652: the grid header. The C side is an enum counting from 0, so its order
-    // gives each word; mesh.frag assigns each name its word.
+    // gives each word; raster_lights.glsl assigns each name its word.
     const std::string lg = slurp(DOOM_TESTS_ROOT "/light_grid.h");
     check(!lg.empty(), "light_grid.h is readable");
-    same(ms, "RASTER_LIGHT_RADIUS", lg, "RASTER_LIGHT_RADIUS");
+    same(rl, "RASTER_LIGHT_RADIUS", lg, "RASTER_LIGHT_RADIUS");
     // DOOM-0652 B2: the polar wall map's bins and its two distances.
-    same(ms, "RASTER_POLAR_BINS",  lg, "RASTER_POLAR_BINS");
-    same(ms, "RASTER_POLAR_NBIAS", lg, "RASTER_POLAR_NBIAS");
-    same(ms, "RASTER_POLAR_SOFT",  lg, "RASTER_POLAR_SOFT");
+    same(rl, "RASTER_POLAR_BINS",  lg, "RASTER_POLAR_BINS");
+    same(rl, "RASTER_POLAR_NBIAS", lg, "RASTER_POLAR_NBIAS");
+    same(rl, "RASTER_POLAR_SOFT",  lg, "RASTER_POLAR_SOFT");
     // DOOM-0652 B3: the probe lattice's buffer layout and its two distances, which
     // light_grid.h's ProbeBlendSH and gi_probe.glsl's giIrradianceAt both use.
     {
@@ -210,8 +214,8 @@ int main()
             const std::string name = vk.substr(p, q - p);
             double v = -1.0;
             char what[160];
-            std::snprintf(what, sizeof what, "mesh.frag's %s is word %d, as in r_vulkan.cpp", name.c_str(), word);
-            check(assigned(ms, name.c_str(), &v) && v == word, what);
+            std::snprintf(what, sizeof what, "raster_lights.glsl's %s is word %d, as in r_vulkan.cpp", name.c_str(), word);
+            check(assigned(rl, name.c_str(), &v) && v == word, what);
             ++word; ++seen;
             p = q;
         }

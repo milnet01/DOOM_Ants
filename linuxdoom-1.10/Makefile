@@ -469,6 +469,13 @@ $(SHADER_DIR)/pathtrace.comp.spv.h $(SHADER_DIR)/bake.comp.spv.h \
 $(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
 		$(SHADER_DIR)/formulas/gi_probe.glsl
 
+# DOOM-0642 B5 — the raster light grid's read side is shared by both variants of the
+# raster mesh.frag (world surfaces) and mesh.vert (Things), which also reads the probes.
+# Same missing-auto-dep hazard as the rule above.
+$(SHADER_DIR)/mesh.vert.spv.h $(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
+		$(SHADER_DIR)/formulas/raster_lights.glsl
+$(SHADER_DIR)/mesh.vert.spv.h: $(SHADER_DIR)/formulas/gi_probe.glsl
+
 # DOOM-0630 — the sector-light curve is shared by the path tracer and both variants of
 # the raster mesh.frag.
 $(SHADER_DIR)/pathtrace.comp.spv.h \

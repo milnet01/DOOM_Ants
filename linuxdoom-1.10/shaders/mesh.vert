@@ -12,12 +12,11 @@
 // shade term.
 //
 
-// DOOM-0170 L1a/L1b: the fragment stage reads baked GI probes + per-subsector point
-// lights through these; the vertex stage ignores them, but the push block must match
-// mesh.frag byte-for-byte.
-layout(buffer_reference, scalar) readonly buffer ProbesRO { float p[]; };
-layout(buffer_reference, scalar) readonly buffer TriSs    { uint  s[]; };
-layout(buffer_reference, scalar) readonly buffer LightsRO { float d[]; };
+// DOOM-0170 L1a/L1b: the baked GI probes and the raster light grid. The fragment stage
+// lights world surfaces with them; this stage lights Things (DOOM-0642 B5). The push
+// block must match mesh.frag byte-for-byte.
+#include "formulas/gi_probe.glsl"
+#include "formulas/raster_lights.glsl"
 
 layout(push_constant) uniform Push {
     mat4  mvp;          // projection * view, column-major (Vulkan clip space)
@@ -29,7 +28,7 @@ layout(push_constant) uniform Push {
     int   numWall;      // material-id offsets (fragment-only; the vertex stage
     int   numFlat;      // ignores them, but the block must match mesh.frag's)
     float flashlight;   // DOOM-0044 headlamp on/off (1=on); Solid raster cone
-    ProbesRO probes;    // DOOM-0170 L1a/L1b (fragment-only; block must match mesh.frag)
+    ProbesRO probes;    // DOOM-0170 L1a/L1b; this stage reads probes and lights for Things
     TriSs    triSs;
     LightsRO lights;
     uint     probeCount;
@@ -55,10 +54,17 @@ layout(location = 4) flat out int vFlags;
 layout(location = 5) noperspective out vec2 vScreenUV;   // [0,1] across the frame; sky uses it
 layout(location = 6) out float vDist;      // world distance camera->vertex (falloff)
 layout(location = 7) out vec3  vWorldPos;  // world position; DOOM-0044 flashlight cone
+// DOOM-0642 B5: a Thing's bounce and point light, worked out here at its vertices; zero
+// on everything else. mesh.frag multiplies them by the albedo.
+layout(location = 8) out vec3  vThingGi;
+layout(location = 9) out vec3  vThingLit;
 
 const int FLAG_PSPRITE = 0x8;   // matches RB_MESH_PSPRITE in r_mesh.h
 const int FLAG_SKY     = 0x10;  // matches RB_MESH_SKY in r_mesh.h (NDC backdrop quad)
 const int FLAG_SKYDOME = 0x40;  // matches RB_MESH_SKYDOME (world-space sky occluder)
+const int FLAG_SPRITE   = 0x4;   // matches RB_MESH_SPRITE in r_mesh.h
+const int FLAG_EMISSIVE = 0x20;  // matches RB_MESH_EMISSIVE: a sprite that is itself a light
+const int FLAG_MODEL    = 0x400; // matches RB_MESH_MODEL: a triangle of a pickup's model
 
 void main()
 {
@@ -90,4 +96,37 @@ void main()
     // World position for the fragment's flashlight cone (DOOM-0044). Meaningless
     // for NDC psprite/sky verts; the fragment shader excludes those from the cone.
     vWorldPos = inPos;
+
+    // DOOM-0642 B5 (spec 4.2): a monster, item or model takes the bounce and the point
+    // lights a wall takes, here at its vertices so a screen-filling monster costs a few
+    // vertices, not every pixel. Not the weapon (FLAG_PSPRITE), and not a sprite that is
+    // itself a light: its own light would light it. A billboard's normal faces the eye
+    // (r_mesh.c sprite_quad) and it has no real one, so it faces every light; a model's
+    // vertex has its own normal and takes the Lambert term.
+    vThingGi  = vec3(0.0);
+    vThingLit = vec3(0.0);
+    if ((inFlags & (FLAG_SPRITE | FLAG_PSPRITE | FLAG_EMISSIVE)) == FLAG_SPRITE &&
+        pc.probeCount > 0u)
+    {
+        vec3 nrm = normalize(inNormal);
+        vThingGi = giIrradianceAt(pc.probes, inPos, nrm);
+        LightsRO L = pc.lights;
+        if (L.u[RG_ON] != 0u)
+        {
+            const bool billboard = (inFlags & FLAG_MODEL) == 0;
+            RasterCell cl    = rasterCellAt(L, inPos.xy);
+            vec2       wallP = inPos.xy + nrm.xy * RASTER_POLAR_NBIAS;
+            vec3 plight = vec3(0.0), ppool = vec3(0.0), plamp = vec3(0.0);
+            for (uint k = 0u; k < cl.ns + cl.nd; k++)
+            {
+                vec3  dir, lit;
+                float reach, pool;
+                if (!rasterLightAt(L, cl, k, inPos, wallP, dir, lit, reach, pool))
+                    continue;
+                float ndl = billboard ? 1.0 : max(dot(nrm, dir), 0.0);
+                rasterLightSort(lit * ndl, reach, pool, plight, ppool, plamp);
+            }
+            vThingLit = rasterLightMix(plight, ppool, plamp);
+        }
+    }
 }

@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # DOOM-0642 — Honest light: every lit thing is lit by a source the player can find
 
-**Status:** building; B1 and B2 built (2026-11-21), B3 built (2026-11-27), B4 built (2026-12-10).
+**Status:** building; B1 and B2 built (2026-11-21), B3 built (2026-11-27), B4 and B5 built (2026-12-10).
 **Kind:** feature.
 **Source:** ROADMAP DOOM-0642 (user requests 2026-11-20).
 **Delivers:** DOOM-0209 (candles and candelabra cast light), as its first stage.
@@ -98,9 +98,10 @@ terms off for a test run. Its measurements are on the roadmap item.
 
 - **A Thing carries its subsector.** `RB_BuildSprites` writes the Thing's subsector into a
   spare field of its vertices. Which field is the builder's choice.
-- **Rasterised view.** With that subsector a sprite fragment runs the same point-light loop
-  and the same probe bounce as a world surface, facing the light (no Lambert term: a billboard
-  has no real normal). A model already takes point lights and gains the bounce.
+- **Rasterised view.** A sprite takes the same point lights and probe bounce as a world
+  surface, found by its position as a wall's are, facing the light (no Lambert term: a
+  billboard has no real normal). A model takes them too, with its own normal. Both are worked
+  out at the vertices (section 6).
 - **Traced view.** A sprite hit reads its probe by the same field, so a monster gains the
   bounce it lacks today.
 - **The weapon.** It is lit as a sprite standing where the player stands: the camera's
@@ -141,6 +142,9 @@ vertices.
 - **B4** — the subsector on sprite vertices; the bounce on sprites in the traced view.
   Built: `thing_verts` in `r_mesh.c` writes it into `vsector`.
 - **B5** — point lights and bounce on sprites in the rasterised view; the budget check.
+  Built: per pixel went over the budget at the crowd, so `mesh.vert` lights each Thing's
+  vertices through `formulas/raster_lights.glsl`, which `mesh.frag` shares for walls. The
+  crowd spot is E1M5 x 624 y 1184 facing 90.
 - **B6** — the weapon; the rasterised muzzle flash.
 - **B7** — sheets of today against stage 3 for the user. On the user's yes: the removal, the
   amendments in section 12.
@@ -162,7 +166,8 @@ Each of B1 to B6 ships on its own and leaves the default look no darker.
   and a monster in a room with no source is dark. *Breaks when:* the sprite's subsector is
   wrong or unset. *Test:* two captures under `-sourcedlight`, a monster by a lamp and one in
   an unlit room; the mean brightness of the monster's pixels is well above black in the first
-  and near black in the second. The spots are picked in B5.
+  and near black in the second. The spots: E1M1 x 3008 y -4600 facing 90 (an imp by the
+  lamps) and x 3056 y -3384 facing 270 (a zombieman in the unlit nukage room).
 - **INV-4** — After B7, no shader adds light from the room's brightness number. *Breaks when:*
   a sourceless term is left or comes back. *Test:* `grep -c "BASE_SECTOR_DIM\|AMBIENT_FLOOR\|AMBIENT_SECTOR_SCALE\|kPuddleGlow" linuxdoom-1.10/shaders/mesh.frag linuxdoom-1.10/shaders/pathtrace.comp`
   prints zero for both files. Today it prints a count above zero for each.
@@ -189,7 +194,8 @@ None. The three asked of the user are decided in section 3.
 ## 11. What checks this
 
 `make test` for INV-2. Captures and `-frameledger` for the rest; no golden covers them.
-Files touched: `r_mesh.c`, `r_vulkan.cpp`, `shaders/mesh.frag`, `shaders/mesh.vert`,
+Files touched: `r_mesh.c`, `r_vulkan.cpp`, `light_grid.h`, `shaders/mesh.frag`, `shaders/mesh.vert`,
+`shaders/formulas/raster_lights.glsl`, `tests/shader_mirror_test.cpp`,
 `shaders/pathtrace.comp`, `shaders/bake.comp`, `tests/emissive_derive_test.cpp`,
 `tests/bloom_threshold_test.cpp`.
 
