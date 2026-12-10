@@ -9,7 +9,10 @@
 extern "C" {
 #endif
 
-// Byte-for-byte lgrid::Wall2D. kind is lgrid's LW_OPEN, LW_ONESIDED or LW_CLOSED.
+// lgrid's wall kinds (light_grid.h); r_vulkan.cpp asserts the two agree.
+enum { RB_LW_OPEN = 0, RB_LW_ONESIDED = 1, RB_LW_CLOSED = 2 };
+
+// Byte-for-byte lgrid::Wall2D. kind is one of RB_LW_*.
 typedef struct { float x1, y1, x2, y2; unsigned kind; } rb_lwall_t;
 
 // Fill out[0 .. numlines) with every linedef, in linedef order, and return numlines.

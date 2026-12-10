@@ -15,7 +15,7 @@
 // for more details.
 //
 // DESCRIPTION:
-//	System specific interface stuff.
+//	Renderer main: view setup, lighting tables, frame entry points.
 //
 //-----------------------------------------------------------------------------
 
@@ -54,6 +54,9 @@ extern fixed_t		centeryfrac;
 extern fixed_t		projection;
 
 extern int		validcount;
+
+// True while R_MarkAutomapLines runs the seg walk only to set ML_MAPPED.
+extern boolean		rb_mapmarkonly;
 
 
 

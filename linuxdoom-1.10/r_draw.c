@@ -247,7 +247,7 @@ void R_DrawColumnLow (void)
 	|| dc_yh >= SCREENHEIGHT)
     {
 	
-	I_Error ("R_DrawColumn: %i to %i at %i", dc_yl, dc_yh, dc_x);
+	I_Error ("R_DrawColumnLow: %i to %i at %i", dc_yl, dc_yh, dc_x);
     }
 #endif 
     // Blocky mode, need to multiply by 2.
@@ -315,7 +315,7 @@ static int	fuzzrowstep[FUZZTABLE];
 //
 // Framebuffer postprocessing.
 // Creates a fuzzy image by copying pixels
-//  from adjacent ones to left and right.
+//  from the row above or below.
 // Used with an all black colormap, this
 //  could create the SHADOW effect,
 //  i.e. spectres and invisible players.
@@ -390,8 +390,8 @@ void R_DrawFuzzColumn (void)
     do 
     {
 	// Lookup framebuffer, and retrieve
-	//  a pixel that is either one column
-	//  left or right of the current one.
+	//  the pixel one row above or below
+	//  the current one.
 	// Add index from colormap to index.
 	*dest = colormaps[6*256+dest[fuzzrowstep[fuzzpos]]];
 
@@ -434,7 +434,7 @@ void R_DrawTranslatedColumn (void)
 	|| dc_yl < 0
 	|| dc_yh >= SCREENHEIGHT)
     {
-	I_Error ( "R_DrawColumn: %i to %i at %i",
+	I_Error ( "R_DrawTranslatedColumn: %i to %i at %i",
 		  dc_yl, dc_yh, dc_x);
     }
     
@@ -688,7 +688,7 @@ void R_DrawSpanLow (void)
 	|| ds_x2>=SCREENWIDTH  
 	|| (unsigned)ds_y>=SCREENHEIGHT)
     {
-	I_Error( "R_DrawSpan: %i to %i at %i",
+	I_Error( "R_DrawSpanLow: %i to %i at %i",
 		 ds_x1,ds_x2,ds_y);
     }
 #endif 
@@ -781,10 +781,7 @@ void R_FillBackScreen (void)
 
     char*	name;
 	
-    // DOOM-0254: the full-view fast path. The literal 320 predates DOOM-0027's
-    // hi-res buffer and DOOM-0147's widescreen, so scaledviewwidth (physical
-    // columns) never equalled it again and the border was refilled every time.
-    // R_DrawViewBorder below already compares against SCREENWIDTH.
+    // Full view, no border: scaledviewwidth is in physical columns.
     if (scaledviewwidth == SCREENWIDTH)
 	return;
 	

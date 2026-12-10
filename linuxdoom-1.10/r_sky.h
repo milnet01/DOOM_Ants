@@ -31,13 +31,13 @@
 // SKY, store the number for name.
 #define			SKYFLATNAME  "F_SKY1"
 
-// The sky map is 256*128*4 maps.
+// angle >> 22 picks one of 1024 sky columns per 360 degrees (R_DrawPlanes).
 #define ANGLETOSKYSHIFT		22
 
 extern  int		skytexture;
 extern int		skytexturemid;
 
-// Called whenever the view size changes.
+// Called once at startup, from R_Init.
 void R_InitSkyMap (void);
 
 #endif

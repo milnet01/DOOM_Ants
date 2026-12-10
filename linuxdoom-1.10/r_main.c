@@ -262,13 +262,8 @@ R_PointOnSegSide
 //  the first octant of the coordinate system, then
 //  the y (<=x) is scaled and divided by x to get a
 //  tangent (slope) value which is looked up in the
-//  tantoangle[] table.
-
+//  tantoangle[] table; SlopeDiv does the divide.
 //
-
-
-
-
 angle_t
 R_PointToAngle
 ( fixed_t	x,
@@ -680,34 +675,19 @@ void R_ExecuteSetViewSize (void)
     }
     else if (setblocks == 10)
     {
-	// DOOM-0147: the full-size WITH-status-bar view spans the entire (possibly
-	// widescreen) buffer, so widescreen gameplay works while the HUD is on --
-	// DOOM-0148 caps Screen Size here. The status bar sits centred in the bottom
-	// strip (ST_refreshBackground blacks out its sides). At 4:3 SCREENWIDTH is
-	// 640, identical to the old setblocks*32*HIRES, so this is a zero-diff path.
+	// With the status bar: the view spans the whole (possibly widescreen)
+	// buffer, and the status bar sits centred in the bottom strip.
 	scaledviewwidth = SCREENWIDTH;
 	viewheight = (setblocks*168/10*HIRES)&~7;
     }
     else
     {
-	// The *32 (=ORIGWIDTH/10) and *168/10 block-fractions are in the 320x200
-	// logical space; scale them to the physical buffer so a non-fullscreen
-	// view still fills its share of the hi-res screen (DOOM-0027). Without
-	// the *HIRES, blocks==10 gave a 320x168 view marooned in the 640x400
-	// buffer (a small bordered square) instead of the intended 640x336.
-	// DOOM-0402: the windowed view must scale with the BUFFER, not stay at
-	// its 4:3 pixel width. nonwideviewwidth below is derived from
-	// SCREENWIDTH, so on a widescreen buffer the projection widens the FOV
-	// whatever this width is -- and if the window did not widen with it,
-	// the wider picture was drawn into the same number of columns. That is
-	// a horizontal squeeze, the opposite of the Hor+ behaviour the comment
-	// below promises. Screen Size 10 and 11 were already correct because
-	// they span the whole buffer.
-	//
-	// At 4:3 SCREENWIDTH == NONWIDEWIDTH*HIRES, so the scale is 1 and the
-	// &~7 is a no-op on a multiple of 32*HIRES -- this path stays exactly
-	// setblocks*32*HIRES there. The mask keeps the width even on a
-	// widescreen buffer, which low-detail mode halves.
+	// The block fractions (*32 = ORIGWIDTH/10, *168/10) are in the 320x200
+	// logical space. Height scales by HIRES; width scales with the physical
+	// buffer, because the projection widens the FOV with SCREENWIDTH and a
+	// window that did not widen with it would squeeze the picture. At 4:3
+	// this is exactly setblocks*32*HIRES. The &~7 keeps the width even,
+	// which low-detail mode halves.
 	scaledviewwidth = (setblocks*32*HIRES * SCREENWIDTH
 			   / (NONWIDEWIDTH*HIRES)) & ~7;
 	viewheight = (setblocks*168/10*HIRES)&~7;

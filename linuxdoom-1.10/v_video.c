@@ -60,7 +60,7 @@ int				dirtybox[4];
 
 
 
-// Now where did these came from?
+// id's gamma ramps, one row per gamma level. gamma_curve.h fits the 3D tiers to them.
 byte gammatable[5][256] =
 {
     {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,
@@ -372,17 +372,9 @@ V_BlitPatch
 	    fprintf( stderr, "Patch origin %d,%d exceeds LFB\n", x,y );
 	    I_Error ("Bad V_DrawPatch in V_DrawPatchFlipped");
 	}
-	// DOOM-0137/0171: RANGECHECK rejects patches drawn outside the logical
-	// screen, and the two fprintfs per patch flood the log. Rate-limit to a
-	// few lines then suppress.
-	//
-	// DOOM-0402: this note used to name the view-border bezel as an example
-	// of a rejection that was cosmetic, the frame rendering fine regardless.
-	// That was false for the bezel: it was measured against the wrong canvas,
-	// and the border was MISSING on screen wherever it was rejected. The
-	// bezel now draws through V_DrawPatchAbs. Do not read the remaining
-	// wording as a guarantee that a rejection is harmless -- treat a message
-	// here as a defect at the CALLER until its caller has been checked.
+	// RANGECHECK rejects a patch drawn outside the logical screen; rate-limit
+	// the messages so they do not flood the log. A message here is a defect
+	// at the CALLER, not a harmless rejection.
 	static int nbadpatch = 0;
 	if (nbadpatch < 3)
 	{
@@ -594,12 +586,12 @@ void V_Init (void)
 { 
     int		i;
     byte*	base;
+    const int	nfull = 4;
 		
-    // stick these in low dos memory on PCs
+    // screens[0..nfull-1] share one zeroed block; screens[4] is ST_Init's.
+    base = I_AllocLow (SCREENWIDTH*SCREENHEIGHT*nfull);
 
-    base = I_AllocLow (SCREENWIDTH*SCREENHEIGHT*4);
-
-    for (i=0 ; i<4 ; i++)
+    for (i=0 ; i<nfull ; i++)
     {
 	screens[i] = base + i*SCREENWIDTH*SCREENHEIGHT;
 	screenwidth[i] = SCREENWIDTH;

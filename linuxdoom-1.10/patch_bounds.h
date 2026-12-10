@@ -1,4 +1,5 @@
-// patch_bounds.h — DOOM-0228: how much of a graphic lump blit_tile may read.
+// patch_bounds.h — how much of a graphic lump a reader may touch: the Vulkan atlas's
+// flats and sprites (DOOM-0228), and the whole-patch check PatchLumpValid (DOOM-0432).
 //
 // r_mesh.c builds the Vulkan atlas by copying palette indices straight out of
 // cached lumps. A WAD is untrusted input (docs/standards/security.md), and

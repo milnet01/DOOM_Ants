@@ -85,10 +85,10 @@ typedef	struct
 } cliprange_t;
 
 
-// DOOM-0254: one clippost per visible column in the worst case. Vanilla's 32
-// was already an unguarded gamble at 320 columns; DOOM-0147's widescreen view
-// is up to MAXWIDTH columns wide, so size the list for the real worst case (a
-// few KB) and keep the overflow guard in R_ClipSolidWallSegment as a backstop.
+// The worst case: posts with one-column gaps between them. A post touching
+// either edge merges into that edge's sentinel, so W columns hold at most
+// (W-1)/2 posts plus the two sentinels, MAXWIDTH/2+1 for an even MAXWIDTH.
+// The guard in R_ClipSolidWallSegment stays as a backstop.
 #define MAXSEGS		(MAXWIDTH/2+1)
 
 // newend is one past the last valid seg
@@ -183,17 +183,8 @@ R_ClipSolidWallSegment
     }
     
 
-    // DOOM-0402: pre-increment, not post. `next++ != newend` tests the OLD
-    // value, so the final iteration entered the body with next == newend and
-    // read one element past the live list -- and the backstop above permits
-    // newend == solidsegs+MAXSEGS, where that element is outside the array
-    // entirely. It also copied that slot into the list, leaving one stale
-    // entry AFTER the end sentinel and newend one higher than it should be.
-    //
-    // Nothing ever read that entry: solidsegs[1] is seeded with first ==
-    // viewwidth, so every search stops at the sentinel before reaching it.
-    // What it cost was a wasted slot in a fixed-size list, which brings the
-    // backstop above closer on a busy frame.
+    // Pre-increment: stop at newend without reading it, since newend may be
+    // one past the end of solidsegs[] (DOOM-0402).
     while (++next != newend)
     {
 	// Remove a post.
@@ -319,7 +310,7 @@ void R_AddLine (seg_t*	line)
     {
 	tspan -= 2*clipangle;
 
-	// Totally off the left edge?
+	// Totally off the right edge?
 	if (tspan >= span)
 	    return;	
 	angle2 = -clipangle;
@@ -470,7 +461,7 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     {
 	tspan -= 2*clipangle;
 
-	// Totally off the left edge?
+	// Totally off the right edge?
 	if (tspan >= span)
 	    return false;
 	
@@ -537,7 +528,6 @@ void R_Subsector (int num)
     // Skip the floor/ceiling visplane and sprite setup -- nothing is drawn, and
     // R_FindPlane would burn a visplane every frame for no reason (DOOM-0064).
     {
-	extern boolean rb_mapmarkonly;
 	if (rb_mapmarkonly)
 	{
 	    while (count--)

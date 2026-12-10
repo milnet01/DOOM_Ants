@@ -18,9 +18,9 @@
 //
 // DESCRIPTION:
 //  Sky rendering. The DOOM sky is a texture map like any
-//  wall, wrapping around. A 1024 columns equal 360 degrees.
-//  The default sky map is 256 columns and repeats 4 times
-//  on a 320 screen?
+//  wall, wrapping around. ANGLETOSKYSHIFT (r_sky.h) turns a
+//  view angle into one of 1024 columns per 360 degrees, so a
+//  256-column sky repeats 4 times around the view.
 //  
 //
 //-----------------------------------------------------------------------------
@@ -52,7 +52,7 @@ int			skytexturemid;
 
 //
 // R_InitSkyMap
-// Called whenever the view size changes.
+// Called once at startup, from R_Init.
 //
 void R_InitSkyMap (void)
 {

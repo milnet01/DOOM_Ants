@@ -55,15 +55,10 @@ visplane_t*		lastvisplane;
 visplane_t*		floorplane;
 visplane_t*		ceilingplane;
 
-// DOOM-0147: sized at the compile-time MAXWIDTH cap, not the runtime SCREENWIDTH.
-//
-// DOOM-0382: sized at the real worst case, not at vanilla's 64x ratio, which
-// was too small even for its own 320-wide screen. R_StoreWallRange (r_segs.c)
-// is the only writer; it claims at most RENDER_OPENINGS_SPANS_PER_SEG spans of
-// up to viewwidth shorts and returns early once ds_p reaches
-// &drawsegs[MAXDRAWSEGS], so this bound is exact and the array can no longer be
-// overrun. The old check was the post-hoc one in R_DrawPlanes below, which
-// fires after the write has already reached floorclip and ceilingclip.
+// The exact worst case, at the compile-time MAXWIDTH cap. R_StoreWallRange
+// (r_segs.c) is the only writer; it claims at most RENDER_OPENINGS_SPANS_PER_SEG
+// spans of up to viewwidth shorts and returns early once ds_p reaches
+// &drawsegs[MAXDRAWSEGS], so the array cannot be overrun.
 #define MAXOPENINGS	RENDER_OPENINGS_NEEDED(MAXDRAWSEGS, MAXWIDTH)
 short			openings[MAXOPENINGS];
 short*			lastopening;
@@ -331,10 +326,8 @@ R_CheckPlane
 	
     // make a new visplane
     //
-    // DOOM-0382: the same guard R_FindPlane carries above. Without it this is
-    // the classic visplane overflow, and DOOM-0055 widened top[]/bottom[] to
-    // unsigned int[MAXWIDTH], so one overflowing plane now scribbles ~10 KB
-    // past the array rather than vanilla's ~660 bytes.
+    // The same guard R_FindPlane carries above: without it one plane too many
+    // writes past visplanes[] (DOOM-0382).
     if (lastvisplane - visplanes == MAXVISPLANES)
 	I_Error ("R_CheckPlane: no more visplanes");
 

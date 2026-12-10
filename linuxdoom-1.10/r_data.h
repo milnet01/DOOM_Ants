@@ -31,7 +31,7 @@
 #pragma interface
 #endif
 
-// Retrieve column data for span blitting.
+// Retrieve column data for column blitting (walls and sky).
 byte*
 R_GetColumn
 ( int		tex,

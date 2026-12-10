@@ -8,8 +8,8 @@
 
 #define RB_GAMMA_LEVELS 5
 
-// The exponent for a gamma level, or 0 when the level records no pass: level 0 is the
-// identity, and an out-of-range level is treated the same.
+// The exponent for a gamma level, or 0 when the level records no pass: level 0 (gammatable[0]
+// is the identity to within one step), and an out-of-range level is treated the same.
 static inline float RB_GammaExponent(int level)
 {
     static const float kExponent[RB_GAMMA_LEVELS] = { 0.0f, 0.855f, 0.717f, 0.571f, 0.418f };

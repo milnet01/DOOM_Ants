@@ -12262,7 +12262,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0686] **Full review batch 23: false comments in the software renderer.**
+- ✅ [DOOM-0686] **Full review batch 23: false comments in the software renderer.**
   Review type: Document.
   Batch 23 of 43. 28 findings.
   - r_sky.c:20-24 — The header comment ends with a question mark and
@@ -12295,6 +12295,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-10: every finding re-verified by its quoted text and fixed, except two left as id wrote
+  them: r_sky.c's rcsid naming m_bbox.c (id's original string) and r_segs.c's OPTIMIZE to-do.
+  Comment-only, except: rb_mapmarkonly declared once in r_main.h; the light-wall kinds moved to
+  r_lightwall.h as RB_LW_* with a static_assert against lgrid's (seen red); r_data.c's tables sized by
+  sizeof(*ptr); seven error strings name their own function. Ledger: DOOM-0686-close.md (local).
   **Layman:** Comments in the Classic renderer that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.

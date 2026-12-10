@@ -406,7 +406,6 @@ R_StoreWallRange
     // Automap mark-only pass for the 3D back-ends (R_MarkAutomapLines): the
     // visible linedef is now flagged; skip all drawing. ds_p has not advanced
     // yet, so no drawseg leaks (DOOM-0064).
-    extern boolean rb_mapmarkonly;
     if (rb_mapmarkonly)
 	return;
 

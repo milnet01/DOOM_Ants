@@ -26,9 +26,6 @@
 #include "r_state.h"    // lines, numlines
 #include "r_lightwall.h"
 
-// lgrid's wall kinds (light_grid.h, C++ only).
-enum { LW_OPEN = 0, LW_ONESIDED = 1, LW_CLOSED = 2 };
-
 int RB_LightWalls(rb_lwall_t* out, int max)
 {
     int i;
@@ -43,9 +40,9 @@ int RB_LightWalls(rb_lwall_t* out, int max)
         w->x1 = (float)ld->v1->x / FRACUNIT;  w->y1 = (float)ld->v1->y / FRACUNIT;
         w->x2 = (float)ld->v2->x / FRACUNIT;  w->y2 = (float)ld->v2->y / FRACUNIT;
         if (!(ld->flags & ML_TWOSIDED) || !ld->backsector)
-            w->kind = LW_ONESIDED;
+            w->kind = RB_LW_ONESIDED;
         else if (ld->frontsector == ld->backsector)
-            w->kind = LW_OPEN;       // a self-referencing line is a see-through map trick
+            w->kind = RB_LW_OPEN;       // a self-referencing line is a see-through map trick
         else
         {
             // Shut when no gap is left between the lower ceiling and the higher floor, as a
@@ -54,7 +51,7 @@ int RB_LightWalls(rb_lwall_t* out, int max)
             const sector_t* b = ld->backsector;
             const fixed_t top = f->ceilingheight < b->ceilingheight ? f->ceilingheight : b->ceilingheight;
             const fixed_t bot = f->floorheight   > b->floorheight   ? f->floorheight   : b->floorheight;
-            w->kind = top <= bot ? LW_CLOSED : LW_OPEN;
+            w->kind = top <= bot ? RB_LW_CLOSED : RB_LW_OPEN;
         }
     }
     return numlines;

@@ -67,8 +67,8 @@ fixed_t		pspriteiscale;
 
 lighttable_t**	spritelights;
 
-// constant arrays
-//  used for psprite clipping and initializing clipping
+// Clip arrays for sprites and psprites. negonearray is constant (R_InitSprites);
+//  R_ExecuteSetViewSize (r_main.c) refills screenheightarray with viewheight.
 short		negonearray[MAXWIDTH];
 short		screenheightarray[MAXWIDTH];
 
@@ -91,7 +91,7 @@ char*		spritename;
 
 //
 // R_InstallSpriteLump
-// Local function for R_InitSprites.
+// Called from R_InitSpriteDefs.
 //
 void
 R_InstallSpriteLump
@@ -113,11 +113,11 @@ R_InstallSpriteLump
     {
 	// the lump should be used for all rotations
 	if (sprtemp[frame].rotate == false)
-	    I_Error ("R_InitSprites: Sprite %s frame %c has "
+	    I_Error ("R_InstallSpriteLump: Sprite %s frame %c has "
 		     "multip rot=0 lump", spritename, 'A'+frame);
 
 	if (sprtemp[frame].rotate == true)
-	    I_Error ("R_InitSprites: Sprite %s frame %c has rotations "
+	    I_Error ("R_InstallSpriteLump: Sprite %s frame %c has rotations "
 		     "and a rot=0 lump", spritename, 'A'+frame);
 			
 	sprtemp[frame].rotate = false;
@@ -131,7 +131,7 @@ R_InstallSpriteLump
 	
     // the lump is only used for one rotation
     if (sprtemp[frame].rotate == false)
-	I_Error ("R_InitSprites: Sprite %s frame %c has rotations "
+	I_Error ("R_InstallSpriteLump: Sprite %s frame %c has rotations "
 		 "and a rot=0 lump", spritename, 'A'+frame);
 		
     sprtemp[frame].rotate = true;
@@ -139,7 +139,7 @@ R_InstallSpriteLump
     // make 0 based
     rotation--;		
     if (sprtemp[frame].lump[rotation] != -1)
-	I_Error ("R_InitSprites: Sprite %s : %c : %c "
+	I_Error ("R_InstallSpriteLump: Sprite %s : %c : %c "
 		 "has two lumps mapped to it",
 		 spritename, 'A'+frame, '1'+rotation);
 		
@@ -244,7 +244,7 @@ void R_InitSpriteDefs (char** namelist)
 	    {
 	      case -1:
 		// no rotations were found for that frame at all
-		I_Error ("R_InitSprites: No patches found "
+		I_Error ("R_InitSpriteDefs: No patches found "
 			 "for %s frame %c", namelist[i], frame+'A');
 		break;
 		
@@ -253,10 +253,10 @@ void R_InitSpriteDefs (char** namelist)
 		break;
 			
 	      case 1:
-		// must have all 8 frames
+		// must have all 8 rotations
 		for (rotation=0 ; rotation<8 ; rotation++)
 		    if (sprtemp[frame].lump[rotation] == -1)
-			I_Error ("R_InitSprites: Sprite %s frame %c "
+			I_Error ("R_InitSpriteDefs: Sprite %s frame %c "
 				 "is missing rotations",
 				 namelist[i], frame+'A');
 		break;
@@ -429,7 +429,7 @@ R_DrawVisSprite
 	texturecolumn = frac>>FRACBITS;
 #ifdef RANGECHECK
 	if (texturecolumn < 0 || texturecolumn >= SHORT(patch->width))
-	    I_Error ("R_DrawSpriteRange: bad texturecolumn");
+	    I_Error ("R_DrawVisSprite: bad texturecolumn");
 #endif
 	column = (column_t *) ((byte *)patch +
 			       LONG(patch->columnofs[texturecolumn]));
@@ -655,13 +655,13 @@ void R_DrawPSprite (pspdef_t* psp)
     // decide which patch to use
 #ifdef RANGECHECK
     if ( (unsigned)psp->state->sprite >= numsprites)
-	I_Error ("R_ProjectSprite: invalid sprite number %i ",
+	I_Error ("R_DrawPSprite: invalid sprite number %i ",
 		 psp->state->sprite);
 #endif
     sprdef = &sprites[psp->state->sprite];
 #ifdef RANGECHECK
     if ( (psp->state->frame & FF_FRAMEMASK)  >= sprdef->numframes)
-	I_Error ("R_ProjectSprite: invalid sprite frame %i : %i ",
+	I_Error ("R_DrawPSprite: invalid sprite frame %i : %i ",
 		 psp->state->sprite, psp->state->frame);
 #endif
     sprframe = &sprdef->spriteframes[ psp->state->frame & FF_FRAMEMASK ];

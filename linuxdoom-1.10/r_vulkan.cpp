@@ -8994,6 +8994,9 @@ static void IndexWallsByCell(const lgrid::Grid& gr, const std::vector<lgrid::Wal
 static void BuildRasterWalls()
 {
     static_assert(sizeof(rb_lwall_t) == sizeof(lgrid::Wall2D), "rb_lwall_t mirrors lgrid::Wall2D");
+    static_assert((int)RB_LW_OPEN == (int)lgrid::LW_OPEN
+                  && (int)RB_LW_ONESIDED == (int)lgrid::LW_ONESIDED
+                  && (int)RB_LW_CLOSED == (int)lgrid::LW_CLOSED, "r_lightwall.h mirrors lgrid's wall kinds");
     const int n = std::max(RB_LightWalls(nullptr, 0), 0);
     g.rasterWalls.resize((size_t)n);
     if (n > 0) RB_LightWalls(reinterpret_cast<rb_lwall_t*>(g.rasterWalls.data()), n);

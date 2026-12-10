@@ -166,6 +166,11 @@ int*			texturewidthmask;
 // needed for texture pegging
 fixed_t*		textureheight;		
 int*			texturecompositesize;
+// Where R_GetColumn finds column col of texture tex, checked in this order:
+//   texturecolumncopy[tex][col] != NOCOPY: the composite, at that offset.
+//   texturecolumnlump[tex][col] > 0: that patch lump, texturecolumnofs bytes in.
+//   otherwise (-1): the composite, at texturecolumnofs.
+//
 // DOOM-0673: int, not short; a short lump number went negative past 32767.
 int**			texturecolumnlump;
 // DOOM-0432: a full lump offset. A 16-bit entry truncated the offset of a
@@ -450,9 +455,7 @@ void R_GenerateLookup (int texnum)
     //  that are covered by more than one patch.
     // Fill in the lump / offset, so columns
     //  with only a single patch are all done.
-    // VLA replaces obsolete alloca(): width is bounded (texture-lump short)
-    // and the buffer is auto-freed on every return, incl. the early
-    // "column without a patch" return below.
+    // R_InitTextures refuses a width below 1, so this VLA is defined.
     byte		patchcount[texture->width];
     memset (patchcount, 0, texture->width);
     for (i=0 , patch = texture->patches;
@@ -712,8 +715,7 @@ void R_InitTextures (void)
     if (numtextures < 1)
 	I_Error ("R_InitTextures: the WAD declares no wall textures");
 	
-    // sizeof(*ptr), not a hardcoded 4: these are pointer arrays, so each entry
-    // is 8 bytes on 64-bit. The original *4 under-allocated them by half.
+    // Sized by sizeof(*ptr), never a literal 4: several are pointer arrays.
     textures = Z_Malloc (numtextures*sizeof(*textures), PU_STATIC, 0);
     texturecolumnlump = Z_Malloc (numtextures*sizeof(*texturecolumnlump), PU_STATIC, 0);
     texturecolumnofs = Z_Malloc (numtextures*sizeof(*texturecolumnofs), PU_STATIC, 0);
@@ -830,7 +832,7 @@ void R_InitTextures (void)
 	R_GenerateLookup (i);
     
     // Create translation table for global animation.
-    texturetranslation = Z_Malloc ((numtextures+1)*4, PU_STATIC, 0);
+    texturetranslation = Z_Malloc ((numtextures+1)*sizeof(*texturetranslation), PU_STATIC, 0);
     
     for (i=0 ; i<numtextures ; i++)
 	texturetranslation[i] = i;
@@ -861,7 +863,7 @@ void R_InitFlats (void)
 	I_Error ("R_InitFlats: F_START and F_END enclose %d flats", numflats);
 	
     // Create translation table for global animation.
-    flattranslation = Z_Malloc ((numflats+1)*4, PU_STATIC, 0);
+    flattranslation = Z_Malloc ((numflats+1)*sizeof(*flattranslation), PU_STATIC, 0);
     
     for (i=0 ; i<numflats ; i++)
     {
@@ -913,9 +915,9 @@ void R_InitSpriteLumps (void)
     if (numspritelumps < 1)
 	I_Error ("R_InitSpriteLumps: S_START and S_END enclose %d lumps",
 		 numspritelumps);
-    spritewidth = Z_Malloc (numspritelumps*4, PU_STATIC, 0);
-    spriteoffset = Z_Malloc (numspritelumps*4, PU_STATIC, 0);
-    spritetopoffset = Z_Malloc (numspritelumps*4, PU_STATIC, 0);
+    spritewidth = Z_Malloc (numspritelumps*sizeof(*spritewidth), PU_STATIC, 0);
+    spriteoffset = Z_Malloc (numspritelumps*sizeof(*spriteoffset), PU_STATIC, 0);
+    spritetopoffset = Z_Malloc (numspritelumps*sizeof(*spritetopoffset), PU_STATIC, 0);
 	
     for (i=0 ; i< numspritelumps ; i++)
     {
@@ -1200,7 +1202,8 @@ void R_PrecacheLevel (void)
 	return;
     
     // Precache flats.
-    // VLAs replace obsolete alloca(); 1 byte/entry, auto-freed on return.
+    // The VLAs below are defined because each count is at least 1: R_InitFlats
+    // and R_InitTextures refuse fewer, and numsprites is the built-in name list.
     char		flatpresent[numflats];
     memset (flatpresent,0,numflats);
 
