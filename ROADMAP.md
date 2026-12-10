@@ -21361,7 +21361,7 @@ in CLAUDE.md describes.
   Source: in-session-2026-09-30 (found answering UT_Ants).
   Lanes: renderer.
 
-- 🚧 [DOOM-0475] **Sprite lamps cast direct light but contribute nothing to the baked bounce.**
+- ✅ [DOOM-0475] **Sprite lamps cast direct light but contribute nothing to the baked bounce.**
   `bake.comp` passes `omniStart == emitCount`, so the omnidirectional sprite-light
   loop in `shadeSurface` is empty during the bake, and the bake runs at level load
   before sprite emitters exist. Static lamp Things do not move; they could be in
@@ -21369,6 +21369,8 @@ in CLAUDE.md describes.
   2026-11-27: built as DOOM-0642 B3 (see there). Measured: a
   lamp-only room gains a small warm bounce; candles barely register.
   Closes with DOOM-0642 B3 on the user's look.
+  2026-12-10: the user accepted DOOM-0642 B3's look (re-captured after
+  DOOM-0664). Closed.
   **Layman:** A room lit only by a lamp or torch gets the lamp's direct light but none of the soft light that should bounce off the walls.
   Kind: investigate.
   Source: in-session-2026-09-30 (found answering UT_Ants).
@@ -23470,6 +23472,13 @@ in CLAUDE.md describes.
   that reads the lights. Once per level load, never per frame. Runs
   of 150-560 ms hit both builds and every pass at once: noise, set
   aside. Still to do before the look: re-capture the sheets (cap.sh).
+  2026-12-10: B3 sheets re-captured with the fixed build (eba7fc5
+  against 5f8356b; Scratchpad d0642/b3/shots/*-fix-sheet.png). E1M1
+  start, lamps-only lab: Ultra traced 5.4 % of pixels changed (controls
+  0.1-0.2 %), Solid raster 2.7 %, Solid traced mostly grain (controls up
+  to 4 %); the gain is warm light on the far left wall and pillars, and
+  nothing darkened. E2M1 under 0.7 %: candles barely register. The user
+  accepted B3 on this look (2026-12-10). Next: B4.
   **Layman:** A room with no lamp, glowing panel, window or sky should be quite dark instead of evenly lit from nowhere.
   Kind: investigate.
   Source: user-request-2026-11-20.

@@ -8,6 +8,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Lamps and candles add soft bounced light** (DOOM-0475)
+  A room's baked bounce light now counts its lamps and other light
+  Things that never move, so their warm light spreads a little onto
+  nearby walls and pillars. Candles add almost nothing.
+
 - **Teleporter pentagrams glow** (DOOM-0660)
   The star and circle on a teleporter pad glow red in Solid and Ultra,
   in the rasterised and the ray-traced view alike.
