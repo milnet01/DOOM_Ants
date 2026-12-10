@@ -13208,7 +13208,7 @@ stay in their phase sections; this heading holds only work still to come.
   Source: DOOM-0410 split, review-code 2026-09-01 lane vk-materials.
   Lanes: renderer, shaders, assets.
 
-- 💭 [DOOM-0075] **3D sky pans ~4x too fast and tiles 4x too often vs Classic.**
+- 🚫 [DOOM-0075] **3D sky pans ~4x too fast and tiles 4x too often vs Classic.**
   Found 2026-06-26 (indie-review, mesh.frag). The sky fragment path maps the ~90deg horizontal FOV (atan(ndcX) over -1..1) to ONE full sky-texture width: col = ang/(PI*0.5)*sz.x. Classic DOOM maps a full 360deg of yaw to one texture repeat (ANGLETOSKYSHIFT: 90deg -> 1/4 texture). So our sky pans 4x faster and tiles 4x as often as the original. Falls under mesh.frag's explicit bring-up-shader constant exemption, hence deferred not silently changed. Fix: col = ang/(2.0*PI)*sz.x (360deg -> one texture width), matching DOOM's viewangletox sky shift. Verify against Classic by turning on the spot in E1M1.
   **Layman:** In the 3D renderers the sky/mountains scroll about four times too fast as you turn, compared to Classic DOOM.
   Kind: fix.
@@ -13232,6 +13232,9 @@ stay in their phase sections; this heading holds only work still to come.
   2026-12-10 (DOOM-0685): mesh.frag's header no longer carries a
   bring-up constant exemption, so "falls under the exemption" above no
   longer holds.
+  Dropped 2026-12-10 (weekly considered review): closed as
+  working-as-intended on 2026-07-01, user-confirmed; the status now says
+  so.
 
 - 📋 [DOOM-0480] **Exercise the minimise fix on Windows, in Solid and in Ultra.**
   DOOM-0390 added `SurfaceHasArea` so a frame is skipped, not drawn, while the
@@ -15361,7 +15364,7 @@ defect visible before a player finds it.
   Source: close-findings sweep 2026-09-28, DOOM-0441.
   Lanes: docs.
 
-- 💭 [DOOM-0329] **Decide whether the Windows smoke should boot with -nomusic.**
+- 🚫 [DOOM-0329] **Decide whether the Windows smoke should boot with -nomusic.**
   DOOM-0327 gives packaging/windows-smoke.sh the option: a -nomusic boot
   never registers a MIDI song, so DOOM-0325's Mix_HaltMusic deadlock cannot
   fire and the full script would reach exit 0 instead of its designed exit
@@ -15384,6 +15387,9 @@ defect visible before a player finds it.
   nil today, because the run CI actually performs is --syntax-only, which
   exits 0. Revisit only if DOOM-0325 is settled or if the full run is ever
   promoted into CI.
+  Dropped 2026-12-10 (weekly considered review): its revisit trigger,
+  DOOM-0325, has shipped, so the music-on smoke no longer hangs and
+  -nomusic is not needed.
 
 - 💭 [DOOM-0368] **cppcheck's ~1,400-finding cosmetic tail on the inherited 1997 engine.**
   What is left after the 2026-09-01 defect pass, all on inherited id code and all
@@ -17973,7 +17979,7 @@ against.
   Source: experirays-design-review-2026-11-17.
   Lanes: renderer.
 
-- 💭 [DOOM-0709] **Try GTAO in place of the rasterised view's SSAO, at the same cost or less.**
+- 📋 [DOOM-0709] **Try GTAO in place of the rasterised view's SSAO, at the same cost or less.**
   The raster view already has SSAO (shaders/ssao.frag, half size, 16 samples),
   which never darkens sprites or the sky. GTAO would replace it, not add a
   pass: a half-size compute pass reading depth (normals rebuilt from depth,
@@ -17985,6 +17991,8 @@ against.
   short AO rays instead. Keep it only if a same-scale capture comparison
   looks better and 60 FPS holds. A one-channel depth input would help
   both SSAO and GTAO.
+  Moved to planned 2026-12-10 (weekly considered review): nothing blocks
+  the experiment; its keep-or-drop test is already stated.
   **Layman:** A more accurate way of darkening corners and creases, swapped in for the current one only if it looks better without slowing the game.
   Kind: investigate.
   Source: user-request-2026-11-29 (render-pipeline deck).
@@ -24705,7 +24713,7 @@ placing one here commits to nothing.
   DHTP texture pack is the least-bad there but still a per-author
   attribution patchwork over DOOM-shaped art — not worth vendoring.
 
-- 💭 [DOOM-0333] **Voxel models as the route to 3-D monsters, instead of hand-made or commissioned meshes.**
+- 📋 [DOOM-0333] **Voxel models as the route to 3-D monsters, instead of hand-made or commissioned meshes.**
   Found reviewing GZDoom at the user's request. DOOM-0080 (every sprite ->
   3-D in Ultra) has been parked on one blocker: freely-licensed models for
   the DOOM roster are scarce. Voxels are a second supply route, and the
@@ -24764,6 +24772,10 @@ placing one here commits to nothing.
   now the ONLY gate on starting, since the target tier is settled. Read the
   licence before any code (docs/standards/assets.md). If it fails, this
   closes and nothing is lost.
+  Moved to planned 2026-12-10 (weekly considered review): the tier is
+  settled (Solid), so the licence check is the only gate and it can be
+  done now. First step: read the voxel packs' licences against
+  docs/standards/assets.md.
 
 - 💭 [DOOM-0192] **ReSTIR direct lighting for many-emitter scenes (far-future; only if emissive load explodes).**
   Cheaper-RT research lever #3, parked far-future by design. ReSTIR DI (reservoir resampling) samples many emissive triangles at ~1 shadow ray/pixel (San Miguel: 11k emissive tris <8ms). The upgrade path IF plain NEE gets noisy under heavy emissive liquid (DOOM-0183 glowing lava/nukage) or a future many-light scene. Cross-vendor compute (reservoir buffers + temporal/spatial reuse on top of existing NEE). Measure first — do NOT build pre-emptively; a handful of lava pools do not need it. Best paired with the radiance cache for the diffuse bounce (mirrors Cyberpunk Overdrive). Refs: ReSTIR GI/RTXDI (NVIDIA).
