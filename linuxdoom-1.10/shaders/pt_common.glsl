@@ -46,22 +46,11 @@ const vec3  SKY_COLOR    = vec3(0.20, 0.26, 0.40);   // bounded sky-light on a m
 
 // DOOM-0011: volumetric fog (single-scatter view-ray march). All tune-on-hardware.
 const int   kFogSteps        = 24;               // fixed sample count (coherent, cheap)
-                                 // DOOM-0011 L1c raised this 24 -> 40 on the hypothesis that the
-                                 // wisps put a HIGH-FREQUENCY signal along the ray (a billow is
-                                 // ~200 world units across, the march spans 2048) which 24 samples
-                                 // would alias into bands. FALSIFIED and reverted 2026-07-30, on
-                                 // captured frames rather than argument: 40 vs 24 at the E1M1 spawn
-                                 // scores mean-abs-error 0.153/255 at Low fog and 2.86 at High --
-                                 // and at High the SAME build scores 2.41 against its own second
-                                 // run, so the difference is at or under the engine's own
-                                 // run-to-run noise. The residual also sits on the LIGHT PANELS,
-                                 // not in the open air: banding would read as arcs through the fog
-                                 // volume, and the volume is identical. Q26's quadratic march is
-                                 // what actually resolves the near-camera layer (see the loop in
-                                 // marchFog), and it does so at 24.
-                                 // This matters beyond one constant: L2 fires a sun ray PER SAMPLE,
-                                 // so every step here is multiplied by a ray query. Banking 16
-                                 // steps is a 40 % cut to L2's cost before L2 is written.
+                                 // A step costs density and in-scatter math, no ray query
+                                 // (DOOM-0289 removed L2's per-sample sun ray). 40 steps showed
+                                 // no difference above run-to-run noise (DOOM-0011 L1c): the
+                                 // quadratic march in marchFog (Q26) already resolves the
+                                 // near-camera layer at 24.
 const float kFogMaxDist      = 2048.0;           // clamp tHit so a long corridor can't blow budget
 const float kFogSkyDist      = 2048.0;           // DOOM-0011 Q24a: the fog layer's finite
                                  // HORIZONTAL extent, used by skyFogOpticalDepth. Since
@@ -76,41 +65,22 @@ const float kFogSkyDist      = 2048.0;           // DOOM-0011 Q24a: the fog laye
                                  // furthest wall the march covers (Q24a's point). Lower it to
                                  // pull the horizon back out of the white.
 const float kFogBaseDensity  = 0.0033;           // extinction AT FLOOR LEVEL at "High". tune-on-hw.
-                                 // DOOM-0011 L1c TRIED 0.0033 -> 0.0066 (the "roughly twice as
-                                 // thick" half of the 2026-07-25 reference) and REVERTED it, on
-                                 // a captured frame: at High the doubled layer saturates -- E1M1's
-                                 // start room goes to flat white, every sight line past ~3 optical
-                                 // depths -- and a saturated medium cannot show billows at all.
-                                 // The wisps are a +/-60 % swing in density, which is only VISIBLE
-                                 // where transmittance still varies with density, i.e. tau of
-                                 // roughly 0.5..2. Thicker fog and structured fog pull against
-                                 // each other; the user's 2026-07-30 call was billows over bulk.
-                                 // If the bulk is wanted back, raise kFogPoolHeight (a deeper
-                                 // bank, same peak density) before touching this.
-                                 // 2026-07-27: the pair below was re-balanced so the cloud reads as
-                                 // a bank lying ON the ground. The eye-height product is HELD FIXED
-                                 // -- kFogBaseDensity * exp(-kEyeAboveFloor / kFogPoolHeight) was
-                                 // 0.000340 (0.0008 / 48) and is now 0.000338 (0.0033 / 18) -- so
-                                 // walls, the sky backdrop and the mountains are unchanged to
-                                 // within a rounding error, and ONLY the near-ground air thickened.
-                                 // Measured at High: ground at 512 u 24 % -> 49 % hazed, at 1024 u
-                                 // 42 % -> 74 %; a wall at eye height is 16 % / 29 % either way.
+                                 // Doubling it (DOOM-0011 L1c) saturated E1M1's start room to
+                                 // flat white, and saturated fog cannot show billows: the wisps
+                                 // swing density 0x..2x (kWispAmp), which is visible only where
+                                 // optical depth is roughly 0.5..2. The user chose billows over
+                                 // bulk (2026-07-30); for more bulk, raise kFogPoolHeight first.
 const float kFogPoolHeight   = 112.0;            // OUTDOOR e-fold height (DOOM units) above the
-                                 // level's fog-layer altitude. 2026-07-27: 18 -> 112 on user
-                                 // request ("outside I want the fog much, much thicker and
-                                 // higher"). At 18 (~knee height) the bank was below every sight
-                                 // line; at 112 it reaches well up a courtyard wall, so you are
-                                 // inside it rather than looking over it. Raise for a deeper bank.
+                                 // level's fog-layer altitude. At 112 the bank reaches well up
+                                 // a courtyard wall, so you stand inside it (user, 2026-07-27);
+                                 // at 18 it sat below every sight line. Raise for a deeper bank.
 const float kFogIndoorPool   = 18.0;             // INDOOR e-fold height. Roofed air keeps the
-                                 // shallow knee-height bank the outdoor fog had before the raise —
-                                 // the look the user asked to keep for interiors. Paired with
-                                 // kIndoorFogScale, which is what still holds sealed rooms clear
-                                 // until the L1d seep can tell "room with a window" from "room
-                                 // buried three doors deep".
+                                 // shallow knee-height bank the user asked to keep for
+                                 // interiors. marchFog blends to it by the L1d seep grade, and
+                                 // kIndoorFogScale is the density floor deep inside.
 const float kEyeAboveFloor   = 41.0;             // DOOM's VIEWHEIGHT: how far the eye rides above
-                                 // its own floor. Used as the height at which a SKY ray crosses
-                                 // the ground cloud, and as the floor fallback when the primary
-                                 // hit is not an up-facing surface.
+                                 // its own floor. marchFog takes the floor under the camera
+                                 // (ro.z - kEyeAboveFloor) as the indoor fog bank's base.
 const float kFogAnisotropy   = 0.40;             // Henyey-Greenstein g (mild forward bias); 0 = isotropic
 const float kSkyAmbientFrac  = 0.65;             // DOOM-0011 L2: how much of the sky's in-scatter is
                                  // AMBIENT (reaches air the sun cannot) vs DIRECTIONAL (only air with
@@ -175,16 +145,11 @@ const float kSkyShaftStrength   = 0.55;          // sky in-scatter gain (L1/L2).
 // light in the map. The median is the number a player sees.
 //
 // So: peak at the lamp = intensity/kTorchSoftR2 = 7.8 for a median light, times the phase
-// (1.0 isotropic, 3.9 looking into it). Putting that peak at roughly 4x the sky's indoor
-// in-scatter floor -- kSkyAmbientFrac * kIndoorSkyLight * kFogColor * kSkyShaftStrength =
-// 0.137 -- fixes the constant at 0.55 / (7.8 * 1.5).
-//
-// What that buys, for a MEDIAN light, against the sky term it adds to:
-//     64 units:  equal to the indoor sky floor   (+45% on the outdoor sky term)
-//    128 units:  a quarter of it                 (+11% outdoors)
-//    450 units:  its derived reach; the window is 0 here
-// The outdoor:indoor ratio of ~2.2x is kIndoorSkyLight's 0.45 read back out, which is
-// the point: the contrast is DOOM-0292's, not a second curve written into this line.
+// (1.0 isotropic, 3.9 looking into it). The constant is 0.55 / (7.8 * 1.5), which put that
+// peak at about 4x the sky's indoor in-scatter floor (kSkyAmbientFrac * kIndoorSkyLight *
+// kFogColor * kSkyShaftStrength) when kSkyShaftStrength was 0.85: a floor of 0.137. At 0.55
+// (DOOM-0536) the floor is about 0.089, so the peak is about 6x it. It was left there: the
+// user asked for dimmer sky fog, not dimmer torches.
 const float kTorchShaftStrength = 0.047;
 // DOOM-0011 L3: local lights in the fog. The three constants below are the SHAPE of a
 // torch's glow; the LIST of torches reaching a given cell of air is baked at level load
@@ -343,7 +308,8 @@ const float kFloorFogPool    = 24.0;   // e-fold HEIGHT: knee-deep, so you wade 
 const float kFloorFogRange   = 256.0;  // e-fold DISTANCE FROM THE CAMERA -- the whole trick.
                                        // A horizontal eye-level ray therefore collects at most
                                        // 0.010*exp(-41/24)*256 = 0.46 optical depth (~37% haze),
-                                       // against the aerial layer's 16% at 512 units.
+                                       // against the aerial layer's 61% at 512 units
+                                       // (DOOM-0310 section 4.2).
                                        // Also Q26's middle column: the warped march resolves a
                                        // 256-unit range to 0.09%, so it cannot band.
 
@@ -355,9 +321,9 @@ const float kFloorFogRange   = 256.0;  // e-fold DISTANCE FROM THE CAMERA -- the
 // purely which instructions the driver emits. glslc -O does NOT fold a 1.5 exponent
 // (MEASURED: 33 Pow ops survive in pathtrace.comp), so the old line cost three
 // quarter-rate transcendentals per evaluation -- log2 and exp2 to build the pow, then
-// a reciprocal for the divide -- against one rsq here. That runs 24 march samples x
-// kFogLightsPerCell per fog pixel, which is why a phase function is worth this much
-// comment. The 1/4PI is a multiply so the term never reintroduces a divide even if a
+// a reciprocal for the divide -- against one rsq here. It runs once per march sample for
+// the sun and kFogLightsPerCell times per pair of samples for the torches (DOOM-0295),
+// which is why a phase function is worth this much comment. The 1/4PI is a multiply so the term never reintroduces a divide even if a
 // caller ever passes a non-constant g.
 //
 // inversesqrt is also the more accurate of the two: Vulkan requires it within 2 ULP,
@@ -665,25 +631,16 @@ bool occluded(vec3 hitP, vec3 n, vec3 wi, float dist)
 }
 
 // Full single-emitter direct estimate: unshadowed contribution gated by one shadow
-// ray (the static-NEE and INV-6 verify paths' workhorse). Behaviour and seed usage
-// are identical to the pre-DOOM-0120 monolithic version — it now just composes the
-// two helpers above. DOOM-0103: wiOut is the sampled light direction, for the specular
-// lobe; vec3(0) where the emitter is degenerate or back-facing.
+// ray (the static-NEE and INV-6 verify paths' workhorse), composing the two helpers
+// above. DOOM-0103: wiOut is the sampled light direction, for the specular lobe;
+// vec3(0) where the emitter is degenerate or back-facing.
 vec3 sampleEmitter(uint k, vec3 hitP, vec3 n, float pdfSel, uint omniStart, Emitters emit,
-                   float minContribValue, out vec3 wiOut, inout uint seed)
+                   out vec3 wiOut, inout uint seed)
 {
     vec3  wi; float dist;
     vec3  contrib = emitterContribUnshadowed(k, hitP, n, pdfSel, omniStart, emit, wi, dist, seed);
     wiOut = wi;
     if (contrib == vec3(0.0)) return vec3(0.0); // degenerate / back-facing
-
-    // DOOM-0090 contribution cull (opt-in: minContribValue > 0, omni path only).
-    // The shadow ray is the expensive part; skip it when even a FULLY-lit result
-    // would be invisible. Cheap to evaluate (no traversal), and unbiased for the
-    // static/verify paths which pass 0 here.
-    if (minContribValue > 0.0 &&
-        max(contrib.r, max(contrib.g, contrib.b)) < minContribValue)
-        return vec3(0.0);
 
     if (occluded(hitP, n, wi, dist)) return vec3(0.0); // shadowed
     return contrib;
@@ -757,7 +714,7 @@ vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
                 uint  lo = neePickStatic(emit, omniStart, cdfMax, nee, neeFirst, neeCount,
                                          seed, pdf);
                 vec3  wi;
-                vec3  c   = sampleEmitter(lo, hitP, n, pdf, omniStart, emit, 0.0, wi, seed);
+                vec3  c   = sampleEmitter(lo, hitP, n, pdf, omniStart, emit, wi, seed);
                 vec3  rad = albedo * (1.0 / PI) * c; // reflected radiance (Lambert)
                 direct += min(rad, vec3(FIREFLY_MAX)); // firefly clamp, PER CHANNEL: a saturated light desaturates rather than dims
                 // DOOM-0103: the same sample and shadow ray, clamped on its own.
@@ -896,7 +853,7 @@ vec3 directNEEVerify(vec3 hitP, vec3 n, vec3 albedo, uint emitCount,
         pdf = emit.e[lo * 14u + 13u];
     }
     vec3  wi;
-    vec3  c = sampleEmitter(lo, hitP, n, pdf, omniStart, emit, 0.0, wi, seed);
+    vec3  c = sampleEmitter(lo, hitP, n, pdf, omniStart, emit, wi, seed);
     vec3  r = albedo * (1.0 / PI) * c;
     if (specOn(specSet, ctrlFlags)) r += specBrdf(n, v, wi, rough, f0) * c;
     return r;
@@ -916,7 +873,7 @@ vec3 directAllLights(vec3 hitP, vec3 n, vec3 albedo, uint emitCount,
     vec3 sum = vec3(0.0), ssum = vec3(0.0);
     for (uint k = 0u; k < emitCount; k++) {
         vec3 wi;
-        vec3 c = sampleEmitter(k, hitP, n, 1.0, omniStart, emit, 0.0, wi, seed);   // pdfSel = 1 -> full light
+        vec3 c = sampleEmitter(k, hitP, n, 1.0, omniStart, emit, wi, seed);   // pdfSel = 1 -> full light
         sum += c;
         if (specOn(specSet, ctrlFlags)) ssum += specBrdf(n, v, wi, rough, f0) * c;
     }

@@ -3,24 +3,14 @@
 #extension GL_EXT_buffer_reference     : require
 #extension GL_EXT_scalar_block_layout  : require
 //
-// DOOM-0008 Stage 1 — primary-visibility fragment shader (per-texel materials).
+// The rasterised view's fragment shader (DOOM-0008).
 //
-// Each surface samples one paletted material from a bindless array of R8 images
-// (DOOM-0009 build step 1): the surface's unified id (walls first, then flats,
-// then sprites) indexes materialTex[id], native REPEAT tiling wraps the UV, an
-// 8-bit palette index is read, and that index is decoded to colour through the
-// PLAYPAL lookup texture. One image per material (its own size, REPEAT address
-// mode) replaces the single packed atlas + manual fract() wrap, so the future
-// ray/path tracer can light each surface's real material by hit id. Keeping the
-// art paletted (index + LUT, not pre-decoded RGB) preserves DOOM's exact colours.
-//
-// This is still a *bring-up* shader: the fixed-direction Lambert term below is
-// placeholder shading to make the 3D read as 3D, NOT a tuned rendering curve. It
-// is replaced wholesale by the Workbench-fitted path-traced lighting (DOOM-0009),
-// so its constants are exempt from the "no magic constants" rule (INV-7), which
-// governs the path tracer's formulas. Likewise colour is written straight to the
-// sRGB swapchain (parity with the prior bring-up look); the scene-linear
-// workflow lands with the path tracer.
+// Each surface samples its paletted material from a bindless array of R8 images: the
+// unified id (walls, then flats, then sprites) indexes materialTex[id], REPEAT tiling wraps
+// the UV, and the 8-bit index is decoded through the PLAYPAL lookup texture, so DOOM's
+// exact colours survive. Ultra's HD maps (DOOM-0182) and filth (applyGrime) go on top.
+// Light is DOOM's sector light and distance, plus the baked GI bounce, the light grid's
+// point lights and the flashlight, written to the two targets described below.
 //
 
 layout(location = 0) in vec3  vNormal;
@@ -71,10 +61,11 @@ const uint RG_ORIGIN_X = 0u, RG_ORIGIN_Y = 1u, RG_INV_CELL = 2u, RG_W = 3u, RG_H
            RG_DYN_CELLS = 9u, RG_DYN_IDX = 10u, RG_STATIC_POLAR = 11u, RG_DYN_POLAR = 12u,
            RG_ON = 13u;
 
-// Must match mesh.vert's block byte-for-byte (shared push-constant range). The
-// sky path reads pc.yaw to pan the panorama; numWall/numFlat give the material-id
-// offsets (walls|flats|sprites); eyeX/Y/Z are vertex-only (folded into vDist
-// there); the rest are vertex-only.
+// Must match mesh.vert's block byte-for-byte (shared push-constant range). Only mvp and
+// extralight are vertex-only. This stage reads the rest: yaw pans the sky panorama,
+// numWall/numFlat give the material-id offsets (walls|flats|sprites), eyeX/Y/Z place the
+// camera (flashlight, highlights, facing and view-depth tests), and the fields below
+// carry the flashlight, GI probes, light grid and fixed colormap.
 layout(push_constant) uniform Push {
     mat4  mvp;
     float extralight;

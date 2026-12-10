@@ -18,7 +18,7 @@ layout(set = 0, binding = 0) uniform sampler2D directTex;   // .a = forward-dist
 
 layout(push_constant) uniform Push {
     vec2  uvScale;    // the render-scaled corner of the scene target the world filled (L2a)
-    float tanH;       // tan(hfov/2) — 0.5*horizontal FOV; DOOM's is 90deg so this is 1.0
+    float tanH;       // tan of half the horizontal FOV; 1.0 at DOOM's 90 degrees
     float aspect;     // frame width / height
     float radius;     // hemisphere sample radius, world units
     float bias;       // depth bias to kill self-occlusion acne, world units

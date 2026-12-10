@@ -80,53 +80,26 @@ void main()
         sp.direct  *= tint;
         sp.ambient *= tint;
         vec3  c    = sp.direct + sp.ambient;
-        // The non-finite guard lives in sceneRecombineParts (DOOM-0408), so sp.direct and
-        // sp.ambient arrive here already finite -- zeroed together when either was not.
-        // It used to sit in this pass alone, on the claim that nothing else read the
-        // unguarded values; composite.frag reads the same three targets.
-        // Soft knee over peak = max(r, g, b), not luminance. Luminance weights red at
-        // 0.2126, so a red fireball at four times white would not bloom while a white
-        // wall sat on the threshold; peak is also what pbrNeutralToneMapping keys its
-        // compression on. The weight is bloomKneeQuadratic from formulas.glsl, the one
-        // copy both extracts call.
-        // DOOM-0331 10 Q3 / DOOM-0345 INV-8 -- chainScale carries this chain's radiance
-        // into the ray-traced chain's units so ONE threshold/knee pair means the same
-        // thing on both. It is one of the TWO named per-chain constants the measurement
-        // called for -- INV-8 anticipated one, and one cannot do it; the other is the
-        // gain at the combine (r_vulkan.cpp, kBloomRasterGain), which carries the
-        // magnitude. Still not a second preset table, which is what INV-8 rules out.
-        // It multiplies the peak alone, never the extracted colour:
-        // the weight below is unitless, so the halo stays in this chain's own units and
-        // the scale decides WHAT blooms rather than how brightly it does.
+        // sceneRecombineParts (DOOM-0408) has already zeroed non-finite values.
+        // Soft knee over peak = max(r, g, b), not luminance, so a red fireball blooms as
+        // readily as white; pbrNeutralToneMapping keys on peak too. The weight is
+        // bloomKneeQuadratic (formulas.glsl), shared with the traced extract.
         //
-        // DOOM-0331 10 Q2 -- and it multiplies the DIRECT term alone, not the sum.
-        // Scaling the sum is arithmetically a DIVISION of every preset's ramp start:
-        // at chainScale 1.5, Medium's 1.15 becomes 0.767, below paper-white, and INV-4's
-        // floor is gone. Measured 2026-08-21: a plain STARTAN3 wall at sector light 255
-        // with no emitter in frame bloomed across 15.9 % of pixels on this chain while
-        // both traced arms read 0.0 %. 4.2 draws the line this arithmetic has to respect
-        // -- the ramp start bounds AMBIENT, which is sector light plus a GI bounce and
-        // tops out near paper-white, while DIRECT is unbounded BY DESIGN and INV-4 says
-        // outright that a heavily point-lit wall is expected to bloom. So the unit
-        // conversion belongs on the term whose units actually differ between the chains.
-        // DOOM-0378: that reasoning is about LIGHT. A sprite's DIRECT is not light --
-        // mesh.frag routes a sprite's whole sector shade there so SSAO cannot darken
-        // it -- so scaling it bloomed ordinary monsters and the weapon at full sector
-        // light. A sprite texel (negative depth tag) is taken unscaled.
+        // chainScale (DOOM-0331 Q2/Q3, DOOM-0345 INV-8) carries this chain's DIRECT light
+        // into the traced chain's units, so one threshold/knee pair means the same on both
+        // views; kBloomRasterGain at the combine (r_vulkan.cpp) carries the magnitude. It
+        // decides what blooms, never how bright the halo is. It scales DIRECT only: scaling
+        // the sum divides every preset's ramp start and blooms plain lit walls (INV-4; the
+        // measurement is in the DOOM-0331 spec). A sprite's DIRECT is its sector shade, not
+        // light (DOOM-0378), so a sprite texel is taken unscaled.
         bool  sprite = sp.viewZ < 0.0;
         vec3  pk   = (sprite ? sp.direct : sp.direct * pc.chainScale) + sp.ambient;
         float peak = max(pk.r, max(pk.g, pk.b));
         float w    = bloomKneeQuadratic(peak, pc.threshold, pc.knee);
-        // DOOM-0331 INV-9 -- the sky never GENERATES bloom, and this states it rather
-        // than leaving it to arithmetic. INV-9 held because a sky texel's DIRECT is a
-        // palette colour that cannot exceed 1.0 and so could not reach a ramp start of
-        // 1.15; a per-chain scale on that term reaches it at 1.5, so the invariant would
-        // ride on whatever chainScale happens to be. mesh.frag writes the sky as
-        // outDirect = vec4(skyOut, 100000.0) with outAmbient = 0, and ssao.frag already
-        // reads that same far depth at >= 50000.0 to skip it. DOOM-0345 INV-5 is the
-        // precedent: the RT extract multiplies its own sky flag in for this reason.
-        // Generation only -- INV-9 keeps the combine free of any sky test, so a lamp
-        // beside a sky edge still bleeds its halo onto the backdrop.
+        // DOOM-0331 INV-9: the sky never generates bloom. mesh.frag writes it at depth
+        // 100000 with no ambient (ssao.frag skips it the same way); without this test
+        // chainScale could lift its palette colour past a ramp start. Generation only: the
+        // combine has no sky test, so a lamp's halo still bleeds onto the backdrop.
         if (sp.viewZ >= 50000.0)
             w = 0.0;
         // DOOM-0331 INV-3 / DOOM-0378: nor does the weapon.

@@ -11,9 +11,10 @@
 // The result is written back into the probe buffer; the megakernel reads it in
 // step 4c to replace the temporary flat ambient fill with a real bounce solution.
 //
-// This is single-bounce indirect: each probe sees the directly-lit (and self-
-// emissive) surfaces around it. That is the first lit GI term; multi-bounce would
-// iterate the probes feeding back into the bake (a later refinement).
+// Pass 1 gathers single-bounce indirect: each probe sees the directly lit (and self-
+// emissive) surfaces around it. Passes 2 and later (pc.misc.w, giEnabled) light each
+// hit from the previous pass's probes (prevProbes) instead and take pass 1's direct
+// light and sky fill from pc.direct, so pass N holds N bounces.
 //
 #extension GL_EXT_ray_query              : require
 #extension GL_EXT_buffer_reference       : require

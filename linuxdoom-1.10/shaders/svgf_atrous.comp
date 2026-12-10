@@ -10,6 +10,8 @@
 //   * world plane — keeps depth/silhouette edges apart,
 //   * luminance   — scaled by the per-pixel variance (SVGF), so converged regions
 //                   filter little and noisy/disoccluded regions filter hard.
+// The specular channel (DOOM-0565) is filtered in the same loop with two more stops:
+// bump tilt (wB) and material id (wM).
 // Variance is filtered with the squared weights, the SVGF estimator for the next
 // iteration's luminance edge-stop. Iteration 0 also writes its result to the
 // colour history (hcol[cur]) — the temporal pass reprojects that next frame.

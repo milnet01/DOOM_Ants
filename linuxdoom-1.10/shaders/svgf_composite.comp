@@ -113,8 +113,7 @@ vec4 fetchFogBilinearPlain(ivec2 p)
 // the wrong half of the double-buffered gbuffer, which is worse than not compiling.
 //
 // kFogDepthSigma is declared HERE and not in pt_common.glsl, which this shader does not
-// include (only formulas.glsl + pbr_neutral_tonemap.glsl) -- the same limitation that
-// forces the sky fog to be computed in the megakernel (spec 4.6a).
+// include -- the same limitation that forces the sky fog to be computed in the megakernel (spec 4.6a).
 const float kFogDepthSigma = 256.0;   // world (DOOM) units; ~a room width. Tune DOWN until
                                       // fog stops bleeding across a near/far edge.
 

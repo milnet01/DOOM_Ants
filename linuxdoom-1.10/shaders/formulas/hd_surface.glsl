@@ -227,8 +227,8 @@ vec2 detilePOM(MatCtrl mc, vec2 baseUV, vec3 T, vec3 B, vec3 n, vec3 dir, vec2 g
 // reading as copies. Dominant-axis projection (DOOM geometry is axis-aligned, z up: floors/
 // ceilings face ±z, walls face ±x or ±y — so a hard axis pick is exact, no triplanar blend).
 // The blend is CENTRED on the map's 0.5 mean (m = 1 + (g-0.5)*2*strength): net-neutral
-// exposure, dark specks darken and clean spots lighten. Applied to HD (usePBR) surfaces only
-// — paletted/Classic art is left byte-identical. `gid` is the overlay's hdTex[] slot from the
+// exposure, dark specks darken and clean spots lighten. Applied to every non-sprite world
+// surface, HD or paletted, while filthOn(). `gid` is the overlay's hdTex[] slot from the
 // host (HD_GRIME_ID); 0xFFFFFFFF (the default all-paletted set, or grime disabled) is a no-op.
 // Multi-scale ("randomly-sized") grunge: the overlay summed at three world scales + offsets so
 // marks range from big stains to fine speckle instead of one repeating size.
@@ -247,9 +247,6 @@ float gooSelector(uint gid, vec2 wUV)
     return HD_TEX_W(gid, wUV, kGrimeWorldScale * 0.12, vec2(3.1, 1.7)).r;
 }
 
-// Smooth, mottled, MULTI-HUE dirt colour — no cell grid, so no straight seams. `hue` (a coarse
-// smooth overlay sample) picks the earthy tone; `bright` (the per-texel grunge) mottles it. Green
-// goo pools on up-facing floors, but never on an already-green (goo/slime) surface.
 // Dirt-stain colour. When a real dirt COLOUR texture is loaded (HD_DIRT_ID, DOOM-0181) it drives
 // the colour — sampled at a macro world scale for organic tonal/hue variation, times a finer
 // sample for close-up grain — so filth reads as a photographed dirt texture, not a flat tint.

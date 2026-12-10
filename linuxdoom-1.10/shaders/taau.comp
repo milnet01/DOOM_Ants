@@ -29,6 +29,8 @@ layout(set = 0, binding = 1, rg16f) uniform readonly  image2D inMotion;  // rend
 layout(set = 0, binding = 2, rgba16f) uniform image2D hist[2];           // display-res history
 layout(set = 0, binding = 3, rgba8) uniform writeonly image2D outColor;  // display-res output
 
+const float kInstMoveOff = 0.5;   // display px/frame at which the luma-instability term is off
+
 layout(push_constant) uniform PC {
     uvec4 misc;    // x = cur parity, y = display W, z = display H, w = 1: RCAS writes the output
     uvec4 misc2;   // x = render W, y = render H, z,w reserved
@@ -42,8 +44,6 @@ layout(push_constant) uniform PC {
 // energy 0.71 -> 0.74 of the reference, +0.2-0.3 dB, flicker +0.01, TAAU +0.01 ms at
 // 4270x2000 (nearest was as sharp but flickered more; a Gaussian splat was softer).
 // The caller clamps the overshoot to the 3x3 box, so the negative lobes cannot ring.
-const float kInstMoveOff = 0.5;   // display px/frame at which the luma-instability term is off
-
 vec3 sampleColor(vec2 rf, ivec2 rdim)
 {
     vec2  f  = clamp(rf, vec2(0.0), vec2(rdim) - 1.0);

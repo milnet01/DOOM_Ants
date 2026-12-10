@@ -1,10 +1,10 @@
 #version 460
 //
-// DOOM-0009 path tracer — build steps 2c/3a/3c.
+// DOOM-0009 path tracer: the camera megakernel.
 //
 // A compute megakernel that casts one primary ray per pixel against the level
-// TLAS (built in step 2b) via VK_KHR_ray_query, and writes an image the present
-// path blits to the swapchain. Modes 1-4 are the `~` debug views, mode 5 the
+// TLAS via VK_KHR_ray_query. Modes 1-4 write a debug image, mode 5 sums into
+// accumImg and mode 6 writes the denoiser's G-buffer. Modes 1-4 are the `~` debug views, mode 5 the
 // headless -rtverify path and mode 6 the denoised view play uses (and its SVGF feed):
 //
 //   mode 1  INTERSECTION  — traversal + camera sanity. On a hit, colour by the
@@ -150,9 +150,6 @@ layout(set = 1, binding = 2) uniform sampler2D materialTex[];
 #include "formulas/hd_set.glsl"
 #include "formulas/sector_light.glsl"   // DOOM-0630: the horror curve, shared with mesh.frag
 #include "formulas/model_fade.glsl"     // DOOM-0631: the model-to-sprite dither, shared with mesh.frag
-// The HD maps have mips for the rasterised view (DOOM-0182). The trace has no derivatives,
-// so it always reads the top level, and says so: an implicit LOD outside a fragment shader
-// is not defined.
 // The mip a surface map reads at this hit (DOOM-0537). Always level 0 made fine baked detail
 // sparkle wherever one map texel is smaller than a pixel. 0 where hdPixelAngle is unset.
 // hdLod is the isotropic cone width (DOOM-0597's lobe widening reads it). hdTexLod is what the
@@ -762,7 +759,7 @@ vec3 skyPanorama(uvec2 px, uint w, uint h)
 // argument goes inside it -- the frequency term and kWispOffset2 -- because the offset
 // is part of `u`. Divide only the frequency term and octave 2 shifts by 64x its intended
 // offset. The velocity likewise sits INSIDE the frequency scale: noise(p*f + v*t) would
-// drift 512x too fast.
+// drift 192x (1 / kWispFreq1) too fast.
 //
 // DOOM-0300: the pair's heading is turned by a per-level angle. BOTH octaves rotate by the
 // SAME angle -- rotation is linear, so kWispVel2 = -kWispVel1 survives it and the net wind
@@ -934,15 +931,9 @@ vec3 torchInscatter(vec3 p, vec3 rd)
         // Windowed inverse-square. `w` reaches 0 exactly at the light's own baked reach,
         // so the list can be finite without the cut showing as a ring in the air.
         //
-        // The square is written out rather than pow(x, 2.0) so the hottest line in the
-        // feature -- 24 march samples x 2 lights x every fog pixel -- does not depend on
-        // the driver folding a constant exponent. MEASURED, because the saving was assumed
-        // first and the assumption was wrong: RADV on an RX 6600 folds it already, and the
-        // megakernel is 11.18 ms either way. Kept as the multiply because it costs nothing
-        // and does not rely on that, but it is not where L3's 1.05 ms lives. (1.05 ms is the
-        // ORIGINAL DOOM-0295 headline, taken at a lighter viewpoint; at the nukage courtyard
-        // the same term measured 1.55 ms, then 1.15 ms once the phase rewrite landed. Three
-        // figures, one quantity, three contexts -- see the marchFog call site for the current.)
+        // The square is written out rather than pow(x, 2.0). RADV folds either form the
+        // same (measured, DOOM-0295), so this is not a speed claim. The loop runs once per
+        // pair of march samples (12 per fog pixel, DOOM-0295) for each listed light.
         float x   = d2 / (posR.w * posR.w);
         float w   = clamp(1.0 - x * x, 0.0, 1.0);
         if (w <= 0.0)
@@ -1148,11 +1139,11 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
         float bankT = seepT * seepT;
         float baseZ = mix(indoorBase,     outdoorBase,    bankT);
         float poolH = mix(kFogIndoorPool, kFogPoolHeight, bankT);
-        // DOOM-0011 L1e (§4.3c): the floor layer is a THIRD addend, and it sits on the
+        // DOOM-0011 L1e (§4.3c): the floor layer is a SECOND addend, and it sits on the
         // skyExposure-gated side with the aerial term (INV-9). That is what makes "thicker
-        // outside" free -- no second up-ray, no fourth constant -- and it is what keeps the
-        // INDOOR half waiting for L1d: roofed air still scales by kIndoorFogScale, so a sealed
-        // room gets 5% of the bank, not a bank at your feet.
+        // outside" free -- no second up-ray, no fourth constant -- and it keeps roofed air on
+        // the seep grade: a sealed room gets kIndoorFogScale (5%) of the bank, not a bank at
+        // your feet.
         // DOOM-0011 L1c: the billows MULTIPLY the whole medium -- aerial layer and floor
         // layer alike -- reusing DOOM-0183's ripple clock as the drift time, so no new push
         // lane (INV-5). Multiplicative is what makes kWispAmp = 0 the exact identity (INV-11).
@@ -1235,8 +1226,7 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
         // pair's MIDPOINT, and spent on both. L3 measured 1.15 ms of megakernel at this spot
         // and the 2026-08-02 shaderstats A/B ruled out the two mechanisms that would have had
         // a free fix in them: the feature costs zero registers (96 VGPRs, 0 spilled, both with
-        // it and without) and zero occupancy (8 subgroups/SIMD either way, and that ceiling is
-        // LDS, not VGPRs). What is left is plain issue cost -- ~100 VALU and 4 vector loads,
+        // it and without) and zero occupancy (the same subgroups/SIMD either way). What is left is plain issue cost -- ~100 VALU and 4 vector loads,
         // paid 24 times because the march loop is not unrolled -- so the only lever left is to
         // pay it fewer times.
         //
@@ -1300,7 +1290,8 @@ struct PrimaryHit {
     uint    id;
     MatCtrl mc;
     bool    surf;       // DOOM-0273: shaded with the derived surface map (never when usePBR)
-    vec2    sUV;
+    vec2    sUV;        // where the maps are read: the HD maps' base or POM-marched UV
+                        // (usePBR); 0..1 tile space for a derived-map hit (surf); else hitUV
     vec3    T, B;
     float   tHit;
     vec3    hitP;
@@ -1345,8 +1336,8 @@ PrimaryHit primaryHitSurface(Verts vb, uint i0, bool isSprite, vec2 hitUV, vec3 
     // DOOM-0042 shared HD prologue (Tasks 11/14): the base UV, tangent frame, and POM
     // march are computed ONCE per hit, then every map (albedo/normal/AO/emissive)
     // samples at the resulting `sUV` so relief self-occludes consistently. The whole
-    // block is gated on usePBR, so a paletted hit does NO extra work (sUV unused —
-    // hdAlbedo samples raw hitUV) and is byte-identical to the pre-HD path.
+    // block is gated on usePBR, so a paletted hit does NO extra work and keeps sUV = hitUV
+    // (hdAlbedo's paletted branch reads hitUV itself).
     h.mc   = hitCtrl(h.id, isSprite, h.flags);
     h.sUV  = hitUV;                         // paletted default (unused by the paletted branch)
     h.surf = false;
@@ -1545,7 +1536,7 @@ vec3 primaryHitAddTerms(vec3 L, PrimaryHit h, PrimaryLight s, vec3 n, float secL
         // `n` (a thin film, not a deep pool — no ripples, §4.6). NOT multiplied by modAlbedo:
         // on the demodulated feed svgf_composite re-applies albedo, so there the sheen is tinted
         // by the surface (a bright GREEN glint on nukage — on-theme); a neutral wet surface
-        // would need a separate full-res specular channel (a DOOM-0103 follow-up).
+        // would need the sheen routed through the specular channel (gspec), which it is not.
         if (wetOn()) {
             if (s.nukage) L += wetSheen(h.hitP, s.shadeN);
             if (h.gooWet > 0.0) {
@@ -1685,7 +1676,7 @@ void main()
                         +          bc.y        * vec3(vb.v[i0 + 39u], vb.v[i0 + 40u], vb.v[i0 + 41u]));
 
         // DOOM-0042 (Task 11): the hit triangle's three world-space vertex positions, for
-        // the normal-map tangent frame (dP/dU, dP/dV) built in hdShadingNormal. Positions
+        // the normal-map tangent frame (dP/dU, dP/dV) built in hdTangentFrame. Positions
         // are floats [0,1,2] of each 18-float vertex. Unused in the mode variants that never
         // shade an HD normal (2/3/5) — `mode` is a spec constant, so each pipeline is
         // specialised at creation and the driver dead-strips the branches it can't reach.
@@ -1954,9 +1945,8 @@ void main()
             // outdoor density over the whole view distance), so a CLOSED FORM is exact --
             // no second march loop. Half-res, one write per 2x2 grid block (mirrors the
             // surface path's even/even gate above); svgf_composite.comp has no pt_common
-            // consts, so the value must be computed here. The EXISTING fetchFogBilinear
-            // fold on the sky-passthrough branch (svgf_composite.comp:100-103, unchanged)
-            // picks it up with no further wiring.
+            // consts, so the value must be computed here. svgf_composite.comp's sky branch
+            // folds it through fetchFog with no further wiring.
             if (pc.misc6[2] != 0u && ((px.x | px.y) & 1u) == 0u) {
                 float strength  = fogStrengthScale(pc.misc6.z);
                 float trans     = exp(-skyFogOpticalDepth(eye, dir, strength));   // DOOM-0574: from the eye, as DOOM-0556's surface fog

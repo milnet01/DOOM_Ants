@@ -12212,7 +12212,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0685] **Full review batch 22: false comments in the shaders.**
+- ✅ [DOOM-0685] **Full review batch 22: false comments in the shaders.**
   Review type: Document.
   Batch 22 of 43. 17 findings, and 2 earlier items.
   - mesh.frag:74-77 — This comment says the eye position is vertex-only
@@ -12252,6 +12252,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   pathtrace.comp's fog march says the megakernel's occupancy ceiling is
   LDS. RADV shaderstats today: 96 VGPRs, 4,096 B LDS, 10 subgroups/SIMD,
   so VGPRs set it.
+  2026-12-10: every finding re-verified by its quoted text and fixed,
+  except ra 121 (temporalAlpha), already wired by DOOM-0388. The
+  DOOM-0295 "LDS ceiling" claim is dropped too. Comment-only, except
+  sampleEmitter drops its minContribValue parameter (every caller passed
+  0.0). Also closes DOOM-0563 and DOOM-0314. Ledger: DOOM-0685-close.md
+  (local).
   **Layman:** Comments in the graphics-card programs that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
@@ -13218,6 +13224,9 @@ stay in their phase sections; this heading holds only work still to come.
   Closed 2026-07-01 as working-as-intended (user-confirmed). The sky already
   matches Classic — see the 2026-07-01 investigation note above; the proposed
   ang/(2*PI) change would be a regression. No further action.
+  2026-12-10 (DOOM-0685): mesh.frag's header no longer carries a
+  bring-up constant exemption, so "falls under the exemption" above no
+  longer holds.
 
 - 📋 [DOOM-0480] **Exercise the minimise fix on Windows, in Solid and in Ultra.**
   DOOM-0390 added `SurfaceHasArea` so a frame is skipped, not drawn, while the
@@ -13975,7 +13984,7 @@ defect visible before a player finds it.
   Kind: test.
   Source: feature-review-2026-08-03.
 
-- 📋 [DOOM-0314] **Four fog-shader comments still quote figures the constants beside them contradict.**
+- ✅ [DOOM-0314] **Four fog-shader comments still quote figures the constants beside them contradict.**
   Found by every lane of DOOM-0310's cold-eyes gate, and left alone because a
   docs review does not edit code. Each is a comment sitting next to the very
   constant that falsifies it, which is the worst place for one:
@@ -14024,6 +14033,10 @@ defect visible before a player finds it.
     ray was removed (DOOM-0289, see pathtrace.comp:891-898), so… Placed
     in DOOM-0685 (full-review batch 22 of 43); do it in that batch's
     session.
+  2026-12-10 (DOOM-0685): every entry fixed. kTorchShaftStrength stays at
+  0.047: the sky gain dropped because the sky fog was too bright
+  (DOOM-0536), not the torches. The comment now gives the real ratio, a
+  peak about 6x the indoor sky floor of ~0.089.
   **Layman:** Some notes written next to the fog code describe old numbers, so the next person to read them gets the wrong idea.
   Kind: doc-fix.
   Source: cold-eyes-2026-08-03 (DOOM-0310's gate, surfaced by all five lanes).
@@ -16095,7 +16108,7 @@ defect visible before a player finds it.
   Source: review-readability 2026-11-04, lanes 1 and 2 (stale comments).
   Lanes: renderer.
 
-- 📋 [DOOM-0563] **Shader comments that contradict the code beside them: sUV's spaces, grime on all surfaces, the bring-up header, multi-bounce bake and more.**
+- ✅ [DOOM-0563] **Shader comments that contradict the code beside them: sUV's spaces, grime on all surfaces, the bring-up header, multi-bounce bake and more.**
   Remedies unverified; grade in brackets. Fog-comment findings went to
   DOOM-0314; pathtrace.comp:675 is on DOOM-0554.
   - pathtrace.comp:1215 [MEDIUM, unchecked]: PrimaryHit.sUV holds three
@@ -16133,6 +16146,10 @@ defect visible before a player finds it.
     Lambert term exists. Lines 513-520 say the Lambert key light was…
     Placed in DOOM-0685 (full-review batch 22 of 43); do it in that
     batch's session.
+  2026-12-10 (DOOM-0685): every entry re-verified and fixed. sUV documents
+  its three spaces; sampleEmitter's minContribValue parameter and cull are
+  removed (all callers passed 0.0); the mesh.frag header no longer claims a
+  bring-up exemption.
   **Layman:** Notes in the graphics-card programs say things the code no longer does, so someone could 'fix' working code to match them.
   Kind: doc-fix.
   Source: review-readability 2026-11-04, lane 3 (stale comments).
