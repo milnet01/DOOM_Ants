@@ -23991,7 +23991,7 @@ in CLAUDE.md describes.
   Source: user-report-2026-11-23.
   Lanes: renderer.
 
-- 🚧 [DOOM-0661] **Solid's traced view never flags the liquid flats, so nukage and lava lose their ripple, sheen and even glow.**
+- ✅ [DOOM-0661] **Solid's traced view never flags the liquid flats, so nukage and lava lose their ripple, sheen and even glow.**
   Found 2026-11-24 while building DOOM-0659, by reading r_vulkan.cpp:
   FlagLiquidFlats runs only in LoadHdMaterials (Ultra). InitHdDefault,
   the all-paletted control table Solid's traced view reads, sets every

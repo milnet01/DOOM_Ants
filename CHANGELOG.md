@@ -187,6 +187,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Slime and lava shimmer and glow in Solid's ray-traced view** (DOOM-0661)
+  Nukage and lava pools in Solid's ray-traced view now ripple, shine and
+  glow evenly, as they already did in Ultra. Before, they showed as dark,
+  patchy green.
+
 - **Build, release and art tools stop failing quietly** (DOOM-0677)
   The tool that builds Ultra's generated material maps now reports how many it
   made and fails if it skipped any, where before a wrong game file skipped them
