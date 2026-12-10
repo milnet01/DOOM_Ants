@@ -427,6 +427,29 @@ static void check_mixture()
     }
 }
 
+// DOOM-0721: the stored pdf must be the width of the float interval the draw lands
+// in, exactly, or 1/pdf weights a pick by a chance it does not have. A weight under
+// one float step of 1 rounds to an empty interval: w/total is 1e-9 there, the real
+// chance 0.
+static void check_rounded_widths()
+{
+    const std::vector<std::vector<float>> sets = {
+        { 1.0f, 1e-9f },                   // the second light's interval is empty
+        { 1e-9f, 1.0f, 1e-9f, 3.0f },      // tiny ones at both ends and between
+        { 0.3f, 0.3f, 0.3f },              // thirds: the last edge is forced to 1
+    };
+    for (const auto& w : sets)
+    {
+        const int n = (int)w.size();
+        std::vector<float> cdf(n), pdf(n);
+        nee_build_cdf(w.data(), n, cdf.data(), pdf.data());
+        bool exact = true;
+        for (int i = 0; i < n; i++)
+            if (pdf[i] != cdf[i] - (i > 0 ? cdf[i - 1] : 0.0f)) exact = false;
+        check(exact, "DOOM-0721: pdf[i] is exactly the float width cdf[i] - cdf[i-1]");
+    }
+}
+
 int main()
 {
     std::printf("nee_sampling_test (DOOM-0009 step 3c-3): power-importance NEE is unbiased\n");
@@ -469,6 +492,9 @@ int main()
 
     std::printf("- per-cell mixture pick (DOOM-0653)\n");
     check_mixture();
+
+    std::printf("- pdf is the rounded interval's width (DOOM-0721)\n");
+    check_rounded_widths();
 
     return check_summary("nee_sampling");
 }

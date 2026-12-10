@@ -16494,7 +16494,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: claude-config shellcheck 0.12 notice, 2026-12-07.
 
-- 📋 [DOOM-0721] **nee_build_cdf's stored chance can differ from the chance its draw uses.**
+- ✅ [DOOM-0721] **nee_build_cdf's stored chance can differ from the chance its draw uses.**
   nee_sampling.h, nee_build_cdf: "pdf[i] = p;" stores w/total, while the draw
   uses the rounded float cdf, so the real chance is cdf[i] - cdf[i-1]. A weight
   under one float step near 1 gets a zero-width bin with pdf > 0 (that light is
@@ -16505,6 +16505,11 @@ defect visible before a player finds it.
   (cluster triangle chances inPdf, cell-list entries) and nee_merge_emitters;
   check each consumer reads pdf as the draw's chance, and nee_sampling_test.
   Tell experirays when fixed: ExperiRays' H1 keeps the a693a76 behaviour until then.
+  Fixed 2026-12-10: nee_build_cdf now stores pdf[i] = cdf[i] - cdf[i-1]
+  after rounding, so the stored chance is the draw's. nee_pick_mixture
+  now divides by cdfMax as the shader does (it multiplied by the
+  reciprocal; DOOM-0653 INV-4 caught the rounding difference). Test:
+  nee_sampling_test check_rounded_widths, seen red then green.
   **Layman:** A rounding slip in how the traced view picks which light to sample. Too small to see; filed so it is fixed properly.
   Kind: fix.
   Source: UT_Ants review of ExperiRays EXRAY-0011 slice 3, relayed by experirays 2026-12-10.

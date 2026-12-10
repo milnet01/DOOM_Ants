@@ -35,6 +35,11 @@ static const int NEE_EMIT_STRIDE = 14;
 // inclusive upper edge of item i's interval in [0,1]; pdf[i] = cdf[i]-cdf[i-1].
 // If every weight is zero (degenerate geometry), falls back to a uniform table
 // so the shader's 1/pdf divide is always finite. cdf/pdf must hold `count` floats.
+//
+// pdf is the width of the rounded float interval, not w/total: the draw lands in
+// that interval, so the width is the item's real chance (DOOM-0721). A weight under
+// one float step of its edge gets an empty interval and pdf 0 -- never drawn, and
+// its pdf says so.
 static inline void nee_build_cdf(const float* w, int count, float* cdf, float* pdf)
 {
     double total = 0.0;
@@ -43,13 +48,13 @@ static inline void nee_build_cdf(const float* w, int count, float* cdf, float* p
     double acc = 0.0;
     for (int i = 0; i < count; i++)
     {
-        float p = total > 0.0 ? (float)((double)w[i] / total) : 1.0f / (float)count;
-        acc += (double)p;
-        cdf[i] = total > 0.0 ? (float)acc : (float)(i + 1) / (float)count;
-        pdf[i] = p;
+        acc += total > 0.0 ? (double)w[i] / total : 1.0 / (double)count;
+        cdf[i] = (float)acc;
     }
     if (count > 0)
         cdf[count - 1] = 1.0f;   // exact upper edge so a u just below 1 still lands
+    for (int i = 0; i < count; i++)
+        pdf[i] = cdf[i] - (i > 0 ? cdf[i - 1] : 0.0f);
 }
 
 // Pick an item by binary-searching the cdf for the first index whose upper edge
@@ -183,7 +188,6 @@ static inline int nee_pick_mixture(const float* cdf, const float* pdf, int omniS
                                    float* pdfSel)
 {
     const float cdfMax = cdf[omniStart - 1];
-    const float inv    = 1.0f / (cdfMax > 1e-8f ? cdfMax : 1e-8f);
     uint32_t first;
     const uint32_t count = nee_cell_list(nee, cell, omniStart, &first);
     const float a = count ? NEE_GLOBAL_FRAC : 1.0f;
@@ -213,7 +217,9 @@ static inline int nee_pick_mixture(const float* cdf, const float* pdf, int omniS
         }
         k = (int)tr[2 * tlo];
     }
-    *pdfSel = nee_mixture_pdf(nee, first, count, k, pdf[k] * inv);
+    // Divided, not multiplied by a reciprocal: the shader divides, and the two round
+    // differently (DOOM-0721 exposed it).
+    *pdfSel = nee_mixture_pdf(nee, first, count, k, pdf[k] / (cdfMax > 1e-8f ? cdfMax : 1e-8f));
     return k;
 }
 
