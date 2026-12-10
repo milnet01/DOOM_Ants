@@ -49,7 +49,10 @@ typedef struct
     int   texnum;       // wall texture index, or flat index when RB_MESH_FLAT
     int   flags;        // RB_MESH_* bits
     float light;        // owning sector lightlevel, 0..1
-    int   vsector;      // owning sector index, for the dynamic-height lookup below
+    int   vsector;      // owning sector index, for the dynamic-height lookup below. On
+                        // the vertices RB_BuildSprites writes (billboards, models and
+                        // their light triangles) it is the Thing's SUBSECTOR index
+                        // instead (DOOM-0642 B4); pathtrace.comp reads it as float 11.
     int   vplane;       // RB_PLANE_* : which sector plane this vertex's z tracks
     // Texture-pegging anchor (walls only). DOOM pegs a wall's texture to one
     // edge; on a moving sector (door/lift) that edge slides, and the texture must
@@ -77,7 +80,8 @@ typedef struct
 // heights every tic; tagging each vertex lets RB_UpdateMeshHeights re-height the
 // moving ones per frame with no mesh rebuild (DOOM-0049). vsector/vplane are
 // not GPU vertex attributes (the pipeline reads only position/normal/uv/...),
-// so they ride along free in the vertex stride.
+// so they ride along free in the vertex stride. The path tracer reads a sprite's
+// vsector from its buffer all the same (see the field).
 #define RB_PLANE_NONE   0   // static: z never changes
 #define RB_PLANE_FLOOR  1   // z follows sectors[vsector].floorheight
 #define RB_PLANE_CEIL   2   // z follows sectors[vsector].ceilingheight

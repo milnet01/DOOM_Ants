@@ -21,6 +21,7 @@
 //
 //-----------------------------------------------------------------------------
 
+#include <stddef.h>     // offsetof
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3104,8 +3105,8 @@ static void set_model_cutoff(const rb_view_t* view)
 // fits; otherwise its billboard, flagged RB_MESH_HASMODEL. Over the last stretch before
 // the cutoff it draws both, each carrying its share of the pixels (DOOM-0631,
 // RB_ModelFadeLevel). Its lights come either way, once.
-static int thing_verts(const rb_view_t* view, mobj_t* thing, int models,
-                       rb_vertex_t* out, int room)
+static int thing_verts_untagged(const rb_view_t* view, mobj_t* thing, int models,
+                                rb_vertex_t* out, int room)
 {
     rb_vertex_t       q[6];
     const rb_model_t* m      = models ? thing_model(thing) : NULL;
@@ -3147,6 +3148,25 @@ static int thing_verts(const rb_view_t* view, mobj_t* thing, int models,
     if (m)
         model_lights(thing, m, out + quad);
     return quad + lights;
+}
+
+_Static_assert (offsetof(rb_vertex_t, vsector) == 11 * sizeof(float),
+                "pathtrace.comp reads a sprite vertex's subsector as float 11");
+_Static_assert (sizeof(rb_vertex_t) == 18 * sizeof(float),
+                "pathtrace.comp steps through vertices 18 floats at a time");
+
+// One thing's vertices, each carrying the thing's subsector in vsector (DOOM-0642 B4),
+// so a traced hit on it can take the bounce light as a wall does.
+static int thing_verts(const rb_view_t* view, mobj_t* thing, int models,
+                       rb_vertex_t* out, int room)
+{
+    const int n  = thing_verts_untagged(view, thing, models, out, room);
+    const int ss = (int)(thing->subsector - subsectors);
+    int       k;
+
+    for (k = 0; k < n; k++)
+        out[k].vsector = ss;
+    return n;
 }
 
 // Every thing in the level, nearest the view first, in a buffer that grows to the busiest

@@ -23479,6 +23479,17 @@ in CLAUDE.md describes.
   to 4 %); the gain is warm light on the far left wall and pillars, and
   nothing darkened. E2M1 under 0.7 %: candles barely register. The user
   accepted B3 on this look (2026-12-10). Next: B4.
+  B4, 2026-12-10: each Thing's vertices carry its subsector
+  (thing_verts in r_mesh.c writes it into vsector), and pathtrace.comp
+  gives a traced sprite or model hit the baked bounce by it. Its REJECT
+  sector stays unknown, as before. Measured with DEV captures, fog off,
+  E1M1 (zombieman + corpse; the lamp room with an imp, barrel, medkit,
+  lamps): traced views add light on the Things only, nothing darker;
+  under -sourcedlight the zombie spot moves 2.4 % (Solid) and 3.3 %
+  (Ultra) of pixels, all on the Things. Same-binary controls move up to
+  2.6 % in traced (grain), so a single 10 % Solid run was noise (rerun
+  1.1-3.8 %). Raster unchanged apart from animated nukage.
+  Captures: Scratchpad d0642/b4/sheets. Next: B5.
   **Layman:** A room with no lamp, glowing panel, window or sky should be quite dark instead of evenly lit from nowhere.
   Kind: investigate.
   Source: user-request-2026-11-20.

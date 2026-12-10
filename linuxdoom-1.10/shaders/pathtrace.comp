@@ -1467,15 +1467,23 @@ PrimaryLight primaryHitLighting(PrimaryHit h, bool isSprite, int prim, vec3 n)
 {
     PrimaryLight s;
     // DOOM-0119: this hit's owning sector for the REJECT light cull. World hit
-    // -> subsector (triSs) -> sector (subSec); sprite hits + the no-REJECT case
-    // pass 0xFFFFFFFF (unknown) so shadeSurface leaves every light in play.
+    // -> subsector (triSs) -> sector (subSec); sprite hits + the no-REJECT case get
+    // an unknown sector (0xFFFFFFFF), so shadeSurface leaves every light in play.
     // DOOM-0439: the subsector is read ONCE, here, and probeCount (misc2.y) gates the read
-    // itself (DOOM-0407): with no bake, triSs is address 0. Sprites take the unknown id,
-    // and so do the triangles the mesh tags with none (-1). It also gates the GI lookup,
+    // itself (DOOM-0407): with no bake, triSs is address 0. Triangles the mesh tags with
+    // no subsector (-1) take the unknown id. It also gates the GI lookup,
     // which since DOOM-0652 B3 goes by position, not by this id.
-    s.subId  = (isSprite || pc.misc2.y == 0u) ? 0xFFFFFFFFu : pc.triSs.s[uint(prim)];
+    // DOOM-0642 B4: a sprite or model carries its Thing's subsector in its vertices
+    // (float 11, r_mesh.h vsector), so it takes the bounce too. Its REJECT sector stays
+    // unknown, as before: only the bounce is new.
+    if (pc.misc2.y == 0u)
+        s.subId = 0xFFFFFFFFu;
+    else if (isSprite)
+        s.subId = uint(floatBitsToInt(pc.spriteVerts.v[uint(prim) * 3u * 18u + 11u]));
+    else
+        s.subId = pc.triSs.s[uint(prim)];
     s.hitSec = 0xFFFFFFFFu;
-    if (pc.misc4.z > 0u && s.subId != 0xFFFFFFFFu)
+    if (pc.misc4.z > 0u && s.subId != 0xFFFFFFFFu && !isSprite)
         s.hitSec = pc.subSec.s[s.subId];
     // DOOM-0181 L2: de-tile the normal in lockstep with the albedo (same world cell), so a
     // mirrored/offset tile's relief matches its colour. INV-2: detileNormalTS negates the
@@ -1524,8 +1532,8 @@ vec3 primaryHitAddTerms(vec3 L, PrimaryHit h, PrimaryLight s, vec3 n, float secL
         // DOOM-0630: the room's light through the same horror curve as the rasterised view.
         vec3 ambient = vec3(max(horrorSectorShade(secLight) * AMBIENT_SECTOR_SCALE, AMBIENT_FLOOR));
         if (sourcedLightOnly()) ambient = vec3(0.0);   // DOOM-0642: the bounce alone
-        // subId is the unknown id for sprites and when no bake ran (see the read above);
-        // the lookup itself goes by position.
+        // subId is the unknown id when no bake ran (see the read above); the lookup
+        // itself goes by position.
         vec3 gi      = (s.subId != 0xFFFFFFFFu) ? giIrradianceAt(pc.probes, h.hitP, s.shadeN)
                                                 : vec3(0.0);
         L += modAlbedo * max(gi, ambient) * h.ao;   // AO dims fill light only
