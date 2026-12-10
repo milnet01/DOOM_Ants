@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=720 -->
+<!-- ants-roadmap-id-high-water: DOOM=721 -->
 
 # Roadmap
 
@@ -16487,6 +16487,21 @@ defect visible before a player finds it.
   **Layman:** A script-checking tool got stricter; one packaging script needs a tiny wording change so the checks stay green.
   Kind: chore.
   Source: claude-config shellcheck 0.12 notice, 2026-12-07.
+
+- 📋 [DOOM-0721] **nee_build_cdf's stored chance can differ from the chance its draw uses.**
+  nee_sampling.h, nee_build_cdf: "pdf[i] = p;" stores w/total, while the draw
+  uses the rounded float cdf, so the real chance is cdf[i] - cdf[i-1]. A weight
+  under one float step near 1 gets a zero-width bin with pdf > 0 (that light is
+  never picked: lost light), and "cdf[count - 1] = 1.0f" widens the last bin
+  without raising its pdf. Verified 2026-12-10. Size: about one part in 10^7 per
+  bin; a light is lost only below roughly 1e-7 of its list's power. Not visible.
+  Fix proposed: after rounding, pdf[i] = cdf[i] - cdf[i-1]. Callers: light_grid.h
+  (cluster triangle chances inPdf, cell-list entries) and nee_merge_emitters;
+  check each consumer reads pdf as the draw's chance, and nee_sampling_test.
+  Tell experirays when fixed: ExperiRays' H1 keeps the a693a76 behaviour until then.
+  **Layman:** A rounding slip in how the traced view picks which light to sample. Too small to see; filed so it is fixed properly.
+  Kind: fix.
+  Source: UT_Ants review of ExperiRays EXRAY-0011 slice 3, relayed by experirays 2026-12-10.
 
 ## 0.11.0 — The frame budget
 
