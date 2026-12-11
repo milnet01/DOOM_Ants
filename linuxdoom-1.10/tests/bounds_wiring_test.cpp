@@ -1270,6 +1270,10 @@ int main()
             if (get_body("d_net.c", net, "GetPackets", &b))
                 require_call_before(b, "GetPackets", "NetNodeSpeaksFor", "NCMD_EXIT",
                                     "DOOM-0665: GetPackets binds the player field to its node before acting on it");
+            // NCMD_KILL was for id's external DOS driver; over UDP any peer can set it.
+            if (get_body("d_net.c", net, "GetPackets", &b))
+                check(scrape_call_pos(b, "I_Error") == std::string::npos,
+                      "DOOM-0707: no packet a peer sends can make GetPackets end the game");
             if (get_body("d_net.c", net, "NetUpdate", &b))
                 require_call_before(b, "NetUpdate", "NetResendStart", "numtics",
                                     "DOOM-0665: NetUpdate clamps the resend start before counting tics");

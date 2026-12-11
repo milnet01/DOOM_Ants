@@ -319,9 +319,10 @@ void GetPackets (void)
 	    continue;
 	}
 	
-	// check for a remote game kill
+	// DOOM-0707: the kill flag was for id's external DOS driver. No peer
+	// of ours sends it, and over UDP any peer could, so drop the packet.
 	if (netbuffer->checksum & NCMD_KILL)
-	    I_Error ("Killed by network driver");
+	    continue;
 
 	nodeforplayer[netconsole] = netnode;
 	

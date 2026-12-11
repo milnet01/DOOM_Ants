@@ -516,6 +516,8 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 - **A specially made HD art pack or picture can no longer make the game use far more memory than its art needs** (DOOM-0669)
 
+- **Another player in a network game can no longer end the game for everyone** (DOOM-0707)
+  A packet carrying the old network driver's kill flag is now ignored.
 - **A specially made map, demo, save or netgame packet can no longer crash the game or make it read memory it should not** (DOOM-0665)
   Fifteen holes found by the 2026-11-28 full review are closed, in
   map loading, flats, sprites, demos, saved games, doors, lifts, the

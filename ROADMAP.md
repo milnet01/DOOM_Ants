@@ -13090,11 +13090,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0707] **d_net.c: one netgame peer can still end the game for everyone.**
+- ✅ [DOOM-0707] **d_net.c: one netgame peer can still end the game for everyone.**
   Found while fixing DOOM-0665. The network protocol's own kill flag
     makes GetPackets end the game, and any peer may set it. Decide
     whether the UDP driver should honour it at all; it was meant for
     id's external network driver.
+  2026-12-11: GetPackets drops a packet carrying NCMD_KILL instead of
+  calling I_Error; no peer of ours sends it. bounds_wiring_test checks
+  GetPackets calls no I_Error (seen red, then green).
   **Layman:** Another player in a network game can stop the game for all players with one message.
   Kind: security.
   Source: found-during-DOOM-0665-2026-11-28.
