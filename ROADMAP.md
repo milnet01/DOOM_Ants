@@ -13580,10 +13580,13 @@ defect visible before a player finds it.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
 
-- 📋 [DOOM-0260] **packaging/release.sh duplicates the Windows cross-build block from windows-build.sh.**
+- ✅ [DOOM-0260] **packaging/release.sh duplicates the Windows cross-build block from windows-build.sh.**
   release.sh:80-109 repeats windows-build.sh:30-59 inline; call the script instead so one edit covers both paths.
   Placed in DOOM-0705 (full-review batch 42 of 43); do it in that
     batch's session.
+  2026-12-11: already fixed by f08f8db (DOOM-0413): release.sh calls
+  packaging/windows-build.sh for the Windows zip and keeps no copy of
+  its steps.
   **Layman:** Two copies of the same build steps can drift apart.
   Kind: refactor.
   Source: indie-review-2026-07-26 build-ci-packaging.
@@ -13594,10 +13597,12 @@ defect visible before a player finds it.
   Kind: chore.
   Source: indie-review-2026-07-26 build-ci-packaging.
 
-- 📋 [DOOM-0262] **Extract a shared helper for the near-identical text and cursor pipeline builders.**
+- ✅ [DOOM-0262] **Extract a shared helper for the near-identical text and cursor pipeline builders.**
   r_vulkan.cpp:4994-5078 and 5187-5240 build the same simple pipeline shape twice.
   Placed in DOOM-0692 (full-review batch 29 of 43); do it in that
     batch's session.
+  2026-12-11: already fixed by 02324c6: the text and cursor pipelines
+  are both built by CreateMenuQuadPipeline in r_vulkan.cpp.
   **Layman:** About ninety lines of near-identical setup code exist twice.
   Kind: refactor.
   Source: indie-review-2026-07-26 vk-frame.
