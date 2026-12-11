@@ -16698,24 +16698,50 @@ against.
 
 - 📋 [DOOM-0188] **Trace the ray-traced lighting at reduced resolution (¼/½) and bilateral-upscale it.**
   Cheaper-RT research lever #1. Our megakernel traces at/near screen res; id's final-gather traces 1 ray/pixel at 1/2 or 1/4 res with a normal/depth bilateral upscale (reuses the TAAU we already have, DOOM-0090). Up to ~16x fewer primary GI rays. Expected payoff: the largest single cut to the ~12ms trace in the goo room, for modest quality softening. Effort: low-medium. Pairs with denoise-at-trace-res (see the A-SVGF item). Ref: Sousa, 'FAST AS HELL: idTech 8 GI', SIGGRAPH 2025.
+  2026-12-11, checked against the tree: half of this has shipped. The
+  traced view already lights at half resolution — build step 6c casts
+  the matte light's shadow rays from one pixel per 2x2 block and
+  svgf_temporal.comp rebuilds the other three with a
+  normal-and-depth-aware upsample — and DOOM-0596's dynamic render scale
+  shrinks the whole trace. What is left, quarter resolution and
+  denoising at trace resolution, is being measured by ExperiRays as
+  EXRAY-0034 (H14, from this item). Build here only after its result.
   **Layman:** Do the expensive lighting math on a smaller copy of the picture, then smartly scale it back up — the single biggest, lowest-risk speed-up id used in DOOM: The Dark Ages (they never trace at full screen resolution).
   Kind: perf.
   Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
 
 - 📋 [DOOM-0189] **World-space radiance cache — reuse lit results across frames; rays become visibility-only.**
   Cheaper-RT research lever #2 — highest ceiling, biggest rewrite. Amortize indirect shading across frames via a hash-grid / DDGI-style probe cache; terminate paths after ~1 bounce into the cache (shorter paths) and feed the denoiser pre-smoothed input (cuts BOTH the ~12ms trace and the ~7ms denoise). This is the structural difference between 'path tracer + denoiser' (us) and 'cache-fed GI that only traces visibility' (id). Study refs: AMD GI-1.0 / Capsaicin (Sponza 4.2ms@1080p RX6900XT), NVIDIA SHaRC (RTXGI 2.0), DDGI (Majercik JCGT), Metro Exodus EE infinite-bounce DDGI. Needs a new cache + update pass. Effort: medium-high. Its own brainstorm->spec->cold-eyes cycle when tackled.
+  2026-12-11, checked against the tree: not built. GI is still the
+  load-time probe bake (bake.comp). ExperiRays builds and measures the
+  world-space hash grid as EXRAY-0015 (H2), which names this item. Build
+  here only after its result.
   **Layman:** Remember lighting results in a reusable 3D grid so we don't recompute them from scratch every frame. This is THE core trick behind DOOM: The Dark Ages hitting 60fps — their whole lighting step costs ~2ms versus our ~19ms.
   Kind: perf.
   Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
 
-- 📋 [DOOM-0190] **Overlap ray tracing with the rest of the frame (async compute + 2 frames in flight).**
+- 💭 [DOOM-0190] **Overlap ray tracing with the rest of the frame (async compute + 2 frames in flight).**
   Cheaper-RT research lever #4. id bought ~0.4-0.5ms on base consoles purely by running GI async with raster and said they couldn't hit target without it. Our CPU profiler (DOOM-0187 session) shows a serialized 'CPU build -> fence-wait on GPU' frame; the MEMORY note already scopes '2 frames in flight -> ~110fps'. Hides GPU RT cost behind other work rather than reducing it; no quality change. Effort: medium. Relates to DOOM-0170 (raster perf mode) and the general frame-pacing work.
+  2026-12-11, measured from today's DOOM-0090 runs (Ultra traced,
+  1920x1080 window, render scale 50, RX 6600): E1M1 frame 5.9 ms, of
+  which the CPU's build + record + submit is about 1.0 ms and the fence
+  wait 4.8 ms; MAP29 1.8 ms of 6.7. That 1-1.8 ms is the most a second
+  traced frame in flight can win, and it shrinks as a share when the GPU
+  work grows at higher resolution. Async compute wins about nothing in
+  the traced view: the megakernel draws the primary rays, so there is no
+  raster pass to overlap. Moved to considered: revisit if a CPU-heavy
+  map makes the CPU side a real share of a traced frame.
   **Layman:** Let the graphics card do the ray tracing at the same time as its other work, instead of one-then-the-other. Our own profiler shows the frame currently runs the CPU build and then sits waiting on the GPU — that stall is recoverable for free (no visual change).
   Kind: perf.
   Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey) + in-session profiler notes.
 
 - 📋 [DOOM-0191] **Upgrade the denoiser in place — adaptive A-SVGF + blue-noise, run at trace resolution.**
   Cheaper-RT research lever #5. Keep our SVGF architecture; add A-SVGF gradient-driven adaptive temporal accumulation (kills ghosting/lag while keeping effective sample count), blue-noise ray directions (filter-friendly residual noise, fewer rays for the same floor), and run the denoise at the 1/4-1/2 trace res. Cheapest quality-per-effort denoise lever. Refs: A-SVGF (KIT adaptive temporal filtering), NVIDIA NRD (ReBLUR/ReLAX) as an alternative drop-in. Effort: low-medium. The DOOM-0009 step-6 note already flagged 'A-SVGF then FSR2'.
+  2026-12-11, checked against the tree: the adaptive anti-ghosting part
+  has shipped (svgf_temporal.comp, the "A" in A-SVGF). Denoising at
+  trace resolution is ExperiRays' EXRAY-0034, with DOOM-0188. Still open
+  here: blue-noise ray directions; the tracer draws from a white-noise
+  hash (pt_common.glsl rnd/pcgHash).
   **Layman:** Make the noise-cleanup step smarter and run it on the smaller (lower-res) image — trims the ~7ms denoiser and reduces smearing/ghosting when things move.
   Kind: perf.
   Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
@@ -24925,6 +24951,10 @@ placing one here commits to nothing.
 
 - 💭 [DOOM-0192] **ReSTIR direct lighting for many-emitter scenes (far-future; only if emissive load explodes).**
   Cheaper-RT research lever #3, parked far-future by design. ReSTIR DI (reservoir resampling) samples many emissive triangles at ~1 shadow ray/pixel (San Miguel: 11k emissive tris <8ms). The upgrade path IF plain NEE gets noisy under heavy emissive liquid (DOOM-0183 glowing lava/nukage) or a future many-light scene. Cross-vendor compute (reservoir buffers + temporal/spatial reuse on top of existing NEE). Measure first — do NOT build pre-emptively; a handful of lava pools do not need it. Best paired with the radiance cache for the diffuse bounce (mirrors Cyberpunk Overdrive). Refs: ReSTIR GI/RTXDI (NVIDIA).
+  2026-12-11, checked against the tree: the sprite-light NEE already
+  picks lights by weighted resampling without kept reservoirs
+  (pt_common.glsl, DOOM-0092/DOOM-0120). Full ReSTIR stays far-future,
+  as stated.
   **Layman:** A technique to light a room from thousands of tiny lights very cheaply. Only worth it if we ever have huge amounts of glowing surfaces (e.g. vast lava fields lighting everything). For a few glowing pools today it is overkill — plain lighting handles that fine.
   Kind: perf.
   Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
