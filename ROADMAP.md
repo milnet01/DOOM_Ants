@@ -23504,6 +23504,12 @@ in CLAUDE.md describes.
   on them. To watch: a wide sprite whose corners sit in a wall may read
   a little dark at that edge; not seen in captures. Captures: Scratchpad
   d0642/b5/sheets. Next: B6.
+  2026-12-11: B6 built and pushed (c12fbdb). The weapon is lit at the
+  eye by the light grid and the bounce, in both views; while firing, the
+  rasterised view adds the muzzle flash as a moving light (RG_FLASH),
+  which the weapon skips. Frame time unchanged (Solid, scale 100). Owed:
+  the user's look at the B5 and B6 sheets (Scratchpad d0642/b5/sheets,
+  d0642/b6/sheets). Next: B7.
   **Layman:** A room with no lamp, glowing panel, window or sky should be quite dark instead of evenly lit from nowhere.
   Kind: investigate.
   Source: user-request-2026-11-20.
