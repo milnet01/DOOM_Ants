@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=721 -->
+<!-- ants-roadmap-id-high-water: DOOM=722 -->
 
 # Roadmap
 
@@ -13148,6 +13148,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: optimize.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
 
+- 📋 [DOOM-0722] **The traced view weighs every sprite light in the map at every pixel.**
+  shadeSurface's omni loop (pt_common.glsl) runs
+  emitterContribUnshadowed for each sprite emitter in [omniStart,
+  emitCount); only the REJECT cull skips any. Measured 2026-12-11,
+  Solid traced, 50% scale, E1M1 -warpto 3500 -3200 0: DOOM-0323 took
+  the sprite emitters from 52 to 88 and the megakernel from 1.77 to
+  2.14 ms (two runs each, within 0.01). A pickup's light is small and
+  local, so a range cull per emitter (or a per-cell list like the
+  raster grid's) should bound it. Measure on MAP17 (61 armour bonuses).
+  **Layman:** Each glowing pickup anywhere on the map adds a little work to every pixel of the ray-traced view, even when it is far away, so maps full of pickups get slower.
+  Kind: perf.
+  Source: in-session 2026-12-11 (found while closing DOOM-0323).
+  Lanes: renderer, shaders.
+
 ## 0.9.0 — What a player meets is correct
 
 Defects a player can actually hit: crashes, hangs, lost saves, wrong pixels,
@@ -16548,13 +16562,16 @@ Performance and pacing, and the benchmark harness that makes a regression
 visible. The 60 FPS floor named in CLAUDE.md is the sign this release is judged
 against.
 
-- 📋 [DOOM-0058] **Replace the per-material manual sub-allocator with VMA.**
+- 🚫 [DOOM-0058] **Replace the per-material manual sub-allocator with VMA.**
   DOOM-0009 build step 1 backs all N bindless material images with ONE device allocation, binding each at a manually-aligned offset (r_vulkan.cpp UploadAtlas). That keeps the allocation count at 1 (clear of the driver's per-allocation limit on large WADs) but is a minimal hand-rolled sub-allocator. Swap it for the Vulkan Memory Allocator (VMA) when the AS/buffer allocations of later build steps arrive, so all GPU memory goes through one battle-tested allocator. No behaviour change; robustness + less bespoke code.
   2026-12-11: skipped in the fix queue pending the user's call;
   recommended drop. The engine makes a few dozen allocations against a
   4096 driver limit, the hand-rolled HD sub-allocator works, and the
   switch touches every GPU resource (about 200 call sites in
   r_vulkan.cpp) for no visible or measured gain.
+  User, 2026-12-11: dropped on the recommendation in the 2026-12-11 note
+  above (no visible or measured gain for a rewrite of every GPU
+  resource).
   **Layman:** Tidy up how the game reserves video memory for textures so it scales to big mods.
   Kind: refactor.
   Source: in-session-2026-06-25 DOOM-0009 build step 1 increment 2.
@@ -19029,7 +19046,7 @@ in CLAUDE.md describes.
   Kind: enhancement.
   Source: user-request-2026-06-29.
 
-- 💭 [DOOM-0114] **Some allowlisted glowing pickups (key skulls, armor bonus) don't visibly cast light.**
+- ✅ [DOOM-0114] **Some allowlisted glowing pickups (key skulls, armor bonus) don't visibly cast light.**
   DOOM-0084/0112: sprite_glows() allowlists the key skulls (BSKU/RSKU/YSKU) and armor/health bonuses (BON1/BON2), and bottles now light correctly — but skulls and the armor bonus show no surrounding light. Likely causes to check: (a) their sprite texture's computed Le (ComputeMaterialEmissive area-weighted bright-texel mean) falls below the emitter-min gate, so they never enter the emitter list; (b) the billboard is so small its area term makes the contribution negligible even when direct-sampled; (c) armor genuinely lit but drowned by adjacent sky/skylight. Instrument per-sprite Le + emitter inclusion to disambiguate, then raise the gate/boost or floor the area for tiny pickups.
   **Layman:** The blue bottles glow and light the room now, but the floating key-skulls and the green armor bonus still don't throw any light (the armor may also just be washed out by bright skylight near it). Find out why those particular pickups stay dark and fix them.
   Kind: fix.
@@ -19040,6 +19057,12 @@ in CLAUDE.md describes.
   Parked 2026-10-08 (user's choice): the self-glow half is delivered by
   DOOM-0157; the room-lighting half waits until the user asks for
   pickups that light their surroundings.
+  User, 2026-12-11: un-parked; do the room-lighting half now (supersedes
+  the 2026-10-08 park).
+  Shipped 2026-12-11. Key skulls already pool light: E2M9's blue skull
+  lights its alcove in Solid's traced view (Le about 15 since the
+  DOOM-0082 peak gate). The armour bonus half shipped with DOOM-0323
+  (ae14be8).
 
 - 📋 [DOOM-0132] **Anisotropic texture filtering (with mipmaps) for grazing-angle surfaces, gated on a true-colour material path.**
   Goal: sharpen textures viewed at oblique/grazing angles (DOOM's long floors and corridor walls receding into the distance), where point-sampling without mipmaps currently shimmers/moires.
@@ -19948,7 +19971,7 @@ in CLAUDE.md describes.
   is the fog and not the brightness. The trailer films outdoor scenes
   with rt_fog 0.
 
-- 💭 [DOOM-0323] **The armour bonus's pulsing green eyes derive Le=0, so DOOM-0157's faint path never fires for the one sprite it was written for.**
+- ✅ [DOOM-0323] **The armour bonus's pulsing green eyes derive Le=0, so DOOM-0157's faint path never fires for the one sprite it was written for.**
   User 2026-08-04, having identified the pickup as SPR_BON2 from a
   photograph: "it's green eyes keep fading in and out, so I am hoping that
   when it fades in, that it lights up the surrounding area."
@@ -20014,6 +20037,16 @@ in CLAUDE.md describes.
   user calls "skulls". The helmets themselves stay dark. Their eyes
   and visor glow a saturated green, and each casts a small green pool
   of light on the floor around it. That is the target for this item.
+  User, 2026-12-11: un-parked; do the room-lighting half now (supersedes
+  the 2026-10-08 park).
+  Shipped 2026-12-11 (ae14be8). A glowing sprite with no texel over
+  kBrightLum is read again at kDimLightBrightLum
+  (emis::derive_glow_sprite_le). Measured per frame: BON2A/B stay 0,
+  C 0.10 and D 0.34 green, so the eyes pulse and light. E1M1 at
+  -warpto 3500 -3200 0, Solid traced: a green pool under each bonus
+  (scratch d0323 sheets). Raster: the pickup pool at full strength,
+  as every pickup has since DOOM-0482. Ultra's model already cast.
+  Only other frame changed in either IWAD: PSTRA0, faint red.
   **Layman:** The little armour helmets have green eyes that pulse brighter and dimmer, but they never light up the room around them — the code meant to make them glow can't actually trigger on them.
   Kind: fix.
   Source: user-request-2026-08-04.
