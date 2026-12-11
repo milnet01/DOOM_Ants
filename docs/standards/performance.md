@@ -49,6 +49,12 @@ A `-frameledger` run and the golden-image modes draw at the fixed size even
 when the row says Dynamic, so two runs compare the same work. A capture or a
 hand-timed run does not: put `render_scale_dynamic 0` in its config.
 
+The traced view is paced by default (the Traced Frame Pacing row, config key
+`rt_pace`, DOOM-0277). Each frame is held until the display can show it for
+as many refreshes as the one before. Its frame rate is then the paced rate,
+not the GPU's. A hand-timed traced run that reads frame rate puts `rt_pace 0`
+in its config. A `-timedemo` run is never paced.
+
 ## Measuring
 
 Use the **per-pass GPU profiler** — the `` \ `` (backslash) key, `rb_profile`,

@@ -137,6 +137,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "rb_exposure.h"
 #include "rb_sharpness.h"
 #include "render_scale.h"   // DOOM-0596 / DOOM-0622: RsRenderSize, DrsStep
+#include "frame_pace.h"     // DOOM-0277: the traced view's even frame rate
 #include "shaders/composite.frag.spv.h"
 #include "shaders/text.vert.spv.h"          // DOOM-0206 L1b: display-res menu glyph text
 #include "shaders/text.frag.spv.h"
@@ -200,6 +201,33 @@ static std::vector<VkExtensionProperties> DeviceExtensions(VkPhysicalDevice d)
         return {};
     exts.resize(n);                 // VK_INCOMPLETE: keep only what was written
     return exts;
+}
+
+// DOOM-0277: present id + present wait, the extensions and their feature bits. The
+// pacing uses them to learn when a frame reached the screen; without them it runs on
+// a timer.
+static bool DeviceHasPresentWait(VkPhysicalDevice d)
+{
+    bool id = false, wait = false;
+    for (const VkExtensionProperties& e : DeviceExtensions(d))
+    {
+        if (!strcmp(e.extensionName, VK_KHR_PRESENT_ID_EXTENSION_NAME))
+            id = true;
+        if (!strcmp(e.extensionName, VK_KHR_PRESENT_WAIT_EXTENSION_NAME))
+            wait = true;
+    }
+    if (!id || !wait)
+        return false;
+    VkPhysicalDevicePresentWaitFeaturesKHR fWait = {};
+    fWait.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR;
+    VkPhysicalDevicePresentIdFeaturesKHR fId = {};
+    fId.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR;
+    fId.pNext = &fWait;
+    VkPhysicalDeviceFeatures2 f2 = {};
+    f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    f2.pNext = &fId;
+    vkGetPhysicalDeviceFeatures2(d, &f2);
+    return fId.presentId && fWait.presentWait;
 }
 
 // Can this device run the ray-traced view? The extensions AND their feature bits
@@ -411,6 +439,20 @@ struct VulkanState
     VkFormat                 format    = VK_FORMAT_UNDEFINED;
     VkExtent2D               extent    = { 0, 0 };
     bool                     presentVsync = true;   // DOOM-0502: FIFO waits for the display; MAILBOX does not
+    // DOOM-0277: the traced view's pacing. paceWanted is what this frame asks for,
+    // swapPaced what the swapchain was built for (FIFO); they differ until the rebuild
+    // the change asks for runs. presentWaitDevice: the device can say when a frame
+    // reached the screen; presentWait: this swapchain still uses that (PaceWaitShown).
+    bool                     paceWanted  = false;
+    bool                     swapPaced   = false;
+    bool                     presentWaitDevice = false;
+    bool                     presentWait = false;
+    int                      presentWaitMisses = 0; // timeouts in a row
+    PFN_vkWaitForPresentKHR  pfnWaitForPresent = nullptr;
+    uint64_t                 presentId = 0;         // the last paced present's id; 0 = none yet
+    double                   paceShownAt = -1.0;    // CpuNowMs the last frame showed; <0 unknown
+    double                   paceLastPresent = 0.0; // CpuNowMs of the last paced hand-over
+    double                   refreshHz = 0.0;       // the window's display; 0 = not reported
     std::vector<VkImage>     images;
     std::vector<VkImageView> imageViews;
 
@@ -1388,6 +1430,9 @@ extern "C" { int rb_upscaler = 1; int rb_renderscale = 50; int rb_exposure = 10;
 // DOOM-0596: the Render Scale row's Dynamic choice (config key render_scale_dynamic).
 // On, the scale follows the measured GPU time (DrsStep) and rb_renderscale is not read.
 extern "C" { int rb_drs = 1; }
+// DOOM-0277: the Traced Frame Pacing row (config key rt_pace). On, the traced view
+// shows every frame for the same number of refreshes (frame_pace.h).
+extern "C" { int rt_pace = 1; }
 
 // DOOM-0170 L2b — SSAO (contact/ambient shadows) on/off, persisted as "ssao". Per §6 each
 // screen-space effect gets its own gate so a misbehaving pass can be switched off in isolation.
@@ -1844,6 +1889,8 @@ void PickPhysicalAndDevice()
     // extensions and their feature bits. Otherwise Ultra is silently unavailable
     // (INV-11) and only the raster 3D path runs.
     g.rtEnabled = DeviceHasRT(g.phys);
+    // DOOM-0277: optional; the traced view's pacing falls back to a timer without it.
+    g.presentWait = DeviceHasPresentWait(g.phys);
 
     VkPhysicalDeviceVulkan12Features enable12 = {};
     enable12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -1912,9 +1959,25 @@ void PickPhysicalAndDevice()
     g.bcSupported = have2.features.textureCompressionBC;
     enableBase.textureCompressionBC = g.bcSupported ? VK_TRUE : VK_FALSE;
 
+    // DOOM-0277: present id + wait go in front of the 1.2 features, so the chain's
+    // tail (the RT structs) is left as it is.
+    VkPhysicalDevicePresentWaitFeaturesKHR enableWait = {};
+    enableWait.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR;
+    VkPhysicalDevicePresentIdFeaturesKHR enableId = {};
+    enableId.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR;
+    if (g.presentWait)
+    {
+        enableId.presentId     = VK_TRUE;
+        enableWait.presentWait = VK_TRUE;
+        enableId.pNext   = &enableWait;
+        enableWait.pNext = &enable12;
+        devExts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
+        devExts.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
+    }
+
     VkDeviceCreateInfo dci = {};
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    dci.pNext = &enable12;   // required (we I_Error above if unsupported)
+    dci.pNext = g.presentWait ? (void*)&enableId : (void*)&enable12;   // enable12 is required (we I_Error above if unsupported)
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = (uint32_t)devExts.size();
@@ -1923,6 +1986,13 @@ void PickPhysicalAndDevice()
 
     Check(vkCreateDevice(g.phys, &dci, nullptr, &g.device), "vkCreateDevice");
     vkGetDeviceQueue(g.device, g.queueFamily, 0, &g.queue);
+    if (g.presentWait)
+    {
+        g.pfnWaitForPresent = (PFN_vkWaitForPresentKHR)
+            vkGetDeviceProcAddr(g.device, "vkWaitForPresentKHR");
+        g.presentWait = g.pfnWaitForPresent != nullptr;
+    }
+    g.presentWaitDevice = g.presentWait;
 }
 
 void CreateSwapchain()
@@ -2053,11 +2123,30 @@ void CreateSwapchain()
         CheckFill(vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, g.surface, &pmCount, modes.data()),
                   "vkGetPhysicalDeviceSurfacePresentModesKHR(modes)");
         modes.resize(pmCount);
-        for (VkPresentModeKHR m : modes)
-            if (m == VK_PRESENT_MODE_MAILBOX_KHR) { presentMode = m; break; }
+        // DOOM-0277: the paced traced view keeps FIFO, which shows every frame it is
+        // handed, each on a refresh; MAILBOX may replace a queued frame unseen.
+        if (!g.paceWanted)
+            for (VkPresentModeKHR m : modes)
+                if (m == VK_PRESENT_MODE_MAILBOX_KHR) { presentMode = m; break; }
     }
     sci.presentMode = presentMode;
     g.presentVsync = presentMode == VK_PRESENT_MODE_FIFO_KHR;
+    g.swapPaced = g.paceWanted;
+    g.presentId = 0;   // present ids count per swapchain
+    g.presentWait = g.presentWaitDevice;   // a new swapchain tries present wait again
+    g.presentWaitMisses = 0;
+    {
+        // The pacing's refresh rate, read here because a rebuild follows a move to
+        // another display. 0 when SDL cannot say; frame_pace.h reads that as 60 Hz.
+        SDL_Window* win = (SDL_Window*)I_GetWindow();
+        SDL_DisplayMode dm = {};
+        const int di = win ? SDL_GetWindowDisplayIndex(win) : -1;
+        g.refreshHz = (di >= 0 && SDL_GetCurrentDisplayMode(di, &dm) == 0) ? dm.refresh_rate : 0.0;
+    }
+    if (g.swapPaced)
+        printf("RB_Vulkan: traced view paced: each frame shows for %d refreshes at %.0f Hz (%s).\n",
+               FpRefreshes(g.refreshHz), g.refreshHz,
+               g.presentWait ? "present wait" : "timer");
     // MAILBOX needs a third image to hold the queued-but-not-presented frame; bump
     // the count if the surface minimum left us at two (clamped to the max below).
     if (presentMode == VK_PRESENT_MODE_MAILBOX_KHR && sci.minImageCount < 3)
@@ -12325,6 +12414,50 @@ static void BuildFrameReheight(bool cprof, bool ownTotal)
     }
 }
 
+// DOOM-0277: wait for the last paced frame to reach the screen, and keep the time
+// (frame_pace.h's shownAt). Called right after the fence, before this frame's CPU work,
+// so the wait ends on the screen's refresh rather than after it. A wait that times out
+// (a hidden window can stop the display answering) leaves the time unknown; three in a
+// row turn present wait off until the swapchain is next rebuilt.
+static void PaceWaitShown()
+{
+    g.paceShownAt = -1.0;
+    if (!g.presentWait || !g.presentId)
+        return;
+    VkResult r = g.pfnWaitForPresent(g.device, g.swapchain, g.presentId, 100000000ull);
+    if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR)
+    {
+        g.paceShownAt = CpuNowMs();
+        g.presentWaitMisses = 0;
+    }
+    else if (r == VK_TIMEOUT && ++g.presentWaitMisses >= 3)
+    {
+        printf("RB_Vulkan: present wait stopped answering; frame pacing runs on a timer.\n");
+        g.presentWait = false;
+    }
+}
+
+// DOOM-0277: hold a paced traced frame until frame_pace.h's moment, and say how long
+// that took. A moment already past (a late frame, or the first after a rebuild, whose
+// last hand-over is long gone) means now.
+static double PaceBeforePresent()
+{
+    const double t0 = CpuNowMs();
+    const double at = FpPresentAt(g.paceShownAt, g.paceLastPresent, g.refreshHz);
+    double now = t0;
+    while (now < at)
+    {
+        // Sleep to within 1.5 ms (a sleep can overrun by about 1 ms), then yield.
+        if (at - now > 1.5)
+            std::this_thread::sleep_for(std::chrono::microseconds((long long)((at - now - 1.5) * 1000.0)));
+        else
+            std::this_thread::yield();
+        now = CpuNowMs();
+    }
+    g.paceLastPresent = now;
+    return now - t0;
+}
+
 // DOOM-0074: the per-frame CPU "build" — sky/sprite/weapon billboards, the NEE emitter
 // refill + per-subsector point-light cull, and moving-sector re-height. Split out of
 // RB_Vulkan_Present so it can run BEFORE the top-of-frame fence wait (build-ahead: the
@@ -12642,6 +12775,14 @@ extern "C" void RB_Vulkan_Present(void)
         Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(present)");
     g.lastRtActive = rtActive;
 
+    // DOOM-0277: the traced view is paced unless the row is off or a -timedemo is
+    // timing the renderer. Pacing needs a FIFO swapchain, so a change of wish (the `~`
+    // key, the row, a level ending) rebuilds it on the next frame.
+    static const bool timedemo = M_CheckParm("-timedemo") != 0;
+    g.paceWanted = rtActive && rt_pace && !timedemo;
+    if (g.paceWanted != g.swapPaced)
+        g.needRecreate = true;
+
     // Build-ahead: run the CPU build now, overlapping the previous frame's GPU. Raster
     // runs the WHOLE build ahead. NOT because every buffer it writes is slotted -- the
     // raster branch of BuildFrameInputs also writes g.emitBuf and g.emitSecBuf,
@@ -12670,6 +12811,10 @@ extern "C" void RB_Vulkan_Present(void)
 
     const double tFence0 = cprof ? CpuNowMs() : 0.0;
     Check(vkWaitForFences(g.device, 1, &g.inFlight, VK_TRUE, UINT64_MAX), "vkWaitForFences(inFlight)");
+    // DOOM-0277: a paced frame learns when the last one reached the screen before its
+    // own CPU work, so the time read is the screen's. Counted in the fence wait below.
+    if (g.swapPaced && g.paceWanted)
+        PaceWaitShown();
     SvgfDumpCollect();   // DOOM-0712: -svgfdump writes the frame that just finished
     // The CPU blocks here until the PREVIOUS frame's GPU work signals the fence. With
     // DOOM-0074 build-ahead the steady-state raster build already ran above (overlapping
@@ -12718,7 +12863,8 @@ extern "C" void RB_Vulkan_Present(void)
             {
                 const int was = g.drs.pct;
                 DrsStep(&g.drs, (float)((double)(ts[g.profRasterFrame ? 6 : 4] - ts[0]) * k),
-                        g.profRasterFrame ? 1000.0f / 60.0f : 1000.0f / 30.0f);
+                        g.profRasterFrame ? 1000.0f / 60.0f
+                                          : FpTracedBudgetMs(g.swapPaced, g.refreshHz));
                 if (g.drs.pct != was && rb_profile)
                     printf("[drs] %d%% -> %d%%\n", was, g.drs.pct);
             }
@@ -13590,6 +13736,11 @@ extern "C" void RB_Vulkan_Present(void)
     si.pSignalSemaphores = &g.renderFinished[idx];   // per-image (see struct note)
     Check(vkQueueSubmit(g.queue, 1, &si, g.inFlight), "vkQueueSubmit");
 
+    // DOOM-0277: a paced frame waits here, after its GPU work is on its way, for the
+    // moment frame_pace.h names. Counted as present wait, not as submit work.
+    const bool paced = g.swapPaced && g.paceWanted;
+    const double paceMs = paced ? PaceBeforePresent() : 0.0;
+
     VkPresentInfoKHR pi = {};
     pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
     pi.waitSemaphoreCount = 1;
@@ -13597,9 +13748,20 @@ extern "C" void RB_Vulkan_Present(void)
     pi.swapchainCount = 1;
     pi.pSwapchains = &g.swapchain;
     pi.pImageIndices = &idx;
+    const uint64_t nextId = g.presentId + 1;
+    VkPresentIdKHR pid = {};
+    if (paced && g.presentWait)
+    {
+        pid.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR;
+        pid.swapchainCount = 1;
+        pid.pPresentIds = &nextId;
+        pi.pNext = &pid;
+    }
     const double tQueue0 = cprof ? CpuNowMs() : 0.0;
     VkResult pr = vkQueuePresentKHR(g.queue, &pi);
-    const double queueMs = cprof ? CpuNowMs() - tQueue0 : 0.0;
+    const double queueMs = cprof ? CpuNowMs() - tQueue0 + paceMs : 0.0;
+    if (pi.pNext && (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR))
+        g.presentId = nextId;
     if (cprof) RL_PresentWait(queueMs);
     if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR)
         g.needRecreate = true;

@@ -8,6 +8,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **The ray-traced view runs at an even pace** (DOOM-0277)
+  Each frame stays on screen for the same number of refreshes: every
+  second one on a 60 Hz display, every fourth at 120 Hz. So 30 FPS
+  looks smooth rather than juddery. The Video menu's new Traced Frame
+  Pacing row turns it off.
+
 - **Lamps and candles add soft bounced light** (DOOM-0475)
   A room's baked bounce light now counts its lamps and other light
   Things that never move, so their warm light spreads a little onto

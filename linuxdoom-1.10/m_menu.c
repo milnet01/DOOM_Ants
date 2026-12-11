@@ -230,6 +230,7 @@ void M_ChangeBrightness(int choice);
 void M_ChangeSharpness(int choice);
 void M_ChangeWidescreen(int choice);
 void M_ChangeFillScreen(int choice);
+void M_ChangePacing(int choice);
 // DOOM-0205: the render toggles' menu handlers (VideoDef rows).
 void M_ChangeFlashlight(int choice);
 void M_ChangeSSAO(int choice);
@@ -570,6 +571,7 @@ enum
     vid_widescreen,
     vid_fillscreen,
     vid_fps,            // "FPS Counter"
+    vid_pace,           // "Traced Frame Pacing" (DOOM-0277; hides without ray tracing)
     vid_dev_head,       // "— Developer —" spacer
     vid_debugviews,
     vid_profiler,
@@ -604,6 +606,7 @@ menuitem_t VideoMenu[]=
     {1,"",	M_ChangeWidescreen,'i'},
     {1,"",	M_ChangeFillScreen,'l'},
     {1,"",	M_ChangeFPS,'p'},
+    {1,"",	M_ChangePacing,0},	// can hide: no jump key (DOOM-0676)
     {-1,"",0},
     {1,"",	M_ChangeDebugViews,'v'},
     {1,"",	M_ChangeProfiler,'o'},
@@ -1334,6 +1337,7 @@ char	fpsPosNames[4][11]	= {"Off","Top-Left","Top-Centre","Top-Right"};
 extern int	rb_upscaler;
 extern int	rb_renderscale;
 extern int	rb_drs;			// DOOM-0596: the row's Dynamic choice
+extern int	rt_pace;		// DOOM-0277: the Traced Frame Pacing row (r_vulkan.cpp)
 void RB_Vulkan_RenderSize(int* outW, int* outH, int* drawW, int* drawH);
 extern int	rb_exposure;
 extern int	rb_sharpness;	// DOOM-0599 RCAS slider (0 Off .. 5), in r_vulkan.cpp
@@ -1589,7 +1593,7 @@ static const char* videoLabels[vid_end] =
     "Flashlight", "SSAO", "De-tile", "Surface Detail", "Shine", "Dirt & Grime", "Wet Liquid", "Volumetric Fog",
     "Bloom",
     "-  DISPLAY  -",
-    "Widescreen", "Fill Screen", "FPS Counter",
+    "Widescreen", "Fill Screen", "FPS Counter", "Traced Frame Pacing",
     "-  DEVELOPER  -",
     "Debug Views", "Profiler",
     "Back"
@@ -1787,6 +1791,7 @@ static void M_VideoCrispValue(int i, crispval_t* cv)
       case vid_widescreen: cv->str = widescreen ? "On (restart)" : "Off (restart)"; break;
       case vid_fillscreen: cv->str = fillstretch ? "On" : "Off"; break;
       case vid_fps:        cv->str = fpsPosNames[(fpsCorner >= 0 && fpsCorner <= 3) ? fpsCorner : 0]; break;
+      case vid_pace:       cv->str = rt_pace ? "Even" : "Off"; break;
       case vid_debugviews: cv->str = rb_rtdebug_menu ? "On" : "Off"; break;
       case vid_profiler:   cv->str = rb_profile ? "On" : "Off"; break;
       case vid_back:       cv->centered = 1; break;
@@ -1801,6 +1806,7 @@ static int M_VideoRowHidden(int i)
     switch (i)
     {
       case vid_raytracing:
+      case vid_pace:		// DOOM-0277: paces only the traced view
 	return !RB_RtCapable();
       case vid_rtshadows:
       case vid_rtao:
@@ -1822,6 +1828,7 @@ static void M_VideoSyncRows(void)
 
     for (i = vid_raytracing ; i <= vid_rtquality ; i++)
 	VideoMenu[i].status = M_VideoRowHidden(i) ? -1 : 1;
+    VideoMenu[vid_pace].status = M_VideoRowHidden(vid_pace) ? -1 : 1;
     if (currentMenu == &VideoDef)
 	while (itemOn > 0 && VideoMenu[itemOn].status == -1)
 	    itemOn--;
@@ -3060,6 +3067,17 @@ void M_ChangeFPS(int choice)
 {
     choice = 0;
     fpsCorner = (fpsCorner + 1) % 4;
+}
+
+//
+// DOOM-0277: Traced Frame Pacing, Even <-> Off. Even shows every traced frame for the
+// same number of refreshes (frame_pace.h); the renderer picks the change up on its
+// next frame. Persisted as rt_pace.
+//
+void M_ChangePacing(int choice)
+{
+    choice = 0;
+    rt_pace = !rt_pace;
 }
 
 

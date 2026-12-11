@@ -16773,7 +16773,7 @@ against.
   Kind: perf.
   Source: indie-review-2026-07-26 vk-frame.
 
-- 📋 [DOOM-0277] **Pace Ultra's ray-traced view to an even 30 FPS instead of a variable one.**
+- 🚧 [DOOM-0277] **Pace Ultra's ray-traced view to an even 30 FPS instead of a variable one.**
   User decision 2026-07-27, after the fog measurement: "for Ultra with ray
   tracing, we can make it 30 FPS but we need to ensure proper frame
   pacing." Accepting 30 is the right call; the pacing is what makes 30
@@ -16800,6 +16800,21 @@ against.
   (performance standard). This item's pacing is part of it; the headroom
   it was blocked on is still missing (E1M1 traced at 22 FPS,
   user-measured 2026-11-15).
+  User 2026-12-11: build it. The traced view presents on an even beat by
+  default (every 2nd refresh at 60 Hz, every 4th at 120 Hz), with a menu
+  row to turn the lock off.
+  2026-12-11, built: frame_pace.h decides the beat
+  (tests/frame_pace_test.cpp); r_vulkan.cpp switches the traced view to
+  FIFO, waits for the last frame to show (VK_KHR_present_wait, timer
+  fallback) and holds the next until just after the refresh before its
+  target; a floor of one paced period less 2 ms covers displays that
+  show a frame at once. Video menu row Traced Frame Pacing, config
+  rt_pace (default 1). Measured on a private 60 Hz display, E1M1 Ultra
+  traced: unpaced 166.8 FPS light / 48.5 FPS heavy with uneven gaps;
+  paced 31.9 FPS, gap 31.3 ms, 100% of frames within 2 ms (that display
+  has no refresh, so the floor sets the pace). Not yet seen on a real
+  monitor, where the gap should be 33.3 ms. Known: entering the traced
+  view rebuilds the swapchain one frame later, once per switch.
   **Layman:** Lock the ray-traced mode to a steady 30 frames a second, evenly spaced, so it feels smooth instead of stuttery even though it is not fast.
   Kind: perf.
   Source: user-request-2026-07-27.
