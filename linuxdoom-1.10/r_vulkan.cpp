@@ -6290,9 +6290,12 @@ static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out
             emis::derive_listed_wall_le(a->pixels, (int)a->atlasw, ox, oy, w, h,
                                         palLin, &out[(size_t)id * 3],
                                         RB_WallTexDimLight(id) != 0);
+        else if (faint)
+            emis::derive_glow_sprite_le(a->pixels, (int)a->atlasw, ox, oy, w, h,
+                                        palLin, &out[(size_t)id * 3]);
         else
             emis::derive_material_le(a->pixels, (int)a->atlasw, ox, oy, w, h,
-                                     palLin, &out[(size_t)id * 3], faint);
+                                     palLin, &out[(size_t)id * 3]);
         if (id < a->numwall) {              // DOOM-0511: per-texture cast strength
             const float k = RB_WallTexCastScale(id);
             for (int c = 0; c < 3; c++)

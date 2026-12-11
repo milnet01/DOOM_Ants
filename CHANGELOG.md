@@ -192,6 +192,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **The armour bonus's green eyes light the floor around it** (DOOM-0323, DOOM-0114)
+  In Solid's ray-traced and rasterised views, each armour bonus now
+  casts a small green pool while its eyes pulse bright, and none while
+  they are dim. Its glow was too faint to count as a light. Ultra's
+  model already did this.
+
 - **Slime and lava shimmer and glow in Solid's ray-traced view** (DOOM-0661)
   Nukage and lava pools in Solid's ray-traced view now ripple, shine and
   glow evenly, as they already did in Ultra. Before, they showed as dark,

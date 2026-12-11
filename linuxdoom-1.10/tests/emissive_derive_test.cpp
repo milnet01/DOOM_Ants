@@ -19,6 +19,9 @@
 //      genuinely dark tile still stays dark.
 //   6. DOOM-0642: a candle-sized tile casts nothing under the strict gate and casts
 //      light through the faint path.
+//   7. DOOM-0323: a glowing pickup whose glow stays under kBrightLum in every frame
+//      (the armour bonus) lights in its brighter frames and not its dimmest, so the
+//      pulse in its artwork survives.
 //
 // Intensity/threshold *tuning* (how faint is "faint", the exact peak level) is an
 // on-HW dial; this test locks the STRUCTURE (who qualifies, and in what colour) that
@@ -34,7 +37,8 @@
 
 // A 256-entry linear-RGB palette with the handful of indices the tiles below use.
 // (derive_material_le takes an already-decoded palette, so no sRGB step here.)
-enum { PAL_BLACK = 0, PAL_RED = 1, PAL_GREEN = 2, PAL_WHITE = 3, PAL_MIDRED = 4, PAL_DIMBLUE = 5 };
+enum { PAL_BLACK = 0, PAL_RED = 1, PAL_GREEN = 2, PAL_WHITE = 3, PAL_MIDRED = 4, PAL_DIMBLUE = 5,
+       PAL_BON2A = 6, PAL_BON2D = 7 };
 static void build_palette(float pal[256][3])
 {
     for (int i = 0; i < 256; i++) { pal[i][0] = pal[i][1] = pal[i][2] = 0.0f; }
@@ -43,6 +47,8 @@ static void build_palette(float pal[256][3])
     pal[PAL_WHITE][0] = pal[PAL_WHITE][1] = pal[PAL_WHITE][2] = 1.0f; // fullbright white
     pal[PAL_MIDRED][0] = 0.6f;                                  // mid red (value 0.6): bright-ish, NOT fullbright
     pal[PAL_DIMBLUE][2] = 0.45f;                                // DOORBLU's brightest blue: under kBrightLum
+    pal[PAL_BON2A][1] = 0.227f;                                 // armour bonus eyes, dimmest frame (BON2A0)
+    pal[PAL_BON2D][1] = 0.429f;                                 // armour bonus eyes, brightest frame (BON2D0)
 }
 
 // Build a contiguous w*h tile filled with `bg`, then paint a `count`-texel block of
@@ -162,6 +168,37 @@ int main()
                                                 /*allowFaint=*/true);
         check(!emitter && le[1] == 0.0f,
               "allowFaint + fully dark: still REJECTED (nothing bright to emit)");
+    }
+
+    // --- DOOM-0323: the armour bonus's eyes peak under kBrightLum in every frame --------
+    // Measured against PLAYPAL: the four BON2 frames peak at 0.227 to 0.429, so even the
+    // faint path summed nothing and the sprite cast no light. A glowing pickup is read
+    // again at kDimLightBrightLum. Each frame is its own lump, so the dimmest frame must
+    // stay dark and the brightest must light: the pulse is the point.
+    {
+        const int w = 14, h = 12;
+        auto dimF   = make_tile(w, h, PAL_BLACK, PAL_BON2A, 6);
+        auto brightF = make_tile(w, h, PAL_BLACK, PAL_BON2D, 6);
+        float a[3] = { -1, -1, -1 }, d[3] = { -1, -1, -1 }, s[3] = { -1, -1, -1 };
+        const bool ea = emis::derive_glow_sprite_le(dimF.data(), w, 0, 0, w, h, pal, a);
+        const bool ed = emis::derive_glow_sprite_le(brightF.data(), w, 0, 0, w, h, pal, d);
+        const bool es = emis::derive_material_le(brightF.data(), w, 0, 0, w, h, pal, s, true);
+        check(!es, "armour bonus, brightest frame, faint path alone: casts nothing (the defect)");
+        check(ed && d[1] > 0.0f && d[0] == 0.0f && d[2] == 0.0f,
+              "armour bonus, brightest frame: lights, in green");
+        check(!ea && a[1] == 0.0f, "armour bonus, dimmest frame: stays dark, so the eyes pulse");
+        std::printf("  [bon2 D]  Le=(%.3f, %.3f, %.3f)\n", d[0], d[1], d[2]);
+    }
+
+    // A glowing pickup bright enough for the faint path keeps the Le it had.
+    {
+        const int w = 40, h = 48;
+        auto tile = make_tile(w, h, PAL_BLACK, PAL_GREEN, 4);
+        float f[3] = { -1, -1, -1 }, g2[3] = { -1, -1, -1 };
+        emis::derive_material_le(tile.data(), w, 0, 0, w, h, pal, f, true);
+        emis::derive_glow_sprite_le(tile.data(), w, 0, 0, w, h, pal, g2);
+        check(f[0] == g2[0] && f[1] == g2[1] && f[2] == g2[2],
+              "skull eyes: the glow-sprite read gives the faint path's Le unchanged");
     }
 
     // --- DOOM-0642 INV-2: a candle's flame is too small for the peak gate ------------

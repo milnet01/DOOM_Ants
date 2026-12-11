@@ -81,7 +81,9 @@ terms off for a test run. Its measurements are on the roadmap item.
 
 - **Candles and candelabra.** Their sprite lumps join the lumps that may emit faintly
   (`RB_SpriteLumpGlows`, the `allowFaint` path), so their flame texels set their light, as a
-  pickup's glow does. No new table: strength comes from the art until tuning.
+  pickup's glow does. No new table: strength comes from the art until tuning. A glowing
+  sprite with no texel over `kBrightLum` is read again at `kDimLightBrightLum`
+  (`emis::derive_glow_sprite_le`, DOOM-0323).
 - **Key-door strips (DOOM-0646, built 2026-11-21).** `DOORBLU`, `DOORRED`, `DOORYEL` and
   their skull forms are on `wall_light_tex`. The plain blue and red strips have no texel
   over `kBrightLum`, so `wall_dim_light` in `r_mesh.c` names them and they are read again

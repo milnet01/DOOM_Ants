@@ -143,6 +143,17 @@ namespace emis {
             || (dim && derive_material_le(pix, stride, ox, oy, w, h, palLin, out, true,
                                           kDimLightBrightLum));
     }
+
+    // A glowing pickup (r_mesh.c sprite_glows) takes the faint path, and one whose glow
+    // stays under kBrightLum is read again at kDimLightBrightLum (DOOM-0323): the armour
+    // bonus's eyes peak at 0.23-0.43 in every frame. Each animation frame is its own lump,
+    // so its dimmest frames stay dark and the eyes pulse as drawn. Never replace this with
+    // one Le per sprite name: a constant flattens the pulse.
+    inline bool derive_glow_sprite_le(const uint8_t* pix, int stride, int ox, int oy,
+                                      int w, int h, const float palLin[256][3], float out[3])
+    {
+        return derive_listed_wall_le(pix, stride, ox, oy, w, h, palLin, out, /*dim=*/true);
+    }
 }
 
 #endif // EMISSIVE_DERIVE_H
