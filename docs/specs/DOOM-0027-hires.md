@@ -1,6 +1,6 @@
 # DOOM-0027 — Raise the classic renderer's internal resolution
 
-**Status:** Shipped (2026-06-15, commit 5ad6cb1) — compile-time fixed-2× approach signed off by user (2026-06-12), 6 `/cold-eyes` loops to clean. The hi-res constants live in `doomdef.h:107-113`; runtime play-test pending a WAD.
+**Status:** Shipped (2026-06-15, commit 5ad6cb1) — compile-time fixed-2× approach signed off by user (2026-06-12), 6 `/cold-eyes` loops to clean. The hi-res constants live in `doomdef.h` (`ORIGWIDTH`, `ORIGHEIGHT`, `HIRES`); runtime play-test pending a WAD.
 **Roadmap:** ✅ shipped (Phase 2 — "the spin"), `ROADMAP.md` DOOM-0027.
 **Kind:** enhancement
 **Depends on:** DOOM-0014 (SDL2 windowing — bigger/resizable window), shipped. DOOM-0004 (SDL2 video layer), shipped.
@@ -42,7 +42,7 @@ not blurry-blocky when blown up.
 This is the item DOOM-0014 explicitly deferred — its release note adds, in a
 parenthetical: *"The picture is bigger; the internal detail is still the original
 320x200 — true high-resolution rendering is a separate Phase 2 job."*
-(`CHANGELOG.md:63`, `ROADMAP.md:66`). This spec is that Phase 2 job.
+(the DOOM-0014 entries in `CHANGELOG.md` and `ROADMAP.md`). This spec is that Phase 2 job.
 
 This spec covers a **fixed 2× (640×400)** internal resolution. Picking the
 resolution at runtime, or going to 3×/4×, is explicitly deferred (see *Out of
@@ -50,13 +50,13 @@ scope*).
 
 ## Background — why it doesn't "just work"
 
-The id authors left a warning sign on this exact road. At `doomdef.h:102-105`:
+The id authors left a warning sign on this exact road. In `doomdef.h`, as it stood before this change:
 
 > *"It is educational but futile to change this scaling e.g. to 2. Drawing of
 > status bar, menues [sic] etc. is tied to the scale implied by the graphics."*
 
-— sitting right above `#define SCREEN_MUL 1` (`doomdef.h:106`) and
-`#define SCREENWIDTH 320` / `#define SCREENHEIGHT 200` (`doomdef.h:112,114`).
+— sitting right above `#define SCREEN_MUL 1` and
+`#define SCREENWIDTH 320` / `#define SCREENHEIGHT 200`.
 
 That warning is the whole problem in one sentence. Three facts drive the design:
 
@@ -65,17 +65,17 @@ That warning is the whole problem in one sentence. Three facts drive the design:
    end-of-game text are all bitmap graphics (DOOM calls them *patches*) authored
    for a 320-wide screen. They are blitted 1:1 — `V_DrawPatch` writes straight
    into the screen buffer at `screens[scrn] + y*SCREENWIDTH + x` and walks one
-   `SCREENWIDTH` per row (`v_video.c:239,251,257`). If we simply make the buffer
+   `SCREENWIDTH` per row (`V_DrawPatch` in `v_video.c`). If we simply make the buffer
    640 wide, those 320-wide graphics draw into the **top-left quarter** and the
    rest of the bar/menu is blank. That is precisely the "futile" the comment
    warns about.
 
 2. **Every `v_video.c` primitive hardcodes `SCREENWIDTH` as the row stride for
-   *all* screen buffers** (`v_video.c:187-188,239,304,428,466`). There are five
-   buffers, `screens[0..4]` (`v_video.c:44`). Four are the full-frame buffers,
-   carved at physical stride (`V_Init`, `:489-492`); the fifth, `screens[4]`, is
+   *all* screen buffers** (`V_CopyRect`, `V_DrawPatch`, `V_DrawPatchFlipped`, `V_DrawBlock` in `v_video.c`). There are five
+   buffers, `screens[0..4]` (`screens` in `v_video.c`). Four are the full-frame buffers,
+   carved at physical stride (`V_Init`); the fifth, `screens[4]`, is
    the status-bar scratch, allocated at only `ST_WIDTH*ST_HEIGHT` = 320×32
-   (`st_stuff.c:1470`). Today this is invisible because `SCREENWIDTH` == the
+   (`ST_Init` in `st_stuff.c`). Today this is invisible because `SCREENWIDTH` == the
    scratch width == 320. The moment `SCREENWIDTH` ≠ 320, indexing the 320-wide
    scratch with a 640 stride overruns it — *before* any scaling is even
    considered. So "make the buffer bigger" cannot be a single global constant; the
@@ -83,11 +83,12 @@ That warning is the whole problem in one sentence. Three facts drive the design:
 
 3. **The 3D view, by contrast, already scales for free.** Everything that draws
    the actual world is written in terms of `SCREENWIDTH`/`SCREENHEIGHT`, and the
-   renderer's scratch buffers are *already sized for hi-res*: `r_draw.c:48-49`
-   defines `MAXWIDTH 1120`, `MAXHEIGHT 832`, and `ylookup`/`columnofs` use those
-   (`r_draw.c:70-71`). 640×400 fits inside that headroom with room to spare. The
+   renderer's scratch buffers are *already sized for hi-res*: `r_draw.c`
+   defines `MAXWIDTH 1120`, `MAXHEIGHT 832` (`MAXWIDTH` has since moved to
+   `doomdef.h` and grown to 1280, for widescreen), and `ylookup`/`columnofs` use those
+   (`r_draw.c`). 640×400 fits inside that headroom with room to spare. The
    per-column/row arrays (`floorclip[SCREENWIDTH]`, `yslope[SCREENHEIGHT]`,
-   `clipbot[SCREENWIDTH]`, … at `r_plane.c:69-93`, `r_things.c:81-82,845-846`)
+   `clipbot[SCREENWIDTH]`, … in `r_plane.c`, `r_things.c`)
    are sized by the constants, so they grow automatically at compile time.
 
 So the job is **not** "rewrite the renderer". The renderer is ready. The job is:
@@ -136,7 +137,7 @@ The 3D renderer, the SDL output, the automap and the screen-melt keep using
 `SCREENWIDTH`/`SCREENHEIGHT` and get hi-res for free.
 
 Why **integer 2×** specifically, and not an arbitrary factor: 640×400 has the
-**identical aspect ratio** to 320×200 (`INV_ASPECT_RATIO 0.625`, `doomdef.h:110`
+**identical aspect ratio** to 320×200 (`INV_ASPECT_RATIO 0.625`, `doomdef.h`
 — i.e. 200/320), so DOOM's signature non-square-pixel "stretch" is preserved
 bit-for-bit; there is no aspect-correction maths to add. A pure doubling also
 makes the scaler a trivial 2×2 block copy with no sampling artefacts.
@@ -157,8 +158,8 @@ Rejected for v1 because it is **substantially** more invasive for no extra
 player benefit here:
 
 - About fifteen file-scope arrays are declared with the resolution as their size
-  — `short floorclip[SCREENWIDTH];` (`r_plane.c:69`), `clipbot[SCREENWIDTH]`
-  (`r_things.c:845`), and so on. In C you cannot size a file-scope array with a
+  — `short floorclip[SCREENWIDTH];` (`r_plane.c`), `clipbot[SCREENWIDTH]`
+  (`R_DrawSprite` in `r_things.c`), and so on. In C you cannot size a file-scope array with a
   runtime `int`; every one of these would have to become a heap allocation with
   matching alloc/free plumbing. That is exactly the churn the "futile" comment
   was about, multiplied across the renderer.
@@ -190,7 +191,7 @@ compositing step, versus this spec's single shared 640×400 buffer.
 
 Enlarge the bar scratch to 640×64 and have `V_DrawPatch` *always* scale by
 `HIRES`. Rejected: the bar is assembled by drawing patches *into* the scratch
-(`st_stuff.c:504,507`; `st_lib.c:125,235,287`) and *then* `V_CopyRect`'ing it to
+(`ST_refreshBackground` in `st_stuff.c`; `STlib_drawNum`, `STlib_updateMultIcon`, `STlib_updateBinIcon` in `st_lib.c`) and *then* `V_CopyRect`'ing it to
 the screen — so "always scale" double-scales (once drawing in, once copying out),
 forcing a special "don't scale this copy" flag and doubling every bar-element
 coordinate at its call site. Keying the scale to the destination buffer's width
@@ -202,42 +203,42 @@ coordinate at its call site. Keying the scale to the destination buffer's width
 Each checked against current source, not memory:
 
 - **Renderer arrays fit 640×400.** `MAXWIDTH 1120`, `MAXHEIGHT 832`
-  (`r_draw.c:48-49`); 640 ≤ 1120 and 400 ≤ 832. ✓
+  (`r_draw.c`); 640 ≤ 1120 and 400 ≤ 832. ✓
 - **Full-frame buffers auto-size.** `V_Init` allocates `SCREENWIDTH*SCREENHEIGHT*4`
-  and carves `screens[0..3]` from it (`v_video.c:489-492`). ✓
+  and carves `screens[0..3]` from it (`V_Init` in `v_video.c`). ✓
 - **SDL output already follows the constants.** `i_video.c` creates its texture
-  at `SCREENWIDTH,SCREENHEIGHT` (`:335-337`), sets logical size to the same
-  (`:333`), and its blit loop iterates `SCREENWIDTH`/`SCREENHEIGHT` (`:229-234`).
+  at `SCREENWIDTH,SCREENHEIGHT` (`CreateSoftwareWindow`), sets logical size to the same
+  (`I_SetAspect`), and its blit loop iterates `SCREENWIDTH`/`SCREENHEIGHT` (`I_FinishUpdate`).
   Bumping the constants makes the output path render 640×400 with **no edit** to
   the blit. ✓
 - **Screen-melt auto-scales.** `f_wipe.c` takes `width`/`height` as parameters;
-  its callers pass `SCREENWIDTH,SCREENHEIGHT` (`d_main.c:228,329`). The melt and
-  its `V_DrawBlock` restore (`f_wipe.c:257`) operate on *physical* full-frame
+  its callers pass `SCREENWIDTH,SCREENHEIGHT` (`D_Display` in `d_main.c`). The melt and
+  its `V_DrawBlock` restore (`wipe_EndScreen` in `f_wipe.c`) operate on *physical* full-frame
   snapshots — raw, no logical scaling. Follows the constants. ✓
 - **The UI really is drawn 1:1 today** (the thing we must change). `V_DrawPatch`
-  blits with no scale factor (`v_video.c:239,251,257`). ✓
-- **`dirtybox` is dead.** `V_MarkRect` writes it (`v_video.c:149-150`); grep finds
+  blits with no scale factor (`V_DrawPatch` in `v_video.c`). ✓
+- **`dirtybox` is dead.** `V_MarkRect` writes it (`V_MarkRect` in `v_video.c`); grep finds
   no reader outside `v_video.c`, and the SDL2 path re-blits the whole frame every
   frame. Its coordinate space is a don't-care (Component B). ✓
-- **`SCREEN_MUL`'s only live use is `ST_HEIGHT`** (`st_stuff.h:32`); its two other
-  appearances (`doomdef.h:113,115`) are in comments. Safe to retire. ✓
+- **`SCREEN_MUL`'s only live use is `ST_HEIGHT`** (`st_stuff.h`); its two other
+  appearances (in `doomdef.h`) are in comments. Safe to retire. ✓
 
 **Memory budget.** The resolution change quadruples the per-pixel buffers (figures
 in decimal KB/MB; all 8-bit-paletted except the SDL texture):
 
 | Allocation | 320×200 | 640×400 | Δ |
 |------------|---------|---------|---|
-| `screens[0..3]` 8-bit (`v_video.c:489`) | 256 KB | 1.0 MB | +768 KB |
-| SDL texture, 32-bit ARGB (`i_video.c:335`) | 256 KB | 1.0 MB | +768 KB |
+| `screens[0..3]` 8-bit (`V_Init` in `v_video.c`) | 256 KB | 1.0 MB | +768 KB |
+| SDL texture, 32-bit ARGB (`CreateSoftwareWindow` in `i_video.c`) | 256 KB | 1.0 MB | +768 KB |
 | renderer per-column/row arrays (`floorclip` etc.) | small, ×~2 | — | a few KB |
-| `screens[4]` status-bar scratch (`st_stuff.c:1470`) | 10 KB | 10 KB | 0 (stays logical 320×32) |
-| `ylookup`/`columnofs` (`r_draw.c:70-71`) | fixed `MAXHEIGHT`/`MAXWIDTH` | same | 0 (pre-allocated) |
+| `screens[4]` status-bar scratch (`ST_Init` in `st_stuff.c`) | 10 KB | 10 KB | 0 (stays logical 320×32) |
+| `ylookup`/`columnofs` (`r_draw.c`) | fixed `MAXHEIGHT`/`MAXWIDTH` | same | 0 (pre-allocated) |
 
 Total added resident memory ≈ **1.5 MB** — negligible on any machine that runs a
 modern desktop. The full-frame `screens[0..3]` block comes from `I_AllocLow`, a
-plain `malloc` (`v_video.c:489` → `i_system.c:151`), independent of the DOOM
+plain `malloc` (`V_Init` → `I_AllocLow`), independent of the DOOM
 zone-heap size, so its ~1 MB never strains the zone. (`screens[4]`, the bar
-scratch, is a small `Z_Malloc` from the zone — `st_stuff.c:1470` — but it stays
+scratch, is a small `Z_Malloc` from the zone — `ST_Init` — but it stays
 320×32 = 10 KB, unchanged by this work.)
 
 ## Components / affected files
@@ -256,21 +257,21 @@ place (and a future 3×/runtime item has one knob to turn):
 
 Every doubling factor elsewhere in this spec (the scaler, the status-bar physical
 height, the automap bar reservation) is written in terms of `HIRES`, never a bare
-`2`. Replace the obsolete "futile to change" comment block (`doomdef.h:102-105`)
+`2`. Replace the obsolete "futile to change" comment block (`doomdef.h`)
 with a short note pointing at this spec, since the thing it warned about is now
 handled.
 
-**`SCREEN_MUL` is retired.** It is `1` today (`doomdef.h:106`) and its only live
-use is `ST_HEIGHT 32*SCREEN_MUL` (`st_stuff.h:32`), which Component C rewrites in
+**`SCREEN_MUL` is retired.** It was `1` (`doomdef.h`) and its only live
+use is `ST_HEIGHT 32*SCREEN_MUL` (`st_stuff.h`), which Component C rewrites in
 logical terms. Remove the `SCREEN_MUL` define and that one use in the same
-change (leaving a `*1` factor dangling would rot). `BASE_WIDTH` (`:100`) and
-`INV_ASPECT_RATIO` (`:110`) are unreferenced by this change and left untouched.
+change (leaving a `*1` factor dangling would rot). `BASE_WIDTH` and
+`INV_ASPECT_RATIO` are unreferenced by this change and left untouched.
 
 **B. `v_video.c` — the scaler (the bulk of the new logic).**
 Add `int screenwidth[5]` and initialise **all five entries in `V_Init`** —
 `screenwidth[0..3] = SCREENWIDTH` and `screenwidth[4] = ORIGWIDTH` (the scratch
 width is the compile-time constant `ORIGWIDTH`, so `V_Init` can set it even though
-`ST_Init`/`st_stuff.c:1470` allocates the scratch *pointer* later). Initialising
+`ST_Init` allocates the scratch *pointer* later). Initialising
 all five in one place keeps the array fully valid before any draw and avoids a
 cross-module write or an init-order race (`ST_Init` runs after `V_Init`, so a
 draw to `screens[4]` before `ST_Init` would otherwise read `screenwidth[4]==0` and
@@ -280,15 +281,15 @@ primitives scale to the destination buffer's width:
 
 | Function | Location | Change |
 |----------|----------|--------|
-| `V_DrawPatch` | `:223` | index by `screenwidth[dest]`; scale a 320-patch by `screenwidth[dest]/ORIGWIDTH` (→ ×2 into a frame buffer, ×1 into the 320 scratch) |
-| `V_DrawPatchFlipped` | `:298` | same, mirrored |
-| `V_CopyRect` | def `:162`, blit `:187-188` | **all eight args are logical** — see coordinate rule below |
-| `V_DrawBlock` | def `:405`, blit `:428` | **raw, not a logical primitive** — index by `screenwidth[dest]`; copies a caller-supplied *physical* block 1:1 (only caller: `f_wipe.c:257`, physical dims). No logical scaling. |
+| `V_DrawPatch` | whole function | index by `screenwidth[dest]`; scale a 320-patch by `screenwidth[dest]/ORIGWIDTH` (→ ×2 into a frame buffer, ×1 into the 320 scratch) |
+| `V_DrawPatchFlipped` | whole function | same, mirrored |
+| `V_CopyRect` | whole function (blit loop) | **all eight args are logical** — see coordinate rule below |
+| `V_DrawBlock` | whole function (blit loop) | **raw, not a logical primitive** — index by `screenwidth[dest]`; copies a caller-supplied *physical* block 1:1 (only caller: `wipe_EndScreen` in `f_wipe.c`, physical dims). No logical scaling. |
 
 **`V_CopyRect` coordinate rule (load-bearing — the whole bar pipeline rests on it).**
 All the coordinate/size arguments of the real signature
 `V_CopyRect(srcx, srcy, srcscrn, width, height, destx, desty, destscrn)`
-(`v_video.c:158-166` — note the screen indices are interleaved, not trailing) are
+(`V_CopyRect` signature — note the screen indices are interleaved, not trailing) are
 **logical** (320-space). Each side then scales by *its own buffer's* factor: the source rectangle is read from `screens[src]` at
 `(srcx, srcy)` size `(width, height)`, each multiplied by
 `screenwidth[src]/ORIGWIDTH`; the destination is written to `screens[dest]` at
@@ -297,35 +298,35 @@ All the coordinate/size arguments of the real signature
 writes at ×2 — *positions included*, which is what places the bar correctly
 (traced in Component C). **This changes the copy *body*, not just the position
 arithmetic:** today `V_CopyRect` does a `memcpy` per row at `SCREENWIDTH` stride
-(`v_video.c:187-194`) — fine when src and dest are the same width, but a ×1-read /
+(the `V_CopyRect` blit loop) — fine when src and dest are the same width, but a ×1-read /
 ×2-write cannot go through one `memcpy`. It becomes a pixel-expanding blit: walk
 the source at its stride, and for each source pixel write a `(dest/src)`×`(dest/src)`
 block at the destination stride (a 2×2 block for 320→640). When src and dest
 factors are equal (any physical→physical copy, if one is ever added) it degenerates
 to the original 1:1 `memcpy`.
 
-`V_DrawPatchDirect` (`:372`) forwards to `V_DrawPatch` (`:378`) and inherits the
-scaling for free (its original VGA-planar body is **commented out**, `:380-`,
+`V_DrawPatchDirect` forwards to `V_DrawPatch` and inherits the
+scaling for free (its original VGA-planar body is **commented out**,
 verifiably dead under SDL2 — leave it).
 
 Bounds checks must be evaluated in the space each primitive's args live in —
 per primitive, not blanket:
 
 - **`V_DrawPatch`/`V_DrawPatchFlipped`/`V_CopyRect`** (logical args): the guards
-  (`x+SHORT(patch->width) > SCREENWIDTH` at `v_video.c:223`; `:290`; the src+dest
-  pair at `V_CopyRect` `:173-178`) compare the *logical* args against `ORIGWIDTH`/
+  (`x+SHORT(patch->width) > SCREENWIDTH` in `V_DrawPatch`; in `V_DrawPatchFlipped`; the src+dest
+  pair in `V_CopyRect`) compare the *logical* args against `ORIGWIDTH`/
   `ORIGHEIGHT`. For `V_CopyRect` *both* the src and dest rects are logical (a
   buffer's logical width is `ORIGWIDTH` regardless of its physical width), so both
   compare against `ORIGWIDTH` — the physical fit is guaranteed by the scaling.
-- **`V_DrawBlock`** (physical args, `:417`): stays a physical `SCREENWIDTH` guard.
+- **`V_DrawBlock`** (physical args): stays a physical `SCREENWIDTH` guard.
 
 Getting this split right is the core correctness task. (The `screenwidth[scrn]`
-substitution for `V_DrawBlock` is a no-op for its one live caller — `f_wipe.c:257`
+substitution for `V_DrawBlock` is a no-op for its one live caller — `wipe_EndScreen` in `f_wipe.c`
 targets `screens[0]`, whose width *is* `SCREENWIDTH` — but it is done for
 uniformity so no primitive keeps a hardcoded stride.)
 
 > **`V_MarkRect` / `dirtybox` — don't-care, pass through.** The primitives call
-> `V_MarkRect` (`:185,236,301,426`), which accumulates `dirtybox` (`:46,149-150`).
+> `V_MarkRect` (called from `V_CopyRect`, `V_DrawPatch`, `V_DrawPatchFlipped`, `V_DrawBlock`), which accumulates `dirtybox` (`v_video.c`).
 > `dirtybox` is **written but never read** (no consumer outside `v_video.c`; the
 > SDL2 output re-blits the whole frame every frame). Pass the logical args through
 > unchanged; do not spend effort scaling them. (Noted because it looks like it
@@ -335,9 +336,9 @@ uniformity so no primitive keeps a hardcoded stride.)
 Because the bar is assembled into the 320-wide scratch (`screens[4]`, kept at
 `ORIGWIDTH` via `screenwidth[4]`) and `V_CopyRect`'d to the physical screen,
 **the bar element code keeps every one of its logical coordinates unchanged** —
-`V_DrawPatch(ST_X,0,BG,…)` (`st_stuff.c:504,507`) draws ×1 into the 320 scratch,
+`V_DrawPatch(ST_X,0,BG,…)` (`ST_refreshBackground`) draws ×1 into the 320 scratch,
 and the copy-out `V_CopyRect(ST_X,0,BG,ST_WIDTH,ST_HEIGHT,ST_X,ST_Y,FG)`
-(`st_stuff.c:509`) and the per-digit copies (`st_lib.c:125,235,287`) come out ×2
+(`ST_refreshBackground`) and the per-digit copies (`STlib_drawNum`, `STlib_updateMultIcon`, `STlib_updateBinIcon`) come out ×2
 automatically. **Worked trace:** that copy-out reads the bar from `screens[4]`
 (scale 1) at `(0,0)` size 320×32, and writes to `screens[0]` (scale 2) at
 `(ST_X·2, ST_Y·2) = (0, 168·2) = (0, 336)` size 640×64 — flush along the bottom of
@@ -352,23 +353,23 @@ from physical to *logical* space — exact before → after:
 | `ST_HEIGHT` | `32*SCREEN_MUL` | `32` (logical; `SCREEN_MUL` retired — Component A) |
 | `ST_WIDTH` | `SCREENWIDTH` | `ORIGWIDTH` |
 | `ST_Y` | `(SCREENHEIGHT - ST_HEIGHT)` | `(ORIGHEIGHT - ST_HEIGHT)` → 168 logical |
-| `ST_MAPTITLEX` | `(SCREENWIDTH - ST_MAPWIDTH*ST_CHATFONTWIDTH)` (`st_stuff.c:262-263`) | `(ORIGWIDTH - …)` |
+| `ST_MAPTITLEX` | `(SCREENWIDTH - ST_MAPWIDTH*ST_CHATFONTWIDTH)` (`st_stuff.c`) | `(ORIGWIDTH - …)` |
 
 The scratch allocation `screens[4] = Z_Malloc(ST_WIDTH*ST_HEIGHT, …)`
-(`st_stuff.c:1470`) needs **no edit** — with the macros repointed it is
+(`ST_Init`) needs **no edit** — with the macros repointed it is
 `ORIGWIDTH*32` = 320×32, exactly as today (correct by construction). The bar thus
 occupies the bottom `HIRES*ST_HEIGHT` = 64 physical rows — the figure the
 automap's and renderer's bar reservations (Component F) must match.
 
 **D. `i_video.c` — window size.**
-Default window scale is `scale = 4` (`i_video.c:47`), i.e. a 320×4 = 1280-wide
+Default window scale is `scale = 4` (`scale` in `i_video.c`), i.e. a 320×4 = 1280-wide
 window today. With the internal buffer now 640, default scale should become `2`
 so the *physical window stays the same size* (640×2 = 1280) — same window,
 sharper picture. Update the adjacent comment "Integer scale of the 320x200
-image" (`i_video.c:46`) to read 640×400 in the same edit, so it doesn't rot.
-The `-scale N` / `-2` / `-3` switches (`:296-304`) keep working unchanged — they
+image" (the comment above `scale` in `i_video.c`) to read 640×400 in the same edit, so it doesn't rot.
+The `-scale N` / `-2` / `-3` switches (`I_InitGraphics`) keep working unchanged — they
 multiply the (now larger) logical size, and `SDL_RenderSetLogicalSize`
-(`:333`, set to `SCREENWIDTH,SCREENHEIGHT`) handles any integer scale over the
+(`SDL_RenderSetLogicalSize` in `I_SetAspect`, set to `SCREENWIDTH,SCREENHEIGHT`) handles any integer scale over the
 640×400 logical size with nearest-neighbour upscale. The texture/logical-size/
 blit (Verified assumptions) need no edit beyond following the constants.
 
@@ -377,7 +378,7 @@ wrong constant.**
 `m_menu.c`, `wi_stuff.c`, `hu_lib.c`/`hu_stuff.c` and `f_finale.c` draw their art
 through `V_DrawPatch`/`V_DrawPatchDirect`/`V_CopyRect`, so the *art itself* scales
 for free once B lands. (The HUD and menu character draws go via
-`V_DrawPatchDirect` — `hu_lib.c:122,137`, `m_menu.c:1335` etc. — which forwards to
+`V_DrawPatchDirect` — `HUlib_drawTextLine` in `hu_lib.c`, `M_WriteText` in `m_menu.c` etc. — which forwards to
 `V_DrawPatch`; grep that symbol when sweeping.) The trap is that they compute the
 art's **position** using `SCREENWIDTH`/`SCREENHEIGHT` as if those were the logical
 canvas — which they no longer are. Every such use must be reclassified.
@@ -387,7 +388,7 @@ art canvas*, it is logical → `ORIGWIDTH`/`ORIGHEIGHT`. If it is a stride or by
 offset *into the physical pixel buffer*, it stays physical → `SCREENWIDTH`/
 `SCREENHEIGHT`. Done by reading each site, never blanket find-replace.
 
-**Worked example (the pattern to follow):** `wi_stuff.c:1451`
+**Worked example (the pattern to follow):** `wi_stuff.c` `WI_drawStats`
 `WI_drawPercent(SCREENWIDTH - SP_STATSX, …)` right-aligns the kills percentage,
 `SP_STATSX` (=50) being a logical inset. It must become `ORIGWIDTH - SP_STATSX`
 (= x 270 logical, scaled to physical 540). Left as-is it computes 640−50 = 590
@@ -399,18 +400,18 @@ patch->width)/2`** — treat every centering divide that way.
 
 | File:line | Code | Fix |
 |-----------|------|-----|
-| `m_menu.c:1333` | `cx+w > SCREENWIDTH` (menu text wrap) | `ORIGWIDTH` |
-| `wi_stuff.c:88` | `SP_TIMEY (SCREENHEIGHT-32)` | `(ORIGHEIGHT-32)` |
-| `wi_stuff.c:426,432,444,450` | `(SCREENWIDTH - SHORT(p->width))/2` (level-name / Finished / Entering centering) | `(ORIGWIDTH - …)/2` |
-| `wi_stuff.c:477,479` | `right < SCREENWIDTH && bottom < SCREENHEIGHT` (`WI_drawOnLnode` "you-are-here" fit test; `lnodes` coords are logical) | `ORIGWIDTH`/`ORIGHEIGHT` |
-| `wi_stuff.c:1451,1454,1457` | `SCREENWIDTH - SP_STATSX` | `ORIGWIDTH - …` |
-| `wi_stuff.c:1460,1464` | `SCREENWIDTH/2 ± SP_TIMEX` | `ORIGWIDTH/2 ± …` |
-| `wi_stuff.c:1465` | `SCREENWIDTH - SP_TIMEX` (full-width inset, **not** half) | `ORIGWIDTH - …` |
-| `hu_lib.c:120,128,135` | `x+w > SCREENWIDTH` (text bounds) | `ORIGWIDTH` |
-| `f_finale.c:321` | `cx+w > SCREENWIDTH` (text wrap) | `ORIGWIDTH` |
-| `f_finale.c:677,693` | `(SCREENWIDTH-13*8)/2`, `(SCREENHEIGHT-8*8)/2` ("THE END" card centering) | `(ORIGWIDTH-…)/2`, `(ORIGHEIGHT-…)/2` |
+| `m_menu.c` `M_WriteText` | `cx+w > SCREENWIDTH` (menu text wrap) | `ORIGWIDTH` |
+| `wi_stuff.c` `SP_TIMEY` | `SP_TIMEY (SCREENHEIGHT-32)` | `(ORIGHEIGHT-32)` |
+| `wi_stuff.c` `WI_drawLF`, `WI_drawEL` | `(SCREENWIDTH - SHORT(p->width))/2` (level-name / Finished / Entering centering) | `(ORIGWIDTH - …)/2` |
+| `wi_stuff.c` | `right < SCREENWIDTH && bottom < SCREENHEIGHT` (`WI_drawOnLnode` "you-are-here" fit test; `lnodes` coords are logical) | `ORIGWIDTH`/`ORIGHEIGHT` |
+| `wi_stuff.c` `WI_drawStats` | `SCREENWIDTH - SP_STATSX` | `ORIGWIDTH - …` |
+| `wi_stuff.c` `WI_drawStats` | `SCREENWIDTH/2 ± SP_TIMEX` | `ORIGWIDTH/2 ± …` |
+| `wi_stuff.c` `WI_drawStats` | `SCREENWIDTH - SP_TIMEX` (full-width inset, **not** half) | `ORIGWIDTH - …` |
+| `hu_lib.c` `HUlib_drawTextLine` | `x+w > SCREENWIDTH` (text bounds) | `ORIGWIDTH` |
+| `f_finale.c` `F_TextWrite` | `cx+w > SCREENWIDTH` (text wrap) | `ORIGWIDTH` |
+| `f_finale.c` `F_BunnyScroll` | `(SCREENWIDTH-13*8)/2`, `(SCREENHEIGHT-8*8)/2` ("THE END" card centering) | `(ORIGWIDTH-…)/2`, `(ORIGHEIGHT-…)/2` |
 
-(`wi_stuff.c:408` `memcpy(screens[0], screens[1], SCREENWIDTH*SCREENHEIGHT)` is a
+(`wi_stuff.c` `WI_slamBackground` `memcpy(screens[0], screens[1], SCREENWIDTH*SCREENHEIGHT)` is a
 full-buffer copy — genuinely physical, stays. That is the rule working both ways.)
 
 **Scope of this table.** It enumerates the *position-arithmetic* class —
@@ -418,31 +419,31 @@ full-buffer copy — genuinely physical, stays. That is the rule working both wa
 is the one to re-sweep at implementation (read each `SCREEN*` in a UI source
 file). The *other* class — a patch drawn through `V_DrawPatch` with physical
 coordinates — is **closed**, not open: Component F's per-site sweep classified all
-~90 `V_DrawPatch*` call sites and found exactly three physical ones. (`m_misc.c:71`
-`M_DrawText` — which has the same `x+w > SCREENWIDTH` bound at `:91` — is **dead
-code**, no callers besides its `m_misc.h:53` declaration, so it is deliberately
-excluded.)
+~90 `V_DrawPatch*` call sites and found exactly three physical ones. (`m_misc.c`
+`M_DrawText` — which had the same `x+w > SCREENWIDTH` bound — was **dead
+code**, no callers besides its `m_misc.h` declaration, so it was deliberately
+excluded; it has since been removed.)
 
 **F. Raw self-blitting paths that bypass the scaler — the real trap.**
 These write pixels into `screens[0]` with their *own* loops, so Component B's
 scaling never reaches them. They must be handled explicitly:
 
-- **`f_finale.c:610` `F_DrawPatchCol` + `:659-670` `F_BunnyScroll`** — the
+- **`f_finale.c` `F_DrawPatchCol` + `F_BunnyScroll`** — the
   "THE END" bunny scene (DOOM 1 / Ultimate Doom). `F_DrawPatchCol` blits a patch
-  column 1:1 (`dest += SCREENWIDTH`, `:634`); the scroll math hardcodes the patch
-  width `320` (`:659-661,667-670`) while iterating `x < SCREENWIDTH` (`:665`,
+  column 1:1 (`dest += SCREENWIDTH` in `F_DrawPatchCol`); the scroll math hardcodes the patch
+  width `320` while iterating `x < SCREENWIDTH` (in `F_BunnyScroll`,
   now physical). Drawn unchanged at 640 it fills the **left half only**.
   **Contract (decided): render the *scroll* wholly in 320 space, then 2×-blit it;
   the END cards stay direct.** `F_BunnyScroll` does two things — the column-scroll
-  loop (`:665-670`, via `F_DrawPatchCol`), then it draws the "END0…END6" cards on
-  top via `V_DrawPatch(…,0,…)` to `screens[0]` (`:677-678,693`). Handle them
+  loop (the `F_BunnyScroll` loop, via `F_DrawPatchCol`), then it draws the "END0…END6" cards on
+  top via `V_DrawPatch(…,0,…)` to `screens[0]` (in `F_BunnyScroll`). Handle them
   differently:
     1. **The scroll → private scratch.** Add a private `static byte` 320×200
        scratch *local to `f_finale.c`* (not a `screens[]` slot). Point only the
        scroll loop / `F_DrawPatchCol` at it: the `dest += SCREENWIDTH` stride
-       (`:634`) and the `x < SCREENWIDTH` bound (`:665`) become `ORIGWIDTH`, at
+       (in `F_DrawPatchCol`) and the `x < SCREENWIDTH` bound (in `F_BunnyScroll`) become `ORIGWIDTH`, at
        which point the scene is wholly logical and the hardcoded `320` constants
-       (`:659-661,667-670`) are already correct. The scroll overwrites every
+       (in `F_BunnyScroll`) are already correct. The scroll overwrites every
        column every frame, so the scratch needs **no per-frame clear**.
     2. **2×-blit the scratch into `screens[0]`** with a small dedicated loop (each
        source pixel → a 2×2 block).
@@ -452,43 +453,43 @@ scaling never reaches them. They must be handled explicitly:
        Component E fix (→ `ORIG*`), not a Component F concern. Ordering matters:
        blit-then-cards, or the cards are clobbered.
   **Why a private scratch, not a registered `screens[5]`:** the `screens[]` and
-  `screenwidth[]` arrays are hard-sized at 5 (`v_video.c:44`), and six *live*
-  `(unsigned)scrn>4` RANGECHECK guards (`v_video.c:179,180,226,293,420,460`; a
-  seventh at `:362` is inside the dead commented-out `V_DrawPatchDirect` body)
+  `screenwidth[]` arrays are hard-sized at 5 (`v_video.c`), and six *live*
+  `(unsigned)scrn>4` RANGECHECK guards (in `V_CopyRect` (two), `V_DrawPatch`, `V_DrawPatchFlipped`, `V_DrawBlock` and the since-removed `V_GetBlock`; a
+  seventh is inside the dead commented-out `V_DrawPatchDirect` body)
   assume that bound — growing the array to feed `V_CopyRect` would be a global
   change to satisfy one local screen. The ~8-line doubling loop duplicates
   `V_CopyRect`'s doubling but keeps the finale's entire blast radius inside
   `f_finale.c`.
-- **`f_finale.c:279-287` `F_TextWrite` flat-tile background** — `memcpy`s a 64×64
+- **`f_finale.c` `F_TextWrite` flat-tile background** — `memcpy`s a 64×64
   flat across `SCREENWIDTH/64` columns × `SCREENHEIGHT` rows. This **auto-fills**
   the physical buffer (it is a repeating texture, not positioned art) and renders
   at native 1× density — consistent with how the 3D view draws floor/ceiling
   flats. **No fix needed**; noted as a deliberate density choice (the flat stays
   fine-grained while the patches over it are doubled — matches vanilla intent).
-- **`hu_lib.c:157-165` HUD-line erase** — `lh = SHORT(l->f[0]->height)+1`
-  (`:157`) is a *logical* font height, and the loop `for (y=l->y,
-  yoffset=y*SCREENWIDTH; y<l->y+lh; …)` (`:158`) walks logical rows while the
+- **`hu_lib.c` `HUlib_eraseTextLine` HUD-line erase** — `lh = SHORT(l->f[0]->height)+1`
+  is a *logical* font height, and the loop `for (y=l->y,
+  yoffset=y*SCREENWIDTH; y<l->y+lh; …)` walks logical rows while the
   stride `SCREENWIDTH` is physical. **Contract:** the chars are drawn scaled
   (×`HIRES`) via `V_DrawPatchDirect`, so the erase must cover the physical rows
   they occupy — multiply both the start `l->y` and the height `lh` by `HIRES`
   (`for (y=HIRES*l->y; y<HIRES*(l->y+lh); …)`). The full-width / border run
-  lengths (`SCREENWIDTH`, `viewwindowx`, `viewwidth`, `:161-165`) are already
+  lengths (`SCREENWIDTH`, `viewwindowx`, `viewwidth`) are already
   physical and stay. Miss this and the erase under-covers by half → text
   ghosting.
-- **`am_map.c:223` `finit_height = SCREENHEIGHT - 32`** — the `32` is the bar
+- **`am_map.c` `finit_height = SCREENHEIGHT - 32`** — the `32` is the bar
   height in physical pixels and the bar is now `HIRES*ST_HEIGHT` = 64 tall, so
   this must become `SCREENHEIGHT - HIRES*ST_HEIGHT`, else the automap overlaps the
   bar. One-line fix. (The map-drawing transforms themselves auto-scale via
-  `f_w`/`f_h` seeded from `finit_width = SCREENWIDTH`, `am_map.c:222`; the map
-  draws into `fb = screens[0]`, `:464`.)
-- **`r_draw.c:53` `#define SBARHEIGHT (HIRES*32)`** — the renderer's *own* copy of the
+  `f_w`/`f_h` seeded from `finit_width = SCREENWIDTH`, `am_map.c`; the map
+  draws into `fb = screens[0]` in `AM_initVariables`.)
+- **`r_draw.c` `#define SBARHEIGHT (HIRES*32)`** — the renderer's *own* copy of the
   physical bar height, used to reserve the bottom strip: `viewwindowy = (SCREENHEIGHT
-  - SBARHEIGHT - height)>>1` (`:716`), the back-screen fill bound
-  `y < SCREENHEIGHT-SBARHEIGHT` (`:759`), and the border centring `top =
-  ((SCREENHEIGHT-SBARHEIGHT)-viewheight)/2` (`:854`). This is the exact twin of the
-  `am_map.c:223` literal — the bar is now 64 physical rows, so `SBARHEIGHT` must
+  - SBARHEIGHT - height)>>1` (in `R_InitBuffer`), the back-screen fill bound
+  `y < SCREENHEIGHT-SBARHEIGHT` (in `R_FillBackScreen`), and the border centring `top =
+  ((SCREENHEIGHT-SBARHEIGHT)-viewheight)/2` (in `R_DrawViewBorder`). This is the exact twin of the
+  `am_map.c` `finit_height` literal — the bar is now 64 physical rows, so `SBARHEIGHT` must
   become `HIRES*32` (= `HIRES*ST_HEIGHT`), else the reduced 3D view draws 32 rows
-  *under* the bar. (`r_draw.c:875` `V_MarkRect(0,0,SCREENWIDTH,SCREENHEIGHT-SBARHEIGHT)`
+  *under* the bar. (`R_DrawViewBorder`'s `V_MarkRect(0,0,SCREENWIDTH,SCREENHEIGHT-SBARHEIGHT)`
   feeds the dead `dirtybox`; harmless but update for consistency.)
 - **Physical-coordinate `V_DrawPatch` sites — the complete set (3).** A patch
   drawn through `V_DrawPatch` whose x/y come from *physical* render geometry
@@ -497,17 +498,17 @@ scaling never reaches them. They must be handled explicitly:
   An exhaustive sweep of all ~90 `V_DrawPatch`/`V_DrawPatchDirect`/`V_CopyRect`
   call sites across the engine found **exactly three** such sites (every other
   site passes logical coords and is handled by Component B/C/E):
-    1. **`r_draw.c:777-808` `R_FillBackScreen` reduced-view border** — tiles the
+    1. **`r_draw.c` `R_FillBackScreen` reduced-view border** — tiles the
        `brdr_*` edge patches around a shrunk viewport via eight `V_DrawPatch(
        viewwindowx+x, …, 1, patch)` calls stepping `x += 8` across
        `scaledviewwidth`. `viewwindowx`/`viewwindowy`/`scaledviewwidth`/`viewheight`
-       are physical (`viewwindowx=(SCREENWIDTH-width)>>1`, `:706`).
-    2. **`am_map.c:1320` automap mark numbers** — `V_DrawPatch(fx, fy, FB,
+       are physical (`viewwindowx=(SCREENWIDTH-width)>>1`, in `R_InitBuffer`).
+    2. **`am_map.c` `AM_drawMarks` automap mark numbers** — `V_DrawPatch(fx, fy, FB,
        marknums[i])` where `fx=CXMTOF(...)`, `fy=CYMTOF(...)` are physical
        map-frame pixel coords (from `f_w`/`f_h`). The *map lines* self-blit raw
        into `fb` and auto-scale; only the dropped-mark digits route through
        `V_DrawPatch`.
-    3. **`d_main.c:311` pause pic** — `V_DrawPatchDirect(viewwindowx +
+    3. **`d_main.c` `D_Display` pause pic** — `V_DrawPatchDirect(viewwindowx +
        (scaledviewwidth-68)/2, y, 0, "M_PAUSE")`, `y=viewwindowy+4` (physical) —
        the `68` is the patch's logical width, the rest is physical view geometry.
   **Shared contract:** divide the physical view-geometry terms by `HIRES` at each
@@ -523,10 +524,10 @@ scaling never reaches them. They must be handled explicitly:
 (`r_main`/`r_bsp`/`r_segs`/`r_plane`/`r_things`, and `r_draw.c`'s column/span
 drawers — **but not** `r_draw.c`'s `SBARHEIGHT` and `R_FillBackScreen` border,
 carved out just above), the full-frame buffers (`v_video.c` `V_Init`), `f_wipe.c`,
-the screenshot path (`m_misc.c:537-538` `WritePCXfile(linear, SCREENWIDTH,
+the screenshot path (`M_ScreenShot` in `m_misc.c`, `WritePCXfile(linear, SCREENWIDTH,
 SCREENHEIGHT)` reads `screens[2]` and writes a PCX at the physical size — yields a
 640×400 screenshot, correct by following the constants), the devparm FPS dots
-(`i_video.c:221-223` `screens[0][(SCREENHEIGHT-1)*SCREENWIDTH + i]` — raw self-blit
+(`I_FinishUpdate` in `i_video.c`, `screens[0][(SCREENHEIGHT-1)*SCREENWIDTH + i]` — raw self-blit
 at physical constants, correct as-is), and the rest of the SDL output in
 `i_video.c` (blit/texture/logical-size). Listed so the reader knows they were
 considered and deliberately excluded.
@@ -553,9 +554,9 @@ considered and deliberately excluded.
   letterboxing or squashing) — confirmed by the identical 0.625 ratio.
 - **Performance (measured, with a pass threshold):** run the engine's built-in
   benchmark `linuxxdoom -timedemo demo1` before and after on the same machine.
-  `-timedemo` (`G_TimeDemo`, `g_game.c:1639`) plays the demo flat-out; the result
+  `-timedemo` (`G_TimeDemo`, `g_game.c`) plays the demo flat-out; the result
   *"timed N gametics in M realtics"* is printed by `G_CheckDemoStatus` via
-  `I_Error` on exit (`g_game.c:1668`), giving `N*35/M` FPS. **Pass = after-figure
+  `I_Error` on exit (`g_game.c`), giving `N*35/M` FPS. **Pass = after-figure
   ≥ 35 FPS (i.e. faster than real time) AND ≥ 0.5 × the before-figure.** Record
   both numbers in the commit message. If the after-figure falls below that, the
   change is **blocked pending profiling** (the 8-bit column/span drawers in

@@ -754,7 +754,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 **Files:**
 - Modify: `linuxdoom-1.10/Makefile:82-147` (OBJS list)
-- Modify: `linuxdoom-1.10/r_vulkan.cpp` (VulkanState: new sampler handle + creation near `:3644`)
+- Modify: `linuxdoom-1.10/r_vulkan.cpp` (VulkanState: new sampler handle + creation after `g.texSampler` in `CreateDescriptors`)
 
 **Interfaces:**
 - Consumes: nothing new.
@@ -777,7 +777,7 @@ In `r_vulkan.cpp`, in `struct VulkanState` near the existing `VkSampler texSampl
 
 - [ ] **Step 3: Create it beside the paletted sampler**
 
-In `r_vulkan.cpp`, immediately after the `g.texSampler` creation block (ends `r_vulkan.cpp:3644`), add:
+In `r_vulkan.cpp`, immediately after the `g.texSampler` creation block (in `r_vulkan.cpp` `CreateDescriptors`), add:
 ```cpp
     // DOOM-0042: HD material sampler — linear filtering + full mip chain + REPEAT
     // tiling (walls tile U 0..N). Distinct from the nearest paletted g.texSampler.
@@ -821,7 +821,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
   - `std::vector<VkImage> g.hdImages; std::vector<VkImageView> g.hdViews; VkDeviceMemory g.hdMemory;` — the PBR image array; each loaded map is one image with a full mip chain.
   - A method `int VulkanState::UploadHdMaps(const std::vector<HdMapUpload>& maps)` that creates/uploads the images and returns the count, assigning each `maps[i]` a slot index `i` (the value written into `rb_matctrl_t::maps[k]`).
 
-**Note to implementer:** confirm the RT pipeline layout's current descriptor-set count where `vkCreatePipelineLayout` is called for the trace pipeline, and append `g.hdSetLayout` as the next set index. Bind `g.hdSet` at that index in `RecordRtTrace` (`r_vulkan.cpp:5677`) alongside the existing `g.ds`. The set index chosen here is the GLSL `set = N` in Task 10.
+**Note to implementer:** confirm the RT pipeline layout's current descriptor-set count where `vkCreatePipelineLayout` is called for the trace pipeline, and append `g.hdSetLayout` as the next set index. Bind `g.hdSet` at that index in `RecordRtTrace` (`r_vulkan.cpp`) alongside the existing `g.ds`. The set index chosen here is the GLSL `set = N` in Task 10.
 
 - [ ] **Step 1: Add the per-upload descriptor + state fields**
 
@@ -842,15 +842,15 @@ In `struct VulkanState`, add:
 
 - [ ] **Step 2: Create the HD set layout (binding 0 = SSBO, binding 1 = variable-count image array)**
 
-Add a method `void CreateHdSetLayout(uint32_t maxImages)` modeled on the existing set-1 creation (`r_vulkan.cpp:3600-3634`), but with two bindings — binding 0 `VK_DESCRIPTOR_TYPE_STORAGE_BUFFER` (stage `VK_SHADER_STAGE_COMPUTE_BIT`), binding 1 `VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER` with `descriptorCount = maxImages` and the `VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT` flags on binding 1 only. Allocate `g.hdSet` from `g.hdPool` with a `VkDescriptorSetVariableDescriptorCountAllocateInfo` giving the actual image count. Reuse the exact flag/`pNext` pattern from the paletted array so the variable-count semantics match.
+Add a method `void CreateHdSetLayout(uint32_t maxImages)` modeled on the existing set-1 creation (`r_vulkan.cpp` `CreateDescriptors`), but with two bindings — binding 0 `VK_DESCRIPTOR_TYPE_STORAGE_BUFFER` (stage `VK_SHADER_STAGE_COMPUTE_BIT`), binding 1 `VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER` with `descriptorCount = maxImages` and the `VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT` flags on binding 1 only. Allocate `g.hdSet` from `g.hdPool` with a `VkDescriptorSetVariableDescriptorCountAllocateInfo` giving the actual image count. Reuse the exact flag/`pNext` pattern from the paletted array so the variable-count semantics match.
 
 - [ ] **Step 3: Implement UploadHdMaps (images + mip chain via vkCmdBlitImage)**
 
 Add `int UploadHdMaps(const std::vector<HdMapUpload>& maps)`:
 1. For each map compute `mipLevels = floor(log2(max(w,h))) + 1`.
 2. Create each `VkImage` — `format = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM`, `mipLevels` as computed, `usage = TRANSFER_SRC | TRANSFER_DST | SAMPLED` (TRANSFER_SRC needed so each level can blit to the next).
-3. Back all images with one device allocation (mirror the sub-allocator at `r_vulkan.cpp:4395-4429`).
-4. Staging-upload level 0 (mirror `r_vulkan.cpp:4344-4389`, but 4 bytes/texel), then for each image: transition level 0 → TRANSFER_SRC, blit 0→1, 1→2 … with `VK_FILTER_LINEAR` (each level transitions SRC→ then serves as blit source), finally transition all levels → SHADER_READ. This is the standard Vulkan mip-gen loop; keep it in one command buffer via `BeginOneTime`/`EndOneTime`.
+3. Back all images with one device allocation (mirror the sub-allocator in `r_vulkan.cpp` `UploadAtlas`).
+4. Staging-upload level 0 (mirror the staging upload in `r_vulkan.cpp` `UploadAtlas`, but 4 bytes/texel), then for each image: transition level 0 → TRANSFER_SRC, blit 0→1, 1→2 … with `VK_FILTER_LINEAR` (each level transitions SRC→ then serves as blit source), finally transition all levels → SHADER_READ. This is the standard Vulkan mip-gen loop; keep it in one command buffer via `BeginOneTime`/`EndOneTime`.
 5. Create a view per image (`subresourceRange.levelCount = mipLevels`), push `{ g.hdSampler, view, SHADER_READ_ONLY_OPTIMAL }` into the binding-1 array-write `VkDescriptorImageInfo` list.
 6. Return `maps.size()`; the caller records slot indices `[0, n)`.
 
@@ -1039,7 +1039,7 @@ static int ResolveDoomName(const char* name, int* out_id) {
 
 - [ ] **Step 3: Call it from the level-build hook + on entering Ultra**
 
-In `RB_Vulkan_BuildLevel` (`r_vulkan.cpp:5550`), after the mesh/BLAS are built, call `g.EnsureHdMaterials();`. Also invalidate on level change: set `g.hdBuilt = false` and free prior HD resources at the *start* of `RB_Vulkan_BuildLevel` (a new map's texnums differ). Add a small `FreeHdMaterials()` that destroys `hdImages/hdViews/hdMemory/hdCtrlBuf/hdCtrlMem/hdPool` and clears `hdBuilt`.
+In `RB_Vulkan_BuildLevel` (`r_vulkan.cpp`), after the mesh/BLAS are built, call `g.EnsureHdMaterials();`. Also invalidate on level change: set `g.hdBuilt = false` and free prior HD resources at the *start* of `RB_Vulkan_BuildLevel` (a new map's texnums differ). Add a small `FreeHdMaterials()` that destroys `hdImages/hdViews/hdMemory/hdCtrlBuf/hdCtrlMem/hdPool` and clears `hdBuilt`.
 
 - [ ] **Step 4: Build + run E1M1 in Ultra, read the load log**
 
@@ -1459,7 +1459,7 @@ Then flip the DOOM-0042 roadmap bullet's slice status and add a CHANGELOG entry 
 - §D tier hook (RB_RT3D gate, load-on-enter, leave→paletted) → T9 + T15.
 - §Verification → T15 (regression/coexistence) + T17 (full slice). §Out-of-scope (HD sprites, raster-view POM, specular, compression) → respected (no tasks; sprite plumbing only).
 
-**Placeholder scan:** GPU-plumbing tasks (T7/T8/T9 steps 3–8) describe method bodies by mirroring cited existing code (`r_vulkan.cpp:4344-4495`) rather than re-emitting hundreds of lines of boilerplate — the anchors + the concrete deltas (formats, bindings, mip loop) are given. This is deliberate: the exact Vulkan handles must be written against live code, and copying the sub-allocator/staging pattern verbatim into the plan would be a less-reliable duplicate than pointing at the source of truth. Every *pure-logic* and *shader* task carries complete code. No "TODO"/"handle edge cases"/"add validation" placeholders remain.
+**Placeholder scan:** GPU-plumbing tasks (T7/T8/T9 steps 3–8) describe method bodies by mirroring cited existing code (`r_vulkan.cpp` `UploadAtlas`) rather than re-emitting hundreds of lines of boilerplate — the anchors + the concrete deltas (formats, bindings, mip loop) are given. This is deliberate: the exact Vulkan handles must be written against live code, and copying the sub-allocator/staging pattern verbatim into the plan would be a less-reliable duplicate than pointing at the source of truth. Every *pure-logic* and *shader* task carries complete code. No "TODO"/"handle edge cases"/"add validation" placeholders remain.
 
 **Type consistency:** `rb_matctrl_t` (C, T3) ↔ `MatCtrl` (GLSL, T10) — both `int maps[7]; float uvScale; uint flags; uint usePBR;`, 40 bytes, `static_assert` in T3 + T8. Map index enum `RB_ALB..RB_HGT` (T2) = CSV order = `maps[0..6]` = GLSL `mc.maps[0..6]`. Flag bits `RB_FLAG_POM=1/NOPOM=2/SPRITE=4` (T2) = GLSL `flags & 1u/2u/4u` (T14). `rb_name_resolver_t` (T3) = `ResolveDoomName` (T9). Unified id math identical in `rb_traffic_from_mesh` (T9), `ResolveDoomName` (T9), and `pathtrace.comp:439-440`.
 

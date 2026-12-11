@@ -12462,7 +12462,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0691] **Full review batch 28: spec line citations and spec drift left from earlier reviews.**
+- ✅ [DOOM-0691] **Full review batch 28: spec line citations and spec drift left from earlier reviews.**
   Review type: Document.
   Batch 28 of 43. No new findings; 4 earlier review items, placed here
     so the spec clean-up happens in one session.
@@ -12470,6 +12470,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each item against current source before fixing
     (close-findings § 2); the plan is in
     docs/private/full-review-2026-11-28/ (local only).
+  2026-12-11: closed DOOM-0472, DOOM-0150, DOOM-0167 and DOOM-0168; each
+  re-verified against current source first.
   **Layman:** Older design documents that point at the wrong lines or describe an older design.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
@@ -13435,26 +13437,41 @@ defect visible before a player finds it.
   Kind: doc-fix.
   Source: research-2026-06-29 DOOM-0092 cold-eyes.
 
-- 📋 [DOOM-0150] **Refresh DOOM-0027 hi-res spec's drifted v_video.c line citations (its own implementation shifted them).**
+- ✅ [DOOM-0150] **Refresh DOOM-0027 hi-res spec's drifted v_video.c line citations (its own implementation shifted them).**
   Surfaced during DOOM-0147 cold-eyes. docs/specs/DOOM-0027-hires.md cites v_video.c symbols at pre-implementation lines that drifted when DOOM-0027 itself landed: primary table cites already corrected 2026-06-30 (V_DrawPatch :204->:223, V_DrawPatchFlipped :271->:298, V_CopyRect def :158->:162; INV_ASPECT_RATIO :107->:110). REMAINING to verify+fix: the inline refs elsewhere in that doc (V_CopyRect blit :187-188; the :158/:158-166/:173-178/:464 prose refs; V_DrawBlock def :405/blit :428; the :489-492-style alloc cites) — not re-verified yet, so left for a dedicated pass rather than guessed. Low priority (the spec is shipped/frozen; this is doc hygiene). Cross-ref: DOOM-0147-widescreen.md cites the same functions at current lines.
   Placed in DOOM-0691 (full-review batch 28 of 43); do it in that
     batch's session.
+  2026-12-11 (batch 28): every line citation in DOOM-0027-hires.md now
+  names a function or symbol; citations of code this spec retired
+  (SCREEN_MUL, M_DrawText) say so. MAXWIDTH's later move to doomdef.h at
+  1280 is noted. The loop log keeps its citations.
   **Layman:** An older design document points at line numbers in a code file that have since moved, so anyone cross-reading it lands in the wrong spot. Tidy the line references so the doc matches the current code.
   Kind: doc-fix.
   Source: cold-eyes-2026-06-30 (DOOM-0147 spec review, lane 2).
 
-- 📋 [DOOM-0167] **Reconcile DOOM-0008 spec drift against the shipped renderer seam + DOOM-0009 §2 settings model.**
+- ✅ [DOOM-0167] **Reconcile DOOM-0008 spec drift against the shipped renderer seam + DOOM-0009 §2 settings model.**
   Surfaced by the 2026-07-04 cold-eyes loop while reconciling DOOM-0057/0081; deferred out of that bundle to keep those edits surgical. Pre-existing DOOM-0008 (docs/specs/DOOM-0008-3d-renderer.md) drift, all doc-side only (no code change): (1) HIGH — the C/C++ seam is described as a single `extern "C" const renderer_backend_t* R_VulkanBackend(void)` accessor (~lines 129, 399, 403), but the shipped seam is a `renderer_backend_t backends[RB_NUMMODES]` table populated with the `RB_Vulkan_*` function set (`RB_Vulkan_Available/Init/SetResolution/RenderView/SetOverlay/Present/Shutdown`) plus the `RB_VulkanProbe` probe (r_backend.c:69,221,297; r_backend.h:57) — no `R_VulkanBackend` symbol exists. (2) MEDIUM — the settings model (Renderer:3D single option; RB_RASTER3D/RB_RT3D as auto-detected HW tiers, ~lines 23/70/172-187) is superseded by DOOM-0009 §2's 2026-06-27 tier×RT model (Classic/Solid/Ultra tier + orthogonal RT On/Off); DOOM-0008 carries no forward-pointer, so it reads as the current contract. Add a 'settings model superseded by DOOM-0009 §2' banner. (3) MEDIUM — the single config key `renderer`↔`rendermode` persistence (~lines 186-187) is stale: DOOM-0009 §2 records tier + RT toggle + upscaler each persist as separate m_misc.c defaults. (4) LOW — `R_SetupFrame` cited r_main.c:830-863; actual definition is r_main.c:867 (symbol correct, line-range drift). (5) LOW/open — verify whether `RB_RenderPlayerView`/`RB_Present` (~lines 364,366) are real generic-dispatcher names or should be the `RB_Vulkan_*` variants.
   Placed in DOOM-0691 (full-review batch 28 of 43); do it in that
     batch's session.
+  2026-12-11 (batch 28): DOOM-0008 gains a banner pointing its settings
+  model at DOOM-0009 §2; the R_VulkanBackend seam text had already been
+  corrected; config persistence names rt_view and upscaler; R_SetupFrame
+  and the Background section's line citations now name symbols. Also
+  fixed: the spec said the engine uses vulkan.hpp and VMA; it uses
+  neither (VMA is DOOM-0058).
   **Layman:** An older design doc (DOOM-0008) describes some renderer plumbing and menu behaviour that has since changed; bring its wording back in line with the code and the newer path-tracer doc.
   Kind: doc-fix.
   Source: cold-eyes-2026-07-04 (DOOM-0008/0009 review, pre-existing drift outside DOOM-0057/0081 scope).
 
-- 📋 [DOOM-0168] **DOOM-0009 path-tracer spec readability pass (collapse §2 tier×RT restatement, add TOC, split §4.4 run-ons).**
+- ✅ [DOOM-0168] **DOOM-0009 path-tracer spec readability pass (collapse §2 tier×RT restatement, add TOC, split §4.4 run-ons).**
   Deferred structural/readability nits in docs/specs/DOOM-0009-path-tracer.md, surfaced (again) by the 2026-07-04 cold-eyes loop and held out of DOOM-0081 as too large for a surgical doc-fix: (1) §2's tier×RT 'ray tracing is orthogonal to the tier' contract is restated 3-4x across the intro bullets, the 'orthogonal' paragraph, the 'Scope' paragraph and the 'In Stage 2 specifically' paragraph (~lines 40-116) — collapse to one canonical statement without losing the menu-rework / INV-9 / scope nuances (this is the un-done DOOM-0081 item 5). (2) No TOC/Contents anchor list on a ~470-line doc (sibling DOOM-0008 has one) — add one. (3) §4.4's integrator paragraph is one dense >40-word nested run-on — split into a bulleted pipeline. All clarity/structure only; no contract change. Do these as one pass, then a cold-eyes confirm.
   Placed in DOOM-0691 (full-review batch 28 of 43); do it in that
     batch's session.
+  2026-12-11 (batch 28): DOOM-0009 §2 says the tier x RT contract once;
+  it also corrected two claims the code contradicts (RB_RT3D/RB_RASTER3D
+  name the Ultra/Solid tiers, not RT on/off; the Ray Tracing axis is a
+  menu row, rt_mode). Contents list added; §4.4's integrator paragraph
+  is a bulleted pipeline. §9's quality item updated to match.
   **Layman:** Tidy the path-tracer design doc so it is quicker to read: remove a few paragraphs that repeat the same point, add a table of contents, and break up a couple of very long sentences. No change to what it specifies.
   Kind: doc-fix.
   Source: cold-eyes-2026-07-04 (DOOM-0009 review, deferred structural nits incl. DOOM-0081 item 5).
@@ -15355,7 +15372,7 @@ defect visible before a player finds it.
   Kind: doc-fix.
   Source: in-session-2026-09-28 CFG-0627 re-walk.
 
-- 📋 [DOOM-0472] **Specs, plans and the renderer standard cite r_vulkan.cpp by line number, and those lines have drifted.**
+- ✅ [DOOM-0472] **Specs, plans and the renderer standard cite r_vulkan.cpp by line number, and those lines have drifted.**
   Found by the close-findings sweep after DOOM-0441's compute-pipeline refactor.
   Line citations of the form `r_vulkan.cpp:NNNN` sit in the DOOM-0011 spec,
   plan and fix ledger, the DOOM-0042 spec and its 2026-07-14 plan, the
@@ -15366,6 +15383,10 @@ defect visible before a player finds it.
   no-line-numbers rule; a frozen record (a dated review row) keeps its citation.
   Placed in DOOM-0691 (full-review batch 28 of 43); do it in that
     batch's session.
+  2026-12-11 (batch 28): every live r_vulkan.cpp:NNNN citation in the
+  named specs, plans and renderer.md now names its function or symbol.
+  The DOOM-0011 fix ledger and dated review entries keep theirs (frozen
+  records).
   **Layman:** Several design documents point at code by line number, and the code has moved, so the pointers now land in the wrong place.
   Kind: doc-fix.
   Source: close-findings sweep 2026-09-28, DOOM-0441.

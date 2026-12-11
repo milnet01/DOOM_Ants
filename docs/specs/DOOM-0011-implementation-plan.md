@@ -94,8 +94,8 @@ this plan implements it; every `§`/`INV`/`Q` reference points there.
   gate inside `svgf_composite.comp` (L5 upsample) uses `misc3.y`, NOT `misc6.z`.** The megakernel
   (`pathtrace.comp`) still uses `misc6.z`/`misc6.w` as specced.
 - **No push-struct growth.** Use exactly `misc6.z` + `misc6.w` (the last two free lanes). Do
-  **not** append `misc7`; keep `RtPushConstants` at 240 B (`static_assert` `r_vulkan.cpp:7405`,
-  `pcr.size` `:2368`) (INV-5).
+  **not** append `misc7`; keep `RtPushConstants` at 240 B (`static_assert` in `r_vulkan.cpp` `RecordRtTrace`,
+  `pcr.size` in `CreateComputeLayout`) (INV-5).
 - **Bake untouched** — `bake.comp` never calls fog; fog is a view-ray term (INV-6).
 - **Tuning consts start subtle.** All `kFog*`/tint/strength values below are **starting points**
   labelled *tune-on-hardware*; the look is dialed in with the user on the RX 6600.
@@ -274,8 +274,8 @@ uniform `t += dt` with the warped march `t = tMax·s²`, `dt = 2·tMax·s/N` (sp
 
 - [ ] **Step 3: Create the half-res fog image + bindings in `r_vulkan.cpp`**
 
-Mirror an existing storage-image target (copy the creation/binding/reset of a denoiser image near
-`:7330`). Add: one `RGBA16F` image at **half render resolution** (`renderExtent/2` rounded up),
+Mirror an existing storage-image target (copy the creation/binding/reset of a denoiser image in
+`CreateSvgfTargets`). Add: one `RGBA16F` image at **half render resolution** (`renderExtent/2` rounded up),
 a **write** binding for the megakernel descriptor set, and a **read** binding for the
 `svgf_composite` descriptor set. Reset/transition it with the other RT targets each frame. Record
 the chosen `binding =` indices in a comment (L4/L5/L6 reuse them). Keep it in the RT-only path so
@@ -406,7 +406,7 @@ RT-only and `rb_fog`-gated, like every fog task — see Global Constraints (INV-
   the mode-4 sky write `colour = skyPanorama(...)` (`:1295`), the mode-6 sky branch that sets
   `gpos.w=-1` + stores the sky into `gillum` and `return`s (`~:1283-1292`), and the whole sky
   `else` block (`:1274-1297`).
-- Sky-instance mask: the TLAS sky backdrop is instance mask `0x04` (`r_vulkan.cpp:2015`), which
+- Sky-instance mask: the TLAS sky backdrop is instance mask `0x04` (`r_vulkan.cpp` `BuildAccelerationStructures`), which
   a `0x01` shadow ray **cannot** hit (`:1918`) — so "open sky" is detected by the up-ray **missing**.
 - `fogDensity`/`fogStrengthScale` in `pt_common.glsl`; the mode-4 fog fold + `toneEncode(L)`
   (`pathtrace.comp:1063-1065`); the mode-6 `marchFog` call + `imageStore(fogImg,…)` (`:1189-1195`).
@@ -700,8 +700,8 @@ see Global Constraints (INV-7/8).
   descriptor plumbing** (new binding, pool sizes, `PARTIALLY_BOUND`).
 
 **Interfaces:**
-- Consumes: L1b's `skyExposure` line, `misc6.x` (DOOM-0183 ripple time, `r_vulkan.cpp:7455-7457`)
-  as the drift clock, and `g.rtDsLayout` (set 0, `r_vulkan.cpp:2335`).
+- Consumes: L1b's `skyExposure` line, `misc6.x` (DOOM-0183 ripple time, `r_vulkan.cpp` `RecordRtTrace`)
+  as the drift clock, and `g.rtDsLayout` (set 0, `r_vulkan.cpp` `CreateRtComputePipeline`).
 - Produces: **the set-0 plumbing L1d also needs.** Whichever of L1c/L1d lands first pays for the
   pool sizes + `PARTIALLY_BOUND` once; the second only adds its own bindings. Do not build it twice.
 
@@ -711,10 +711,10 @@ see Global Constraints (INV-7/8).
   `fogDensity(p) * strength * skyExposure`.
 - The two sky closed forms that in-scatter `SKY_COLOR` (`pathtrace.comp:1320` and `:1335`) and the
   `SKY_FOG_COL` screen-space band (`:763-764`, mixed at `:771`) that L1b halved.
-- `g.rtDsLayout`'s three fixed bindings (`r_vulkan.cpp:2317-2330`), its pool (`:2346`), the set
-  alloc (`:2351-2353`), and the four-set layout array (`:2381`). Also the mode-5 `-rtverify` bind
-  site (`:6925`) — it binds **this same set**.
-- An existing startup image upload (`UploadAtlas`, called from `RB_Vulkan_BuildLevel:7167`) for the
+- `g.rtDsLayout`'s three fixed bindings, its pool, the set
+  alloc and the four-set layout array (all in `r_vulkan.cpp` `CreateRtComputePipeline`). Also the mode-5 `-rtverify` bind
+  site (`RB_RtVerify`) — it binds **this same set**.
+- An existing startup image upload (`UploadAtlas`, called from `RB_Vulkan_BuildLevel`) for the
   create/upload/transition idiom — but note the noise volume is **level-independent**, so it is
   built **once after device creation**, not per level.
 - `kGrimeWorldScale` (`pathtrace.comp:111`) — the house precedent for a world-scaled noise lookup.
@@ -914,7 +914,7 @@ it was (INV-12). RT-only and `rb_fog`-gated, like every fog task — see Global 
 - Produces: nothing later tasks consume.
 
 **Existing code to read first:** `RB_SectorAtPoint` (`r_mesh.c:692`); `P_LineOpening`
-(`p_maputl.c:300-331`); `RB_Vulkan_BuildLevel` (`r_vulkan.cpp:~7145-7175`).
+(`p_maputl.c:300-331`); `RB_Vulkan_BuildLevel` (`r_vulkan.cpp`).
 
 - [ ] **Step 1: Build the portal graph and run Dijkstra (`r_mesh.c`)**
 
@@ -1118,7 +1118,7 @@ shaft). Guard the whole sky term on "level has sky" so enclosed levels skip it (
         if (skyExists) {
             // Sky is detected by the ray MISSING all solid geometry, NOT by a
             // custom-index-2 hit: the shadow cull mask 0x01 cannot hit the sky-backdrop
-            // instance (mask 0x04, r_vulkan.cpp:2020), so a committed sky hit is
+            // instance (mask 0x04, r_vulkan.cpp BuildAccelerationStructures), so a committed sky hit is
             // impossible on this ray. Spec §4.4(a) / cold-eyes loop 2.
             if (sunRayMissesGeometry(p, kSunDir)) {      // one ray; mirrors the L1b up-ray
                 float ph = fogPhaseHG(dot(rd, kSunDir), kFogAnisotropy);
@@ -1838,14 +1838,14 @@ dark rooms — using only the existing static emitter slice.
 
 **Interfaces:**
 - Consumes: `FogHit.hitP`/`FogHit.gnormal` (now read), `kFogPoolHeight`; the `Emitters` buffer
-  (14 floats/record, `pt_common.glsl:52-56`) and `omniStart = pc.misc4.y` (`r_vulkan.cpp:7400`);
+  (14 floats/record, `pt_common.glsl:52-56`) and `omniStart = pc.misc4.y` (`r_vulkan.cpp` `RecordRtTrace`);
   `kTorchShaftStrength`.
 - Produces: final density shape + torch `Ls`; L4 multiplies these by the profile tint.
 
 **Existing code to read first:**
 - `pt_common.glsl:52-56` — emitter record layout (`v0 v1 v2 Le cdf pdf`); how the centroid + `Le`
   are read elsewhere (find an existing emitter read to copy the field offsets).
-- `r_vulkan.cpp:7395-7405` — `omniStart = pc.misc4[1]` write + the DOOM-0084 static/dynamic
+- `r_vulkan.cpp` `RecordRtTrace` — `omniStart = pc.misc4[1]` write + the DOOM-0084 static/dynamic
   boundary comment (confirms `[0, omniStart)` is static).
 
 - [x] **Step 1: Height pooling in `fogDensity()`** — **SHIPPED EARLY 2026-07-27**, ahead of L2,
@@ -2152,10 +2152,10 @@ light × medium tint.
 - `r_mesh.h:265-273` — `rb_view_t` (`x,y,z,angle,extralight,skytexnum`); add the field here.
 - `r_backend.c:181` — `view.skytexnum = skytexture;` — compute the hell flag beside it (this brings
   `gameepisode`/`gamemap` into scope; they are C globals in the doom source).
-- `r_vulkan.cpp:7426-7429` — the `misc6` write block (`misc6[1]=rb_wet; misc6[2]=0; misc6[3]=0;`).
+- `r_vulkan.cpp` `RecordRtTrace` — the `misc6` write block (`misc6[1]=rb_wet; misc6[2]=0; misc6[3]=0;`).
   Mirror the `misc6[0]` ripple bit-cast (`std::memcpy(&pc.misc6[0], &rippleSec, sizeof(float))`)
   for `misc6[3]`.
-- `rb_materials.h:17` — `RB_FLAG_LIQUID_NUKAGE`; `r_vulkan.cpp:5910` `FlagLiquidFlats` (how the
+- `rb_materials.h:17` — `RB_FLAG_LIQUID_NUKAGE`; `r_vulkan.cpp` `FlagLiquidFlats` (how the
   flag is set on a flat) — confirms the flag reaches the primary-hit material.
 
 - [x] **Step 1: Add the `rb_view_t` field**
@@ -2186,7 +2186,7 @@ the header that already declares them if `r_backend.c` doesn't see them).
 
 - [x] **Step 3: Write `hazeDensity` into `misc6.w`**
 
-In `r_vulkan.cpp`, at the `misc6` block (`:7429`), replace `pc.misc6[3] = 0u;` with the bit-cast
+In `r_vulkan.cpp`, at the `misc6` block in `RecordRtTrace`, replace `pc.misc6[3] = 0u;` with the bit-cast
 (mirroring the `misc6[0]` ripple pattern):
 ```cpp
     float haze = g.lastView.hazeDensity;           // DOOM-0011: hell haze -> misc6.w (bit-cast float)
@@ -2307,7 +2307,7 @@ fallback; tune dither, phase, anisotropy.
 - `svgf_composite.comp:93` — the `gp.w < 0.0` sky sentinel; `:53-66` — `fetchFogBilinearPlain`'s
   four-texel load (the bilateral guide + the
   fallback trigger).
-- `r_vulkan.cpp:7561-7568` — the a-trous passes (the **escalation** path, Q6, only if bilateral crawls).
+- `r_vulkan.cpp` `RecordRtTrace` — the a-trous passes (the **escalation** path, Q6, only if bilateral crawls).
 
 - [x] **Step 1: Position-guided bilateral upsample** — **SHIPPED 2026-07-27**, pulled forward because the artifact it fixes was reported from hardware: a fringe about one fog texel wide hugging every silhouette, measured at ~13-16 display pixels on a 50 %-render-scale frame. The shipped `fetchFog()` follows the sketch below, plus the one detail the sketch left as `...`: taps whose own gbuffer texel is sky are skipped, and if all four are skipped it falls back rather than dividing by zero.
 
@@ -2378,7 +2378,7 @@ reads "Position-guided", changed in the same edit as the rename.
 
 **Accept:** fog is **smooth**, not grainy or crawling, in a **slow pan**; shafts **hold their
 shape** (no swimming edges). Do a slow orbit in the goo room and at a sky shaft. If it **crawls**,
-escalate to routing the fog channel through the a-trous passes (`r_vulkan.cpp:7545`, Q6) — note
+escalate to routing the fog channel through the a-trous passes (`r_vulkan.cpp` `RecordRtTrace`, Q6) — note
 that decision in the commit. Screenshot; user sign-off.
 
 - [ ] **Step 5: Commit**
@@ -2407,16 +2407,15 @@ gate; the earlier layers carry their own measured spot-checks.
 
 **Interfaces:**
 - Consumes: `misc6.z` (already read by the shaders since L1 as `pc.misc6[2]`); the DOOM-0208 arm
-  block (`r_vulkan.cpp:8212`).
+  block (`r_vulkan.cpp` `RB_Vulkan_Present`).
 - Produces: the shipped `rb_fog` dial (0..3) driving all fog cost.
 
 **Existing code to read first:**
-- `r_vulkan.cpp:1000` — `extern "C" { int rb_wet = 1; }` (place `rb_fog` beside it).
-- `r_vulkan.cpp:7427` — `pc.misc6[1] = rb_wet ? 1u : 0u;` (place the `rb_fog` write beside it).
-- `r_vulkan.cpp:8212` — DOOM-0208 canonical-config arm block (`rb_fog` pinned there since 2026-07-26).
-- `r_vulkan.cpp:1520` `queryCount = 8` (profiler pool, full — fog takes slot 8, so it becomes
-  `9`); `:7330`, `:8326` resets (both hardcode `0, 8`); `:8118` readback;
-  `:8076-8086` readback — the four sites to widen for the fog timer slot.
+- `r_vulkan.cpp` `rb_wet` — `extern "C" { int rb_wet = 1; }` (place `rb_fog` beside it).
+- `r_vulkan.cpp` `RecordRtTrace` — `pc.misc6[1] = rb_wet ? 1u : 0u;` (place the `rb_fog` write beside it).
+- `r_vulkan.cpp` `RB_Vulkan_Present` — DOOM-0208 canonical-config arm block (`rb_fog` pinned there since 2026-07-26).
+- `r_vulkan.cpp` `queryCount = 8` in `CreateCommandsAndSync` (profiler pool, full — fog takes slot 8, so it becomes
+  `9`); the two resets in `RecordRtTrace` and `RB_Vulkan_Present` (both hardcode `0, 8`); the readbacks in `RB_Vulkan_Present` — the four sites to widen for the fog timer slot.
 - `m_misc.c:274` — `{"rt_wet", &rb_wet, 1}` config row; `rt_fog` already added at `:275`.
 - `m_menu.c` — the `rb_detile` multi-value pattern to clone: `effects_e`/`videoitem_e` enums
   (`:501-510`/`:543-565`), `EffectsMenu[]`/`VideoMenu[]` (`:512-520`/`:567-588`),
@@ -2428,16 +2427,16 @@ gate; the earlier layers carry their own measured spot-checks.
 
 - [x] **Step 1: `rb_fog` extern + config + push write** — DONE EARLY in commit `f8c6b1f`
   (pulled forward so L1–L5 are viewable). Remaining here: **only the DOOM-0208 canonical-config
-  pin** (`r_vulkan.cpp` arm block ~`:8212`) — add `rb_fog` beside `rb_detile=2, rb_filth=1,
+  pin** (`r_vulkan.cpp` arm block in `RB_Vulkan_Present`) — add `rb_fog` beside `rb_detile=2, rb_filth=1,
   rb_wet=1`.
   *(original step, done except the pin:)*
 
-- `r_vulkan.cpp` beside `rb_wet` (`:1000`): `extern "C" { int rb_fog = 1; }`
+- `r_vulkan.cpp` beside `rb_wet`: `extern "C" { int rb_fog = 1; }`
   (subtle "Low" on by default — matches `rb_wet=1`/`rb_filth=1`/`rb_detile=2`; **Q10** — flip to
   `0` if review prefers off-by-default; if `0`, skip the golden re-bless in Step 6).
 - `m_misc.c` beside `rt_wet` (`:270`): `{"rt_fog", &rb_fog, 1}` (match the `rb_fog` default).
-- `r_vulkan.cpp` beside `misc6[1]` (`:7427`): `pc.misc6[2] = (uint)rb_fog;` (replaces the `= 0u`).
-- `r_vulkan.cpp` DOOM-0208 arm block (`:8212`): **DONE** (2026-07-26 debt sweep added
+- `r_vulkan.cpp` beside `misc6[1]` in `RecordRtTrace`: `pc.misc6[2] = (uint)rb_fog;` (replaces the `= 0u`).
+- `r_vulkan.cpp` DOOM-0208 arm block (`RB_Vulkan_Present`): **DONE** (2026-07-26 debt sweep added
   `rb_fog = 1;` to the pin). What remains owed is the golden **re-bless** with fog on.
   Historical intent: pin `rb_fog` to its shipped default alongside
   `rb_detile=2, rb_filth=1, rb_wet=1`.
@@ -2472,7 +2471,7 @@ arrays ships a blank row:
 
 - [x] **Step 4: Profiler slot for the fog pass** — **NOT APPLICABLE, closed 2026-08-05.**
   There is no fog pass to time. Every `vkCmdWriteTimestamp` in the file brackets a whole GPU
-  **dispatch or render pass** (`r_vulkan.cpp:8473-8961` in `RecordRtTrace`, `:9658-9899` in
+  **dispatch or render pass** (in `r_vulkan.cpp` `RecordRtTrace` and
   `RB_Vulkan_Present`), and fog is not one: it is `marchFog()` running **inside** the megakernel
   (`pathtrace.comp:1078`, called at `:1604`/`:1739`), with its upsample **inside**
   `svgf_composite.comp`. A timestamp cannot bracket a function call inside a compute shader, so a
@@ -2494,12 +2493,12 @@ writes past the end of a stack array — a stack overflow that will not announce
 
 | Site | Now | Becomes |
 |---|---|---|
-| `queryCount` (`r_vulkan.cpp:1520`) | `8` | `9` — fog takes slot 8 |
-| both `vkCmdResetQueryPool` calls (`:7330`, `:8326`) | `0, 8` | `0, 9` |
-| `uint64_t ts[8]` (`:8113`) | fixed array | `ts[9]` — **`vkGetQueryPoolResults` writes `nq * 8` bytes into it** |
-| `uint32_t nq = g.profRasterFrame ? 6u : 8u;` (`:8117`) | `8u` | `9u` on the **non-raster** branch only |
-| `double profMs[8]` (`:467`) | all 8 slots already assigned | `profMs[9]`, fog in slot 8 |
-| the reset loop `for (int pi = 0; pi < 8; ...)` (`:8168`) | `8` | `9` |
+| `queryCount` (`r_vulkan.cpp` `CreateCommandsAndSync`) | `8` | `9` — fog takes slot 8 |
+| both `vkCmdResetQueryPool` calls (`RecordRtTrace`, `RB_Vulkan_Present`) | `0, 8` | `0, 9` |
+| `uint64_t ts[8]` (`RB_Vulkan_Present`) | fixed array | `ts[9]` — **`vkGetQueryPoolResults` writes `nq * 8` bytes into it** |
+| `uint32_t nq = g.profRasterFrame ? 6u : 8u;` (`RB_Vulkan_Present`) | `8u` | `9u` on the **non-raster** branch only |
+| `double profMs[8]` (`VulkanState`) | all 8 slots already assigned | `profMs[9]`, fog in slot 8 |
+| the reset loop `for (int pi = 0; pi < 8; ...)` (`RB_Vulkan_Present`) | `8` | `9` |
 | the printf format + accumulation lines | 8 fields | add the `fog` field |
 
 Then wrap the fog compute with begin/end timestamps and label it `fog` in the `` \ `` overlay.
@@ -2526,7 +2525,7 @@ visibly removes all fog (proves the gate). Expected: green + `bootsmoke: ... OK`
 
   `-shotcompare` currently **FAILs at mae 27.022** (bar 3.0, 640×360) — *by construction*, not by
   regression: the committed golden was blessed 2026-07-23 (`61677aa`) and predates fog entirely.
-  `r_vulkan.cpp:9472-9477` says so in the source. Re-blessing is the documented fix (delete the
+  `r_vulkan.cpp` `kGoldenMAE` (in the `-shotcompare` block) says so in the source. Re-blessing is the documented fix (delete the
   golden, re-run `-shotcompare`, which bootstraps a fresh downscaled one).
 
   **It is held on DOOM-0330.** Re-blessing now would bake the flat-green distant pool the user

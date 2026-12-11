@@ -4,6 +4,12 @@
 via `/cold-eyes` loops 1–2 (see loop log). Stage 2 (the hardware path tracer) is
 specced separately in DOOM-0009.
 
+**Settings model superseded.** Where this spec says "Renderer: 3D" or treats
+`RB_RT3D` / `RB_RASTER3D` as tiers detected from the hardware, read
+[DOOM-0009 §2](DOOM-0009-path-tracer.md#2-settings-model--three-tiers-ray-tracing-a-toggle-inside-the-two-3d-tiers):
+the player picks Classic, Solid (`RB_RASTER3D`) or Ultra (`RB_RT3D`), and ray
+tracing is a toggle inside the two 3D tiers.
+
 This spec covers the `R_Vulkan` 3D back-end that plugs into the
 `renderer_backend_t` seam shipped in DOOM-0026. The **target is a real-time
 hardware path tracer** — every pixel lit by Monte-Carlo path tracing over the
@@ -81,45 +87,45 @@ The dev machine is verified capable: AMD RX 6600 (RADV) with
 
 ## Background — the data we render from
 
-All world data is loaded by `p_setup.c` into global arrays (`p_setup.c:56-75`):
+All world data is loaded by `p_setup.c` into global arrays (`p_setup.c`):
 `vertexes`/`numvertexes`, `sectors`/`numsectors`, `sides`/`numsides`,
 `lines`/`numlines`, `segs`/`numsegs`, `subsectors`/`numsubsectors`,
-`nodes`/`numnodes`. Coordinates are `fixed_t` 16.16 (`m_fixed.h:33-38`); divide
+`nodes`/`numnodes`. Coordinates are `fixed_t` 16.16 (`m_fixed.h` `fixed_t`, `FRACBITS`); divide
 by `FRACUNIT` (65536.0) for float world units.
 
-- **Sectors** (`r_defs.h:101-135`): `floorheight`, `ceilingheight` (`fixed_t`),
+- **Sectors** (`r_defs.h` `sector_t`): `floorheight`, `ceilingheight` (`fixed_t`),
   `floorpic`, `ceilingpic` (flat indices), `lightlevel` (0–255). A sector is the
   3D volume between its floor and ceiling planes.
-- **Subsectors** (`r_defs.h:227-233`): the BSP's convex leaf polygons —
+- **Subsectors** (`r_defs.h` `subsector_t`): the BSP's convex leaf polygons —
   `numlines` segs from `firstline`, one `sector`. The natural unit to
   triangulate floor/ceiling caps from.
-- **Segs** (`r_defs.h:240-258`): wall pieces — `v1`/`v2`, `sidedef`, `linedef`,
+- **Segs** (`r_defs.h` `seg_t`): wall pieces — `v1`/`v2`, `sidedef`, `linedef`,
   `frontsector`, `backsector` (NULL ⇒ one-sided/solid wall).
-- **Sidedefs** (`r_defs.h:144-161`): `toptexture`/`midtexture`/`bottomtexture`,
+- **Sidedefs** (`r_defs.h` `side_t`): `toptexture`/`midtexture`/`bottomtexture`,
   `textureoffset`/`rowoffset`.
-- **View state** from `R_SetupFrame` (`r_main.c:830-863`): `viewx`, `viewy`,
+- **View state** from `R_SetupFrame` (`r_main.c`): `viewx`, `viewy`,
   `viewz` (`fixed_t` camera position), `viewangle` (binary angle); horizontal FOV
-  `FIELDOFVIEW 2048` binary-angle units = 90° (`r_main.c:48`).
-- **Textures** composited by `R_GetColumn(tex,col)` (`r_data.c:386-405`,
+  `FIELDOFVIEW 2048` binary-angle units = 90° (`r_main.c` `FIELDOFVIEW`).
+- **Textures** composited by `R_GetColumn(tex,col)` (`r_data.c` `R_GetColumn`,
   paletted columns); flats are raw 64×64 paletted lumps from `firstflat`
-  (`r_data.c:587-600`).
-- **Palette** `PLAYPAL`, 256×RGB (cached e.g. at `d_main.c:278`); the 8-bit→RGB
-  `palette[]` LUT is built in `I_SetPalette` (`i_video.c:254-273`) and applied
-  per-pixel in `I_FinishUpdate` (`i_video.c:202-241`). **Colormap** `COLORMAP`
-  32×256 (`r_data.c:639-650`; `NUMCOLORMAPS 32` at `r_main.h:87`) — used by
+  (`r_data.c` `R_InitFlats`).
+- **Palette** `PLAYPAL`, 256×RGB (cached e.g. in `D_Display`); the 8-bit→RGB
+  `palette[]` LUT is built in `I_SetPalette` (`i_video.c`) and applied
+  per-pixel in `I_FinishUpdate` (`i_video.c`). **Colormap** `COLORMAP`
+  32×256 (`r_data.c` `R_InitColormaps`; `NUMCOLORMAPS 32` in `r_main.h`) — used by
   Classic for light diminishing; the path tracer
   uses the palette for albedo and computes its own lighting (see Materials).
-- **Sprites** `spritedef_t`/`spriteframe_t` (`r_defs.h:427-453`); rotation pick
-  `rot = (ang-thing->angle+(unsigned)(ANG45/2)*9)>>29` (`r_things.c:523`);
+- **Sprites** `spritedef_t`/`spriteframe_t` (`r_defs.h`); rotation pick
+  `rot = (ang-thing->angle+(unsigned)(ANG45/2)*9)>>29` (`r_things.c` `R_ProjectSprite`);
   `flip[rot]` mirrors. Patches are paletted `post_t` columns with transparent
-  gaps (`r_defs.h:285-292,356-364`; metadata `r_data.c:609-632`).
-- **Screen**: physical 640×400, logical UI 320×200 (`doomdef.h:100-113`,
+  gaps (`r_defs.h` `post_t`/`patch_t`; metadata `r_data.c` `R_InitSpriteLumps`).
+- **Screen**: physical 640×400, logical UI 320×200 (`doomdef.h` `HIRES`/`ORIGWIDTH`,
   DOOM-0027). UI is drawn paletted into `screens[0]`, the physical full-frame
-  buffer allocated in `V_Init` (`v_video.c:517-535`); the draw primitives
+  buffer allocated in `V_Init` (`v_video.c` `V_Init`); the draw primitives
   (`V_DrawPatch`/`V_DrawBlock`) are elsewhere in `v_video.c`.
 
-The current SDL layer creates a **2D `SDL_Renderer`** (`i_video.c:288-347`,
-`I_FinishUpdate` `:202-241`) — no Vulkan in the window today. The coexistence
+The current SDL layer creates a **2D `SDL_Renderer`** (`i_video.c` `CreateSoftwareWindow`,
+`I_FinishUpdate`) — no Vulkan in the window today. The coexistence
 problem is handled in [Window & device ownership](#window--device-ownership).
 
 ## Approach
@@ -128,8 +134,8 @@ A new C++ back-end `r_vulkan.cpp` (+ helpers) exports a small set of `extern "C"
 entry points (`RB_Vulkan_Available` / `Init` / `RenderView` / `Present` / …);
 `r_backend.c` wraps those in the `renderer_backend_t` structs it registers in the
 `RB_RT3D` / `RB_RASTER3D` slots. The C engine never sees a C++ type; the seam
-*is* the C/C++ boundary (ADR 0001). Vulkan is driven via `vulkan.hpp`, memory via
-VMA; shaders are GLSL → SPIR-V at build time, embedded as byte arrays so the
+*is* the C/C++ boundary (ADR 0001). Vulkan is driven through its C API (`vulkan.h`)
+and memory is allocated directly (moving to VMA is DOOM-0058); shaders are GLSL → SPIR-V at build time, embedded as byte arrays so the
 binary is self-contained.
 
 The scene is built **once per level** (hooked at the end of `P_SetupLevel`) into
@@ -185,7 +191,8 @@ In `Available()` / `Init()` (consumed by `RB_Init`'s existing clamp logic):
 
 A single build runs on all three tiers; the persisted config value (config key
 `renderer` ↔ engine var `rendermode`) is clamped to what is available by the
-existing `RB_Init` (DOOM-0026 INV-3).
+existing `RB_Init` (DOOM-0026 INV-3). The ray-traced view and the upscaler
+persist under their own keys, `rt_view` and `upscaler`.
 
 ## Geometry: 2.5D map → 3D meshes
 
@@ -260,8 +267,8 @@ for the DOOM look; no voxels/models. Each thing is an alpha-tested quad placed i
 the TLAS as an instance of a unit-quad BLAS, with a **per-frame instance
 transform** that yaws the quad to face the camera (upright/cylindrical billboard)
 and scales it from `spritewidth`/`spriteoffset`/`spritetopoffset`
-(`r_data.c:609-632`). The sprite `lump`/`flip` is chosen by the same rotation
-formula as `r_things.c:523`. The sprite's masked silhouette (R8 index + 1-bit
+(`r_data.c` `R_InitSpriteLumps`). The sprite `lump`/`flip` is chosen by the same rotation
+formula as `r_things.c` `R_ProjectSprite`. The sprite's masked silhouette (R8 index + 1-bit
 mask) alpha-tests in the any-hit/closest-hit path, so primary rays show the
 sprite and secondary/shadow rays see its silhouette — sprites cast and receive
 approximate shadows/GI as flat cards (the classic cut-out look, acceptable and
@@ -365,7 +372,7 @@ lays the architecture so those levers slot in without rework.
 Per DOOM-0026, the UI stays software-drawn into `screens[0]` and is composited
 over the 3D image:
 
-1. **At frame start** — before the `gamestate` switch (`d_main.c:238`) in
+1. **At frame start** — before the `gamestate` switch in
    `D_Display` — the 3D path clears `screens[0]` and a parallel **coverage
    mask** (see below). Guarded
    so it runs *only* under a 3D back-end; it must never touch the Classic/shared
@@ -394,6 +401,7 @@ it is isolated to `v_video.c` + the composite shader.
   binary with `g++`** (libstdc++); add `-lvulkan`.
 - Vendor VMA as `third_party/vk_mem_alloc.h` (GPUOpen, MIT — GPL-v2-distribution
   compatible; licence noted in the file). One `.cpp` defines `VMA_IMPLEMENTATION`.
+  *Not built: no VMA is vendored yet; DOOM-0058 tracks it.*
 - **Shaders:** GLSL under `shaders/` (incl. Workbench-generated `shaders/formulas/`);
   a Make rule runs `glslc` → `.spv`, then `bin2c`/`xxd -i` → `<name>.spv.h` byte
   arrays compiled in. Self-contained binary; no runtime shader files.

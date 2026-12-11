@@ -17,6 +17,23 @@ decisions live here; the research docs are the "why".
 
 ---
 
+## Contents
+
+- [1. Goal](#1-goal)
+- [2. Settings model — three tiers, ray tracing a toggle inside the two 3D tiers](#2-settings-model--three-tiers-ray-tracing-a-toggle-inside-the-two-3d-tiers)
+- [3. Architecture](#3-architecture)
+- [4. Lighting model](#4-lighting-model)
+  - [4.1 Static GI bake + dynamic delta](#41-static-gi-bake--dynamic-delta)
+  - [4.2 Emission model (from DOOM-0008 spec)](#42-emission-model-from-doom-0008-spec)
+  - [4.3 DOOM-native optimisations (from the research doc)](#43-doom-native-optimisations-from-the-research-doc)
+  - [4.4 Integrator](#44-integrator)
+- [5. Shading curves (Vestige Formula Workbench)](#5-shading-curves-vestige-formula-workbench)
+- [6. Invariants](#6-invariants)
+- [7. Build order (cheapest-first; each step independently verifiable)](#7-build-order-cheapest-first-each-step-independently-verifiable)
+- [8. Performance budget (planning; measure on the RX 6600)](#8-performance-budget-planning-measure-on-the-rx-6600)
+- [9. Open questions (each names the build step that must close it)](#9-open-questions-each-names-the-build-step-that-must-close-it)
+- [Cold-eyes loop log](#cold-eyes-loop-log)
+
 ## 1. Goal
 
 Light DOOM's existing 3D scene (the Stage-1 mesh) with a real hardware
@@ -37,8 +54,7 @@ playable*; Stage 3 makes it *fast and rich*.
 
 Per the **2026-06-27 direction decision** (superseding the 2026-06-25 model, in
 which ray tracing was orthogonal to a free-floating Classic/HD *art* toggle), the
-player picks a **render tier**, and ray tracing is an **On/Off toggle that lives
-inside both 3D tiers**. The art set is **bound to the tier**, not chosen separately:
+player picks a **render tier**, and the art set is **bound to the tier**:
 
 - **Classic** — the 1997 software renderer: fully original art and lighting, no ray
   tracing, no flashlight. Untouched by Stage 2.
@@ -49,85 +65,43 @@ inside both 3D tiers**. The art set is **bound to the tier**, not chosen separat
   volumetrics/god rays (DOOM-0011), dynamic lights (DOOM-0010) — and the same
   player flashlight (DOOM-0044). Ray Tracing On/Off.
 
-**Ray Tracing is orthogonal to the tier, not its identity.** Each 3D tier renders
-with RT *off* (raster lighting) or RT *on* (path-traced GI + ray-traced shadows) —
-so the two 3D tiers each have an RT-off and an RT-on form, which with Classic makes
-**five looks in all** — the eventual target matrix, completed only once the
-tier-defining items land (DOOM-0042 art, DOOM-0010/0011 lighting); this spec ships
-the shared RT-on back-end they sit on. (This is a *tier × RT* split, not the
-retired *art × RT* toggle: the art set is fixed by the tier, per the bullets
-above.) This path tracer
-(DOOM-0009) is the **RT-on back-end** shared by both tiers; what differs between
-Solid-RT-on and Ultra-RT-on is only the art set and the modern-lighting layer the
-tier loads, never the integrator.
+**Ray tracing is a toggle inside each 3D tier, not a tier.** Each 3D tier
+renders with RT *off* (raster lighting) or RT *on* (path-traced GI + ray-traced
+shadows), so with Classic there are **five looks in all**. This spec is the
+**RT-on back-end** both tiers share: Solid-RT-on and Ultra-RT-on differ only in the
+art set and the modern-lighting layer the tier loads, never in the integrator.
+DOOM-0170 is the shared RT-off back-end.
 
-**Scope — what DOOM-0009 delivers vs. what the tier carries.** §2 describes the
-tier *model*; this spec delivers only the shared RT-on path-traced back-end (build
-order §7). The features that *define* the Ultra tier ship under their own roadmap
-items, not here — HD PBR art (DOOM-0042), scene lights + ambient floor (DOOM-0043),
-the player flashlight (DOOM-0044, shared with Solid), and dynamic/volumetric
-lighting (DOOM-0010/0011, deferred to Stage 3 per §1 Non-goals) — each owning its
-own RT-off/on behaviour. Listing them here defines the tier; it does not put them
-in this spec's build order.
+**Scope.** This spec delivers only the shared RT-on back-end (build order §7). The
+features that define the Ultra tier ship under their own items, each owning its
+own RT-off/on behaviour: HD PBR art (DOOM-0042), scene lights + ambient floor
+(DOOM-0043), the player flashlight (DOOM-0044, shared with Solid), and dynamic and
+volumetric lighting (DOOM-0010/0011, Stage 3 per §1 Non-goals).
 
-**In Stage 2 specifically,** the only *observable* difference between Solid-RT-on
-and Ultra-RT-on is the **art set** — the modern-lighting layer (DOOM-0010/0011)
-lands in Stage 3. Dark rooms are handled **per tier**: **Solid** deliberately leaves unlit rooms
-dark — the player flashlight (DOOM-0044) is the answer, and whether to soften
-pitch-black Solid rooms is left to playtest, not decided here; **Ultra** gets
-deliberate scene lights + a gentle ambient floor (DOOM-0043) so it reads as a lit,
-atmospheric space. The **muzzle flash is the exception** to the per-tier split: it
-lights the room in **both 3D tiers, RT on or off** (firing-lights-the-room is core
-DOOM feedback — Classic already does it via `extralight`). With RT **on**, this
-spec adds the flash's *ray-traced shadows* (§4.1); with RT **off** it is a plain
-raster flash. The broader dynamic-*atmosphere* lighting (DOOM-0010 — flickering
-lamps, coloured lights) stays an Ultra feature.
+**Dark rooms, per tier.** In Stage 2 the only observable difference between
+Solid-RT-on and Ultra-RT-on is the art set. With RT **on**, **Solid** leaves unlit
+rooms dark (the flashlight, DOOM-0044, is the answer) and **Ultra** gets scene
+lights + a gentle ambient floor (DOOM-0043); broader dynamic-atmosphere lighting
+(DOOM-0010: flickering lamps, coloured lights) stays an Ultra feature. The
+**muzzle flash** is the exception: it lights the room in both 3D tiers, RT on or
+off, as Classic does via `extralight`; with RT on this spec adds its ray-traced
+shadows (§4.1). With RT **off**, DOOM-0170 is canonical (user request 2026-07-09):
+it extends dynamic point lights and baked-probe bounce to both 3D tiers (DOOM-0170
+§4.1/§4.2), and owns the call on softening pitch-black Solid rooms (its §9 Q1).
 
-**(Superseded for the RT-off case by DOOM-0170, per user request 2026-07-09.)** The
-RT-off raster "performance mode" (DOOM-0170) extends dynamic **point lights** and
-**baked-probe indirect bounce** to *both* 3D tiers — see DOOM-0170 §4.1/§4.2. So the
-"Solid deliberately leaves unlit rooms dark" stance and the "stays an Ultra feature"
-line above hold for RT-**on**; with RT **off**, DOOM-0170 is canonical (it is the
-shared RT-off back-end, mirroring this spec as the RT-on one). The Solid-dark
-soften-vs-keep call remains a play-test decision, now owned by DOOM-0170 §9 Q1.
+**Menu and persistence.** The Video menu has one row per axis, each stored under
+its own `m_misc.c` default:
 
-**Menu rework (Stage-2).** Today the Options menu has one `"Renderer:"` item that
-*cycles* Classic → Solid → Ultra (`m_menu.c` `M_ChangeRenderer` →
-`RB_NextAvailableMode`, via `cycleOrder[]`), with the three menu positions mapping
-1:1 onto the three `rendermode_t` values **in cycle order** — `RB_CLASSIC`, then
-`RB_RASTER3D` (Solid), then `RB_RT3D` (Ultra). (That is the *menu* order; the
-enum's own declaration order differs — `RB_CLASSIC`=0, `RB_RT3D`=1, `RB_RASTER3D`=2
-— and `cycleOrder[]` deliberately decouples display order from enum value.) Stage 2
-splits this into **three controls** (two tier×RT axes plus a Stage-2 quality
-sub-setting):
-- **Renderer:** Classic / Solid / Ultra — selects the tier (art + lighting set).
-- **Ray Tracing: On / Off** — disabled in Classic; greyed out on a GPU lacking
-  `VK_KHR_acceleration_structure` + `VK_KHR_ray_query` (INV-11).
-- **Upscaler:** TAAU / FSR 2 / FSR 3.1 — the Stage-2 image-reconstruction method for
-  the path-traced render (§4.4); the upscaler-*method* is settled (§4.4), while
-  spp/render-scale exposure stays open (§9).
-
-  *These three are the Stage-2 **target** menu. Shipped so far: the Renderer and
-  Upscaler controls exist, but the Ray-Tracing axis is today the `~` debug toggle
-  (`rb_rtdebug`), not yet a menu item, and the Upscaler control cycles **Off / TAAU**
-  only — FSR 2 / FSR 3.1 are future entries. §9 tracks the remainder.*
-
-Because RT is now independent of the tier, the 3-value `rendermode_t` enum can no
-longer stand 1:1 for the player choice (it cannot express Ultra-with-RT-off). The
-enum stays frozen and continues to name the **active back-end** (`RB_RASTER3D` =
-RT-off raster path, `RB_RT3D` = RT-on path-traced path); the **tier** (Solid/Ultra)
-becomes a separate art-and-lighting theme carried alongside it. The DOOM-0008 tier
-auto-probe and the `RB_SetMode` rebuild path (DOOM-0026/0051) are reused unchanged;
-only the menu gains the second axis plus a theme selector. The tier (Classic /
-Solid / Ultra), the Ray-Tracing on/off toggle, and the upscaler-method selector
-(§4.4) each persist as their own `m_misc.c` default, since the single `rendermode`
-value used today can no longer encode these axes. (Implementation detail, settled here so step 1's menu work has a
-target; not a product question.)
-
-**INV-9 (art-set agnostic):** the integrator and lighting code reference only the
-bindless material interface (albedo/roughness/metallic/emissive/normal samplers
-indexed by material id), never the source art set. Selecting Solid↔Ultra changes
-only which textures the material table points at.
+- **Renderer:** Classic / Solid / Ultra — the tier, `rendermode` (config key
+  `renderer`). The enum names the tier: `RB_RASTER3D` is Solid and `RB_RT3D`
+  is Ultra. The menu steps through `cycleOrder[]` (Classic, Solid, Ultra), which
+  deliberately differs from the enum's declaration order.
+- **Ray Tracing:** Off / Effects / Full — `rt_mode` (DOOM-0617), in both 3D
+  tiers; the `~` key flips between Off and the last traced mode. Greyed out on a
+  GPU lacking `VK_KHR_acceleration_structure` + `VK_KHR_ray_query` (INV-11).
+- **Upscaler:** the image-reconstruction method for the traced render (§4.4),
+  config key `upscaler`. Shipped: Off / TAAU. FSR 2 / FSR 3.1 are future
+  entries; §9 tracks them.
 
 ## 3. Architecture
 
@@ -239,32 +213,40 @@ So split static from dynamic (the central performance lever):
   denoiser can target a looser convergence threshold.
 
 ### 4.4 Integrator
-1 path/pixel (≈ primary hit + live direct/NEE shadow rays + a *cached* indirect
-lookup — the indirect bounce is baked, §4.1/§4.3, not traced live per pixel) + temporal
-accumulation + motion-vector reprojection · NEE (next-event estimation) — **no MIS**:
-the shipped integrator is pure-Lambert, so there is no BSDF-light sampling to weight
-(MIS returns only if the GGX/VNDF specular path below lands) · Lambertian diffuse +
-cosine sampling (GGX/VNDF specular gated to measured need — matte DOOM art rarely
-needs it) · firefly clamp + NaN guards (Russian-roulette termination is moot while the
-live path stays single-bounce) · **half-resolution lighting**
-trace — the live noisy direct/NEE shadow-ray lighting is cast for one pixel per 2×2
-block (the fixed even/even sample — *straight* half-res, not checkerboard; the indirect
-bounce is already baked into the GI cache, §4.3, so the half-res lever applies to the
-live *direct* trace, not a live indirect bounce; the G-buffer + albedo stay full-res
-for sharp edges + demodulation), reconstructed in the denoiser by a joint-bilateral
-upsample at the temporal stage (guided by the full-res G-buffer) that then feeds the
-à-trous spatial pass — which IS the A-SVGF spatial filter, not a separate stage;
-biggest ms lever, near-free on matte art. The specular lobe is the exception: since
-DOOM-0597 every pixel traces NEE for its own highlight, and only the matte sum is
-half-res (DOOM-0103 §4.2) · **A-SVGF**
-(adaptive spatiotemporal variance-guided filtering) denoise (purpose-built for the
-muzzle-flash sudden-light case; clean-room from the paper, Q2RTX as readable GPL
-reference). *On disk this ships as three passes that keep the shorter `svgf_*` file
-names — `svgf_temporal` + `svgf_atrous` + `svgf_composite`; the adaptive **A** is the
-step-6 anti-ghosting history-clamp inside `svgf_temporal`, not a separate stage.* ·
-**upscale last** — decoupled, denoise-before-upscale, jitter-consistent
-(the upscaler is fed the same per-frame sub-pixel jitter the path tracer used). No ReSTIR in
-Stage 2 (few lights; its reservoirs are RDNA2's worst register case).
+The pipeline, in order:
+
+- 1 path/pixel (≈ primary hit + live direct/NEE shadow rays + a *cached* indirect
+  lookup — the indirect bounce is baked, §4.1/§4.3, not traced live per pixel) +
+  temporal accumulation + motion-vector reprojection
+- NEE (next-event estimation) — **no MIS**: the shipped integrator is pure-Lambert,
+  so there is no BSDF-light sampling to weight (MIS returns only if the GGX/VNDF
+  specular path below lands)
+- Lambertian diffuse + cosine sampling (GGX/VNDF specular gated to measured need —
+  matte DOOM art rarely needs it)
+- Firefly clamp + NaN guards (Russian-roulette termination is moot while the live
+  path stays single-bounce)
+- **Half-resolution lighting trace.** The live, noisy direct/NEE shadow-ray
+  lighting is cast for one pixel per 2×2 block: the fixed even/even sample,
+  *straight* half-res, not checkerboard. It is the biggest ms lever, and near-free
+  on matte art.
+  - It applies to the live *direct* trace only; the indirect bounce is already
+    baked into the GI cache (§4.3).
+  - The G-buffer and albedo stay full-res, for sharp edges and demodulation.
+  - The denoiser reconstructs it with a joint-bilateral upsample at the temporal
+    stage, guided by the full-res G-buffer, which then feeds the à-trous spatial
+    pass. That pass IS the A-SVGF spatial filter, not a separate stage.
+  - The specular lobe is the exception: since DOOM-0597 every pixel traces NEE for
+    its own highlight, and only the matte sum is half-res (DOOM-0103 §4.2).
+- **A-SVGF** (adaptive spatiotemporal variance-guided filtering) denoise
+  (purpose-built for the muzzle-flash sudden-light case; clean-room from the paper,
+  Q2RTX as readable GPL reference). *On disk this ships as three passes that keep
+  the shorter `svgf_*` file names — `svgf_temporal` + `svgf_atrous` +
+  `svgf_composite`; the adaptive **A** is the step-6 anti-ghosting history-clamp
+  inside `svgf_temporal`, not a separate stage.*
+- **Upscale last** — decoupled, denoise-before-upscale, jitter-consistent (the
+  upscaler is fed the same per-frame sub-pixel jitter the path tracer used).
+
+No ReSTIR in Stage 2 (few lights; its reservoirs are RDNA2's worst register case).
 
 **Upscaler — player-selectable method (2026-06-28 decision).** The final upscale is a
 settings axis, not a fixed choice: **custom TAAU** (temporal anti-aliasing upsampling) ·
@@ -556,9 +538,9 @@ spp/render-scale exposure remains genuinely open.*
   menu control shipped (`M_ChangeUpscaler`, `rb_upscaler`) but today cycles only
   **Off / TAAU**; FSR 2 / FSR 3.1 are future entries on that same control (the method is
   settled in §4.4 — TAAU shipped, FSR pending). The
-  **Ray Tracing** On/Off axis is today the `~` debug toggle, not yet a dedicated menu
-  item. **Still open:** whether the Ray-Tracing control also exposes spp / render-scale
-  in Stage 2 (else deferred to DOOM-0012).
+  **Ray Tracing** axis is its own menu row (`rt_mode`, DOOM-0617), and the Video
+  menu also carries **Trace Quality** and **Render Scale** rows. **Still open:** the
+  FSR 2 / FSR 3.1 entries.
 
 ---
 

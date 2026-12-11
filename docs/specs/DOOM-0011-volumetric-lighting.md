@@ -127,7 +127,7 @@ tuned on the user's RX 6600 together. Start subtle.
 - **DOOM-0009 / DOOM-0084** (emitter set + static slice; **DOOM-0119** cull) — the fog's light sources are the
   **existing** static emitters: the `Emitters` device-address buffer
   (14 floats/record, `pt_common.glsl:84-87`), sliced `[0, omniStart)` = oriented
-  static wall/flat lights via `omniStart = pc.misc4.y` (`r_vulkan.cpp:7431`). Fog
+  static wall/flat lights via `omniStart = pc.misc4.y` (`r_vulkan.cpp` `RecordRtTrace`). Fog
   scatters **only** sky + those big static lights (§4.4) — no new light system.
 
 **Delivers / relates:**
@@ -394,7 +394,7 @@ and is corrected in place — L2 ships an ambient/directional **split**, not a r
 into the march. It stays a compile-time `const` for v1 — a plausible steep slant;
 per-level control deferred, Q1. At a march sample, cast **one** shadow ray toward
 `kSunDir` with the standard shadow cull mask `0x01`. Because that mask excludes the
-sky-backdrop instance (mask `0x04`, `r_vulkan.cpp:2020` — same as the open-sky up-ray
+sky-backdrop instance (mask `0x04`, `r_vulkan.cpp` `BuildAccelerationStructures` — same as the open-sky up-ray
 of §4.3a), the ray **reaching the sky = MISSING all solid geometry** toward the sun
 (nothing blocks the path). A clear (miss) ray → the sample is **sky-lit**, contributing
 `kFogColor · kSkyShaftStrength · phase · mediumTint` (the fog tone of §4.3b, so shaft and
@@ -575,7 +575,7 @@ Look A/B at 3840×2160, ripple clock pinned with `-rippletime 8`: MAE **0.055/25
 worst pixel **10/255**, measured over the 99.6% of the frame a same-build control pair
 holds stable (the excluded remainder is sprite animation on the game clock, plus the fps
 readout). Control MAE is 0.0041/255, so the change is 13× the noise floor — and **55×
-under `-shotcompare`'s `kGoldenMAE` bar of 3.0** (`r_vulkan.cpp:1126`), which is the
+under `-shotcompare`'s `kGoldenMAE` bar of 3.0** (`kGoldenMAE` in `r_vulkan.cpp`), which is the
 gate that decides whether a look change is acceptable. It is confined to near-floor fog,
 mottled rather than banded. `-rtverify` INV-6 is identical either side (0.1091%, bar
 0.50%), as it must be: this touches no direct-lighting path.
@@ -1208,7 +1208,7 @@ All three numbers are first guesses, tuned at L4 (Q7/Q20).
 - **Clear (default).** Base density only; neutral tint. Subtle shafts, no colour.
 - **Goo / toxic.** Where the **primary hit is flagged liquid nukage**
   (`RB_FLAG_LIQUID_NUKAGE = 8u`, `rb_materials.h:17`, set on the flat at
-  `FlagLiquidFlats`, `r_vulkan.cpp:5940`), thicken density and set `mediumTint =
+  `r_vulkan.cpp` `FlagLiquidFlats`), thicken density and set `mediumTint =
   kGooTint` (green). This is **primary-hit-keyed**: the room reads goo-foggy when
   you are looking at/across the goo. It does **not** know about goo behind you or
   around a corner (no per-sector volume in v1) — an accepted approximation (Q3);
@@ -1257,7 +1257,7 @@ Fog is low-frequency, so compute it **cheaply and smooth it**:
   bilinear (L1)"). The guided variant below is **L5 work, not shipped**. Two
   candidate paths (Q6): (a) a **bilateral upsample** of the half-res fog target guided by
   the gbuffer's **world position**, cheapest and self-contained; (b) run the existing
-  edge-aware **a-trous** passes (`r_vulkan.cpp:7564`) on the fog channel too. Start with
+  edge-aware **a-trous** passes (`r_vulkan.cpp` `RecordRtTrace`) on the fog channel too. Start with
   (a); escalate to (b) only if the fog crawls/flickers. **There is no depth buffer to guide
   with** — `gpos` carries the primary hit's world position in `gp.xyz` and its *material
   id* in `gp.w`, so the guide compares hit **positions**, not depths. **At sky pixels** (the
@@ -1295,7 +1295,7 @@ the sky — a true miss, or a committed hit on the sky-backdrop instance (custom
 — funnels to the sky `else` branch (`:1292-1339`; mode-6 sub-branch `:1301-1324`,
 mode-4 `:1326-1337`) and **never marches**: no `tHit` is
 computed, and in mode 6 the half-res fog target is **not written** for that pixel (it
-keeps its one-time neutral clear, `r_vulkan.cpp:2871-2881`). So the distant mountains
+keeps its one-time neutral clear, `r_vulkan.cpp` `ClearSvgfHistory`). So the distant mountains
 receive **no distance-fog** — only `skyPanorama()`'s own screen-space horizon band
 (`SKY_FOG_COL` mixed by `smoothstep(0.50,0.63,suv.y)`, `pathtrace.comp:763-764`) and a
 one-texel bilinear leak at the sky/wall seam. That is why the mountains read sharp.
@@ -1371,14 +1371,14 @@ colour-frozen.
   (mode 6). No new SSBOs, light/emitter buffers, or vertex data — fog reuses the
   existing `Emitters` buffer + sky.
 - **Push constants — the two genuinely-free lanes.** DOOM-0183 grew
-  `RtPushConstants` to **240 B** (`static_assert(sizeof==240)`, `r_vulkan.cpp:7405`;
-  `pcr.size = 240`, `:2368`) and consumed `misc6.x` (ripple time), `misc6.y` (wet
+  `RtPushConstants` to **240 B** (`static_assert(sizeof==240)` in `r_vulkan.cpp` `RecordRtTrace`;
+  `pcr.size = 240` in `CreateComputeLayout`) and consumed `misc6.x` (ripple time), `misc6.y` (wet
   toggle). The **only** free components were **`misc6.z` and `misc6.w`**. This feature
   uses **exactly those two**, needing **no** struct growth (L1 already wired `misc6.z`,
-  `:7459`; `misc6.w` stays `0` until L4, `:7460`):
+  in `RecordRtTrace`; `misc6.w` stays `0` until L4):
   - **`misc6.z` = `rb_fog` strength** — a small **uint** (0..3; `0` = off, which also
     *is* the on/off state), written/read exactly like `misc6.y = rb_wet`
-    (`pc.misc6[2] = (uint32_t)rb_fog`, `:7459`; the shader reads a `uint`).
+    (`pc.misc6[2] = (uint32_t)rb_fog` in `RecordRtTrace`; the shader reads a `uint`).
   - **`misc6.w` = global haze density** — a **bit-cast float** (like `misc6.x` ripple
     time: bit-cast in on the C++ side, `uintBitsToFloat` in the shader); the
     hell-level haze from `rb_view_t` (§4.5), `0.0` on non-hell levels.
@@ -1469,7 +1469,7 @@ colour-frozen.
     full). This spec deliberately stays within the free lanes and does **not** add
     `misc7`, leaving that headroom for the future.
   - The fog lanes sit **beyond the 184-byte `-rtverify` prefix**
-    (`static_assert(sizeof(RtPC)==184)`, `r_vulkan.cpp:6858`, which stops before
+    (`static_assert(sizeof(RtPC)==184)`, `r_vulkan.cpp` `RB_RtVerify`, which stops before
     `misc6`), so **`-rtverify` is unaffected** (INV-7).
 - **New `rb_view_t` field for the hell flag.** `rb_view_t` (`r_mesh.h:265-273`)
   currently carries only `x,y,z,angle,extralight,skytexnum`. Add one field
@@ -1480,12 +1480,12 @@ colour-frozen.
 - **Runtime dial `rb_fog` — already shipped (`f8c6b1f`)**, `rb_detile`-style 0..3 value,
   `rb_wet`-style wiring. **Only the menu rows below remain unbuilt** (no `ef_fog` /
   `vid_fog` / `M_ChangeFog` exists in `m_menu.c` yet):
-  `extern "C" { int rb_fog = 1; }` in `r_vulkan.cpp` (`:1009`, beside `rb_wet` `:1003`) — a
+  `extern "C" { int rb_fog = 1; }` in `r_vulkan.cpp` (beside `rb_wet`) — a
   **subtle "Low" on by default**, matching the on-by-default effect siblings
   (`rb_wet=1`, `rb_filth=1`, `rb_detile=2`) so atmosphere is present out of the box
   (perf-gated at L6; flip to `0` for off-by-default if review prefers — Q10); a config
   row `{"rt_fog", &rb_fog, 1}` in `m_misc.c` defaults (`:275`, beside `rt_wet` `:274`);
-  the value written to `pc.misc6[2]` (`:7459`, beside `misc6[1] = rb_wet` `:7458`).
+  the value written to `pc.misc6[2]` (in `RecordRtTrace`, beside `misc6[1] = rb_wet`).
   `rb_fog` is a
   small **strength** integer (0..3, `0` = off), so the menu "Strength" row and the
   on/off state share it. **The 0..3 → density-multiplier mapping is
@@ -1536,9 +1536,9 @@ colour-frozen.
   `const`s. So **INV-5 holds unchanged** — still 240 B, `misc6.z/.w` the only runtime
   lanes *in `RtPushConstants`*. (Note the composite-side fog gate is a **separate**
   pre-existing lane, not touched here: `svgf_composite.comp` has its own 120-byte
-  `SvgfPC` struct — `static_assert(sizeof(SvgfPC)==120)`, `r_vulkan.cpp:7529` — and L1
+  `SvgfPC` struct — `static_assert(sizeof(SvgfPC)==120)` in `r_vulkan.cpp` `RecordRtTrace` — and L1
   mirrors `rb_fog` into its free `misc3.y` since `SvgfPC` has no `misc6`, written at
-  `r_vulkan.cpp:7589`. That lane is out of scope for this "no new lane" claim, which is
+  `r_vulkan.cpp` `RecordRtTrace`. That lane is out of scope for this "no new lane" claim, which is
   about the megakernel push block.) The **only** optional data addition is the fallback bit
   **`RB_MESH_OUTDOOR = 0x100`** on the existing per-vertex `flags` int — specified once
   in §4.3a and not restated here. **Not built:** L1b shipped the up-ray; the bit is
@@ -1592,32 +1592,32 @@ colour-frozen.
   - **Neither BINDLESS sampled-image set can be appended to — so the new resources go on a
     FIXED set instead.** Both `set 1` and `set 3` end in a
     `VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT` bindless array
-    (`set 1` binding 2 = the R8 material array, `r_vulkan.cpp:3859-3862`; `set 3`
-    binding 1 = the bindless PBR array, `:5674-5677`), and Vulkan requires that binding
+    (`set 1` binding 2 = the R8 material array, `r_vulkan.cpp` `CreateDescriptors`; `set 3`
+    binding 1 = the bindless PBR array, `CreateHdSetLayout`), and Vulkan requires that binding
     to be the **highest** in its set — so a new `set 1` binding 3 or `set 3` binding 2
     is invalid without renumbering the bindless array. `set 1` binding 1 is **not** free
-    either: it is the 2D HUD/menu overlay (`r_vulkan.cpp:3854-3857`), declared host-side
+    either: it is the 2D HUD/menu overlay (`r_vulkan.cpp` `CreateDescriptors`), declared host-side
     even though no compute shader names it. And `g.dsLayout` is referenced by **four** pipeline
-    layouts — at **set 1** in RT (`:2381`) and bake (`:2519`), at **set 0** in the shadow
-    (`:3560`) and raster-world (`:4179`) layouts — not just the bake. **But sets 0 and 2 have no such constraint** and are the right home: `g.rtDsLayout`
-    (set 0) is three fixed bindings (`r_vulkan.cpp:2317-2330`) and `g.svgfDsLayout`
-    (set 2) is ten fixed bindings (`:2554-2568`) — indeed **DOOM-0011 L1 already appended
+    layouts — at **set 1** in RT (`CreateRtComputePipeline`) and bake (`CreateBakePipeline`), at **set 0** in the shadow
+    (`CreateShadowResources`) and raster-world (`CreatePipeline`) layouts — not just the bake. **But sets 0 and 2 have no such constraint** and are the right home: `g.rtDsLayout`
+    (set 0) is three fixed bindings (`r_vulkan.cpp` `CreateRtComputePipeline`) and `g.svgfDsLayout`
+    (set 2) is ten fixed bindings (`CreateSvgfDescriptorLayout`) — indeed **DOOM-0011 L1 already appended
     to set 2** (`fogImg` at binding 9, `pathtrace.comp:62`; `const uint32_t counts[10]`,
-    `r_vulkan.cpp:2555`, "added without disturbing 0-8"). So: put the noise volume, the
+    `r_vulkan.cpp` `CreateSvgfDescriptorLayout`, "added without disturbing 0-8"). So: put the noise volume, the
     distance field and the transform UBO on **`g.rtDsLayout` (set 0)** as new bindings.
     **Two consequences that must ship with them:** (i) `g.rtDs` is allocated from a pool
-    (`:2358`) sized only for `ACCELERATION_STRUCTURE` + `STORAGE_IMAGE`, so
+    (`CreateRtComputePipeline`) sized only for `ACCELERATION_STRUCTURE` + `STORAGE_IMAGE`, so
     `COMBINED_IMAGE_SAMPLER` + `UNIFORM_BUFFER` pool sizes have to be added or the
     allocation fails; (ii) set 0 is the **same set the mode-5 `-rtverify` path binds**
-    (`:6925`), so the new bindings need `PARTIALLY_BOUND` (or dummy descriptors bound on
+    (`RB_RtVerify`), so the new bindings need `PARTIALLY_BOUND` (or dummy descriptors bound on
     that path) — otherwise "`-rtverify` is unaffected" (INV-6/INV-7) stops being true the
     moment the bindings are declared.
-    This keeps the set **count at 4**, leaves the `-rtverify` bind site (`:6925`) and the
-    display bind site (`:7496`) each binding the same four sets, and leaves the bake
+    This keeps the set **count at 4**, leaves the `-rtverify` bind site (`RB_RtVerify`) and the
+    display bind site (`RecordRtTrace`) each binding the same four sets, and leaves the bake
     untouched by construction (INV-6). A separate fifth set (the
-    `r_vulkan.cpp:4022-4027` precedent) is the fallback if set 0 proves awkward.
+    `r_vulkan.cpp` `UploadSeepField` precedent) is the fallback if set 0 proves awkward.
   - **No new push-constant lane.** Wisp drift reuses **`misc6.x`** (DOOM-0183 ripple
-    time, `r_vulkan.cpp:7455-7457`); everything else new (`kFogColor`, `kWispAmp`,
+    time, `r_vulkan.cpp` `RecordRtTrace`); everything else new (`kFogColor`, `kWispAmp`,
     `kWispWeight2`, the octave frequencies/velocities, `kSeepMax`, `kSeepFalloff`) is a
     compile-time `const` per house convention. **INV-5 holds unchanged** — still 240 B,
     with `misc6.z/.w` still the only fog runtime lanes.
@@ -1902,12 +1902,9 @@ derives these; the table is the version to check against.
   basis — Q2's "optional single occlusion ray" is not optional-but-affordable, it is the
   same mistake a third time.
 - **A dedicated GPU-timer slot needs the pool grown.** The RT profiler pool is sized
-  `queryCount = 8` (`r_vulkan.cpp:1520`) and the RT path **already writes all 8 indices
-  0–7** (`vkCmdWriteTimestamp` at `:7331`, `:7358`, `:7500`, `:7559`, `:7579`, `:7592`,
-  `:7639-7641`, `:7643`, `:7773` — note the code comment at `:1506` still says "5 used"
-  but is itself stale). So a fog-pass timer takes **slot 8**, i.e. `queryCount = 9`, and **all three** sites move
-  together: the pool size (`:1520`), **both** `vkCmdResetQueryPool` calls (`:7330` and
-  `:8326`, each hardcoding `0, 8`), and the `vkGetQueryPoolResults` readback (`:8118`).
+  `queryCount = 8` (`CreateCommandsAndSync` in `r_vulkan.cpp`) and the RT path **already writes all 8 indices
+  0–7** (`vkCmdWriteTimestamp` calls in `RecordRtTrace`; the pool-size comment in `CreateCommandsAndSync` once said "5 used" but was itself stale). So a fog-pass timer takes **slot 8**, i.e. `queryCount = 9`, and **all three** sites move
+  together: the pool size (`CreateCommandsAndSync`), **both** `vkCmdResetQueryPool` calls (`RecordRtTrace` and `RB_Vulkan_Present`, each hardcoding `0, 8`), and the `vkGetQueryPoolResults` readback (`RB_Vulkan_Present`).
   A small, contained change made **with** the perf layer (L6), not silently skipped.
 - **Levers held ready** (measure before cutting): the `rb_fog` **strength** dial is
   the standing perf option (though a lower strength is not automatically cheaper), plus
@@ -2013,7 +2010,7 @@ pass/fail rather than a go/no-go between variants.
 | **L1b** *(shipped 1345c92)* | **The fog-placement standard + the mountains** (2026-07-24 amendment). Two parts: **(i) sky-backdrop aerial fog** (§4.6a) — fog sky pixels over `[0,kFogMaxDist]`, folded on the sky-passthrough branch + mode-4 sky branch, reconciling the old `SKY_FOG_COL` band (Q14); **(ii) open-sky exposure gate** (§4.3a) — per-sample up-ray sky-visibility → `skyExposure` multiplier on density, with the `RB_MESH_OUTDOOR` flag path built in as the perf fallback. | Fog clears under a roof, mountains fade into haze — **full checklist below the table** | spot-check |
 | **L1c** | **The Silent Hill 2 look** (§4.3b, 2026-07-25 amendment): near-white `kFogColor`, ~~base density ≈2×~~ (**tried and reverted 2026-07-30 — `kFogBaseDensity` stays at `0.0033`; the wisps carry the look at the lower average density**), ~~`kFogSteps` 24→~40~~ (**measured, falsified and reverted 2026-07-30 — ships at 24**), **the sky closed form's in-scatter tone `SKY_COLOR` → `kFogColor`** (§4.6a — omit this and the mountains haze cool blue against a near-white foreground, which is the seam this row's own acceptance criterion exists to catch), the sky term's effective density/distance (`kFogMaxDist` or a sky-specific twin — §4.3b), and the **two-octave drifting wisps** off a CPU-generated 3-D noise volume (new sampled image, §5), drift time reusing `misc6.x`. | Near-white colourless fog with slow drifting billows that sit correctly in depth — **full checklist below the table** | spot-check (≤ 8 % cumulative, §6 table) |
 | **L1d** | **Outdoor-proximity seep** (§4.3a amendment, 2026-07-25): the load-time flood-filled distance field (new per-level 2-D texture, §5) + the graded indoor `skyExposure`. | Standing in a doorway onto a courtyard, **a little fog drifts in and thins as you walk deeper**; a **sealed** room that merely shares a wall with outdoors is **visually indistinguishable from the same room before L1d** — i.e. it shows the plain `kIndoorFogScale` floor and no seep (proves the fill is through-open-space, not straight-line); the outdoor look is **unchanged from L1c** (the seep touches only the indoor branch); level load adds **≤ 20 ms** on E1M1 (measure the flood fill directly; it runs once, beside the mesh build); **and the runtime seep tap adds ≤ 1 % present-total** on the §6 walk — INV-12's "single bilinear tap" is *per march sample*, inside the loop §6 calls the dominant cost, so it is not free merely because the fill is load-time | spot-check |
-| **L1e** | **The floor fog** (§4.3c, DOOM-0272): the second, short-range density term — three new constants, a third addend in the march's `sigma`, and the matching second addend in the sky closed form (§4.6a). **Outdoor half only**; the indoor half rides on L1d's seep, so this row lands *before* L1c and L1d — the letters are identifiers, not a sequence. | **The camera is yaw-only — there is no looking down** (`camUp` is world +Z at `r_vulkan.cpp:7417`), so "mist at your feet" can only ever be judged from the **lower part of the view**, where the bottom row of the 3-D view is a 29° downward ray meeting the floor ~84 units ahead. Accept when: the near floor in the bottom third reads mistier than the same view before L1e, the far end of the courtyard is **no whiter than before** (that is the whole point of the range term), there is **no line along the skyline** where sky meets a distant wall, and indoors is unchanged from L1b | spot-check |
+| **L1e** | **The floor fog** (§4.3c, DOOM-0272): the second, short-range density term — three new constants, a third addend in the march's `sigma`, and the matching second addend in the sky closed form (§4.6a). **Outdoor half only**; the indoor half rides on L1d's seep, so this row lands *before* L1c and L1d — the letters are identifiers, not a sequence. | **The camera is yaw-only — there is no looking down** (`camUp` is world +Z at `r_vulkan.cpp` `RecordRtTrace`), so "mist at your feet" can only ever be judged from the **lower part of the view**, where the bottom row of the 3-D view is a 29° downward ray meeting the floor ~84 units ahead. Accept when: the near floor in the bottom third reads mistier than the same view before L1e, the far end of the courtyard is **no whiter than before** (that is the whole point of the range term), there is **no line along the skyline** where sky meets a distant wall, and indoors is unchanged from L1b | spot-check |
 | **L2** *(shipped 544ae84 — the ray is superseded by L2b)* | **Sky shafts:** add `kSunDir` + the sky-visibility test per sample + HG phase. Shipped with an ambient/directional **split** (`kSkyAmbientFrac`), not the outright replacement §4.4(a) originally specified, and far over budget — the ray alone is **19× the rest of the fog** and about **4× the whole ≤ 15 % gate** (§6) — L2b replaces the per-sample ray with a load-time field. | A doorway/sky-hole open to sky throws a visible slanted beam; closed rooms stay clear; the beam moves correctly as the camera orbits | no — L2b carries the gate |
 | **L2b** | **The sun-clearance field** (§4.4's 2026-07-30 amendment, DOOM-0289): delete L2's per-sample sun ray; widen the seep field `RG16F → RGBA16F` with the `zLo`/`zHi` interval; build it in `RB_BuildSeepField`; widen and split DOOM-0281's re-flood (and fix its upload gate). **A pure perf change with a look-identity requirement** — it is not a new layer. | The shafts are **where they were before** (the field and the beam must agree about `kSunDir`); the doorway beam still reads; a building in the open still shadows the air beside it; **the sun ray's 13.6 ms is gone** and the whole fog is back inside the ≤ 15 % gate; a door opening updates its shaft within Q30's rebuild cadence (same frame on the full re-flood path), and **a lift moving between two open heights updates it too** (the clearance is height-keyed, so DOOM-0281's flip detector alone is not enough); `-rtverify` green | **yes** — the regression it exists to fix |
 | **L3** | **Height pooling + torch shafts:** height-based density (per-sample floor reference — `pc.fogFloorZ` outdoors, the camera's floor indoors, **never** `hitP.z`; §4.3 / Q3); a per-cell torch list baked onto the seep grid at level load (≤ `kFogLightsPerCell` lights, ranked by unoccluded contribution and sight-tested), read by one indexed lookup per march sample — **no runtime emitter scan** (§4.4(b)). | Fog settles low into a floor layer; a torch in a dark room glows its surrounding air; dynamic/muzzle/flashlight do **not** scatter | no |
@@ -2131,10 +2128,10 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
 - **INV-5:** The two runtime values ride **`misc6.z` (fog strength) + `misc6.w`
   (haze density)** — the **last two free components** of the 240-byte
   `RtPushConstants`. This feature adds **no** struct growth and does **not** append
-  `misc7`; the C++ struct, its `static_assert` (`r_vulkan.cpp:7405`), `pcr.size`
-  (`:2368`), and the GLSL push block stay at 240 B. **But the gate is mirrored, not
+  `misc7`; the C++ struct, its `static_assert` (`r_vulkan.cpp` `RecordRtTrace`), `pcr.size`
+  (`CreateComputeLayout`), and the GLSL push block stay at 240 B. **But the gate is mirrored, not
   shared:** `svgf_composite.comp` has its own 120-byte `SvgfPC` and no `misc6`, so L1
-  copies `rb_fog` into its free `misc3.y` (`r_vulkan.cpp:7589`; read at
+  copies `rb_fog` into its free `misc3.y` (`r_vulkan.cpp` `RecordRtTrace`; read at
   `svgf_composite.comp:100`/`:128`). An implementer who plumbs only `misc6.z` gets a
   megakernel that marches and a composite that never folds. *Falsifiable:* the 240-byte
   `static_assert` still compiles, `pcr.size` is unchanged, and `rb_fog` is greppable at **both**
@@ -2150,7 +2147,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   golden test for *this* claim: `-shotcompare` renders the Ultra-RT view only and
   cannot exercise the raster path — that gate is INV-8's, below. The claim is instead
   falsifiable **by diff**: no raster or Classic source file is touched.) The fog lanes sit
-  beyond the 184-byte `-rtverify` prefix (`r_vulkan.cpp:6858`), so **`-rtverify` is
+  beyond the 184-byte `-rtverify` prefix (`r_vulkan.cpp` `RB_RtVerify`), so **`-rtverify` is
   unaffected**; the headless verify mode (5), the debug views (1–3), and RT-off (0)
   are untouched.
 - **INV-8:** Every fog cost is **`rb_fog`-gated** — `rb_fog == 0` skips the march
@@ -2158,7 +2155,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   today **by construction** (like INV-7 — no golden needed). Two *distinct*
   `-shotcompare` roles, not to be conflated: **(a)** the DOOM-0208 canonical config
   pins effect toggles to their **shipped defaults** (`rb_detile=2, rb_filth=1,
-  rb_wet=1`, `r_vulkan.cpp:8212`), so when fog ships it pins `rb_fog` to *its*
+  rb_wet=1`, `r_vulkan.cpp` `RB_Vulkan_Present`), so when fog ships it pins `rb_fog` to *its*
   shipped default (§5) and the golden is **re-blessed *with* subtle fog** — the gate
   then guards the fog *look* (exactly how DOOM-0183 re-blessed for wet). **(b)** The
   fog-*off* byte-identity is structural; if an empirical check is wanted, a temporary
@@ -2349,7 +2346,7 @@ reasoning stays there.
 - **Q5 (phase):** Henyey–Greenstein forward-bias vs isotropic — a shaft-shape tune
   (L2/L5).
 - **Q6 (denoise path):** position-guided bilateral upsample (cheap, self-contained) vs
-  routing the fog channel through the a-trous passes (`r_vulkan.cpp:7564`). Start
+  routing the fog channel through the a-trous passes (`r_vulkan.cpp` `RecordRtTrace`). Start
   bilateral;
   escalate if the fog crawls (L5).
 - **Q7 (hell-haze tuning):** the v1 hell rule (§4.5: Inferno E≥3 / DOOM-II map≥20 /

@@ -200,7 +200,7 @@ today. The whole block is Ultra-RT-only by construction.
 
 - **Nukage and lava get a guaranteed, constant material emissive `Le`** — a fixed
   green for nukage (`kNukageLe`), orange for lava (`kLavaLe`) — **forced** for the
-  allow-listed flats in `ComputeMaterialEmissive` (`r_vulkan.cpp:4371`), written
+  allow-listed flats in `ComputeMaterialEmissive` (`r_vulkan.cpp`), written
   into `g.matEmissive[id]`. This is a **new forced-constant path**, *not* the
   existing `derive_material_le` fallback: that routine's `allowFaint`
   (DOOM-0157, `emissive_derive.h`) is **conditional** (it returns 0 unless the
@@ -305,7 +305,7 @@ should not undulate like a deep pool).
   `misc`, `misc4`, `misc5` are fully assigned, and `misc2.z`/`.w` — despite the
   **stale** "z,w reserved" comment at `pathtrace.comp:254` — actually carry the
   muzzle-flash strobe (`misc2.z`, read in `muzzleFlashDelta`, `pathtrace.comp:405`)
-  and the flashlight toggle (`misc2.w`, `flashlightDelta`, `:432`); `r_vulkan.cpp:6382`
+  and the flashlight toggle (`misc2.w`, `flashlightDelta`, `:432`); `r_vulkan.cpp` `RtPushConstants`
   labels them correctly. `misc3` is verify-only (0 in display modes), and overloading
   it with display data would repeat exactly this stale-comment trap — so it is **not**
   reused. Hence a genuinely new lane:
@@ -317,11 +317,11 @@ should not undulate like a deep pool).
   - Appended so it respects std430 **16-byte alignment** (a `uvec4` at the current
     216-byte tail is not 16-aligned, so alignment padding is required — the exact
     resulting size, e.g. ~240 B, is pinned at implementation, not asserted here) and
-    sits **after** the 184-byte `-rtverify` range (`RtPC == 184`, `r_vulkan.cpp:5902`)
+    sits **after** the 184-byte `-rtverify` range (`RtPC == 184`, `r_vulkan.cpp` `RB_RtVerify`)
     so verify is unaffected. Update in lockstep — the C++ struct + its `static_assert`
-    (currently `216`, `r_vulkan.cpp:6396`), the `pcr.size` range (currently `216`,
-    `r_vulkan.cpp:2201`), and the GLSL `layout(push_constant)` — staying within the
-    **256-byte** device limit (`r_vulkan.cpp:2197`).
+    (currently `216`, `r_vulkan.cpp` `RtPushConstants`), the `pcr.size` range (currently `216`,
+    `r_vulkan.cpp` `CreateComputeLayout`), and the GLSL `layout(push_constant)` — staying within the
+    **256-byte** device limit (`kRtPushBytes` in `r_vulkan.cpp`).
   - **What the toggle gates:** `rb_wet` gates only the **shader-side, view/time**
     layers — sheen (§4.4) + ripples (§4.5) + puddle wet (§4.6). It **cannot**
     disable the glow/cast-light (§4.3): that `Le` is CPU-built into
@@ -426,7 +426,7 @@ L4. Between L3 and L4 the glint is static — expected, mirroring DOOM-0181's
   despite the stale `pathtrace.comp:254` comment; `misc3` is verify-only and not
   reused). The lane is std430-16-byte-aligned (needs alignment padding past the
   216-byte tail), sits beyond the 184-byte `-rtverify` prefix so verify is
-  unaffected, and stays within the 256-byte device limit (`r_vulkan.cpp:2195-2201`).
+  unaffected, and stays within the 256-byte device limit (`kRtPushBytes` in `r_vulkan.cpp`).
   The C++ struct, `static_assert`, `pcr.size`, and GLSL block update in lockstep.
   (Contrast DOOM-0181 INV-9, which needed no per-frame runtime value at all.)
 - **INV-7:** Cast-light reuses the existing NEE emitter path
