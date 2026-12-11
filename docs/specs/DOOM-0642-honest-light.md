@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # DOOM-0642 — Honest light: every lit thing is lit by a source the player can find
 
-**Status:** building; B1 and B2 built (2026-11-21), B3 built (2026-11-27), B4 and B5 built (2026-12-10).
+**Status:** building; B1 and B2 built (2026-11-21), B3 built (2026-11-27), B4 and B5 built (2026-12-10), B6 built (2026-12-11).
 **Kind:** feature.
 **Source:** ROADMAP DOOM-0642 (user requests 2026-11-20).
 **Delivers:** DOOM-0209 (candles and candelabra cast light), as its first stage.
@@ -145,7 +145,10 @@ vertices.
   Built: per pixel went over the budget at the crowd, so `mesh.vert` lights each Thing's
   vertices through `formulas/raster_lights.glsl`, which `mesh.frag` shares for walls. The
   crowd spot is E1M5 x 624 y 1184 facing 90.
-- **B6** — the weapon; the rasterised muzzle flash.
+- **B6** — the weapon; the rasterised muzzle flash. Built: `mesh.vert` lights the weapon at
+  the eye, found by position as B5's Things are, in both views (the traced view now builds
+  the light grid too). In the rasterised view `BuildRasterPointLights` adds the flash as a
+  moving light while `extralight` is set; the grid header's `RG_FLASH` names it, and the weapon skips it.
 - **B7** — sheets of today against stage 3 for the user. On the user's yes: the removal, the
   amendments in section 12.
 

@@ -66,6 +66,33 @@ const int FLAG_SPRITE   = 0x4;   // matches RB_MESH_SPRITE in r_mesh.h
 const int FLAG_EMISSIVE = 0x20;  // matches RB_MESH_EMISSIVE: a sprite that is itself a light
 const int FLAG_MODEL    = 0x400; // matches RB_MESH_MODEL: a triangle of a pickup's model
 
+// DOOM-0642 B5/B6: a Thing's bounce and point light at pos, into vThingGi and vThingLit.
+// A billboard faces every light; anything else takes the Lambert term. noFlash leaves out
+// the muzzle flash (the grid's RG_FLASH light).
+void thingLight(vec3 pos, vec3 nrm, bool billboard, bool noFlash)
+{
+    vThingGi = giIrradianceAt(pc.probes, pos, nrm);
+    LightsRO L = pc.lights;
+    if (L.u[RG_ON] == 0u)
+        return;
+    const uint flash = noFlash ? L.u[RG_FLASH] : 0u;   // its dynamic index + 1; 0 none
+    RasterCell cl    = rasterCellAt(L, pos.xy);
+    vec2       wallP = pos.xy + nrm.xy * RASTER_POLAR_NBIAS;
+    vec3 plight = vec3(0.0), ppool = vec3(0.0), plamp = vec3(0.0);
+    for (uint k = 0u; k < cl.ns + cl.nd; k++)
+    {
+        if (k >= cl.ns && L.u[cl.dIdx + (k - cl.ns)] + 1u == flash)
+            continue;
+        vec3  dir, lit;
+        float reach, pool;
+        if (!rasterLightAt(L, cl, k, pos, wallP, dir, lit, reach, pool))
+            continue;
+        float ndl = billboard ? 1.0 : max(dot(nrm, dir), 0.0);
+        rasterLightSort(lit * ndl, reach, pool, plight, ppool, plamp);
+    }
+    vThingLit = rasterLightMix(plight, ppool, plamp);
+}
+
 void main()
 {
     // The weapon overlay (FLAG_PSPRITE) and the full-screen sky backdrop
@@ -99,34 +126,22 @@ void main()
 
     // DOOM-0642 B5 (spec 4.2): a monster, item or model takes the bounce and the point
     // lights a wall takes, here at its vertices so a screen-filling monster costs a few
-    // vertices, not every pixel. Not the weapon (FLAG_PSPRITE), and not a sprite that is
-    // itself a light: its own light would light it. A billboard's normal faces the eye
-    // (r_mesh.c sprite_quad) and it has no real one, so it faces every light; a model's
-    // vertex has its own normal and takes the Lambert term.
+    // vertices, not every pixel. Not a sprite that is itself a light: its own light would
+    // light it. A billboard's normal faces the eye (r_mesh.c sprite_quad) and it has no
+    // real one, so it faces every light; a model's vertex has its own normal and takes the
+    // Lambert term.
     vThingGi  = vec3(0.0);
     vThingLit = vec3(0.0);
-    if ((inFlags & (FLAG_SPRITE | FLAG_PSPRITE | FLAG_EMISSIVE)) == FLAG_SPRITE &&
-        pc.probeCount > 0u)
+    if (pc.probeCount > 0u)
     {
-        vec3 nrm = normalize(inNormal);
-        vThingGi = giIrradianceAt(pc.probes, inPos, nrm);
-        LightsRO L = pc.lights;
-        if (L.u[RG_ON] != 0u)
-        {
-            const bool billboard = (inFlags & FLAG_MODEL) == 0;
-            RasterCell cl    = rasterCellAt(L, inPos.xy);
-            vec2       wallP = inPos.xy + nrm.xy * RASTER_POLAR_NBIAS;
-            vec3 plight = vec3(0.0), ppool = vec3(0.0), plamp = vec3(0.0);
-            for (uint k = 0u; k < cl.ns + cl.nd; k++)
-            {
-                vec3  dir, lit;
-                float reach, pool;
-                if (!rasterLightAt(L, cl, k, inPos, wallP, dir, lit, reach, pool))
-                    continue;
-                float ndl = billboard ? 1.0 : max(dot(nrm, dir), 0.0);
-                rasterLightSort(lit * ndl, reach, pool, plight, ppool, plamp);
-            }
-            vThingLit = rasterLightMix(plight, ppool, plamp);
-        }
+        if ((inFlags & (FLAG_SPRITE | FLAG_PSPRITE | FLAG_EMISSIVE)) == FLAG_SPRITE)
+            thingLight(inPos, normalize(inNormal), (inFlags & FLAG_MODEL) == 0, false);
+        // DOOM-0642 B6: the weapon is lit as a sprite standing where the player stands, at
+        // the eye. Its normal for the bounce points back at the camera, the side of the gun
+        // the player sees. Not by the muzzle flash, which would flood the gun it comes
+        // from; the torch's cone skips the weapon in mesh.frag.
+        else if ((inFlags & FLAG_PSPRITE) != 0)
+            thingLight(vec3(pc.eyeX, pc.eyeY, pc.eyeZ), -vec3(cos(pc.yaw), sin(pc.yaw), 0.0),
+                       true, true);
     }
 }

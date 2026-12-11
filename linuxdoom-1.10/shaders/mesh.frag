@@ -24,8 +24,8 @@ layout(location = 4) flat in int vFlags;
 layout(location = 5) noperspective in vec2  vScreenUV;   // [0,1] across the frame (sky only)
 layout(location = 6) in float vDist;       // world distance camera->fragment
 layout(location = 7) in vec3  vWorldPos;   // world position (DOOM-0044 flashlight)
-// DOOM-0642 B5: a Thing's bounce (times albedo and GI_BOUNCE_STRENGTH) and point light
-// (times albedo), from mesh.vert; zero on everything else.
+// DOOM-0642 B5/B6: a Thing's or the weapon's bounce (times albedo and GI_BOUNCE_STRENGTH)
+// and point light (times albedo), from mesh.vert; zero on everything else.
 layout(location = 8) in vec3  vThingGi;
 layout(location = 9) in vec3  vThingLit;
 
@@ -497,8 +497,8 @@ void main()
     // term SSAO occludes; an earlier Lambert key light here was dropped as unfaithful (see
     // the DOOM-0069 note above). Both factors are at most 1, so the max is BASE_SECTOR_DIM.
     float sect = horrorSectorShade(vLight) * distLight * BASE_SECTOR_DIM;
-    // DOOM-0642's test switch: no sector light, except on the weapon, which nothing else
-    // lights, and on a sprite that is itself a light, unless its glow is off too.
+    // DOOM-0642's test switch: no sector light, except on the weapon, which keeps it until
+    // stage 3, and on a sprite that is itself a light, unless its glow is off too.
     const uint lightOff = uint(shadow.misc.y + 0.5);
     const bool glowOff  = (lightOff & 2u) != 0u;
     const int  keepSect = glowOff ? FLAG_PSPRITE : (FLAG_PSPRITE | FLAG_EMISSIVE);
@@ -634,7 +634,8 @@ void main()
     // out at its vertices by mesh.vert (zero when it takes none), all DIRECT like the rest of
     // its shade. Per vertex, not per pixel: per pixel cost a screen-filling monster about
     // 6 % of Solid's frame against a 5 % budget (spec 6).
-    if ((vFlags & FLAG_SPRITE) != 0)
+    // B6: the weapon too, lit at the eye.
+    if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE)) != 0)
         direct += albedo * (GI_BOUNCE_STRENGTH * vThingGi + vThingLit);
 
 #ifndef SINGLE_TARGET

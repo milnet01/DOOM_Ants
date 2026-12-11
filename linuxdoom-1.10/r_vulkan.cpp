@@ -4646,8 +4646,8 @@ static float RippleSeconds()
 // source, so a look capture shows what the real emitters alone give. Dropped: the sector
 // light on world surfaces and on sprites that are not lights themselves (with the muzzle
 // flash's whole-view lift, which rides it) in the rasterised view; the ambient floor and
-// the goo puddles' glow in the traced one. Kept: the weapon, which nothing else lights, and
-// the baked bounce, sky fill included. Changes nothing unless passed.
+// the goo puddles' glow in the traced one. Kept: the weapon's sector light, which stage 3
+// removes, and the baked bounce, sky fill included. Changes nothing unless passed.
 //
 // `-skyonly` (user, 2026-11-21) goes further, to see the game lit by the sky alone: it
 // implies -sourcedlight, builds no emitter list (so no point light, no NEE, and a bake
@@ -8308,8 +8308,15 @@ static const float    RASTER_LIGHT_CLUSTER = 128.0f;
 enum : uint32_t {
     RG_ORIGIN_X, RG_ORIGIN_Y, RG_INV_CELL, RG_W, RG_H, RG_IDX,
     RG_STATIC_LIGHTS, RG_CELLS, RG_DYN_LIGHTS, RG_DYN_CELLS, RG_DYN_IDX,
-    RG_STATIC_POLAR, RG_DYN_POLAR, RG_ON
+    RG_STATIC_POLAR, RG_DYN_POLAR, RG_ON, RG_FLASH
 };
+// DOOM-0642 B6: RG_FLASH is the muzzle flash's index among the moving lights plus one, 0
+// when the player is not firing. It sits where pathtrace.comp's muzzleFlashDelta puts it,
+// MUZZLE_FORWARD ahead of the eye and MUZZLE_DROP below (shader_mirror_test checks both),
+// in its FLASH_COLOR.
+static const float    MUZZLE_FORWARD = 24.0f;
+static const float    MUZZLE_DROP    = 8.0f;
+static const float    RASTER_FLASH_COLOR[3] = { 1.0f, 0.85f, 0.6f };
 // DOOM-0482: a pickup's raster light reaches this far (world units), so it lights the
 // floor around it and not a wall a few steps away. E1M2's Soulsphere stands about 115
 // units from a brown wall it used to turn purple.
@@ -9395,7 +9402,7 @@ static void UpdateStaticLightGrid()
 // only when it changed since this slot last held it; the moving lights (lamps, torches,
 // pickups, fireballs: one light per emitter record, as before) are listed each frame in
 // the cells their range reaches.
-void BuildRasterPointLights()
+void BuildRasterPointLights(bool withFlash)
 {
     if (!g.lightMapped || g.probeCount == 0)
         return;
@@ -9435,6 +9442,25 @@ void BuildRasterPointLights()
         const float z = (r[2] + r[5] + r[8]) * (1.0f / 3.0f);
         PackRasterLight(g.rasterDynRec, x, y, z, range, col, reach);
         g.rasterDynL2.push_back(lgrid::Light2D{ x, y, range });
+    }
+    // DOOM-0642 B6 (spec 4.2): while the player fires, the muzzle flash is one more moving
+    // light, at full strength for A_Light1 and twice it for A_Light2 (extralight 1 or 2
+    // light segments; r_backend.c scales them by 16/255). It lights the room, so no pool.
+    // withFlash is false in the traced view, whose own flash lights the world and where
+    // only the weapon, which skips the flash, reads the grid.
+    uint32_t flashTag = 0u;
+    const float flashLevel = withFlash ? g.lastView.extralight * (255.0f / 16.0f) : 0.0f;
+    if (flashLevel > 0.0f)
+    {
+        float col[3];
+        for (int k = 0; k < 3; k++)
+            col[k] = RASTER_FLASH_COLOR[k] * flashLevel;
+        const float range = lgrid::RasterLightRange(std::max(col[0], std::max(col[1], col[2])));
+        const float x = g.lastView.x + std::cos(g.lastView.angle) * MUZZLE_FORWARD;
+        const float y = g.lastView.y + std::sin(g.lastView.angle) * MUZZLE_FORWARD;
+        PackRasterLight(g.rasterDynRec, x, y, g.lastView.z - MUZZLE_DROP, range, col, 0.0f);
+        g.rasterDynL2.push_back(lgrid::Light2D{ x, y, range });
+        flashTag = (uint32_t)g.rasterDynL2.size();
     }
     // Their polar wall maps (spec 4.4) and cell lists. Both follow only the lights, the
     // walls and the static lists, and frames outnumber tics while the lights move once a
@@ -9535,7 +9561,25 @@ void BuildRasterPointLights()
     hd[RG_STATIC_POLAR]  = H + g.rasterPolarAt;
     hd[RG_DYN_POLAR]     = dPolar;
     hd[RG_ON]            = 1u;
+    hd[RG_FLASH]         = flashTag;
     std::memcpy(out, hd, sizeof hd);
+}
+
+// The mesh push block's floats 24..30: the probe, triSs and light buffers by device address
+// (8-byte aligned at float 24/26/28) and the probe count (float 30). Zero addresses and count
+// when the bake is absent (non-RT GPU), so mesh.vert and mesh.frag fall back to the plain
+// sector-lit look. The count is gated on all three addresses so the shaders' probeCount > 0
+// guard never dereferences an unbound buffer.
+static void PushBakeAddrs(float pcData[32])
+{
+    uint64_t probeAddr = (g.probeBuf && g.probeCount) ? BufferAddress(g.probeBuf) : 0;
+    uint64_t triSsAddr = (g.triSsBuf && g.probeCount) ? BufferAddress(g.triSsBuf) : 0;
+    uint64_t lightAddr = (g.lightBuf && g.probeCount) ? BufferAddress(g.lightBuf) : 0;
+    uint32_t probeN    = (probeAddr && triSsAddr && lightAddr) ? g.probeCount : 0u;
+    std::memcpy(&pcData[24], &probeAddr, sizeof(uint64_t));
+    std::memcpy(&pcData[26], &triSsAddr, sizeof(uint64_t));
+    std::memcpy(&pcData[28], &lightAddr, sizeof(uint64_t));
+    std::memcpy(&pcData[30], &probeN,    sizeof(uint32_t));
 }
 
 // (Re)create the fog-light buffer and point set 0's binding 6 at it. `cells` is the seep
@@ -12020,9 +12064,16 @@ static bool RecordWipeCapture()
         VkDescriptorSet worldDs[2] = { g.ds, g.shadowDs };
         vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 g.pipelineLayout, 0, 2, worldDs, 0, nullptr);
+        // DOOM-0642 B6: without the bake's buffers (floats 24..30). That frame's light
+        // buffer is rewritten, and may be regrown, by the next frame's build while this
+        // replay can still be reading it, and a level load frees all three. Zero addresses
+        // and count are the "no bake" state: the gun takes its sector light alone here.
+        float pc[32];
+        std::memcpy(pc, g.lastWeaponPc, sizeof pc);
+        std::memset(&pc[24], 0, 7 * sizeof(float));
         vkCmdPushConstants(g.cmd, g.pipelineLayout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, sizeof g.lastWeaponPc, g.lastWeaponPc);
+                           0, sizeof pc, pc);
         VkDeviceSize off = 0;
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.rtWeaponPipeline);
         vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.lastWeaponBuf, &off);
@@ -12137,16 +12188,13 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
                             g.pipelineLayout, 0, 2, worldDs, 0, nullptr);
 
     // Player weapon: a screen-space psprite (NDC, MVP skipped by mesh.vert) drawn with
-    // the world pipeline, so it needs the same push constants -- only the muzzle-flash
-    // brighten + material-id offsets actually affect a psprite, but mirror the raster
-    // weapon draw so the gun renders identically in Solid and Ultra.
+    // the world pipeline, so it needs the same push constants: the muzzle-flash brighten,
+    // the material-id offsets, and (DOOM-0642 B6) the bake's buffers, which light the gun
+    // at the eye as in the rasterised view.
     if (drawWeapon)
     {
-        // DOOM-0390: every float of the layout's range, not the first 24. mesh.frag
-        // statically uses the probe/triSs/light addresses and probeCount in floats
-        // 24..30; the raster arm writes them, this arm did not, and the command buffer
-        // is reset every frame, so they were undefined here. Zero addresses and a zero
-        // probeCount are the "no bake" state the shader already handles.
+        // DOOM-0390: every float of the layout's range, not the first 24: the command
+        // buffer is reset every frame, so an unwritten float is undefined.
         float pcData[32] = {};
         static_assert(sizeof pcData == sizeof g.lastWeaponPc, "the mesh push block (INV-9)");
         std::memcpy(pcData, g.viewProj, 16 * sizeof(float));
@@ -12158,6 +12206,7 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
         std::memcpy(&pcData[21], &g.matNumWall, sizeof(int));
         std::memcpy(&pcData[22], &g.matNumFlat, sizeof(int));
         pcData[23] = rb_flashlight ? 1.0f : 0.0f;   // inert here (psprite skips the cone)
+        PushBakeAddrs(pcData);   // DOOM-0642 B6: the weapon's bounce and point lights
         // DOOM-0455: the weapon is drawn after the blit, so nothing run on the traced
         // image reaches it; it takes the powerup here. The debug views (rb_rtdebug 1..4)
         // get neither powerup, but still draw the weapon, so they push none.
@@ -12356,7 +12405,7 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
                 g.worldEmitDirty = false;
             }
             BuildDynamicEmitters();     // refill g.emitBuf (static + emissive sprites)
-            BuildRasterPointLights();   // -> g.lightBuf (the light grid's cell lists)
+            BuildRasterPointLights(true);   // -> g.lightBuf (the light grid's cell lists)
             if (cprof) g.cpuBuildMs[1] += CpuNowMs() - tL0;   // emitter refill + point-light cull
         }
     }
@@ -12397,6 +12446,9 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         BuildDynamicEmitters();
         UpdateStaticLightGrid();    // DOOM-0653: the NEE cell lists follow the static set
         BuildNeeLists();
+        // DOOM-0642 B6: the weapon is drawn rasterised over the trace and takes the light
+        // grid's point lights, so the grid follows this frame's moving lights here too.
+        BuildRasterPointLights(false);
     }
 
     if (doReheight)
@@ -13119,20 +13171,8 @@ extern "C" void RB_Vulkan_Present(void)
         std::memcpy(&pcData[21], &g.matNumWall, sizeof(int));
         std::memcpy(&pcData[22], &g.matNumFlat, sizeof(int));
         pcData[23] = rb_flashlight ? 1.0f : 0.0f;   // DOOM-0044 raster flashlight cone
-        // DOOM-0170 L1a/L1b: baked-probe indirect bounce + per-subsector point lights in
-        // the raster path. Pass the probe, triSs and light buffers by device address
-        // (8-byte aligned at float 24/26/28) and the probe/subsector count (float 30).
-        // Zero addr/count when the bake is absent (non-RT GPU) so mesh.frag falls back to
-        // the plain sector-lit look. probeCount is gated on all three addrs so mesh.frag's
-        // probeCount>0 guard never dereferences an unbound buffer.
-        uint64_t probeAddr = (g.probeBuf && g.probeCount) ? BufferAddress(g.probeBuf) : 0;
-        uint64_t triSsAddr = (g.triSsBuf && g.probeCount) ? BufferAddress(g.triSsBuf) : 0;
-        uint64_t lightAddr = (g.lightBuf && g.probeCount) ? BufferAddress(g.lightBuf) : 0;
-        uint32_t probeN    = (probeAddr && triSsAddr && lightAddr) ? g.probeCount : 0u;
-        std::memcpy(&pcData[24], &probeAddr, sizeof(uint64_t));
-        std::memcpy(&pcData[26], &triSsAddr, sizeof(uint64_t));
-        std::memcpy(&pcData[28], &lightAddr, sizeof(uint64_t));
-        std::memcpy(&pcData[30], &probeN,    sizeof(uint32_t));
+        // DOOM-0170 L1a/L1b: baked-probe indirect bounce + the light grid's point lights.
+        PushBakeAddrs(pcData);
         // DOOM-0455: invulnerability / the visor (float 31), for the visor in mesh.frag.
         const uint32_t fixedMode = (uint32_t)g.lastView.fixedMode;
         std::memcpy(&pcData[31], &fixedMode, sizeof(uint32_t));

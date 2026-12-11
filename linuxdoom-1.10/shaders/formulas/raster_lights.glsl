@@ -17,7 +17,7 @@ layout(buffer_reference, scalar) readonly buffer LightsRO { uint u[]; };
 const uint RG_ORIGIN_X = 0u, RG_ORIGIN_Y = 1u, RG_INV_CELL = 2u, RG_W = 3u, RG_H = 4u,
            RG_IDX = 5u, RG_STATIC_LIGHTS = 6u, RG_CELLS = 7u, RG_DYN_LIGHTS = 8u,
            RG_DYN_CELLS = 9u, RG_DYN_IDX = 10u, RG_STATIC_POLAR = 11u, RG_DYN_POLAR = 12u,
-           RG_ON = 13u;
+           RG_ON = 13u, RG_FLASH = 14u;
 
 // DOOM-0170 L1b point-light dials (§6 seeds; §9 Q1/Q4 tuning). RADIUS is the half-bright
 // distance (world units) and MUST equal light_grid.h's RASTER_LIGHT_RADIUS, which sets

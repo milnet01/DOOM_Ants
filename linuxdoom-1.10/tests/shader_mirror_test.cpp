@@ -19,6 +19,9 @@
 //     range is derived from: a mismatch ends lights where they are still bright.
 //     And the polar wall map's RASTER_POLAR_BINS, _NBIAS and _SOFT (B2): a bin-count
 //     mismatch reads every wall map at the wrong angle.
+//   - DOOM-0642 B6: the muzzle flash's place, MUZZLE_FORWARD and MUZZLE_DROP in
+//     pathtrace.comp and r_vulkan.cpp. A mismatch lights the rasterised room from a
+//     different point than the traced one.
 //   - the powerup mode codes, RB_FIXED_* in fixed_colormap.h and
 //     formulas/fixed_colormap.glsl, and RB_INVERSECOLORMAP against p_user.c's
 //     INVERSECOLORMAP (DOOM-0455 INV-2). A mismatch shows the wrong powerup, or
@@ -219,7 +222,7 @@ int main()
             ++word; ++seen;
             p = q;
         }
-        check_eq_int(seen, 14, "the RG_* header has 14 words on the C side");
+        check_eq_int(seen, 15, "the RG_* header has 15 words on the C side");
     }
 
     // DOOM-0653: the NEE cell lists' global share and buffer layout, which
@@ -253,6 +256,9 @@ int main()
     // DOOM-0273 INV-10: the misc7 lane and the ShadowUbo flags, by member order.
     const std::string pt = slurp(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
     check(!pt.empty(), "pathtrace.comp is readable");
+    // DOOM-0642 B6: the rasterised muzzle flash stands where the traced one does.
+    same(pt, "MUZZLE_FORWARD", vk, "MUZZLE_FORWARD");
+    same(pt, "MUZZLE_DROP",    vk, "MUZZLE_DROP");
     const auto glslPc = members(pt, "layout(push_constant) uniform PC");
     const auto cPc    = members(vk, "struct RtPushConstants");
     std::printf("  [INV-10] PC tail: glsl \"%s\" c \"%s\"\n",
