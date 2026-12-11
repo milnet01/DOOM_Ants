@@ -13425,8 +13425,12 @@ Work only a maintainer sees: duplication, dead code, static analysis that covers
 nothing, documents that contradict the code, and the harnesses that make a
 defect visible before a player finds it.
 
-- 📋 [DOOM-0125] **Sweep dangling sub-section citations into DOOM-0009-performance.md (flat-list doc).**
+- ✅ [DOOM-0125] **Sweep dangling sub-section citations into DOOM-0009-performance.md (flat-list doc).**
   Per the DOOM-0092 cold-eyes loops. docs/research/DOOM-0009-performance.md uses flat numbered lists under ## 2 / ## 3 (no Sec.2.x/3.x sub-anchors). The DOOM-0009 spec (and the original DOOM-0092 draft) cite broken anchors like 'perf Sec.2.5'/'Sec.2.7'. Sweep all docs citing the perf doc and rewrite to 'Sec.2 item N' / 'Sec.3 idea N'.
+  2026-12-11: the remaining § 2.x / § 3.x citations were inside
+  DOOM-0009-performance.md itself; rewritten as § 2 item N / § 3 idea N.
+  No other document cites a sub-section of it (the DOOM-0009 spec's
+  loop-log line is history).
   **Layman:** Several docs point at section numbers that don't exist in the performance research file -- fix the broken internal references.
   Kind: doc-fix.
   Source: research-2026-06-29 DOOM-0092 cold-eyes.

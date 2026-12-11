@@ -163,10 +163,10 @@ generic techniques because they use information the engine already has.
 6. **Emissive strength from the palette, precomputed once.** Per-texture emissive
    weight = mean linear luminance of its palette colours above a threshold,
    computed at atlas-build time (we already scan PLAYPAL there). No per-frame cost;
-   feeds both the REJECT light set (§3.1) and the material sidecar.
+   feeds both the REJECT light set (§3 idea 1) and the material sidecar.
 
-The strongest three — **static bake (§1)**, **sector-keyed cache (§3.2)**, and
-**REJECT light culling (§3.1)** — together make the steady-state frame cost a
+The strongest three — **static bake (§1)**, **sector-keyed cache (§3 idea 2)**, and
+**REJECT light culling (§3 idea 1)** — together make the steady-state frame cost a
 lookup, with rays spent only on the dynamic delta. Recommend the spec build
 around them rather than around a generic per-pixel full-GI path tracer.
 
@@ -208,16 +208,16 @@ numerical shading curves route through the Vestige Formula Workbench at
 1. **Migrate atlas → bindless** materials (`VK_EXT_descriptor_indexing`, core 1.2)
    — RT hit shaders index a global texture table; carries over the R8-index + LUT
    decode, vertex plumbing, staging upload.
-2. **Static BLAS + TLAS** (§2 — the AS-discipline survey item); white-furnace test
+2. **Static BLAS + TLAS** (§2 item 5, the AS-discipline survey item); white-furnace test
    the AS + intersection.
 3. **Direct lighting only:** NEE + MIS + RR + firefly clamp + NaN guards via
-   ray-query, REJECT-culled light set (§3.1). Reference-image regression.
-4. **Static GI bake** into the sector-keyed cache (§1, §3.2) at level load.
+   ray-query, REJECT-culled light set (§3 idea 1). Reference-image regression.
+4. **Static GI bake** into the sector-keyed cache (§1, §3 idea 2) at level load.
 5. **Dynamic delta:** muzzle-flash analytic light + ray-traced dynamic shadows,
-   gated on activity (§3.3), composited over the baked static.
-6. **Half-res indirect + A-SVGF** (§2.1, §2.2); then **FSR2** (§2.6).
-7. **Perf pass to the 60 FPS floor**; reassess the runtime hash cache (§2.4) and
-   optional ReSTIR GI / post-flash ray boost (§2.8) against measured noise.
+   gated on activity (§3 idea 3), composited over the baked static.
+6. **Half-res indirect + A-SVGF** (§2 items 1 and 2); then **FSR2** (§2 item 6).
+7. **Perf pass to the 60 FPS floor**; reassess the runtime hash cache (§2 item 4) and
+   optional ReSTIR GI / post-flash ray boost (§2 item 8) against measured noise.
 
 ### Key sources
 - AMD GI-1.0 (MIT reference, world cache) <https://gpuopen.com/download/GPUOpen2022_GI1_0.pdf> · arXiv <https://arxiv.org/pdf/2310.19855>
