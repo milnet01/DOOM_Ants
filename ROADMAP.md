@@ -16550,6 +16550,11 @@ against.
 
 - 📋 [DOOM-0058] **Replace the per-material manual sub-allocator with VMA.**
   DOOM-0009 build step 1 backs all N bindless material images with ONE device allocation, binding each at a manually-aligned offset (r_vulkan.cpp UploadAtlas). That keeps the allocation count at 1 (clear of the driver's per-allocation limit on large WADs) but is a minimal hand-rolled sub-allocator. Swap it for the Vulkan Memory Allocator (VMA) when the AS/buffer allocations of later build steps arrive, so all GPU memory goes through one battle-tested allocator. No behaviour change; robustness + less bespoke code.
+  2026-12-11: skipped in the fix queue pending the user's call;
+  recommended drop. The engine makes a few dozen allocations against a
+  4096 driver limit, the hand-rolled HD sub-allocator works, and the
+  switch touches every GPU resource (about 200 call sites in
+  r_vulkan.cpp) for no visible or measured gain.
   **Layman:** Tidy up how the game reserves video memory for textures so it scales to big mods.
   Kind: refactor.
   Source: in-session-2026-06-25 DOOM-0009 build step 1 increment 2.
@@ -16575,8 +16580,29 @@ against.
   Validated (2026-06-29): apples-to-apples at a CONSTANT 50% render scale, the same light-heavy library view went from ~20s fps (pre-cull) to 35-42 fps (post-cull, 7ac4a13) on the RX 6600 — roughly 1.6-1.9x. (NB: the earlier 8-9 fps figure was at 100% scale, so an 8-9 -> 40 comparison conflates the resolution drop with the optimization and is NOT the cull's doing.) Post-cull breakdown @50%: megakernel ~14 ms, denoise+taau ~8.5 ms, sprites/blit <0.6 ms; omni count 22-36 of ~104-118 total emitters. Clean same-scale 100% re-profile confirms the cull: megakernel ~80-110 ms -> ~54-65 ms (~1.5x), frame 8-9 -> 10-11 fps; denoise+taau unchanged at ~36 ms (the cull doesn't touch it). The ~1.5x megakernel ratio holds at both 50% and 100%. KEY FINDING: at 100% the SVGF denoiser is a ~36 ms slab (~37% of frame) and is now the second hotspot; it scales ~linearly with render pixels (~8.5 ms at 50%). Next levers (all visible quality tradeoffs, tune with user): trim SVGF a-trous 5->3/4 (cuts the denoiser slab); reduce static NEE_SAMPLES 6->4; the RGP VGPR/occupancy pass for the residual megakernel cost.
   Follow-ons shipped (b85d640): (1) default the upscaler to TAAU @ 50% render scale (was off/100%) so Ultra boots playable (~35-42 fps) instead of ~8 fps at native — defaults only affect fresh configs, saved settings untouched, still adjustable in Options->Renderer. (2) trimmed SVGF a-trous 5->4 (dropped the coarsest, least-visible pass) to shave the denoiser slab. Deliberately did NOT cut NEE samples too (fewer samples + lighter denoiser fight each other). Pending play-test: confirm fresh-config Ultra boots at 50%, and that the 5->4 denoiser change shows no visible quality regression + re-profile denoise+taau.
   Validated (2026-06-29): the 5->4 a-trous trim is quality-free — user reports no visible change, denoise+taau dropped ~8.5 -> ~7.5 ms @50%, frame now ~37-46 fps in the library view. Quick-win phase done. Current @50% budget: megakernel ~15 ms (now the clear #1), denoise ~7.5 ms, fixed <0.7 ms. Hitting a locked 60 (~16.6 ms budget) needs a structural change, not micro-trims: ReSTIR DI (DOOM-0092 research) to cut the megakernel's many-light NEE cost; RGP VGPR/occupancy pass (needs AMD profiler on-HW); or FSR3 frame-gen (DOOM-0088, gated on DOOM-0048). Stopping perf micro-opt here unless asked.
+  2026-12-11: measured without RGP via RADV_DEBUG=shaderstats
+  (MESA_SHADER_CACHE_DISABLE=true; kit Scratchpad d0090/stats.sh, E1M1
+  Ultra traced). The megakernel (largest compute pipeline, about 10,800
+  instructions) uses 96 VGPRs, no spills, so 10 waves per SIMD; its
+  pre-scheduling pressure is 83 VGPRs. 12 waves needs 80 or fewer. A
+  second 96-VGPR compute kernel (pre-sched 79) is also at 10.
+  2026-12-11: occupancy does limit the megakernel. A/B (Scratchpad
+  d0090: an unused-in-practice shared-memory pad forcing 5 waves/SIMD
+  instead of 10; two interleaved runs an arm, E1M1 Ultra traced, render
+  scale 50): megakernel 3.08/3.11 ms at 10 waves vs 4.81/4.81 ms at 5.
+  Next: cut the peak demand from 83 to 80 or less so ACO can schedule 12
+  waves.
+  2026-12-11, peak hunt (ACO_DEBUG=liveinfo
+  RADV_DEBUG=shaders,shaderstats via d0090/stats.sh RD=/AD=): at HEAD
+  the 81-83 VGPR peaks sit at the head of marchFog's loop in mode 6,
+  where the whole PrimaryHit record is live because the fog is marched
+  BEFORE the shading. Moving the march after the shading (scratch only)
+  RAISED pre-sched demand to 87, with the peak inside the shading, so it
+  was not kept. Next: attribute the shading peak to source, e.g. build
+  variants with one lighting term compiled out and read Pre-Sched VGPRs,
+  before any rewrite.
 
-- 🚧 [DOOM-0091] **Compact the BLAS and rebuild the TLAS on the compute queue (RT acceleration-structure best practice).**
+- ✅ [DOOM-0091] **Compact the BLAS and rebuild the TLAS on the compute queue (RT acceleration-structure best practice).**
   From the 2026-06-28 verified research (§1b). BLAS compaction (build with VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR -> query compacted size -> compact) typically saves 20-50% AS memory. Rebuild the small TLAS each frame on the COMPUTE queue (AMD guidance) rather than the graphics queue. The current transform-only door/lift refit (ALLOW_UPDATE) is validated and stays — but note the hard limit: transitioning a primitive active<->inactive cannot be done by update and forces a full rebuild (relevant if a sector ever culls geometry in/out). Counterpoint to weigh on-HW (Intel): a budgeted full per-frame TLAS rebuild can be more frame-time-stable than relying on updates. Cited: AMD GPUOpen RDNA guide; Khronos Vulkan RT best-practices; Vulkan AS spec.
   **Layman:** Shrink the ray-tracing data structures (20-50% less GPU memory) and rebuild them on a cheaper queue.
   Kind: perf.
@@ -16589,9 +16615,23 @@ against.
   compaction query pool, no compute-queue build, no update/refit path. We
   are ahead of them here, so this item has to be designed against the
   Vulkan spec and vendor guidance rather than copied.
+  2026-12-11: the deferred half closes on its own condition. Measured
+  (Scratchpad d0090/prof.sh, Ultra traced, render scale 50, rt_profile):
+  the whole per-frame AS update (seep refresh + door refit + sprite BLAS
+  + TLAS build) averages 0.37 ms on E1M1 and 0.33 ms on DOOM II MAP29,
+  against a megakernel of 3.2-3.8 ms. Moving the TLAS build to a compute
+  queue could hide only part of that, and needs a second queue and
+  cross-queue ownership transfers. BLAS compaction (the first half)
+  shipped 2026-06-29.
 
-- 📋 [DOOM-0107] **Sprites: unit-quad BLAS + per-instance transforms instead of a per-frame triangle-soup rebuild.**
+- 🚫 [DOOM-0107] **Sprites: unit-quad BLAS + per-instance transforms instead of a per-frame triangle-soup rebuild.**
   DOOM-0100 shipped world sprites as a triangle-soup BLAS rebuilt every frame (simplest reuse of RB_BuildSprites). The DOOM-0008/0009 spec's design is one unit-quad BLAS reused via per-instance billboard transforms (TLAS instance update, no per-frame BLAS build) — cheaper. Switch to it if the per-frame sprite-BLAS build measures costly in the perf pass. Same on-screen result.
+  2026-12-11: dropped on its own condition (switch only if the per-frame
+  sprite-BLAS build measures costly). Measured (Scratchpad d0090:
+  crowd.py adds 2000 imps to DOOM II MAP01; prof.sh, Ultra traced): the
+  whole AS-update bucket goes 0.26 -> 0.40 ms and the frame 206 -> 192
+  fps. Per-instance transforms would also put 2000 instances in the
+  TLAS, so the saving is not even certain.
   **Layman:** A faster way to feed the on-screen monsters/items to the ray tracer each frame.
   Kind: perf.
   Source: in-session-2026-06-29.
