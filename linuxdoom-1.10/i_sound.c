@@ -415,16 +415,9 @@ static void I_SetChanVolPan(int channel, int vol, int sep)
 }
 
 //
-// Starting a sound means adding it
-//  to the current list of active sounds
-//  in the internal channels.
-// As the SFX info struct contains
-//  e.g. a pointer to the raw data,
-//  it is ignored.
-// As our sound handling does not handle
-//  priority, it is ignored.
-// Pitching (that is, increased speed of playback)
-//  is set, but currently not used by mixing.
+// Starts effect `id` on a free mixer channel and returns its handle, or -1.
+// `pitch` picks the pre-resampled chunk (pitch >> 4 selects a bucket, built by
+// I_BuildPitched); `priority` is unused.
 //
 int
 I_StartSound
@@ -834,9 +827,8 @@ void I_PlaySong(int handle, int looping)
   song_t* s = song_for(handle);
   if (!s)
     return;
-  // -1 loops forever; 1 plays the song once.
-  // DOOM-0165: log a start failure (a cold SDL_mixer/FluidSynth warm-up can fail
-  // the very first play after launch); s_sound.c retries via I_QrySongPlaying.
+  // -1 loops forever; 1 plays the song once. A failed start is logged; s_sound.c
+  // retries it (S_StartMusicInfo).
   if (Mix_PlayMusic(s->music, looping ? -1 : 1) < 0)
     fprintf(stderr, "I_PlaySong: could not start music (%s)\n", Mix_GetError());
   // DOOM-0047: re-apply the music volume AFTER starting playback. SDL2_mixer's
@@ -847,9 +839,8 @@ void I_PlaySong(int handle, int looping)
   I_SetMusicVolume(snd_MusicVolume);
 }
 
-// DOOM-0165: report whether the given song is actually playing. Used by
-// s_sound.c to confirm a music-start took hold; a cold FluidSynth warm-up can
-// fail the first start after launch, in which case the caller retries.
+// Non-zero if the given song is actually playing; S_StartMusicInfo uses it to
+// confirm a start took hold.
 int I_QrySongPlaying(int handle)
 {
   song_t* s = song_for(handle);

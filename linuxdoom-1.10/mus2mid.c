@@ -63,7 +63,9 @@ static const unsigned char midiheader[] =
     0x00, 0x00, 0x00, 0x06, // Header size
     0x00, 0x00,             // MIDI type (0)
     0x00, 0x01,             // Number of tracks
-    0x00, 0x46,             // Resolution
+    0x00, 0x46,             // Resolution: 70 ticks per beat. No tempo event is
+                            // written, so MIDI's default 120 BPM gives MUS's
+                            // 140 ticks per second; change the two together.
     'M', 'T', 'r', 'k',     // Start of track
     0x00, 0x00, 0x00, 0x00  // Placeholder for track length
 };

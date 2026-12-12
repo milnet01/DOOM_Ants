@@ -243,9 +243,7 @@ typedef enum
 
 
 //
-// Power up durations,
-//  how many seconds till expiration,
-//  assuming TICRATE is 35 ticks/second.
+// Power up durations in tics: seconds * TICRATE.
 //
 typedef enum
 {

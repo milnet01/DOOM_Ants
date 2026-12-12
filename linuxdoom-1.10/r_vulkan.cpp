@@ -7079,7 +7079,8 @@ static VkPipeline CreateMenuQuadPipeline(const unsigned char* fragSpv, unsigned 
 void CreateTextResources()
 {
     // Glyph pixel height scaled to the display so text stays crisp at any resolution (~24 at
-    // 1080p, ~48 at 2160p), floored at 24 so low-res stays legible.
+    // 1080p, ~48 at 2160p), floored at 24 so low-res stays legible. Classic's
+    // I_BakeClassicMenuFont uses the same rule; change both together.
     int px = (int)g.extent.height / 45;
     if (px < 24) px = 24;
     rb_atlas_font_t& menuFont = *mt_font();

@@ -268,12 +268,9 @@ void PacketGet (void)
 	return;
     }
 
-    // DOOM-0386: that bounds numtics against the ARRAY and not against the bytes
-    // this datagram actually carried. recvfrom's count was in `c`, which the copy
-    // loop then reused as its counter, so nothing downstream could compare them;
-    // it is kept in `received`. A 9-byte packet declaring 12 tics copied ~95 bytes of uninitialised
-    // stack into netbuffer->cmds, and from there into netcmds[][] as movement,
-    // buttons and consistancy -- from an unauthenticated UDP peer.
+    // Drop a packet that holds fewer bytes than its numtics declares, or the
+    // missing commands would be copied from uninitialised stack. recvfrom's
+    // count is kept in `received` because the copy loop reuses `c`.
     if (!NetPacketHoldsTics (received, netbuffer->numtics,
 			     (int)offsetof(doomdata_t, cmds),
 			     (int)sizeof(sw.cmds[0])))

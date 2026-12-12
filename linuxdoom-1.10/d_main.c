@@ -263,17 +263,11 @@ void D_Display (void)
 	    redrawsbar = true;
 	if (inhelpscreensstate && !inhelpscreens)
 	    redrawsbar = true;              // just put away the help screen
-	// In a 3D back-end the compositor reads the whole paletted screens[0]
-	// each frame but only keys the 3D view rect transparent; the status-bar
-	// region is otherwise only diff-drawn, so stale menu pixels painted over
-	// it last frame are never erased and ghost through (DOOM-0050). Force a
-	// full status-bar refresh in 3D so its background repaints and clears them.
-	// Classic blits the whole screen, so it needs no force.
-	// Force a full status-bar repaint in 3D (the compositor reads the whole
-	// HUD each frame) and, in any mode, while a menu is or was just open --
-	// otherwise menu text drawn over the status bar isn't erased when the
-	// menu closes (DOOM-0053). This only repaints the HUD; it does NOT touch
-	// the view-resize/border path that crashed earlier (DOOM-0055).
+	// The status bar is diff-drawn, so pixels drawn over it are not erased
+	// unless it is fully repainted. Force that always in the 3D back-ends,
+	// whose compositor reads the whole of screens[0] each frame (stale menu
+	// pixels would ghost through), and in any mode while a menu is or was
+	// just open. This repaints only the HUD, not the view border.
 	ST_Drawer (viewheight == 200,
 		   redrawsbar || rendermode != RB_CLASSIC
 		   || menuactive || menuactivestate);
@@ -912,9 +906,11 @@ static void D_WriteLastGame (const char* iwadpath)
 
 //
 // IdentifyVersion
-// Checks availability of IWAD files by name,
-// to determine whether registered/commercial features
-// should be executed (notably loading PWAD's).
+// Picks the IWAD, adds it with D_AddFile and sets gamemode. The first match wins:
+// -iwad <file>; a -shdev / -regdev / -comdev developer setup; the game last
+// loaded (D_ReadLastGame); then the first known IWAD name found in DOOMWADDIR
+// (French DOOM II also sets language). Also sets basedefault, the config path:
+// ~/.doomrc from $HOME, or the developer setups' default.cfg.
 //
 void IdentifyVersion (void)
 {
@@ -1325,9 +1321,9 @@ void FindResponseFile (void)
 	    indexinfile++;  // SKIP PAST ARGV[0] (KEEP IT)
 	    do
 	    {
-		// DOOM-0254: the rebuilt argv holds MAXARGVS entries; a
-		// response file with more tokens than that used to write past
-		// it. Two slots are reserved below for the trailing args.
+		// The rebuilt argv holds MAXARGVS entries, and the `index`
+		// arguments that followed the response file are appended after
+		// its tokens, so leave room for them.
 		if (indexinfile + index >= MAXARGVS)
 		    I_Error ("FindResponseFile: response file has more than "
 			     "%d arguments", MAXARGVS);

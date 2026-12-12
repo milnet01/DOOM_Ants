@@ -251,10 +251,6 @@ static void I_ToggleRtView(void)
     }
 }
 
-// Reads the open gamepad once per tic and feeds DOOM's input: an ev_joystick
-// for buttons + turn + forward (reused for menu navigation), plus synthetic
-// strafe / Escape key edges for what the two-axis contract can't carry.
-//
 // DOOM-0287: true when this run must ignore the keyboard, mouse and gamepad entirely,
 // and must not hold the pointer. Two reasons, and the second is why it is a flag rather
 // than a property of the capture modes alone:
@@ -287,6 +283,10 @@ static boolean I_InputDisabled(void)
     return cached ? true : false;
 }
 
+// Reads the open gamepad once per tic and feeds DOOM's input: an ev_joystick
+// for buttons + turn + forward (reused for menu navigation), plus synthetic
+// strafe / Escape key edges for what the two-axis contract can't carry.
+// Reads nothing while I_InputDisabled() is true.
 static void I_PollGamepad(void)
 {
     event_t	event;
@@ -901,13 +901,11 @@ void I_UpdateNoBlit (void)
 // Classic never builds one, so the equivalent is the SDL backbuffer, read after the
 // frame is composed and before it is presented.
 //
-// Without this the flag was a silent no-op here -- and a silent no-op is worse than
-// an error, because an automated run then finds whatever PNG was already on disk and
-// reports a stale frame as this run's result. That is not hypothetical: it produced a
-// wrong "Classic shows the same seam" reading during the DOOM-0180 investigation.
+// Without it the flag would do nothing here, and an automated run would read
+// whatever PNG was already on disk as this run's frame.
 //
-// F12 still routes Classic to G_ScreenShot's .pcx (I_HandleKey); that is the
-// interactive path and unchanged. This is the scriptable one, and it writes the same
+// F12 routes Classic to G_ScreenShot's .pcx (I_GetEvent's SDL_KEYDOWN case); that
+// is the interactive path. This is the scriptable one, and it writes the same
 // dev-shots/shot-NNNN.png every other tier writes so one harness covers all three.
 //
 static void I_DevShotClassic (void)
@@ -1074,8 +1072,10 @@ static SDL_Texture* I_MenuTexture(const unsigned char* rgba, int w, int h)
     return t;
 }
 
-// Bake the font at the 3D tiers' size rule for the current image rectangle and
-// upload it, replacing any earlier bake. Skipped when the glyph size has not
+// Bake the font for the current image rectangle and upload it, replacing any
+// earlier bake. The glyph size (rectangle height / 45, at least 24 px) is the rule
+// the 3D tiers use in r_vulkan.cpp's CreateTextResources; change both together.
+// Skipped when the glyph size has not
 // changed, so a resize that keeps the height costs nothing. A failed re-bake
 // keeps the previous font; a failed first bake leaves the ready flag clear, so
 // the menu falls back to the bitmap skin.
@@ -1442,15 +1442,7 @@ static void CreateSoftwareWindow(void)
     if (!renderer)
 	I_Error("I_InitGraphics: could not create renderer: %s", SDL_GetError());
 
-    // Present with authentic DOOM pixel aspect (DOOM-0147). The framebuffer is
-    // SCREENWIDTH x SCREENHEIGHT of square pixels, but DOOM's true display
-    // stretched the 200 scanlines ~1.2x vertically. So the logical height is a
-    // fixed SCREENHEIGHT*6/5 (= 400*1.2 = 480) regardless of width, and the
-    // logical width is the runtime SCREENWIDTH. At 4:3 (SCREENWIDTH 640) this is
-    // 640x480 -- identical to the old SCREENWIDTH*3/4 form. On a widescreen build
-    // SCREENWIDTH is larger, so the logical area matches the display aspect and
-    // fills the monitor edge-to-edge with MORE level shown (Hor+), no stretch.
-    I_SetAspect();		// DOOM-0147 Part C: 4:3 present, or fill-stretch per pref
+    I_SetAspect();		// DOOM's pixel aspect, or fill-stretch per preference
 
     texture = SDL_CreateTexture(renderer,
 	SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,

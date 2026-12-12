@@ -17,10 +17,7 @@
 // $Log:$
 //
 // DESCRIPTION:
-//	Main loop menu stuff.
-//	Random number LUT.
-//	Default Config File.
-//	PCX Screenshots.
+//	Bounding boxes: clear a fixed-point box, grow one to take in a point.
 //
 //-----------------------------------------------------------------------------
 

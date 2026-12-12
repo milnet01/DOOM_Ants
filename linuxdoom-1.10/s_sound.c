@@ -103,12 +103,10 @@ typedef struct
 // the set of channels available
 static channel_t*	channels;
 
-// These are not used, but should be (menu).
-// Maximum volume of a sound effect.
-// Internal default is max out of 0-15.
+// Maximum volume of a sound effect, 0-15 (menu and config).
 int 		snd_SfxVolume = 15;
 
-// Maximum volume of music. Useless so far.
+// Music volume, 0-15 (menu and config).
 int 		snd_MusicVolume = 15; 
 
 
@@ -119,18 +117,14 @@ static boolean		mus_paused;
 // music currently being played
 static musicinfo_t*	mus_playing=0;
 
-// DOOM-0165: a music-start can silently fail once on a cold launch while
-// SDL_mixer/FluidSynth warms its soundfont (an immediate relaunch always works,
-// because the second launch hits a warm cache). Rather than leave the title
-// silent -- and rather than let the engine believe silence is "playing" -- we
-// keep the requested track pending and re-attempt it a few times a short wait
-// apart, mirroring what that manual relaunch does. Cleared on success or an
-// explicit S_StopMusic.
+// A music start that did not take hold is retried up to MUS_RETRY_MAX times,
+// MUS_RETRY_DELAY_MS apart; why is in S_StartMusicInfo's header.
 static musicinfo_t*	mus_pending=0;
 static int		mus_pending_looping;
 static int		mus_pending_at_ms;	// I_GetTimeMS() when the retry is due
 static int		mus_retries_left;
 #define MUS_RETRY_MAX		4
+#define MUS_RETRY_DELAY_MS	400
 
 // DOOM-0675: a song with no lump, or one I_RegisterSong refused (no MIDI
 // support, not MUS data), fails the same way every time. Remembered, so it is
@@ -140,7 +134,6 @@ static boolean		mus_unplayable[NUMMUSIC];
 // DOOM-0675: with no audio device every effect is "not pre-cached", and the
 // warning below printed once per sound played. Once is enough.
 static boolean		warned_uncached;
-#define MUS_RETRY_DELAY_MS	400
 
 // following is set
 //  by the defaults code in M_misc:
@@ -170,7 +163,7 @@ S_AdjustSoundParams
 
 void S_StopChannel(int cnum);
 
-// DOOM-0165: shared music-start (register + play + verify + cold-start retry).
+// Shared music start: register, play, verify, retry.
 static void S_StartMusicInfo(musicinfo_t* music, int looping);
 
 
@@ -391,7 +384,7 @@ S_StartSoundAtVolume
   if (sfx->lumpnum < 0)
     sfx->lumpnum = I_GetSfxLumpNum(sfx);
 
-#ifndef SNDSRV
+#ifndef SNDSERV
   // cache data if necessary
   if (!sfx->data && !warned_uncached)
   {
@@ -694,13 +687,13 @@ void S_StartMusic(int m_id)
 
 //
 // S_StartMusicInfo
-// DOOM-0165: the one place music is registered + played, shared by S_ChangeMusic
-// and the cold-start retry in S_UpdateSounds. Resolves the lump, registers and
-// plays the song, then verifies it actually started (I_QrySongPlaying). If it
-// did not -- an SDL_mixer/FluidSynth cold warm-up can fail the first start after
-// launch -- it undoes the half-done start, leaves mus_playing NULL (so nothing
-// treats the silence as "playing"), and schedules a short retry. mus_retries_left
-// (armed by the original S_ChangeMusic request) bounds the attempts.
+// The one place music is registered and played, shared by S_ChangeMusic and the
+// retry in S_UpdateSounds. Resolves the lump, registers and plays the song, then
+// checks it actually started (I_QrySongPlaying). SDL_mixer/FluidSynth can fail the
+// first start after a cold launch while it loads its soundfont, so a start that
+// did not take hold is undone, mus_playing stays NULL (silence is never treated
+// as "playing"), and a retry is scheduled. mus_retries_left, armed by
+// S_ChangeMusic, bounds the attempts; S_StopMusic cancels a pending one.
 //
 static void S_StartMusicInfo(musicinfo_t* music, int looping)
 {
@@ -726,7 +719,7 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
 	lump = W_CheckNumForName(namebuf);
 	if (lump < 0)
 	{
-	    fprintf(stderr, "S_ChangeMusic: no %s lump; no music for it\n",
+	    fprintf(stderr, "S_StartMusicInfo: no %s lump; no music for it\n",
 		    namebuf);
 	    mus_unplayable[music - S_music] = true;
 	    mus_pending = 0;
@@ -780,13 +773,13 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
 	mus_pending = music;
 	mus_pending_looping = looping;
 	mus_pending_at_ms = I_GetTimeMS() + MUS_RETRY_DELAY_MS;
-	fprintf(stderr, "S_ChangeMusic: music did not start; retrying in "
+	fprintf(stderr, "S_StartMusicInfo: music did not start; retrying in "
 		"%d ms (%d attempt(s) left)\n", MUS_RETRY_DELAY_MS, mus_retries_left);
     }
     else
     {
 	mus_pending = 0;
-	fprintf(stderr, "S_ChangeMusic: music failed to start after %d attempts\n",
+	fprintf(stderr, "S_StartMusicInfo: music failed to start after %d attempts\n",
 		MUS_RETRY_MAX);
     }
 }

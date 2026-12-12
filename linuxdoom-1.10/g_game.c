@@ -80,14 +80,12 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "demo_bounds.h"
 
 
-// 512 KiB: the save buffer's STARTING size. The original 0x2c000 (180 KiB)
-// was sized for 1997 32-bit structs; on 64-bit every saved pointer field
-// doubles, so a busy stock level's save (mobjs are the bulk, ~700 * ~256 B on
-// DOOM II's biggest maps ≈ 220 KiB) can exceed it. 512 KiB leaves >2x headroom.
+// 512 KiB: the save buffer's STARTING size. id's 0x2c000 (176 KiB) was sized
+// for 32-bit structs; on 64-bit every saved pointer field doubles, and the
+// mobjs alone on DOOM II's biggest maps (~700 * ~256 B) come to about 175 KiB.
 //
-// It is not a limit. DOOM-0374 made every write in G_DoSaveGame ask P_SaveRoom
-// first, and DOOM-0421 made P_SaveRoom grow the buffer when a write does not
-// fit, so a large PWAD's save regrows past this rather than being refused.
+// It is not a limit: every write in G_DoSaveGame asks P_SaveRoom first, which
+// grows the buffer when the write does not fit.
 #define SAVEGAMESIZE	0x80000
 #define SAVESTRINGSIZE	24
 
@@ -274,9 +272,8 @@ static int G_CycleWeaponSlot (player_t* p, int from, int dir)
 
 //
 // G_BuildTiccmd
-// Builds a ticcmd from all of the available inputs
-// or reads it from the demo buffer.
-// If recording a demo, write it out
+// Builds a ticcmd from all of the available inputs. Demo playback and
+// recording happen in G_Ticker, not here.
 //
 void G_BuildTiccmd (ticcmd_t* cmd)
 {
@@ -383,7 +380,8 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	dclicks = 0;                   
     } 
 
-    // chainsaw overrides
+    // Number key N asks for weapontype_t N-1; P_PlayerThink may swap in
+    // the chainsaw or the super shotgun.
     for (i=0 ; i<NUMWEAPONS-1 ; i++)
 	if (gamekeydown['1'+i])
 	{
@@ -463,9 +461,8 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	} 
     } 
  
-    // User request 2026-07-01: the mouse turns only -- vertical motion no longer
-    // walks the player forward/back (the arrow keys / WASD handle movement). Mouse X
-    // still turns, or strafes while the strafe modifier is held. (Was: forward += mousey.)
+    // The mouse turns, or strafes while the strafe modifier is held. Its vertical
+    // motion does not move the player; the keys do that.
     if (strafe)
 	side += mousex*2;
     else
@@ -1603,9 +1600,9 @@ void G_DoLoadGame (void)
 	G_RefuseLoad ();
 	return;
     }
+    // skip the description field
     save_p += SAVESTRINGSIZE;
 
-    // skip the description field
     memset (vcheck,0,sizeof(vcheck));
     sprintf (vcheck,"version %i",VERSION);
     if (strncmp ((char *)save_p, vcheck, VERSIONSIZE))
