@@ -114,6 +114,7 @@ _Static_assert (RADIATIONPAL < PALETTE_COUNT,
 #define ST_NUMFACES \
           (ST_FACESTRIDE*ST_NUMPAINFACES+ST_NUMEXTRAFACES)
 
+// ST_loadGraphics loads each pain level's faces in this order.
 #define ST_TURNOFFSET		(ST_NUMSTRAIGHTFACES)
 #define ST_OUCHOFFSET		(ST_TURNOFFSET + ST_NUMTURNFACES)
 #define ST_EVILGRINOFFSET		(ST_OUCHOFFSET + 1)
@@ -181,7 +182,10 @@ _Static_assert (RADIATIONPAL < PALETTE_COUNT,
 #define ST_KEY2X			239
 #define ST_KEY2Y			191
 
-// Ammunition counter.
+// Ammunition counter. The rows follow the STBAR art: bullets, shells,
+// rockets, cells, top to bottom. The widgets are indexed by ammotype_t
+// (clip, shell, cell, missile), so slot 2 (cells) is the bottom row and
+// slot 3 (rockets) the row above it. The max-ammo column below matches.
 #define ST_AMMO0WIDTH		3
 #define ST_AMMO0HEIGHT		6
 #define ST_AMMO0X			288
@@ -645,6 +649,12 @@ ST_Responder (event_t* ev)
 	else
 	  plyr->message = STSTR_NCOFF;
       }
+      // The else-if chain stops at the first cheat a key completes. The
+      // checks start again here, so the 'behold?' loop and the chain below
+      // see every key. cht_CheckCheat also advances each cheat's typed-so-far
+      // state, so moving a check into or out of a chain changes which typed
+      // sequences match.
+
       // 'behold?' power-up cheats
       for (i=0;i<6;i++)
       {
@@ -761,14 +771,14 @@ int ST_calcPainOffset(void)
 {
     int		health;
     static int	lastcalc;
-    static int	oldhealth = -1;
+    static int	lasthealth = -1;	// the health lastcalc was worked out for
     
     health = plyr->health > 100 ? 100 : plyr->health;
 
-    if (health != oldhealth)
+    if (health != lasthealth)
     {
 	lastcalc = ST_FACESTRIDE * (((100 - health) * ST_NUMPAINFACES) / 101);
-	oldhealth = health;
+	lasthealth = health;
     }
     return lastcalc;
 }
@@ -779,28 +789,40 @@ int ST_calcPainOffset(void)
 // nothing of higher priority holds the face; from highest:
 //  dead > evil grin (new weapon) > hurt by another > hurt by yourself >
 //  rapid fire > god mode or invulnerability > looking around (the default)
+// Each check is guarded by its own priority: it runs while priority <= it.
 //
+enum
+{
+    ST_PRI_GOD		= 4,	// god mode or invulnerability
+    ST_PRI_RAPIDFIRE	= 5,
+    ST_PRI_HURTSELF	= 6,	// hurt by yourself, a small hit
+    ST_PRI_HURT		= 7,	// hurt by another, or by yourself with a big hit
+    ST_PRI_EVILGRIN	= 8,	// picked up a new weapon
+    ST_PRI_DEAD		= 9
+};
+
 void ST_updateFaceWidget(void)
 {
     int		i;
     angle_t	badguyangle;
     angle_t	diffang;
+    boolean	turnright;
     static int	lastattackdown = -1;
-    static int	priority = 0;
+    static int	priority = 0;	// 0: looking around
     boolean	doevilgrin;
 
-    if (priority < 10)
+    if (priority <= ST_PRI_DEAD)
     {
 	// dead
 	if (!plyr->health)
 	{
-	    priority = 9;
+	    priority = ST_PRI_DEAD;
 	    st_faceindex = ST_DEADFACE;
 	    st_facecount = 1;
 	}
     }
 
-    if (priority < 9)
+    if (priority <= ST_PRI_EVILGRIN)
     {
 	if (plyr->bonuscount)
 	{
@@ -818,7 +840,7 @@ void ST_updateFaceWidget(void)
 	    if (doevilgrin) 
 	    {
 		// evil grin if just picked up weapon
-		priority = 8;
+		priority = ST_PRI_EVILGRIN;
 		st_facecount = ST_EVILGRINCOUNT;
 		st_faceindex = ST_calcPainOffset() + ST_EVILGRINOFFSET;
 	    }
@@ -826,14 +848,14 @@ void ST_updateFaceWidget(void)
 
     }
   
-    if (priority < 8)
+    if (priority <= ST_PRI_HURT)
     {
 	if (plyr->damagecount
 	    && plyr->attacker
 	    && plyr->attacker != plyr->mo)
 	{
 	    // being attacked
-	    priority = 7;
+	    priority = ST_PRI_HURT;
 	    
 	    if (plyr->health - st_oldhealth > ST_MUCHPAIN)
 	    {
@@ -851,13 +873,13 @@ void ST_updateFaceWidget(void)
 		{
 		    // whether right or left
 		    diffang = badguyangle - plyr->mo->angle;
-		    i = diffang > ANG180; 
+		    turnright = diffang > ANG180; 
 		}
 		else
 		{
 		    // whether left or right
 		    diffang = plyr->mo->angle - badguyangle;
-		    i = diffang <= ANG180; 
+		    turnright = diffang <= ANG180; 
 		} // confusing, aint it?
 
 		
@@ -869,7 +891,7 @@ void ST_updateFaceWidget(void)
 		    // head-on    
 		    st_faceindex += ST_RAMPAGEOFFSET;
 		}
-		else if (i)
+		else if (turnright)
 		{
 		    // turn face right
 		    st_faceindex += ST_TURNOFFSET;
@@ -883,20 +905,20 @@ void ST_updateFaceWidget(void)
 	}
     }
   
-    if (priority < 7)
+    if (priority <= ST_PRI_HURTSELF)
     {
 	// getting hurt because of your own damn stupidity
 	if (plyr->damagecount)
 	{
 	    if (plyr->health - st_oldhealth > ST_MUCHPAIN)
 	    {
-		priority = 7;
+		priority = ST_PRI_HURT;
 		st_facecount = ST_TURNCOUNT;
 		st_faceindex = ST_calcPainOffset() + ST_OUCHOFFSET;
 	    }
 	    else
 	    {
-		priority = 6;
+		priority = ST_PRI_HURTSELF;
 		st_facecount = ST_TURNCOUNT;
 		st_faceindex = ST_calcPainOffset() + ST_RAMPAGEOFFSET;
 	    }
@@ -905,7 +927,7 @@ void ST_updateFaceWidget(void)
 
     }
   
-    if (priority < 6)
+    if (priority <= ST_PRI_RAPIDFIRE)
     {
 	// rapid firing
 	if (plyr->attackdown)
@@ -914,7 +936,7 @@ void ST_updateFaceWidget(void)
 		lastattackdown = ST_RAMPAGEDELAY;
 	    else if (!--lastattackdown)
 	    {
-		priority = 5;
+		priority = ST_PRI_RAPIDFIRE;
 		st_faceindex = ST_calcPainOffset() + ST_RAMPAGEOFFSET;
 		st_facecount = 1;
 		lastattackdown = 1;
@@ -925,13 +947,13 @@ void ST_updateFaceWidget(void)
 
     }
   
-    if (priority < 5)
+    if (priority <= ST_PRI_GOD)
     {
 	// invulnerability
 	if ((plyr->cheats & CF_GODMODE)
 	    || plyr->powers[pw_invulnerability])
 	{
-	    priority = 4;
+	    priority = ST_PRI_GOD;
 
 	    st_faceindex = ST_GODFACE;
 	    st_facecount = 1;
@@ -952,18 +974,25 @@ void ST_updateFaceWidget(void)
 
 }
 
+// What the ready-ammo widget shows. A weapon that uses no ammo has am_noammo,
+// one past the end of plyr->ammo[], so it points at a blank number instead.
+static int	st_noammo = NOTANUMBER;
+
+static int* ST_readyAmmo(void)
+{
+    ammotype_t	ammo = weaponinfo[plyr->readyweapon].ammo;
+
+    return ammo == am_noammo ? &st_noammo : &plyr->ammo[ammo];
+}
+
 void ST_updateWidgets(void)
 {
-    static int	largeammo = 1994; // means "n/a"
     int		i;
 
     // must redirect the pointer if the ready weapon has changed.
     //  if (w_ready.data != plyr->readyweapon)
     //  {
-    if (weaponinfo[plyr->readyweapon].ammo == am_noammo)
-	w_ready.num = &largeammo;
-    else
-	w_ready.num = &plyr->ammo[weaponinfo[plyr->readyweapon].ammo];
+    w_ready.num = ST_readyAmmo();
     //{
     // static int tic=0;
     // static int dir=-1;
@@ -994,12 +1023,9 @@ void ST_updateWidgets(void)
 
     // used by the w_armsbg widget
     st_notdeathmatch = !deathmatch;
-    
-    // used by w_arms[] widgets
-    st_armson = st_statusbaron && !deathmatch; 
 
-    // used by w_frags widget
-    st_fragson = deathmatch && st_statusbaron; 
+    // used by w_frags widget (st_armson and st_fragson are set by
+    // ST_drawWidgets, after ST_Drawer has set st_statusbaron)
     st_fragscount = 0;
 
     for (i=0 ; i<MAXPLAYERS ; i++)
@@ -1062,6 +1088,8 @@ void ST_doPaletteStuff(void)
 	palette += STARTBONUSPALS;
     }
 
+    // The radiation suit's tint blinks in its last 4*32 tics: shown while
+    // bit 3 of the time left is set, so 8 tics on, 8 off.
     else if ( plyr->powers[pw_ironfeet] > 4*32
 	      || plyr->powers[pw_ironfeet]&8)
 	palette = RADIATIONPAL;
@@ -1199,7 +1227,10 @@ void ST_loadGraphics(void)
     // status bar background bits
     sbar = (patch_t *) W_CacheLumpName("STBAR", PU_STATIC);
 
-    // face states
+    // face states. Within each pain level the order must match the offsets
+    // at the top of this file: the straight faces, then ST_TURNOFFSET (right,
+    // left), ST_OUCHOFFSET, ST_EVILGRINOFFSET, ST_RAMPAGEOFFSET; ST_FACESTRIDE
+    // faces in all. ST_GODFACE and ST_DEADFACE follow the last pain level.
     facenum = 0;
     for (i=0;i<ST_NUMPAINFACES;i++)
     {

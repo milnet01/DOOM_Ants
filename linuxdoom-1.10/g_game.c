@@ -538,7 +538,7 @@ void G_DoLoadLevel (void)
     levelstarttic = gametic;        // for time calculation
     
     if (wipegamestate == GS_LEVEL) 
-	wipegamestate = -1;             // force a wipe 
+	wipegamestate = GS_FORCEWIPE;
 
     gamestate = GS_LEVEL; 
 

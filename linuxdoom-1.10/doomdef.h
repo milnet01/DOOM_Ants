@@ -149,6 +149,14 @@ typedef enum
     GS_DEMOSCREEN
 } gamestate_t;
 
+// Not a state the game is ever in: setting wipegamestate to it makes it differ
+// from gamestate, which forces a screen wipe on the next draw.
+#define GS_FORCEWIPE	((gamestate_t) -1)
+
+// A number widget holding this value draws nothing (STlib_drawNum,
+// WI_drawNum): the status bar's ready-ammo count for a weapon that uses none.
+#define NOTANUMBER	1994
+
 //
 // Difficulty/skill settings/filters.
 //

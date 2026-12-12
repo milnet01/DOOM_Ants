@@ -254,7 +254,7 @@ extern  FILE*		debugfile;
 extern  boolean         precache;
 
 
-// wipegamestate can be set to -1
+// wipegamestate can be set to GS_FORCEWIPE
 //  to force a wipe on the next draw
 extern  gamestate_t     wipegamestate;
 

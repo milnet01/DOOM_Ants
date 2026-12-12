@@ -47,8 +47,10 @@ static byte*	wipe_scr_end;
 static byte*	wipe_scr;
 
 
+// Transposes a height x width array of 16-bit pixel pairs from rows to
+// columns, so each two-pixel column the melt moves is one contiguous run.
 void
-wipe_shittyColMajorXform
+wipe_toColumnMajor
 ( short*	array,
   int		width,
   int		height )
@@ -85,8 +87,8 @@ wipe_initMelt
     
     // makes this wipe faster (in theory)
     // to have stuff in column-major format
-    wipe_shittyColMajorXform((short*)wipe_scr_start, width/2, height);
-    wipe_shittyColMajorXform((short*)wipe_scr_end, width/2, height);
+    wipe_toColumnMajor((short*)wipe_scr_start, width/2, height);
+    wipe_toColumnMajor((short*)wipe_scr_end, width/2, height);
     
     // setup initial column positions
     // (y<0 => not ready to scroll yet)

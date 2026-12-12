@@ -130,7 +130,7 @@ STlib_drawNum
     V_CopyRect(x, n->y - ST_Y, BG, w*numdigits, h, x + WIDESCREENDELTA, n->y, FG);
 
     // if non-number, do not draw it
-    if (num == 1994)
+    if (num == NOTANUMBER)
 	return;
 
     x = n->x;

@@ -294,7 +294,8 @@ static int		acceleratestage;
 // wbs->pnum
 static int		me;
 
- // specifies current state
+// Which screen is up: StatCount (which runs dm_state, ng_state or sp_state,
+// below, for the game type), ShowNextLoc or NoState.
 static stateenum_t	state;
 
 // contains information passed into intermission
@@ -302,15 +303,19 @@ static wbstartstruct_t*	wbs;
 
 static wbplayerstruct_t* plrs;  // wbs->plyr[]
 
-// used for general timing
+// Countdown for the ShowNextLoc and NoState screens.
 static int 		cnt;  
 
-// used for timing of background animation
+// Tics since the intermission began: paces the background animation and
+// the counting sounds.
 static int 		bcnt;
 
 // signals to refresh everything for one frame
 static int 		firstrefresh; 
 
+// The numbers on screen while they count up to the real totals. cnt_time and
+// cnt_par are single-player only; cnt_pause times the pause between stats on
+// all three stat screens.
 static int		cnt_kills[MAXPLAYERS];
 static int		cnt_items[MAXPLAYERS];
 static int		cnt_secret[MAXPLAYERS];
@@ -361,7 +366,7 @@ static patch_t*		items;
 static patch_t*		frags;
 
 // Time sucks.
-static patch_t*		time;
+static patch_t*		timelabel;
 static patch_t*		par;
 static patch_t*		sucks;
 
@@ -480,15 +485,18 @@ WI_drawOnLnode
 
 
 
+// Only DOOM 1's first three episodes have an animated intermission map.
+static boolean WI_hasAnimatedBack(void)
+{
+    return gamemode != commercial && wbs->epsd <= 2;
+}
+
 void WI_initAnimatedBack(void)
 {
     int		i;
     anim_t*	a;
 
-    if (gamemode == commercial)
-	return;
-
-    if (wbs->epsd > 2)
+    if (!WI_hasAnimatedBack())
 	return;
 
     for (i=0;i<NUMANIMS[wbs->epsd];i++)
@@ -514,10 +522,7 @@ void WI_updateAnimatedBack(void)
     int		i;
     anim_t*	a;
 
-    if (gamemode == commercial)
-	return;
-
-    if (wbs->epsd > 2)
+    if (!WI_hasAnimatedBack())
 	return;
 
     for (i=0;i<NUMANIMS[wbs->epsd];i++)
@@ -544,7 +549,9 @@ void WI_updateAnimatedBack(void)
 		break;
 		
 	      case ANIM_LEVEL:
-		// gawd-awful hack for level anims
+		// Episode 2's animation 7 (three frames, shown when the next
+		// map is E2M9) does not advance while the stats count, so it
+		// first appears, and plays, once the tally is done.
 		if (!(state == StatCount && i == 7)
 		    && wbs->next == a->data1)
 		{
@@ -565,10 +572,7 @@ void WI_drawAnimatedBack(void)
     int			i;
     anim_t*		a;
 
-    if (gamemode == commercial)
-	return;
-
-    if (wbs->epsd > 2)
+    if (!WI_hasAnimatedBack())
 	return;
 
     for (i=0 ; i<NUMANIMS[wbs->epsd] ; i++)
@@ -626,7 +630,7 @@ WI_drawNum
 	n = -n;
 
     // if non-number, do not draw it
-    if (n == 1994)
+    if (n == NOTANUMBER)
 	return 0;
 
     // draw the new number
@@ -664,6 +668,8 @@ WI_drawPercent
 // Display level completion time and par,
 //  or "sucks" message if overflow.
 //
+#define WI_MAXSHOWNTIME		(59*60 + 59)	// 59:59, the longest mm:ss
+
 void
 WI_drawTime
 ( int		x,
@@ -677,7 +683,7 @@ WI_drawTime
     if (t<0)
 	return;
 
-    if (t <= 61*59)
+    if (t <= WI_MAXSHOWNTIME)
     {
 	div = 1;
 
@@ -767,6 +773,8 @@ void WI_drawShowNextLoc(void)
 	    return;
 	}
 	
+	// Index 8 is the secret level (ExM9), off the path between maps:
+	// coming back from it, splat every map before the one being entered.
 	last = (wbs->last == 8) ? wbs->next - 1 : wbs->last;
 
 	// draw a splat on taken cities.
@@ -956,6 +964,16 @@ void WI_updateDeathmatchStats(void)
 
 
 
+// One player's label in the deathmatch table, centred on x, with mark drawn
+// over it for the console player.
+static void WI_drawDMLabel(int x, int y, int i, patch_t* mark)
+{
+    V_DrawPatch(x-SHORT(p[i]->width)/2, y, FB, p[i]);
+
+    if (i == me)
+	V_DrawPatch(x-SHORT(p[i]->width)/2, y, FB, mark);
+}
+
 void WI_drawDeathmatchStats(void)
 {
 
@@ -990,28 +1008,8 @@ void WI_drawDeathmatchStats(void)
     {
 	if (playeringame[i])
 	{
-	    V_DrawPatch(x-SHORT(p[i]->width)/2,
-			DM_MATRIXY - WI_SPACINGY,
-			FB,
-			p[i]);
-	    
-	    V_DrawPatch(DM_MATRIXX-SHORT(p[i]->width)/2,
-			y,
-			FB,
-			p[i]);
-
-	    if (i == me)
-	    {
-		V_DrawPatch(x-SHORT(p[i]->width)/2,
-			    DM_MATRIXY - WI_SPACINGY,
-			    FB,
-			    bstar);
-
-		V_DrawPatch(DM_MATRIXX-SHORT(p[i]->width)/2,
-			    y,
-			    FB,
-			    star);
-	    }
+	    WI_drawDMLabel(x, DM_MATRIXY - WI_SPACINGY, i, bstar);	// column
+	    WI_drawDMLabel(DM_MATRIXX, y, i, star);			// row
 	}
 	else
 	{
@@ -1084,13 +1082,53 @@ void WI_initNetgameStats(void)
 
 
 
+// The netgame screen's four columns, counted in turn at ng_state 2, 4, 6, 8.
+enum { NG_KILLS, NG_ITEMS, NG_SECRET, NG_FRAGS };
+
+static int* const ng_counts[] = { cnt_kills, cnt_items, cnt_secret, cnt_frags };
+
+// What player i's number in column col counts up to.
+static int WI_netTotal(int col, int i)
+{
+    switch (col)
+    {
+      case NG_KILLS:	return (plrs[i].skills * 100) / wbs->maxkills;
+      case NG_ITEMS:	return (plrs[i].sitems * 100) / wbs->maxitems;
+      case NG_SECRET:	return (plrs[i].ssecret * 100) / wbs->maxsecret;
+      default:		return WI_fragSum(i);
+    }
+}
+
+// Steps every player's number in column col by step, stopping each at its
+// total. Returns true while any is still counting.
+static boolean WI_countNetColumn(int col, int step)
+{
+    int		i;
+    int		total;
+    int*	counts = ng_counts[col];
+    boolean	stillticking = false;
+
+    for (i=0 ; i<MAXPLAYERS ; i++)
+    {
+	if (!playeringame[i])
+	    continue;
+
+	counts[i] += step;
+	total = WI_netTotal(col, i);
+
+	if (counts[i] >= total)
+	    counts[i] = total;
+	else
+	    stillticking = true;
+    }
+    return stillticking;
+}
+
 void WI_updateNetgameStats(void)
 {
 
     int		i;
-    int		fsum;
-    
-    boolean	stillticking;
+    int		col;
 
     WI_updateAnimatedBack();
 
@@ -1103,117 +1141,39 @@ void WI_updateNetgameStats(void)
 	    if (!playeringame[i])
 		continue;
 
-	    cnt_kills[i] = (plrs[i].skills * 100) / wbs->maxkills;
-	    cnt_items[i] = (plrs[i].sitems * 100) / wbs->maxitems;
-	    cnt_secret[i] = (plrs[i].ssecret * 100) / wbs->maxsecret;
+	    cnt_kills[i] = WI_netTotal(NG_KILLS, i);
+	    cnt_items[i] = WI_netTotal(NG_ITEMS, i);
+	    cnt_secret[i] = WI_netTotal(NG_SECRET, i);
 
 	    if (dofrags)
-		cnt_frags[i] = WI_fragSum(i);
+		cnt_frags[i] = WI_netTotal(NG_FRAGS, i);
 	}
 	S_StartSound(0, sfx_barexp);
 	ng_state = 10;
     }
 
-    if (ng_state == 2)
+    if (ng_state == 2 || ng_state == 4 || ng_state == 6 || ng_state == 8)
     {
+	col = ng_state/2 - 1;
+
 	if (!(bcnt&3))
 	    S_StartSound(0, sfx_pistol);
 
-	stillticking = false;
-
-	for (i=0 ; i<MAXPLAYERS ; i++)
+	// Percentages count up 2 a tic, frags 1.
+	if (!WI_countNetColumn(col, col == NG_FRAGS ? 1 : 2))
 	{
-	    if (!playeringame[i])
-		continue;
-
-	    cnt_kills[i] += 2;
-
-	    if (cnt_kills[i] >= (plrs[i].skills * 100) / wbs->maxkills)
-		cnt_kills[i] = (plrs[i].skills * 100) / wbs->maxkills;
+	    if (col == NG_FRAGS)
+	    {
+		S_StartSound(0, sfx_pldeth);
+		ng_state++;
+	    }
 	    else
-		stillticking = true;
-	}
-	
-	if (!stillticking)
-	{
-	    S_StartSound(0, sfx_barexp);
-	    ng_state++;
-	}
-    }
-    else if (ng_state == 4)
-    {
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	stillticking = false;
-
-	for (i=0 ; i<MAXPLAYERS ; i++)
-	{
-	    if (!playeringame[i])
-		continue;
-
-	    cnt_items[i] += 2;
-	    if (cnt_items[i] >= (plrs[i].sitems * 100) / wbs->maxitems)
-		cnt_items[i] = (plrs[i].sitems * 100) / wbs->maxitems;
-	    else
-		stillticking = true;
-	}
-	if (!stillticking)
-	{
-	    S_StartSound(0, sfx_barexp);
-	    ng_state++;
-	}
-    }
-    else if (ng_state == 6)
-    {
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	stillticking = false;
-
-	for (i=0 ; i<MAXPLAYERS ; i++)
-	{
-	    if (!playeringame[i])
-		continue;
-
-	    cnt_secret[i] += 2;
-
-	    if (cnt_secret[i] >= (plrs[i].ssecret * 100) / wbs->maxsecret)
-		cnt_secret[i] = (plrs[i].ssecret * 100) / wbs->maxsecret;
-	    else
-		stillticking = true;
-	}
-	
-	if (!stillticking)
-	{
-	    S_StartSound(0, sfx_barexp);
-	    ng_state += 1 + 2*!dofrags;
-	}
-    }
-    else if (ng_state == 8)
-    {
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	stillticking = false;
-
-	for (i=0 ; i<MAXPLAYERS ; i++)
-	{
-	    if (!playeringame[i])
-		continue;
-
-	    cnt_frags[i] += 1;
-
-	    if (cnt_frags[i] >= (fsum = WI_fragSum(i)))
-		cnt_frags[i] = fsum;
-	    else
-		stillticking = true;
-	}
-	
-	if (!stillticking)
-	{
-	    S_StartSound(0, sfx_pldeth);
-	    ng_state++;
+	    {
+		S_StartSound(0, sfx_barexp);
+		// After secrets, skip the frags column and its pause when
+		// this level has no frags.
+		ng_state += (col == NG_SECRET) ? 1 + 2*!dofrags : 1;
+	    }
 	}
     }
     else if (ng_state == 10)
@@ -1437,7 +1397,7 @@ void WI_drawStats(void)
     V_DrawPatch(SP_STATSX, SP_STATSY+2*lh, FB, sp_secret);
     WI_drawPercent(ORIGWIDTH - SP_STATSX, SP_STATSY+2*lh, cnt_secret[0]);
 
-    V_DrawPatch(SP_TIMEX, SP_TIMEY, FB, time);
+    V_DrawPatch(SP_TIMEX, SP_TIMEY, FB, timelabel);
     WI_drawTime(ORIGWIDTH/2 - SP_TIMEX, SP_TIMEY, cnt_time);
 
     if (wbs->epsd < 3)
@@ -1516,12 +1476,130 @@ void WI_Ticker(void)
 
 }
 
-void WI_loadData(void)
+// Episode 2's animation 8 shows animation 4's picture at the same place (see
+// epsd1animinfo) and has no frames of its own in the WAD: it borrows
+// animation 4's, so it loads none and releases none.
+static boolean WI_animBorrowsFrames(int epsd, int j)
+{
+    return epsd == 1 && j == 8;
+}
+
+// The frames of the episode's map animations.
+static void WI_loadAnimFrames(void)
 {
     int		i;
     int		j;
     char	name[40];
     anim_t*	a;
+
+    for (j=0;j<NUMANIMS[wbs->epsd];j++)
+    {
+	a = &anims[wbs->epsd][j];
+	for (i=0;i<a->nanims;i++)
+	{
+	    if (!WI_animBorrowsFrames(wbs->epsd, j))
+	    {
+		sprintf(name, "WIA%d%.2d%.2d", wbs->epsd, j, i);  
+		a->p[i] = W_CacheLumpName(name, PU_STATIC);
+	    }
+	    else
+		a->p[i] = anims[1][4].p[i]; 
+	}
+    }
+}
+
+// The numbers, labels and player marks the stat screens draw.
+static void WI_loadStatGraphics(void)
+{
+    int		i;
+    char	name[40];
+
+    // More hacks on minus sign.
+    wiminus = W_CacheLumpName("WIMINUS", PU_STATIC); 
+
+    for (i=0;i<10;i++)
+    {
+	 // numbers 0-9
+	sprintf(name, "WINUM%d", i);     
+	num[i] = W_CacheLumpName(name, PU_STATIC);
+    }
+
+    // percent sign
+    percent = W_CacheLumpName("WIPCNT", PU_STATIC);
+
+    // "finished"
+    finished = W_CacheLumpName("WIF", PU_STATIC);
+
+    // "entering"
+    entering = W_CacheLumpName("WIENTER", PU_STATIC);
+
+    // "kills"
+    kills = W_CacheLumpName("WIOSTK", PU_STATIC);   
+
+    // "scrt"
+    secret = W_CacheLumpName("WIOSTS", PU_STATIC);
+
+     // "secret"
+    sp_secret = W_CacheLumpName("WISCRT2", PU_STATIC);
+
+    // Yuck. 
+    if (language == french)
+    {
+	// "items"
+	if (netgame && !deathmatch)
+	    items = W_CacheLumpName("WIOBJ", PU_STATIC);    
+  	else
+	    items = W_CacheLumpName("WIOSTI", PU_STATIC);
+    } else
+	items = W_CacheLumpName("WIOSTI", PU_STATIC);
+
+    // "frgs"
+    frags = W_CacheLumpName("WIFRGS", PU_STATIC);    
+
+    // ":"
+    colon = W_CacheLumpName("WICOLON", PU_STATIC); 
+
+    // "time"
+    timelabel = W_CacheLumpName("WITIME", PU_STATIC);   
+
+    // "sucks"
+    sucks = W_CacheLumpName("WISUCKS", PU_STATIC);  
+
+    // "par"
+    par = W_CacheLumpName("WIPAR", PU_STATIC);   
+
+    // "killers" (vertical)
+    killers = W_CacheLumpName("WIKILRS", PU_STATIC);
+
+    // "victims" (horiz)
+    victims = W_CacheLumpName("WIVCTMS", PU_STATIC);
+
+    // "total"
+    total = W_CacheLumpName("WIMSTT", PU_STATIC);   
+
+    // your face
+    star = W_CacheLumpName("STFST01", PU_STATIC);
+
+    // dead face
+    bstar = W_CacheLumpName("STFDEAD0", PU_STATIC);    
+
+    for (i=0 ; i<MAXPLAYERS ; i++)
+    {
+	// "1,2,3,4"
+	sprintf(name, "STPB%d", i);      
+	p[i] = W_CacheLumpName(name, PU_STATIC);
+
+	// "1,2,3,4"
+	sprintf(name, "WIBP%d", i+1);     
+	bp[i] = W_CacheLumpName(name, PU_STATIC);
+    }
+
+}
+
+void WI_loadData(void)
+{
+    int		i;
+    char	name[40];
 
     // DOOM-0676: an intermission left through the menu (new game, load) never
     // reaches WI_End, so its lumps are still locked; release them first.
@@ -1580,110 +1658,12 @@ void WI_loadData(void)
 	splat = W_CacheLumpName("WISPLAT", PU_STATIC); 
 	
 	if (wbs->epsd < 3)
-	{
-	    for (j=0;j<NUMANIMS[wbs->epsd];j++)
-	    {
-		a = &anims[wbs->epsd][j];
-		for (i=0;i<a->nanims;i++)
-		{
-		    // MONDO HACK!
-		    if (wbs->epsd != 1 || j != 8) 
-		    {
-			// animations
-			sprintf(name, "WIA%d%.2d%.2d", wbs->epsd, j, i);  
-			a->p[i] = W_CacheLumpName(name, PU_STATIC);
-		    }
-		    else
-		    {
-			// HACK ALERT!
-			a->p[i] = anims[1][4].p[i]; 
-		    }
-		}
-	    }
-	}
+	    WI_loadAnimFrames();
     }
 
-    // More hacks on minus sign.
-    wiminus = W_CacheLumpName("WIMINUS", PU_STATIC); 
-
-    for (i=0;i<10;i++)
-    {
-	 // numbers 0-9
-	sprintf(name, "WINUM%d", i);     
-	num[i] = W_CacheLumpName(name, PU_STATIC);
-    }
-
-    // percent sign
-    percent = W_CacheLumpName("WIPCNT", PU_STATIC);
-
-    // "finished"
-    finished = W_CacheLumpName("WIF", PU_STATIC);
-
-    // "entering"
-    entering = W_CacheLumpName("WIENTER", PU_STATIC);
-
-    // "kills"
-    kills = W_CacheLumpName("WIOSTK", PU_STATIC);   
-
-    // "scrt"
-    secret = W_CacheLumpName("WIOSTS", PU_STATIC);
-
-     // "secret"
-    sp_secret = W_CacheLumpName("WISCRT2", PU_STATIC);
-
-    // Yuck. 
-    if (language == french)
-    {
-	// "items"
-	if (netgame && !deathmatch)
-	    items = W_CacheLumpName("WIOBJ", PU_STATIC);    
-  	else
-	    items = W_CacheLumpName("WIOSTI", PU_STATIC);
-    } else
-	items = W_CacheLumpName("WIOSTI", PU_STATIC);
-
-    // "frgs"
-    frags = W_CacheLumpName("WIFRGS", PU_STATIC);    
-
-    // ":"
-    colon = W_CacheLumpName("WICOLON", PU_STATIC); 
-
-    // "time"
-    time = W_CacheLumpName("WITIME", PU_STATIC);   
-
-    // "sucks"
-    sucks = W_CacheLumpName("WISUCKS", PU_STATIC);  
-
-    // "par"
-    par = W_CacheLumpName("WIPAR", PU_STATIC);   
-
-    // "killers" (vertical)
-    killers = W_CacheLumpName("WIKILRS", PU_STATIC);
-
-    // "victims" (horiz)
-    victims = W_CacheLumpName("WIVCTMS", PU_STATIC);
-
-    // "total"
-    total = W_CacheLumpName("WIMSTT", PU_STATIC);   
-
-    // your face
-    star = W_CacheLumpName("STFST01", PU_STATIC);
-
-    // dead face
-    bstar = W_CacheLumpName("STFDEAD0", PU_STATIC);    
-
-    for (i=0 ; i<MAXPLAYERS ; i++)
-    {
-	// "1,2,3,4"
-	sprintf(name, "STPB%d", i);      
-	p[i] = W_CacheLumpName(name, PU_STATIC);
-
-	// "1,2,3,4"
-	sprintf(name, "WIBP%d", i+1);     
-	bp[i] = W_CacheLumpName(name, PU_STATIC);
-    }
-
+    WI_loadStatGraphics();
 }
+
 
 void WI_unloadData(void)
 {
@@ -1715,7 +1695,7 @@ void WI_unloadData(void)
 	{
 	    for (j=0;j<NUMANIMS[loadedEpsd];j++)
 	    {
-		if (loadedEpsd != 1 || j != 8)
+		if (!WI_animBorrowsFrames(loadedEpsd, j))
 		    for (i=0;i<anims[loadedEpsd][j].nanims;i++)
 			Z_ChangeTag(anims[loadedEpsd][j].p[i], PU_CACHE);
 	    }
@@ -1734,7 +1714,7 @@ void WI_unloadData(void)
     Z_ChangeTag(sp_secret, PU_CACHE);
     Z_ChangeTag(items, PU_CACHE);
     Z_ChangeTag(frags, PU_CACHE);
-    Z_ChangeTag(time, PU_CACHE);
+    Z_ChangeTag(timelabel, PU_CACHE);
     Z_ChangeTag(sucks, PU_CACHE);
     Z_ChangeTag(par, PU_CACHE);
 

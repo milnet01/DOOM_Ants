@@ -199,7 +199,17 @@ mline_t thintriangle_guy[] = {
 
 
 
-static int 	cheating = 0;
+// The automap cheat (iddt) steps cheating through these, wrapping to off.
+// Any level above off also shows every line and marks secret walls.
+enum
+{
+    AM_CHEAT_OFF,	// only the lines the player has seen
+    AM_CHEAT_LINES,	// every line
+    AM_CHEAT_THINGS,	// every line, and every thing
+    AM_CHEAT_LEVELS
+};
+
+static int 	cheating = AM_CHEAT_OFF;
 static int 	grid = 0;
 
 static int 	leveljuststarted = 1; 	// kluge until AM_LevelInit() is called
@@ -683,7 +693,7 @@ AM_Responder
 	if (!deathmatch && cht_CheckCheat(&cheat_amap, ev->data1))
 	{
 	    rc = false;
-	    cheating = (cheating+1) % 3;
+	    cheating = (cheating+1) % AM_CHEAT_LEVELS;
 	}
     }
 
@@ -944,16 +954,14 @@ AM_drawFline
     register int ax;
     register int ay;
     register int d;
-    
-    static int fuck = 0;
 
-    // For debugging only
+    // The caller has clipped the line to the frame; a point still outside it
+    // would make PUTDOT write outside fb[], so skip the line.
     if (      fl->a.x < 0 || fl->a.x >= f_w
 	   || fl->a.y < 0 || fl->a.y >= f_h
 	   || fl->b.x < 0 || fl->b.x >= f_w
 	   || fl->b.y < 0 || fl->b.y >= f_h)
     {
-	fprintf(stderr, "fuck %d \r", fuck++);
 	return;
     }
 
@@ -1298,7 +1306,7 @@ void AM_Drawer (void)
 	AM_drawGrid(GRIDCOLORS);
     AM_drawWalls();
     AM_drawPlayers();
-    if (cheating==2)
+    if (cheating==AM_CHEAT_THINGS)
 	AM_drawThings(THINGCOLORS, THINGRANGE);
     AM_drawCrosshair(XHAIRCOLORS);
 

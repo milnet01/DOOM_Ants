@@ -263,7 +263,7 @@ void F_Ticker (void)
     {
 	finalecount = 0;
 	finalestage = 1;
-	wipegamestate = -1;		// force a wipe
+	wipegamestate = GS_FORCEWIPE;
 	if (gameepisode == 3)
 	    S_StartMusic (mus_bunny);
     }
@@ -393,7 +393,7 @@ extern	gamestate_t     wipegamestate;
 
 void F_StartCast (void)
 {
-    wipegamestate = -1;		// force a screen wipe
+    wipegamestate = GS_FORCEWIPE;
     castnum = 0;
     caststate = &states[mobjinfo[castorder[castnum].type].seestate];
     casttics = caststate->tics;
@@ -409,10 +409,15 @@ void F_StartCast (void)
 //
 // F_CastTicker
 //
+#define CAST_WALKFRAMES	12	// frames a cast member walks before it attacks
+#define CAST_ATTACKEND	24	// castframes at which an attack ends, if not sooner
+#define CAST_HOLDTICS	15	// tics to hold a frame whose state never ends
+
 void F_CastTicker (void)
 {
     int		st;
     int		sfx;
+    boolean	stopattack = false;
 	
     if (--casttics > 0)
 	return;			// not time to change state yet
@@ -429,11 +434,16 @@ void F_CastTicker (void)
 	caststate = &states[mobjinfo[castorder[castnum].type].seestate];
 	castframes = 0;
     }
+    else if (caststate == &states[S_PLAY_ATK1])
+    {
+	// The player's attack frame leads to S_PLAY, which never ends
+	// (tics -1); the branch above would read that as the end of a death
+	// and move on to the next cast member. Go back to walking instead.
+	stopattack = true;
+    }
     else
     {
 	// just advance to next state in animation
-	if (caststate == &states[S_PLAY_ATK1])
-	    goto stopattack;	// Oh, gross hack!
 	st = caststate->nextstate;
 	caststate = &states[st];
 	castframes++;
@@ -474,7 +484,7 @@ void F_CastTicker (void)
 	    S_StartSound (NULL, sfx);
     }
 	
-    if (castframes == 12)
+    if (!stopattack && castframes == CAST_WALKFRAMES)
     {
 	// go into attack frame
 	castattacking = true;
@@ -494,21 +504,19 @@ void F_CastTicker (void)
 	}
     }
 	
-    if (castattacking)
+    if (stopattack
+	|| (castattacking
+	    && (castframes == CAST_ATTACKEND
+		|| caststate == &states[mobjinfo[castorder[castnum].type].seestate])))
     {
-	if (castframes == 24
-	    ||	caststate == &states[mobjinfo[castorder[castnum].type].seestate] )
-	{
-	  stopattack:
-	    castattacking = false;
-	    castframes = 0;
-	    caststate = &states[mobjinfo[castorder[castnum].type].seestate];
-	}
+	castattacking = false;
+	castframes = 0;
+	caststate = &states[mobjinfo[castorder[castnum].type].seestate];
     }
 	
     casttics = caststate->tics;
     if (casttics == -1)
-	casttics = 15;
+	casttics = CAST_HOLDTICS;
 }
 
 
@@ -537,36 +545,14 @@ boolean F_CastResponder (event_t* ev)
 }
 
 
-void F_CastPrint (char* text)
+// Walks text in the HU font from cx, drawing it when draw is set, and returns
+// the x just past it. A character the font lacks is a 4-pixel gap.
+static int F_CastText (char* text, int cx, boolean draw)
 {
     char*	ch;
     int		c;
-    int		cx;
     int		w;
-    int		width;
-    
-    // find width
-    ch = text;
-    width = 0;
-	
-    while (ch)
-    {
-	c = *ch++;
-	if (!c)
-	    break;
-	c = D_ToUpper(c) - HU_FONTSTART;
-	if (c < 0 || c >= HU_FONTSIZE)
-	{
-	    width += 4;
-	    continue;
-	}
-		
-	w = SHORT (hu_font[c]->width);
-	width += w;
-    }
-    
-    // draw it
-    cx = 160-width/2;
+
     ch = text;
     while (ch)
     {
@@ -581,10 +567,17 @@ void F_CastPrint (char* text)
 	}
 		
 	w = SHORT (hu_font[c]->width);
-	V_DrawPatch(cx, 180, 0, hu_font[c]);
+	if (draw)
+	    V_DrawPatch(cx, 180, 0, hu_font[c]);
 	cx+=w;
     }
-	
+    return cx;
+}
+
+void F_CastPrint (char* text)
+{
+    // centred: measure it, then draw it
+    F_CastText (text, 160 - F_CastText (text, 0, false)/2, true);
 }
 
 

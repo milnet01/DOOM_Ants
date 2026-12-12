@@ -203,7 +203,7 @@ void D_ProcessEvents (void)
 //  draw current display, possibly wiping it from the previous
 //
 
-// wipegamestate can be set to -1 to force a wipe on the next draw
+// wipegamestate can be set to GS_FORCEWIPE to force a wipe on the next draw
 gamestate_t     wipegamestate = GS_DEMOSCREEN;
 extern  boolean setsizeneeded;
 extern  int             showMessages;
