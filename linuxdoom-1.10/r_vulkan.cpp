@@ -96,6 +96,7 @@ extern "C" {
     extern int usegamma;                        // v_video.c: the gamma level (DOOM-0491)
     extern int gametic;                         // g_game.c: game tics run (DOOM-0569)
     extern int rendermode;                      // r_backend.h: selected tier (TIER_* mirror below)
+    extern int rt_mode;                         // r_backend.h: RTM_*; -rtverify prints it (DOOM-0748)
     // DOOM-0297: -rtverify picks its sample count from the game, because DOOM 2's emitter
     // set converges slower and one count cannot serve both (INV-6's per-gamemode table).
     // gamemode's real C type is GameMode_t (doomdef.h enum typedef; the extern lives in
@@ -10481,6 +10482,17 @@ bool RB_RtVerify()
     const bool directPass  = haveDirect  && (relMSE <= bar);
     const bool furnacePass = haveFurnace && (furnMaxDev < 1e-3);
 
+    // DOOM-0748: the settings and art the run used, so a failure can be re-run as it was.
+    {
+        char pp[RB_ASSET_PATH_MAX];
+        FILE* pf = rb_asset_path(pp, sizeof(pp), RB_HDPACK_NAME) ? fopen(pp, "rb") : nullptr;
+        if (pf) fclose(pf);
+        printf("[rtverify] settings: renderer %d, rt_mode %d, rt_fog %d, render scale %d%%, "
+               "camera (%.1f, %.1f, %.1f) angle %.4f; assets %s (%s %s)\n",
+               rendermode, rt_mode, rb_fog, rb_renderscale,
+               g.lastView.x, g.lastView.y, g.lastView.z, g.lastView.angle,
+               rb_asset_root(), RB_HDPACK_NAME, pf ? "present" : "absent");
+    }
     printf("[rtverify] INV-6 direct-light rel-MSE = %.4f%% over %d of %u px "
            "(%s: power-NEE %u spp vs brute-force/all-lights %u spp): %s (bar 0.50%%)\n",
            relMSE * 100.0, litPx, pxCount, doom2 ? "commercial" : "doom1",
