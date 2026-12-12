@@ -468,7 +468,6 @@ void P_LoadThings (int lump)
 
 //
 // P_LoadLineDefs
-// Also counts secret lines for intermissions.
 //
 void P_LoadLineDefs (int lump)
 {
@@ -832,7 +831,10 @@ P_SetupLevel
 	
     leveltime = 0;
 	
-    // note: most of this ordering is important	
+    // Each load reads what an earlier one built: vertexes and sidedefs
+    // before linedefs, sectors before sidedefs and the tag lists, linedefs
+    // before segs. REJECT is sized by numsectors, and P_GroupLines needs all
+    // of them plus the blockmap origin.
     P_LoadBlockMap (lumpnum+ML_BLOCKMAP);
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);

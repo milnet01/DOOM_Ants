@@ -310,6 +310,8 @@ fixed_t	P_FindHighestFloorSurrounding(sector_t *sec)
     int			i;
     line_t*		check;
     sector_t*		other;
+    // Seeded at -500: a sector whose every neighbour floor is lower gets
+    // -500, not its highest neighbour. Recorded demos depend on it.
     fixed_t		floor = -500*FRACUNIT;
 	
     for (i=0 ;i < sec->linecount ; i++)
@@ -366,7 +368,8 @@ P_FindNextHighestFloor
 	if ( h >= MAX_ADJOINING_SECTORS )
 	{
 	    fprintf( stderr,
-		     "Sector with more than 20 adjoining sectors\n" );
+		     "P_FindNextHighestFloor: %d higher neighbour floors found; ignoring the rest\n",
+		     MAX_ADJOINING_SECTORS );
 	    break;
 	}
     }
@@ -420,6 +423,8 @@ fixed_t	P_FindHighestCeilingSurrounding(sector_t* sec)
     int		i;
     line_t*	check;
     sector_t*	other;
+    // Seeded at 0: a sector whose every neighbour ceiling is lower gets 0,
+    // not its highest neighbour. Recorded demos depend on it.
     fixed_t	height = 0;
 	
     for (i=0 ;i < sec->linecount ; i++)
@@ -1340,14 +1345,15 @@ int EV_DoDonut(line_t*	line)
 
 //
 // P_SpawnSpecials
-// After the map has been loaded, scan for specials
-//  that spawn thinkers
+// After the map has been loaded: reads -avg and -timer,
+// spawns the thinkers for sector specials, counts secret
+// sectors, lists the scrolling lines and clears the
+// active ceiling and plat lists.
 //
 short		numlinespecials;
 line_t*		linespeciallist[MAXLINEANIMS];
 
 
-// Parses command line parameters.
 void P_SpawnSpecials (void)
 {
     sector_t*	sector;

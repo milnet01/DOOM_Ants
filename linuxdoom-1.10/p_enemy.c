@@ -88,7 +88,8 @@ void A_Fall (mobj_t *actor);
 //
 // ENEMY THINKING
 // Enemies are allways spawned
-// with targetplayer = -1, threshold = 0
+// with target = NULL, threshold = 0
+// and lastlook at a random player
 // Most monsters are spawned unaware of all players,
 // but some can be made preaware
 //
@@ -315,8 +316,10 @@ boolean P_CheckMissileRange (mobj_t* actor)
 
 //
 // P_Move
-// Move in the current direction,
-// returns false if the move is blocked.
+// Move in the current direction.
+// Returns false if the move is blocked, unless a
+// floater can rise or sink past the block or a crossed
+// special line activates.
 //
 fixed_t	xspeed[8] = {FRACUNIT,47000,0,-47000,-FRACUNIT,-47000,0,47000};
 fixed_t yspeed[8] = {0,47000,FRACUNIT,47000,0,-47000,-FRACUNIT,-47000};
@@ -372,9 +375,8 @@ boolean P_Move (mobj_t*	actor)
 	while (numspechit--)
 	{
 	    ld = spechit[numspechit];
-	    // if the special is not a door
-	    // that can be opened,
-	    // return false
+	    // the move counts as good if any
+	    // crossed special activates for it
 	    if (P_UseSpecialLine (actor, ld,0))
 		good = true;
 	}
@@ -395,13 +397,13 @@ boolean P_Move (mobj_t*	actor)
 //
 // TryWalk
 // Attempts to move actor on
-// in its current (ob->moveangle) direction.
+// in its current (actor->movedir) direction.
 // If blocked by either a wall or an actor
 // returns FALSE
 // If move is either clear or blocked only by a door,
-// returns TRUE and sets...
-// If a door is in the way,
-// an OpenDoor call is made to start it opening.
+// returns TRUE and sets movecount to walk on
+// for a random 0-15 tics.
+// If a door is in the way, P_Move opens it.
 //
 boolean P_TryWalk (mobj_t* actor)
 {	
@@ -1609,9 +1611,8 @@ A_PainShootSkull
     }
 #endif
 
-    // if there are allready 20 skulls on the level,
-    // don't spit another one. DOOM-0672: id wrote count > 20, which let a
-    // 21st through.
+    // if there are already 20 skulls on the level,
+    // don't spit another one.
     if (count >= 20)
 	return;
 

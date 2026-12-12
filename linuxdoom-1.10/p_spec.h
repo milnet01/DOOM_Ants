@@ -356,7 +356,8 @@ typedef struct
     fixed_t	topheight;
     fixed_t	speed;
 
-    // 1 = up, 0 = waiting at top, -1 = down
+    // 1 = up, 0 = waiting at top, -1 = down,
+    // 2 = initial wait (raiseIn5Mins, counting down topcountdown)
     int             direction;
     
     // tics to wait at the top

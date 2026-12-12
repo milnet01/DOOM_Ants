@@ -11,7 +11,7 @@
 #include <math.h>
 
 // The most a tic may turn, in ticcmd angleturn units (65536 = a full circle), about
-// 390 degrees a second at 35 tics. Fast for a hand, and not an instant snap.
+// 440 degrees a second at 35 tics. Fast for a hand, and not an instant snap.
 #define BOT_MAX_TURN	2300
 
 // The ticcmd turn that closes part of err, a signed angle in the same units. A demo

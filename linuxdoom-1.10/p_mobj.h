@@ -90,7 +90,7 @@
 // Any mobj_t that needs to be acted upon by something else
 // in the play world (block movement, be shot, etc) will also
 // need to be linked into the blockmap.
-// If the thing has the MF_NOBLOCK flag set, it will not use
+// If the thing has the MF_NOBLOCKMAP flag set, it will not use
 // the block links. It can still interact with other things,
 // but only as the instigator (missiles will run into other
 // things, but nothing can run into a missile).
@@ -256,7 +256,7 @@ typedef struct mobj_s
 
     // Movement direction, movement generation (zig-zagging).
     int			movedir;	// 0-7
-    int			movecount;	// when 0, select a new dir
+    int			movecount;	// A_Chase picks a new dir when it drops below 0
 
     // Thing being chased/attacked (or NULL),
     // also the originator for missiles.

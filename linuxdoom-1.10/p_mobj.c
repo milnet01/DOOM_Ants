@@ -295,9 +295,7 @@ void P_ZMovement (mobj_t* mo)
     {
 	// hit the floor
 
-	// Note (id):
-	//  somebody left this after the setting momz to 0,
-	//  kinda useless there.
+	// Before momz is zeroed below, so the bounce has a speed to reverse.
 	if (mo->flags & MF_SKULLFLY)
 	{
 	    // the skull slammed into something
@@ -754,8 +752,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
     }
 	
     // check for players specially
-    // DOOM-0254: type is WAD data and indexes playerstarts[type-1]; vanilla
-    // bounded it above but not below, so type <= 0 indexed backwards.
+    // type is WAD data and indexes playerstarts[type-1], so bound it both ways.
     if (mthing->type >= 1 && mthing->type <= 4)
     {
 	// save spots for respawning in network games
@@ -766,14 +763,9 @@ void P_SpawnMapThing (mapthing_t* mthing)
 	return;
     }
 
-    // DOOM-0397: type is signed WAD data, and DOOM-0254's lower bound above
-    // only stopped it indexing playerstarts[] backwards -- it still falls
-    // through to the doomednum walk below. 19 mobjinfo entries carry
-    // doomednum -1, mobjinfo[0] (MT_PLAYER) among them, so a type of -1
-    // matches and spawns a stray player-shaped mobj with a NULL player.
-    // Every other non-positive type reaches I_Error and aborts the load.
-    // Neither is a thing a map can legitimately ask for: ignore it, the way
-    // vanilla continued past what it mishandled here.
+    // No map thing has a type <= 0: ignore one. Left to the doomednum walk
+    // below, -1 would match the mobjinfo entries with doomednum -1 (MT_PLAYER
+    // among them) and any other value would abort the load.
     if (mthing->type <= 0)
 	return;
 

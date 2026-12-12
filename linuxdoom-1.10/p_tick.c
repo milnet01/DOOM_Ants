@@ -83,7 +83,7 @@ void P_AddThinker (thinker_t* thinker)
 //
 void P_RemoveThinker (thinker_t* thinker)
 {
-  // FIXME: NOP.
+  // -1 marks it removed; P_RunThinkers unlinks and frees it.
   thinker->function.acv = (actionf_v)(-1);
 }
 

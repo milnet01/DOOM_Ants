@@ -226,8 +226,8 @@ P_MakeDivline
 // P_InterceptVector
 // Returns the fractional intercept point
 // along the first divline.
-// This is only called by the addthings
-// and addlines traversers.
+// Called by the addthings and addlines traversers
+// and by P_CrossSubsector (p_sight.c).
 //
 fixed_t
 P_InterceptVector
@@ -289,8 +289,9 @@ P_InterceptVector
 
 //
 // P_LineOpening
-// Sets opentop and openbottom to the window
-// through a two sided line.
+// Sets opentop, openbottom, openrange and lowfloor to the
+// window through a two sided line. A one sided line sets
+// only openrange, to 0.
 // OPTIMIZE: keep this precalculated
 //
 fixed_t opentop;
@@ -353,8 +354,7 @@ void P_UnsetThingPosition (mobj_t* thing)
 
     if ( ! (thing->flags & MF_NOSECTOR) )
     {
-	// inert things don't need to be in blockmap?
-	// unlink from subsector
+	// unlink from the sector's thing list
 	if (thing->snext)
 	    thing->snext->sprev = thing->sprev;
 
@@ -594,7 +594,8 @@ boolean 	earlyout;
 //
 // A line is crossed if its endpoints
 // are on opposite sides of the trace.
-// Returns true if earlyout and a solid line hit.
+// Returns false (stop the trace) if earlyout and a one sided
+// line is hit before the trace's end; true otherwise.
 //
 boolean
 PIT_AddLineIntercepts (line_t* ld)

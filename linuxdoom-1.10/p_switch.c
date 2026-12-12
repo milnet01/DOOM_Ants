@@ -126,16 +126,9 @@ void P_InitSwitchList(void)
     const int	numalphswitches =
 	(int)(sizeof(alphSwitchList) / sizeof(alphSwitchList[0]));
 
-    // DOOM-0398: numswitches and the terminator were written ONLY on the
-    // zero-episode branch, so an exit by the bound above left numswitches at
-    // 0 and every switch in the game silently stopped working. They belong
-    // after the loop, which reaches them however it ended. The bound is on
-    // index rather than on i because switchlist is what overflows: i indexes
-    // alphSwitchList, and two entries are written per accepted switch, so
-    // i < MAXSWITCHES let index reach the array's length and the terminator
-    // land one past it. A pair is taken only while index + 2 still leaves
-    // a slot for the terminator; `index < MAXSWITCHES*2 - 1` let the last
-    // pair end at the array's length and put the -1 one past it.
+    // Each accepted switch writes a pair into switchlist, so a pair is taken
+    // only while index + 2 still leaves a slot for the -1 terminator.
+    // numswitches and the terminator are set after the loop, however it ends.
     for (index = 0,i = 0;
 	 i < numalphswitches && index + 2 < MAXSWITCHES*2;
 	 i++)

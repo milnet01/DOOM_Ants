@@ -167,7 +167,7 @@ EV_Teleport
 	    if (!P_TeleportMove (thing, m->x, m->y))
 		return 0;
 		
-	    thing->z = thing->floorz;  //fixme: not needed?
+	    thing->z = thing->floorz;  // P_TeleportMove sets floorz, not z
 	    if (thing->player)
 		thing->player->viewz = thing->z+thing->player->viewheight;
 				
@@ -178,7 +178,7 @@ EV_Teleport
 	    fog = P_SpawnMobj (m->x+20*finecosine[an], m->y+20*finesine[an]
 			       , thing->z, MT_TFOG);
 
-	    // emit sound, where?
+	    // and its sound at the destination too
 	    S_StartSound (fog, sfx_telept);
 		
 	    // don't move for a bit

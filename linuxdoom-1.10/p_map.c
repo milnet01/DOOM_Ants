@@ -109,9 +109,6 @@ boolean PIT_StompThing (mobj_t* thing)
 
 
 //
-// P_TeleportMove
-//
-//
 // P_SetupPositionCheck
 // The tm* state P_CheckPosition and P_TeleportMove both start from: the
 // thing's bounding box at (x,y), and the floor and ceiling of the
@@ -180,6 +177,9 @@ static boolean P_SweepThingBlocks (boolean (*func)(mobj_t*))
 }
 
 
+//
+// P_TeleportMove
+//
 boolean
 P_TeleportMove
 ( mobj_t*	thing,
@@ -397,14 +397,14 @@ boolean PIT_CheckThing (mobj_t* thing)
 //  early out on solid lines?
 //
 // out:
-//  newsubsec
-//  floorz
-//  ceilingz
+//  tmfloorz
+//  tmceilingz
 //  tmdropoffz
 //   the lowest point contacted
 //   (monsters won't move to a dropoff)
-//  speciallines[]
-//  numspeciallines
+//  ceilingline
+//  spechit[]
+//  numspechit
 //
 boolean
 P_CheckPosition
@@ -1057,8 +1057,9 @@ P_AimLineAttack
 
 //
 // P_LineAttack
-// If damage == 0, it is just a test trace
-// that will leave linetarget set.
+// If damage == 0, the shot hurts nothing but still
+// spawns its puffs and blood. Only P_AimLineAttack
+// sets linetarget.
 //
 void
 P_LineAttack

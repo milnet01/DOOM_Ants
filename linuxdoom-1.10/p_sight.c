@@ -346,9 +346,6 @@ P_CheckSight
 	return false;	
     }
 
-    // An unobstructed LOS is possible.
-    // Now look from eyes of t1 to any part of t2.
-
     // Look from the eyes of t1 to any part of t2. The eye height and the target band are
     // unchanged from the original; only the trace itself moved out (P_CheckSightTrace).
     return P_CheckSightTrace (t1->x, t1->y,

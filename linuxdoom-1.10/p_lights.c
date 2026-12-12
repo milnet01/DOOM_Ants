@@ -18,7 +18,6 @@
 //
 // DESCRIPTION:
 //	Handle Sector base lighting effects.
-//	Muzzle flash?
 //
 //-----------------------------------------------------------------------------
 
@@ -270,12 +269,8 @@ EV_LightTurnOn
     {
 	if (sector->tag == line->tag)
 	{
-	    // bright = 0 means to search
-	    // for highest light level
-	    // surrounding sector.
-	    // DOOM-0672: id searched into bright itself, so the first tagged
-	    // sector's result became every later sector's level. Each sector
-	    // searches its own neighbours now.
+	    // bright == 0: each tagged sector takes the brightest of its
+	    // own neighbours.
 	    level = bright;
 	    if (!level)
 	    {

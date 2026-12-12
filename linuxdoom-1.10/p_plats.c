@@ -117,10 +117,7 @@ void T_PlatRaise(plat_t* plat)
 	break;
 	
       case	waiting:
-	// DOOM-0398: was !--count, so a plat that entered waiting with count 0
-	// -- which both "and change" types do, their wait being 0 -- decremented
-	// to -1, never compared equal, and sat in this state for ~2^31 tics.
-	// Identical for every positive wait, which is every other plat.
+	// <= 0, not == 0: the "and change" types enter waiting with count 0.
 	if (--plat->count <= 0)
 	{
 	    if (plat->sector->floorheight == plat->low)

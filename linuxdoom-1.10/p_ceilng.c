@@ -198,7 +198,7 @@ EV_DoCeiling
 	if (sec->specialdata)
 	    continue;
 	
-	// new door thinker
+	// new ceiling thinker
 	rtn = 1;
 	ceiling = P_SpawnSectorThinker (sizeof(*ceiling), sec, (actionf_p1) T_MoveCeiling);
 	ceiling->sector = sec;

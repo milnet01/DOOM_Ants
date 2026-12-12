@@ -234,7 +234,8 @@ static void BOT_GiveUp (const mobj_t* mo)
 	given_up[num_given_up++] = mo;
 }
 
-// The nearest living monster it can see, or else the nearest pickup in reach.
+// Sets *enemy to the nearest living monster it can see and *item to the nearest visible
+// pickup in reach it has not given up on; either may be NULL.
 static void BOT_Look (const player_t* pl, mobj_t** enemy, mobj_t** item)
 {
     thinker_t* th;
@@ -283,7 +284,8 @@ static boolean BOT_LineWalls (const line_t* ln, const player_t* pl)
     return (ln->flags & ML_BLOCKING) != 0;
 }
 
-// How far it is to the nearest wall along an angle, up to BOT_RAY_MAX.
+// How far it is to the nearest wall along an angle, up to BOT_RAY_MAX. Tests every line in
+// the map on each call.
 static double BOT_Clearance (const player_t* pl, double rad)
 {
     const double ox = pl->mo->x / (double)FRACUNIT, oy = pl->mo->y / (double)FRACUNIT;
