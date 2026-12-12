@@ -17103,6 +17103,21 @@ against.
   review's best catch was structural and NOT about this change: §4.4(b)
   still specifies a torch-selection scheme L3 never shipped, at four
   sites, one of them a live directive. Filed as DOOM-0304.
+  Progress (2026-12-12): lever (e) FALSIFIED on registers, not timed.
+  Cached the cell's 4 light vec4s across march samples, reloading only
+  when fogLightCell changes. RADV_DEBUG=shaderstats (Mesa, RX 6600,
+  kit Scratchpad/DOOM_Ants/d0090/stats.sh), megakernel before -> after:
+  VGPRs 96 -> 128, pre-sched 83 -> 114, subgroups/SIMD 10 -> 8, VMEM
+  402 -> 402 (the loads were not removed statically either). The 16
+  cached floats stay live across the whole march, at the kernel's peak.
+  2026-12-11 measured 10 -> 5 waves costing 56%, so 10 -> 8 cannot be
+  bought back by the loads it saves. Reverted; patch kept at
+  Scratchpad/DOOM_Ants/d0295/lever-e.diff.
+  Left: (f) the closed-form line integral (spec first; changes the
+  look) and (c) kFogLightsPerCell 2 -> 1 (last resort). Sequence (f)
+  after DOOM-0279's bigger levers: at the user's size the whole of
+  fog 3 costs about 2 ms of a 33 ms E1M1 frame, against 6.5 ms for
+  specular and 6.65 ms for the a-trous pass (DOOM-0279, 2026-12-12).
 
 - 📋 [DOOM-0332] **1-D shadow maps for point lights in the rasterised view, exploiting DOOM's flat map.**
   Found reviewing GZDoom at the user's request; feeds DOOM-0170's raster
