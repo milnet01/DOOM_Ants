@@ -17089,11 +17089,14 @@ defect visible before a player finds it.
   Kind: fix.
   Source: in-session-2026-12-12 (DOOM-0725 investigation).
 
-- 📋 [DOOM-0748] **-rtverify prints the settings and asset root it ran with.**
+- ✅ [DOOM-0748] **-rtverify prints the settings and asset root it ran with.**
   DOOM-0725's 13.66% failures could not be reproduced because nothing
   recorded the configuration they ran under. Print renderer, rt_mode,
   rt_fog, render scale, the HD asset root and whether ultra.hdpack
   loaded, beside the VERDICT line.
+  -rtverify prints a settings line (renderer, rt_mode, rt_fog, render
+  scale, camera, asset root, ultra.hdpack present/absent) before its
+  INV-6 line. Checked on Ultra E1M1: line printed, still PASS 0.0102%.
   **Layman:** Make the ray-tracing check report its own settings, so a failure can be reproduced.
   Kind: chore.
   Source: in-session-2026-12-12 (DOOM-0725 investigation).
