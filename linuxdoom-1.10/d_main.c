@@ -214,7 +214,7 @@ void D_Display (void)
     static  boolean		viewactivestate = false;
     static  boolean		menuactivestate = false;
     static  boolean		inhelpscreensstate = false;
-    static  boolean		fullscreen = false;
+    static  boolean		wasfullscreen = false;	// last frame's view had no status bar
     static  gamestate_t		oldgamestate = -1;
     static  int			borderdrawcount;
     int				nowtime;
@@ -259,7 +259,7 @@ void D_Display (void)
 	    break;
 	if (automapactive)
 	    AM_Drawer ();
-	if (wipe || (viewheight != 200 && fullscreen) )
+	if (wipe || (viewheight != 200 && wasfullscreen) )
 	    redrawsbar = true;
 	if (inhelpscreensstate && !inhelpscreens)
 	    redrawsbar = true;              // just put away the help screen
@@ -271,7 +271,7 @@ void D_Display (void)
 	ST_Drawer (viewheight == 200,
 		   redrawsbar || rendermode != RB_CLASSIC
 		   || menuactive || menuactivestate);
-	fullscreen = viewheight == 200;
+	wasfullscreen = viewheight == 200;
 	break;
 
       case GS_INTERMISSION:
@@ -401,8 +401,126 @@ void D_Display (void)
 extern  boolean         demorecording;
 
 // DOOM-0203: >0 when the headless CI boot-smoke (`-bootsmoke [N]`) is armed; the
-// number of game tics to simulate before exiting 0. Set in D_DoomMain.
+// number of game tics to simulate before exiting 0. Set in D_ParseStartParms.
 static int              bootsmoke_tics = 0;
+
+// One game tic: the demo loop's next page if one is due, then the menu and
+// the game. Every path that runs tics goes through here: D_DoomLoop's
+// single-tic and uncapped paths, and TryRunTics.
+void D_RunTic (void)
+{
+    if (advancedemo)
+	D_DoAdvanceDemo ();
+    M_Ticker ();
+    G_Ticker ();
+    gametic++;
+}
+
+// Runs the tics that are due this frame. `uncapped` is D_DoomLoop's
+// present-rate choice (DOOM-0048).
+static void D_RunDueTics (boolean uncapped)
+{
+    // process one or more tics
+    if (singletics)
+    {
+	I_StartTic ();
+	D_ProcessEvents ();
+	G_BuildTiccmd (&netcmds[consoleplayer][maketic%BACKUPTICS]);
+	D_RunTic ();
+	maketic++;
+    }
+    else if (uncapped)
+    {
+	// Non-blocking equivalent of TryRunTics for one node: NetUpdate() reads
+	// input and advances maketic at 35 Hz; run each available tic. NetUpdate
+	// itself stops making tics BACKUPTICS/2-1 ahead, which is what bounds a
+	// stall; the TICRATE guard below is a backstop that cannot bind today.
+	int guard = 0;
+	NetUpdate ();
+	while (gametic < maketic && guard++ < TICRATE)
+	{
+	    D_RunTic ();
+	    // Every tic, so a frame that ran two blends from the second-last
+	    // tic's view, not the one before it (DOOM-0359).
+	    RB_InterpSnapshot (&players[consoleplayer]);
+	}
+    }
+    else
+    {
+	TryRunTics (); // will run at least one tic
+    }
+}
+
+// Drive the render interpolation (DOOM-0048). Reset on entry so a stale frame
+// can't smear; D_RunDueTics snapshots; set the sub-tic fraction every
+// frame. The fraction counts from the clock tic at which the newest tic fell
+// due (NetUpdate's netupdatetime), not from when this loop noticed it. Noticing
+// was up to a whole frame late, so the camera held, then jumped (DOOM-0359).
+static void D_DriveInterpolation (boolean uncapped, int ticBefore)
+{
+    static boolean wasUncapped = false;
+    static int     lastTicClock = 0;
+
+    if (uncapped)
+    {
+	extern int netupdatetime;	// d_net.c: the tic clock at the last NetUpdate
+	double now = I_GetTimeTics ();
+	if (!wasUncapped)
+	    RB_InterpReset (&players[consoleplayer]);
+	if (gametic != ticBefore)
+	    lastTicClock = netupdatetime;
+	double frac = now - lastTicClock;
+	frac = frac < 0.0 ? 0.0 : (frac > 1.0 ? 1.0 : frac);
+	RB_InterpSetFrac (frac);
+	// The camera shows game time gametic - 1 + frac. How far that sits
+	// behind the clock should hold still; it moves when the clamp above
+	// fires (a stall, or tics dropped) and moved every frame before the fix.
+	RL_Ext ("view_lag", now - (gametic - 1 + frac));
+    }
+    else
+    {
+	RB_InterpDisable ();
+    }
+    wasUncapped = uncapped;
+}
+
+#ifdef DOOM_DEV
+// DOOM-0530: -framedump, under -timedemo, keeps one picture per tic, so the same
+// frame number is the same moment in every view (dev-shots/shot-NNNN.png). The 3D
+// views add an in-between picture first, for 70 fps. The first tic is left out: the
+// melt is paced by the wall clock, so it is the one thing no two takes share.
+// -dumpfrom N and -dumpto N keep only that stretch of the demo, and -dumpto ends it.
+static void D_FrameDump (void)
+{
+    extern int rb_devshot;	// r_vulkan.cpp, read by both presenters
+    static int framedump = -1, dumpfrom = 1, dumpto = 0;
+    if (framedump < 0)
+    {
+	int p;
+	framedump = M_CheckParm ("-framedump") != 0;
+	p = M_CheckParm ("-dumpfrom");
+	if (p && p < myargc - 1)
+	    dumpfrom = atoi (myargv[p + 1]);
+	p = M_CheckParm ("-dumpto");
+	if (p && p < myargc - 1)
+	    dumpto = atoi (myargv[p + 1]);
+    }
+    if (framedump && dumpto && gametic > dumpto)
+	G_CheckDemoStatus ();
+    if (framedump && gametic >= dumpfrom)
+    {
+	if (rendermode != RB_CLASSIC)
+	{
+	    RB_InterpSnapshot (&players[consoleplayer]);
+	    RB_InterpSetFrac (0.5);
+	    rb_devshot = 1;
+	    D_Display ();
+	    RB_InterpSetFrac (1.0);
+	}
+	rb_devshot = 1;
+    }
+}
+#endif
 
 void D_DoomLoop (void)
 {
@@ -446,114 +564,18 @@ void D_DoomLoop (void)
 	// interpolated in-between frame paced by vsync, so the camera is smooth above
 	// 35 FPS while the simulation stays locked to 35 Hz. Net/demo/Classic keep the
 	// classic tic-locked path (sync + demo determinism + no wasted software redraws).
-	static boolean wasUncapped = false;
-	static int     lastTicClock = 0;
 	boolean uncapped = !singletics && !netgame && !demoplayback
 			 && !demorecording && rendermode != RB_CLASSIC;
 	int ticBefore = gametic;
 
-	// process one or more tics
-	if (singletics)
-	{
-	    I_StartTic ();
-	    D_ProcessEvents ();
-	    G_BuildTiccmd (&netcmds[consoleplayer][maketic%BACKUPTICS]);
-	    if (advancedemo)
-		D_DoAdvanceDemo ();
-	    M_Ticker ();
-	    G_Ticker ();
-	    gametic++;
-	    maketic++;
-	}
-	else if (uncapped)
-	{
-	    // Non-blocking equivalent of TryRunTics for one node: NetUpdate() reads
-	    // input and advances maketic at 35 Hz; run each available tic. NetUpdate
-	    // itself stops making tics BACKUPTICS/2-1 ahead, which is what bounds a
-	    // stall; the TICRATE guard below is a backstop that cannot bind today.
-	    int guard = 0;
-	    NetUpdate ();
-	    while (gametic < maketic && guard++ < TICRATE)
-	    {
-		if (advancedemo)
-		    D_DoAdvanceDemo ();
-		M_Ticker ();
-		G_Ticker ();
-		gametic++;
-		// Every tic, so a frame that ran two blends from the second-last
-		// tic's view, not the one before it (DOOM-0359).
-		RB_InterpSnapshot (&players[consoleplayer]);
-	    }
-	}
-	else
-	{
-	    TryRunTics (); // will run at least one tic
-	}
+	D_RunDueTics (uncapped);
 
 	D_LedgerAfterTics (gametic - ticBefore, D_LedgerClockMs () - ledgerTicMs);
 
-	// Drive the render interpolation (DOOM-0048). Reset on entry so a stale frame
-	// can't smear; the tic loop above snapshots; set the sub-tic fraction every
-	// frame. The fraction counts from the clock tic at which the newest tic fell
-	// due (NetUpdate's gametime), not from when this loop noticed it. Noticing
-	// was up to a whole frame late, so the camera held, then jumped (DOOM-0359).
-	if (uncapped)
-	{
-	    extern int gametime;	// d_net.c: I_GetTime at the last NetUpdate
-	    double now = I_GetTimeTics ();
-	    if (!wasUncapped)
-		RB_InterpReset (&players[consoleplayer]);
-	    if (gametic != ticBefore)
-		lastTicClock = gametime;
-	    double frac = now - lastTicClock;
-	    frac = frac < 0.0 ? 0.0 : (frac > 1.0 ? 1.0 : frac);
-	    RB_InterpSetFrac (frac);
-	    // The camera shows game time gametic - 1 + frac. How far that sits
-	    // behind the clock should hold still; it moves when the clamp above
-	    // fires (a stall, or tics dropped) and moved every frame before the fix.
-	    RL_Ext ("view_lag", now - (gametic - 1 + frac));
-	}
-	else
-	{
-	    RB_InterpDisable ();
-	}
-	wasUncapped = uncapped;
+	D_DriveInterpolation (uncapped, ticBefore);
 
 #ifdef DOOM_DEV
-	// DOOM-0530: -framedump, under -timedemo, keeps one picture per tic, so the same
-	// frame number is the same moment in every view (dev-shots/shot-NNNN.png). The 3D
-	// views add an in-between picture first, for 70 fps. The first tic is left out: the
-	// melt is paced by the wall clock, so it is the one thing no two takes share.
-	// -dumpfrom N and -dumpto N keep only that stretch of the demo, and -dumpto ends it.
-	{
-	    extern int rb_devshot;	// r_vulkan.cpp, read by both presenters
-	    static int framedump = -1, dumpfrom = 1, dumpto = 0;
-	    if (framedump < 0)
-	    {
-		int p;
-		framedump = M_CheckParm ("-framedump") != 0;
-		p = M_CheckParm ("-dumpfrom");
-		if (p && p < myargc - 1)
-		    dumpfrom = atoi (myargv[p + 1]);
-		p = M_CheckParm ("-dumpto");
-		if (p && p < myargc - 1)
-		    dumpto = atoi (myargv[p + 1]);
-	    }
-	    if (framedump && dumpto && gametic > dumpto)
-		G_CheckDemoStatus ();
-	    if (framedump && gametic >= dumpfrom)
-	    {
-		if (rendermode != RB_CLASSIC)
-		{
-		    RB_InterpSnapshot (&players[consoleplayer]);
-		    RB_InterpSetFrac (0.5);
-		    rb_devshot = 1;
-		    D_Display ();
-		    RB_InterpSetFrac (1.0);
-		}
-		rb_devshot = 1;
-	    }
-	}
+	D_FrameDump ();
 #endif
 
 	S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
@@ -914,23 +936,33 @@ static void D_WriteLastGame (const char* iwadpath)
 //
 void IdentifyVersion (void)
 {
+    // The IWADs looked for in DOOMWADDIR, in this order; the first readable one
+    // is loaded. iwad_detect.h's IWAD_CANDIDATES names the same files for the
+    // game-select chooser, in that chooser's own preference order, and
+    // D_InferGamemode guesses the mode from any filename.
+    static const struct
+    {
+	const char*	name;
+	GameMode_t	mode;
+	boolean		isfrench;	// French DOOM II also sets language
+    } iwads[] =
+    {
+	{ "doom2f.wad",		commercial,	true },
+	{ "doom2.wad",		commercial,	false },
+	{ "plutonia.wad",	commercial,	false },
+	{ "tnt.wad",		commercial,	false },
+	{ "doomu.wad",		retail,		false },
+	{ "doom.wad",		registered,	false },
+	{ "doom1.wad",		shareware,	false },
+	// DOOM-0494: Freedoom, the free stand-in data, tried after id's own.
+	{ "freedoom2.wad",	commercial,	false },
+	{ "freedoom1.wad",	registered,	false },	// promoted to retail after load
+    };
 
-    // Fixed-size scratch buffers for the candidate IWAD paths. A path that
-    // would not fit in PATH_MAX can't name a real file anyway, so snprintf
-    // truncation is harmless - and stack buffers can't leak the way the old
-    // per-candidate malloc()s did on every early return.
-    char	doom1wad[PATH_MAX];
-    char	doomwad[PATH_MAX];
-    char	doomuwad[PATH_MAX];
-    char	doom2wad[PATH_MAX];
-
-    char	doom2fwad[PATH_MAX];
-    char	plutoniawad[PATH_MAX];
-    char	tntwad[PATH_MAX];
-
-    // DOOM-0494: Freedoom, the free stand-in data, tried after id's own.
-    char	freedoom1wad[PATH_MAX];
-    char	freedoom2wad[PATH_MAX];
+    // A path that would not fit in PATH_MAX can't name a real file anyway, so
+    // D_IwadPath's snprintf truncation is harmless.
+    char	iwadpath[PATH_MAX];
+    int		i;
 
     // Outside the NORMALUNIX guard: the "no IWAD found" message below names it.
     char *doomwaddir = getenv("DOOMWADDIR");
@@ -939,29 +971,6 @@ void IdentifyVersion (void)
 
 #ifdef NORMALUNIX
     char *home;
-
-    // Commercial.
-    D_IwadPath(doom2wad, sizeof(doom2wad), doomwaddir, "doom2.wad");
-
-    // Retail.
-    D_IwadPath(doomuwad, sizeof(doomuwad), doomwaddir, "doomu.wad");
-
-    // Registered.
-    D_IwadPath(doomwad, sizeof(doomwad), doomwaddir, "doom.wad");
-
-    // Shareware.
-    D_IwadPath(doom1wad, sizeof(doom1wad), doomwaddir, "doom1.wad");
-
-    D_IwadPath(plutoniawad, sizeof(plutoniawad), doomwaddir, "plutonia.wad");
-
-    D_IwadPath(tntwad, sizeof(tntwad), doomwaddir, "tnt.wad");
-
-
-    // French stuff.
-    D_IwadPath(doom2fwad, sizeof(doom2fwad), doomwaddir, "doom2f.wad");
-
-    D_IwadPath(freedoom2wad, sizeof(freedoom2wad), doomwaddir, "freedoom2.wad");
-    D_IwadPath(freedoom1wad, sizeof(freedoom1wad), doomwaddir, "freedoom1.wad");
 
     home = getenv("HOME");
 #ifdef _WIN32
@@ -1042,71 +1051,21 @@ void IdentifyVersion (void)
 	}
     }
 
-    if ( !access (doom2fwad,R_OK) )
+    for (i = 0; i < (int)(sizeof(iwads)/sizeof(iwads[0])); i++)
     {
-	gamemode = commercial;
-	// C'est ridicule!
-	// Let's handle languages in config files, okay?
-	language = french;
-	printf("French version\n");
-	D_AddFile (doom2fwad);
+	D_IwadPath (iwadpath, sizeof(iwadpath), doomwaddir, iwads[i].name);
+	if (access (iwadpath, R_OK))
+	    continue;
+	gamemode = iwads[i].mode;
+	if (iwads[i].isfrench)
+	{
+	    // C'est ridicule!
+	    // Let's handle languages in config files, okay?
+	    language = french;
+	    printf("French version\n");
+	}
+	D_AddFile (iwadpath);
 	return;
-    }
-
-    if ( !access (doom2wad,R_OK) )
-    {
-	gamemode = commercial;
-	D_AddFile (doom2wad);
-	return;
-    }
-
-    if ( !access (plutoniawad, R_OK ) )
-    {
-      gamemode = commercial;
-      D_AddFile (plutoniawad);
-      return;
-    }
-
-    if ( !access ( tntwad, R_OK ) )
-    {
-      gamemode = commercial;
-      D_AddFile (tntwad);
-      return;
-    }
-
-    if ( !access (doomuwad,R_OK) )
-    {
-      gamemode = retail;
-      D_AddFile (doomuwad);
-      return;
-    }
-
-    if ( !access (doomwad,R_OK) )
-    {
-      gamemode = registered;
-      D_AddFile (doomwad);
-      return;
-    }
-
-    if ( !access (doom1wad,R_OK) )
-    {
-      gamemode = shareware;
-      D_AddFile (doom1wad);
-      return;
-    }
-
-    if ( !access (freedoom2wad,R_OK) )
-    {
-      gamemode = commercial;
-      D_AddFile (freedoom2wad);
-      return;
-    }
-
-    if ( !access (freedoom1wad,R_OK) )
-    {
-      gamemode = registered;	// promoted to retail after load
-      D_AddFile (freedoom1wad);
-      return;
     }
 
     // No IWAD found. Tell the user exactly what to do — the packaged builds
@@ -1356,15 +1315,18 @@ void FindResponseFile (void)
 //
 // D_DoomMain
 //
-void D_DoomMain (void)
+//
+// D_DoomMain and the startup phases it calls, in order. The order is
+// load-bearing. Two rules in particular have each been broken before:
+//  - every command-line flag is read before D_InitSubsystems, whose I_Init
+//    opens the audio device and so must already know -nosound (DOOM-0327);
+//  - D_LoadSettingsAndWads loads the settings before I_InitWidescreen, so the
+//    saved `widescreen` choice is honoured (DOOM-0147 Part C).
+//
+
+// The IWAD, and from it gamemode and gamemission; remembers it for next launch.
+static void D_IdentifyGame (void)
 {
-    int             p;
-    char                    file[256];
-
-    FindResponseFile ();
-
-    D_LedgerInit ();		// DOOM-0502: before anything loads
-
     IdentifyVersion ();
     if (gamemode == commercial)
 	gamemission = D_InferGamemission (wadfiles[0]);	// DOOM-0463
@@ -1374,9 +1336,13 @@ void D_DoomMain (void)
     // DOOM-0483: a test or measurement run leaves the player's choice alone.
     if (gamemode != indetermined && !D_IsTestRun (myargc, myargv))
 	D_WriteLastGame (wadfiles[0]);
+}
 
-    modifiedgame = false;
-	
+// The gameplay flags. Read before D_InitSubsystems: see D_DoomMain.
+static void D_ParseGameFlags (void)
+{
+    int             p;
+
     nomonsters = M_CheckParm ("-nomonsters");
     // DOOM-0650: the light lab. A number after it is the LAB_* bits to start with, so a
     // capture, which cannot press the number keys, can show one kind of light.
@@ -1386,7 +1352,7 @@ void D_DoomMain (void)
 	rb_lightlab = atoi (myargv[p + 1]) & LAB_ALL;
     respawnparm = M_CheckParm ("-respawn");
     fastparm = M_CheckParm ("-fast");
-    // DOOM-0327: read before I_Init() below, which is what opens the audio device.
+    // DOOM-0327: read before I_Init (D_InitSubsystems), which opens the audio device.
     // -nosound is the bigger hammer and covers music too, so nomusic follows it.
     nosound = M_CheckParm ("-nosound") != 0;
     nomusic = nosound || M_CheckParm ("-nomusic") != 0;
@@ -1395,7 +1361,11 @@ void D_DoomMain (void)
 	deathmatch = 2;
     else if (M_CheckParm ("-deathmatch"))
 	deathmatch = 1;
+}
 
+// The title line, which names the game and version, and the -devparm note.
+static void D_PrintStartupBanner (void)
+{
     switch ( gamemode )
     {
       case retail:
@@ -1454,6 +1424,13 @@ void D_DoomMain (void)
 
     if (devparm)
 	printf("%s", D_DEVSTR);
+}
+
+// -cdrom moves the config file, so it is read before M_LoadDefaults; -turbo
+// scales the move speeds.
+static void D_ParseCdromAndTurbo (void)
+{
+    int             p;
 
     if (M_CheckParm("-cdrom"))
     {
@@ -1485,7 +1462,16 @@ void D_DoomMain (void)
 	sidemove[0] = sidemove[0]*scale/100;
 	sidemove[1] = sidemove[1]*scale/100;
     }
-    
+}
+
+// -wart, -file and the demo lump of -playdemo / -timedemo, added to the WAD list.
+static void D_AddCommandLineWads (void)
+{
+    int             p;
+    char                    file[256];
+
+    modifiedgame = false;	// -file below sets it
+
     // add any files specified on the command line with -file wadfile
     // to the wad list
     //
@@ -1550,6 +1536,13 @@ void D_DoomMain (void)
 	D_AddFile (file);
 	printf("Playing demo %s.lmp.\n",myargv[p+1]);
     }
+}
+
+// -bootsmoke, then the skill, episode and map to start on, and the
+// deathmatch timer notes.
+static void D_ParseStartParms (void)
+{
+    int             p;
 
     // DOOM-0203: headless CI boot-smoke. `-bootsmoke [N]` runs N game tics through
     // the normal software-render loop, then exits 0 (see D_DoomLoop). No demo lump,
@@ -1630,7 +1623,11 @@ void D_DoomMain (void)
 	    autostart = true;
 	}
     }
-    
+}
+
+// The settings, the screen size, memory and the WADs.
+static void D_LoadSettingsAndWads (void)
+{
     // init subsystems
     // DOOM-0147 Part C: load defaults FIRST so I_InitWidescreen can honour the
     // persisted `widescreen` pref (it sizes SCREENWIDTH, which V_Init allocates to).
@@ -1669,8 +1666,12 @@ void D_DoomMain (void)
     // episode by lump so doom.wad gets all four episodes.
     if (gamemode == registered && W_CheckNumForName("e4m1") >= 0)
 	gamemode = retail;
+}
 
-
+// Refuses -file on shareware and a registered IWAD that lacks registered
+// lumps, then prints the modified-game and version notices.
+static void D_CheckModifiedGame (void)
+{
     // Check for -file in shareware
     if (modifiedgame)
     {
@@ -1738,7 +1739,11 @@ void D_DoomMain (void)
 	// Ouch.
 	break;
     }
+}
 
+// The rest of the engine: the one place I_Init is called.
+static void D_InitSubsystems (void)
+{
     printf ("M_Init: Init miscellaneous info.\n");
     M_Init ();
 
@@ -1762,6 +1767,14 @@ void D_DoomMain (void)
 
     printf ("ST_Init: Init status bar.\n");
     ST_Init ();
+}
+
+// Starts the game the command line asks for: a demo to record or play, a
+// save to load, a new game, or the title loop. Never returns.
+static void D_StartGameFromParms (void)
+{
+    int             p;
+    char                    file[256];
 
     // DOOM-0401: `-statcopy <address>` is gone. It turned a command-line
     // integer into a pointer, and G_DoCompleted memcpy'd sizeof(wminfo) bytes
@@ -1771,7 +1784,6 @@ void D_DoomMain (void)
     // atoi result cannot name a valid address in this process anyway. There is
     // no correct value to pass, so the flag is removed rather than bounded.
 
-    // start the apropriate game based on parms
     p = M_CheckParm ("-record");
 
     if (p && p < myargc-1)
@@ -1801,10 +1813,7 @@ void D_DoomMain (void)
     p = M_CheckParm ("-loadgame");
     if (p && p < myargc-1)
     {
-	if (M_CheckParm("-cdrom"))
-	    sprintf(file, "c:\\doomdata\\"SAVEGAMENAME"%c.dsg",myargv[p+1][0]);
-	else
-	    sprintf(file, SAVEGAMENAME"%c.dsg",myargv[p+1][0]);
+	G_SaveGameName (file, sizeof(file), myargv[p+1][0]);
 	G_LoadGame (file);
     }
 	
@@ -1829,4 +1838,22 @@ void D_DoomMain (void)
     }
 
     D_DoomLoop ();  // never returns
+}
+
+void D_DoomMain (void)
+{
+    FindResponseFile ();
+
+    D_LedgerInit ();		// DOOM-0502: before anything loads
+
+    D_IdentifyGame ();
+    D_ParseGameFlags ();
+    D_PrintStartupBanner ();
+    D_ParseCdromAndTurbo ();
+    D_AddCommandLineWads ();
+    D_ParseStartParms ();
+    D_LoadSettingsAndWads ();
+    D_CheckModifiedGame ();
+    D_InitSubsystems ();
+    D_StartGameFromParms ();	// never returns
 }

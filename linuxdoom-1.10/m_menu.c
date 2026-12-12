@@ -855,10 +855,7 @@ void M_ReadSaveStrings(void)
 	
     for (i = 0;i < load_end;i++)
     {
-	if (M_CheckParm("-cdrom"))
-	    sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",i);
-	else
-	    sprintf(name,SAVEGAMENAME"%d.dsg",i);
+	G_SaveGameName (name, sizeof(name), '0' + i);
 
 	// DOOM-0403: O_BINARY, not the `| 0` placeholder this has carried since
 	// 1997. A savegame is binary and every other open() in the engine says so.
@@ -936,10 +933,7 @@ void M_LoadSelect(int choice)
 {
     char    name[256];
 	
-    if (M_CheckParm("-cdrom"))
-	sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",choice);
-    else
-	sprintf(name,SAVEGAMENAME"%d.dsg",choice);
+    G_SaveGameName (name, sizeof(name), '0' + choice);
     G_LoadGame (name);
     M_ClearMenus ();
 }

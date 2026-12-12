@@ -57,6 +57,8 @@ void D_PostEvent (event_t* ev);
 // BASE LEVEL
 //
 void D_PageTicker (void);
+// One game tic: the demo loop's next page if due, M_Ticker, G_Ticker, gametic++.
+void D_RunTic (void);
 void D_PageDrawer (void);
 void D_AdvanceDemo (void);
 void D_StartTitle (void);

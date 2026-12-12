@@ -207,16 +207,15 @@ void PacketSend (void)
 void PacketGet (void)
 {
     int			i;
-    int			c;
     int			received;	// recvfrom's byte count
     struct sockaddr_in	fromaddress;
     socklen_t			fromlen;
     doomdata_t		sw;
 				
     fromlen = sizeof(fromaddress);
-    c = recvfrom (insocket, (char *)&sw, sizeof(sw), 0
-		  , (struct sockaddr *)&fromaddress, &fromlen );
-    if (c == -1 )
+    received = recvfrom (insocket, (char *)&sw, sizeof(sw), 0
+			 , (struct sockaddr *)&fromaddress, &fromlen );
+    if (received == -1 )
     {
 	if (socket_errno != EWOULDBLOCK)
 	    I_Error ("GetPacket: %s", socket_strerror(socket_errno));
@@ -224,19 +223,21 @@ void PacketGet (void)
 	return;
     }
 
+    // id's debug print, kept: the first packet's length and leading bytes,
+    // once per run.
     {
 	static int first=1;
 	if (first)
 	{
 	    // Only bytes that arrived: a packet shorter than 8 leaves the rest of sw unset.
 	    int w[2];
-	    if (c >= (int)sizeof w)
+	    if (received >= (int)sizeof w)
 	    {
 		memcpy (w, &sw, sizeof w);
-		printf ("len=%d:p=[0x%x 0x%x] \n", c, w[0], w[1]);
+		printf ("len=%d:p=[0x%x 0x%x] \n", received, w[0], w[1]);
 	    }
 	    else
-		printf ("len=%d\n", c);
+		printf ("len=%d\n", received);
 	}
 	first = 0;
     }
@@ -254,8 +255,7 @@ void PacketGet (void)
     }
 	
     doomcom->remotenode = i;			// good packet from a game player
-    doomcom->datalength = c;
-    received = c;
+    doomcom->datalength = received;
 	
     NetHeaderFromWire (&sw, netbuffer);	// byte swap (net_swap.h)
 
@@ -269,8 +269,7 @@ void PacketGet (void)
     }
 
     // Drop a packet that holds fewer bytes than its numtics declares, or the
-    // missing commands would be copied from uninitialised stack. recvfrom's
-    // count is kept in `received` because the copy loop reuses `c`.
+    // missing commands would be copied from uninitialised stack.
     if (!NetPacketHoldsTics (received, netbuffer->numtics,
 			     (int)offsetof(doomdata_t, cmds),
 			     (int)sizeof(sw.cmds[0])))

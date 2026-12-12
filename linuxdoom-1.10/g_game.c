@@ -271,6 +271,42 @@ static int G_CycleWeaponSlot (player_t* p, int from, int dir)
 
 
 //
+// G_DoubleClicked
+// One double-click detector: true on the second press of `down` when each
+// change came more than one tic after the last. A press held or released for
+// over 20 tics starts the count again. G_BuildTiccmd keeps two, forward and
+// strafe, each a use; the use key clears only the forward one's count.
+//
+static boolean
+G_DoubleClicked
+( int		down,
+  int*		state,
+  int*		clicks,
+  int*		time )
+{
+    if (down != *state && *time > 1)
+    {
+	*state = down;
+	if (*state)
+	    (*clicks)++;
+	if (*clicks == 2)
+	{
+	    *clicks = 0;
+	    return true;
+	}
+	*time = 0;
+	return false;
+    }
+    *time += ticdup;
+    if (*time > 20)
+    {
+	*clicks = 0;
+	*state = 0;
+    }
+    return false;
+}
+
+//
 // G_BuildTiccmd
 // Builds a ticcmd from all of the available inputs. Demo playback and
 // recording happen in G_Ticker, not here.
@@ -411,55 +447,16 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	forward += forwardmove[speed];
     
     // forward double click
-    if (mousebuttons[mousebforward] != dclickstate && dclicktime > 1 ) 
-    { 
-	dclickstate = mousebuttons[mousebforward]; 
-	if (dclickstate) 
-	    dclicks++; 
-	if (dclicks == 2) 
-	{ 
-	    cmd->buttons |= BT_USE; 
-	    dclicks = 0; 
-	} 
-	else 
-	    dclicktime = 0; 
-    } 
-    else 
-    { 
-	dclicktime += ticdup; 
-	if (dclicktime > 20) 
-	{ 
-	    dclicks = 0; 
-	    dclickstate = 0; 
-	} 
-    }
+    if (G_DoubleClicked (mousebuttons[mousebforward],
+			 &dclickstate, &dclicks, &dclicktime))
+	cmd->buttons |= BT_USE;
     
     // strafe double click
     bstrafe =
 	mousebuttons[mousebstrafe] 
 	|| joybuttons[joybstrafe]; 
-    if (bstrafe != dclickstate2 && dclicktime2 > 1 ) 
-    { 
-	dclickstate2 = bstrafe; 
-	if (dclickstate2) 
-	    dclicks2++; 
-	if (dclicks2 == 2) 
-	{ 
-	    cmd->buttons |= BT_USE; 
-	    dclicks2 = 0; 
-	} 
-	else 
-	    dclicktime2 = 0; 
-    } 
-    else 
-    { 
-	dclicktime2 += ticdup; 
-	if (dclicktime2 > 20) 
-	{ 
-	    dclicks2 = 0; 
-	    dclickstate2 = 0; 
-	} 
-    } 
+    if (G_DoubleClicked (bstrafe, &dclickstate2, &dclicks2, &dclicktime2))
+	cmd->buttons |= BT_USE;
  
     // The mouse turns, or strafes while the strafe modifier is held. Its vertical
     // motion does not move the player; the keys do that.
@@ -1342,31 +1339,13 @@ void G_DoCompleted (void)
 	switch(gamemap)
 	{
 	  case 8:
-	    gameaction = ga_victory;
+	    gameaction = ga_victory;	// the episode's last map
 	    return;
 	  case 9: 
 	    for (i=0 ; i<MAXPLAYERS ; i++) 
-		players[i].didsecret = true; 
+		players[i].didsecret = true; 	// leaving the secret level
 	    break;
 	}
-		
-//#if 0  Hmmm - why?
-    if ( (gamemap == 8)
-	 && (gamemode != commercial) ) 
-    {
-	// victory 
-	gameaction = ga_victory; 
-	return; 
-    } 
-	 
-    if ( (gamemap == 9)
-	 && (gamemode != commercial) ) 
-    {
-	// exit secret level 
-	for (i=0 ; i<MAXPLAYERS ; i++) 
-	    players[i].didsecret = true; 
-    } 
-//#endif
     
 	 
     wminfo.didsecret = players[consoleplayer].didsecret; 
@@ -1692,6 +1671,19 @@ void G_DoLoadGame (void)
  
 
 //
+// G_SaveGameName
+// The file a save slot lives in: doomsav<slot>.dsg, in c:\doomdata under
+// -cdrom. `slot` is the slot's character, '0' to '9'.
+//
+void G_SaveGameName (char* name, size_t size, char slot)
+{
+    if (M_CheckParm("-cdrom"))
+	snprintf (name, size, "c:\\doomdata\\"SAVEGAMENAME"%c.dsg", slot);
+    else
+	snprintf (name, size, SAVEGAMENAME"%c.dsg", slot);
+}
+
+//
 // G_SaveGame
 // Called by the menu task.
 // Description is a 24 byte text string 
@@ -1714,10 +1706,7 @@ void G_DoSaveGame (void)
     int		length; 
     int		i; 
 	
-    if (M_CheckParm("-cdrom"))
-	sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",savegameslot);
-    else
-	sprintf (name,SAVEGAMENAME"%d.dsg",savegameslot); 
+    G_SaveGameName (name, sizeof(name), '0' + savegameslot);
     description = savedescription;
 
     // Use a dedicated heap buffer. Stock linuxdoom parked the savegame inside

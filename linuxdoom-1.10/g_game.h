@@ -23,6 +23,7 @@
 #ifndef __G_GAME__
 #define __G_GAME__
 
+#include <stddef.h>
 #include "doomdef.h"
 #include "d_event.h"
 
@@ -64,6 +65,9 @@ void G_DoLoadGame (void);
 
 // Called by M_Responder.
 void G_SaveGame (int slot, char* description);
+
+// The file save slot `slot` ('0' to '9') lives in, honouring -cdrom.
+void G_SaveGameName (char* name, size_t size, char slot);
 
 // Only called by startup code.
 void G_RecordDemo (char* name);

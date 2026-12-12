@@ -87,7 +87,7 @@ int		maxsend;	// BACKUPTICS/(2*ticdup)-1
 
 void D_ProcessEvents (void); 
 void G_BuildTiccmd (ticcmd_t *cmd); 
-void D_DoAdvanceDemo (void);
+void D_RunTic (void);
  
 boolean		reboundpacket;
 doomdata_t	reboundstore;
@@ -389,7 +389,10 @@ void GetPackets (void)
 // Builds ticcmds for console player,
 // sends out a packet
 //
-int      gametime;
+// The tic clock, I_GetTime ()/ticdup, as NetUpdate last read it; the next call
+// makes a ticcmd for each clock tic since. TryRunTics winds it back one tic so
+// a node falling behind the key player makes one ticcmd extra and catches up.
+int      netupdatetime;
 
 void NetUpdate (void)
 {
@@ -401,8 +404,8 @@ void NetUpdate (void)
     
     // check time
     nowtime = I_GetTime ()/ticdup;
-    newtics = nowtime - gametime;
-    gametime = nowtime;
+    newtics = nowtime - netupdatetime;
+    netupdatetime = nowtime;
 	
     if (newtics <= 0) 	// nothing new to update
 	goto listen; 
@@ -521,6 +524,8 @@ void D_ArbitrateNetStart (void)
 		continue;
 	    if (netbuffer->checksum & NCMD_SETUP)
 	    {
+		// The setup packet reuses the tic fields; the key player's
+		// loop below says how.
 		if (netbuffer->player != VERSION)
 		    I_Error ("Different DOOM versions cannot play a net game!");
 		startskill = netbuffer->retransmitfrom & 15;
@@ -540,6 +545,10 @@ void D_ArbitrateNetStart (void)
 	do
 	{
 	    CheckAbort ();
+	    // A setup packet carries no tics, so its fields carry the game:
+	    // retransmitfrom = skill (bits 0-3), respawn (0x10), nomonsters
+	    // (0x20) and deathmatch (bits 6-7); starttic = episode*64 + map;
+	    // player = VERSION, so different builds refuse each other.
 	    for (i=0 ; i<doomcom->numnodes ; i++)
 	    {
 		netbuffer->retransmitfrom = startskill;
@@ -555,18 +564,13 @@ void D_ArbitrateNetStart (void)
 		HSendPacket (i, NCMD_SETUP);
 	    }
 
-#if 1
+	    // At most 10 replies a pass, so CheckAbort still runs. A reply's
+	    // player byte names its sender; bounded before it indexes gotinfo.
 	    for(i = 10 ; i  &&  HGetPacket(); --i)
 	    {
 		if((netbuffer->player&0x7f) < MAXNETNODES)
 		    gotinfo[netbuffer->player&0x7f] = true;
 	    }
-#else
-	    while (HGetPacket ())
-	    {
-		gotinfo[netbuffer->player&0x7f] = true;
-	    }
-#endif
 
 	    for (i=1 ; i<doomcom->numnodes ; i++)
 		if (!gotinfo[i])
@@ -688,8 +692,6 @@ int	frameon;
 int	frameskip[4];
 int	oldnettics;
 
-extern	boolean	advancedemo;
-
 void TryRunTics (void)
 {
     int		i;
@@ -752,7 +754,7 @@ void TryRunTics (void)
 	{
 	    if (nettics[0] <= nettics[nodeforplayer[i]])
 	    {
-		gametime--;
+		netupdatetime--;
 		// printf ("-");
 	    }
 	    frameskip[frameon&3] = (oldnettics > nettics[nodeforplayer[i]]);
@@ -800,11 +802,7 @@ void TryRunTics (void)
 	{
 	    if (gametic/ticdup > lowtic)
 		I_Error ("gametic>lowtic");
-	    if (advancedemo)
-		D_DoAdvanceDemo ();
-	    M_Ticker ();
-	    G_Ticker ();
-	    gametic++;
+	    D_RunTic ();
 	    
 	    // modify command for duplicated tics
 	    if (i != ticdup-1)

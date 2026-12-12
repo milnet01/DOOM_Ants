@@ -601,9 +601,9 @@ int main()
     {
         const std::string dm = scrape_strip_code(slurp("d_main.c"));
         std::string mb;
-        if (get_body("d_main.c", dm, "D_DoomMain", &mb))
+        if (get_body("d_main.c", dm, "D_CheckModifiedGame", &mb))
             check(scrape_call_pos(mb, "getchar") == std::string::npos,
-                  "DOOM-0433: D_DoomMain does not call getchar()");
+                  "DOOM-0433: D_CheckModifiedGame does not call getchar()");
     }
 
     // =====================================================================
@@ -1193,7 +1193,7 @@ int main()
         }
 
         const std::string dmain = scrape_strip_comments(slurp("d_main.c"));  // keeps the '0' literal
-        if (get_body("d_main.c", dmain, "D_DoomMain", &b))
+        if (get_body("d_main.c", dmain, "D_ParseStartParms", &b))
         {
             const std::string q = nows(b);
             check(q.find("elseif(p<myargc-2){startepisode=myargv[p+1][0]-'0';") != std::string::npos,
@@ -1481,12 +1481,22 @@ int main()
                  "DOOM-0674: a response-file token runs over every byte above a space", true);
         body_has("d_main.c", "FindResponseFile", "'z'", true,
                  "DOOM-0674: a response file no longer splits on bytes past 'z'", true);
-        body_has("d_main.c", "D_DoomMain", "setbuf(stdout,NULL)", true,
-                 "DOOM-0674: D_DoomMain keeps i_main's line-buffered stdout");
-        body_has("d_main.c", "D_DoomMain", "bootsmoke_tics<=0)I_Error(", false,
+        check(nows(scrape_strip_code(slurp("d_main.c"))).find("setbuf(stdout,NULL)") == std::string::npos,
+              "DOOM-0674: d_main.c keeps i_main's line-buffered stdout");
+        body_has("d_main.c", "D_ParseStartParms", "bootsmoke_tics<=0)I_Error(", false,
                  "DOOM-0674: -bootsmoke refuses a count it would replace with 105");
-        body_has("d_main.c", "D_DoomMain", "\"e3m1\",\"e3m2\",\"e3m3\"", false,
+        body_has("d_main.c", "D_CheckModifiedGame", "\"e3m1\",\"e3m2\",\"e3m3\"", false,
                  "DOOM-0674: the registered-IWAD check asks for e3m2", true);
+
+        // DOOM-0449: the two startup ordering rules, held by the call order.
+        in_order("d_main.c", "D_DoomMain", "D_ParseGameFlags(", "D_InitSubsystems(",
+                 "DOOM-0449: the flags are read before D_InitSubsystems");
+        body_has("d_main.c", "D_ParseGameFlags", "M_CheckParm(\"-nosound\")", false,
+                 "DOOM-0449: -nosound is one of the flags read before init", true);
+        body_has("d_main.c", "D_InitSubsystems", "I_Init()", false,
+                 "DOOM-0449: I_Init, which opens the audio device, is called from D_InitSubsystems");
+        in_order("d_main.c", "D_LoadSettingsAndWads", "M_LoadDefaults(", "I_InitWidescreen(",
+                 "DOOM-0449: the settings load before I_InitWidescreen reads the widescreen choice");
         in_order("d_main.c", "D_RelaunchWithIwad", "D_LedgerFinish(", "execv(",
                  "DOOM-0674: the Linux relaunch closes the frame ledger first");
         in_order("d_main.c", "D_RelaunchWithIwad", "D_QuitNetGame(", "execv(",

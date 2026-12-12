@@ -53,7 +53,10 @@ unsigned char rndtable[256] = {
 int	rndindex = 0;
 int	prndindex = 0;
 
-// Which one is deterministic?
+// P_Random is the deterministic one: only the playsim draws from it, so demos
+// and net games stay in step. M_Random serves the rest (sound pitch, the
+// screen wipe, intermission animation, the status-bar face), whose draws may
+// differ from run to run.
 int P_Random (void)
 {
     prndindex = (prndindex+1)&0xff;

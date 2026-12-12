@@ -59,6 +59,7 @@ FixedDiv
 ( fixed_t	a,
   fixed_t	b )
 {
+    // id's overflow guard: a quotient too big for 16.16 saturates instead.
     if ( (abs(a)>>14) >= abs(b))
 	return (a^b)<0 ? MININT : MAXINT;
     return FixedDiv2 (a,b);
