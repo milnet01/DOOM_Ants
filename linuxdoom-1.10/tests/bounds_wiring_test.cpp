@@ -1668,6 +1668,8 @@ int main()
                  "DOOM-0740: the intermission is not drawn after WI_End unloaded its pictures");
         body_has("r_backend.c", "RB_Init", "if(rendermode==RB_CLASSIC&&(M_CheckParm(", false,
                  "DOOM-0747: the headless ray-traced checks stop at once under Classic");
+        body_has("p_mobj.c", "P_XYMovement", "(bothSigns&&(xmove<-MAXMOVE/2||ymove<-MAXMOVE/2))", false,
+                 "DOOM-0726: play splits a fast move west or south too; demos keep the 1997 rule");
         body_has("wi_stuff.c", "WI_unloadData", "wbs->epsd", true,
                  "DOOM-0676: WI_unloadData frees the episode it loaded, not the current one");
         body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(i,&splat,1)", false,

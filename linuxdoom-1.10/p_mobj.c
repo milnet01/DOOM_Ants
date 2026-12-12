@@ -217,10 +217,13 @@ void P_XYMovement (mobj_t* mo)
     {
 	// A move over half MAXMOVE goes in two halves, so a fast thing is
 	// less likely to skip past a wall or a thing, as P_TryMove tests only
-	// where the move ends. Only positive momentum is tested,
-	// as in the original game: a fast move west or south goes in one
-	// step. Changing that would change play and break old demos.
-	if (xmove > MAXMOVE/2 || ymove > MAXMOVE/2)
+	// where the move ends. The 1997 code tested only positive momentum,
+	// so a fast move west or south went in one step (DOOM-0726). Play
+	// tests both signs; a demo keeps the 1997 rule, so recordings, the
+	// title-screen ones included, play out as they were made.
+	const boolean bothSigns = !demoplayback && !demorecording;
+	if (xmove > MAXMOVE/2 || ymove > MAXMOVE/2
+	    || (bothSigns && (xmove < -MAXMOVE/2 || ymove < -MAXMOVE/2)))
 	{
 	    ptryx = mo->x + xmove/2;
 	    ptryy = mo->y + ymove/2;
