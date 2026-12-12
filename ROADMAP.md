@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=732 -->
+<!-- ants-roadmap-id-high-water: DOOM=734 -->
 
 # Roadmap
 
@@ -12571,7 +12571,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0693] **Full review batch 30: split RB_Vulkan_Present and the trace recorder into named phases.**
+- ✅ [DOOM-0693] **Full review batch 30: split RB_Vulkan_Present and the trace recorder into named phases.**
   Review type: Debt.
   Batch 30 of 43. 17 findings, and 1 earlier item.
   Behaviour must not change. Time a frame before and after: these run
@@ -12603,6 +12603,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 13 fixed, 5 in part, 2 queued as DOOM-0733 (-shotverify
+  pin list) and DOOM-0734 (Shutdown teardown) (5703c0d).
+  RB_Vulkan_Present split into named steps (about 1,240 lines to 320)
+  and RecordRtTrace into FillRtPushConstants, RecordDenoiseChain,
+  RecordModeLabel and RecordFinalBlit; GPU timer slots named; -rtverify
+  pushes the real struct's prefix; kTorchSoftR2 now checked by
+  shader_mirror_test. Proof: ab_capture old vs new with a same-build
+  control pair, Ultra raster and traced pixel-identical on E1M1 and
+  MAP01, Solid within its control; profiler buckets unchanged; -rtverify
+  identical (PASS with fog off). make, make test green on master.
+  Ledger: DOOM-0693-close.md (local).
   **Layman:** Break the two longest per-frame functions into named steps a newcomer can follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -15218,7 +15229,7 @@ defect visible before a player finds it.
   Source: user-request-2026-09-07.
   Lanes: testing, game-loop, backend-seam.
 
-- 📋 [DOOM-0442] **RB_Vulkan_Present is 1,095 lines and RecordRtTrace 725; both run every frame and their phases are already named by the profiler.**
+- ✅ [DOOM-0442] **RB_Vulkan_Present is 1,095 lines and RecordRtTrace 725; both run every frame and their phases are already named by the profiler.**
   The seams already exist and are already named, which is what makes this
   transcription rather than design: the raster timestamp slots are written
   at six points -- shadow, scene, SSAO, bloom, composite, HUD -- and those
@@ -15259,6 +15270,7 @@ defect visible before a player finds it.
     r_vulkan.cpp:10500 — 700 lines. A stranger loses the thread at the
     125-line push-constant… Placed in DOOM-0693 (full-review batch 30
     of 43); do it in that batch's session.
+  2026-12-12: closed in DOOM-0693 (5703c0d).
   **Layman:** The two functions that draw every frame are enormous — over 1,800 lines between them. The work inside them already has names, because the performance profiler measures it in labelled chunks; those chunks just are not separate functions.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 5.
@@ -16727,6 +16739,12 @@ defect visible before a player finds it.
   2026-08-02 (DOOM-0295's note). Bisect between then and now for the
   commit that moved it, then decide whether the estimator or the check's
   reference is wrong.
+  2026-12-12: narrowed by DOOM-0693's runs: -rtverify -warp 1 1 PASSES
+  (INV-6 0.0102%) on a config with rt_fog off, old and new builds alike.
+  The 13.66% runs inherited ~/.doomrc's rt_fog 3. So the failure is fog
+  in the direct-light estimate, or -rtverify not pinning rt_fog the way
+  -shotverify pins it (DOOM-0208). Check which first: if INV-6's
+  reference is fog-free, pinning rt_fog in -rtverify is the fix.
   **Layman:** The automatic check that the ray-traced lighting adds up correctly is failing, and nobody noticed when it started.
   Kind: fix.
   Source: in-session-2026-12-12 (found closing DOOM-0705).
@@ -16812,6 +16830,26 @@ defect visible before a player finds it.
   **Layman:** Possibly break one large file about map triggers into smaller ones, if that really helps.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
+
+- 📋 [DOOM-0733] **Decide which settings -shotverify pins, and keep that list in one place.**
+  Its pin block in r_vulkan.cpp lists settings by hand, and each new
+  effect setting has leaked into the golden until someone added it
+  (rt_fog, bloom, specular). Pinning from m_misc.c's whole defaults table
+  would pin every setting and change what the golden shows, so it needs
+  a decision: pin everything and re-bless, or tag the defaults rows that
+  feed the RT image. DOOM-0693 row ra 70.
+  **Layman:** Make the automatic screenshot check immune to the player's own settings, without having to remember to add each new setting by hand.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
+
+- 📋 [DOOM-0734] **Group the 3D renderer's shutdown teardown by subsystem.**
+  Shutdown in r_vulkan.cpp frees everything in one 276-line run. DOOM-0693
+  shared only the probe-buffer part with BuildProbes. Prove the rest with
+  the Vulkan validation layer's leak report at exit, old against new,
+  which lists every object still alive. DOOM-0693 row ra 82.
+  **Layman:** Tidy the code that releases the graphics card's memory when the game closes.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
 
 ## 0.11.0 — The frame budget
 
