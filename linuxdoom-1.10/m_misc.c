@@ -457,10 +457,15 @@ void M_WriteDefaults (FILE* f)
 //
 // M_SaveDefaults
 //
+boolean	M_NoSaveDefaults;
+
 void M_SaveDefaults (void)
 {
     FILE*	f;
     char	tmpfile[PATH_MAX];
+
+    if (M_NoSaveDefaults)
+	return;
 
     // DOOM-0617: the Preset row is derived from the rows below it, so the saved
     // value is too -- a hand-changed row saves as Custom.

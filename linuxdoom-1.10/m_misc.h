@@ -58,6 +58,9 @@ void M_ScreenShot (void);
 void M_LoadDefaults (void);
 
 void M_SaveDefaults (void);
+// True for a run that must not write the config on exit: a test run whose
+// settings are pinned for the test, not chosen by the player (-bootsmoke).
+extern boolean	M_NoSaveDefaults;
 
 // Every setting as `name<TAB><TAB>value` lines, the config file's own format.
 // M_SaveDefaults writes the config with it; F12's shot note (DOOM-0501) too.

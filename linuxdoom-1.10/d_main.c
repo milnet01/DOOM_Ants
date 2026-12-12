@@ -1565,6 +1565,9 @@ void D_DoomMain (void)
 	if (bootsmoke_tics <= 0)
 	    I_Error ("-bootsmoke takes a positive number of tics, not %s",
 		     myargv[p+1]);
+	// It pins the software renderer below; saving on exit would write that
+	// pin into the player's config.
+	M_NoSaveDefaults = true;
     }
 
     // get skill / episode / map from parms
