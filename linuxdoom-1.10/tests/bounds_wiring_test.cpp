@@ -1652,6 +1652,8 @@ int main()
                  "DOOM-0676: an intermission left without WI_End is unloaded before the next loads");
         body_has("wi_stuff.c", "WI_unloadData", "lnames=NULL", false,
                  "DOOM-0676: WI_unloadData records that nothing is loaded");
+        body_has("r_draw.c", "R_DrawColumnLow", "dc_x<<=1", true,
+                 "DOOM-0727: the low-detail drawer doubles a local x, not the shared dc_x");
         body_has("wi_stuff.c", "WI_Drawer", "if(!lnames)return;", false,
                  "DOOM-0740: the intermission is not drawn after WI_End unloaded its pictures");
         body_has("wi_stuff.c", "WI_unloadData", "wbs->epsd", true,

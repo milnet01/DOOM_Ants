@@ -193,14 +193,13 @@ void R_DrawColumnLow (void)
 	I_Error ("R_DrawColumnLow: %i to %i at %i", dc_yl, dc_yh, dc_x);
     }
 #endif 
-    // Blocky mode, need to multiply by 2. This doubles the GLOBAL dc_x, as id
-    // wrote it: a caller that draws a second post at the same column without
-    // resetting dc_x (R_DrawMaskedColumn) draws it at 4x, and a caller that
-    // steps dc_x after this call steps from the doubled value (DOOM-0727).
-    dc_x <<= 1;
+    // Blocky mode: each column is two pixels wide. Double a local copy:
+    // R_DrawMaskedColumn draws several posts at one dc_x, and the sprite and
+    // wall loops step dc_x after each call, so the shared value must not move.
+    const int x = dc_x << 1;
     
-    dest = ylookup[dc_yl] + columnofs[dc_x];
-    dest2 = ylookup[dc_yl] + columnofs[dc_x+1];
+    dest = ylookup[dc_yl] + columnofs[x];
+    dest2 = ylookup[dc_yl] + columnofs[x+1];
     
     const unsigned hf = (unsigned)dc_texheight<<FRACBITS;   // DOOM-0481
     fracstep = R_WrapFrac ((uint32_t)dc_iscale, hf);
