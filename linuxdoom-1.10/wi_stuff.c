@@ -1731,6 +1731,13 @@ void WI_unloadData(void)
 
 void WI_Drawer (void)
 {
+    // WI_End unloads the pictures on the intermission's last tic, and the
+    // level change G_WorldDone asks for only lands on the next one, so this
+    // frame is still drawn. The screen keeps the previous frame, which is the
+    // same picture.
+    if (!lnames)
+	return;
+
     switch (state)
     {
       case StatCount:
