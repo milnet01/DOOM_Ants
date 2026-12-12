@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=739 -->
+<!-- ants-roadmap-id-high-water: DOOM=745 -->
 
 # Roadmap
 
@@ -12985,7 +12985,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0701] **Full review batch 38: menu code readability and the m_menu.c split.**
+- ✅ [DOOM-0701] **Full review batch 38: menu code readability and the m_menu.c split.**
   Review type: Debt.
   Batch 38 of 43. 22 findings, and 1 earlier item.
   - m_menu.c:2816 — M_DrawDevMenu and M_DrawCrispMenu each hold their
@@ -13024,11 +13024,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2026-12-12, from DOOM-0688: M_DrawDevMenu (m_menu.c) tells the
   DOOM-0403 down-arrow story instead of the rule; cut it to the rule
   here.
+  2026-12-12: 20 fixed, 1 dismissed (dstrings.c's quit messages are all
+  there), 1 queued (the RendererDef rename, filed beside this)
+  (19568dd). m_menu.c split into m_menu.c, m_menu_save.c,
+  m_menu_video.c, m_menu_game.c and the DEV-only m_menu_dev.c behind
+  m_menu_local.h; M_Responder, M_Drawer and M_Init split; 44 dead choice
+  = 0 lines gone. Proof: menu frame hashes identical old vs new over 8
+  scripted walks of every menu (doom and doom2, crisp and bitmap font).
+  The merge re-applied DOOM-0703's G_SaveGameName in m_menu_save.c.
+  make, make test green on master. Ledger: DOOM-0701-close.md (local).
   **Layman:** Make the menu code easier to follow and split its one huge file.
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0702] **Full review batch 39: intermission, status bar, finale and automap readability.**
+- ✅ [DOOM-0702] **Full review batch 39: intermission, status bar, finale and automap readability.**
   Review type: Debt.
   Batch 39 of 43. 31 findings, plus 1 merged duplicate.
   - st_stuff.c:640 — In ST_Responder (519-747) the if/else if cheat
@@ -13068,11 +13077,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 27 fixed, 2 dismissed (F_DrawPatchCol draws unscaled into
+  its own buffer; F_StartFinale's switches are already short), 3 queued
+  (the ammo frame and the cheat table, filed beside this) (843a1e5).
+  NOTANUMBER, GS_FORCEWIPE, ST_PRI_*, AM_CHEAT_*, CAST_* named; netgame
+  stat counting shared; WI_loadData and F_CastPrint split. Proof: 70 of
+  75 objects byte-identical; Classic frame hashes over 15 forced
+  intermission/finale/cast/automap runs identical (mutant caught). Found
+  DOOM-0740 (fixed) and the Classic frame noise (filed). Ledger:
+  DOOM-0702-close.md (local).
   **Layman:** Make the level-end screen, status bar, ending text and map screen code easier to follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0703] **Full review batch 40: game loop and netgame readability, and the D_DoomMain split.**
+- ✅ [DOOM-0703] **Full review batch 40: game loop and netgame readability, and the D_DoomMain split.**
   Review type: Debt.
   Batch 40 of 43. 26 findings, and 1 earlier item.
   - i_net.c:237 — static int first=1; / printf("len=%d:p=[0x%x 0x%x]
@@ -13104,6 +13122,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 18 fixed (3 in part), 8 dismissed, the shared IWAD name
+  list queued (filed beside this) (115d9a2). D_DoomMain is ten named
+  start-up steps in the old order, with the two ordering rules checked
+  by bounds_wiring_test; D_RunTic shared by three loops;
+  IdentifyVersion's IWAD checks are one table; G_SaveGameName owns the
+  -cdrom name. Proof: per-tic playsim hash identical over 15 demos
+  (mutant caught); 17 launches' output, exit code and files identical.
+  make, make test green on master. Ledger: DOOM-0703-close.md (local).
   **Layman:** Make the main loop and multiplayer code easier to follow and split the start-up function.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -15296,7 +15322,7 @@ defect visible before a player finds it.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 5.
 
-- 📋 [DOOM-0448] **m_menu.c is 4,009 lines: one menu framework plus five payloads that never reference each other.**
+- ✅ [DOOM-0448] **m_menu.c is 4,009 lines: one menu framework plus five payloads that never reference each other.**
   Five self-contained regions, each reaching the rest only through
   M_SetupNextMenu / M_ClearMenus / M_WriteText / M_StringWidth /
   M_DrawThermo: save/load, video/renderer, developer (already FIVE
@@ -15334,11 +15360,12 @@ defect visible before a player finds it.
     hand-kept answers to 'who draws this menu's labels'. Placed in
     DOOM-0701 (full-review batch 38 of 43); do it in that batch's
     session.
+  2026-12-12: closed in DOOM-0701 (19568dd): m_menu.c is five files.
   **Layman:** The menu file has grown into five unrelated programs sharing one file — saving games, video settings, the developer menu, the game chooser and the main menus. They do not talk to each other, but changing one recompiles all of them, and the mixing has already forced a workaround.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 12.
 
-- 📋 [DOOM-0449] **D_DoomMain is 455 lines doing nine jobs, and two load-bearing startup ordering rules exist only as comments inside it.**
+- ✅ [DOOM-0449] **D_DoomMain is 455 lines doing nine jobs, and two load-bearing startup ordering rules exist only as comments inside it.**
   The two constraints, both documented inline and nowhere else:
     - settings must load BEFORE I_InitWidescreen, so it can honour the
       persisted `widescreen` preference;
@@ -15374,6 +15401,8 @@ defect visible before a player finds it.
     d_main.c:1356 — D_DoomMain is 470 lines doing flag parsing,
     subsystem init, WAD… Placed in DOOM-0703 (full-review batch 40 of
     43); do it in that batch's session.
+  2026-12-12: closed in DOOM-0703 (115d9a2), as ten steps rather than
+  six so the printed start-up lines keep their order.
   **Layman:** The game's startup function does nine unrelated things in one long stretch. Two rules about what must happen before what are written only as comments in the middle of it — and both have been got wrong before.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 11.
@@ -16930,6 +16959,70 @@ defect visible before a player finds it.
   **Layman:** The automatic test player's report is off by one step, which only matters to the test scripts.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0700).
+
+- ✅ [DOOM-0740] **The game crashes at the end of every level-end screen.**
+  WI_updateNoState calls WI_End, which frees the level-name pictures and
+  sets lnames to NULL (DOOM-0676), then G_WorldDone, whose ga_worlddone
+  only takes effect on the next tic. D_Display draws the intermission
+  once more that tic, and WI_drawEL dereferences the NULL list. Vanilla
+  read the freed-but-intact zone block instead, so it never showed.
+  Red 2026-12-12: a deathmatch demo with -timer 1 that taps fire crashes
+  at wi_stuff.c WI_drawEL (SIGSEGV, gdb backtrace via D_Display).
+  2026-12-12: fixed (284e2ad). WI_Drawer draws nothing once WI_End has
+  unloaded the pictures. Red: a deathmatch -timer 1 demo crashed in
+  WI_drawEL; green: it plays all 3600 tics. bounds_wiring_test checks
+  the guard (red before the fix).
+  **Layman:** Finishing any level crashed the game just as the next level was about to load.
+  Kind: fix.
+  Source: in-session-2026-12-12 (found by DOOM-0702 proof runs).
+
+- 📋 [DOOM-0741] **Switching renderer mid-game can show one frame of a wrong ammo count for the fist or chainsaw.**
+  ST_createWidgets points the ready-ammo widget past the end of the ammo
+  array when the weapon uses none, and a renderer switch calls ST_Start
+  between tics, so one frame reads it. Use ST_readyAmmo() (DOOM-0702)
+  there too. DOOM-0702 rows 189 and 333.
+  **Layman:** For a split second after changing the graphics mode, the ammo number can show nonsense while holding the fist or chainsaw.
+  Kind: fix.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
+
+- 📋 [DOOM-0742] **The Classic renderer draws a few demo frames differently from run to run.**
+  Found by DOOM-0696, DOOM-0701 and DOOM-0702's frame-hash runs: the same
+  master binary gives a different screen at a few fixed tics (doom d1m1:
+  467, 768, 783, 1159), while the playsim hash stays identical. Something
+  in drawing reads uninitialised or stale memory. Reproduce with two
+  runs of one binary, then run under ASAN/valgrind to find the read.
+  **Layman:** A few individual frames of the original-look renderer come out slightly differently each time, which points at a hidden memory bug.
+  Kind: fix.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
+
+- 📋 [DOOM-0743] **Turn the status bar's cheat checks into a table.**
+  ST_Responder tests each cheat in a hand-written chain. DOOM-0702 row
+  182 left a comment on its order; a table needs a typed-cheat A/B to
+  prove, which no harness drives yet (keys typed in a timedemo do not
+  land on the same frames twice).
+  **Layman:** Tidy how the game recognises cheat codes.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
+
+- 📋 [DOOM-0744] **Rename RendererDef and renderer_e to say they are the Classic video menu.**
+  DOOM-0701 finding 50. The names appear in five specs, a review log,
+  classic_menu_test and the -devmenu renderer argument, so the rename
+  moves all of them together; the definition's comment already says
+  what it is.
+  **Layman:** Give one piece of menu code a clearer name.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
+
+- 📋 [DOOM-0745] **Keep one list of IWAD file names.**
+  DOOM-0703 merged IdentifyVersion's checks into a table, but three other
+  lists remain, matching names differently (part versus whole) and
+  searching in different orders (doom2f.wad first versus doom2.wad
+  first). Pick one order and matching rule, then share the list; it
+  changes which game loads when several IWADs sit together, so the
+  change needs a test over the shared fixture folders.
+  **Layman:** Make the game agree with itself about which game data file to load.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
 
 ## 0.11.0 — The frame budget
 
