@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """One-off: synthesize a placeholder hero map set so the engine HD path can be
-brought up before curated CC0 art is staged (Task 17 replaces these).
+brought up before curated CC0 art is staged. "Task N" below is a task of the
+DOOM-0042 plan, docs/plans/2026-07-14-doom-0042-ultra-hd-pbr-e1m1.md; Task 17
+replaces these maps.
 
 Uses only the Python stdlib (a minimal PNG writer) so no external asset or pip
-install is needed. Normal is flat (+Z), height a horizontal ramp, ao mid-grey,
-albedo a blue-grey tech checker."""
+install is needed. Normal, height and AO all follow one cos(x)cos(y) bump relief
+with a 32px period; emissive is a warm dot at the centre of each 32px tile; albedo is a
+blue-grey tech checker."""
 import struct
 import zlib
 import os

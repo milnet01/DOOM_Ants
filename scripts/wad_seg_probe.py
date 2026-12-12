@@ -45,7 +45,7 @@ from collections import defaultdict
 
 from wad import read_directory
 
-# The ten lumps that follow a map marker, in order (we only need four of them).
+# The ten lumps that follow a map marker, in order; this probe reads the NEEDED ones.
 MAP_LUMPS = 10
 MAP_LUMP_NAMES = {"THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS",
                   "NODES", "SECTORS", "REJECT", "BLOCKMAP"}

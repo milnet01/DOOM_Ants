@@ -22,28 +22,29 @@ N = 1024
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "ultra")
 OUT = os.path.join(ROOT, "overlays", "dirt.png")
 
-rng = np.random.default_rng(20260716)
 
-
-def fractal(beta, ax=1.0, ay=1.0):
+def fractal(rng, beta, av=1.0, ah=1.0):
     """Seamless fractal field in [0,1]: white noise shaped by 1/f**beta in the
-    frequency domain (ax/ay bias the slope per-axis for streaks). FFT => periodic."""
+    frequency domain. av and ah scale the vertical (down the rows) and horizontal
+    frequencies; a smaller av keeps more fine vertical change, so the field forms
+    horizontal bands. FFT => periodic."""
     white = rng.standard_normal((N, N))
     F = np.fft.fft2(white)
-    fx = np.fft.fftfreq(N)[:, None]
-    fy = np.fft.fftfreq(N)[None, :]
-    f = np.sqrt((ax * fx) ** 2 + (ay * fy) ** 2)
+    fv = np.fft.fftfreq(N)[:, None]
+    fh = np.fft.fftfreq(N)[None, :]
+    f = np.sqrt((av * fv) ** 2 + (ah * fh) ** 2)
     f[0, 0] = 1.0
     out = np.real(np.fft.ifft2(F / (f ** beta)))
     out -= out.min()
     return out / (out.max() + 1e-9)
 
 
-tone   = fractal(2.7)                 # large soft tonal regions
-blot   = fractal(2.0)                 # mid blotches
-grain  = fractal(0.9)                 # fine grain
-streak = fractal(2.4, ax=0.35, ay=2.2)  # faint vertical weathering streaks
-redf   = fractal(2.3)                 # where rusty/reddish patches sit
+rng = np.random.default_rng(20260716)
+tone   = fractal(rng, 2.7)                  # large soft tonal regions
+blot   = fractal(rng, 2.0)                  # mid blotches
+grain  = fractal(rng, 0.9)                  # fine grain
+streak = fractal(rng, 2.4, av=0.35, ah=2.2)  # faint streaks, horizontal in the image
+redf   = fractal(rng, 2.3)                  # where rusty/reddish patches sit
 
 # Composite dirt density (broad tone dominates, blotches + streaks break it up)
 d = 0.55 * tone + 0.28 * blot + 0.10 * streak + 0.07 * grain
@@ -66,7 +67,7 @@ soot = np.clip((0.22 - blot) * 4.0, 0, 1)
 for ch in (r, g, b):
     ch *= (1.0 - 0.55 * soot)
 
-# Fine grain brightness + a touch of desaturated cool grit in the very darkest
+# Fine grain: +-12% brightness
 grainm = 0.88 + 0.24 * grain
 r *= grainm
 g *= grainm

@@ -63,136 +63,183 @@ HEADER_SIZE = 12
 DIRENT_SIZE = 16
 
 
-def build(mode, iwad=None):
-    """Return the PWAD bytes for `mode`."""
+def first_pname(data, directory):
+    """The first patch name in the WAD's last PNAMES lump, upper-cased."""
+    found = [o for name, o, _ in directory if name.upper() == "PNAMES"]
+    if not found:
+        raise SystemExit("no PNAMES lump in that WAD")
+    return data[found[-1] + 4:found[-1] + 12].split(b"\0")[0].decode("latin-1").upper()
+
+
+def read_iwad(mode, iwad, why):
+    if not iwad:
+        raise SystemExit("%s needs the IWAD %s" % (mode, why))
+    from wad import read_directory
+    return read_directory(iwad)
+
+
+def plain_lumps(mode, iwad):
     # Two ordinary lumps and an empty marker, so the control is a WAD the engine
     # accepts and the malformed modes differ from it in one field only.
-    lumps = [("FIXTURE1", b"\x01" * 64), ("MARKER", b""), ("FIXTURE2", b"\x02" * 32)]
+    return [("FIXTURE1", b"\x01" * 64), ("MARKER", b""), ("FIXTURE2", b"\x02" * 32)]
 
-    if mode == "noflats":
-        # Two adjacent markers and nothing between them, so firstflat ends up
-        # one PAST lastflat and the count goes negative. W_GetNumForName takes
-        # the LAST lump of a name, so a PWAD's markers win over the IWAD's.
-        lumps = [("F_START", b""), ("F_END", b"")]
 
-    if mode == "texgap":
-        # A texture whose patches leave most of its columns uncovered. Legal to
-        # state and reachable on real broken WADs -- id downgraded the engine's
-        # response from I_Error to a printf deliberately. The patch is carried
-        # here too, as the smallest well-formed one: 1x1, so columns 1..63 of
-        # the texture have no patch at all.
-        patch = (struct.pack("<hhhh", 1, 1, 0, 0)    # width height left top
-                 + struct.pack("<i", 12)             # columnofs[0]
-                 + bytes([0, 1, 0, 0x40, 0, 0xFF]))  # topdelta len pad px pad end
-        tex = (b"FIXGAP\0\0"
-               + struct.pack("<ihhi", 0, 64, 64, 0)
-               + struct.pack("<h", 1)
-               + struct.pack("<hhhhh", 0, 0, 0, 0, 0))
-        texture1 = struct.pack("<ii", 1, 8) + tex
-        pnames = struct.pack("<i", 1) + b"FIXPATCH"
-        # An empty TEXTURE2 as well: this PWAD's PNAMES replaces the IWAD's,
-        # so the IWAD's own TEXTURE2 would name patch indices that no longer
-        # resolve and the run would stop there instead of reaching the texture
-        # under test.
-        lumps = [("FIXPATCH", patch), ("PNAMES", pnames),
-                 ("TEXTURE1", texture1), ("TEXTURE2", struct.pack("<i", 0))]
+def noflats_lumps(mode, iwad):
+    # Two adjacent markers and nothing between them, so firstflat ends up
+    # one PAST lastflat and the count goes negative. W_GetNumForName takes
+    # the LAST lump of a name, so a PWAD's markers win over the IWAD's.
+    return [("F_START", b""), ("F_END", b"")]
 
-    if mode in ("texcount", "texpatches"):
-        # TEXTURE1 is: a 4-byte texture count, then that many 4-byte offsets
-        # into the same lump, then the texture records. A record is name[8],
-        # masked, width, height, columndirectory, patchcount, then patchcount
-        # 10-byte patch entries -- 22 bytes of header on disk.
-        tex = (b"FIXTURE\0"                      # name[8]
-               + struct.pack("<ihhi", 0, 64, 64, 0)   # masked w h columndirectory
-               + struct.pack("<h", 5000 if mode == "texpatches" else 1)
-               + struct.pack("<hhhhh", 0, 0, 0, 0, 0))  # one real patch entry
-        count = 100000 if mode == "texcount" else 1
-        texture1 = struct.pack("<ii", count, 8) + tex
-        # PNAMES too, so the run reaches the TEXTURE1 walk rather than stopping
-        # on a patch name it cannot resolve.
-        pnames = struct.pack("<i", 1) + b"FIXTURE\0"
-        lumps = [("PNAMES", pnames), ("TEXTURE1", texture1),
-                 ("TEXTURE2", struct.pack("<i", 0))]
 
-    if mode == "textall":
-        if not iwad:
-            raise SystemExit("textall needs the IWAD whose TEXTURE1 it extends")
-        from wad import read_directory
-        data, directory = read_directory(iwad)
-        found = [(o, n) for name, o, n in directory if name == "TEXTURE1"]
-        if not found:
-            raise SystemExit("no TEXTURE1 lump in that WAD")
-        off, size = found[-1]
-        tex1 = data[off:off + size]
-        count = struct.unpack_from("<i", tex1, 0)[0]
-        offsets = struct.unpack_from("<%di" % count, tex1, 4)
-        records = tex1[4 + 4 * count:]
-        # The texture is exactly as wide as the patch it is built from, so every
-        # column has one patch and needs no composite. A column with none or
-        # several is composited, and R_GenerateLookup refuses a composite past
-        # 64 KB by name -- which would stop the run before the atlas is built.
-        names = [(o, n) for name, o, n in directory if name == "PNAMES"]
-        if not names:
-            raise SystemExit("no PNAMES lump in that WAD")
-        first = data[names[-1][0] + 4:names[-1][0] + 12].split(b"\0")[0].decode("latin-1")
-        patch = [(o, n) for name, o, n in directory if name.upper() == first.upper()]
-        if not patch:
-            raise SystemExit("PNAMES names %s, which that WAD does not hold" % first)
-        width = struct.unpack_from("<h", data, patch[-1][0])[0]
-        # One more offset in the table moves every record 4 bytes down the lump.
-        tall = (b"FIXTALL\0"
-                + struct.pack("<ihhi", 0, width, 32767, 0)  # masked w h columndirectory
-                + struct.pack("<h", 1)
-                + struct.pack("<hhhhh", 0, 0, 0, 0, 0))   # the IWAD's patch 0
-        count += 1
-        offsets = [o + 4 for o in offsets] + [4 + 4 * count + len(records)]
-        lumps = [("TEXTURE1", struct.pack("<i", count)
-                  + struct.pack("<%di" % count, *offsets) + records + tall)]
+def texgap_lumps(mode, iwad):
+    # A texture whose patches leave most of its columns uncovered. Legal to
+    # state and reachable on real broken WADs -- id downgraded the engine's
+    # response from I_Error to a printf deliberately. The patch is carried
+    # here too, as the smallest well-formed one: 1x1, so columns 1..63 of
+    # the texture have no patch at all.
+    patch = (struct.pack("<hhhh", 1, 1, 0, 0)    # width height left top
+             + struct.pack("<i", 12)             # columnofs[0]
+             + bytes([0, 1, 0, 0x40, 0, 0xFF]))  # topdelta len pad px pad end
+    tex = (b"FIXGAP\0\0"
+           + struct.pack("<ihhi", 0, 64, 64, 0)
+           + struct.pack("<h", 1)
+           + struct.pack("<hhhhh", 0, 0, 0, 0, 0))
+    texture1 = struct.pack("<ii", 1, 8) + tex
+    pnames = struct.pack("<i", 1) + b"FIXPATCH"
+    # An empty TEXTURE2 as well: this PWAD's PNAMES replaces the IWAD's,
+    # so the IWAD's own TEXTURE2 would name patch indices that no longer
+    # resolve and the run would stop there instead of reaching the texture
+    # under test.
+    return [("FIXPATCH", patch), ("PNAMES", pnames),
+            ("TEXTURE1", texture1), ("TEXTURE2", struct.pack("<i", 0))]
 
-    if mode.startswith("badpatch-"):
-        if not iwad:
-            raise SystemExit("%s needs the IWAD it takes the patch from" % mode)
-        from wad import read_directory
-        data, directory = read_directory(iwad)
-        names = [n.upper() for n, _, _ in directory]
 
-        def last(name):
-            # The engine's W_GetNumForName takes the LAST lump of a name.
-            return len(names) - 1 - names[::-1].index(name)
+def texcount_lumps(mode, iwad):
+    """texcount and texpatches."""
+    # TEXTURE1 is: a 4-byte texture count, then that many 4-byte offsets
+    # into the same lump, then the texture records. A record is name[8],
+    # masked, width, height, columndirectory, patchcount, then patchcount
+    # 10-byte patch entries -- 22 bytes of header on disk.
+    tex = (b"FIXTURE\0"                      # name[8]
+           + struct.pack("<ihhi", 0, 64, 64, 0)   # masked w h columndirectory
+           + struct.pack("<h", 5000 if mode == "texpatches" else 1)
+           + struct.pack("<hhhhh", 0, 0, 0, 0, 0))  # one real patch entry
+    count = 100000 if mode == "texcount" else 1
+    texture1 = struct.pack("<ii", count, 8) + tex
+    # PNAMES too, so the run reaches the TEXTURE1 walk rather than stopping
+    # on a patch name it cannot resolve.
+    pnames = struct.pack("<i", 1) + b"FIXTURE\0"
+    return [("PNAMES", pnames), ("TEXTURE1", texture1),
+            ("TEXTURE2", struct.pack("<i", 0))]
 
-        def broken(index):
-            # Column offset 0 rewritten to a value no lump reaches. The field is
-            # a signed 32-bit offset from the start of the patch.
-            name, off, size = directory[index]
-            patch = bytearray(data[off:off + size])
-            struct.pack_into("<i", patch, 8, 0x7FFFFF00)
-            return name, bytes(patch)
 
-        if mode == "badpatch-ui":
-            lumps = [broken(last("STBAR"))]
-        elif mode == "badpatch-wall":
-            at = last("PNAMES")
-            first = data[directory[at][1] + 4:directory[at][1] + 12]
-            first = first.split(b"\0")[0].decode("latin-1").upper()
-            lumps = [broken(last(first))]
-        elif mode == "badpatch-sprite":
-            start, end = names.index("S_START"), names.index("S_END")
-            target = last("PISGA0")
-            lumps = [("S_START", b"")]
-            for i in range(start + 1, end):
-                name, off, size = directory[i]
-                lumps.append(broken(i) if i == target else (name, data[off:off + size]))
-            lumps.append(("S_END", b""))
-        else:
-            raise SystemExit("unknown mode: %s" % mode)
+def textall_lumps(mode, iwad):
+    data, directory = read_iwad(mode, iwad, "whose TEXTURE1 it extends")
+    found = [(o, n) for name, o, n in directory if name == "TEXTURE1"]
+    if not found:
+        raise SystemExit("no TEXTURE1 lump in that WAD")
+    off, size = found[-1]
+    tex1 = data[off:off + size]
+    count = struct.unpack_from("<i", tex1, 0)[0]
+    offsets = struct.unpack_from("<%di" % count, tex1, 4)
+    records = tex1[4 + 4 * count:]
+    # The texture is exactly as wide as the patch it is built from, so every
+    # column has one patch and needs no composite. A column with none or
+    # several is composited, and R_GenerateLookup refuses a composite past
+    # 64 KB by name -- which would stop the run before the atlas is built.
+    first = first_pname(data, directory)
+    patch = [(o, n) for name, o, n in directory if name.upper() == first]
+    if not patch:
+        raise SystemExit("PNAMES names %s, which that WAD does not hold" % first)
+    width = struct.unpack_from("<h", data, patch[-1][0])[0]
+    # One more offset in the table moves every record 4 bytes down the lump.
+    tall = (b"FIXTALL\0"
+            + struct.pack("<ihhi", 0, width, 32767, 0)  # masked w h columndirectory
+            + struct.pack("<h", 1)
+            + struct.pack("<hhhhh", 0, 0, 0, 0, 0))   # the IWAD's patch 0
+    count += 1
+    offsets = [o + 4 for o in offsets] + [4 + 4 * count + len(records)]
+    return [("TEXTURE1", struct.pack("<i", count)
+             + struct.pack("<%di" % count, *offsets) + records + tall)]
 
-    if mode == "sfxrate":
-        # DMX sound: format, rate, sample count, then the 8-bit samples. The
-        # engine reads the rate from bytes 2-3 and the count from 4-7, and
-        # caches every sfx lump at startup, so this is reached without playing.
-        samples = 64000
-        lumps = [("DSPISTOL",
-                  struct.pack("<HHI", 3, 1, samples) + b"\x80" * samples)]
+
+def badpatch_lumps(mode, iwad):
+    """badpatch-ui, badpatch-sprite and badpatch-wall."""
+    data, directory = read_iwad(mode, iwad, "it takes the patch from")
+    names = [n.upper() for n, _, _ in directory]
+
+    def last(name):
+        # The engine's W_GetNumForName takes the LAST lump of a name.
+        return len(names) - 1 - names[::-1].index(name)
+
+    def broken(index):
+        # Column offset 0 rewritten to a value no lump reaches. The field is
+        # a signed 32-bit offset from the start of the patch.
+        name, off, size = directory[index]
+        patch = bytearray(data[off:off + size])
+        struct.pack_into("<i", patch, 8, 0x7FFFFF00)
+        return name, bytes(patch)
+
+    if mode == "badpatch-ui":
+        return [broken(last("STBAR"))]
+    if mode == "badpatch-wall":
+        return [broken(last(first_pname(data, directory)))]
+    # badpatch-sprite
+    start, end = names.index("S_START"), names.index("S_END")
+    target = last("PISGA0")
+    lumps = [("S_START", b"")]
+    for i in range(start + 1, end):
+        name, off, size = directory[i]
+        lumps.append(broken(i) if i == target else (name, data[off:off + size]))
+    lumps.append(("S_END", b""))
+    return lumps
+
+
+def sfxrate_lumps(mode, iwad):
+    # DMX sound: format, rate, sample count, then the 8-bit samples. The
+    # engine reads the rate from bytes 2-3 and the count from 4-7, and
+    # caches every sfx lump at startup, so this is reached without playing.
+    samples = 64000
+    return [("DSPISTOL", struct.pack("<HHI", 3, 1, samples) + b"\x80" * samples)]
+
+
+def hugesize(dirents, total):
+    dirents[0][1] = 0x7000000          # ~112 MB claimed inside a tiny file
+
+
+def negpos(dirents, total):
+    dirents[0][0] = -1                 # lseek target the engine cannot reach
+
+
+def pasteof(dirents, total):
+    dirents[2][1] = total - dirents[2][0] + 1   # ends exactly one byte late
+
+
+# mode -> (the lumps it carries, the edit it makes to the finished directory)
+MODES = {
+    "valid":           (plain_lumps, None),
+    "hugesize":        (plain_lumps, hugesize),
+    "negpos":          (plain_lumps, negpos),
+    "pasteof":         (plain_lumps, pasteof),
+    "shortheader":     (plain_lumps, None),     # truncated in build
+    "sfxrate":         (sfxrate_lumps, None),
+    "texcount":        (texcount_lumps, None),
+    "texpatches":      (texcount_lumps, None),
+    "texgap":          (texgap_lumps, None),
+    "noflats":         (noflats_lumps, None),
+    "textall":         (textall_lumps, None),
+    "badpatch-ui":     (badpatch_lumps, None),
+    "badpatch-sprite": (badpatch_lumps, None),
+    "badpatch-wall":   (badpatch_lumps, None),
+}
+
+
+def build(mode, iwad=None):
+    """Return the PWAD bytes for `mode`."""
+    if mode not in MODES:
+        raise SystemExit("unknown mode: %s" % mode)
+    make_lumps, edit_directory = MODES[mode]
+    lumps = make_lumps(mode, iwad)
 
     payload = b""
     dirents = []
@@ -204,17 +251,8 @@ def build(mode, iwad=None):
 
     diroff = HEADER_SIZE + len(payload)
     total = diroff + DIRENT_SIZE * len(dirents)
-
-    if mode == "hugesize":
-        dirents[0][1] = 0x7000000          # ~112 MB claimed inside a tiny file
-    elif mode == "negpos":
-        dirents[0][0] = -1                 # lseek target the engine cannot reach
-    elif mode == "pasteof":
-        dirents[2][1] = total - dirents[2][0] + 1   # ends exactly one byte late
-    elif mode not in ("valid", "shortheader", "sfxrate", "texcount",
-                      "texpatches", "texgap", "noflats", "textall",
-                      "badpatch-ui", "badpatch-sprite", "badpatch-wall"):
-        raise SystemExit("unknown mode: %s" % mode)
+    if edit_directory:
+        edit_directory(dirents, total)
 
     header = b"PWAD" + struct.pack("<ii", len(dirents), diroff)
     directory = b"".join(
@@ -231,10 +269,7 @@ def build(mode, iwad=None):
 
 def main(argv):
     if len(argv) not in (3, 4):
-        raise SystemExit("usage: %s {valid|hugesize|negpos|pasteof|shortheader|"
-                         "sfxrate|texcount|texpatches|texgap|noflats|textall|"
-                         "badpatch-ui|badpatch-sprite|badpatch-wall} "
-                         "<out.wad> [<iwad>]" % argv[0])
+        raise SystemExit("usage: %s {%s} <out.wad> [<iwad>]" % (argv[0], "|".join(MODES)))
     data = build(argv[1], argv[3] if len(argv) == 4 else None)
     open(argv[2], "wb").write(data)
     print("%s: %s (%d bytes)" % (argv[2], argv[1], len(data)))

@@ -19,8 +19,8 @@ it says how many tics the engine actually read. Measured on DOOM-0371:
 
 Usage:  make_demo_fixture.py {valid|badplayer|noterm|walk|walkuse|walkfire|turn} <out.wad>
 
-Not a map fixture. Proving the DOOM-0369/0370/0372/0381 guards fire needs a
-crafted MAP, which is a bigger job and is filed separately -- see the roadmap.
+Not a map fixture: make_map_fixture.py builds the crafted MAPs, and the walk,
+walkuse and walkfire demos here supply the input that reaches their guards.
 """
 
 import sys

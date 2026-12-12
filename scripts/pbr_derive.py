@@ -208,7 +208,7 @@ class Wad:
 # ---------------------------------------------------------------------------
 # Stage 2: map derivation from an RGB albedo image (flat RGB byte buffer, w, h).
 # ---------------------------------------------------------------------------
-# BT.601 luma weights for the HEIGHT field (the brief mandates exactly these). NOT the
+# BT.601 luma weights for the HEIGHT field (the DOOM-0042 plan's Task 16 names these). NOT the
 # engine's Rec.709 emissive weights (0.2126/0.7152/0.0722) — emissive uses a separate
 # max-channel value() gate below, mirroring emissive_derive.h. Keep these 601 weights.
 _LUM = (0.299, 0.587, 0.114)
@@ -360,7 +360,7 @@ _DERIVERS = {
 
 
 # ---------------------------------------------------------------------------
-# Stage 3: CSV driver — emit all seven maps for every `derive` row.
+# Stage 3: CSV driver — emit every _DERIVERS map for every `derive` row.
 # ---------------------------------------------------------------------------
 def parse_derive_rows(csv_path):
     names = []
@@ -376,7 +376,7 @@ def parse_derive_rows(csv_path):
 
 
 def emit_maps(wad, name, out_dir):
-    """All seven maps or none (DOOM-0413). Every map is derived before any is written,
+    """Every _DERIVERS map or none (DOOM-0413). Every map is derived before any is written,
     then each is written under a temporary name and renamed into place, so an exception
     part-way can never leave a partial set the engine would load as a material."""
     rgb, (w, h) = wad.image_rgb(name)
@@ -428,7 +428,7 @@ def main():
     for name in names:
         try:
             w, h = emit_maps(wad, name, args.out)
-            print("derived %-10s %dx%d -> 7 maps" % (name, w, h))
+            print("derived %-10s %dx%d -> %d maps" % (name, w, h, len(_DERIVERS)))
             done += 1
         except (KeyError, IndexError, ValueError, struct.error) as e:
             print("SKIP %s: %s" % (name, e), file=sys.stderr)   # bad/missing lump -> skip, keep going

@@ -30,7 +30,6 @@ import sys
 import tempfile
 import zipfile
 import glob
-import importlib.util
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEROES = os.path.join(ROOT, "assets", "ultra", "heroes")
@@ -39,10 +38,11 @@ MAXPX = 1024
 # this refuses an archive that would fill the disk before any file is written.
 MAX_EXTRACT_BYTES = 4 << 30
 
-# suffix -> (regex over the source filename, is-sRGB, is-grayscale-single-channel)
+# suffix -> (regex over the source filename, is-sRGB, is-grayscale-single-channel).
+# The normal map has no regex: pick_normal chooses it, preferring OpenGL over DirectX.
 MAP_RULES = [
     ("alb", re.compile(r"(diff|albedo|_col|basecolor|base_color)", re.I), True,  False),
-    ("nrm", re.compile(r"(nor_gl|normal_gl|_nor|normal)",          re.I), False, False),
+    ("nrm", None,                                                  False, False),
     ("ao",  re.compile(r"(_ao|ambient.?occl)",                     re.I), False, True),
     ("hgt", re.compile(r"(disp|height|displacement|_bump)",        re.I), False, True),
 ]
@@ -60,13 +60,8 @@ def tint_to_doom(alb_path, wad_path, doom_name, chroma_keep=0.12):
     don't go dead-flat. Only the albedo is tinted; normal/height/AO are structure, left as-is."""
     import numpy as np
     from PIL import Image
-    pbr_path = os.path.join(ROOT, "scripts", "pbr_derive.py")
-    spec = importlib.util.spec_from_file_location("pbr", pbr_path)
-    if spec is None or spec.loader is None:
-        sys.exit("stage_hero: cannot load %s" % pbr_path)
-    pbr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pbr)
-    rgb, (w, h) = pbr.Wad(wad_path).image_rgb(doom_name)
+    from pbr_derive import Wad
+    rgb, (w, h) = Wad(wad_path).image_rgb(doom_name)
     W = np.array([0.299, 0.587, 0.114], np.float32)
     ref = np.asarray(Image.frombytes("RGB", (w, h), bytes(rgb)), np.float32).reshape(-1, 3)
     doom_mean = ref.mean(0)                             # DOOM average colour (r,g,b)
@@ -75,7 +70,9 @@ def tint_to_doom(alb_path, wad_path, doom_name, chroma_keep=0.12):
     src = np.asarray(Image.open(alb_path).convert("RGB"), np.float32)
     gray = (src @ W)[..., None]                         # HD luminance detail (HxWx1)
     tinted = gray * factor                              # DOOM hue * HD detail
-    out = (1.0 - chroma_keep) * tinted + chroma_keep * src * (doom_lum / max(float(src.reshape(-1,3).mean(0) @ W), 1e-3))
+    # The kept HD colour is rescaled so its mean luminance is DOOM's.
+    src_lum = max(float(src.reshape(-1, 3).mean(0) @ W), 1e-3)
+    out = (1.0 - chroma_keep) * tinted + chroma_keep * src * (doom_lum / src_lum)
     Image.fromarray(np.clip(out, 0, 255).astype("uint8")).save(alb_path)
     print("  tint <- DOOM %s palette (luma x mean-colour)" % doom_name)
 

@@ -150,7 +150,7 @@ def mutate_manylines(group):
         if made == want:
             break
     if made < want:
-        raise SystemExit("map has only %d two-sided linedefs, need %d" % (made, want))
+        raise SystemExit("map has only %d linedefs with a front side, need %d" % (made, want))
     return replace(group, "LINEDEFS", bytes(linedefs))
 
 
@@ -354,6 +354,14 @@ def mutate_segnoback(group):
     return replace(group, "LINEDEFS", bytes(linedefs))
 
 
+def player1_start(things):
+    """Index of the first player-1 start in a THINGS lump, or None."""
+    for i in range(len(things) // THING_SIZE):
+        if struct.unpack_from("<h", things, i * THING_SIZE + 6)[0] == 1:
+            return i
+    return None
+
+
 def mutate_badthingtype(group):
     """Append two THINGS whose type is not positive: 0 and -1.
 
@@ -372,11 +380,9 @@ def mutate_badthingtype(group):
     things = dict(group)["THINGS"]
     # Sit them on the player-1 start so the coordinates are inside the map.
     x = y = 0
-    for i in range(len(things) // THING_SIZE):
-        tx, ty, _, ttype, _ = struct.unpack_from("<hhhhh", things, i * THING_SIZE)
-        if ttype == 1:
-            x, y = tx, ty
-            break
+    start = player1_start(things)
+    if start is not None:
+        x, y = struct.unpack_from("<hh", things, start * THING_SIZE)
     extra = (struct.pack("<hhhhh", x, y, 0, -1, ALL_SKILLS)
              + struct.pack("<hhhhh", x, y, 0, 0, ALL_SKILLS))
     return replace(group, "THINGS", things + extra)
@@ -390,18 +396,17 @@ def mutate_nostart(group):
     Nothing else in the lump group references THINGS, so no index moves.
     """
     things = bytearray(dict(group)["THINGS"])
-    for i in range(len(things) // THING_SIZE):
-        base = i * THING_SIZE
-        if struct.unpack_from("<h", things, base + 6)[0] == 1:
-            struct.pack_into("<h", things, base + 6, 3001)
-            break
-    else:
+    start = player1_start(things)
+    if start is None:
         raise SystemExit("that map has no player-1 start to remove")
+    struct.pack_into("<h", things, start * THING_SIZE + 6, 3001)
     return replace(group, "THINGS", bytes(things))
 
 
 STACKED_TREES = 4000    # DOOM-0479: far above any stock map's sight line
 BIG_TREE = 54           # doomednum of the large brown tree (TRE2)
+TREE_DISTANCE = 96      # map units from the start to the stack, straight ahead,
+                        # so the first frame looks through it
 
 
 def mutate_stackedtrees(group):
@@ -415,14 +420,12 @@ def mutate_stackedtrees(group):
     """
     import math
     things = dict(group)["THINGS"]
-    for i in range(len(things) // THING_SIZE):
-        x, y, angle, ttype, _ = struct.unpack_from("<hhhhh", things, i * THING_SIZE)
-        if ttype == 1:
-            break
-    else:
+    start = player1_start(things)
+    if start is None:
         raise SystemExit("that map has no player-1 start to stand trees before")
-    tx = x + int(round(96 * math.cos(math.radians(angle))))
-    ty = y + int(round(96 * math.sin(math.radians(angle))))
+    x, y, angle = struct.unpack_from("<hhh", things, start * THING_SIZE)
+    tx = x + int(round(TREE_DISTANCE * math.cos(math.radians(angle))))
+    ty = y + int(round(TREE_DISTANCE * math.sin(math.radians(angle))))
     extra = struct.pack("<hhhhh", tx, ty, 0, BIG_TREE, ALL_SKILLS) * STACKED_TREES
     return replace(group, "THINGS", things + extra)
 

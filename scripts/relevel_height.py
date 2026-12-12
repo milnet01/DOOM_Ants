@@ -26,6 +26,8 @@ import sys
 import numpy as np
 from PIL import Image
 
+from materials_csv import COLUMNS, HEIGHT, NAME
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "ultra")
 CSV = os.path.join(ROOT, "materials.csv")
 
@@ -67,18 +69,18 @@ def main():
     for i, line in enumerate(lines):
         col = line.split(",")
         m = re.search(r"depth=([0-9.]+)", line)
-        if line.startswith("#") or len(col) < 11 or not m or not col[8]:
+        if line.startswith("#") or len(col) < COLUMNS or not m or not col[HEIGHT]:
             continue
-        if names and col[0].upper() not in names:
+        if names and col[NAME].upper() not in names:
             continue
         old = float(m.group(1))
-        path = os.path.join(ROOT, col[8])
+        path = os.path.join(ROOT, col[HEIGHT])
         new, img = relevel(path, old)
         if img is not None:
             staged.append((path, img))
         if new != old:
             lines[i] = line[:m.start()] + ("depth=%g" % new) + line[m.end():]
-            print("%-9s depth %g -> %g" % (col[0], old, new))
+            print("%-9s depth %g -> %g" % (col[NAME], old, new))
     if not dry and staged:
         commit(staged, lines)
 

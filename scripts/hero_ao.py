@@ -8,9 +8,8 @@ dormant on every hero. This bakes an AO map from each hero's own height relief s
 the dirt actually pools in the recesses — and, as a bonus, deepens the ambient
 contact-darkening in those same crevices.
 
-AO is a low-frequency signal, so we downscale the 1024² height to 256² before the
-(pure-Python, O(w*h*8*radius)) horizon walk — same radius the WAD-derived AO maps
-use, whose look is already signed off. Output lands next to the hero maps (tracked,
+AO is a low-frequency signal, so the 1024² height is downscaled to AO_RES before
+the (pure-Python, O(w*h*8*radius)) horizon walk. Output lands next to the hero maps (tracked,
 unlike derived/). Prints the CSV ao-column value for each so materials.csv can be
 wired by hand.
 
@@ -22,7 +21,7 @@ import sys
 
 from PIL import Image
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from materials_csv import AO, HEIGHT, NAME, SOURCE
 from pbr_derive import derive_ao, write_png  # reuse the exact derived-material AO
 
 ASSET_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "ultra")
@@ -36,7 +35,7 @@ AO_STRENGTH = 5.0
 
 
 def bake(height_rel):
-    """height_rel -> (ao_rel, wrote_path). AO PNG sits beside the height map."""
+    """Write the AO PNG beside the height map; return its path relative to ASSET_ROOT."""
     if not height_rel.endswith("_hgt.png"):
         # The AO name is made by swapping the suffix; without it the AO map
         # would be written over the authored height map.
@@ -60,10 +59,10 @@ def main():
         rows = [r for r in csv.reader(fh) if r and not r[0].startswith("#")]
 
     for r in rows:
-        if len(r) < 9:                                 # name..height columns
+        if len(r) <= HEIGHT:
             print("skip short row: %s" % ",".join(r), file=sys.stderr)
             continue
-        name, source, ao_col, height_col = r[0], r[1], r[6], r[8]
+        name, source, ao_col, height_col = r[NAME], r[SOURCE], r[AO], r[HEIGHT]
         if source != "hero" or not height_col or ao_col:
             continue
         ao_rel = bake(height_col)
