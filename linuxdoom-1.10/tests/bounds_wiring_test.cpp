@@ -1670,6 +1670,13 @@ int main()
                  "DOOM-0747: the headless ray-traced checks stop at once under Classic");
         body_has("p_mobj.c", "P_XYMovement", "(bothSigns&&(xmove<-MAXMOVE/2||ymove<-MAXMOVE/2))", false,
                  "DOOM-0726: play splits a fast move west or south too; demos keep the 1997 rule");
+        if (get_body("p_switch.c", scrape_strip_code(slurp("p_switch.c")), "P_ChangeSwitchTexture", &b))
+        {
+            const std::string c = nows(b);
+            const size_t exit11 = c.find("line->special==11?sfx_swtchx");
+            check(exit11 != std::string::npos && exit11 < c.find("line->special=0;"),
+                  "DOOM-0730: the exit switch is recognised before its special is cleared");
+        }
         body_has("wi_stuff.c", "WI_unloadData", "wbs->epsd", true,
                  "DOOM-0676: WI_unloadData frees the episode it loaded, not the current one");
         body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(i,&splat,1)", false,

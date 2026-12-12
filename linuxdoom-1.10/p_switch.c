@@ -229,6 +229,11 @@ P_ChangeSwitchTexture
 
     sd = &sides[line->sidenum[0]];
 
+    // The exit switch (11) is one-shot, so its special is cleared just
+    // below; test it first. id tested after the clear, so the exit switch
+    // clicked like any other (DOOM-0730).
+    sound = line->special == 11 ? sfx_swtchx : sfx_swtchn;
+
     if (!useAgain)
 	line->special = 0;
 
@@ -236,19 +241,12 @@ P_ChangeSwitchTexture
     texMid = sd->midtexture;
     texBot = sd->bottomtexture;
 	
-    sound = sfx_swtchn;
     // DOOM-0672: id played every switch sound from buttonlist[0]'s origin --
     // none on the first press (full volume, no position), then whichever
     // sector that slot last held -- so a switch was heard from the wrong
     // place. Play it from this line's sector.
     soundorg = (mobj_t *)&line->frontsector->soundorg;
 
-    // EXIT SWITCH? Never true: the exit switch (11) is one-shot, so its
-    // special was zeroed above and it plays sfx_swtchn like any switch.
-    // Kept as id shipped it: fixing it changes what players hear.
-    if (line->special == 11)                
-	sound = sfx_swtchx;
-	
     // The first table entry matching the top, middle or bottom texture,
     // tested in that order, is the one that flips.
     for (i = 0;i < numswitches*2;i++)
