@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=746 -->
+<!-- ants-roadmap-id-high-water: DOOM=748 -->
 
 # Roadmap
 
@@ -16816,6 +16816,17 @@ defect visible before a player finds it.
   in the direct-light estimate, or -rtverify not pinning rt_fog the way
   -shotverify pins it (DOOM-0208). Check which first: if INV-6's
   reference is fog-free, pinning rt_fog in -rtverify is the fix.
+  2026-12-12 correction: NOT fog. Not reproduced on master c175e74 in
+  nine runs, all PASS: Ultra and Solid (rt_mode 2) on defaults (0.0102%
+  / 0.0160%); Ultra with rt_fog 0 and with the default; HD art from the
+  main checkout, from a worktree-style folder (loose PNGs, no
+  ultra.hdpack, no derived/) and from an empty folder; the user's
+  ~/.doomrc with renderer set to 1 and to 2. The helpers' figures split
+  by run, not by code: DOOM-0693 and DOOM-0695 both started from
+  e0ce983, and one passed while the other failed (13.6442%). Their
+  configs were not kept. Next: make -rtverify print the settings and
+  asset root it ran with (filed beside this), then re-run under load
+  (another project's GPU job holding the card) before closing.
   **Layman:** The automatic check that the ray-traced lighting adds up correctly is failing, and nobody noticed when it started.
   Kind: fix.
   Source: in-session-2026-12-12 (found closing DOOM-0705).
@@ -17051,6 +17062,26 @@ defect visible before a player finds it.
   **Layman:** Make two near-identical rules about which lamps cast light agree with each other.
   Kind: chore.
   Source: full-review-2026-11-28 (DOOM-0571 remainder, queued by DOOM-0695).
+
+- 📋 [DOOM-0747] **-rtverify waits forever when the ray-traced view never starts.**
+  Launched with renderer 0 (Classic), or rt_mode 0, the RT view is never
+  ready, so RB_RtVerify never runs and the process spins until killed
+  (seen 2026-12-12: a 360 s timeout, exit 124, no message). -shotverify
+  has a watchdog for this (DOOM-0412's stalled-presents counter); give
+  -rtverify the same, exiting non-zero with a message naming the
+  setting to change.
+  **Layman:** The automatic ray-tracing check hangs, instead of saying what is wrong, if the game is set to the original look.
+  Kind: fix.
+  Source: in-session-2026-12-12 (DOOM-0725 investigation).
+
+- 📋 [DOOM-0748] **-rtverify prints the settings and asset root it ran with.**
+  DOOM-0725's 13.66% failures could not be reproduced because nothing
+  recorded the configuration they ran under. Print renderer, rt_mode,
+  rt_fog, render scale, the HD asset root and whether ultra.hdpack
+  loaded, beside the VERDICT line.
+  **Layman:** Make the ray-tracing check report its own settings, so a failure can be reproduced.
+  Kind: chore.
+  Source: in-session-2026-12-12 (DOOM-0725 investigation).
 
 ## 0.11.0 — The frame budget
 
