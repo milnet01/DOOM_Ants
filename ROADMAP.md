@@ -13105,7 +13105,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0706] **Full review batch 43: Python tools: duplication and docstrings.**
+- ✅ [DOOM-0706] **Full review batch 43: Python tools: duplication and docstrings.**
   Review type: Debt, Document.
   Batch 43 of 43. 24 findings, plus 1 merged duplicate.
   - make_bringup_hero.py:5 — The docstring says one thing but the code
@@ -13132,6 +13132,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 23 fixed, 2 dismissed (make_demo_fixture usage already
+  lists walkfire; make_dirt and make_grunge noise functions do different
+  maths, so merging would change a committed texture).
+  make_wad_fixture.py is one function per mode driven by a MODES table;
+  materials.csv columns are named in scripts/materials_csv.py. Proof:
+  every tool run old vs new on fixtures, all 104 outputs byte-identical.
+  One message changed on purpose (manylines: "linedefs with a front
+  side"). Ledger: DOOM-0706-close.md (local).
   **Layman:** Tidy the art and test-fixture tools and fix their descriptions.
   Kind: refactor.
   Source: full-review-2026-11-28.
