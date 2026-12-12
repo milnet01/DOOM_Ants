@@ -13908,15 +13908,30 @@ extern "C" void RB_Vulkan_Present(void)
     // dispatches. Cached so the parm is read once.
     if (rb_rtverify < 0)
         rb_rtverify = M_CheckParm("-rtverify") ? 1 : 0;
-    if (rb_rtverify == 1 && g.rtEnabled && g.tlas != VK_NULL_HANDLE &&
-        g.rtModule != VK_NULL_HANDLE && g.haveCamera &&
-        g.vbuf != VK_NULL_HANDLE && g.atlasReady)
+    if (rb_rtverify == 1)
     {
-        rb_rtverify = 0;
-        // DOOM-0376: the verdict is the exit status, so -rtverify works as a
-        // gate under set -e, in a Makefile target and in CI -- not only for a
-        // human reading stdout. Same shape as -bootsmoke.
-        exit(RB_RtVerify() ? 0 : 1);
+        if (g.rtEnabled && g.tlas != VK_NULL_HANDLE &&
+            g.rtModule != VK_NULL_HANDLE && g.haveCamera &&
+            g.vbuf != VK_NULL_HANDLE && g.atlasReady)
+        {
+            rb_rtverify = 0;
+            // DOOM-0376: the verdict is the exit status, so -rtverify works as a
+            // gate under set -e, in a Makefile target and in CI -- not only for a
+            // human reading stdout. Same shape as -bootsmoke.
+            exit(RB_RtVerify() ? 0 : 1);
+        }
+        // DOOM-0747: a scene that never becomes ready would spin forever. Give up
+        // as -shotverify does, naming what is missing; 2 keeps it apart from FAIL.
+        static int stalledPresents = 0;
+        if (++stalledPresents > kShotGiveUp)
+        {
+            fprintf(stderr, "[rtverify] the ray-traced scene was not ready after %d presents "
+                            "(%s); giving up.\n", kShotGiveUp,
+                    !g.rtEnabled ? "this GPU has no ray tracing"
+                    : !g.haveCamera ? "no level is loaded: pass -warp"
+                    : "the level's RT data never finished building");
+            exit(2);
+        }
     }
 
     ArmShotVerify(rtActive);   // DOOM-0202: is this frame the -shotverify capture?

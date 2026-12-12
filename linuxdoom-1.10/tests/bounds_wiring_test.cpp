@@ -1666,6 +1666,8 @@ int main()
                  "DOOM-0727: the low-detail drawer doubles a local x, not the shared dc_x");
         body_has("wi_stuff.c", "WI_Drawer", "if(!lnames)return;", false,
                  "DOOM-0740: the intermission is not drawn after WI_End unloaded its pictures");
+        body_has("r_backend.c", "RB_Init", "if(rendermode==RB_CLASSIC&&(M_CheckParm(", false,
+                 "DOOM-0747: the headless ray-traced checks stop at once under Classic");
         body_has("wi_stuff.c", "WI_unloadData", "wbs->epsd", true,
                  "DOOM-0676: WI_unloadData frees the episode it loaded, not the current one");
         body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(i,&splat,1)", false,

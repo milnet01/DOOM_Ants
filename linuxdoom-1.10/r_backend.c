@@ -24,7 +24,7 @@
 
 #include <math.h>
 #include <stdio.h>      // printf -- say why a -rtview value was refused (DOOM-0405)
-#include <stdlib.h>     // strtol via rb_argparse.h (DOOM-0351: -rtview)
+#include <stdlib.h>     // strtol via rb_argparse.h (DOOM-0351: -rtview); exit (DOOM-0747)
 #include <string.h>     // memset (wipe screens[0] on a mode switch)
 
 #include "r_backend.h"
@@ -541,6 +541,16 @@ void RB_Init(void)
     // DOOM-0617: let the persisted rt_mode pick the view before the back-end inits,
     // so a fresh config starts on the smooth raster path.
     RB_ApplyTierRt();
+
+    // DOOM-0747: the headless ray-traced checks wait for a 3D present, which
+    // Classic never makes, so they would spin forever. Say so and stop instead.
+    if (rendermode == RB_CLASSIC &&
+        (M_CheckParm("-rtverify") || M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")))
+    {
+        fprintf(stderr, "The ray-traced checks need the Solid or Ultra renderer "
+                        "(renderer 1 or 2 in the config); this run is set to Classic.\n");
+        exit(2);
+    }
 
     active = &backends[rendermode];
     if (active->Init)
