@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=728 -->
+<!-- ants-roadmap-id-high-water: DOOM=732 -->
 
 # Roadmap
 
@@ -12761,7 +12761,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0697] **Full review batch 34: software-renderer readability: texture data, column drawers, video.**
+- ✅ [DOOM-0697] **Full review batch 34: software-renderer readability: texture data, column drawers, video.**
   Review type: Debt.
   Batch 34 of 43. 16 findings, plus 2 merged duplicates.
   - r_data.c:455 — The local patchcount[x] means "patches covering
@@ -12801,6 +12801,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 16 fixed, 2 queued: row 312 noted on DOOM-0727 as its
+  likely cause, row 314 filed as DOOM-0729 (de4… see git log).
+  R_PatchColumns shares the patch clipping; R_InitTextures split in
+  three; dead #if 0 drawers gone; bufferwidth/bufferheight renamed.
+  Proof: Classic frame checksums old vs new over 9 demos at two sizes
+  and 10 fuzz-forced warps (884 each) identical apart from one frame
+  that varies run to run in both builds; changed functions' machine code
+  identical up to register and operand order. make, make test green.
+  Ledger: DOOM-0697-close.md (local).
+  2026-12-12 correction: the batch landed as 5a3f921; the "(de4… see git
+  log)" in the note above is a typing slip.
   **Layman:** Make the Classic renderer's texture and drawing helpers easier to follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -12851,7 +12862,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0699] **Full review batch 36: gameplay readability: specials, doors, lifts, switches.**
+- ✅ [DOOM-0699] **Full review batch 36: gameplay readability: specials, doors, lifts, switches.**
   Review type: Debt.
   Batch 36 of 43. 26 findings, plus 2 merged duplicates, and 2 earlier
     items.
@@ -12887,6 +12898,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 27 fixed, 3 queued (exit-switch sound, the ceiling/lift
+  list policy, the p_spec.c split; filed beside this item). One helper
+  for the tagged-sector loop and one for the neighbour-height scans;
+  P_CheckKeyOrGrunt; openDoor/closeDoor; maxmask/minmask; about 200
+  lines of dead sliding-door code removed. Proof: per-tic playsim hash,
+  extended to floor specials, flats and wall textures, identical old vs
+  new over 15 demos; a one-line mutant changed two. make, make test
+  green. Ledger: DOOM-0699-close.md (local).
+  2026-12-12: the batch landed as d63cfdc; the queued rows are
+  DOOM-0730, DOOM-0731 and DOOM-0732.
   **Layman:** Make the door, lift and switch code easier to follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -15424,7 +15445,7 @@ defect visible before a player finds it.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 14.
 
-- 📋 [DOOM-0465] **The stair builder's "shut up compiler warning" initialiser names no constraint.**
+- ✅ [DOOM-0465] **The stair builder's "shut up compiler warning" initialiser names no constraint.**
   p_floor.c EV_BuildStairs: `speed = 0; stairsize = 0;	// shut up compiler warning`.
   coding.md §1.2 lets a silenced warning stand only with a comment naming the
   underlying constraint. Say which warning (presumably -Wmaybe-uninitialized
@@ -15432,11 +15453,14 @@ defect visible before a player finds it.
   the line and rebuilding at -O2. If the warning no longer fires, the line goes.
   Placed in DOOM-0699 (full-review batch 36 of 43); do it in that
     batch's session.
+  2026-12-12: closed in DOOM-0699 with a comment, not a removal:
+  dropping the stair code's dummy start values makes -O2 warn
+  -Wmaybe-uninitialized on stairsize and speed.
   **Layman:** One line of 1997 code quiets a compiler warning without saying why; either explain it or remove it.
   Kind: review-fix.
   Source: field-pass-2026-09-27 (coding.md §1.2, for the claude-config session).
 
-- 📋 [DOOM-0466] **Timed doors spell their delays as bare tic counts instead of TICRATE.**
+- ✅ [DOOM-0466] **Timed doors spell their delays as bare tic counts instead of TICRATE.**
   p_doors.c P_SpawnDoorCloseIn30 and P_SpawnDoorRaiseIn5Mins write
   `30 * 35` and `5 * 60 * 35`, while doomdef.h defines TICRATE as 35.
   coding.md §8 names unexplained numbers an anti-pattern. Spell them with
@@ -15444,6 +15468,8 @@ defect visible before a player finds it.
   with the per-tic A/B anyway.
   Placed in DOOM-0699 (full-review batch 36 of 43); do it in that
     batch's session.
+  2026-12-12: closed in DOOM-0699: the timed doors read 30*TICRATE and
+  5*60*TICRATE, and T_VerticalDoor's 35*30 too.
   **Layman:** Two door timers use the raw number 35 where the game already has a named constant for it.
   Kind: review-fix.
   Source: field-pass-2026-09-27 (coding.md §8, for the claude-config session).
@@ -16728,6 +16754,12 @@ defect visible before a player finds it.
   that passed, so it broke since. Reproduce, then bisect; suspect the
   widescreen and view-size changes that size columns from SCREENWIDTH
   where low detail draws half as many.
+  2026-12-12, likely cause (DOOM-0697 ledger row 312, from reading
+  r_draw.c): R_DrawColumnLow doubles the shared dc_x in place, but the
+  sprite and masked-wall drawers call it per post and keep stepping from
+  dc_x, so a second post of one column lands at 4x and the loop runs on
+  from the doubled value. Fix: draw from a local doubled x, leave dc_x
+  alone. Confirm with the crash repro first.
   **Layman:** Playing the original-look mode with the Low detail setting can crash the game.
   Kind: fix.
   Source: in-session-2026-12-12 (found by DOOM-0696 proof runs).
@@ -16741,6 +16773,45 @@ defect visible before a player finds it.
   **Layman:** Tidy one very long piece of the 3D start-up code so it is easier to change safely.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, DOOM-0692 finding 23, queued).
+
+- 📋 [DOOM-0729] **A texture column built from 256 or more patches miscounts them, because the per-column count is a byte.**
+  In r_data.c the per-column patch count (R_GenerateLookup) wraps at 256.
+  At 256 patches over one column it reads 0: a spurious warning, drawn
+  right. At 257 it reads 1, and the column shows only its last patch.
+  Indexes stay in bounds; only an odd or hostile WAD reaches it. Widen the
+  counter, and have a fixture WAD with 257 patches on one column prove it.
+  **Layman:** A very unusual custom map could show one texture strip wrong; ordinary maps are not affected.
+  Kind: fix.
+  Source: full-review-2026-11-28 (readability, DOOM-0697 ledger row 314, queued).
+
+- 📋 [DOOM-0730] **The exit switch never plays its own switch sound.**
+  P_ChangeSwitchTexture clears line->special before it tests for special
+  11 (exit), so the sfx_swtchx branch can never fire and the exit switch
+  clicks like any other. id's 1997 bug. Read the special into a local
+  first. Changes what players hear; demos stay in sync (sound is not
+  playsim state). DOOM-0699 left a comment at the test.
+  **Layman:** Pressing a level's exit switch is meant to make a distinct sound, but it makes the ordinary switch click.
+  Kind: fix.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
+
+- 📋 [DOOM-0731] **Ceilings and lifts keep their active-mover lists two different ways.**
+  P_AddActiveCeiling silently drops a new mover when its list is full;
+  P_AddActivePlat stops the game with I_Error. One implementation needs
+  one full-list policy first: pick it (grow, or refuse with a warning),
+  then share the code. DOOM-0699 row 135.
+  **Layman:** Two near-copies of the same bookkeeping behave differently when a map has very many moving ceilings or lifts.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
+
+- 📋 [DOOM-0732] **Decide whether to split p_spec.c, and by what seam.**
+  DOOM-0699 row 150 proposes a split; its premise (that the file is hard
+  to navigate) was not checked, and a split moves every note that cites
+  the file. Check the premise first: if a reader cannot find a special's
+  handler from its number, split by the line-trigger kind (walk, use,
+  shoot) and prove it with the per-tic playsim A/B.
+  **Layman:** Possibly break one large file about map triggers into smaller ones, if that really helps.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
 
 ## 0.11.0 — The frame budget
 
