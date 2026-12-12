@@ -16899,12 +16899,15 @@ defect visible before a player finds it.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, DOOM-0697 ledger row 314, queued).
 
-- 📋 [DOOM-0730] **The exit switch never plays its own switch sound.**
+- ✅ [DOOM-0730] **The exit switch never plays its own switch sound.**
   P_ChangeSwitchTexture clears line->special before it tests for special
   11 (exit), so the sfx_swtchx branch can never fire and the exit switch
   clicks like any other. id's 1997 bug. Read the special into a local
   first. Changes what players hear; demos stay in sync (sound is not
   playsim state). DOOM-0699 left a comment at the test.
+  P_ChangeSwitchTexture picks sfx_swtchx before clearing the one-shot
+  special. Proved under gdb on E1M1 exit line 326: old build sound 23,
+  new 24.
   **Layman:** Pressing a level's exit switch is meant to make a distinct sound, but it makes the ordinary switch click.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
