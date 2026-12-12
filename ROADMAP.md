@@ -16889,12 +16889,15 @@ defect visible before a player finds it.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, DOOM-0692 finding 23, queued).
 
-- 📋 [DOOM-0729] **A texture column built from 256 or more patches miscounts them, because the per-column count is a byte.**
+- ✅ [DOOM-0729] **A texture column built from 256 or more patches miscounts them, because the per-column count is a byte.**
   In r_data.c the per-column patch count (R_GenerateLookup) wraps at 256.
   At 256 patches over one column it reads 0: a spurious warning, drawn
   right. At 257 it reads 1, and the column shows only its last patch.
   Indexes stay in bounds; only an odd or hostile WAD reaches it. Widen the
   counter, and have a fixture WAD with 257 patches on one column prove it.
+  Count saturates at 2 (byte kept). Fixture texture with 257 stacked
+  patches: old took the single-patch path (lump 1838), new composites;
+  256 no longer warns.
   **Layman:** A very unusual custom map could show one texture strip wrong; ordinary maps are not affected.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, DOOM-0697 ledger row 314, queued).
