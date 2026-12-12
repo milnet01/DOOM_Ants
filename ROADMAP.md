@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=745 -->
+<!-- ants-roadmap-id-high-water: DOOM=746 -->
 
 # Roadmap
 
@@ -12679,7 +12679,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0695] **Full review batch 32: mesh-builder copies and rules kept in step only by comments.**
+- ✅ [DOOM-0695] **Full review batch 32: mesh-builder copies and rules kept in step only by comments.**
   Review type: Debt.
   Batch 32 of 43. 15 findings, and 3 earlier items.
   DOOM-0571 also lists copies in m_menu.c and d_main.c; fix those here
@@ -12720,6 +12720,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 15 of 15 findings fixed; of the folded bullets 11 fixed, 9
+  dismissed (8 already done by DOOM-0669/0692/0694, 1 Rule of Three), 1
+  queued as DOOM-0746 (2de2aeb). The mesh builder's copied rules each
+  have one home (RsClampPct and others). Proof: function-by-function
+  object comparison, only touched functions differ; a temporary probe
+  hashing atlas, level mesh, seep field, height updates and per-frame
+  buffers matched old vs new line for line in Solid raster and Ultra
+  traced runs, same-build controls too; edited checks each shown to fail
+  when broken. The merge re-applied RsClampPct in m_menu_video.c
+  (DOOM-0701's split). make, make test green on master. Ledger:
+  DOOM-0695-close.md (local).
   **Layman:** Merge rules written twice in the 3D level builder so they cannot drift apart.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -16213,7 +16224,7 @@ defect visible before a player finds it.
   Source: review-readability 2026-11-04, lanes 1-3 (leads).
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0559] **Host-side copies a fix must reach in every place: the light-level clamp, the wall frame, HD megabytes, SVGF binding counts, AS builds and the viewport.**
+- ✅ [DOOM-0559] **Host-side copies a fix must reach in every place: the light-level clamp, the wall frame, HD megabytes, SVGF binding counts, AS builds and the viewport.**
   Each site is one rule written more than once by hand. Remedies
   unverified; grade in brackets.
   - r_mesh.c:543 [MEDIUM]: lightlevel / 255 with a clamp at six sites
@@ -16243,6 +16254,7 @@ defect visible before a player finds it.
     lists: counts[13] here…; r_mesh.c:249 — The seg direction, length,
     normal and degenerate-seg guard appear in… Placed in DOOM-0695
     (full-review batch 32 of 43); do it in that batch's session.
+  2026-12-12: closed in DOOM-0695 (2de2aeb).
   **Layman:** The same small calculation is written out several times in the renderer's setup code, so a future fix can easily miss one copy.
   Kind: refactor.
   Source: review-readability 2026-11-04, lanes 1 and 2 (duplication).
@@ -16284,7 +16296,7 @@ defect visible before a player finds it.
   Source: review-readability 2026-11-04, lane 3 (duplication).
   Lanes: shaders.
 
-- 📋 [DOOM-0561] **RB_BuildSeepField and EnsureHdMaterials lose their own step structure partway through.**
+- ✅ [DOOM-0561] **RB_BuildSeepField and EnsureHdMaterials lose their own step structure partway through.**
   Remedies unverified. (mesh.frag main is on DOOM-0551 and pathtrace.comp
   main on DOOM-0556. RB_Vulkan_Present and RecordRtTrace are DOOM-0442.)
   - r_mesh.c:1661 [MEDIUM]: after RB_BuildSeepField's step 4 (from
@@ -16305,6 +16317,7 @@ defect visible before a player finds it.
     r_mesh.c:1659 — RB_BuildSeepField (lines 1520-1802, 283 lines,
     nesting 6) has… Placed in DOOM-0695 (full-review batch 32 of 43);
     do it in that batch's session.
+  2026-12-12: closed in DOOM-0695 (2de2aeb).
   **Layman:** Two long setup functions are laid out as numbered steps, but part of each sits outside the steps, where a reader would not look.
   Kind: refactor.
   Source: review-readability 2026-11-04, lanes 1 and 2 (long functions).
@@ -16465,7 +16478,7 @@ defect visible before a player finds it.
   Kind: perf.
   Source: user-request-2026-11-09.
 
-- 📋 [DOOM-0571] **Rules written twice and kept in step only by comments: RT gate, emitter record, push blocks and more.**
+- ✅ [DOOM-0571] **Rules written twice and kept in step only by comments: RT gate, emitter record, push blocks and more.**
   From review-code --performance 2026-11-09 (P4). Not filed elsewhere;
   DOOM-0558, DOOM-0559, DOOM-0560 and DOOM-0564 hold the rest.
   - r_vulkan.cpp:259: the tier probe and device creation test for ray
@@ -16496,6 +16509,10 @@ defect visible before a player finds it.
     m_menu.c:2816 — M_DrawDevMenu and M_DrawCrispMenu each hold their
     own copy of the… Placed in DOOM-0695 (full-review batch 32 of 43);
     do it in that batch's session.
+  2026-12-12: closed across batches: the mesh-builder copies in
+  DOOM-0695 (2de2aeb), the per-tic loop in DOOM-0703 (D_RunTic), the
+  menu scroll window in DOOM-0701. mesh.frag's long main is DOOM-0735;
+  the emitter light test is DOOM-0746.
   **Layman:** Several rules exist as two hand-kept copies; a fix to one copy can silently miss the other.
   Kind: refactor.
   Source: review-code-perf-2026-11-09.
@@ -17023,6 +17040,17 @@ defect visible before a player finds it.
   **Layman:** Make the game agree with itself about which game data file to load.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
+
+- 📋 [DOOM-0746] **Decide one light-acceptance rule for static and sprite emitters.**
+  The sprite emitter's test rejects non-finite weights and reads different
+  inputs from the static emitter's test in r_mesh.c, so the two cannot
+  share one function without changing which lights a level keeps. Decide
+  which rule is right (rejecting non-finite weights is the safer), apply
+  it to both, and prove with an emitter-list A/B over the IWAD maps that
+  only maps with a non-finite weight change.
+  **Layman:** Make two near-identical rules about which lamps cast light agree with each other.
+  Kind: chore.
+  Source: full-review-2026-11-28 (DOOM-0571 remainder, queued by DOOM-0695).
 
 ## 0.11.0 — The frame budget
 
