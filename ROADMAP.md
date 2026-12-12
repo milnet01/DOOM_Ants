@@ -16845,7 +16845,7 @@ defect visible before a player finds it.
   Kind: fix.
   Source: full-review-2026-11-28 (readability-b row 307, queued by DOOM-0698).
 
-- 📋 [DOOM-0727] **Classic low detail crashes mid-game: a column is drawn past the low-detail view width.**
+- ✅ [DOOM-0727] **Classic low detail crashes mid-game: a column is drawn past the low-detail view width.**
   Found 2026-12-12 by DOOM-0696's frame-hash runs, on master before that
   batch: Classic with detaillevel 1, -timedemo on doom walkfire and doom2
   mixmap, view sizes 7 and 10. It dies with I_Error "R_DrawColumnLow: 113
@@ -16860,6 +16860,11 @@ defect visible before a player finds it.
   dc_x, so a second post of one column lands at 4x and the loop runs on
   from the doubled value. Fix: draw from a local doubled x, leave dc_x
   alone. Confirm with the crash repro first.
+  2026-12-12: fixed (5d2faab). R_DrawColumnLow doubles a local x and
+  leaves the shared dc_x alone. Red: 12 of 12 low-detail timedemos (doom
+  and doom2 demo1..3, sizes 7 and 10) died with a range error or
+  SIGSEGV; green: all 12 play to the end. bounds_wiring_test checks it
+  (red before the fix).
   **Layman:** Playing the original-look mode with the Low detail setting can crash the game.
   Kind: fix.
   Source: in-session-2026-12-12 (found by DOOM-0696 proof runs).
