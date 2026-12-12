@@ -56,6 +56,10 @@ rcsid[] __attribute__((used)) = "$Id: p_inter.c,v 1.4 1997/02/03 22:45:11 b1 Exp
 // a weapon is found with two clip loads,
 // a big item has five clip loads
 int	maxammo[NUMAMMO] = {200, 50, 300, 50};
+
+// The cap on health from bonuses and the soulsphere, and on armour from
+// armour bonuses; the megasphere sets health to it.
+#define MAXBONUS	200
 int	clipammo[NUMAMMO] = {10, 4, 20, 1};
 
 
@@ -162,7 +166,9 @@ P_GiveAmmo
 
 //
 // P_GiveWeapon
-// The weapon name may have a MF_DROPPED flag ored in.
+// dropped: a monster dropped the weapon. It gives one clip, not two; and
+// in a netgame other than -altdeath, where a placed weapon stays for the
+// other players, a dropped one is picked up like any item.
 //
 boolean
 P_GiveWeapon
@@ -382,16 +388,16 @@ P_TouchSpecialThing
 	// bonus items
       case SPR_BON1:
 	player->health++;		// can go over 100%
-	if (player->health > 200)
-	    player->health = 200;
+	if (player->health > MAXBONUS)
+	    player->health = MAXBONUS;
 	player->mo->health = player->health;
 	player->message = GOTHTHBONUS;
 	break;
 	
       case SPR_BON2:
 	player->armorpoints++;		// can go over 100%
-	if (player->armorpoints > 200)
-	    player->armorpoints = 200;
+	if (player->armorpoints > MAXBONUS)
+	    player->armorpoints = MAXBONUS;
 	if (!player->armortype)
 	    player->armortype = 1;
 	player->message = GOTARMBONUS;
@@ -399,8 +405,8 @@ P_TouchSpecialThing
 	
       case SPR_SOUL:
 	player->health += 100;
-	if (player->health > 200)
-	    player->health = 200;
+	if (player->health > MAXBONUS)
+	    player->health = MAXBONUS;
 	player->mo->health = player->health;
 	player->message = GOTSUPER;
 	sound = sfx_getpow;
@@ -409,7 +415,7 @@ P_TouchSpecialThing
       case SPR_MEGA:
 	if (gamemode != commercial)
 	    return;
-	player->health = 200;
+	player->health = MAXBONUS;
 	player->mo->health = player->health;
 	P_GiveArmor (player,2);
 	player->message = GOTMSPHERE;
@@ -831,7 +837,9 @@ P_DamageMobj
     // player specific
     if (player)
     {
-	// end of game hell hack
+	// end of game hell hack: on a special 11 floor (E1M8's end), damage
+	// cannot kill the player; the floor ends the level at 10% health
+	// instead (P_PlayerInSpecialSector).
 	if (target->subsector->sector->special == 11
 	    && damage >= target->health)
 	{
@@ -864,7 +872,7 @@ P_DamageMobj
 	    player->armorpoints -= saved;
 	    damage -= saved;
 	}
-	player->health -= damage; 	// mirror mobj health here for Dave
+	player->health -= damage; 	// mirrors target->health, cut below; this one stops at 0
 	if (player->health < 0)
 	    player->health = 0;
 	

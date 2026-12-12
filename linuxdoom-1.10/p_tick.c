@@ -63,6 +63,22 @@ void P_InitThinkers (void)
 
 
 //
+// P_NextMobj
+//
+mobj_t* P_NextMobj (mobj_t* mo)
+{
+    thinker_t*	th;
+
+    for (th = mo ? mo->thinker.next : thinkercap.next ;
+	 th != &thinkercap ;
+	 th = th->next)
+	if (th->function.acp1 == (actionf_p1)P_MobjThinker)
+	    return (mobj_t *)th;
+    return NULL;
+}
+
+
+//
 // P_AddThinker
 // Adds a new thinker at the end of the list.
 //

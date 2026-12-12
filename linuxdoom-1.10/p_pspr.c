@@ -41,11 +41,11 @@ rcsid[] __attribute__((used)) = "$Id: p_pspr.c,v 1.5 1997/02/03 22:45:12 b1 Exp 
 
 #include "p_pspr.h"
 
-#define LOWERSPEED		FRACUNIT*6
-#define RAISESPEED		FRACUNIT*6
+#define LOWERSPEED		(FRACUNIT*6)
+#define RAISESPEED		(FRACUNIT*6)
 
-#define WEAPONBOTTOM	128*FRACUNIT
-#define WEAPONTOP		32*FRACUNIT
+#define WEAPONBOTTOM	(128*FRACUNIT)
+#define WEAPONTOP		(32*FRACUNIT)
 
 
 // plasma cells for a bfg attack
@@ -142,7 +142,9 @@ boolean P_CheckAmmo (player_t* player)
 
     ammo = weaponinfo[player->readyweapon].ammo;
 
-    // Minimal amount for one shot varies.
+    // Minimal amount for one shot varies. With exactly that much the gun
+    // still fires; but the choice below switches to the super shotgun or
+    // the BFG only with more than one shot's worth.
     if (player->readyweapon == wp_bfg)
 	count = BFGCELLS;
     else if (player->readyweapon == wp_supershotgun)
@@ -156,7 +158,7 @@ boolean P_CheckAmmo (player_t* player)
 	return true;
 		
     // Out of ammo, pick a weapon to change to.
-    // Preferences are set here.
+    // Preferences are set here. Runs once: every branch picks a weapon.
     do
     {
 	if (player->weaponowned[wp_plasma]
@@ -195,7 +197,7 @@ boolean P_CheckAmmo (player_t* player)
 	    player->pendingweapon = wp_missile;
 	}
 	else if (player->weaponowned[wp_bfg]
-		 && player->ammo[am_cell]>40
+		 && player->ammo[am_cell]>BFGCELLS
 		 && (gamemode != shareware) )
 	{
 	    player->pendingweapon = wp_bfg;
@@ -719,6 +721,8 @@ A_FireCGun
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     player->ammo[weaponinfo[player->readyweapon].ammo]--;
 
+    // The flash matching this gun frame: S_CHAIN1 shows the first flash
+    // frame, S_CHAIN2 the second.
     P_SetPsprite (player,
 		  ps_flash,
 		  weaponinfo[player->readyweapon].flashstate

@@ -240,6 +240,8 @@ boolean P_CheckMeleeRange (mobj_t*	actor)
     pl = actor->target;
     dist = P_AproxDistance (pl->x-actor->x, pl->y-actor->y);
 
+    // In reach when the centres are closer than MELEERANGE, less 20 units,
+    // plus the target's radius.
     if (dist >= MELEERANGE-20*FRACUNIT+pl->info->radius)
 	return false;
 	
@@ -279,6 +281,12 @@ boolean P_CheckMissileRange (mobj_t* actor)
 
     dist >>= 16;
 
+    // dist is now in map units, and the shot is skipped when P_Random ()
+    // (0-255) falls below it: the farther away, the rarer the shot. Halving
+    // dist makes a monster keener. The cap of 200 still fires at least 56
+    // times in 256 at any range (96 in 256 for the Cyberdemon, capped at 160). The
+    // Arch-vile fires only within 14*64 units; the Revenant never inside
+    // 196, where it punches instead.
     if (actor->type == MT_VILE)
     {
 	if (dist > 14*64)	
@@ -323,11 +331,6 @@ boolean P_CheckMissileRange (mobj_t* actor)
 //
 fixed_t	xspeed[8] = {FRACUNIT,47000,0,-47000,-FRACUNIT,-47000,0,47000};
 fixed_t yspeed[8] = {0,47000,FRACUNIT,47000,0,-47000,-FRACUNIT,-47000};
-
-#define MAXSPECIALCROSS	8
-
-extern	line_t*	spechit[MAXSPECIALCROSS];
-extern	int	numspechit;
 
 boolean P_Move (mobj_t*	actor)
 {
@@ -419,6 +422,12 @@ boolean P_TryWalk (mobj_t* actor)
 
 
 
+//
+// P_NewChaseDir
+// Picks actor->movedir towards its target, trying in turn: the diagonal
+// straight at it, each axis alone, the old direction, a sweep of all
+// eight, and last of all turning round. The first that P_TryWalk takes wins.
+//
 void P_NewChaseDir (mobj_t*	actor)
 {
     fixed_t	deltax;
@@ -440,6 +449,8 @@ void P_NewChaseDir (mobj_t*	actor)
     deltax = actor->target->x - actor->x;
     deltay = actor->target->y - actor->y;
 
+    // d[1] is the east/west step towards the target and d[2] the
+    // north/south one; DI_NODIR when within 10 units on that axis.
     if (deltax>10*FRACUNIT)
 	d[1]= DI_EAST;
     else if (deltax<-10*FRACUNIT)
@@ -463,7 +474,9 @@ void P_NewChaseDir (mobj_t*	actor)
 	    return;
     }
 
-    // try other directions
+    // try other directions: one axis at a time, the longer first, except
+    // that 55 times in 256 north/south goes first anyway. Never straight
+    // back the way it came.
     if (P_Random() > 200
 	||  abs(deltay)>abs(deltax))
     {
@@ -565,6 +578,8 @@ P_LookForPlayers
     angle_t	an;
     fixed_t	dist;
 
+    // Look at no more than two players a call, going round from lastlook,
+    // where the next call carries on. The &3 wraps the index: MAXPLAYERS is 4.
     c = 0;
     stop = (actor->lastlook-1)&3;
 	
@@ -639,16 +654,10 @@ P_LookForPlayers
 //
 void P_ForgetPlayerTargets (void)
 {
-    thinker_t*	th;
     mobj_t*	mo;
 
-    for (th = thinkercap.next ; th != &thinkercap ; th = th->next)
+    for (mo = P_NextMobj (NULL) ; mo ; mo = P_NextMobj (mo))
     {
-	if (th->function.acp1 != (actionf_p1)P_MobjThinker)
-	    continue;			// not a mobj
-
-	mo = (mobj_t *)th;
-
 	// DOOM-0397: for a missile, target is its OWNER, not its prey, and
 	// consumers dereference it without a NULL test -- A_BFGSpray hands it
 	// straight to P_AimLineAttack (p_map.c), which reads t1->x. Nulling it
@@ -677,7 +686,6 @@ void P_ForgetPlayerTargets (void)
 //
 void A_KeenDie (mobj_t* mo)
 {
-    thinker_t*	th;
     mobj_t*	mo2;
     line_t	junk = {0};	// DOOM-0672: only tag is set below; zero the rest
 
@@ -685,12 +693,8 @@ void A_KeenDie (mobj_t* mo)
     
     // scan the remaining thinkers
     // to see if all Keens are dead
-    for (th = thinkercap.next ; th != &thinkercap ; th=th->next)
+    for (mo2 = P_NextMobj (NULL) ; mo2 ; mo2 = P_NextMobj (mo2))
     {
-	if (th->function.acp1 != (actionf_p1)P_MobjThinker)
-	    continue;
-
-	mo2 = (mobj_t *)th;
 	if (mo2 != mo
 	    && mo2->type == mo->type
 	    && mo2->health > 0)
@@ -708,6 +712,53 @@ void A_KeenDie (mobj_t* mo)
 //
 // ACTION ROUTINES
 //
+
+//
+// P_MonsterSound
+// Plays a sight or death sound, picking one of its variants at random
+// where it has them. The Spider Mastermind's and the Cyberdemon's play at
+// full volume wherever the player is.
+//
+static void P_MonsterSound (mobj_t* actor, int sound)
+{
+    switch (sound)
+    {
+      case sfx_posit1:
+      case sfx_posit2:
+      case sfx_posit3:
+	sound = sfx_posit1+P_Random()%3;
+	break;
+
+      case sfx_bgsit1:
+      case sfx_bgsit2:
+	sound = sfx_bgsit1+P_Random()%2;
+	break;
+
+      case sfx_podth1:
+      case sfx_podth2:
+      case sfx_podth3:
+	sound = sfx_podth1 + P_Random ()%3;
+	break;
+		
+      case sfx_bgdth1:
+      case sfx_bgdth2:
+	sound = sfx_bgdth1 + P_Random ()%2;
+	break;
+
+      default:
+	break;
+    }
+
+    if (actor->type==MT_SPIDER
+	|| actor->type == MT_CYBORG)
+    {
+	// full volume
+	S_StartSound (NULL, sound);
+    }
+    else
+	S_StartSound (actor, sound);
+}
+
 
 //
 // A_Look
@@ -750,36 +801,7 @@ void A_Look (mobj_t* actor)
     // go into chase state
   seeyou:
     if (actor->info->seesound)
-    {
-	int		sound;
-		
-	switch (actor->info->seesound)
-	{
-	  case sfx_posit1:
-	  case sfx_posit2:
-	  case sfx_posit3:
-	    sound = sfx_posit1+P_Random()%3;
-	    break;
-
-	  case sfx_bgsit1:
-	  case sfx_bgsit2:
-	    sound = sfx_bgsit1+P_Random()%2;
-	    break;
-
-	  default:
-	    sound = actor->info->seesound;
-	    break;
-	}
-
-	if (actor->type==MT_SPIDER
-	    || actor->type == MT_CYBORG)
-	{
-	    // full volume
-	    S_StartSound (NULL, sound);
-	}
-	else
-	    S_StartSound (actor, sound);
-    }
+	P_MonsterSound (actor, actor->info->seesound);
 
     P_SetMobjState (actor, actor->info->seestate);
 }
@@ -810,7 +832,10 @@ void A_Chase (mobj_t*	actor)
 	    actor->threshold--;
     }
     
-    // turn towards movement direction if not there yet
+    // turn towards movement direction if not there yet: 45 degrees a tic.
+    // movedir counts eighths of a circle and angle_t is 32 bits, so
+    // movedir << 29 is its angle; the mask first snaps the facing down to a
+    // multiple of 45 degrees. delta is signed, so it turns the short way.
     if (actor->movedir < 8)
     {
 	actor->angle &= (7<<29);
@@ -918,12 +943,27 @@ void A_FaceTarget (mobj_t* actor)
 
 
 //
+// P_ZombieShot
+// One bullet from a former human: up to about 22 degrees either side of
+// bangle, 3 to 15 damage.
+//
+static void P_ZombieShot (mobj_t* actor, angle_t bangle, int slope)
+{
+    angle_t	angle;
+    int		damage;
+
+    angle = bangle + (P_SubRandom()<<20);
+    damage = ((P_Random()%5)+1)*3;
+    P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
+}
+
+
+//
 // A_PosAttack
 //
 void A_PosAttack (mobj_t* actor)
 {
     int		angle;
-    int		damage;
     int		slope;
 	
     if (!actor->target)
@@ -934,17 +974,13 @@ void A_PosAttack (mobj_t* actor)
     slope = P_AimLineAttack (actor, angle, MISSILERANGE);
 
     S_StartSound (actor, sfx_pistol);
-    angle += P_SubRandom()<<20;
-    damage = ((P_Random()%5)+1)*3;
-    P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
+    P_ZombieShot (actor, angle, slope);
 }
 
 void A_SPosAttack (mobj_t* actor)
 {
     int		i;
-    int		angle;
     int		bangle;
-    int		damage;
     int		slope;
 	
     if (!actor->target)
@@ -956,18 +992,12 @@ void A_SPosAttack (mobj_t* actor)
     slope = P_AimLineAttack (actor, bangle, MISSILERANGE);
 
     for (i=0 ; i<3 ; i++)
-    {
-	angle = bangle + (P_SubRandom()<<20);
-	damage = ((P_Random()%5)+1)*3;
-	P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
-    }
+	P_ZombieShot (actor, bangle, slope);
 }
 
 void A_CPosAttack (mobj_t* actor)
 {
-    int		angle;
     int		bangle;
-    int		damage;
     int		slope;
 	
     if (!actor->target)
@@ -978,9 +1008,7 @@ void A_CPosAttack (mobj_t* actor)
     bangle = actor->angle;
     slope = P_AimLineAttack (actor, bangle, MISSILERANGE);
 
-    angle = bangle + (P_SubRandom()<<20);
-    damage = ((P_Random()%5)+1)*3;
-    P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
+    P_ZombieShot (actor, bangle, slope);
 }
 
 void A_CPosRefire (mobj_t* actor)
@@ -1103,7 +1131,9 @@ void A_BruisAttack (mobj_t* actor)
 	
     if (!actor->target)
 	return;
-		
+
+    // No A_FaceTarget here: the two attack frames before this one
+    // (S_BOSS_ATK1-2, S_BOS2_ATK1-2 in info.c) have already turned to it.
     if (P_CheckMeleeRange (actor))
     {
 	S_StartSound (actor, sfx_claw);
@@ -1135,6 +1165,19 @@ void A_SkelMissile (mobj_t* actor)
     mo->x += mo->momx;
     mo->y += mo->momy;
     mo->tracer = actor->target;
+}
+
+//
+// P_MissileMomFromAngle
+// Points a missile's horizontal momentum along its angle, at its own
+// speed, after the angle has been changed.
+//
+static void P_MissileMomFromAngle (mobj_t* mo)
+{
+    unsigned	an = mo->angle >> ANGLETOFINESHIFT;
+
+    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
+    mo->momy = FixedMul (mo->info->speed, finesine[an]);
 }
 
 int	TRACEANGLE = 0xc000000;
@@ -1188,9 +1231,7 @@ void A_Tracer (mobj_t* actor)
 	}
     }
 	
-    exact = actor->angle>>ANGLETOFINESHIFT;
-    actor->momx = FixedMul (actor->info->speed, finecosine[exact]);
-    actor->momy = FixedMul (actor->info->speed, finesine[exact]);
+    P_MissileMomFromAngle (actor);
     
     // change slope
     dist = P_AproxDistance (dest->x - actor->x,
@@ -1241,7 +1282,6 @@ void A_SkelFist (mobj_t*	actor)
 // Detect a corpse that could be raised.
 //
 mobj_t*		corpsehit;
-mobj_t*		vileobj;
 fixed_t		viletryx;
 fixed_t		viletryy;
 
@@ -1267,6 +1307,8 @@ boolean PIT_VileCheck (mobj_t*	thing)
 		
     corpsehit = thing;
     corpsehit->momx = corpsehit->momy = 0;
+    // A corpse's height was cut to a quarter when it died (P_KillMobj):
+    // test the fit at full height, as it will stand once raised.
     corpsehit->height <<= 2;
     check = P_CheckPosition (corpsehit, corpsehit->x, corpsehit->y);
     corpsehit->height >>= 2;
@@ -1309,7 +1351,6 @@ void A_VileChase (mobj_t* actor)
 	yl = (viletryy - bmaporgy - MAXRADIUS*2)>>MAPBLOCKSHIFT;
 	yh = (viletryy - bmaporgy + MAXRADIUS*2)>>MAPBLOCKSHIFT;
 	
-	vileobj = actor;
 	for (bx=xl ; bx<=xh ; bx++)
 	{
 	    for (by=yl ; by<=yh ; by++)
@@ -1481,7 +1522,6 @@ void A_FatRaise (mobj_t *actor)
 void A_FatAttack1 (mobj_t* actor)
 {
     mobj_t*	mo;
-    int		an;
 	
     if (!actor->target)	// DOOM-0665: NULL after a save load
 	return;
@@ -1493,15 +1533,12 @@ void A_FatAttack1 (mobj_t* actor)
 
     mo = P_SpawnMissile (actor, actor->target, MT_FATSHOT);
     mo->angle += FATSPREAD;
-    an = mo->angle >> ANGLETOFINESHIFT;
-    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
-    mo->momy = FixedMul (mo->info->speed, finesine[an]);
+    P_MissileMomFromAngle (mo);
 }
 
 void A_FatAttack2 (mobj_t* actor)
 {
     mobj_t*	mo;
-    int		an;
 
     if (!actor->target)	// DOOM-0665: NULL after a save load
 	return;
@@ -1513,15 +1550,12 @@ void A_FatAttack2 (mobj_t* actor)
 
     mo = P_SpawnMissile (actor, actor->target, MT_FATSHOT);
     mo->angle -= FATSPREAD*2;
-    an = mo->angle >> ANGLETOFINESHIFT;
-    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
-    mo->momy = FixedMul (mo->info->speed, finesine[an]);
+    P_MissileMomFromAngle (mo);
 }
 
 void A_FatAttack3 (mobj_t*	actor)
 {
     mobj_t*	mo;
-    int		an;
 
     if (!actor->target)	// DOOM-0665: NULL after a save load
 	return;
@@ -1530,15 +1564,11 @@ void A_FatAttack3 (mobj_t*	actor)
     
     mo = P_SpawnMissile (actor, actor->target, MT_FATSHOT);
     mo->angle -= FATSPREAD/2;
-    an = mo->angle >> ANGLETOFINESHIFT;
-    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
-    mo->momy = FixedMul (mo->info->speed, finesine[an]);
+    P_MissileMomFromAngle (mo);
 
     mo = P_SpawnMissile (actor, actor->target, MT_FATSHOT);
     mo->angle += FATSPREAD/2;
-    an = mo->angle >> ANGLETOFINESHIFT;
-    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
-    mo->momy = FixedMul (mo->info->speed, finesine[an]);
+    P_MissileMomFromAngle (mo);
 }
 
 
@@ -1598,12 +1628,11 @@ A_PainShootSkull
 
 #ifdef DOOM_DEV
     {
-	thinker_t*	th;
+	mobj_t*	m;
 	int		walked = 0;
 
-	for (th = thinkercap.next; th != &thinkercap; th = th->next)
-	    if (th->function.acp1 == (actionf_p1)P_MobjThinker
-		&& ((mobj_t *)th)->type == MT_SKULL)
+	for (m = P_NextMobj (NULL); m; m = P_NextMobj (m))
+	    if (m->type == MT_SKULL)
 		walked++;
 	if (walked != count)
 	    I_Error ("A_PainShootSkull: %d lost souls live, %d counted",
@@ -1672,38 +1701,8 @@ void A_PainDie (mobj_t* actor)
 
 void A_Scream (mobj_t* actor)
 {
-    int		sound;
-	
-    switch (actor->info->deathsound)
-    {
-      case 0:
-	return;
-		
-      case sfx_podth1:
-      case sfx_podth2:
-      case sfx_podth3:
-	sound = sfx_podth1 + P_Random ()%3;
-	break;
-		
-      case sfx_bgdth1:
-      case sfx_bgdth2:
-	sound = sfx_bgdth1 + P_Random ()%2;
-	break;
-	
-      default:
-	sound = actor->info->deathsound;
-	break;
-    }
-
-    // Check for bosses.
-    if (actor->type==MT_SPIDER
-	|| actor->type == MT_CYBORG)
-    {
-	// full volume
-	S_StartSound (NULL, sound);
-    }
-    else
-	S_StartSound (actor, sound);
+    if (actor->info->deathsound)
+	P_MonsterSound (actor, actor->info->deathsound);
 }
 
 
@@ -1740,25 +1739,21 @@ void A_Explode (mobj_t* thingy)
 
 
 //
-// A_BossDeath
-// Possibly trigger special effects
-// if on first boss level
+// P_IsLevelBoss
+// True when mo's kind is the boss that ends this map: DOOM II's MAP07
+// Mancubi and Arachnotrons; the E1M8, E2M8, E3M8, E4M6 and E4M8 bosses;
+// anything on map 8 of any other episode.
 //
-void A_BossDeath (mobj_t* mo)
+static boolean P_IsLevelBoss (mobj_t* mo)
 {
-    thinker_t*	th;
-    mobj_t*	mo2;
-    line_t	junk = {0};	// DOOM-0672: only tag is set below; zero the rest
-    int		i;
-		
     if ( gamemode == commercial)
     {
 	if (gamemap != 7)
-	    return;
+	    return false;
 		
 	if ((mo->type != MT_FATSO)
 	    && (mo->type != MT_BABY))
-	    return;
+	    return false;
     }
     else
     {
@@ -1766,26 +1761,26 @@ void A_BossDeath (mobj_t* mo)
 	{
 	  case 1:
 	    if (gamemap != 8)
-		return;
+		return false;
 
 	    if (mo->type != MT_BRUISER)
-		return;
+		return false;
 	    break;
 	    
 	  case 2:
 	    if (gamemap != 8)
-		return;
+		return false;
 
 	    if (mo->type != MT_CYBORG)
-		return;
+		return false;
 	    break;
 	    
 	  case 3:
 	    if (gamemap != 8)
-		return;
+		return false;
 	    
 	    if (mo->type != MT_SPIDER)
-		return;
+		return false;
 	    
 	    break;
 	    
@@ -1794,28 +1789,103 @@ void A_BossDeath (mobj_t* mo)
 	    {
 	      case 6:
 		if (mo->type != MT_CYBORG)
-		    return;
+		    return false;
 		break;
 		
 	      case 8: 
 		if (mo->type != MT_SPIDER)
-		    return;
+		    return false;
 		break;
 		
 	      default:
-		return;
+		return false;
 		break;
 	    }
 	    break;
 	    
 	  default:
 	    if (gamemap != 8)
-		return;
+		return false;
 	    break;
 	}
 		
     }
+    return true;
+}
 
+
+//
+// P_BossDeathSpecial
+// What the last boss's death does to the map: lower or raise the floors,
+// or open the doors, tagged 666 (667 for MAP07's Arachnotrons). False
+// where it only ends the level.
+//
+static boolean P_BossDeathSpecial (mobj_t* mo)
+{
+    line_t	junk = {0};	// DOOM-0672: only tag is set below; zero the rest
+
+    if ( gamemode == commercial)
+    {
+	if (gamemap == 7)
+	{
+	    if (mo->type == MT_FATSO)
+	    {
+		junk.tag = 666;
+		EV_DoFloor(&junk,lowerFloorToLowest);
+		return true;
+	    }
+	    
+	    if (mo->type == MT_BABY)
+	    {
+		junk.tag = 667;
+		EV_DoFloor(&junk,raiseToTexture);
+		return true;
+	    }
+	}
+    }
+    else
+    {
+	switch(gameepisode)
+	{
+	  case 1:
+	    junk.tag = 666;
+	    EV_DoFloor (&junk, lowerFloorToLowest);
+	    return true;
+	    break;
+	    
+	  case 4:
+	    switch(gamemap)
+	    {
+	      case 6:
+		junk.tag = 666;
+		EV_DoDoor (&junk, blazeOpen);
+		return true;
+		break;
+		
+	      case 8:
+		junk.tag = 666;
+		EV_DoFloor (&junk, lowerFloorToLowest);
+		return true;
+		break;
+	    }
+	}
+    }
+    return false;
+}
+
+
+//
+// A_BossDeath
+// Possibly trigger special effects
+// if on first boss level
+//
+void A_BossDeath (mobj_t* mo)
+{
+    mobj_t*	mo2;
+    int		i;
+		
+    if (!P_IsLevelBoss (mo))
+	return;
     
     // make sure there is a player alive for victory
     for (i=0 ; i<MAXPLAYERS ; i++)
@@ -1827,12 +1897,8 @@ void A_BossDeath (mobj_t* mo)
     
     // scan the remaining thinkers to see
     // if all bosses are dead
-    for (th = thinkercap.next ; th != &thinkercap ; th=th->next)
+    for (mo2 = P_NextMobj (NULL) ; mo2 ; mo2 = P_NextMobj (mo2))
     {
-	if (th->function.acp1 != (actionf_p1)P_MobjThinker)
-	    continue;
-	
-	mo2 = (mobj_t *)th;
 	if (mo2 != mo
 	    && mo2->type == mo->type
 	    && mo2->health > 0)
@@ -1843,52 +1909,8 @@ void A_BossDeath (mobj_t* mo)
     }
 	
     // victory!
-    if ( gamemode == commercial)
-    {
-	if (gamemap == 7)
-	{
-	    if (mo->type == MT_FATSO)
-	    {
-		junk.tag = 666;
-		EV_DoFloor(&junk,lowerFloorToLowest);
-		return;
-	    }
-	    
-	    if (mo->type == MT_BABY)
-	    {
-		junk.tag = 667;
-		EV_DoFloor(&junk,raiseToTexture);
-		return;
-	    }
-	}
-    }
-    else
-    {
-	switch(gameepisode)
-	{
-	  case 1:
-	    junk.tag = 666;
-	    EV_DoFloor (&junk, lowerFloorToLowest);
-	    return;
-	    break;
-	    
-	  case 4:
-	    switch(gamemap)
-	    {
-	      case 6:
-		junk.tag = 666;
-		EV_DoDoor (&junk, blazeOpen);
-		return;
-		break;
-		
-	      case 8:
-		junk.tag = 666;
-		EV_DoFloor (&junk, lowerFloorToLowest);
-		return;
-		break;
-	    }
-	}
-    }
+    if (P_BossDeathSpecial (mo))
+	return;
 	
     G_ExitLevel ();
 }
@@ -1956,22 +1978,14 @@ int		braintargeton;
 // rebuild it too: empty on a new level, the spots again after a load.
 void P_FindBrainTargets (void)
 {
-    thinker_t*	thinker;
     mobj_t*	m;
 	
     // find all the target spots
     numbraintargets = 0;
     braintargeton = 0;
 	
-    for (thinker = thinkercap.next ;
-	 thinker != &thinkercap ;
-	 thinker = thinker->next)
+    for (m = P_NextMobj (NULL) ; m ; m = P_NextMobj (m))
     {
-	if (thinker->function.acp1 != (actionf_p1)P_MobjThinker)
-	    continue;	// not a mobj
-
-	m = (mobj_t *)thinker;
-
 	if (m->type == MT_BOSSTARGET )
 	{
 	    // DOOM-0369: numbraintargets is the next object in memory, so an
@@ -1998,23 +2012,34 @@ void A_BrainPain (mobj_t*	mo)
 }
 
 
+//
+// P_SpawnBrainRocket
+// One of the explosions the dying boss brain throws up.
+//
+static void P_SpawnBrainRocket (fixed_t x, fixed_t y, fixed_t z)
+{
+    mobj_t*	th;
+
+    th = P_SpawnMobj (x,y,z, MT_ROCKET);
+    th->momz = P_Random()*512;
+
+    P_SetMobjState (th, S_BRAINEXPLODE1);
+
+    P_JitterTics (th, 7);
+}
+
+
 void A_BrainScream (mobj_t*	mo)
 {
     int		x;
     int		y;
     int		z;
-    mobj_t*	th;
 	
     for (x=mo->x - 196*FRACUNIT ; x< mo->x + 320*FRACUNIT ; x+= FRACUNIT*8)
     {
 	y = mo->y - 320*FRACUNIT;
 	z = 128 + P_Random()*2*FRACUNIT;
-	th = P_SpawnMobj (x,y,z, MT_ROCKET);
-	th->momz = P_Random()*512;
-
-	P_SetMobjState (th, S_BRAINEXPLODE1);
-
-	P_JitterTics (th, 7);
+	P_SpawnBrainRocket (x, y, z);
     }
 	
     S_StartSound (NULL,sfx_bosdth);
@@ -2027,17 +2052,11 @@ void A_BrainExplode (mobj_t* mo)
     int		x;
     int		y;
     int		z;
-    mobj_t*	th;
 	
     x = mo->x + P_SubRandom()*2048;
     y = mo->y;
     z = 128*FRACUNIT + P_Random()*2*FRACUNIT;	// DOOM-0672: id added a raw 128
-    th = P_SpawnMobj (x,y,z, MT_ROCKET);
-    th->momz = P_Random()*512;
-
-    P_SetMobjState (th, S_BRAINEXPLODE1);
-
-    P_JitterTics (th, 7);
+    P_SpawnBrainRocket (x, y, z);
 }
 
 
@@ -2071,6 +2090,8 @@ void A_BrainSpit (mobj_t*	mo)
     // spawn brain missile
     newmobj = P_SpawnMissile (mo, targ, MT_SPAWNSHOT);
     newmobj->target = targ;
+    // A cube never attacks, so reactiontime holds its flight instead: the
+    // state changes until it reaches targ, counted down by A_SpawnFly.
     newmobj->reactiontime =
 	((targ->y - mo->y)/newmobj->momy) / newmobj->state->tics;
 

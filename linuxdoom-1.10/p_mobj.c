@@ -121,86 +121,13 @@ void P_ExplodeMissile (mobj_t* mo)
 #define STOPSPEED		0x1000
 #define FRICTION		0xe800
 
-void P_XYMovement (mobj_t* mo) 
-{ 	
-    fixed_t 	ptryx;
-    fixed_t	ptryy;
-    player_t*	player;
-    fixed_t	xmove;
-    fixed_t	ymove;
-			
-    if (!mo->momx && !mo->momy)
-    {
-	if (mo->flags & MF_SKULLFLY)
-	{
-	    // the skull slammed into something
-	    mo->flags &= ~MF_SKULLFLY;
-	    mo->momx = mo->momy = mo->momz = 0;
-
-	    P_SetMobjState (mo, mo->info->spawnstate);
-	}
-	return;
-    }
-	
-    player = mo->player;
-		
-    if (mo->momx > MAXMOVE)
-	mo->momx = MAXMOVE;
-    else if (mo->momx < -MAXMOVE)
-	mo->momx = -MAXMOVE;
-
-    if (mo->momy > MAXMOVE)
-	mo->momy = MAXMOVE;
-    else if (mo->momy < -MAXMOVE)
-	mo->momy = -MAXMOVE;
-		
-    xmove = mo->momx;
-    ymove = mo->momy;
-	
-    do
-    {
-	if (xmove > MAXMOVE/2 || ymove > MAXMOVE/2)
-	{
-	    ptryx = mo->x + xmove/2;
-	    ptryy = mo->y + ymove/2;
-	    xmove >>= 1;
-	    ymove >>= 1;
-	}
-	else
-	{
-	    ptryx = mo->x + xmove;
-	    ptryy = mo->y + ymove;
-	    xmove = ymove = 0;
-	}
-		
-	if (!P_TryMove (mo, ptryx, ptryy))
-	{
-	    // blocked move
-	    if (mo->player)
-	    {	// try to slide along it
-		P_SlideMove (mo);
-	    }
-	    else if (mo->flags & MF_MISSILE)
-	    {
-		// explode a missile
-		if (ceilingline &&
-		    ceilingline->backsector &&
-		    ceilingline->backsector->ceilingpic == skyflatnum)
-		{
-		    // Hack to prevent missiles exploding
-		    // against the sky.
-		    // Does not handle sky floors.
-		    P_RemoveMobj (mo);
-		    return;
-		}
-		P_ExplodeMissile (mo);
-	    }
-	    else
-		mo->momx = mo->momy = 0;
-	}
-    } while (xmove || ymove);
-    
-    // slow down
+//
+// P_XYFriction
+// Slows a thing that is on the ground and stops it once it is slow.
+// Missiles, flying skulls and anything airborne keep their speed.
+//
+static void P_XYFriction (mobj_t* mo, player_t* player)
+{
     if (player && player->cheats & CF_NOMOMENTUM)
     {
 	// debug option for no sliding at all
@@ -248,6 +175,94 @@ void P_XYMovement (mobj_t* mo)
 	mo->momx = FixedMul (mo->momx, FRICTION);
 	mo->momy = FixedMul (mo->momy, FRICTION);
     }
+}
+
+void P_XYMovement (mobj_t* mo) 
+{ 	
+    fixed_t 	ptryx;
+    fixed_t	ptryy;
+    player_t*	player;
+    fixed_t	xmove;
+    fixed_t	ymove;
+			
+    if (!mo->momx && !mo->momy)
+    {
+	if (mo->flags & MF_SKULLFLY)
+	{
+	    // the skull slammed into something
+	    mo->flags &= ~MF_SKULLFLY;
+	    mo->momx = mo->momy = mo->momz = 0;
+
+	    P_SetMobjState (mo, mo->info->spawnstate);
+	}
+	return;
+    }
+	
+    player = mo->player;
+		
+    if (mo->momx > MAXMOVE)
+	mo->momx = MAXMOVE;
+    else if (mo->momx < -MAXMOVE)
+	mo->momx = -MAXMOVE;
+
+    if (mo->momy > MAXMOVE)
+	mo->momy = MAXMOVE;
+    else if (mo->momy < -MAXMOVE)
+	mo->momy = -MAXMOVE;
+		
+    xmove = mo->momx;
+    ymove = mo->momy;
+	
+    do
+    {
+	// A move over half MAXMOVE goes in two halves, so a fast thing is
+	// less likely to skip past a wall or a thing, as P_TryMove tests only
+	// where the move ends. Only positive momentum is tested,
+	// as in the original game: a fast move west or south goes in one
+	// step. Changing that would change play and break old demos.
+	if (xmove > MAXMOVE/2 || ymove > MAXMOVE/2)
+	{
+	    ptryx = mo->x + xmove/2;
+	    ptryy = mo->y + ymove/2;
+	    xmove >>= 1;
+	    ymove >>= 1;
+	}
+	else
+	{
+	    ptryx = mo->x + xmove;
+	    ptryy = mo->y + ymove;
+	    xmove = ymove = 0;
+	}
+		
+	if (!P_TryMove (mo, ptryx, ptryy))
+	{
+	    // blocked move
+	    if (mo->player)
+	    {	// try to slide along it
+		P_SlideMove (mo);
+	    }
+	    else if (mo->flags & MF_MISSILE)
+	    {
+		// explode a missile
+		if (ceilingline &&
+		    ceilingline->backsector &&
+		    ceilingline->backsector->ceilingpic == skyflatnum)
+		{
+		    // Hack to prevent missiles exploding
+		    // against the sky.
+		    // Does not handle sky floors.
+		    P_RemoveMobj (mo);
+		    return;
+		}
+		P_ExplodeMissile (mo);
+	    }
+	    else
+		mo->momx = mo->momy = 0;
+	}
+    } while (xmove || ymove);
+    
+    // slow down
+    P_XYFriction (mo, player);
 }
 
 //
@@ -338,9 +353,7 @@ void P_ZMovement (mobj_t* mo)
 	// hit the ceiling
 	if (mo->momz > 0)
 	    mo->momz = 0;
-	{
-	    mo->z = mo->ceilingz - mo->height;
-	}
+	mo->z = mo->ceilingz - mo->height;
 
 	if (mo->flags & MF_SKULLFLY)
 	{	// the skull slammed into something
@@ -356,6 +369,16 @@ void P_ZMovement (mobj_t* mo)
     }
 } 
 
+
+
+//
+// P_SpawnZ
+// Where a thing of this kind starts: hung from the ceiling or on the floor.
+//
+static fixed_t P_SpawnZ (mobjinfo_t* info)
+{
+    return (info->flags & MF_SPAWNCEILING) ? ONCEILINGZ : ONFLOORZ;
+}
 
 
 //
@@ -397,10 +420,7 @@ P_NightmareRespawn (mobj_t* mobj)
     mthing = &mobj->spawnpoint;
 	
     // spawn it
-    if (mobj->info->flags & MF_SPAWNCEILING)
-	z = ONCEILINGZ;
-    else
-	z = ONFLOORZ;
+    z = P_SpawnZ (mobj->info);
 
     // inherit attributes from deceased one
     mo = P_SpawnMobj (x,y,z, mobj->type);
@@ -464,6 +484,9 @@ void P_MobjThinker (mobj_t* mobj)
 	if (!respawnmonsters)
 	    return;
 
+	// Respawn a corpse that has lain about 12 seconds (35 tics a
+	// second; movecount carries over its last chase count), tried on
+	// every 32nd tic, each try passing 5 times in 256.
 	mobj->movecount++;
 
 	if (mobj->movecount < 12*35)
@@ -643,10 +666,7 @@ void P_RespawnSpecials (void)
 	I_Error ("P_RespawnSpecials: Unknown type %i", mthing->type);
 
     // spawn it
-    if (mobjinfo[i].flags & MF_SPAWNCEILING)
-	z = ONCEILINGZ;
-    else
-	z = ONFLOORZ;
+    z = P_SpawnZ (&mobjinfo[i]);
 
     mo = P_SpawnMobj (x,y,z, i);
     mo->spawnpoint = *mthing;	
@@ -743,7 +763,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
     // count deathmatch start positions
     if (mthing->type == 11)
     {
-	if (deathmatch_p < &deathmatchstarts[10])
+	if (deathmatch_p < &deathmatchstarts[MAX_DM_STARTS])
 	{
 	    memcpy (deathmatch_p, mthing, sizeof(*mthing));
 	    deathmatch_p++;
@@ -770,15 +790,15 @@ void P_SpawnMapThing (mapthing_t* mthing)
 	return;
 
     // check for apropriate skill level
-    if (!netgame && (mthing->options & 16) )
+    if (!netgame && (mthing->options & MTF_NOTSINGLE) )
 	return;
 		
     if (gameskill == sk_baby)
-	bit = 1;
+	bit = MTF_EASY;
     else if (gameskill == sk_nightmare)
-	bit = 4;
+	bit = MTF_HARD;
     else
-	bit = 1<<(gameskill-1);
+	bit = 1<<(gameskill-1);	// sk_easy..sk_hard: MTF_EASY..MTF_HARD
 
     if (!(mthing->options & bit) )
 	return;
@@ -808,11 +828,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
     // spawn it
     x = mthing->x << FRACBITS;
     y = mthing->y << FRACBITS;
-
-    if (mobjinfo[i].flags & MF_SPAWNCEILING)
-	z = ONCEILINGZ;
-    else
-	z = ONFLOORZ;
+    z = P_SpawnZ (&mobjinfo[i]);
     
     mobj = P_SpawnMobj (x,y,z, i);
     mobj->spawnpoint = *mthing;

@@ -264,6 +264,7 @@ typedef struct mobj_s
 
     // Reaction time: if non 0, don't attack yet.
     // Used by player to freeze a bit after teleporting.
+    // A brain cube (MT_SPAWNSHOT) counts its flight down in it instead.
     int			reactiontime;   
 
     // If >0, the target will be chased

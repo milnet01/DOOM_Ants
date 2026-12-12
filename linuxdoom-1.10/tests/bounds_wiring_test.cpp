@@ -1359,8 +1359,8 @@ int main()
                  "DOOM-0672: a pain elemental stops at 20 lost souls");
         body_has("p_enemy.c", "A_KeenDie", "line_tjunk={0};", false,
                  "DOOM-0672: A_KeenDie's line is zeroed");
-        body_has("p_enemy.c", "A_BossDeath", "line_tjunk={0};", false,
-                 "DOOM-0672: A_BossDeath's line is zeroed");
+        body_has("p_enemy.c", "P_BossDeathSpecial", "line_tjunk={0};", false,
+                 "DOOM-0672: the boss-death line (P_BossDeathSpecial) is zeroed");
         body_has("p_enemy.c", "P_RecursiveSound", "P_RecursiveSound(", true,
                  "DOOM-0672: the sound flood does not recurse (stack depth on a crafted map)");
         for (const char* f : { "p_enemy.c", "p_mobj.c", "p_map.c", "p_pspr.c" })

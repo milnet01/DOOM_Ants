@@ -161,6 +161,9 @@ typedef enum
 // Deaf monsters/do not react to sound.
 #define	MTF_AMBUSH		8
 
+// Multiplayer only: not spawned in a single-player game.
+#define	MTF_NOTSINGLE		16
+
 typedef enum
 {
     sk_baby,

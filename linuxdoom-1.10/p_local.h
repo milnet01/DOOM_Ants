@@ -80,6 +80,12 @@ void P_TeleportMenChanged (void);
 void P_AddThinker (thinker_t* thinker);
 void P_RemoveThinker (thinker_t* thinker);
 
+// The next mobj in the thinker list after mo, or the first when mo is NULL;
+// NULL at the end. Walks every mobj: for (mo = P_NextMobj (NULL); mo;
+// mo = P_NextMobj (mo)). The body may remove mo: a removed thinker stays
+// linked until P_RunThinkers unlinks it.
+mobj_t* P_NextMobj (mobj_t* mo);
+
 #ifdef DOOM_DEV
 // DOOM-0294 developer view (make DEV=1 only). P_ForgetPlayerTargets clears every
 // monster's player target -- the other half of CF_NOTARGET, which on its own only
@@ -223,6 +229,12 @@ extern fixed_t		tmceilingz;
 
 
 extern	line_t*		ceilingline;
+
+// The special lines a P_TryMove crossed, kept until the move is proven
+// valid; P_Move also reads them to open doors for monsters.
+#define MAXSPECIALCROSS		8
+extern line_t*		spechit[MAXSPECIALCROSS];
+extern int		numspechit;
 
 boolean P_CheckPosition (mobj_t *thing, fixed_t x, fixed_t y);
 boolean P_TryMove (mobj_t* thing, fixed_t x, fixed_t y);
