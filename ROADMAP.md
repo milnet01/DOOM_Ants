@@ -16986,7 +16986,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
 
-- 📋 [DOOM-0738] **On a DOOM 1 game, a map's things after its first DOOM II-only monster are never loaded.**
+- ✅ [DOOM-0738] **On a DOOM 1 game, a map's things after its first DOOM II-only monster are never loaded.**
   P_LoadThings breaks out of its loop at the first DOOM II thing type
   when the IWAD is DOOM 1, so every later thing (monsters, items, the
   player starts) is dropped, not just the DOOM II ones. id's 1997 bug;
@@ -16994,6 +16994,9 @@ defect visible before a player finds it.
   differently; the user's 2026-11-28 ruling is to fix vanilla bugs.
   Prove with a fixture PWAD holding a DOOM II monster before an item:
   old drops the item, new keeps it. DOOM-0700 row 327.
+  P_LoadThings continues past a DOOM II-only thing instead of breaking.
+  Fixture E1M1 PWAD with an arachnotron second: old 1 mobj, new 92 (same
+  as plain E1M1).
   **Layman:** A custom map made for DOOM II, played with DOOM 1, loses everything placed after the first DOOM II-only monster.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0700).
