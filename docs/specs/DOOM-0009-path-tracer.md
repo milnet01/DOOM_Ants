@@ -113,7 +113,7 @@ pipeline path is a later option, not Stage 2). One dispatch over screen pixels.
   `PREFER_FAST_TRACE | ALLOW_UPDATE`, not compacted: moving sectors refit it in
   place, and Vulkan cannot update a compacted AS (DOOM-0128). A **TLAS rebuilt every
   traced frame** over the world, the sky and one sprite instance; the sprites are a
-  throwaway triangle-soup BLAS rebuilt each traced frame (`BuildSpriteTlas`, DOOM-0100;
+  throwaway triangle-soup BLAS rebuilt each traced frame (`RecordSpriteBlasAndTlas`, DOOM-0100;
   amended 2026-12-12: first designed as per-sprite instance transforms). **Moving sectors (doors/lifts)** animate via DOOM-0049's
   per-vertex plane-height patching (`RB_UpdateMeshHeights`) — and because that
   *moves vertices*, the affected sector's BLAS must be **refit** each active

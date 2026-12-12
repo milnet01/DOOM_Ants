@@ -204,7 +204,7 @@ today. The whole block is Ultra-RT-only by construction.
   into `g.matEmissive[id]`. This is a **new forced-constant path**, *not* the
   existing `derive_material_le` fallback: that routine's `allowFaint`
   (DOOM-0157, `emissive_derive.h`) is **conditional** (it returns 0 unless the
-  tile holds a texel over `kBrightLum`) and **per-texel
+  tile holds a texel over `kBrightValue`) and **per-texel
   derived** (`Le = Σ bright texels / total × kEmissiveScale`) — so it
   neither guarantees emission nor gives a controllable colour. Forcing a constant
   `Le` for the named liquids sidesteps the peak-region gate entirely — the exact

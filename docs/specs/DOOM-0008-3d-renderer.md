@@ -265,7 +265,7 @@ applies it, so firing lights the room.
 Things (monsters, items, decorations) stay **billboarded sprites** — load-bearing
 for the DOOM look; no voxels/models. Each thing is an alpha-tested quad that yaws to face the camera
 (upright/cylindrical billboard), built by `RB_BuildSprites` (the raster path's
-billboards). Each traced frame `BuildSpriteTlas` rebuilds one throwaway
+billboards). Each traced frame `RecordSpriteBlasAndTlas` rebuilds one throwaway
 triangle-soup sprite BLAS over all of them and adds it to the TLAS as one
 identity instance (amended 2026-12-12: the first design was a unit-quad BLAS
 per thing with a per-frame instance transform). The quad is sized from `spritewidth`/`spriteoffset`/`spritetopoffset`

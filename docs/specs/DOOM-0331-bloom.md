@@ -694,7 +694,7 @@ have to be named or an implementer discovers them at debug time.
 **A fourth binding on the composite descriptor set.** `composite.frag` binds
 set 0 bindings 0/1/2 (`ambientTex`, `directTex`, `aoTex`); `bloomTex` becomes
 **binding 3**, which means the composite descriptor-set layout, its pool sizing
-and the `g.compositeDs` write in `UpdateCompositeDescriptor` all change. (The
+and the `g.compositeDs` write in `RepointSceneTargetDescriptors` all change. (The
 push block does not change: `composite.frag` already carries an unused `float
 pad` after `aoEnable`, and the intensity goes there.)
 

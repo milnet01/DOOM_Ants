@@ -9,6 +9,13 @@
 #define RB_MAP_COUNT 7
 enum { RB_ALB = 0, RB_NRM, RB_RGH, RB_MET, RB_AO, RB_EMIS, RB_HGT };
 
+/* The columns of a materials.csv row: name, source, the RB_MAP_COUNT map paths, uv_scale,
+   flags. */
+#define RB_COL_MAPS  2
+#define RB_COL_SCALE (RB_COL_MAPS + RB_MAP_COUNT)
+#define RB_COL_FLAGS (RB_COL_SCALE + 1)
+#define RB_COL_COUNT (RB_COL_FLAGS + 1)
+
 #define RB_FLAG_POM    1u
 #define RB_FLAG_NOPOM  2u
 #define RB_FLAG_SPRITE 4u
@@ -114,14 +121,14 @@ static inline int rb_parse_material_line(const char* line, rb_matrow_t* out) {
     char* s = rb_trim(buf);
     if (!*s || *s == '#') return 0;             /* comment / blank */
 
-    /* Hand-split into exactly 11 positional columns on ',' (strtok would collapse
-       empty cells, which a derive row needs to keep). */
-    char* col[11];
+    /* Hand-split into exactly RB_COL_COUNT positional columns on ',' (strtok would
+       collapse empty cells, which a derive row needs to keep). */
+    char* col[RB_COL_COUNT];
     int n = 0;
     col[n++] = s;
     for (char* c = s; *c; c++)
-        if (*c == ',') { *c = '\0'; if (n < 11) col[n] = c + 1; n++; }
-    if (n != 11) return -1;                     /* wrong column count */
+        if (*c == ',') { *c = '\0'; if (n < RB_COL_COUNT) col[n] = c + 1; n++; }
+    if (n != RB_COL_COUNT) return -1;           /* wrong column count */
 
     memset(out, 0, sizeof(*out));
     char* nm = rb_trim(col[0]);
@@ -134,7 +141,7 @@ static inline int rb_parse_material_line(const char* line, rb_matrow_t* out) {
     else return -1;                             /* unknown source */
 
     for (int i = 0; i < RB_MAP_COUNT; i++) {
-        char* mp = rb_trim(col[2 + i]);
+        char* mp = rb_trim(col[RB_COL_MAPS + i]);
         if (strlen(mp) >= sizeof(out->maps[i])) return -1;   /* path would truncate */
         strncpy(out->maps[i], mp, sizeof(out->maps[i]) - 1);
     }
@@ -145,7 +152,7 @@ static inline int rb_parse_material_line(const char* line, rb_matrow_t* out) {
     /* DOOM-0553: each number must be read whole and in decimal. Junk after it ("2.0abc"), an
        empty second axis ("0.25x") or hex ("0x1p-2", which strtof reads as 0.25) is malformed.
        A hex number is the one strtof reads through an 'x'. */
-    char* uvs = rb_trim(col[9]);
+    char* uvs = rb_trim(col[RB_COL_SCALE]);
     char* after = uvs;
     out->uv_scale = strtof(uvs, &after);
     if (rb_has_x(uvs, after)) return -1;
@@ -163,7 +170,7 @@ static inline int rb_parse_material_line(const char* line, rb_matrow_t* out) {
         out->uv_scale_v = out->uv_scale;
     }
 
-    out->flags = rb_parse_flags(rb_trim(col[10]), &out->pom_depth);
+    out->flags = rb_parse_flags(rb_trim(col[RB_COL_FLAGS]), &out->pom_depth);
     if (out->flags & RB_FLAG_BAD) return -1;    /* unknown flags token -> malformed */
     return 1;
 }

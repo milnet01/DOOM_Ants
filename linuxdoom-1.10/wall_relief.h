@@ -159,6 +159,10 @@ static inline rb_relief_vert_t rb_relief__v(float u, float v, float d, float nu,
 // alone would give every vertex one texture coordinate across the depth, and the shaders' tangent
 // frames need the two axes to differ.
 #define RB_RELIEF_SIDE_TEXELS 1.0f
+// Where a side wall's art starts: this far into the shallower side from the edge between
+// the two depths, so its first sample is that side's edge texel and never sits on the
+// seam with the deeper side's art.
+#define RB_RELIEF_SIDE_INSET 0.25f
 
 // Builds the wall [u0,u1] x [v0,v1] and passes each quad to emit. capLeft and capRight close the
 // wall's ends; leave one off where the next seg carries on along the same line, or a side wall
@@ -201,6 +205,7 @@ static inline int RB_ReliefBuild(const rb_relief_rect_t* r, int n, float tw, flo
         free(xs); free(ys); free(depth); free(done);
         return 0;
     }
+// The depth of cell (a, b). Reads RB_ReliefBuild's locals depth and nx.
 #define RB_RELIEF_D(a, b) depth[(size_t)(b) * (size_t)nx + (size_t)(a)]
     for (j = 0; j < ny; j++)
         for (i = 0; i < nx; i++)
@@ -241,7 +246,9 @@ static inline int RB_ReliefBuild(const rb_relief_rect_t* r, int n, float tw, flo
     // Side walls along each vertical line, joined where a run keeps the same two depths. Beyond a
     // capped end the wall counts as depth 0, so the recess is closed there. Beyond an open left
     // end it is the art's own depth there.
-#define RB_RELIEF_LEFT(b) (i > 0 ? RB_RELIEF_D(i - 1, b) : capLeft ? 0.0f : \
+// The depth left of vertical line a, in row b. Reads RB_ReliefBuild's locals and arguments
+// capLeft, r, n, tw, th, u0 and ys.
+#define RB_RELIEF_LEFT(a, b) ((a) > 0 ? RB_RELIEF_D((a) - 1, b) : capLeft ? 0.0f : \
     rb_relief__depth_at(r, n, tw, th, u0 - 0.01f, 0.5f * (ys[b] + ys[(b) + 1])))
     for (i = 0; i <= nx; i++)
     {
@@ -249,17 +256,17 @@ static inline int RB_ReliefBuild(const rb_relief_rect_t* r, int n, float tw, flo
             continue;
         for (j = 0; j < ny; )
         {
-            const float dl = RB_RELIEF_LEFT(j);
+            const float dl = RB_RELIEF_LEFT(i, j);
             const float dr = i < nx ? RB_RELIEF_D(i, j)     : 0.0f;
             int je = j + 1;
-            while (je < ny && RB_RELIEF_LEFT(je) == dl
+            while (je < ny && RB_RELIEF_LEFT(i, je) == dl
                            && (i < nx ? RB_RELIEF_D(i, je)     : 0.0f) == dr)
                 je++;
             if (dl != dr)
             {
                 const float X = xs[i], deep = -(dl > dr ? dl : dr), shal = -(dl > dr ? dr : dl);
                 const float nu = dl > dr ? -1.0f : 1.0f;      // it faces the deeper side
-                const float tuS = X - nu * 0.25f, tuD = tuS - nu * RB_RELIEF_SIDE_TEXELS;
+                const float tuS = X - nu * RB_RELIEF_SIDE_INSET, tuD = tuS - nu * RB_RELIEF_SIDE_TEXELS;
                 rb_relief_vert_t q[4];
                 if (nu > 0.0f)  // up, then out
                 {
@@ -296,7 +303,7 @@ static inline int RB_ReliefBuild(const rb_relief_rect_t* r, int n, float tw, flo
             {
                 const float Y = ys[j], deep = -(da > db ? da : db), shal = -(da > db ? db : da);
                 const float nv = da > db ? -1.0f : 1.0f;      // it faces the deeper side
-                const float tvS = Y - nv * 0.25f, tvD = tvS - nv * RB_RELIEF_SIDE_TEXELS;
+                const float tvS = Y - nv * RB_RELIEF_SIDE_INSET, tvD = tvS - nv * RB_RELIEF_SIDE_TEXELS;
                 rb_relief_vert_t q[4];
                 if (nv < 0.0f)  // faces up: out, then along
                 {

@@ -1,6 +1,6 @@
 // bubbles.glsl -- DOOM-0619: small pale bubbles that rise through a model's glowing liquid.
 // The one copy of the pattern; mesh.frag and pathtrace.comp include it, and both feed it the
-// same clock (r_vulkan.cpp's RippleSeconds), so the two views show the same bubbles.
+// same clock (r_vulkan.cpp's EffectsSeconds), so the two views show the same bubbles.
 //
 // The pattern lives in world space: columns of cells kBubbleCell map units across, each
 // column sliding upward at its own speed. A cell holds at most one bubble, kept far enough

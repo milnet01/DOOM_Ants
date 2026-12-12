@@ -50,18 +50,19 @@ static int RB_SkyLidHeight(const int* ceilingheight,
 
 // The seal on one seg: a sky wall from a sky front ceiling up to the lid,
 // wherever the back is not another sky sector (a missing back is a solid
-// wall). *offset is 1 where the back sector's ceiling is higher, so a wall
-// can stand on the back side of the same span. Returns 1 when a seal is
+// wall). *backSide is 1 where the back sector's ceiling is higher, so the wall
+// stands on the back side of the same span (the caller moves it by
+// RB_SKY_SEAL_OFFSET); it is a flag, not a distance. Returns 1 when a seal is
 // emitted; a zero-height one is not.
 static int RB_SkySeal(int frontCeilIsSky, int frontCeil,
                       int hasBack, int backCeilIsSky, int backCeil,
-                      int lid, int* zb, int* zt, int* offset)
+                      int lid, int* zb, int* zt, int* backSide)
 {
     if (!frontCeilIsSky || (hasBack && backCeilIsSky) || lid <= frontCeil)
         return 0;
     *zb = frontCeil;
     *zt = lid;
-    *offset = hasBack && backCeil > frontCeil;
+    *backSide = hasBack && backCeil > frontCeil;
     return 1;
 }
 

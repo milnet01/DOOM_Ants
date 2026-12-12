@@ -318,16 +318,16 @@ def derive_metallic(rgb, w, h, name):
 
 # emissive_derive.h's gate, value for value: derive_material_le there decides
 # whether a tile is a light, and this map must agree with it.
-_EMIT_PEAK = 0.9               # kEmitterPeakLum: a texel this bright counts toward the region
+_EMIT_PEAK = 0.9               # kEmitterPeakValue: a texel this bright counts toward the region
 _EMIT_MIN_FRAC = 0.0015        # kEmitterMinBrightFrac
 _EMIT_MIN_TEXELS = 8           # kEmitterMinBrightTexels
-_EMIT_BRIGHT = 0.5             # kBrightLum: a texel brighter than this contributes colour
+_EMIT_BRIGHT = 0.5             # kBrightValue: a texel brighter than this contributes colour
 
 
 def derive_emissive(rgb, w, h):
     """Black unless the tile is a light by emissive_derive.h's rule: enough texels at
     linear value (max channel) >= the peak gate to make a region, not a speck. In a
-    tile that qualifies, every texel above kBrightLum keeps its sRGB albedo colour and
+    tile that qualifies, every texel above kBrightValue keeps its sRGB albedo colour and
     the rest go black. Most textures yield an all-black map (no glow)."""
     vals = [max(_srgb2lin(rgb[i * 3] / 255.0), _srgb2lin(rgb[i * 3 + 1] / 255.0),
                 _srgb2lin(rgb[i * 3 + 2] / 255.0)) for i in range(w * h)]

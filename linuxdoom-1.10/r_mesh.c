@@ -978,13 +978,13 @@ rb_mesh_t* RB_BuildLevelMesh(void)
         if (bld.haveSkyLid)
         {
             fixed_t zb, zt;
-            int     offset;
+            int     backSide;
             if (RB_SkySeal(front->ceilingpic == skyflatnum, front->ceilingheight,
                            back != NULL, back && back->ceilingpic == skyflatnum,
                            back ? back->ceilingheight : 0, bld.skyLid,
-                           &zb, &zt, &offset))
+                           &zb, &zt, &backSide))
                 emit_sky_wall(&bld, seg, zb, zt,
-                              offset ? RB_SKY_SEAL_OFFSET : 0.0f);
+                              backSide ? RB_SKY_SEAL_OFFSET : 0.0f);
         }
 
         if (!back)
@@ -2713,7 +2713,7 @@ static struct { char name[9]; float cast; } wall_light_cast[] = {
 };
 
 // DOOM-0646: listed walls whose brightest texels sit under the derivation's bright test,
-// so they are read at its lower one (emissive_derive.h kDimLightBrightLum).
+// so they are read at its lower one (emissive_derive.h kDimLightBrightValue).
 static char wall_dim_light[][9] = { "DOORBLU", "DOORRED" };
 
 int RB_WallTexDimLight(int texnum)

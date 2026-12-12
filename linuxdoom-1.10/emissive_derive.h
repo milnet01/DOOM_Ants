@@ -22,11 +22,11 @@ namespace emis {
     // the brightest slime greens pass; ordinary wall/floor art does not. This governs
     // the emitted *colour + intensity*, and is unchanged from the original derivation
     // (so lamps that already read as lights keep their brightness).
-    constexpr float kBrightLum = 0.5f;
+    constexpr float kBrightValue = 0.5f;
     // DOOM-0646: the same test for a listed wall the engine names as a dim light
     // (r_mesh.c wall_dim_light). DOOM's blue and red key-door strips peak at 0.45, so
     // they derived no light at all beside a yellow strip that did.
-    constexpr float kDimLightBrightLum = 0.25f;
+    constexpr float kDimLightBrightValue = 0.25f;
 
     // DOOM-0082: a tile QUALIFIES as an NEE emitter when it contains a genuine
     // near-fullbright region (a switch's lit indicator, a lamp core, a screen) — NOT
@@ -38,9 +38,9 @@ namespace emis {
     //   * a uniformly TINTED wall with no fullbright texel averaged UP over the floor
     //     and flooded the room with colour.
     // Gating on "has a near-fullbright peak region" admits the switch and rejects the
-    // tinted wall. kEmitterPeakLum is the on-HW tunable (raise toward 1.0 to be
+    // tinted wall. kEmitterPeakValue is the on-HW tunable (raise toward 1.0 to be
     // stricter about what counts as a light).
-    constexpr float kEmitterPeakLum = 0.9f;
+    constexpr float kEmitterPeakValue = 0.9f;
     // ...and it must be a real region, not a stray speck: at least this fraction of
     // the tile's texels (with an absolute floor for tiny tiles) must clear the peak.
     constexpr float kEmitterMinBrightFrac  = 0.0015f;   // 0.15% of the tile
@@ -92,7 +92,7 @@ namespace emis {
     inline bool derive_material_le(const uint8_t* pix, int stride, int ox, int oy,
                                    int w, int h, const float palLin[256][3],
                                    float out[3], bool allowFaint = false,
-                                   float brightLum = kBrightLum)
+                                   float brightLum = kBrightValue)
     {
         out[0] = out[1] = out[2] = 0.0f;
         const int total = w * h;
@@ -109,7 +109,7 @@ namespace emis {
                 const float* c = palLin[line[col]];
                 const float v = value(c[0], c[1], c[2]);
                 if (v > brightLum) { sr += c[0]; sg += c[1]; sb += c[2]; }
-                if (v >= kEmitterPeakLum) peakCount++;
+                if (v >= kEmitterPeakValue) peakCount++;
             }
         }
 
@@ -132,7 +132,7 @@ namespace emis {
 
     // A wall the light list names (r_mesh.c wall_light_tex). The list has already said
     // it is a light, so it takes the faint path. A `dim` one that is too dark for
-    // kBrightLum is read again at kDimLightBrightLum instead of casting nothing
+    // kBrightValue is read again at kDimLightBrightValue instead of casting nothing
     // (DOOM-0646). Not every listed wall: COMPUTE2 is listed and also derives nothing,
     // and whether it should cast is a separate call nobody has made.
     inline bool derive_listed_wall_le(const uint8_t* pix, int stride, int ox, int oy,
@@ -141,11 +141,11 @@ namespace emis {
     {
         return derive_material_le(pix, stride, ox, oy, w, h, palLin, out, true)
             || (dim && derive_material_le(pix, stride, ox, oy, w, h, palLin, out, true,
-                                          kDimLightBrightLum));
+                                          kDimLightBrightValue));
     }
 
     // A glowing pickup (r_mesh.c sprite_glows) takes the faint path, and one whose glow
-    // stays under kBrightLum is read again at kDimLightBrightLum (DOOM-0323): the armour
+    // stays under kBrightValue is read again at kDimLightBrightValue (DOOM-0323): the armour
     // bonus's eyes peak at 0.23-0.43 in every frame. Each animation frame is its own lump,
     // so its dimmest frames stay dark and the eyes pulse as drawn. Never replace this with
     // one Le per sprite name: a constant flattens the pulse.

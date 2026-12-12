@@ -19,7 +19,7 @@
 //      genuinely dark tile still stays dark.
 //   6. DOOM-0642: a candle-sized tile casts nothing under the strict gate and casts
 //      light through the faint path.
-//   7. DOOM-0323: a glowing pickup whose glow stays under kBrightLum in every frame
+//   7. DOOM-0323: a glowing pickup whose glow stays under kBrightValue in every frame
 //      (the armour bonus) lights in its brighter frames and not its dimmest, so the
 //      pulse in its artwork survives.
 //
@@ -46,7 +46,7 @@ static void build_palette(float pal[256][3])
     pal[PAL_GREEN][1] = 1.0f;                                   // fullbright green
     pal[PAL_WHITE][0] = pal[PAL_WHITE][1] = pal[PAL_WHITE][2] = 1.0f; // fullbright white
     pal[PAL_MIDRED][0] = 0.6f;                                  // mid red (value 0.6): bright-ish, NOT fullbright
-    pal[PAL_DIMBLUE][2] = 0.45f;                                // DOORBLU's brightest blue: under kBrightLum
+    pal[PAL_DIMBLUE][2] = 0.45f;                                // DOORBLU's brightest blue: under kBrightValue
     pal[PAL_BON2A][1] = 0.227f;                                 // armour bonus eyes, dimmest frame (BON2A0)
     pal[PAL_BON2D][1] = 0.429f;                                 // armour bonus eyes, brightest frame (BON2D0)
 }
@@ -170,10 +170,10 @@ int main()
               "allowFaint + fully dark: still REJECTED (nothing bright to emit)");
     }
 
-    // --- DOOM-0323: the armour bonus's eyes peak under kBrightLum in every frame --------
+    // --- DOOM-0323: the armour bonus's eyes peak under kBrightValue in every frame --------
     // Measured against PLAYPAL: the four BON2 frames peak at 0.227 to 0.429, so even the
     // faint path summed nothing and the sprite cast no light. A glowing pickup is read
-    // again at kDimLightBrightLum. Each frame is its own lump, so the dimmest frame must
+    // again at kDimLightBrightValue. Each frame is its own lump, so the dimmest frame must
     // stay dark and the brightest must light: the pulse is the point.
     {
         const int w = 14, h = 12;

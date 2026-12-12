@@ -57,7 +57,7 @@ the composite and the bloom bright pass share); blob decals sit under things; th
 No raster shader uses ray queries, and no TLAS is bound to the raster pipeline layout.
 
 The TLAS is built once per level whenever `g.rtEnabled` (`BuildAccelerationStructures`), but its
-per-frame upkeep — `RecordRefitAS` for moving sectors and `BuildSpriteTlas` — runs only inside
+per-frame upkeep — `RecordRefitAS` for moving sectors and `RecordSpriteBlasAndTlas` — runs only inside
 `RecordRtTrace`. So in rasterised frames it goes stale: a door that opened is still shut in it.
 
 Which frame runs is decided by `rb_rtdebug`. `RB_ApplyTierRt` in `r_backend.c` forces it to 0 for
@@ -136,7 +136,7 @@ The rasterised frame gains what a traced pass needs, then one compute pass per e
 - **TLAS upkeep.** When `rt_mode` is 1, the frame refits the world BLAS (`RecordRefitAS`, when
   `g.blasDirty`) and then rebuilds the TLAS, as the traced frame does, so doors and lifts move with
   the world. A refit alone leaves the TLAS on the old extents: the traced frame's rebuild is in
-  `BuildSpriteTlas`. Shadow rays cull to the world mask (`0x01`, as `occluded` does), so the
+  `RecordSpriteBlasAndTlas`. Shadow rays cull to the world mask (`0x01`, as `occluded` does), so the
   rebuild leaves out the sprite instance. The raster frame does not read the sprite buffer: it
   holds the last traced frame's sprites.
 - **Traced Shadows.** A compute pass computes the point lights' direct light with a shadow ray
