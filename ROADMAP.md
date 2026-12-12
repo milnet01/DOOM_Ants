@@ -16836,7 +16836,7 @@ defect visible before a player finds it.
   Kind: fix.
   Source: in-session-2026-12-12 (found closing DOOM-0705).
 
-- 📋 [DOOM-0726] **A fast move west or south goes in one step, so it can pass through a thin wall or a thing.**
+- ✅ [DOOM-0726] **A fast move west or south goes in one step, so it can pass through a thin wall or a thing.**
   P_XYMovement splits a move over MAXMOVE/2 into two halves, because
   P_TryMove tests only where a move ends. It tests `xmove > MAXMOVE/2 ||
   ymove > MAXMOVE/2`, so only positive momentum is split: id's 1997 bug.
@@ -16846,6 +16846,11 @@ defect visible before a player finds it.
   sync breaks. Prove it with the per-tic A/B: only demos with a fast
   west/south move may differ. DOOM-0698's comment in P_XYMovement goes
   when this lands.
+  P_XYMovement splits fast moves of either sign in play; demo playback
+  and recording keep the 1997 positive-only test so IWAD title demos
+  stay in sync (user chose this 2026-12-12 over fixing everywhere, which
+  sent 4 of 7 IWAD demos off course). A/B: 22 demos identical with the
+  gate.
   **Layman:** Something moving very fast to the west or south can slip through a wall it should hit, because the 1997 code only checks fast moves going east or north.
   Kind: fix.
   Source: full-review-2026-11-28 (readability-b row 307, queued by DOOM-0698).
