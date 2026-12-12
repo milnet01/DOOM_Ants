@@ -73,8 +73,9 @@ short			floorclip[MAXWIDTH];
 short			ceilingclip[MAXWIDTH];
 
 //
-// spanstart holds the start of a plane span
-// initialized to 0 at start
+// spanstart holds the start of a plane span: R_MakeSpans writes a row's
+// entry when the span opens and reads it when the span closes, so it
+// never needs clearing.
 //
 int			spanstart[SCREENHEIGHT];
 
@@ -89,6 +90,9 @@ fixed_t			distscale[MAXWIDTH];
 fixed_t			basexscale;
 fixed_t			baseyscale;
 
+// Per-row cache for R_MapPlane. R_ClearPlanes clears only cachedheight;
+// the other three hold a row's values only while cachedheight[y] equals
+// the plane height being drawn.
 fixed_t			cachedheight[SCREENHEIGHT];
 fixed_t			cacheddistance[SCREENHEIGHT];
 fixed_t			cachedxstep[SCREENHEIGHT];
@@ -468,7 +472,9 @@ void R_DrawPlanes (void)
 
 	planezlight = zlight[light];
 
-	pl->top[pl->maxx+1] = 0xffffffffu;   // edge sentinels (DOOM-0055)
+	// Edge sentinels (DOOM-0055). minx-1 can be -1 and maxx+1 can be
+	// MAXWIDTH: those writes land in visplane_t's pad1 / pad2.
+	pl->top[pl->maxx+1] = 0xffffffffu;
 	pl->top[pl->minx-1] = 0xffffffffu;
 		
 	stop = pl->maxx + 1;

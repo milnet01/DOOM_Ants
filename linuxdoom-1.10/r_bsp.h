@@ -43,14 +43,9 @@ extern boolean		segtextured;
 extern boolean		markfloor;		
 extern boolean		markceiling;
 
-extern boolean		skymap;
-
 extern drawseg_t	drawsegs[MAXDRAWSEGS];
 extern drawseg_t*	ds_p;
 
-
-
-typedef void (*drawfunc_t) (int start, int stop);
 
 
 // BSP?

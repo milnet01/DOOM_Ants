@@ -57,7 +57,7 @@ int		midtexture;
 
 angle_t		rw_normalangle;
 // angle to line origin
-int		rw_angle1;	
+angle_t		rw_angle1;	
 
 //
 // regular wall
@@ -97,6 +97,29 @@ short*		maskedtexturecol;
 
 
 //
+// R_WallLights
+// The scalelight row for curline's wall: its front sector's light, one
+// level darker for a horizontal (east-west) line and one brighter for a
+// vertical (north-south) one, so corners read without real shading.
+// OPTIMIZE: get rid of LIGHTSEGSHIFT globally
+//
+static lighttable_t** R_WallLights (void)
+{
+    int		lightnum;
+
+    lightnum = (frontsector->lightlevel >> LIGHTSEGSHIFT)+extralight;
+
+    if (curline->v1->y == curline->v2->y)
+	lightnum--;
+    else if (curline->v1->x == curline->v2->x)
+	lightnum++;
+
+    return R_ScaleLightRow (lightnum);
+}
+
+
+
+//
 // R_RenderMaskedSegRange
 //
 void
@@ -107,31 +130,14 @@ R_RenderMaskedSegRange
 {
     unsigned	index;
     column_t*	col;
-    int		lightnum;
     int		texnum;
     
-    // Calculate light table.
-    // Use different light tables
-    //   for horizontal / vertical / diagonal. Diagonal?
-    // OPTIMIZE: get rid of LIGHTSEGSHIFT globally
     curline = ds->curline;
     frontsector = curline->frontsector;
     backsector = curline->backsector;
     texnum = texturetranslation[curline->sidedef->midtexture];
 	
-    lightnum = (frontsector->lightlevel >> LIGHTSEGSHIFT)+extralight;
-
-    if (curline->v1->y == curline->v2->y)
-	lightnum--;
-    else if (curline->v1->x == curline->v2->x)
-	lightnum++;
-
-    if (lightnum < 0)		
-	walllights = scalelight[0];
-    else if (lightnum >= LIGHTLEVELS)
-	walllights = scalelight[LIGHTLEVELS-1];
-    else
-	walllights = scalelight[lightnum];
+    walllights = R_WallLights ();
 
     maskedtexturecol = ds->maskedtexturecol;
 
@@ -205,6 +211,27 @@ R_RenderMaskedSegRange
 //
 #define HEIGHTBITS		12
 #define HEIGHTUNIT		(1<<HEIGHTBITS)
+
+//
+// R_DrawWallTier
+// Draws rows yl..yh of one wall tier (top, middle or bottom) in column rw_x.
+// dc_x, dc_colormap and dc_iscale are already set for the column.
+//
+static void
+R_DrawWallTier
+( int		texture,
+  fixed_t	texturemid,
+  int		texturecolumn,
+  int		yl,
+  int		yh )
+{
+    dc_yl = yl;
+    dc_yh = yh;
+    dc_texturemid = texturemid;
+    dc_source = R_GetColumn(texture,texturecolumn);
+    dc_texheight = textureheight[texture]>>FRACBITS;
+    colfunc ();
+}
 
 void R_RenderSegLoop (void)
 {
@@ -283,12 +310,7 @@ void R_RenderSegLoop (void)
 	if (midtexture)
 	{
 	    // single sided line
-	    dc_yl = yl;
-	    dc_yh = yh;
-	    dc_texturemid = rw_midtexturemid;
-	    dc_source = R_GetColumn(midtexture,texturecolumn);
-	    dc_texheight = textureheight[midtexture]>>FRACBITS;
-	    colfunc ();
+	    R_DrawWallTier (midtexture, rw_midtexturemid, texturecolumn, yl, yh);
 	    ceilingclip[rw_x] = viewheight;
 	    floorclip[rw_x] = -1;
 	}
@@ -306,12 +328,8 @@ void R_RenderSegLoop (void)
 
 		if (mid >= yl)
 		{
-		    dc_yl = yl;
-		    dc_yh = mid;
-		    dc_texturemid = rw_toptexturemid;
-		    dc_source = R_GetColumn(toptexture,texturecolumn);
-		    dc_texheight = textureheight[toptexture]>>FRACBITS;
-		    colfunc ();
+		    R_DrawWallTier (toptexture, rw_toptexturemid, texturecolumn,
+				    yl, mid);
 		    ceilingclip[rw_x] = mid;
 		}
 		else
@@ -336,13 +354,8 @@ void R_RenderSegLoop (void)
 		
 		if (mid <= yh)
 		{
-		    dc_yl = mid;
-		    dc_yh = yh;
-		    dc_texturemid = rw_bottomtexturemid;
-		    dc_source = R_GetColumn(bottomtexture,
-					    texturecolumn);
-		    dc_texheight = textureheight[bottomtexture]>>FRACBITS;
-		    colfunc ();
+		    R_DrawWallTier (bottomtexture, rw_bottomtexturemid,
+				    texturecolumn, mid, yh);
 		    floorclip[rw_x] = mid;
 		}
 		else
@@ -373,6 +386,72 @@ void R_RenderSegLoop (void)
 
 
 //
+// R_SetSilhouette
+// Sets ds_p's sprite-clipping silhouette for curline from the heights of
+// its front and back sectors: which edges (SIL_BOTTOM / SIL_TOP) clip
+// sprites behind it, and the heights past which they stop clipping. A
+// one-sided line, or a back sector that closes the opening, takes the
+// constant negonearray / screenheightarray, which hide every row behind
+// it; any other clip array is copied from the wall's clip arrays after
+// R_RenderSegLoop.
+//
+static void R_SetSilhouette (void)
+{
+    if (!backsector)
+    {
+	// single sided line
+	ds_p->silhouette = SIL_BOTH;
+	ds_p->sprtopclip = screenheightarray;
+	ds_p->sprbottomclip = negonearray;
+	ds_p->bsilheight = MAXINT;
+	ds_p->tsilheight = MININT;
+	return;
+    }
+
+    // two sided line
+    ds_p->sprtopclip = ds_p->sprbottomclip = NULL;
+    ds_p->silhouette = 0;
+	
+    if (frontsector->floorheight > backsector->floorheight)
+    {
+	ds_p->silhouette = SIL_BOTTOM;
+	ds_p->bsilheight = frontsector->floorheight;
+    }
+    else if (backsector->floorheight > viewz)
+    {
+	ds_p->silhouette = SIL_BOTTOM;
+	ds_p->bsilheight = MAXINT;
+    }
+	
+    if (frontsector->ceilingheight < backsector->ceilingheight)
+    {
+	ds_p->silhouette |= SIL_TOP;
+	ds_p->tsilheight = frontsector->ceilingheight;
+    }
+    else if (backsector->ceilingheight < viewz)
+    {
+	ds_p->silhouette |= SIL_TOP;
+	ds_p->tsilheight = MININT;
+    }
+		
+    if (backsector->ceilingheight <= frontsector->floorheight)
+    {
+	ds_p->sprbottomclip = negonearray;
+	ds_p->bsilheight = MAXINT;
+	ds_p->silhouette |= SIL_BOTTOM;
+    }
+	
+    if (backsector->floorheight >= frontsector->ceilingheight)
+    {
+	ds_p->sprtopclip = screenheightarray;
+	ds_p->tsilheight = MININT;
+	ds_p->silhouette |= SIL_TOP;
+    }
+}
+
+
+
+//
 // R_StoreWallRange
 // A wall segment will be drawn
 //  between start and stop pixels (inclusive).
@@ -386,7 +465,6 @@ R_StoreWallRange
     fixed_t		sineval;
     angle_t		distangle, offsetangle;
     fixed_t		vtop;
-    int			lightnum;
 
     // don't overflow and crash
     if (ds_p == &drawsegs[MAXDRAWSEGS])
@@ -464,6 +542,8 @@ R_StoreWallRange
 	
     midtexture = toptexture = bottomtexture = maskedtexture = 0;
     ds_p->maskedtexturecol = NULL;
+
+    R_SetSilhouette ();
 	
     if (!backsector)
     {
@@ -484,57 +564,10 @@ R_StoreWallRange
 	    rw_midtexturemid = worldtop;
 	}
 	rw_midtexturemid += sidedef->rowoffset;
-
-	ds_p->silhouette = SIL_BOTH;
-	ds_p->sprtopclip = screenheightarray;
-	ds_p->sprbottomclip = negonearray;
-	ds_p->bsilheight = MAXINT;
-	ds_p->tsilheight = MININT;
     }
     else
     {
 	// two sided line
-	ds_p->sprtopclip = ds_p->sprbottomclip = NULL;
-	ds_p->silhouette = 0;
-	
-	if (frontsector->floorheight > backsector->floorheight)
-	{
-	    ds_p->silhouette = SIL_BOTTOM;
-	    ds_p->bsilheight = frontsector->floorheight;
-	}
-	else if (backsector->floorheight > viewz)
-	{
-	    ds_p->silhouette = SIL_BOTTOM;
-	    ds_p->bsilheight = MAXINT;
-	    // ds_p->sprbottomclip = negonearray;
-	}
-	
-	if (frontsector->ceilingheight < backsector->ceilingheight)
-	{
-	    ds_p->silhouette |= SIL_TOP;
-	    ds_p->tsilheight = frontsector->ceilingheight;
-	}
-	else if (backsector->ceilingheight < viewz)
-	{
-	    ds_p->silhouette |= SIL_TOP;
-	    ds_p->tsilheight = MININT;
-	    // ds_p->sprtopclip = screenheightarray;
-	}
-		
-	if (backsector->ceilingheight <= frontsector->floorheight)
-	{
-	    ds_p->sprbottomclip = negonearray;
-	    ds_p->bsilheight = MAXINT;
-	    ds_p->silhouette |= SIL_BOTTOM;
-	}
-	
-	if (backsector->floorheight >= frontsector->ceilingheight)
-	{
-	    ds_p->sprtopclip = screenheightarray;
-	    ds_p->tsilheight = MININT;
-	    ds_p->silhouette |= SIL_TOP;
-	}
-	
 	worldhigh = backsector->ceilingheight - viewz;
 	worldlow = backsector->floorheight - viewz;
 		
@@ -647,26 +680,8 @@ R_StoreWallRange
 	rw_offset += sidedef->textureoffset + curline->offset;
 	rw_centerangle = ANG90 + viewangle - rw_normalangle;
 	
-	// calculate light table
-	//  use different light tables
-	//  for horizontal / vertical / diagonal
-	// OPTIMIZE: get rid of LIGHTSEGSHIFT globally
 	if (!fixedcolormap)
-	{
-	    lightnum = (frontsector->lightlevel >> LIGHTSEGSHIFT)+extralight;
-
-	    if (curline->v1->y == curline->v2->y)
-		lightnum--;
-	    else if (curline->v1->x == curline->v2->x)
-		lightnum++;
-
-	    if (lightnum < 0)		
-		walllights = scalelight[0];
-	    else if (lightnum >= LIGHTLEVELS)
-		walllights = scalelight[LIGHTLEVELS-1];
-	    else
-		walllights = scalelight[lightnum];
-	}
+	    walllights = R_WallLights ();
     }
     
     // if a floor / ceiling plane is on the wrong side

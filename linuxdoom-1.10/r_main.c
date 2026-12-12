@@ -45,7 +45,8 @@ static const char rcsid[] __attribute__((used)) = "$Id: r_main.c,v 1.5 1997/02/0
 
 
 
-// Fineangles in the SCREENWIDTH wide window.
+// Fineangles in the 4:3 reference window (centerxfrac_nonwide). A wider
+// screen adds columns beyond it, so its field of view is wider.
 #define FIELDOFVIEW		2048	
 
 
@@ -573,9 +574,6 @@ void R_InitTextureMapping (void)
     // Take out the fencepost cases from viewangletox.
     for (i=0 ; i<FINEANGLES/2 ; i++)
     {
-	t = FixedMul (finetangent[i], focallength);
-	t = centerx - t;
-	
 	if (viewangletox[i] == -1)
 	    viewangletox[i] = 0;
 	else if (viewangletox[i] == viewwidth+1)
@@ -630,6 +628,50 @@ void R_InitLightTables (void)
 }
 
 
+lighttable_t** R_ScaleLightRow (int lightnum)
+{
+    if (lightnum < 0)		
+	return scalelight[0];
+    if (lightnum >= LIGHTLEVELS)
+	return scalelight[LIGHTLEVELS-1];
+    return scalelight[lightnum];
+}
+
+
+//
+// R_InitScaleLight
+// Builds scalelight for the current view size: the light levels to use
+//  for each level / scale combination.
+//
+static void R_InitScaleLight (void)
+{
+    int		i;
+    int		j;
+    int		level;
+    int		startmap;
+
+    for (i=0 ; i< LIGHTLEVELS ; i++)
+    {
+	startmap = ((LIGHTLEVELS-1-i)*2)*NUMCOLORMAPS/LIGHTLEVELS;
+	for (j=0 ; j<MAXLIGHTSCALE ; j++)
+	{
+	    // A smaller view projects a wall at a smaller scale. Scaling j by
+	    // SCREENWIDTH over the view's full width gives it the light the
+	    // same wall gets at full screen size.
+	    level = startmap - j*SCREENWIDTH/(viewwidth<<detailshift)/DISTMAP;
+	    
+	    if (level < 0)
+		level = 0;
+
+	    if (level >= NUMCOLORMAPS)
+		level = NUMCOLORMAPS-1;
+
+	    scalelight[i][j] = colormaps + level*256;
+	}
+    }
+}
+
+
 
 //
 // R_SetViewSize
@@ -654,20 +696,11 @@ R_SetViewSize
 
 
 //
-// R_ExecuteSetViewSize
+// R_SetViewWindowSize
+// Sets scaledviewwidth and viewheight from setblocks (3..11).
 //
-void R_ExecuteSetViewSize (void)
+static void R_SetViewWindowSize (void)
 {
-    fixed_t	cosadj;
-    fixed_t	dy;
-    int		i;
-    int		j;
-    int		level;
-    int		startmap;
-    int		nonwideviewwidth;	// DOOM-0147: 4:3-equivalent view width
-
-    setsizeneeded = false;
-
     if (setblocks == 11)
     {
 	scaledviewwidth = SCREENWIDTH;
@@ -692,6 +725,22 @@ void R_ExecuteSetViewSize (void)
 			   / (NONWIDEWIDTH*HIRES)) & ~7;
 	viewheight = (setblocks*168/10*HIRES)&~7;
     }
+}
+
+
+//
+// R_ExecuteSetViewSize
+//
+void R_ExecuteSetViewSize (void)
+{
+    fixed_t	cosadj;
+    fixed_t	dy;
+    int		i;
+    int		nonwideviewwidth;	// DOOM-0147: 4:3-equivalent view width
+
+    setsizeneeded = false;
+
+    R_SetViewWindowSize ();
     
     detailshift = setdetail;
     viewwidth = scaledviewwidth>>detailshift;
@@ -713,18 +762,18 @@ void R_ExecuteSetViewSize (void)
     centerxfrac_nonwide = (nonwideviewwidth/2)<<FRACBITS;
     projection = centerxfrac_nonwide;
 
+    // Only the plain column and the span have low-detail versions; the
+    // fuzz and translated columns are the same at both detail levels.
+    fuzzcolfunc = R_DrawFuzzColumn;
+    transcolfunc = R_DrawTranslatedColumn;
     if (!detailshift)
     {
 	colfunc = basecolfunc = R_DrawColumn;
-	fuzzcolfunc = R_DrawFuzzColumn;
-	transcolfunc = R_DrawTranslatedColumn;
 	spanfunc = R_DrawSpan;
     }
     else
     {
 	colfunc = basecolfunc = R_DrawColumnLow;
-	fuzzcolfunc = R_DrawFuzzColumn;
-	transcolfunc = R_DrawTranslatedColumn;
 	spanfunc = R_DrawSpanLow;
     }
 
@@ -760,24 +809,7 @@ void R_ExecuteSetViewSize (void)
 	distscale[i] = FixedDiv (FRACUNIT,cosadj);
     }
     
-    // Calculate the light levels to use
-    //  for each level / scale combination.
-    for (i=0 ; i< LIGHTLEVELS ; i++)
-    {
-	startmap = ((LIGHTLEVELS-1-i)*2)*NUMCOLORMAPS/LIGHTLEVELS;
-	for (j=0 ; j<MAXLIGHTSCALE ; j++)
-	{
-	    level = startmap - j*SCREENWIDTH/(viewwidth<<detailshift)/DISTMAP;
-	    
-	    if (level < 0)
-		level = 0;
-
-	    if (level >= NUMCOLORMAPS)
-		level = NUMCOLORMAPS-1;
-
-	    scalelight[i][j] = colormaps + level*256;
-	}
-    }
+    R_InitScaleLight ();
 }
 
 

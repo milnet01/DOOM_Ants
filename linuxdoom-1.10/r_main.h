@@ -80,6 +80,10 @@ extern lighttable_t*	scalelight[LIGHTLEVELS][MAXLIGHTSCALE];
 extern lighttable_t*	scalelightfixed[MAXLIGHTSCALE];
 extern lighttable_t*	zlight[LIGHTLEVELS][MAXLIGHTZ];
 
+// The scalelight row for a light level (sector light >> LIGHTSEGSHIFT,
+// plus extralight), clamped to 0..LIGHTLEVELS-1.
+lighttable_t** R_ScaleLightRow (int lightnum);
+
 extern int		extralight;
 extern lighttable_t*	fixedcolormap;
 

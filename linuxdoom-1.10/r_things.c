@@ -82,7 +82,10 @@ short		screenheightarray[MAXWIDTH];
 spritedef_t*	sprites;
 int		numsprites;
 
-spriteframe_t	sprtemp[29];
+// Frame letters 'A' to ']': frames 0-28.
+#define MAXSPRITEFRAMES		29
+
+spriteframe_t	sprtemp[MAXSPRITEFRAMES];
 int		maxframe;
 char*		spritename;
 
@@ -102,7 +105,7 @@ R_InstallSpriteLump
 {
     int		r;
 	
-    if (frame >= 29 || rotation > 8)
+    if (frame >= MAXSPRITEFRAMES || rotation > 8)
 	I_Error("R_InstallSpriteLump: "
 		"Bad frame characters in lump %i", lump);
 	
@@ -173,8 +176,6 @@ void R_InitSpriteDefs (char** namelist)
     int		intname;
     int		frame;
     int		rotation;
-    int		start;
-    int		end;
     int		patched;
 		
     // count the number of sprite names
@@ -189,15 +190,15 @@ void R_InitSpriteDefs (char** namelist)
 		
     sprites = Z_Malloc(numsprites *sizeof(*sprites), PU_STATIC, NULL);
 	
-    start = firstspritelump-1;
-    end = lastspritelump+1;
-	
     // scan all the lump names for each of the names,
     //  noting the highest frame letter.
     // Just compare 4 characters as ints
     for (i=0 ; i<numsprites ; i++)
     {
 	spritename = namelist[i];
+	// Every lump starts at -1 (none). rotate is a tri-state: -1 no lump
+	// yet, false one rot=0 lump for all eight views, true one lump per
+	// rotation 1-8.
 	memset (sprtemp,-1, sizeof(sprtemp));
 		
 	maxframe = -1;
@@ -205,7 +206,7 @@ void R_InitSpriteDefs (char** namelist)
 	
 	// scan the lumps,
 	//  filling in the frames for whatever is found
-	for (l=start+1 ; l<end ; l++)
+	for (l=firstspritelump ; l<=lastspritelump ; l++)
 	{
 	    if (*(int *)lumpinfo[l].name == intname)
 	    {
@@ -222,6 +223,8 @@ void R_InitSpriteDefs (char** namelist)
 
 		if (lumpinfo[l].name[6])
 		{
+		    // id's code re-resolves only the unflipped half above;
+		    // the flipped half keeps l. Inherited as is.
 		    frame = lumpinfo[l].name[6] - 'A';
 		    rotation = lumpinfo[l].name[7] - '0';
 		    R_InstallSpriteLump (l, frame, rotation, true);
@@ -313,6 +316,8 @@ void R_ClearSprites (void)
 
 //
 // R_NewVisSprite
+// A full table hands back overflowsprite, which is never sorted or drawn:
+//  sprites past MAXVISSPRITES are silently dropped.
 //
 vissprite_t	overflowsprite;
 
@@ -384,6 +389,8 @@ void R_DrawMaskedColumn (column_t* column)
 //
 // R_DrawVisSprite
 //  mfloorclip and mceilingclip should also be set.
+//  colfunc is basecolfunc on entry, and is put back on exit, so the
+//  plain-colormap case draws with it unchanged.
 //
 void
 R_DrawVisSprite
@@ -414,6 +421,8 @@ R_DrawVisSprite
     else if (vis->mobjflags & MF_TRANSLATION)
     {
 	colfunc = R_DrawTranslatedColumn;
+	// The translation bits give 1-3, times 256; translationtables
+	// starts at translation 1, hence the - 256.
 	dc_translation = translationtables - 256 +
 	    ( (vis->mobjflags & MF_TRANSLATION) >> (MF_TRANSSHIFT-8) );
     }
@@ -439,6 +448,69 @@ R_DrawVisSprite
     colfunc = basecolfunc;
 }
 
+
+
+//
+// R_SpriteColumns
+// The screen columns *x1..*x2 a sprite lump covers when its origin is tx
+//  (view-space x) at the given scale. False when it is wholly off screen.
+//  Shared by R_ProjectSprite and R_DrawPSprite.
+//
+static boolean
+R_SpriteColumns
+( fixed_t	tx,
+  int		lump,
+  fixed_t	xscale,
+  int*		x1,
+  int*		x2 )
+{
+    tx -= spriteoffset[lump];	
+    *x1 = (centerxfrac + FixedMul (tx,xscale) ) >>FRACBITS;
+
+    // off the right side?
+    if (*x1 > viewwidth)
+	return false;
+    
+    tx +=  spritewidth[lump];
+    *x2 = ((centerxfrac + FixedMul (tx,xscale) ) >>FRACBITS) - 1;
+
+    // off the left side
+    return *x2 >= 0;
+}
+
+
+//
+// R_SetSpriteSpan
+// Clamps vis to the view and sets the patch column its first drawn column
+//  starts at, stepping by iscale (negated for a flipped sprite).
+//  Shared by R_ProjectSprite and R_DrawPSprite.
+//
+static void
+R_SetSpriteSpan
+( vissprite_t*	vis,
+  int		x1,
+  int		x2,
+  int		lump,
+  boolean	flip,
+  fixed_t	iscale )
+{
+    vis->x1 = x1 < 0 ? 0 : x1;
+    vis->x2 = x2 >= viewwidth ? viewwidth-1 : x2;	
+
+    if (flip)
+    {
+	vis->startfrac = spritewidth[lump]-1;
+	vis->xiscale = -iscale;
+    }
+    else
+    {
+	vis->startfrac = 0;
+	vis->xiscale = iscale;
+    }
+
+    if (vis->x1 > x1)
+	vis->startfrac += vis->xiscale*(vis->x1-x1);
+}
 
 
 //
@@ -529,18 +601,7 @@ void R_ProjectSprite (mobj_t* thing)
     }
     
     // calculate edges of the shape
-    tx -= spriteoffset[lump];	
-    x1 = (centerxfrac + FixedMul (tx,xscale) ) >>FRACBITS;
-
-    // off the right side?
-    if (x1 > viewwidth)
-	return;
-    
-    tx +=  spritewidth[lump];
-    x2 = ((centerxfrac + FixedMul (tx,xscale) ) >>FRACBITS) - 1;
-
-    // off the left side
-    if (x2 < 0)
+    if (!R_SpriteColumns (tx, lump, xscale, &x1, &x2))
 	return;
     
     // store information in a vissprite
@@ -552,23 +613,8 @@ void R_ProjectSprite (mobj_t* thing)
     vis->gz = thing->z;
     vis->gzt = thing->z + spritetopoffset[lump];
     vis->texturemid = vis->gzt - viewz;
-    vis->x1 = x1 < 0 ? 0 : x1;
-    vis->x2 = x2 >= viewwidth ? viewwidth-1 : x2;	
     iscale = FixedDiv (FRACUNIT, xscale);
-
-    if (flip)
-    {
-	vis->startfrac = spritewidth[lump]-1;
-	vis->xiscale = -iscale;
-    }
-    else
-    {
-	vis->startfrac = 0;
-	vis->xiscale = iscale;
-    }
-
-    if (vis->x1 > x1)
-	vis->startfrac += vis->xiscale*(vis->x1-x1);
+    R_SetSpriteSpan (vis, x1, x2, lump, flip, iscale);
     vis->patch = lump;
     
     // get light level
@@ -610,7 +656,6 @@ void R_ProjectSprite (mobj_t* thing)
 void R_AddSprites (sector_t* sec)
 {
     mobj_t*		thing;
-    int			lightnum;
 
     // BSP is traversed by subsector.
     // A sector might have been split into several
@@ -622,14 +667,8 @@ void R_AddSprites (sector_t* sec)
     // Well, now it will be done.
     sec->validcount = validcount;
 	
-    lightnum = (sec->lightlevel >> LIGHTSEGSHIFT)+extralight;
-
-    if (lightnum < 0)		
-	spritelights = scalelight[0];
-    else if (lightnum >= LIGHTLEVELS)
-	spritelights = scalelight[LIGHTLEVELS-1];
-    else
-	spritelights = scalelight[lightnum];
+    spritelights =
+	R_ScaleLightRow ((sec->lightlevel >> LIGHTSEGSHIFT)+extralight);
 
     // Handle all things in sector.
     for (thing = sec->thinglist ; thing ; thing = thing->snext)
@@ -671,42 +710,15 @@ void R_DrawPSprite (pspdef_t* psp)
     
     // calculate edges of the shape
     tx = psp->sx-160*FRACUNIT;
-	
-    tx -= spriteoffset[lump];	
-    x1 = (centerxfrac + FixedMul (tx,pspritescale) ) >>FRACBITS;
-
-    // off the right side
-    if (x1 > viewwidth)
-	return;		
-
-    tx +=  spritewidth[lump];
-    x2 = ((centerxfrac + FixedMul (tx, pspritescale) ) >>FRACBITS) - 1;
-
-    // off the left side
-    if (x2 < 0)
+    if (!R_SpriteColumns (tx, lump, pspritescale, &x1, &x2))
 	return;
     
     // store information in a vissprite
     vis = &avis;
     vis->mobjflags = 0;
     vis->texturemid = (BASEYCENTER<<FRACBITS)+FRACUNIT/2-(psp->sy-spritetopoffset[lump]);
-    vis->x1 = x1 < 0 ? 0 : x1;
-    vis->x2 = x2 >= viewwidth ? viewwidth-1 : x2;	
     vis->scale = pspritescale<<detailshift;
-    
-    if (flip)
-    {
-	vis->xiscale = -pspriteiscale;
-	vis->startfrac = spritewidth[lump]-1;
-    }
-    else
-    {
-	vis->xiscale = pspriteiscale;
-	vis->startfrac = 0;
-    }
-    
-    if (vis->x1 > x1)
-	vis->startfrac += vis->xiscale*(vis->x1-x1);
+    R_SetSpriteSpan (vis, x1, x2, lump, flip, pspriteiscale);
 
     vis->patch = lump;
 
@@ -743,20 +755,12 @@ void R_DrawPSprite (pspdef_t* psp)
 void R_DrawPlayerSprites (void)
 {
     int		i;
-    int		lightnum;
     pspdef_t*	psp;
     
     // get light level
-    lightnum =
+    spritelights = R_ScaleLightRow (
 	(viewplayer->mo->subsector->sector->lightlevel >> LIGHTSEGSHIFT) 
-	+extralight;
-
-    if (lightnum < 0)		
-	spritelights = scalelight[0];
-    else if (lightnum >= LIGHTLEVELS)
-	spritelights = scalelight[LIGHTLEVELS-1];
-    else
-	spritelights = scalelight[lightnum];
+	+extralight);
     
     // clip to screen bounds
     mfloorclip = screenheightarray;
@@ -777,6 +781,7 @@ void R_DrawPlayerSprites (void)
 
 //
 // R_SortVisSprites
+// A selection sort: O(n^2) in the sprites this frame, at most MAXVISSPRITES.
 //
 vissprite_t	vsprsortedhead;
 
@@ -836,6 +841,10 @@ void R_SortVisSprites (void)
 //
 // R_DrawSprite
 //
+// A clipbot / cliptop entry no drawseg has clipped yet. It cannot be -1,
+//  which is a real cliptop value (nothing clips the column from above).
+#define SPRCLIP_UNSET	(-2)
+
 void R_DrawSprite (vissprite_t* spr)
 {
     drawseg_t*		ds;
@@ -849,7 +858,7 @@ void R_DrawSprite (vissprite_t* spr)
     int			silhouette;
 		
     for (x = spr->x1 ; x<=spr->x2 ; x++)
-	clipbot[x] = cliptop[x] = -2;
+	clipbot[x] = cliptop[x] = SPRCLIP_UNSET;
     
     // Scan drawsegs from end to start for obscuring segs.
     // The first drawseg that has a greater scale
@@ -901,28 +910,28 @@ void R_DrawSprite (vissprite_t* spr)
 	if (spr->gzt <= ds->tsilheight)
 	    silhouette &= ~SIL_TOP;
 			
-	if (silhouette == 1)
+	if (silhouette == SIL_BOTTOM)
 	{
 	    // bottom sil
 	    for (x=r1 ; x<=r2 ; x++)
-		if (clipbot[x] == -2)
+		if (clipbot[x] == SPRCLIP_UNSET)
 		    clipbot[x] = ds->sprbottomclip[x];
 	}
-	else if (silhouette == 2)
+	else if (silhouette == SIL_TOP)
 	{
 	    // top sil
 	    for (x=r1 ; x<=r2 ; x++)
-		if (cliptop[x] == -2)
+		if (cliptop[x] == SPRCLIP_UNSET)
 		    cliptop[x] = ds->sprtopclip[x];
 	}
-	else if (silhouette == 3)
+	else if (silhouette == SIL_BOTH)
 	{
 	    // both
 	    for (x=r1 ; x<=r2 ; x++)
 	    {
-		if (clipbot[x] == -2)
+		if (clipbot[x] == SPRCLIP_UNSET)
 		    clipbot[x] = ds->sprbottomclip[x];
-		if (cliptop[x] == -2)
+		if (cliptop[x] == SPRCLIP_UNSET)
 		    cliptop[x] = ds->sprtopclip[x];
 	    }
 	}
@@ -934,10 +943,10 @@ void R_DrawSprite (vissprite_t* spr)
     // check for unclipped columns
     for (x = spr->x1 ; x<=spr->x2 ; x++)
     {
-	if (clipbot[x] == -2)		
+	if (clipbot[x] == SPRCLIP_UNSET)		
 	    clipbot[x] = viewheight;
 
-	if (cliptop[x] == -2)
+	if (cliptop[x] == SPRCLIP_UNSET)
 	    cliptop[x] = -1;
     }
 		

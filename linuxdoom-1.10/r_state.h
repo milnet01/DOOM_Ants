@@ -110,7 +110,7 @@ extern angle_t		viewangle;
 extern player_t*	viewplayer;
 
 
-// ?
+// Half the horizontal field of view: the view angle of column 0.
 extern angle_t		clipangle;
 
 extern int		viewangletox[FINEANGLES/2];
@@ -123,9 +123,9 @@ extern angle_t		rw_normalangle;
 
 
 // angle to line origin
-extern int		rw_angle1;
+extern angle_t		rw_angle1;
 
-// Segs count?
+// Subsectors visited this frame (R_Subsector).
 extern int		sscount;
 
 extern visplane_t*	floorplane;

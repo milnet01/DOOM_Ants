@@ -103,6 +103,8 @@ cliprange_t	solidsegs[MAXSEGS];
 // Does handle solid walls,
 //  e.g. single sided LineDefs (middle texture)
 //  that entirely block the view.
+// Its walk over the clip list (the fragments above, between and after the
+//  posts) is the same as R_ClipPassWallSegment's: keep the two in step.
 // 
 void
 R_ClipSolidWallSegment
@@ -262,6 +264,57 @@ void R_ClearClipSegs (void)
 }
 
 //
+// R_ClipAngleSpan
+// Clips a span of view-relative angles, angle1 (left) to angle2 (right),
+//  span = angle1 - angle2, to the field of view and turns it into screen
+//  columns: *x1 is the first, *x2 one past the last.
+// Returns false when the span is wholly off the view or crosses no pixel.
+//
+static boolean
+R_ClipAngleSpan
+( angle_t	angle1,
+  angle_t	angle2,
+  angle_t	span,
+  int*		x1,
+  int*		x2 )
+{
+    angle_t	tspan;
+
+    tspan = angle1 + clipangle;
+    if (tspan > 2*clipangle)
+    {
+	tspan -= 2*clipangle;
+
+	// Totally off the left edge?
+	if (tspan >= span)
+	    return false;
+	
+	angle1 = clipangle;
+    }
+    tspan = clipangle - angle2;
+    if (tspan > 2*clipangle)
+    {
+	tspan -= 2*clipangle;
+
+	// Totally off the right edge?
+	if (tspan >= span)
+	    return false;	
+	angle2 = -clipangle;
+    }
+    
+    // The span is in the view range,
+    // but not necessarily visible.
+    angle1 = (angle1+ANG90)>>ANGLETOFINESHIFT;
+    angle2 = (angle2+ANG90)>>ANGLETOFINESHIFT;
+    *x1 = viewangletox[angle1];
+    *x2 = viewangletox[angle2];
+
+    // Does not cross a pixel?
+    return *x1 != *x2;
+}
+
+
+//
 // R_AddLine
 // Clips the given segment
 // and adds any visible pieces to the line list.
@@ -273,7 +326,6 @@ void R_AddLine (seg_t*	line)
     angle_t		angle1;
     angle_t		angle2;
     angle_t		span;
-    angle_t		tspan;
     
     curline = line;
 
@@ -294,38 +346,8 @@ void R_AddLine (seg_t*	line)
     angle1 -= viewangle;
     angle2 -= viewangle;
 	
-    tspan = angle1 + clipangle;
-    if (tspan > 2*clipangle)
-    {
-	tspan -= 2*clipangle;
-
-	// Totally off the left edge?
-	if (tspan >= span)
-	    return;
-	
-	angle1 = clipangle;
-    }
-    tspan = clipangle - angle2;
-    if (tspan > 2*clipangle)
-    {
-	tspan -= 2*clipangle;
-
-	// Totally off the right edge?
-	if (tspan >= span)
-	    return;	
-	angle2 = -clipangle;
-    }
-    
-    // The seg is in the view range,
-    // but not necessarily visible.
-    angle1 = (angle1+ANG90)>>ANGLETOFINESHIFT;
-    angle2 = (angle2+ANG90)>>ANGLETOFINESHIFT;
-    x1 = viewangletox[angle1];
-    x2 = viewangletox[angle2];
-
-    // Does not cross a pixel?
-    if (x1 == x2)
-	return;				
+    if (!R_ClipAngleSpan (angle1, angle2, span, &x1, &x2))
+	return;
 	
     backsector = line->backsector;
 
@@ -372,6 +394,14 @@ void R_AddLine (seg_t*	line)
 // Returns true
 //  if some part of the bbox might be visible.
 //
+// checkcoord is indexed by boxpos = (boxy<<2)+boxx, where boxx is 0, 1 or 2
+//  for a viewer left of, inside or right of the box and boxy is 0, 1 or 2
+//  for above, inside or below it. Each row names the two corners (as
+//  bspcoord indices x1,y1,x2,y2) whose edges bound the box from there.
+//  Rows 3, 7 and 11 (boxx 3) never occur, so the eleven initialisers
+//  leave only row 11 zero; row 5 is the viewer inside the box, which
+//  R_CheckBBox returns on before the lookup.
+//
 int	checkcoord[12][4] =
 {
     {3,0,2,1},
@@ -402,7 +432,6 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     angle_t		angle1;
     angle_t		angle2;
     angle_t		span;
-    angle_t		tspan;
     
     cliprange_t*	start;
 
@@ -426,6 +455,7 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
 	boxy = 2;
 		
     boxpos = (boxy<<2)+boxx;
+    // boxx == 1 and boxy == 1: the viewer is inside the box.
     if (boxpos == 5)
 	return true;
 	
@@ -444,44 +474,13 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     if (span >= ANG180)
 	return true;
     
-    tspan = angle1 + clipangle;
-
-    if (tspan > 2*clipangle)
-    {
-	tspan -= 2*clipangle;
-
-	// Totally off the left edge?
-	if (tspan >= span)
-	    return false;	
-
-	angle1 = clipangle;
-    }
-    tspan = clipangle - angle2;
-    if (tspan > 2*clipangle)
-    {
-	tspan -= 2*clipangle;
-
-	// Totally off the right edge?
-	if (tspan >= span)
-	    return false;
+    if (!R_ClipAngleSpan (angle1, angle2, span, &sx1, &sx2))
+	return false;
+    sx2--;
 	
-	angle2 = -clipangle;
-    }
-
-
     // Find the first clippost
     //  that touches the source post
     //  (adjacent pixels are touching).
-    angle1 = (angle1+ANG90)>>ANGLETOFINESHIFT;
-    angle2 = (angle2+ANG90)>>ANGLETOFINESHIFT;
-    sx1 = viewangletox[angle1];
-    sx2 = viewangletox[angle2];
-
-    // Does not cross a pixel.
-    if (sx1 == sx2)
-	return false;			
-    sx2--;
-	
     start = solidsegs;
     while (start->last < sx2)
 	start++;
@@ -583,6 +582,7 @@ void R_RenderBSPNode (int bspnum)
     // Found a subsector?
     if (bspnum & NF_SUBSECTOR)
     {
+	// -1 is numnodes-1 for a map with no nodes: its one subsector.
 	if (bspnum == -1)			
 	    R_Subsector (0);
 	else
