@@ -8,12 +8,14 @@
 // channel reproduces palettes 1-13 to within one colour step. So the same flash
 // is one blend over the finished frame:  out = scale * frame + bias.
 //
-// The fit is least squares over the 256 entries, per channel. Plain C, no DOOM
-// headers: r_backend.c computes it and tests/palette_tint_test.cpp checks it.
+// The fit is least squares over the palette's entries, per channel. Plain C,
+// no engine headers (palette_bounds.h is plain too): r_backend.c computes it and tests/palette_tint_test.cpp checks it.
 #ifndef PALETTE_TINT_H
 #define PALETTE_TINT_H
 
 #include <string.h>
+
+#include "palette_bounds.h"   // PALETTE_BYTES, PALETTE_COLOURS
 
 typedef struct
 {
@@ -22,27 +24,27 @@ typedef struct
     float bias[3];    // per channel, in [0,1] display units, added after
 } rb_tint_t;
 
-// base and pal are 256 RGB triples (768 bytes): PLAYPAL palette 0 and the
+// base and pal are PALETTE_COLOURS RGB triples (PALETTE_BYTES): PLAYPAL palette 0 and the
 // palette the engine just set.
 static inline void RB_FitPaletteTint(const unsigned char* base,
                                      const unsigned char* pal, rb_tint_t* out)
 {
     int c, i;
 
-    out->active = memcmp(base, pal, 768) != 0;
+    out->active = memcmp(base, pal, PALETTE_BYTES) != 0;
     for (c = 0; c < 3; c++)
     {
         // Integer sums, so an unchanged channel fits exactly 1 and 0.
         long long sx = 0, sy = 0, sxx = 0, sxy = 0;
         double den, s, b;
-        for (i = 0; i < 256; i++)
+        for (i = 0; i < PALETTE_COLOURS; i++)
         {
             long long x = base[3 * i + c], y = pal[3 * i + c];
             sx += x; sy += y; sxx += x * x; sxy += x * y;
         }
-        den = 256.0 * (double)sxx - (double)sx * (double)sx;
-        s   = den != 0.0 ? (256.0 * (double)sxy - (double)sx * (double)sy) / den : 1.0;
-        b   = ((double)sy - s * (double)sx) / 256.0 / 255.0;
+        den = (double)PALETTE_COLOURS * (double)sxx - (double)sx * (double)sx;
+        s   = den != 0.0 ? ((double)PALETTE_COLOURS * (double)sxy - (double)sx * (double)sy) / den : 1.0;
+        b   = ((double)sy - s * (double)sx) / (double)PALETTE_COLOURS / 255.0;
         if (s < 0.0) s = 0.0;
         if (b < 0.0) b = 0.0;
         if (b > 1.0) b = 1.0;

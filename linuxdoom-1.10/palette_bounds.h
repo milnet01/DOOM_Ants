@@ -66,8 +66,8 @@ static inline int PaletteIndexFits (int palette, int lumplen)
 // read the lump into a block sized by the lump's own length, and every reader
 // indexes it as fixed-size 256-byte maps. R_InitLightTables hands out maps 0
 // through NUMCOLORMAPS-1, and R_SetupFrame's fixedcolormap reaches one further,
-// to INVERSECOLORMAP (32) for invulnerability -- 33 maps, which is what a reader
-// needs. Both shipped IWADs carry 34 (the last one is unused), so nothing
+// to INVERSECOLORMAP for invulnerability -- NUMCOLORMAPS + 1 maps, which is
+// what a reader needs. Both shipped IWADs carry 34 (the last one is unused), so nothing
 // legitimate is near the edge. r_data.c static-asserts COLORMAP_MAPS against
 // NUMCOLORMAPS so the two cannot drift apart.
 #define COLORMAP_BYTES		256

@@ -1416,7 +1416,7 @@ int main()
                  "DOOM-0673: the column lump table is sized by its element");
         body_has("v_video.c", "V_CopyRect", "ORIGHEIGHT", true,
                  "DOOM-0673: V_CopyRect bounds rows by each buffer's own height");
-        body_has("v_video.c", "V_CopyRect", "slh=screenheight[srcscrn]/sf;dlh=screenheight[destscrn]/df;", false,
+        body_has("v_video.c", "V_CopyRect", "slh=bufferheight[srcscrn]/sf;dlh=bufferheight[destscrn]/df;", false,
                  "DOOM-0673: V_CopyRect reads both buffers' heights");
         for (const char* fn : { "R_DrawSpan", "R_DrawSpanLow" })
             body_has("r_draw.c", fn, "(unsigned)ds_y>=SCREENHEIGHT", false,

@@ -2,7 +2,7 @@
 // than the sprite buffer holds.
 //
 // RB_BuildSprites writes one billboard per thing into a buffer of fixed size
-// (about 4096 things in the traced view). It walked the sectors in index order
+// (its size is r_mesh.c's). It walked the sectors in index order
 // and dropped whatever did not fit, so on a crowded map a monster in front of
 // the player could be the one left out while one far behind was drawn. Past
 // the cap it now orders the candidates nearest first and keeps that many.
@@ -24,13 +24,20 @@ typedef struct
     void* thing;    // the mobj_t; opaque here so this header needs no DOOM types
 } rb_sprite_cand_t;
 
+// Nearest first; equal distances keep the walk's order. The sprite and model
+// comparators below are this one rule on their own candidate types.
+static int RB_NearestFirstCmp(float ad2, int aorder, float bd2, int border)
+{
+    if (ad2 != bd2)
+        return ad2 < bd2 ? -1 : 1;
+    return (aorder > border) - (aorder < border);
+}
+
 static int RB_SpriteCandCmp(const void* pa, const void* pb)
 {
     const rb_sprite_cand_t* a = (const rb_sprite_cand_t*)pa;
     const rb_sprite_cand_t* b = (const rb_sprite_cand_t*)pb;
-    if (a->d2 != b->d2)
-        return a->d2 < b->d2 ? -1 : 1;
-    return (a->order > b->order) - (a->order < b->order);
+    return RB_NearestFirstCmp(a->d2, a->order, b->d2, b->order);
 }
 
 // Order `n` candidates nearest first.
@@ -52,9 +59,7 @@ static int RB_ModelCandCmp(const void* pa, const void* pb)
 {
     const rb_model_cand_t* a = (const rb_model_cand_t*)pa;
     const rb_model_cand_t* b = (const rb_model_cand_t*)pb;
-    if (a->d2 != b->d2)
-        return a->d2 < b->d2 ? -1 : 1;
-    return (a->order > b->order) - (a->order < b->order);
+    return RB_NearestFirstCmp(a->d2, a->order, b->d2, b->order);
 }
 
 // The squared distance a Thing must be nearer than for its model to draw: models are

@@ -157,8 +157,8 @@ static int*		texturenext;	// next higher texture on the chain; -1 ends it
 static unsigned		texturehashmask;
 
 static void R_TextureKey (const char* name, char key[8]);
-static int R_ScanForTextureKey (const char* key);
-static int R_HashForTextureKey (const char* key);
+static int R_FindTextureByScan (const char* key);
+static int R_FindTextureByHash (const char* key);
 static void R_InitTextureHash (void);
 
 
@@ -222,6 +222,27 @@ lighttable_t	*colormaps;
 static boolean R_TexPatchOk (const texpatch_t* patch)
 {
     return W_PatchLumpOk (patch->patch);
+}
+
+
+//
+// R_PatchColumns
+// The columns of a texture `width` wide that a patch covers: from *first up
+// to, not including, *end. The same three readers clip with this, so a patch
+// hanging off either side of its texture is cut the same way in each.
+//
+static void
+R_PatchColumns
+( const texpatch_t*	patch,
+  const patch_t*	realpatch,
+  int			width,
+  int*			first,
+  int*			end )
+{
+    *first = patch->originx < 0 ? 0 : patch->originx;
+    *end = patch->originx + SHORT(realpatch->width);
+    if (*end > width)
+	*end = width;
 }
 
 
@@ -309,15 +330,7 @@ void R_GenerateComposite (int texnum)
 
 	realpatch = W_CacheLumpNum (patch->patch, PU_CACHE);
 	x1 = patch->originx;
-	x2 = x1 + SHORT(realpatch->width);
-
-	if (x1<0)
-	    x = 0;
-	else
-	    x = x1;
-	
-	if (x2 > texture->width)
-	    x2 = texture->width;
+	R_PatchColumns (patch, realpatch, texture->width, &x, &x2);
 
 	for ( ; x<x2 ; x++)
 	{
@@ -391,11 +404,7 @@ R_RenderTextureToAtlas
 
 	realpatch = W_CacheLumpNum (patch->patch, PU_CACHE);
 	x1 = patch->originx;
-	x2 = x1 + SHORT(realpatch->width);
-	x  = x1 < 0 ? 0 : x1;
-
-	if (x2 > tilew)
-	    x2 = tilew;
+	R_PatchColumns (patch, realpatch, tilew, &x, &x2);
 
 	for ( ; x < x2; x++)
 	{
@@ -456,8 +465,8 @@ void R_GenerateLookup (int texnum)
     // Fill in the lump / offset, so columns
     //  with only a single patch are all done.
     // R_InitTextures refuses a width below 1, so this VLA is defined.
-    byte		patchcount[texture->width];
-    memset (patchcount, 0, texture->width);
+    byte		patches_on_column[texture->width];
+    memset (patches_on_column, 0, texture->width);
     for (i=0 , patch = texture->patches;
 	 i<texture->patchcount;
 	 i++, patch++)
@@ -467,47 +476,30 @@ void R_GenerateLookup (int texnum)
 
 	realpatch = W_CacheLumpNum (patch->patch, PU_CACHE);
 	x1 = patch->originx;
-	x2 = x1 + SHORT(realpatch->width);
-	
-	if (x1 < 0)
-	    x = 0;
-	else
-	    x = x1;
-
-	if (x2 > texture->width)
-	    x2 = texture->width;
+	R_PatchColumns (patch, realpatch, texture->width, &x, &x2);
 	for ( ; x<x2 ; x++)
 	{
-	    patchcount[x]++;
+	    patches_on_column[x]++;
 	    collump[x] = patch->patch;
 	    colofs[x] = LONG(realpatch->columnofs[x-x1])+3;
 	}
     }
 	
-    // DOOM-0402: a patchless column used to `return` out of this loop, leaving
-    // collump/colofs for every LATER column at whatever Z_Malloc handed back.
-    // R_GetColumn reads collump[col] and, if it looks positive, passes it to
-    // W_CacheLumpNum as a lump number -- so a broken texture produced an
-    // arbitrary lump index from uninitialised memory. id downgraded this site
-    // from I_Error deliberately, so it is reachable on real broken WADs.
-    //
-    // The loop now runs to the end, and a patchless column is treated exactly
-    // as a multi-patch one: it gets a slot in the composite, which keeps every
-    // column in bounds. A valid texture has at least one patch on every column,
-    // so this branch never fires for one and the table is unchanged.
+    // DOOM-0402: a column no patch covers gets a composite slot, as a
+    // multi-patch one does, so collump/colofs are set for every column. It is
+    // a warning, not a fatal error: real broken WADs carry such columns.
     boolean		warned = false;
 
     for (x=0 ; x<texture->width ; x++)
     {
-	if (!patchcount[x] && !warned)
+	if (!patches_on_column[x] && !warned)
 	{
 	    printf ("R_GenerateLookup: column without a patch (%.8s)\n",
 		    texture->name);
 	    warned = true;
 	}
-	// I_Error ("R_GenerateLookup: column without a patch");
-	
-	if (patchcount[x] != 1)
+
+	if (patches_on_column[x] != 1)
 	{
 	    // Use the cached block.
 	    collump[x] = -1;	
@@ -532,7 +524,7 @@ void R_GenerateLookup (int texnum)
 	const column_t*	post;
 
 	texturecolumncopy[texnum][x] = NOCOPY;
-	if (patchcount[x] != 1)
+	if (patches_on_column[x] != 1)
 	    continue;
 	post = (const column_t *)((byte *)W_CacheLumpNum (collump[x], PU_CACHE)
 				  + colofs[x] - 3);
@@ -606,16 +598,166 @@ R_GetColumn
 
 
 //
+// R_LoadPatchLookup
+// Reads PNAMES into a table from each patch number TEXTURE1/2 use to its lump
+// number (-1 where the WAD has no such lump). The caller frees it.
+//
+static int* R_LoadPatchLookup (int* nummappatches)
+{
+    char		name[9];
+    char*		names;
+    char*		name_p;
+    int*		patchlookup;
+    int			i;
+
+    name[8] = 0;	
+    names = W_CacheLumpName ("PNAMES", PU_STATIC);
+    name_p = names+4;
+    // DOOM-0254: PNAMES declares its own entry count, so a crafted lump can
+    // claim more 8-byte names than it actually holds. Bound it by the lump.
+    // DOOM-0402 moved the arithmetic into wad_bounds.h, where the TEXTURE
+    // directory shares it.
+    {
+	int	pnameslen = W_LumpLength (W_GetNumForName ("PNAMES"));
+
+	// The count is the lump's first four bytes, so a lump shorter than
+	// that has no count to read; -1 is one WadCountFitsLump refuses.
+	*nummappatches = pnameslen < 4 ? -1 : LONG ( *((int *)names) );
+	if (!WadCountFitsLump (*nummappatches, pnameslen, 4, 8))
+	    I_Error ("R_InitTextures: PNAMES declares %d patches but the lump "
+		     "holds %d", *nummappatches, (pnameslen - 4) / 8);
+    }
+    // alloca() is obsolete and nummappatches comes from the (untrusted)
+    // PNAMES lump, so use a checked heap allocation.
+    patchlookup = malloc (*nummappatches*sizeof(*patchlookup));
+    if (!patchlookup)
+	I_Error ("R_InitTextures: couldn't malloc patchlookup");
+    
+    for (i=0 ; i<*nummappatches ; i++)
+    {
+	strncpy (name,name_p+i*8, 8);
+	patchlookup[i] = W_CheckNumForName (name);
+    }
+    Z_Free (names);
+    return patchlookup;
+}
+
+
+//
+// R_StartLoadingBar
+// Prints the empty bar the startup dots fill. It must be exactly as wide as
+// the dots printed after it: one per 64 textures (R_InitTextures) plus one
+// per 64 sprite lumps (R_InitSpriteLumps), each an (i&63) test.
+//
+static void R_StartLoadingBar (void)
+{
+    int		firstsprite;
+    int		lastsprite;
+    int		dots;
+    int		i;
+
+    firstsprite = W_GetNumForName ("S_START");
+    lastsprite = W_GetNumForName ("S_END") - 1;
+    dots = ((lastsprite-firstsprite+63)/64) + ((numtextures+63)/64);
+    printf("[");
+    for (i = 0; i < dots; i++)
+	printf(" ");
+    printf("         ]");
+    for (i = 0; i < dots; i++)
+	printf("\x8");
+    printf("\x8\x8\x8\x8\x8\x8\x8\x8\x8\x8");	
+}
+
+
+//
+// R_ParseTexture
+// Builds texture i from its TEXTURE1/2 entry at `offset` in the lump
+// `maptex` (`maxoff` bytes long), refusing an entry that does not fit.
+//
+static texture_t*
+R_ParseTexture
+( int		i,
+  int*		maptex,
+  int		offset,
+  int		maxoff,
+  const int*	patchlookup,
+  int		nummappatches )
+{
+    maptexture_t*	mtexture;
+    texture_t*		texture;
+    mappatch_t*		mpatch;
+    texpatch_t*		patch;
+    int			j;
+
+    // A negative offset passes an unsigned-free `> maxoff` test and then
+    // reads in front of the lump.
+    if (offset < 0 || offset > maxoff - (int)sizeof(maptexture_t))
+	I_Error ("R_InitTextures: bad texture directory");
+    
+    mtexture = (maptexture_t *) ( (byte *)maptex + offset);
+
+    texture =
+	Z_Malloc (sizeof(texture_t)
+		  + sizeof(texpatch_t)*(SHORT(mtexture->patchcount)-1),
+		  PU_STATIC, 0);
+    
+    texture->width = SHORT(mtexture->width);
+    texture->height = SHORT(mtexture->height);
+    texture->patchcount = SHORT(mtexture->patchcount);
+
+    // patchcount is WAD-supplied and was used above to size this very
+    // allocation ((patchcount-1) underflows at 0); the width/height feed
+    // the column allocations in R_InitTextures.
+    if (texture->patchcount <= 0 || texture->width <= 0
+	|| texture->height <= 0)
+	I_Error ("R_InitTextures: bad texture header (%dx%d, %d patches)",
+		 texture->width, texture->height, texture->patchcount);
+
+    // DOOM-0402: the offset check above only proved the fixed header fits.
+    // The patch loop below walks patchcount records past it, so the record
+    // array needs its own bound -- patchcount is a signed short from the
+    // WAD and reaches 32767. sizeof(maptexture_t) already covers the first
+    // patch, which is why the remainder is (patchcount-1).
+    if (!WadLumpFits (offset,
+		      (long)sizeof(maptexture_t)
+		      + (long)(texture->patchcount-1)*sizeof(mappatch_t),
+		      maxoff))
+	I_Error ("R_InitTextures: texture %d claims %d patches, past the "
+		 "end of its lump", i, texture->patchcount);
+
+    memcpy (texture->name, mtexture->name, sizeof(texture->name));
+    mpatch = &mtexture->patches[0];
+    patch = &texture->patches[0];
+
+    for (j=0 ; j<texture->patchcount ; j++, mpatch++, patch++)
+    {
+	patch->originx = SHORT(mpatch->originx);
+	patch->originy = SHORT(mpatch->originy);
+	// The patch number indexes patchlookup[]; SHORT() is signed, so an
+	// unchecked value reads either side of the table.
+	if (SHORT(mpatch->patch) < 0
+	    || SHORT(mpatch->patch) >= nummappatches)
+	    I_Error ("R_InitTextures: texture %.8s names patch %d of %d",
+		     texture->name, SHORT(mpatch->patch), nummappatches);
+	patch->patch = patchlookup[SHORT(mpatch->patch)];
+	if (patch->patch == -1)
+	{
+	    I_Error ("R_InitTextures: Missing patch in texture %.8s",
+		     texture->name);
+	}
+    }		
+    return texture;
+}
+
+
+//
 // R_InitTextures
 // Initializes the texture list
 //  with the textures from the world map.
 //
 void R_InitTextures (void)
 {
-    maptexture_t*	mtexture;
     texture_t*		texture;
-    mappatch_t*		mpatch;
-    texpatch_t*		patch;
 
     int			i;
     int			j;
@@ -624,66 +766,28 @@ void R_InitTextures (void)
     int*		maptex2;
     int*		maptex1;
     
-    char		name[9];
-    char*		names;
-    char*		name_p;
-    
     int*		patchlookup;
     
     int			nummappatches;
-    int			offset;
     int			maxoff;
     int			maxoff2;
     int			numtextures1;
     int			numtextures2;
 
     int*		directory;
-    
-    int			temp1;
-    int			temp2;
-    int			temp3;
 
     
     // Load the patch names from pnames.lmp.
-    name[8] = 0;	
-    names = W_CacheLumpName ("PNAMES", PU_STATIC);
-    name_p = names+4;
-    // DOOM-0254: PNAMES declares its own entry count, so a crafted lump can
-    // claim more 8-byte names than it actually holds. Bound it by the lump.
-    // DOOM-0402 moved the arithmetic into wad_bounds.h, where the TEXTURE
-    // directory below shares it.
-    {
-	int	pnameslen = W_LumpLength (W_GetNumForName ("PNAMES"));
-
-	// The count is the lump's first four bytes, so a lump shorter than
-	// that has no count to read; -1 is one WadCountFitsLump refuses.
-	nummappatches = pnameslen < 4 ? -1 : LONG ( *((int *)names) );
-	if (!WadCountFitsLump (nummappatches, pnameslen, 4, 8))
-	    I_Error ("R_InitTextures: PNAMES declares %d patches but the lump "
-		     "holds %d", nummappatches, (pnameslen - 4) / 8);
-    }
-    // alloca() is obsolete and nummappatches comes from the (untrusted)
-    // PNAMES lump, so use a checked heap allocation; freed once the texture
-    // build loop below is done with it.
-    patchlookup = malloc (nummappatches*sizeof(*patchlookup));
-    if (!patchlookup)
-	I_Error ("R_InitTextures: couldn't malloc patchlookup");
-    
-    for (i=0 ; i<nummappatches ; i++)
-    {
-	strncpy (name,name_p+i*8, 8);
-	patchlookup[i] = W_CheckNumForName (name);
-    }
-    Z_Free (names);
+    patchlookup = R_LoadPatchLookup (&nummappatches);
     
     // Load the map texture definitions from textures.lmp.
     // The data is contained in one or two lumps,
     //  TEXTURE1 for shareware, plus TEXTURE2 for commercial.
     maptex = maptex1 = W_CacheLumpName ("TEXTURE1", PU_STATIC);
     maxoff = W_LumpLength (W_GetNumForName ("TEXTURE1"));
-    // As PNAMES above: no count to read in a lump shorter than one.
+    // As PNAMES (R_LoadPatchLookup): no count to read in a lump shorter than one.
     numtextures1 = maxoff < 4 ? -1 : LONG(*maptex);
-    // DOOM-0402: the same self-declared-count shape PNAMES has above, and it
+    // DOOM-0402: the same self-declared-count shape PNAMES has, and it
     // was unbounded. The walk below steps `directory` once per texture and
     // reads it BEFORE the per-entry offset check can judge anything, so a
     // crafted count reads past the cached lump whatever those offsets say.
@@ -725,17 +829,7 @@ void R_InitTextures (void)
     texturewidthmask = Z_Malloc (numtextures*sizeof(*texturewidthmask), PU_STATIC, 0);
     textureheight = Z_Malloc (numtextures*sizeof(*textureheight), PU_STATIC, 0);
 
-    //	Really complex printing shit...
-    temp1 = W_GetNumForName ("S_START");  // P_???????
-    temp2 = W_GetNumForName ("S_END") - 1;
-    temp3 = ((temp2-temp1+63)/64) + ((numtextures+63)/64);
-    printf("[");
-    for (i = 0; i < temp3; i++)
-	printf(" ");
-    printf("         ]");
-    for (i = 0; i < temp3; i++)
-	printf("\x8");
-    printf("\x8\x8\x8\x8\x8\x8\x8\x8\x8\x8");	
+    R_StartLoadingBar ();
 	
     for (i=0 ; i<numtextures ; i++, directory++)
     {
@@ -750,65 +844,9 @@ void R_InitTextures (void)
 	    directory = maptex+1;
 	}
 		
-	offset = LONG(*directory);
+	texture = textures[i] = R_ParseTexture (i, maptex, LONG(*directory), maxoff,
+						patchlookup, nummappatches);
 
-	// A negative offset passes an unsigned-free `> maxoff` test and then
-	// reads in front of the lump.
-	if (offset < 0 || offset > maxoff - (int)sizeof(maptexture_t))
-	    I_Error ("R_InitTextures: bad texture directory");
-	
-	mtexture = (maptexture_t *) ( (byte *)maptex + offset);
-
-	texture = textures[i] =
-	    Z_Malloc (sizeof(texture_t)
-		      + sizeof(texpatch_t)*(SHORT(mtexture->patchcount)-1),
-		      PU_STATIC, 0);
-	
-	texture->width = SHORT(mtexture->width);
-	texture->height = SHORT(mtexture->height);
-	texture->patchcount = SHORT(mtexture->patchcount);
-
-	// patchcount is WAD-supplied and was used above to size this very
-	// allocation ((patchcount-1) underflows at 0); the width/height feed
-	// the column allocations below.
-	if (texture->patchcount <= 0 || texture->width <= 0
-	    || texture->height <= 0)
-	    I_Error ("R_InitTextures: bad texture header (%dx%d, %d patches)",
-		     texture->width, texture->height, texture->patchcount);
-
-	// DOOM-0402: the offset check above only proved the fixed header fits.
-	// The patch loop below walks patchcount records past it, so the record
-	// array needs its own bound -- patchcount is a signed short from the
-	// WAD and reaches 32767. sizeof(maptexture_t) already covers the first
-	// patch, which is why the remainder is (patchcount-1).
-	if (!WadLumpFits (offset,
-			  (long)sizeof(maptexture_t)
-			  + (long)(texture->patchcount-1)*sizeof(mappatch_t),
-			  maxoff))
-	    I_Error ("R_InitTextures: texture %d claims %d patches, past the "
-		     "end of its lump", i, texture->patchcount);
-
-	memcpy (texture->name, mtexture->name, sizeof(texture->name));
-	mpatch = &mtexture->patches[0];
-	patch = &texture->patches[0];
-
-	for (j=0 ; j<texture->patchcount ; j++, mpatch++, patch++)
-	{
-	    patch->originx = SHORT(mpatch->originx);
-	    patch->originy = SHORT(mpatch->originy);
-	    // The patch number indexes patchlookup[]; SHORT() is signed, so an
-	    // unchecked value reads either side of the table.
-	    if (SHORT(mpatch->patch) < 0
-		|| SHORT(mpatch->patch) >= nummappatches)
-		I_Error ("R_InitTextures: texture %.8s names patch %d of %d",
-			 texture->name, SHORT(mpatch->patch), nummappatches);
-	    patch->patch = patchlookup[SHORT(mpatch->patch)];
-	    if (patch->patch == -1)
-	    {
-		I_Error ("R_InitTextures: Missing patch in texture %.8s",
-			 texture->name);
-	    }
-	}		
 	texturecolumnlump[i] = Z_Malloc (texture->width*sizeof(**texturecolumnlump), PU_STATIC,0);
 	texturecolumnofs[i] = Z_Malloc (texture->width*sizeof(**texturecolumnofs), PU_STATIC,0);
 	texturecolumncopy[i] = Z_Malloc (texture->width*sizeof(**texturecolumncopy), PU_STATIC,0);
@@ -1045,7 +1083,7 @@ static void R_TextureKey (const char* name, char key[8])
 	key[i] = 0;
 }
 
-static unsigned R_HashTextureKey (const char* key)
+static unsigned R_HashOfTextureKey (const char* key)
 {
     unsigned	h = 2166136261u;	// FNV-1a
     int		i;
@@ -1056,7 +1094,7 @@ static unsigned R_HashTextureKey (const char* key)
 }
 
 // The original lookup: the first texture whose name matches.
-static int R_ScanForTextureKey (const char* key)
+static int R_FindTextureByScan (const char* key)
 {
     int		i;
     char	k[8];
@@ -1070,12 +1108,12 @@ static int R_ScanForTextureKey (const char* key)
     return -1;
 }
 
-static int R_HashForTextureKey (const char* key)
+static int R_FindTextureByHash (const char* key)
 {
     int		i;
     char	k[8];
 
-    for (i = texturehash[R_HashTextureKey (key) & texturehashmask] ;
+    for (i = texturehash[R_HashOfTextureKey (key) & texturehashmask] ;
 	 i != -1 ; i = texturenext[i])
     {
 	R_TextureKey (textures[i]->name, k);
@@ -1112,7 +1150,7 @@ static void R_InitTextureHash (void)
 	unsigned	h;
 
 	R_TextureKey (textures[i]->name, key);
-	h = R_HashTextureKey (key) & texturehashmask;
+	h = R_HashOfTextureKey (key) & texturehashmask;
 	texturenext[i] = texturehash[h];
 	texturehash[h] = i;
     }
@@ -1125,7 +1163,7 @@ static void R_InitTextureHash (void)
 	char	key[8];
 
 	R_TextureKey (textures[i]->name, key);
-	if (R_HashForTextureKey (key) != R_ScanForTextureKey (key))
+	if (R_FindTextureByHash (key) != R_FindTextureByScan (key))
 	    I_Error ("R_InitTextureHash: hash and scan disagree on texture %i "
 		     "(%.8s)", i, textures[i]->name);
     }
@@ -1150,7 +1188,7 @@ int	R_CheckTextureNumForName (char *name)
     R_TextureKey (name, key);
 
     // The scan stays as the fallback for a lookup made before R_InitTextures.
-    return texturehash ? R_HashForTextureKey (key) : R_ScanForTextureKey (key);
+    return texturehash ? R_FindTextureByHash (key) : R_FindTextureByScan (key);
 }
 
 

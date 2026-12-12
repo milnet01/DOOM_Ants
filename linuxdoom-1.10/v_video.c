@@ -45,16 +45,16 @@ rcsid[] __attribute__((used)) = "$Id: v_video.c,v 1.5 1997/02/03 22:45:13 b1 Exp
 #include "st_stuff.h"
 
 
-// Each screen is [screenwidth[i]*<height>].  screens[0..3] are the physical
+// Each screen is [bufferwidth[i]*<height>].  screens[0..3] are the physical
 // full-frame buffers (width SCREENWIDTH); screens[4] is the status-bar scratch,
 // kept at the logical ORIGWIDTH.  The drawing primitives scale a logical request
 // to each buffer's own width (DOOM-0027).
 byte*				screens[5];
-int				screenwidth[5];
+int				bufferwidth[5];
 // DOOM-0402: each buffer's own height in pixels, the companion to
-// screenwidth[]. screens[4] is ST_HEIGHT tall, not SCREENHEIGHT, and the
+// bufferwidth[]. screens[4] is ST_HEIGHT tall, not SCREENHEIGHT, and the
 // RANGECHECK guards in V_DrawBlock had no way to say so.
-int				screenheight[5];
+int				bufferheight[5];
 
 int				dirtybox[4];
 
@@ -188,14 +188,14 @@ V_CopyRect
 
     // All coordinates/dimensions are logical (320x200 space); each side scales
     // by its own buffer's factor (DOOM-0027). Validate the screen indices first so
-    // the screenwidth[] lookups below are in-bounds.
+    // the bufferwidth[] lookups below are in-bounds.
 #ifdef RANGECHECK
     if ((unsigned)srcscrn>4 || (unsigned)destscrn>4)
 	I_Error ("Bad V_CopyRect (screen index)");
 #endif
 
-    ssw = screenwidth[srcscrn];
-    dsw = screenwidth[destscrn];
+    ssw = bufferwidth[srcscrn];
+    dsw = bufferwidth[destscrn];
     // DOOM-0147: scale is HIRES for full-screen buffers, 1 for the ORIGWIDTH-wide
     // status-bar scratch. (A widescreen buffer must not inflate the factor past
     // HIRES; dsw/ORIGWIDTH only stayed == HIRES by luck at 4:3.)
@@ -207,8 +207,8 @@ V_CopyRect
     // At 4:3 both reduce to ORIGWIDTH, so the bound is identical (zero-diff).
     slw = ssw / sf;
     dlw = dsw / df;
-    slh = screenheight[srcscrn] / sf;
-    dlh = screenheight[destscrn] / df;
+    slh = bufferheight[srcscrn] / sf;
+    dlh = bufferheight[destscrn] / df;
 
 #ifdef RANGECHECK
     if (srcx<0
@@ -258,7 +258,7 @@ void V_ExtendSides (int scrn)
 
     if ((unsigned)scrn > 4)
 	return;
-    dsw = screenwidth[scrn];
+    dsw = bufferwidth[scrn];
     if (dsw == ORIGWIDTH || WIDESCREENDELTA <= 0)
 	return;
 
@@ -337,7 +337,7 @@ V_BlitPatch
     byte*	source;
     int		w;
 
-    int		dsw = screenwidth[scrn];	// dest stride
+    int		dsw = bufferwidth[scrn];	// dest stride
     // DOOM-0147: HIRES for full-screen buffers, 1 for the ORIGWIDTH-wide scratch.
     int		f = (dsw == ORIGWIDTH) ? 1 : HIRES;
     // Re-centre 320-wide UI art in a widescreen frame (0 on the scratch and at 4:3).
@@ -360,7 +360,9 @@ V_BlitPatch
     x -= SHORT(patch->leftoffset) * scale;
 #ifdef RANGECHECK
     // The destination-bounds gate. V_PostInBounds further down guards the patch's
-    // own post data; it says nothing about where we WRITE.
+    // own post data; it says nothing about where we WRITE. This is a security
+    // bound on WAD-supplied offsets, not a debug check: doomdef.h always defines
+    // RANGECHECK, and it must stay defined while this gate sits under it.
     if (x<0
 	|| x+SHORT(patch->width)*scale > maxw
 	|| y<0
@@ -548,18 +550,18 @@ V_DrawBlock
     byte*	dest; 
 	 
     // DOOM-0402: x and width are PIXELS in the destination buffer -- the copy
-    // below strides by screenwidth[scrn] and indexes x directly, with no
+    // below strides by bufferwidth[scrn] and indexes x directly, with no
     // logical-to-physical scaling. So the bound is that buffer's own size, not
     // the full-screen one. V_CopyRect was rewritten for per-buffer widths and
     // these two were left behind. The screen index is validated FIRST, so the
-    // screenwidth[] lookup is in bounds, as V_CopyRect does.
+    // bufferwidth[] lookup is in bounds, as V_CopyRect does.
 #ifdef RANGECHECK 
     if ((unsigned)scrn>4)
 	I_Error ("Bad V_DrawBlock (screen index)");
     if (x<0
-	||x+width > screenwidth[scrn]
+	||x+width > bufferwidth[scrn]
 	|| y<0
-	|| y+height > screenheight[scrn])
+	|| y+height > bufferheight[scrn])
     {
 	I_Error ("Bad V_DrawBlock");
     }
@@ -567,13 +569,13 @@ V_DrawBlock
  
     V_MarkRect (x, y, width, height);
 
-    dest = screens[scrn] + y*screenwidth[scrn]+x;
+    dest = screens[scrn] + y*bufferwidth[scrn]+x;
 
     while (height--)
     {
 	memcpy (dest, src, width);
 	src += width;
-	dest += screenwidth[scrn];
+	dest += bufferwidth[scrn];
     }
 }
  
@@ -594,12 +596,12 @@ void V_Init (void)
     for (i=0 ; i<nfull ; i++)
     {
 	screens[i] = base + i*SCREENWIDTH*SCREENHEIGHT;
-	screenwidth[i] = SCREENWIDTH;
-	screenheight[i] = SCREENHEIGHT;
+	bufferwidth[i] = SCREENWIDTH;
+	bufferheight[i] = SCREENHEIGHT;
     }
     // screens[4] (the status-bar scratch) is allocated by ST_Init, which runs
     // after V_Init; its size is the compile-time ST_WIDTH x ST_HEIGHT, so set
     // both here so the arrays are fully valid before any draw (DOOM-0027).
-    screenwidth[4] = ST_WIDTH;
-    screenheight[4] = ST_HEIGHT;
+    bufferwidth[4] = ST_WIDTH;
+    bufferheight[4] = ST_HEIGHT;
 }

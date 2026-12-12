@@ -15,7 +15,9 @@
 #define FIXED_COLORMAP_H
 
 enum { RB_FIXED_NONE = 0, RB_FIXED_VISOR = 1, RB_FIXED_INVERT = 2 };
-enum { RB_INVERSECOLORMAP = 32 };   // p_user.c's INVERSECOLORMAP (INV-2)
+// Equals p_user.c's INVERSECOLORMAP; tests/shader_mirror_test.cpp holds the two
+// together (DOOM-0455 INV-2).
+enum { RB_INVERSECOLORMAP = 32 };
 
 // player->fixedcolormap -> mode. Classic sets only 0, 1 (visor) and
 // INVERSECOLORMAP; any other non-zero row is shaded as the visor.

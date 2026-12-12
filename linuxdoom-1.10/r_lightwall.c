@@ -26,6 +26,18 @@
 #include "r_state.h"    // lines, numlines
 #include "r_lightwall.h"
 
+// The opening a two-sided line leaves between its sectors: up to the lower
+// ceiling, down to the higher floor.
+static fixed_t LW_GapTop(const sector_t* f, const sector_t* b)
+{
+    return f->ceilingheight < b->ceilingheight ? f->ceilingheight : b->ceilingheight;
+}
+
+static fixed_t LW_GapBottom(const sector_t* f, const sector_t* b)
+{
+    return f->floorheight > b->floorheight ? f->floorheight : b->floorheight;
+}
+
 int RB_LightWalls(rb_lwall_t* out, int max)
 {
     int i;
@@ -47,10 +59,8 @@ int RB_LightWalls(rb_lwall_t* out, int max)
         {
             // Shut when no gap is left between the lower ceiling and the higher floor, as a
             // closed door is: the same openrange <= 0 test P_LineOpening makes.
-            const sector_t* f = ld->frontsector;
-            const sector_t* b = ld->backsector;
-            const fixed_t top = f->ceilingheight < b->ceilingheight ? f->ceilingheight : b->ceilingheight;
-            const fixed_t bot = f->floorheight   > b->floorheight   ? f->floorheight   : b->floorheight;
+            const fixed_t top = LW_GapTop(ld->frontsector, ld->backsector);
+            const fixed_t bot = LW_GapBottom(ld->frontsector, ld->backsector);
             w->kind = top <= bot ? RB_LW_CLOSED : RB_LW_OPEN;
         }
     }
@@ -68,12 +78,8 @@ int RB_LightWallGaps(float* lo, float* hi, int max)
         lo[i] = hi[i] = 0.0f;
         if (!(ld->flags & ML_TWOSIDED) || !ld->backsector)
             continue;
-        {
-            const sector_t* f = ld->frontsector;
-            const sector_t* b = ld->backsector;
-            lo[i] = (float)(f->floorheight   > b->floorheight   ? f->floorheight   : b->floorheight)   / FRACUNIT;
-            hi[i] = (float)(f->ceilingheight < b->ceilingheight ? f->ceilingheight : b->ceilingheight) / FRACUNIT;
-        }
+        lo[i] = (float)LW_GapBottom(ld->frontsector, ld->backsector) / FRACUNIT;
+        hi[i] = (float)LW_GapTop(ld->frontsector, ld->backsector) / FRACUNIT;
     }
     return numlines;
 }

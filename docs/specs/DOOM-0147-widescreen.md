@@ -347,14 +347,14 @@ could not have caught — they needed an implementer reading the hot render path
    `r_defs.h`; `MAXOPENINGS`) to the compile-time `MAXWIDTH` cap (promoted from
    `r_draw.c` to `doomdef.h`, `1120 → 1280`). Two file-scope *static initialisers*
    also broke and were converted to runtime assignment: `am_map.c` `finit_width` (set
-   in `AM_LevelInit`) and the spectre-fuzz table `r_draw.c` `fuzzoffset[]` (now holds
+   in `AM_LevelInit`) and the spectre-fuzz table `r_draw.c` `fuzzsign[]` (now holds
    `±1` row-step signs, scaled by `SCREENWIDTH` at use). All hot-loop strides
    (`dest += SCREENWIDTH`, `dest[SCREENWIDTH*n]`) "just worked" once the symbol became
    a runtime int — only declarations and static initialisers needed edits.
 
 2. **UI scale factor `f = dsw/ORIGWIDTH` was latently wrong for wide buffers.** In
    `V_DrawPatch`/`V_DrawPatchFlipped`/`V_CopyRect` the per-buffer scale was derived as
-   `screenwidth/ORIGWIDTH`, which equals `HIRES` only by integer-truncation luck at
+   `bufferwidth/ORIGWIDTH`, which equals `HIRES` only by integer-truncation luck at
    ≤16:9 and inflates to 3–4× at 21:9+. Pinned to `HIRES` for the full-screen buffers
    (1 for the `ORIGWIDTH`-wide scratch). Zero-diff at 4:3.
 

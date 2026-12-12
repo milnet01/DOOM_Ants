@@ -113,13 +113,13 @@ between them based on **which buffer** each draw targets:
 - **Per-buffer width is the pivot.** Each of the five `screens[]` carries a known
   width: `screens[0..3]` = `SCREENWIDTH` (640, physical), `screens[4]` =
   `ORIGWIDTH` (320, the logical bar scratch — *kept at 320 on purpose*). A small
-  `int screenwidth[5]` (set in `V_Init`, with `screenwidth[4]` set where
+  `int bufferwidth[5]` (set in `V_Init`, with `bufferwidth[4]` set where
   `st_stuff.c` allocates the scratch) replaces the hardcoded `SCREENWIDTH` stride
   inside the primitives.
 
 - **`v_video.c` scales a logical request to the destination buffer's width.**
   `V_DrawPatch`/`V_DrawPatchFlipped` take logical coordinates and a 320-authored
-  patch, and write it scaled by `screenwidth[dest]/ORIGWIDTH` — i.e. ×2 (`HIRES`)
+  patch, and write it scaled by `bufferwidth[dest]/ORIGWIDTH` — i.e. ×2 (`HIRES`)
   into a 640-wide frame buffer, but ×1 into the 320-wide bar scratch.
   `V_CopyRect` takes all-logical args and scales *position and size* on each side
   by that buffer's own factor (Component B). The payoff:
@@ -268,23 +268,23 @@ change (leaving a `*1` factor dangling would rot). `BASE_WIDTH` and
 `INV_ASPECT_RATIO` are unreferenced by this change and left untouched.
 
 **B. `v_video.c` — the scaler (the bulk of the new logic).**
-Add `int screenwidth[5]` and initialise **all five entries in `V_Init`** —
-`screenwidth[0..3] = SCREENWIDTH` and `screenwidth[4] = ORIGWIDTH` (the scratch
+Add `int bufferwidth[5]` and initialise **all five entries in `V_Init`** —
+`bufferwidth[0..3] = SCREENWIDTH` and `bufferwidth[4] = ORIGWIDTH` (the scratch
 width is the compile-time constant `ORIGWIDTH`, so `V_Init` can set it even though
 `ST_Init` allocates the scratch *pointer* later). Initialising
 all five in one place keeps the array fully valid before any draw and avoids a
 cross-module write or an init-order race (`ST_Init` runs after `V_Init`, so a
-draw to `screens[4]` before `ST_Init` would otherwise read `screenwidth[4]==0` and
+draw to `screens[4]` before `ST_Init` would otherwise read `bufferwidth[4]==0` and
 silently scale to nothing). Replace the hardcoded `SCREENWIDTH` stride inside the
-primitives with `screenwidth[scrn]`, and make the three logical-coordinate
+primitives with `bufferwidth[scrn]`, and make the three logical-coordinate
 primitives scale to the destination buffer's width:
 
 | Function | Location | Change |
 |----------|----------|--------|
-| `V_DrawPatch` | whole function | index by `screenwidth[dest]`; scale a 320-patch by `screenwidth[dest]/ORIGWIDTH` (→ ×2 into a frame buffer, ×1 into the 320 scratch) |
+| `V_DrawPatch` | whole function | index by `bufferwidth[dest]`; scale a 320-patch by `bufferwidth[dest]/ORIGWIDTH` (→ ×2 into a frame buffer, ×1 into the 320 scratch) |
 | `V_DrawPatchFlipped` | whole function | same, mirrored |
 | `V_CopyRect` | whole function (blit loop) | **all eight args are logical** — see coordinate rule below |
-| `V_DrawBlock` | whole function (blit loop) | **raw, not a logical primitive** — index by `screenwidth[dest]`; copies a caller-supplied *physical* block 1:1 (only caller: `wipe_EndScreen` in `f_wipe.c`, physical dims). No logical scaling. |
+| `V_DrawBlock` | whole function (blit loop) | **raw, not a logical primitive** — index by `bufferwidth[dest]`; copies a caller-supplied *physical* block 1:1 (only caller: `wipe_EndScreen` in `f_wipe.c`, physical dims). No logical scaling. |
 
 **`V_CopyRect` coordinate rule (load-bearing — the whole bar pipeline rests on it).**
 All the coordinate/size arguments of the real signature
@@ -292,9 +292,9 @@ All the coordinate/size arguments of the real signature
 (`V_CopyRect` signature — note the screen indices are interleaved, not trailing) are
 **logical** (320-space). Each side then scales by *its own buffer's* factor: the source rectangle is read from `screens[src]` at
 `(srcx, srcy)` size `(width, height)`, each multiplied by
-`screenwidth[src]/ORIGWIDTH`; the destination is written to `screens[dest]` at
+`bufferwidth[src]/ORIGWIDTH`; the destination is written to `screens[dest]` at
 `(destx, desty)` size `(width, height)`, each multiplied by
-`screenwidth[dest]/ORIGWIDTH`. A 320-scratch→640-screen copy thus reads at ×1 and
+`bufferwidth[dest]/ORIGWIDTH`. A 320-scratch→640-screen copy thus reads at ×1 and
 writes at ×2 — *positions included*, which is what places the bar correctly
 (traced in Component C). **This changes the copy *body*, not just the position
 arithmetic:** today `V_CopyRect` does a `memcpy` per row at `SCREENWIDTH` stride
@@ -322,7 +322,7 @@ per primitive, not blanket:
   2026-12-12; the physical fit is guaranteed by the scaling.
 - **`V_DrawBlock`** (physical args): stays a physical `SCREENWIDTH` guard.
 
-Getting this split right is the core correctness task. (The `screenwidth[scrn]`
+Getting this split right is the core correctness task. (The `bufferwidth[scrn]`
 substitution for `V_DrawBlock` is a no-op for its one live caller — `wipe_EndScreen` in `f_wipe.c`
 targets `screens[0]`, whose width *is* `SCREENWIDTH` — but it is done for
 uniformity so no primitive keeps a hardcoded stride.)
@@ -336,7 +336,7 @@ uniformity so no primitive keeps a hardcoded stride.)
 
 **C. `st_stuff.h` / `st_stuff.c` / `st_lib.c` — status bar.**
 Because the bar is assembled into the 320-wide scratch (`screens[4]`, kept at
-`ORIGWIDTH` via `screenwidth[4]`) and `V_CopyRect`'d to the physical screen,
+`ORIGWIDTH` via `bufferwidth[4]`) and `V_CopyRect`'d to the physical screen,
 **the bar element code keeps every one of its logical coordinates unchanged** —
 `V_DrawPatch(ST_X,0,BG,…)` (`ST_refreshBackground`) draws ×1 into the 320 scratch,
 and the copy-out `V_CopyRect(ST_X,0,BG,ST_WIDTH,ST_HEIGHT,ST_X,ST_Y,FG)`
@@ -455,7 +455,7 @@ scaling never reaches them. They must be handled explicitly:
        Component E fix (→ `ORIG*`), not a Component F concern. Ordering matters:
        blit-then-cards, or the cards are clobbered.
   **Why a private scratch, not a registered `screens[5]`:** the `screens[]` and
-  `screenwidth[]` arrays are hard-sized at 5 (`v_video.c`), and six *live*
+  `bufferwidth[]` arrays are hard-sized at 5 (`v_video.c`), and six *live*
   `(unsigned)scrn>4` RANGECHECK guards (in `V_CopyRect` (two), `V_DrawPatch`, `V_DrawPatchFlipped`, `V_DrawBlock` and the since-removed `V_GetBlock`; a
   seventh is inside the dead commented-out `V_DrawPatchDirect` body)
   assume that bound — growing the array to feed `V_CopyRect` would be a global
@@ -599,7 +599,7 @@ considered and deliberately excluded.
     coordinate rule + worked trace; chose a private `f_finale.c` scratch over
     growing the global array. Fixed the "menus"→"menues [sic]" misquote.
   - **L4:** `V_CopyRect`'s body must become a pixel-doubling blit (not a `memcpy`
-    stride-patch); `screenwidth[]` init moved wholesale into `V_Init` (init-order
+    stride-patch); `bufferwidth[]` init moved wholesale into `V_Init` (init-order
     race); the finale END cards must draw *after* the scroll-blit (ordering
     pinned). Zone-heap framing scoped to `screens[0..3]`.
   - **L5:** the blanket "`r_draw`: no change needed" was wrong —

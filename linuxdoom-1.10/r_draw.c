@@ -168,63 +168,6 @@ void R_DrawColumn (void)
 
 
 
-// UNUSED.
-// Loop unrolled.
-#if 0
-void R_DrawColumn (void) 
-{ 
-    int			count; 
-    byte*		source;
-    byte*		dest;
-    byte*		colormap;
-    
-    unsigned		frac;
-    unsigned		fracstep;
-    unsigned		fracstep2;
-    unsigned		fracstep3;
-    unsigned		fracstep4;	 
- 
-    count = dc_yh - dc_yl + 1; 
-
-    source = dc_source;
-    colormap = dc_colormap;		 
-    dest = ylookup[dc_yl] + columnofs[dc_x];  
-	 
-    fracstep = dc_iscale<<9; 
-    frac = (dc_texturemid + (dc_yl-centery)*dc_iscale)<<9; 
- 
-    fracstep2 = fracstep+fracstep;
-    fracstep3 = fracstep2+fracstep;
-    fracstep4 = fracstep3+fracstep;
-	
-    while (count >= 8) 
-    { 
-	dest[0] = colormap[source[frac>>25]]; 
-	dest[SCREENWIDTH] = colormap[source[(frac+fracstep)>>25]]; 
-	dest[SCREENWIDTH*2] = colormap[source[(frac+fracstep2)>>25]]; 
-	dest[SCREENWIDTH*3] = colormap[source[(frac+fracstep3)>>25]];
-	
-	frac += fracstep4; 
-
-	dest[SCREENWIDTH*4] = colormap[source[frac>>25]]; 
-	dest[SCREENWIDTH*5] = colormap[source[(frac+fracstep)>>25]]; 
-	dest[SCREENWIDTH*6] = colormap[source[(frac+fracstep2)>>25]]; 
-	dest[SCREENWIDTH*7] = colormap[source[(frac+fracstep3)>>25]]; 
-
-	frac += fracstep4; 
-	dest += SCREENWIDTH*8; 
-	count -= 8;
-    } 
-	
-    while (count > 0)
-    { 
-	*dest = colormap[source[frac>>25]]; 
-	dest += SCREENWIDTH; 
-	frac += fracstep; 
-	count--;
-    } 
-}
-#endif
 
 
 void R_DrawColumnLow (void) 
@@ -250,7 +193,10 @@ void R_DrawColumnLow (void)
 	I_Error ("R_DrawColumnLow: %i to %i at %i", dc_yl, dc_yh, dc_x);
     }
 #endif 
-    // Blocky mode, need to multiply by 2.
+    // Blocky mode, need to multiply by 2. This doubles the GLOBAL dc_x, as id
+    // wrote it: a caller that draws a second post at the same column without
+    // resetting dc_x (R_DrawMaskedColumn) draws it at 4x, and a caller that
+    // steps dc_x after this call steps from the doubled value (DOOM-0727).
     dc_x <<= 1;
     
     dest = ylookup[dc_yl] + columnofs[dc_x];
@@ -294,7 +240,7 @@ void R_DrawColumnLow (void)
 #define FUZZOFF	1
 
 
-int	fuzzoffset[FUZZTABLE] =
+int	fuzzsign[FUZZTABLE] =
 {
     FUZZOFF,-FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
     FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
@@ -307,7 +253,7 @@ int	fuzzoffset[FUZZTABLE] =
 
 int	fuzzpos = 0; 
 
-// DOOM-0445: fuzzoffset scaled by SCREENWIDTH, rebuilt by R_InitBuffer with the
+// DOOM-0445: fuzzsign scaled by SCREENWIDTH, rebuilt by R_InitBuffer with the
 // other screen-geometry tables, so the fuzz column stops multiplying per pixel.
 static int	fuzzrowstep[FUZZTABLE];
 
@@ -463,7 +409,10 @@ void R_DrawTranslatedColumn (void)
     // FIXME. As above.
     dest = ylookup[dc_yl] + columnofs[dc_x]; 
 
-    // Looks familiar.
+    // No R_WrapFrac here, as id wrote it: R_DrawColumn's wrap stands for id's
+    // &127 mask, which this drawer never had. It draws only sprite posts
+    // (MF_TRANSLATION things, r_things.c), and frac counts from the post's own
+    // first row, so there is no texture height to wrap at.
     fracstep = dc_iscale; 
     frac = dc_texturemid + (dc_yl-centery)*fracstep; 
 
@@ -598,77 +547,6 @@ void R_DrawSpan (void)
 
 
 
-// UNUSED.
-// Loop unrolled by 4.
-#if 0
-void R_DrawSpan (void) 
-{ 
-    unsigned	position, step;
-
-    byte*	source;
-    byte*	colormap;
-    byte*	dest;
-    
-    unsigned	count;
-    usingned	spot; 
-    unsigned	value;
-    unsigned	temp;
-    unsigned	xtemp;
-    unsigned	ytemp;
-		
-    position = ((ds_xfrac<<10)&0xffff0000) | ((ds_yfrac>>6)&0xffff);
-    step = ((ds_xstep<<10)&0xffff0000) | ((ds_ystep>>6)&0xffff);
-		
-    source = ds_source;
-    colormap = ds_colormap;
-    dest = ylookup[ds_y] + columnofs[ds_x1];	 
-    count = ds_x2 - ds_x1 + 1; 
-	
-    while (count >= 4) 
-    { 
-	ytemp = position>>4;
-	ytemp = ytemp & 4032;
-	xtemp = position>>26;
-	spot = xtemp | ytemp;
-	position += step;
-	dest[0] = colormap[source[spot]]; 
-
-	ytemp = position>>4;
-	ytemp = ytemp & 4032;
-	xtemp = position>>26;
-	spot = xtemp | ytemp;
-	position += step;
-	dest[1] = colormap[source[spot]];
-	
-	ytemp = position>>4;
-	ytemp = ytemp & 4032;
-	xtemp = position>>26;
-	spot = xtemp | ytemp;
-	position += step;
-	dest[2] = colormap[source[spot]];
-	
-	ytemp = position>>4;
-	ytemp = ytemp & 4032;
-	xtemp = position>>26;
-	spot = xtemp | ytemp;
-	position += step;
-	dest[3] = colormap[source[spot]]; 
-		
-	count -= 4;
-	dest += 4;
-    } 
-    while (count > 0) 
-    { 
-	ytemp = position>>4;
-	ytemp = ytemp & 4032;
-	xtemp = position>>26;
-	spot = xtemp | ytemp;
-	position += step;
-	*dest++ = colormap[source[spot]]; 
-	count--;
-    } 
-} 
-#endif
 
 
 //
@@ -696,7 +574,8 @@ void R_DrawSpanLow (void)
     xfrac = ds_xfrac; 
     yfrac = ds_yfrac; 
 
-    // Blocky mode, need to multiply by 2.
+    // Blocky mode, need to multiply by 2. This doubles the GLOBALS ds_x1 and
+    // ds_x2; harmless today, as R_MapPlane sets both before every call.
     ds_x1 <<= 1;
     ds_x2 <<= 1;
     
@@ -753,7 +632,7 @@ R_InitBuffer
 
     // DOOM-0445: the fuzz column's row steps, scaled here with the other tables.
     for (i=0 ; i<FUZZTABLE ; i++)
-	fuzzrowstep[i] = fuzzoffset[i]*SCREENWIDTH;
+	fuzzrowstep[i] = fuzzsign[i]*SCREENWIDTH;
 } 
  
  
@@ -862,13 +741,6 @@ R_VideoErase
 // Draws the border around the view
 //  for different size windows?
 //
-void
-V_MarkRect
-( int		x,
-  int		y,
-  int		width,
-  int		height ); 
- 
 void R_DrawViewBorder (void) 
 { 
     int		top;
@@ -899,7 +771,9 @@ void R_DrawViewBorder (void)
 	ofs += SCREENWIDTH; 
     } 
 
-    // ? 
+    // id's dirty-rectangle bookkeeping for the area above the status bar.
+    // Nothing reads dirtybox any more (the whole frame is presented), so this
+    // changes nothing on screen.
     V_MarkRect (0,0,SCREENWIDTH, SCREENHEIGHT-SBARHEIGHT); 
 } 
  
