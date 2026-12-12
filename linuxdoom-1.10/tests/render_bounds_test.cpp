@@ -91,9 +91,9 @@ int main()
 
     // ---- DOOM-0364: RenderEyeZ(viewz, ceilingz) ----
     //
-    // Why this exists: P_CalcHeight's airborne branch clamps viewz below the
-    // ceiling and then overwrites the result (id's 1997 code, left alone so Classic
-    // stays identical), so the camera could pass up through a low ceiling. The
+    // Why this exists: P_CalcHeight's airborne branch sets viewz with no ceiling
+    // clamp (id's 1997 behaviour, kept so Classic stays identical), so the camera
+    // could pass up through a low ceiling. The
     // Solid/Ultra camera takes min(viewz, ceilingz - 4 map units) instead.
     // Heights are fixed point, FRACUNIT = 65536.
     {

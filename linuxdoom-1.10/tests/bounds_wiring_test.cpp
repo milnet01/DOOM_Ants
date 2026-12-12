@@ -235,8 +235,11 @@ int main()
 
     // ---- INV-3 (F-C): P_LoadNodes verifies the nodes form a tree, and reacts.
     if (get_body("p_setup.c", setup, "P_LoadNodes", &b))
+        require_call_before(b, "P_LoadNodes", "P_CheckNodeTree", nullptr,
+                            "INV-3: P_LoadNodes runs the tree check");
+    if (get_body("p_setup.c", setup, "P_CheckNodeTree", &b))
     {
-        require_call_before(b, "P_LoadNodes", "LevelBspIsTree", nullptr,
+        require_call_before(b, "P_CheckNodeTree", "LevelBspIsTree", nullptr,
                             "INV-3: the node list is checked to be a tree");
         // The verdict is either tested in place, `if (!LevelBspIsTree (`, or stored,
         // `x = LevelBspIsTree (` and then `if (!x)`; the statement that if governs
@@ -1093,9 +1096,9 @@ int main()
         }
 
         // ---- DOOM-0364: the 3D camera takes a ceiling-clamped eye height; Classic's
-        // P_CalcHeight is left byte-identical. Why: P_CalcHeight's airborne branch
-        // clamps viewz and then overwrites it, letting the camera rise through a low
-        // ceiling; id's code stays for Classic and Solid/Ultra clamp in RenderEyeZ.
+        // P_CalcHeight keeps id's behaviour. Why: P_CalcHeight's airborne branch sets
+        // viewz with no ceiling clamp, letting the camera rise through a low ceiling;
+        // Classic keeps that and Solid/Ultra clamp in RenderEyeZ.
         {
             const std::string beRaw = slurp("r_backend.c");
             check(has_include(beRaw, "render_bounds.h"), "DOOM-0364: r_backend.c includes render_bounds.h");
@@ -1120,7 +1123,7 @@ int main()
                 std::string c;
                 for (char ch : b) if (!std::isspace((unsigned char)ch)) c += ch;
                 check(c.find("player->viewz=player->mo->z+player->viewheight;return;") != std::string::npos,
-                      "DOOM-0364: P_CalcHeight still has id's overwrite (Classic unchanged)");
+                      "DOOM-0364: P_CalcHeight's airborne branch still sets viewz unclamped (Classic unchanged)");
             }
         }
 
@@ -1398,10 +1401,12 @@ int main()
         const std::string mu = nows(scrape_strip_code(slurp("p_maputl.c")));
         check(mu.find("intercepts[MAXINTERCEPTS]") == std::string::npos,
               "DOOM-0522: the intercept list is not a fixed array");
-        body_has("p_maputl.c", "PIT_AddLineIntercepts", "if(!P_InterceptRoom())", false,
-                 "DOOM-0522: line intercepts grow the list");
-        body_has("p_maputl.c", "PIT_AddThingIntercepts", "if(!P_InterceptRoom())", false,
-                 "DOOM-0522: thing intercepts grow the list");
+        body_has("p_maputl.c", "P_NewIntercept", "if(!P_InterceptRoom())returnNULL;", false,
+                 "DOOM-0522: a new intercept grows the list");
+        body_has("p_maputl.c", "PIT_AddLineIntercepts", "in=P_NewIntercept(", false,
+                 "DOOM-0522: line intercepts go through P_NewIntercept");
+        body_has("p_maputl.c", "PIT_AddThingIntercepts", "in=P_NewIntercept(", false,
+                 "DOOM-0522: thing intercepts go through P_NewIntercept");
     }
 
     // DOOM-0673 (full-review batch 10): software-renderer and video-output fixes.

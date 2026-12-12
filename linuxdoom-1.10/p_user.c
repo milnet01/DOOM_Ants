@@ -37,8 +37,11 @@ rcsid[] __attribute__((used)) = "$Id: p_user.c,v 1.3 1997/01/28 22:08:29 b1 Exp 
 
 
 
-// Index of the special effects (INVUL inverse) map.
+// Index of the special effects (INVUL inverse) map: the one after the
+// NUMCOLORMAPS light levels.
 #define INVERSECOLORMAP		32
+_Static_assert (INVERSECOLORMAP == NUMCOLORMAPS,
+		"the inverse map is the one after the light levels");
 
 
 //
@@ -48,6 +51,8 @@ rcsid[] __attribute__((used)) = "$Id: p_user.c,v 1.3 1997/01/28 22:08:29 b1 Exp 
 // 16 pixels of bob
 #define MAXBOB	0x100000	
 
+// Is the player standing on the floor this tic? Set by P_MovePlayer and
+// P_DeathThink just before P_CalcHeight reads it: no bob in the air.
 boolean		onground;
 
 
@@ -96,11 +101,8 @@ void P_CalcHeight (player_t* player)
 
     if ((player->cheats & CF_NOMOMENTUM) || !onground)
     {
-	player->viewz = player->mo->z + VIEWHEIGHT;
-
-	if (player->viewz > player->mo->ceilingz-4*FRACUNIT)
-	    player->viewz = player->mo->ceilingz-4*FRACUNIT;
-
+	// No ceiling clamp here, so the eye can rise through a low ceiling in
+	// mid-air (DOOM-0364: Classic keeps it; render_bounds.h clamps the 3D views).
 	player->viewz = player->mo->z + player->viewheight;
 	return;
     }
@@ -231,55 +233,13 @@ void P_DeathThink (player_t* player)
 
 
 //
-// P_PlayerThink
+// P_PlayerChangeWeapon
+// A weapon key asks for a weapon; it is stored as pendingweapon.
 //
-void P_PlayerThink (player_t* player)
+static void P_PlayerChangeWeapon (player_t* player, ticcmd_t* cmd)
 {
-    ticcmd_t*		cmd;
     weapontype_t	newweapon;
-	
-    // fixme: do this in the cheat code
-    if (player->cheats & CF_NOCLIP)
-	player->mo->flags |= MF_NOCLIP;
-    else
-	player->mo->flags &= ~MF_NOCLIP;
-    
-    // chain saw run forward
-    cmd = &player->cmd;
-    if (player->mo->flags & MF_JUSTATTACKED)
-    {
-	cmd->angleturn = 0;
-	cmd->forwardmove = 0xc800/512;
-	cmd->sidemove = 0;
-	player->mo->flags &= ~MF_JUSTATTACKED;
-    }
-			
-	
-    if (player->playerstate == PST_DEAD)
-    {
-	P_DeathThink (player);
-	return;
-    }
-    
-    // Move around.
-    // Reactiontime is used to prevent movement
-    //  for a bit after a teleport.
-    if (player->mo->reactiontime)
-	player->mo->reactiontime--;
-    else
-	P_MovePlayer (player);
-    
-    P_CalcHeight (player);
 
-    if (player->mo->subsector->sector->special)
-	P_PlayerInSpecialSector (player);
-    
-    // Check for weapon change.
-
-    // A special event has no other buttons.
-    if (cmd->buttons & BT_SPECIAL)
-	cmd->buttons = 0;			
-		
     if (cmd->buttons & BT_CHANGE)
     {
 	// The actual changing of the weapon is done
@@ -317,24 +277,15 @@ void P_PlayerThink (player_t* player)
 	    }
 	}
     }
-    
-    // check for use
-    if (cmd->buttons & BT_USE)
-    {
-	if (!player->usedown)
-	{
-	    P_UseLines (player);
-	    player->usedown = true;
-	}
-    }
-    else
-	player->usedown = false;
-    
-    // cycle psprites
-    P_MovePsprites (player);
-    
-    // Counters, time dependend power ups.
+}
 
+
+//
+// P_PlayerTickPowers
+// Counters, time dependent power ups, and the screen-flash counters.
+//
+static void P_PlayerTickPowers (player_t* player)
+{
     // Strength counts up to diminish fade.
     if (player->powers[pw_strength])
 	player->powers[pw_strength]++;	
@@ -357,9 +308,16 @@ void P_PlayerThink (player_t* player)
 		
     if (player->bonuscount)
 	player->bonuscount--;
+}
 
-    
-    // Handling colormaps.
+
+//
+// P_PlayerColormap
+// The whole-view colormap a power up asks for: invulnerability's inverse map
+// or the light amplification visor's full bright, blinking as it runs out.
+//
+static void P_PlayerColormap (player_t* player)
+{
     if (player->powers[pw_invulnerability])
     {
 	if (player->powers[pw_invulnerability] > 4*32
@@ -383,4 +341,76 @@ void P_PlayerThink (player_t* player)
 	player->fixedcolormap = 0;
 }
 
+
+//
+// P_PlayerThink
+//
+void P_PlayerThink (player_t* player)
+{
+    ticcmd_t*		cmd;
+	
+    // fixme: do this in the cheat code
+    if (player->cheats & CF_NOCLIP)
+	player->mo->flags |= MF_NOCLIP;
+    else
+	player->mo->flags &= ~MF_NOCLIP;
+    
+    // Chainsaw lunge: A_Saw sets MF_JUSTATTACKED on a hit, and the next tic
+    // replaces the player's input with a straight run forward (forwardmove
+    // 0xc800/512 = 100, no turn or strafe) so the saw stays in its target.
+    cmd = &player->cmd;
+    if (player->mo->flags & MF_JUSTATTACKED)
+    {
+	cmd->angleturn = 0;
+	cmd->forwardmove = 0xc800/512;
+	cmd->sidemove = 0;
+	player->mo->flags &= ~MF_JUSTATTACKED;
+    }
+			
+	
+    if (player->playerstate == PST_DEAD)
+    {
+	P_DeathThink (player);
+	return;
+    }
+    
+    // Move around.
+    // Reactiontime is used to prevent movement
+    //  for a bit after a teleport.
+    if (player->mo->reactiontime)
+	player->mo->reactiontime--;
+    else
+	P_MovePlayer (player);
+    
+    P_CalcHeight (player);
+
+    if (player->mo->subsector->sector->special)
+	P_PlayerInSpecialSector (player);
+    
+    // Check for weapon change.
+
+    // A special event has no other buttons.
+    if (cmd->buttons & BT_SPECIAL)
+	cmd->buttons = 0;			
+		
+    P_PlayerChangeWeapon (player, cmd);
+
+    // check for use
+    if (cmd->buttons & BT_USE)
+    {
+	if (!player->usedown)
+	{
+	    P_UseLines (player);
+	    player->usedown = true;
+	}
+    }
+    else
+	player->usedown = false;
+    
+    // cycle psprites
+    P_MovePsprites (player);
+    
+    P_PlayerTickPowers (player);
+    P_PlayerColormap (player);
+}
 

@@ -24,6 +24,8 @@
 #include <limits.h>
 #include <stddef.h>
 
+#include "doomdata.h"	// NF_SUBSECTOR
+
 // Can `count` elements of `elemsize` bytes be asked of Z_Malloc without the
 // size being truncated by its int parameter?
 //
@@ -67,8 +69,6 @@ static int LevelAllocFits (int count, size_t elemsize)
 // Iterative on purpose: the thing being guarded against is a walk deeper than
 // the stack, so the check may not recurse. Each node is pushed at most once --
 // `seen` is set before the push -- so `stack` cannot overflow its numnodes.
-#define LEVEL_BSP_SUBSECTOR	0x8000	// NF_SUBSECTOR (doomdata.h)
-
 static inline int LevelBspIsTree (int numnodes, const unsigned short* kids,
 			   unsigned char* seen, int* stack)
 {
@@ -89,7 +89,7 @@ static inline int LevelBspIsTree (int numnodes, const unsigned short* kids,
 	{
 	    int	child = kids[n * 2 + j];
 
-	    if (child & LEVEL_BSP_SUBSECTOR)
+	    if (child & NF_SUBSECTOR)
 		continue;
 
 	    if (child >= numnodes || seen[child])

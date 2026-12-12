@@ -54,6 +54,23 @@ extern fixed_t	sidemove[2];
 #define BOT_LOOK_HOLD		14		// tics a look lasts, so it does not twitch
 #define BOT_WINDOW		35
 #define BOT_RAY_MAX		2048.0
+#define BOT_PI			3.14159265358979
+#define BOT_HEADROOM		(56*FRACUNIT)	// a player's height: less is a closed door
+#define BOT_STEP_UP		(24*FRACUNIT)	// the tallest step a player climbs
+#define BOT_ITEM_ABOVE		(24*FRACUNIT)	// a pickup higher than this is out of reach
+#define BOT_ITEM_ON		(24*FRACUNIT)	// this near a pickup it should have taken it
+#define BOT_CHASE_TICS		105		// tics to reach a pickup before giving up on it
+#define BOT_FIGHT_FAR		(500*FRACUNIT)	// close in from farther than this
+#define BOT_FIGHT_NEAR		(170*FRACUNIT)	// back off from nearer than this
+#define BOT_CHAINGUN_FROM	(300*FRACUNIT)	// prefer the chaingun past this
+#define BOT_DOOR_REACH		(90*FRACUNIT)	// near enough a door to press use
+#define BOT_USE_EVERY		12		// tics between presses, as a player's would be
+#define BOT_UNSTICK_TICS	15		// tics spent backing off a wall
+#define BOT_UNSTICK_TURN	1.2		// radians off straight back it backs away
+#define BOT_LOOK_DIRS		12		// directions BOT_LookFor tries, all the way round
+#define BOT_REPEL_DIRS		8		// directions tested for walls to keep off
+#define BOT_ROUTE_NONE		(-1)		// BOT_NextLine: nowhere new, or the map is too big
+#define BOT_ROUTE_START		(-2)		// parent_line of the sector the route starts in
 
 boolean		bot_active;
 
@@ -97,7 +114,7 @@ static unsigned BOT_Rand (void)
 
 static double BOT_Rad (angle_t a)
 {
-    return (double)a * (2.0 * 3.14159265358979 / 4294967296.0);
+    return (double)a * (2.0 * BOT_PI / 4294967296.0);
 }
 
 void BOT_Init (void)
@@ -145,13 +162,19 @@ static boolean BOT_FloorHurts (const sector_t* sec)
 	|| sec->special == 11 || sec->special == 16;
 }
 
+// Is the gap between two sectors lower than a player? Then the line is a closed door,
+// or a wall.
+static boolean BOT_TooLow (const sector_t* a, const sector_t* b)
+{
+    return BOT_MIN (a->ceilingheight, b->ceilingheight)
+	 - BOT_MAX (a->floorheight, b->floorheight) < BOT_HEADROOM;
+}
+
 // Can a player get from one side of this line to the other?
 static boolean BOT_Crossable (int lnum, const sector_t* from, const sector_t* to,
 			      const player_t* pl)
 {
     const line_t* ln = &lines[lnum];
-    fixed_t headroom = BOT_MIN (from->ceilingheight, to->ceilingheight)
-		     - BOT_MAX (from->floorheight, to->floorheight);
 
     if (lnum < BOT_MAX_LINES && blocked_until[lnum] > tics_run)
 	return false;
@@ -159,13 +182,15 @@ static boolean BOT_Crossable (int lnum, const sector_t* from, const sector_t* to
 	return false;
     if (BOT_LineExits (ln) || BOT_FloorHurts (to))
 	return false;
-    if (headroom < 56*FRACUNIT)
+    if (BOT_TooLow (from, to))
 	return BOT_DoorOpens (ln, pl);
-    return to->floorheight - from->floorheight <= 24*FRACUNIT;
+    return to->floorheight - from->floorheight <= BOT_STEP_UP;
 }
 
 // Breadth first over sectors from where the player stands, to the nearest one not yet
-// walked in. Returns the first line to cross, or -1 when nowhere new is reachable.
+// walked in. Returns the first line to cross, or BOT_ROUTE_NONE when nowhere new is
+// reachable. A map of more than BOT_MAX_SECTORS sectors also gets BOT_ROUTE_NONE, so
+// there the bot only fights, fetches and looks around.
 static int BOT_NextLine (const player_t* pl)
 {
     const sector_t* start = pl->mo->subsector->sector;
@@ -173,10 +198,10 @@ static int BOT_NextLine (const player_t* pl)
     int startnum = (int)(start - sectors);
 
     if (numsectors > BOT_MAX_SECTORS)
-	return -1;
+	return BOT_ROUTE_NONE;
     for (i = 0; i < numsectors; i++)
-	parent_line[i] = -1;
-    parent_line[startnum] = -2;
+	parent_line[i] = BOT_ROUTE_NONE;	// not reached yet
+    parent_line[startnum] = BOT_ROUTE_START;
     bfs_queue[tail++] = (short)startnum;
 
     while (head < tail)
@@ -188,8 +213,8 @@ static int BOT_NextLine (const player_t* pl)
 	{
 	    // Walk back to the first step of the route.
 	    int cur = snum;
-	    int first = -1;
-	    while (parent_line[cur] != -2)
+	    int first = BOT_ROUTE_NONE;
+	    while (parent_line[cur] != BOT_ROUTE_START)
 	    {
 		const line_t* ln = &lines[parent_line[cur]];
 		first = parent_line[cur];
@@ -208,7 +233,7 @@ static int BOT_NextLine (const player_t* pl)
 		continue;
 	    other = ln->frontsector == sec ? ln->backsector : ln->frontsector;
 	    onum = (int)(other - sectors);
-	    if (parent_line[onum] != -1)
+	    if (parent_line[onum] != BOT_ROUTE_NONE)
 		continue;
 	    if (!BOT_Crossable ((int)(ln - lines), sec, other, pl))
 		continue;
@@ -216,7 +241,7 @@ static int BOT_NextLine (const player_t* pl)
 	    bfs_queue[tail++] = (short)onum;
 	}
     }
-    return -1;
+    return BOT_ROUTE_NONE;
 }
 
 static boolean BOT_GivenUp (const mobj_t* mo)
@@ -262,7 +287,7 @@ static void BOT_Look (const player_t* pl, mobj_t** enemy, mobj_t** item)
 	    }
 	}
 	else if ((mo->flags & MF_SPECIAL) && dist < best_item && !BOT_GivenUp (mo)
-		 && mo->z <= pl->mo->z + 24*FRACUNIT && P_CheckSight (pl->mo, mo))
+		 && mo->z <= pl->mo->z + BOT_ITEM_ABOVE && P_CheckSight (pl->mo, mo))
 	{
 	    best_item = dist;
 	    *item = mo;
@@ -278,8 +303,7 @@ static boolean BOT_LineWalls (const line_t* ln, const player_t* pl)
     const sector_t* b = ln->backsector;
     if (!f || !b)
 	return true;
-    if (BOT_MIN (f->ceilingheight, b->ceilingheight)
-	- BOT_MAX (f->floorheight, b->floorheight) < 56*FRACUNIT)
+    if (BOT_TooLow (f, b))
 	return !BOT_DoorOpens (ln, pl);
     return (ln->flags & ML_BLOCKING) != 0;
 }
@@ -312,12 +336,12 @@ static angle_t BOT_LookFor (const player_t* pl, angle_t goal)
 {
     if (--look_tics <= 0)
     {
-	const angle_t step = BOT_ANG1 * 30;
-	double dist[12];
+	const angle_t step = BOT_ANG1 * (360 / BOT_LOOK_DIRS);
+	double dist[BOT_LOOK_DIRS];
 	int i;
-	for (i = 0; i < 12; i++)
+	for (i = 0; i < BOT_LOOK_DIRS; i++)
 	    dist[i] = BOT_Clearance (pl, BOT_Rad (goal + (angle_t)i * step));
-	look_off = (angle_t)BOT_BestLook (dist, 12) * step;
+	look_off = (angle_t)BOT_BestLook (dist, BOT_LOOK_DIRS) * step;
 	look_tics = BOT_LOOK_HOLD;
     }
     return goal + look_off;
@@ -362,7 +386,7 @@ static void BOT_ChooseWeapon (const player_t* pl, fixed_t dist, ticcmd_t* cmd)
 {
     weapontype_t want = pl->readyweapon;
 
-    if (pl->weaponowned[wp_chaingun] && pl->ammo[am_clip] > 0 && dist > 300*FRACUNIT)
+    if (pl->weaponowned[wp_chaingun] && pl->ammo[am_clip] > 0 && dist > BOT_CHAINGUN_FROM)
 	want = wp_chaingun;
     else if (pl->weaponowned[wp_shotgun] && pl->ammo[am_shell] > 0)
 	want = wp_shotgun;
@@ -376,6 +400,127 @@ static void BOT_ChooseWeapon (const player_t* pl, fixed_t dist, ticcmd_t* cmd)
     }
 }
 
+// What the run has done so far: sectors walked in, distance, stuck tics, damage taken.
+static void BOT_TrackRun (const player_t* pl)
+{
+    const mobj_t* mo = pl->mo;
+    const int snum = (int)(mo->subsector->sector - sectors);
+    const double step = hypot ((mo->x - last_x) / (double)FRACUNIT,
+			       (mo->y - last_y) / (double)FRACUNIT);
+    if (snum < BOT_MAX_SECTORS && !visited[snum])
+    {
+	visited[snum] = 1;
+	sectors_seen++;
+    }
+    walked += step;
+    stuck_tics = step < 1.0 ? stuck_tics + 1 : 0;
+    if (pl->health < last_health)
+	damage_seen += last_health - pl->health;
+    last_health = pl->health;
+    last_x = mo->x;
+    last_y = mo->y;
+}
+
+// Fight: face it, drift side to side, keep a distance that suits the gun. Returns the
+// angle to face; sets the way to move.
+static angle_t BOT_Fight (const player_t* pl, const mobj_t* enemy, ticcmd_t* cmd,
+			  double* move_rad)
+{
+    const mobj_t* mo = pl->mo;
+    const fixed_t dist = P_AproxDistance (enemy->x - mo->x, enemy->y - mo->y);
+    const angle_t to = R_PointToAngle2 (mo->x, mo->y, enemy->x, enemy->y);
+    const double to_rad = BOT_Rad (to);
+    const double sway = (double)sway_dir * BOT_PI / 2.0;
+    double along = 0.0;
+    angle_t face;
+
+    // A hand's aim wanders a little around the target.
+    aim_phase++;
+    face = to + (angle_t)(int)(sin (aim_phase * 0.11) * sin (aim_phase * 0.037)
+			       * (double)(BOT_ANG1 * 2));
+
+    if (--sway_tics <= 0)
+    {
+	sway_dir = -sway_dir;
+	sway_tics = 20 + (int)(BOT_Rand () % 40);
+    }
+    if (dist > BOT_FIGHT_FAR)
+	along = 0.7;
+    else if (dist < BOT_FIGHT_NEAR)
+	along = -0.8;
+    *move_rad = atan2 (sin (to_rad) * along + sin (to_rad + sway),
+		       cos (to_rad) * along + cos (to_rad + sway));
+
+    BOT_ChooseWeapon (pl, dist, cmd);
+
+    // Fire when the gun is on it, as a player would, not on the first frame it is seen.
+    if (labs ((long)(int)(to - mo->angle)) < (long)(BOT_ANG1 * 4))
+    {
+	cmd->buttons |= BT_ATTACK;
+	shots++;
+    }
+    return face;
+}
+
+// Fetch a pickup it can see. Returns the angle to face; sets the way to move.
+static angle_t BOT_Fetch (const player_t* pl, const mobj_t* item, double* move_rad)
+{
+    const mobj_t* mo = pl->mo;
+    const angle_t to = R_PointToAngle2 (mo->x, mo->y, item->x, item->y);
+
+    // On it and it is still there, or too long getting there: not to be had.
+    chase_tics = item == chasing ? chase_tics + 1 : 0;
+    chasing = item;
+    if (P_AproxDistance (item->x - mo->x, item->y - mo->y) < BOT_ITEM_ON
+	|| chase_tics > BOT_CHASE_TICS || stuck_tics >= BOT_STUCK_TICS)
+	BOT_GiveUp (item);
+    *move_rad = BOT_Rad (to);
+    return BOT_LookFor (pl, to);
+}
+
+// Go somewhere new: at the middle of the next line on the route. Returns the angle to
+// face; sets the way to move and *have_move, unless nowhere new is reachable.
+static angle_t BOT_Explore (const player_t* pl, ticcmd_t* cmd, double* move_rad,
+			    boolean* have_move)
+{
+    const mobj_t* mo = pl->mo;
+    const int lnum = BOT_NextLine (pl);
+    const line_t* ln;
+    fixed_t mx, my, dist;
+    angle_t to, face;
+
+    if (lnum == BOT_ROUTE_NONE)
+	return mo->angle + BOT_ANG1 * 3;	// nowhere new: look around
+
+    ln = &lines[lnum];
+    mx = ln->v1->x / 2 + ln->v2->x / 2;
+    my = ln->v1->y / 2 + ln->v2->y / 2;
+    to = R_PointToAngle2 (mo->x, mo->y, mx, my);
+    dist = P_AproxDistance (mx - mo->x, my - mo->y);
+
+    face = BOT_LookFor (pl, to);
+    *move_rad = BOT_Rad (to);
+    *have_move = true;
+
+    // At a door it can open: press use, as often as a player would.
+    if (ln->special && dist < BOT_DOOR_REACH && BOT_DoorOpens (ln, pl)
+	&& (tics_run % BOT_USE_EVERY) == 0)
+	cmd->buttons |= BT_USE;
+
+    // Stuck on the way there: close this way for a while and try another.
+    if (stuck_tics >= BOT_STUCK_TICS && lnum < BOT_MAX_LINES)
+    {
+	blocked_until[lnum] = tics_run + BOT_BLOCK_TICS;
+	stuck_total++;
+	stuck_tics = 0;
+	unstick_tics = BOT_UNSTICK_TICS;
+	unstick_dir = (BOT_Rand () & 1) ? 1 : -1;
+    }
+    return face;
+}
+
+// Each tic: fight what it can see, else fetch a pickup it can see, else go somewhere
+// new; then keep off walls, and back off one it is stuck on.
 void BOT_BuildTiccmd (ticcmd_t* cmd)
 {
     player_t*	pl = &players[consoleplayer];
@@ -397,140 +542,52 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
 	last_health = pl->health;
     }
 
-    if (pl->playerstate != PST_LIVE || ++tics_run > bot_tics)
+    // The tic count advances only while the player lives, so the report of a run that
+    // reached its length says bot_tics + 1.
+    if (pl->playerstate == PST_LIVE)
+	tics_run++;
+    if (pl->playerstate != PST_LIVE || tics_run > bot_tics)
     {
 	BOT_Report ("run");
 	G_CheckDemoStatus ();
 	return;
     }
 
-    // What the run has done so far.
-    {
-	const int snum = (int)(mo->subsector->sector - sectors);
-	const double step = hypot ((mo->x - last_x) / (double)FRACUNIT,
-				   (mo->y - last_y) / (double)FRACUNIT);
-	if (snum < BOT_MAX_SECTORS && !visited[snum])
-	{
-	    visited[snum] = 1;
-	    sectors_seen++;
-	}
-	walked += step;
-	stuck_tics = step < 1.0 ? stuck_tics + 1 : 0;
-	if (pl->health < last_health)
-	    damage_seen += last_health - pl->health;
-	last_health = pl->health;
-	last_x = mo->x;
-	last_y = mo->y;
-    }
-
+    BOT_TrackRun (pl);
     BOT_Look (pl, &enemy, &item);
     BOT_Tally (pl, enemy);
     forward = side = 0;
-    face = mo->angle;
 
     if (enemy)
     {
-	// Fight: face it, drift side to side, keep a distance that suits the gun.
-	const fixed_t dist = P_AproxDistance (enemy->x - mo->x, enemy->y - mo->y);
-	const angle_t to = R_PointToAngle2 (mo->x, mo->y, enemy->x, enemy->y);
-	const double to_rad = BOT_Rad (to);
-	const double sway = (double)sway_dir * 3.14159265358979 / 2.0;
-	double along = 0.0;
-
-	// A hand's aim wanders a little around the target.
-	aim_phase++;
-	face = to + (angle_t)(int)(sin (aim_phase * 0.11) * sin (aim_phase * 0.037)
-				   * (double)(BOT_ANG1 * 2));
-
-	if (--sway_tics <= 0)
-	{
-	    sway_dir = -sway_dir;
-	    sway_tics = 20 + (int)(BOT_Rand () % 40);
-	}
-	if (dist > 500*FRACUNIT)
-	    along = 0.7;
-	else if (dist < 170*FRACUNIT)
-	    along = -0.8;
-	move_rad = atan2 (sin (to_rad) * along + sin (to_rad + sway),
-			  cos (to_rad) * along + cos (to_rad + sway));
-	speed = 1.0;
+	face = BOT_Fight (pl, enemy, cmd, &move_rad);
 	have_move = true;
-
-	BOT_ChooseWeapon (pl, dist, cmd);
-
-	// Fire when the gun is on it, as a player would, not on the first frame it is seen.
-	if (labs ((long)(int)(to - mo->angle)) < (long)(BOT_ANG1 * 4))
-	{
-	    cmd->buttons |= BT_ATTACK;
-	    shots++;
-	}
     }
     else if (item)
     {
-	const angle_t to = R_PointToAngle2 (mo->x, mo->y, item->x, item->y);
-
-	// On it and it is still there, or too long getting there: not to be had.
-	chase_tics = item == chasing ? chase_tics + 1 : 0;
-	chasing = item;
-	if (P_AproxDistance (item->x - mo->x, item->y - mo->y) < 24*FRACUNIT
-	    || chase_tics > 105 || stuck_tics >= BOT_STUCK_TICS)
-	    BOT_GiveUp (item);
-	face = BOT_LookFor (pl, to);
-	move_rad = BOT_Rad (to);
-	speed = 1.0;
+	face = BOT_Fetch (pl, item, &move_rad);
 	have_move = true;
     }
     else
-    {
-	// Go somewhere new: at the middle of the next line on the route.
-	const int lnum = BOT_NextLine (pl);
-	if (lnum >= 0)
-	{
-	    const line_t* ln = &lines[lnum];
-	    const fixed_t mx = ln->v1->x / 2 + ln->v2->x / 2;
-	    const fixed_t my = ln->v1->y / 2 + ln->v2->y / 2;
-	    const angle_t to = R_PointToAngle2 (mo->x, mo->y, mx, my);
-	    const fixed_t dist = P_AproxDistance (mx - mo->x, my - mo->y);
-
-	    face = BOT_LookFor (pl, to);
-	    move_rad = BOT_Rad (to);
-	    speed = 1.0;
-	    have_move = true;
-
-	    // At a door it can open: press use, as often as a player would.
-	    if (ln->special && dist < 90*FRACUNIT && BOT_DoorOpens (ln, pl)
-		&& (tics_run % 12) == 0)
-		cmd->buttons |= BT_USE;
-
-	    // Stuck on the way there: close this way for a while and try another.
-	    if (stuck_tics >= BOT_STUCK_TICS && lnum < BOT_MAX_LINES)
-	    {
-		blocked_until[lnum] = tics_run + BOT_BLOCK_TICS;
-		stuck_total++;
-		stuck_tics = 0;
-		unstick_tics = 15;
-		unstick_dir = (BOT_Rand () & 1) ? 1 : -1;
-	    }
-	}
-	else
-	    face = mo->angle + BOT_ANG1 * 3;	// nowhere new: look around
-    }
+	face = BOT_Explore (pl, cmd, &move_rad, &have_move);
+    if (have_move)
+	speed = 1.0;
 
     // Keep off walls: a run hugging one shows nothing else.
     if (have_move)
     {
-	double dist[8];
+	double dist[BOT_REPEL_DIRS];
 	int i;
-	for (i = 0; i < 8; i++)
-	    dist[i] = BOT_Clearance (pl, i * 2.0 * 3.14159265358979 / 8);
-	move_rad = BOT_RepelFrom (move_rad, dist, 8, BOT_WALL_MARGIN);
+	for (i = 0; i < BOT_REPEL_DIRS; i++)
+	    dist[i] = BOT_Clearance (pl, i * 2.0 * BOT_PI / BOT_REPEL_DIRS);
+	move_rad = BOT_RepelFrom (move_rad, dist, BOT_REPEL_DIRS, BOT_WALL_MARGIN);
     }
 
     // Backing off a wall takes priority over the plan: a hand does this without thinking.
     if (unstick_tics > 0)
     {
 	unstick_tics--;
-	move_rad = BOT_Rad (mo->angle) + 3.14159265358979 + unstick_dir * 1.2;
+	move_rad = BOT_Rad (mo->angle) + BOT_PI + unstick_dir * BOT_UNSTICK_TURN;
 	speed = 1.0;
 	have_move = true;
     }

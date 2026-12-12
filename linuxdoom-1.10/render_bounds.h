@@ -61,10 +61,10 @@ static inline int RenderSpanValid (int x1, int x2, int y, int viewwidth, int vie
 }
 
 // DOOM-0364: the eye height the 3D views use -- never above 4 map units under
-// the ceiling. P_CalcHeight clamps viewz there and then, on its airborne /
-// no-momentum branch, overwrites the clamp (id's 1997 code), so the camera can
-// rise through a low ceiling in mid-air. Classic keeps that, byte for byte; the
-// 3D views take the eye through here instead (user decision, 2026-09-30).
+// the ceiling. P_CalcHeight's airborne / no-momentum branch sets viewz with no
+// ceiling clamp (id's 1997 behaviour), so the camera can rise through a low
+// ceiling in mid-air. Classic keeps that; the 3D views take the eye through
+// here instead (user decision, 2026-09-30).
 // Fixed point. The subtraction cannot overflow for any ceiling in DOOM's map
 // range (a 16-bit height shifted by FRACBITS).
 static inline int RenderEyeZ (int viewz, int ceilingz)

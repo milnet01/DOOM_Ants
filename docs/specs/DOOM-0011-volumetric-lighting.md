@@ -995,7 +995,7 @@ stale grid keeps lighting through it once it shuts. Both leak today.
 `RB_SeepOpeningsChanged` detects `openrange` crossing zero, which is right for the seep
 (pure connectivity) and wrong here for the same reason DOOM-0289 gives for the clearance:
 the bake's question is answered by `P_CheckSightTrace`, whose `P_CrossSubsector`
-(`p_sight.c`) narrows `topslope`/`bottomslope` from `opentop`/`openbottom` — so the answer
+(`p_sight.c`) narrows `sighttopslope`/`sightbottomslope` by each opening it crosses — so the answer
 moves **continuously** with plane height, not only at the crossing. A lift rising in front
 of a torch changes what a cell can see while flipping nothing. So the dirty condition is
 `RB_UPD_MOVED`, which `BuildFrameReheight` already computes and already gates

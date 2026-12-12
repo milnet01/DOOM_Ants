@@ -336,6 +336,45 @@ void P_LoadSectors (int lump)
 
 
 //
+// P_CheckNodeTree
+// DOOM-0093: every child is in range once P_LoadNodes has read them, but a
+// child in range can still name its own node or an ancestor, and then no BSP
+// walk ever finishes -- the renderer and the sight check loop, the mesh
+// builder recurses until the stack is gone. level_bounds.h owns the walk and
+// its own test.
+//
+static void P_CheckNodeTree (void)
+{
+    int		i;
+
+    if (numnodes > 0)
+    {
+	unsigned short*	kids = malloc (numnodes * 2 * sizeof(*kids));
+	unsigned char*	seen = calloc (numnodes, 1);
+	int*		stack = malloc (numnodes * sizeof(*stack));
+	int		tree;
+
+	if (!kids || !seen || !stack)
+	    I_Error ("P_LoadNodes: out of memory checking %d nodes", numnodes);
+
+	for (i=0 ; i<numnodes ; i++)
+	{
+	    kids[i*2] = nodes[i].children[0];
+	    kids[i*2+1] = nodes[i].children[1];
+	}
+
+	tree = LevelBspIsTree (numnodes, kids, seen, stack);
+	free (kids);
+	free (seen);
+	free (stack);
+
+	if (!tree)
+	    I_Error ("P_SetupLevel: the map's BSP nodes do not form a tree");
+    }
+}
+
+
+//
 // P_LoadNodes
 //
 void P_LoadNodes (int lump)
@@ -378,34 +417,7 @@ void P_LoadNodes (int lump)
 	
     Z_Free (data);
 
-    // DOOM-0093: every child is in range now, but a child in range can still
-    // name its own node or an ancestor, and then no BSP walk ever finishes --
-    // the renderer and the sight check loop, the mesh builder recurses until
-    // the stack is gone. level_bounds.h owns the walk and its own test.
-    if (numnodes > 0)
-    {
-	unsigned short*	kids = malloc (numnodes * 2 * sizeof(*kids));
-	unsigned char*	seen = calloc (numnodes, 1);
-	int*		stack = malloc (numnodes * sizeof(*stack));
-	int		tree;
-
-	if (!kids || !seen || !stack)
-	    I_Error ("P_LoadNodes: out of memory checking %d nodes", numnodes);
-
-	for (i=0 ; i<numnodes ; i++)
-	{
-	    kids[i*2] = nodes[i].children[0];
-	    kids[i*2+1] = nodes[i].children[1];
-	}
-
-	tree = LevelBspIsTree (numnodes, kids, seen, stack);
-	free (kids);
-	free (seen);
-	free (stack);
-
-	if (!tree)
-	    I_Error ("P_SetupLevel: the map's BSP nodes do not form a tree");
-    }
+    P_CheckNodeTree ();
 }
 
 
@@ -447,6 +459,8 @@ void P_LoadThings (int lump)
 		break;
 	    }
 	}
+	// id's break leaves the loop, not just the switch: on a non-commercial
+	// IWAD the first DOOM II monster stops every thing after it from loading.
 	if (spawn == false)
 	    break;
 
@@ -644,11 +658,46 @@ void P_LoadBlockMap (int lump)
     blockmapsize = count;
 
     // clear out mobj chains
-    count = sizeof(*blocklinks)* bmapwidth*bmapheight;
-    blocklinks = Z_Malloc (count,PU_LEVEL, 0);
-    memset (blocklinks, 0, count);
+    blocklinks = P_LevelAllocZeroed (bmapwidth*bmapheight, sizeof(*blocklinks),
+				     "blocklinks");
 }
 
+
+
+//
+// P_LoadReject
+// DOOM-0370: P_CheckSight indexes the matrix to (numsectors^2-1)>>3, and a
+// short or zero-length REJECT is ordinary node-builder output rather than
+// an attack. Allocate the size every reader assumes, copy what the lump
+// actually has, and zero-fill the rest -- a zero bit means "visible", the
+// conservative default. Byte-identical for a full-length REJECT.
+//
+static void P_LoadReject (int lump)
+{
+    long long	need = ((long long)numsectors*numsectors + 7) / 8;
+    int		rejectsize;
+    int		lumpsize;
+    byte*	data;
+
+    if (need > (long long)MAXINT)
+	I_Error ("P_SetupLevel: REJECT matrix for %d sectors is too large",
+		 numsectors);
+
+    rejectsize = (int)need;
+    if (rejectsize < 1)
+	rejectsize = 1;	// never ask the zone for a zero-byte block
+
+    rejectmatrix = Z_Malloc (rejectsize, PU_LEVEL, 0);
+    memset (rejectmatrix, 0, rejectsize);
+
+    lumpsize = W_LumpLength (lump);
+    if (lumpsize > 0)
+    {
+	data = W_CacheLumpNum (lump, PU_CACHE);
+	memcpy (rejectmatrix, data,
+		lumpsize < rejectsize ? lumpsize : rejectsize);
+    }
+}
 
 
 //
@@ -845,36 +894,7 @@ P_SetupLevel
     P_LoadNodes (lumpnum+ML_NODES);
     P_LoadSegs (lumpnum+ML_SEGS);
 	
-    // DOOM-0370: P_CheckSight indexes the matrix to (numsectors^2-1)>>3, and a
-    // short or zero-length REJECT is ordinary node-builder output rather than
-    // an attack. Allocate the size every reader assumes, copy what the lump
-    // actually has, and zero-fill the rest -- a zero bit means "visible", the
-    // conservative default. Byte-identical for a full-length REJECT.
-    {
-	long long	need = ((long long)numsectors*numsectors + 7) / 8;
-	int		rejectsize;
-	int		lumpsize;
-	byte*		lump;
-
-	if (need > (long long)MAXINT)
-	    I_Error ("P_SetupLevel: REJECT matrix for %d sectors is too large",
-		     numsectors);
-
-	rejectsize = (int)need;
-	if (rejectsize < 1)
-	    rejectsize = 1;	// never ask the zone for a zero-byte block
-
-	rejectmatrix = Z_Malloc (rejectsize, PU_LEVEL, 0);
-	memset (rejectmatrix, 0, rejectsize);
-
-	lumpsize = W_LumpLength (lumpnum+ML_REJECT);
-	if (lumpsize > 0)
-	{
-	    lump = W_CacheLumpNum (lumpnum+ML_REJECT, PU_CACHE);
-	    memcpy (rejectmatrix, lump,
-		    lumpsize < rejectsize ? lumpsize : rejectsize);
-	}
-    }
+    P_LoadReject (lumpnum+ML_REJECT);
     P_GroupLines ();
 
     bodyqueslot = 0;

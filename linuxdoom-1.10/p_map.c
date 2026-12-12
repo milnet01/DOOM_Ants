@@ -334,16 +334,15 @@ boolean PIT_CheckThing (mobj_t* thing)
 	    (tmthing->target->type == MT_KNIGHT && thing->type == MT_BRUISER)||
 	    (tmthing->target->type == MT_BRUISER && thing->type == MT_KNIGHT) ) )
 	{
-	    // Don't hit same species as originator.
+	    // The shooter's own kind, counting Hell Knight and Baron as one.
+	    // The missile passes through the shooter itself.
 	    if (thing == tmthing->target)
 		return true;
 
+	    // It explodes on the others with no damage; a player's missile
+	    // still hurts other players.
 	    if (thing->type != MT_PLAYER)
-	    {
-		// Explode, but do no damage.
-		// Let players missile other players.
 		return false;
-	    }
 	}
 	
 	if (! (thing->flags & MF_SHOOTABLE) )
@@ -678,6 +677,15 @@ boolean PTR_SlideTraverse (intercept_t* in)
 
 
 
+// The move hit no line, failed after one, or slid three times: try the y half
+// of the move, then the x half.
+static void P_SlideStairStep (mobj_t* mo)
+{
+    if (!P_TryMove (mo, mo->x, mo->y + mo->momy))
+	P_TryMove (mo, mo->x + mo->momx, mo->y);
+}
+
+
 //
 // P_SlideMove
 // The momx / momy move is bad, so try to slide
@@ -696,89 +704,93 @@ void P_SlideMove (mobj_t* mo)
     fixed_t		newx;
     fixed_t		newy;
     int			hitcount;
-		
+
     slidemo = mo;
-    hitcount = 0;
-    
-  retry:
-    if (++hitcount == 3)
-	goto stairstep;		// don't loop forever
 
-    
-    // trace along the three leading corners
-    if (mo->momx > 0)
+    // Each pass slides along the nearest line hit; a slide that is itself
+    // blocked starts another pass.
+    for (hitcount = 1 ; ; hitcount++)
     {
-	leadx = mo->x + mo->radius;
-	trailx = mo->x - mo->radius;
-    }
-    else
-    {
-	leadx = mo->x - mo->radius;
-	trailx = mo->x + mo->radius;
-    }
-	
-    if (mo->momy > 0)
-    {
-	leady = mo->y + mo->radius;
-	traily = mo->y - mo->radius;
-    }
-    else
-    {
-	leady = mo->y - mo->radius;
-	traily = mo->y + mo->radius;
-    }
-		
-    bestslidefrac = FRACUNIT+1;
-	
-    P_PathTraverse ( leadx, leady, leadx+mo->momx, leady+mo->momy,
-		     PT_ADDLINES, PTR_SlideTraverse );
-    P_PathTraverse ( trailx, leady, trailx+mo->momx, leady+mo->momy,
-		     PT_ADDLINES, PTR_SlideTraverse );
-    P_PathTraverse ( leadx, traily, leadx+mo->momx, traily+mo->momy,
-		     PT_ADDLINES, PTR_SlideTraverse );
-    
-    // move up to the wall
-    if (bestslidefrac == FRACUNIT+1)
-    {
-	// the move most have hit the middle, so stairstep
-      stairstep:
-	if (!P_TryMove (mo, mo->x, mo->y + mo->momy))
-	    P_TryMove (mo, mo->x + mo->momx, mo->y);
-	return;
-    }
+	if (hitcount == 3)
+	{
+	    P_SlideStairStep (mo);	// don't loop forever
+	    return;
+	}
 
-    // fudge a bit to make sure it doesn't hit
-    bestslidefrac -= 0x800;	
-    if (bestslidefrac > 0)
-    {
-	newx = FixedMul (mo->momx, bestslidefrac);
-	newy = FixedMul (mo->momy, bestslidefrac);
-	
-	if (!P_TryMove (mo, mo->x+newx, mo->y+newy))
-	    goto stairstep;
-    }
-    
-    // Now continue along the wall.
-    // First calculate remainder.
-    bestslidefrac = FRACUNIT-(bestslidefrac+0x800);
-    
-    if (bestslidefrac > FRACUNIT)
-	bestslidefrac = FRACUNIT;
-    
-    if (bestslidefrac <= 0)
-	return;
-    
-    tmxmove = FixedMul (mo->momx, bestslidefrac);
-    tmymove = FixedMul (mo->momy, bestslidefrac);
+	// trace along the three leading corners
+	if (mo->momx > 0)
+	{
+	    leadx = mo->x + mo->radius;
+	    trailx = mo->x - mo->radius;
+	}
+	else
+	{
+	    leadx = mo->x - mo->radius;
+	    trailx = mo->x + mo->radius;
+	}
 
-    P_HitSlideLine (bestslideline);	// clip the moves
+	if (mo->momy > 0)
+	{
+	    leady = mo->y + mo->radius;
+	    traily = mo->y - mo->radius;
+	}
+	else
+	{
+	    leady = mo->y - mo->radius;
+	    traily = mo->y + mo->radius;
+	}
 
-    mo->momx = tmxmove;
-    mo->momy = tmymove;
-		
-    if (!P_TryMove (mo, mo->x+tmxmove, mo->y+tmymove))
-    {
-	goto retry;
+	bestslidefrac = FRACUNIT+1;
+
+	P_PathTraverse ( leadx, leady, leadx+mo->momx, leady+mo->momy,
+			 PT_ADDLINES, PTR_SlideTraverse );
+	P_PathTraverse ( trailx, leady, trailx+mo->momx, leady+mo->momy,
+			 PT_ADDLINES, PTR_SlideTraverse );
+	P_PathTraverse ( leadx, traily, leadx+mo->momx, traily+mo->momy,
+			 PT_ADDLINES, PTR_SlideTraverse );
+
+	// move up to the wall
+	if (bestslidefrac == FRACUNIT+1)
+	{
+	    // the move most have hit the middle, so stairstep
+	    P_SlideStairStep (mo);
+	    return;
+	}
+
+	// fudge a bit to make sure it doesn't hit
+	bestslidefrac -= 0x800;
+	if (bestslidefrac > 0)
+	{
+	    newx = FixedMul (mo->momx, bestslidefrac);
+	    newy = FixedMul (mo->momy, bestslidefrac);
+
+	    if (!P_TryMove (mo, mo->x+newx, mo->y+newy))
+	    {
+		P_SlideStairStep (mo);
+		return;
+	    }
+	}
+
+	// Now continue along the wall.
+	// First calculate remainder.
+	bestslidefrac = FRACUNIT-(bestslidefrac+0x800);
+
+	if (bestslidefrac > FRACUNIT)
+	    bestslidefrac = FRACUNIT;
+
+	if (bestslidefrac <= 0)
+	    return;
+
+	tmxmove = FixedMul (mo->momx, bestslidefrac);
+	tmymove = FixedMul (mo->momy, bestslidefrac);
+
+	P_HitSlideLine (bestslideline);	// clip the moves
+
+	mo->momx = tmxmove;
+	mo->momy = tmymove;
+
+	if (P_TryMove (mo, mo->x+tmxmove, mo->y+tmymove))
+	    return;
     }
 }
 
@@ -798,9 +810,21 @@ fixed_t		attackrange;
 
 fixed_t		aimslope;
 
-// slopes to top and bottom of target
-extern fixed_t	topslope;
-extern fixed_t	bottomslope;	
+// Slopes to the top and bottom of what PTR_AimTraverse may aim at, narrowed by
+// each opening the aim passes. p_sight.c has its own pair.
+static fixed_t	topslope;
+static fixed_t	bottomslope;
+
+
+// Does a shot or an aim stop at this line? A one sided line, or one flagged
+// two sided with no back sector. The map loader and save loader clear
+// ML_TWOSIDED on a line with no back sidedef (DOOM-0523); the backsector test
+// still keeps a NULL out of the callers' dereferences if anything sets the
+// flag again (DOOM-0399).
+static boolean P_LineIsWall (const line_t* li)
+{
+    return !(li->flags & ML_TWOSIDED) || !li->backsector;
+}
 
 
 //
@@ -821,10 +845,7 @@ PTR_AimTraverse (intercept_t* in)
     {
 	li = in->d.line;
 	
-	// The map loader and save loader clear ML_TWOSIDED on a line with no
-	// back sidedef (DOOM-0523); the backsector test still keeps a NULL
-	// out of the dereference below if anything sets the flag again.
-	if ( !(li->flags & ML_TWOSIDED) || !li->backsector )
+	if (P_LineIsWall (li))
 	    return false;		// stop
 	
 	// Crosses a two sided line.
@@ -892,6 +913,39 @@ PTR_AimTraverse (intercept_t* in)
 
 
 //
+// P_ShotHitsLine
+// A shot stopped at a line: puff a little short of it, unless it hit the sky.
+//
+static void P_ShotHitsLine (intercept_t* in, line_t* li)
+{
+    fixed_t		x;
+    fixed_t		y;
+    fixed_t		z;
+    fixed_t		frac;
+
+    // position a bit closer
+    frac = in->frac - FixedDiv (4*FRACUNIT,attackrange);
+    x = trace.x + FixedMul (trace.dx, frac);
+    y = trace.y + FixedMul (trace.dy, frac);
+    z = shootz + FixedMul (aimslope, FixedMul(frac, attackrange));
+
+    if (li->frontsector->ceilingpic == skyflatnum)
+    {
+	// don't shoot the sky!
+	if (z > li->frontsector->ceilingheight)
+	    return;
+	
+	// it's a sky hack wall
+	if	(li->backsector && li->backsector->ceilingpic == skyflatnum)
+	    return;
+    }
+
+    // Spawn bullet puffs.
+    P_SpawnPuff (x,y,z);
+}
+
+
+//
 // PTR_ShootTraverse
 //
 boolean PTR_ShootTraverse (intercept_t* in)
@@ -917,9 +971,11 @@ boolean PTR_ShootTraverse (intercept_t* in)
 	if (li->special)
 	    P_ShootSpecialLine (shootthing, li);
 
-	// No back sector (DOOM-0399): a wall, as in PTR_AimTraverse.
-	if ( !(li->flags & ML_TWOSIDED) || !li->backsector )
-	    goto hitline;
+	if (P_LineIsWall (li))
+	{
+	    P_ShotHitsLine (in, li);
+	    return false;		// don't go any farther
+	}
 	
 	// crosses a two sided line
 	P_LineOpening (li);
@@ -930,44 +986,24 @@ boolean PTR_ShootTraverse (intercept_t* in)
 	{
 	    slope = FixedDiv (openbottom - shootz , dist);
 	    if (slope > aimslope)
-		goto hitline;
+	    {
+		P_ShotHitsLine (in, li);
+		return false;
+	    }
 	}
 		
 	if (li->frontsector->ceilingheight != li->backsector->ceilingheight)
 	{
 	    slope = FixedDiv (opentop - shootz , dist);
 	    if (slope < aimslope)
-		goto hitline;
+	    {
+		P_ShotHitsLine (in, li);
+		return false;
+	    }
 	}
 
 	// shot continues
 	return true;
-	
-	
-	// hit line
-      hitline:
-	// position a bit closer
-	frac = in->frac - FixedDiv (4*FRACUNIT,attackrange);
-	x = trace.x + FixedMul (trace.dx, frac);
-	y = trace.y + FixedMul (trace.dy, frac);
-	z = shootz + FixedMul (aimslope, FixedMul(frac, attackrange));
-
-	if (li->frontsector->ceilingpic == skyflatnum)
-	{
-	    // don't shoot the sky!
-	    if (z > li->frontsector->ceilingheight)
-		return false;
-	    
-	    // it's a sky hack wall
-	    if	(li->backsector && li->backsector->ceilingpic == skyflatnum)
-		return false;		
-	}
-
-	// Spawn bullet puffs.
-	P_SpawnPuff (x,y,z);
-	
-	// don't go any farther
-	return false;	
     }
     
     // shoot a thing

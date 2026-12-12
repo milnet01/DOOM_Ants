@@ -37,8 +37,10 @@ rcsid[] __attribute__((used)) = "$Id: p_sight.c,v 1.3 1997/01/28 22:08:28 b1 Exp
 // P_CheckSight
 //
 fixed_t		sightzstart;		// eye z of looker
-fixed_t		topslope;
-fixed_t		bottomslope;		// slopes to top and bottom of target
+// Slopes from the eye to the top and bottom of the target, narrowed by each
+// opening the trace passes. PTR_AimTraverse (p_map.c) has its own pair.
+static fixed_t	sighttopslope;
+static fixed_t	sightbottomslope;
 
 divline_t	strace;			// from t1 to t2
 fixed_t		t2x;
@@ -117,8 +119,8 @@ boolean P_CrossSubsector (int num)
     subsector_t*	sub;
     sector_t*		front;
     sector_t*		back;
-    fixed_t		opentop;
-    fixed_t		openbottom;
+    fixed_t		top;		// the opening through this line
+    fixed_t		bottom;
     divline_t		divl;
     vertex_t*		v1;
     vertex_t*		v2;
@@ -191,37 +193,37 @@ boolean P_CrossSubsector (int num)
 	// possible occluder
 	// because of ceiling height differences
 	if (front->ceilingheight < back->ceilingheight)
-	    opentop = front->ceilingheight;
+	    top = front->ceilingheight;
 	else
-	    opentop = back->ceilingheight;
+	    top = back->ceilingheight;
 
 	// because of floor height differences
 	if (front->floorheight > back->floorheight)
-	    openbottom = front->floorheight;
+	    bottom = front->floorheight;
 	else
-	    openbottom = back->floorheight;
+	    bottom = back->floorheight;
 		
 	// quick test for totally closed doors
-	if (openbottom >= opentop)	
+	if (bottom >= top)	
 	    return false;		// stop
 	
 	frac = P_InterceptVector (&strace, &divl);
 		
 	if (front->floorheight != back->floorheight)
 	{
-	    slope = FixedDiv (openbottom - sightzstart , frac);
-	    if (slope > bottomslope)
-		bottomslope = slope;
+	    slope = FixedDiv (bottom - sightzstart , frac);
+	    if (slope > sightbottomslope)
+		sightbottomslope = slope;
 	}
 		
 	if (front->ceilingheight != back->ceilingheight)
 	{
-	    slope = FixedDiv (opentop - sightzstart , frac);
-	    if (slope < topslope)
-		topslope = slope;
+	    slope = FixedDiv (top - sightzstart , frac);
+	    if (slope < sighttopslope)
+		sighttopslope = slope;
 	}
 		
-	if (topslope <= bottomslope)
+	if (sighttopslope <= sightbottomslope)
 	    return false;		// stop				
     }
     // passed the subsector ok
@@ -242,6 +244,8 @@ boolean P_CrossBSPNode (int bspnum)
 
     if (bspnum & NF_SUBSECTOR)
     {
+	// -1 is P_CheckSightTrace's numnodes-1 on a map with no nodes: its one
+	// subsector is the whole map.
 	if (bspnum == -1)
 	    return P_CrossSubsector (0);
 	else
@@ -297,8 +301,8 @@ P_CheckSightTrace
     validcount++;
 
     sightzstart = z1;
-    topslope    = zTop - sightzstart;
-    bottomslope = zBot - sightzstart;
+    sighttopslope    = zTop - sightzstart;
+    sightbottomslope = zBot - sightzstart;
 
     strace.x  = x1;
     strace.y  = y1;
