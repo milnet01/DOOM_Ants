@@ -882,7 +882,8 @@ boolean HU_Responder(event_t *ev)
 	    // fprintf(stderr, "got here\n");
 	    macromessage = chat_macros[c];
 	    
-	    // kill last message with a '\n'
+	    // An Enter first ends any line this player was part-way through, so
+	    // receivers show it on its own and the macro starts a fresh line.
 	    HU_queueChatChar(KEY_ENTER); // DEBUG!!!
 	    
 	    // send the macro message
@@ -892,8 +893,8 @@ boolean HU_Responder(event_t *ev)
 	    
 	    // leave chat mode and notify that it was sent
 	    chat_on = false;
-	    // DOOM-0250: a macro comes from ~/.doomrc and can be longer than
-	    // lastmessage; strcpy wrote past the buffer.
+	    // A macro comes from ~/.doomrc and can be longer than lastmessage, so the
+	    // copy is bounded.
 	    HU_CopyMessage(lastmessage, sizeof lastmessage, chat_macros[c]);
 	    plr->message = lastmessage;
 	    eatkey = true;

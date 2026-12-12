@@ -201,7 +201,7 @@ void F_StartFinale (void)
       // Indeterminate.
       default:
 	S_ChangeMusic(mus_read_m, true);
-	finaleflat = "F_SKY1"; // Not used anywhere else.
+	finaleflat = "F_SKY1";
 	finaletext = c1text;  // FIXME - other text, music?
 	break;
     }
@@ -674,6 +674,8 @@ F_DrawPatchCol
 //
 // F_BunnyScroll
 //
+#define PFUBWIDTH	320	// width of the PFUB1 and PFUB2 patches
+
 void F_BunnyScroll (void)
 {
     int		scrolled;
@@ -689,20 +691,20 @@ void F_BunnyScroll (void)
 
     V_MarkRect (0, 0, SCREENWIDTH, SCREENHEIGHT);
 
-    scrolled = 320 - (finalecount-230)/2;
-    if (scrolled > 320)
-	scrolled = 320;
+    scrolled = PFUBWIDTH - (finalecount-230)/2;
+    if (scrolled > PFUBWIDTH)
+	scrolled = PFUBWIDTH;
     if (scrolled < 0)
 	scrolled = 0;
 
-    // Render the scrolling scene into the logical 320-wide scratch (the 320
-    // constants are the patch width, in logical space) (DOOM-0027).
+    // PFUB1 and PFUB2 sit side by side, each PFUBWIDTH wide; render the visible
+    // ORIGWIDTH of them into the logical scratch.
     for ( x=0 ; x<ORIGWIDTH ; x++)
     {
-	if (x+scrolled < 320)
+	if (x+scrolled < PFUBWIDTH)
 	    F_DrawPatchCol (x, p1, x+scrolled);
 	else
-	    F_DrawPatchCol (x, p2, x+scrolled - 320);
+	    F_DrawPatchCol (x, p2, x+scrolled - PFUBWIDTH);
     }
 
     // 2x-blit the scratch onto the physical screen (each pixel -> a HIRES block).

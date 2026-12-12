@@ -33,8 +33,9 @@
 // malformed value -- in which case *out is 0 rather than indeterminate, so a
 // caller that ignores the return still cannot propagate stack garbage.
 //
-// "0x" selects hex, matching what M_SaveDefaults writes for key bindings.
-// Everything else goes through %i, which accepts decimal and octal.
+// "0x" selects hex, for a hand-edited file; M_WriteDefaults writes every
+// integer in decimal. Everything else goes through %i, which accepts decimal
+// and octal.
 static inline int ConfigParseInt (const char* text, int* out)
 {
     unsigned int	hex;

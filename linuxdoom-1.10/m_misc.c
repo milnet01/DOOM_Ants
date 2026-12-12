@@ -820,7 +820,7 @@ WritePCXfile
 
     pcx->manufacturer = 0x0a;		// PCX id
     pcx->version = 5;			// 256 color
-    pcx->encoding = 1;			// uncompressed
+    pcx->encoding = 1;			// RLE; the pack loop below writes runs of one
     pcx->bits_per_pixel = 8;		// 256 color
     pcx->xmin = 0;
     pcx->ymin = 0;

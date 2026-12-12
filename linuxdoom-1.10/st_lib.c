@@ -83,13 +83,10 @@ STlib_initNum
 
 
 // 
-// A fairly efficient way to draw a number
-//  based on differences from the old number.
-// Note: worth the trouble?
-//
-// DOOM-0453: it does not do that. It always erases and redraws; oldnum is
-// recorded and never compared, and `refresh` is unused. STlib_updateNum
-// calls it whenever the number is on.
+// Draws the number right-aligned, its last digit ending at n->x, after
+// erasing its whole field from the BG buffer. It always erases and redraws:
+// oldnum is recorded but never compared, and refresh is unused.
+// STlib_updateNum calls it whenever the number is on.
 //
 void
 STlib_drawNum

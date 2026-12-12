@@ -1381,12 +1381,6 @@ extern int	rb_display_height(void);
 extern int	mt_font_ready(void);		// DOOM-0211: the live presenter baked the font
 extern int	rb_rtdebug;			// r_vulkan.cpp: RT view/debug mode (6 = RT on, 0 = off)
 
-// DOOM-0206 v2: decode the real menu skull (M_SKULL1) to a brightened RGBA buffer for
-// the crisp cursor. Cached; returns NULL on failure. w*h*4 bytes, straight alpha (0 =
-// transparent where the patch has no post). r_vulkan uploads it as the cursor texture.
-// Plain C (this TU is compiled as C); r_vulkan.cpp declares it extern "C" to link.
-// Column walk mirrors V_DrawPatch (v_video.c): post source = column+3, next post =
-// column + column->length + 4.
 // Decode a WAD patch lump to a straight-alpha RGBA buffer via PLAYPAL, optionally
 // brightening every colour by brightPct/100 (clamped). brightPct=100 = no brighten
 // (the lump keeps its own colours). Caller owns the returned malloc'd buffer.
@@ -1435,6 +1429,9 @@ static unsigned char* M_DecodePatchRGBA(const char* lump, int brightPct, int* ou
     return rgba;
 }
 
+// The crisp menu cursor: M_SKULL1 decoded once, brightened, and cached.
+// i_video.c and r_vulkan.cpp upload it as the cursor texture; r_vulkan.cpp
+// declares it extern "C" (this file is compiled as C).
 const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h)
 {
     static unsigned char* cache = NULL;
@@ -2153,16 +2150,10 @@ static void M_DrawCrispMenu(menu_t* menu)
 	}
     }
 
-    // Skull cursor. The crisp rows are display-pixel; V_DrawPatchDirect draws in the 320x200
-    // virtual canvas that the paletted 2D overlay maps to full display (same convention as
-    // rb_menu_safe_bottom), so map the selected row's display-Y centre back to virtual Y (skull
-    // art ~16 tall -> -8 to centre it) and its X to just left of the label column. Chunky
-    // beside the crisp text -- the user asked to keep the skull, not to make it crisp. Under
-    // scrolling the cursor's VISUAL row is (selPos - scrollTop), which is inside [0, winRows)
-    // because scrollTop is clamped from selPos -- but only when winRows > 0. When winRows == 0
-    // (maxRows==0: not even one row fits above the HUD-safe bound) no row was drawn for the
-    // cursor to sit on, so the skull must not draw either (L5 review fix 2: it used to draw
-    // unconditionally and could land well below the HUD-safe bound).
+    // Skull cursor, only when a row was drawn for it to sit on: winRows == 0
+    // means not even one row fits above the HUD-safe bound. Its visual row is
+    // selPos - scrollTop, inside [0, winRows) because scrollTop is clamped from
+    // selPos.
     if (winRows > 0)
     {
 	int rowTopY = rowsTopY + (selPos - scrollTop) * rowStride;
@@ -3802,11 +3793,8 @@ void M_DevMenuFromArgv (void)
 
 //
 // M_Drawer
-// Called after the view has been rendered,
-// but before it has been blitted.
-//
-//
-// DOOM-0206 (L3): true when the active menu draws with the crisp display-pixel skin (which
+// M_MenuIsCrisp
+// True when the active menu draws with the crisp display-pixel skin (which
 // owns its own dim + rows + skull).
 //
 static int M_MenuIsCrisp(void)
@@ -3828,20 +3816,17 @@ static int M_MenuIsCrisp(void)
 // currentMenu->y, so a single bias on that field slides the whole menu up as a
 // unit (M_Drawer applies it, then restores). This returns how far up to bias.
 //
-// The overrun the spec cites lives in the routine-drawn menus: a status==2 item
-// draws its slider on the row BELOW its label (M_DrawThermo at LINEHEIGHT*(idx+1)),
-// so it occupies TWO rows -- e.g. Options' Sound Volume row (soundvol=7) lands at
-// y+16*7=172, below the 168 status-bar top in-game. Budget
-// the extra row per thermo or a slider can still land in the HUD band.
+// A status==2 item draws its slider on the row BELOW its label (M_DrawThermo
+// at LINEHEIGHT*(idx+1)), so it occupies two rows; the budget counts that
+// extra row, or a slider could still land in the HUD band.
 //
 // The bound is ST_Y (=ORIGHEIGHT-ST_HEIGHT=168) whenever the status bar is drawn
-// (in a level: DOOM-0148 always draws it), else the full ORIGHEIGHT (200). Every
-// classic menu's ROWS fit above the bound once shifted, so plain shift-to-fit
-// suffices -- no per-menu scroll window is needed (spec 7 L6's fallback path is
-// unreachable for the current menus). NOTE: this budgets the menuitem ROWS only; a
-// routine that draws a header ABOVE currentMenu->y (as M_DrawRendererMenu once did)
-// is NOT in the budget and would clip off the top once shifted -- so such headers
-// were dropped from the tall menus (see M_DrawRendererMenu).
+// (in a level: DOOM-0148 always draws it), else the full ORIGHEIGHT (200).
+// Shift-to-fit is enough for every classic menu but the developer menu, which
+// is too tall and places itself with its own scroll window (M_DrawDevMenu).
+// This budgets the menuitem ROWS only: a header drawn ABOVE currentMenu->y
+// would clip off the top once shifted, so the tall menus draw none (see
+// M_DrawRendererMenu).
 //
 static int M_ClassicMenuShift(void)
 {
@@ -3862,6 +3847,11 @@ static int M_ClassicMenuShift(void)
     return shift + 2;                    // a small margin below the exact bound
 }
 
+//
+// M_Drawer
+// Called after the view has been rendered,
+// but before it has been blitted.
+//
 void M_Drawer (void)
 {
     static short	x;
@@ -3875,14 +3865,11 @@ void M_Drawer (void)
 
     inhelpscreens = false;
 
-    // DOOM-0206 (final review fix, Finding 2): default the gate off on every call. The present
-    // path's FlushMenuText only resets it to 0 after actually flushing a queued dim/text batch,
-    // but that flush is skipped whenever the swapchain present early-returns on
-    // VK_ERROR_OUT_OF_DATE_KHR (window resize/minimize) -- so a menu that was open on such a
-    // skipped frame could leave the gate armed for one extra frame even after closing. Clearing
-    // it here, before any early return or draw decision, means only a frame that actually draws
-    // the crisp VideoDef skin (below) re-arms it -- every other path (message prompt, no menu,
-    // classic-path bitmap menu) leaves it off.
+    // Default the gate off on every call. FlushMenuText resets it only after it
+    // flushes a batch, and that flush is skipped when the present early-returns on
+    // VK_ERROR_OUT_OF_DATE_KHR (resize or minimise), which could leave it armed
+    // for a frame after the menu closed. Only a frame that queues crisp drawing
+    // -- a crisp menu, or the Game Select skull below -- re-arms it.
     rb_menu_text_active = 0;
 
     // Horiz. & Vertically center string and print it.
@@ -3915,7 +3902,7 @@ void M_Drawer (void)
     if (!menuactive)
 	return;
 
-    // DOOM-0206 (v2 §4.6): a crisp 3D-tier menu draws itself entirely in display pixels --
+    // DOOM-0206 (v2 §4.6): a crisp menu (any tier; M_MenuIsCrisp) draws itself in display pixels --
     // dim, title, rows, values, sliders AND skull -- via M_DrawCrispMenu, which doesn't align
     // with the generic 320x200 patch/skull loop below. So for a crisp menu we draw it and
     // return, skipping that loop. We call M_DrawCrispMenu(currentMenu) directly, NOT
@@ -3933,16 +3920,12 @@ void M_Drawer (void)
 	return;
     }
 
-    // DOOM-0206 (final review fix, Finding 1): classic bitmap menus (Options/Main/Load/Save/
-    // Sound/...) draw straight into screens[0] a few lines below, via the generic patch loop.
-    // A dim quad, by contrast, is queued into g.textVerts and flushed by FlushMenuText AFTER
-    // screens[0] is composited in the present path -- so queuing one here would land ON TOP of
-    // the classic menu (darkening it), not behind it, which is the opposite of "dim behind the
-    // classic menus". Only the crisp VideoDef skin (handled above, which queues its own dim
-    // before its own text in the SAME batch, so the ordering works out) gets a dim. Classic-path
-    // menus under Solid/Ultra therefore stay undimmed here -- exactly like Classic -- and the
-    // gate (cleared at the top of this function) stays 0, so FlushMenuText's early-return skips
-    // the draw entirely. Their HUD-safe shift below still applies under every tier.
+    // Classic bitmap menus draw straight into screens[0] below. A dim quad is
+    // queued into g.textVerts and flushed by FlushMenuText AFTER screens[0] is
+    // composited, so a dim queued here would land on top of the menu, not behind
+    // it. Only crisp menus (above), which queue their dim before their text in the
+    // same batch, get one; classic-path menus stay undimmed under every tier. The
+    // gate stays 0 here unless the Game Select skull below arms it.
 
     // DOOM-0206 (L6): slide the whole classic menu up so no element overruns the
     // status-bar band (INV-2). Bias currentMenu->y -- which every element (the

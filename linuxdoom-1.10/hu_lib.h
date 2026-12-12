@@ -122,7 +122,7 @@ void	HUlib_eraseTextLine(hu_textline_t *l);
 // Scrolling Text window widget routines
 //
 
-// ?
+// sets up a scrolling text widget of h lines at (x, y)
 void
 HUlib_initSText
 ( hu_stext_t*	s,
@@ -136,7 +136,7 @@ HUlib_initSText
 // add a new line
 void HUlib_addLineToSText(hu_stext_t* s);  
 
-// ?
+// starts a new line holding prefix (if any), then msg
 void
 HUlib_addMessageToSText
 ( hu_stext_t*	s,

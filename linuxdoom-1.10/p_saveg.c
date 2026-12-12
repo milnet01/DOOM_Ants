@@ -51,7 +51,7 @@ byte*		save_max;
 
 
 //
-// P_SaveNeed / P_SaveNeedAligned — DOOM-0255.
+// P_SaveNeed / P_SaveNeedAligned
 //
 // Every read in the load path goes through one of these first, so the file's own
 // extent bounds the cursor rather than the structures the file claims to hold.
@@ -62,12 +62,8 @@ byte*		save_max;
 // it pads is part of the on-disk layout. Padding where vanilla did not would
 // shift the cursor and make every existing .dsg unreadable.
 //
-// DOOM-0399: pad is passed THROUGH to SaveFits rather than folded into count.
-// Forming `pad + count` here is precisely the addition SaveFits was written to
-// avoid, and doing it one line before calling with pad = 0 left that function's
-// documented overflow property true of no shipping caller -- the tested function
-// and the used function were not the same function. The sum cannot wrap for
-// today's callers, which is why this was safe; it is not why it was right.
+// pad is passed through to SaveFits, not added to count here, so the sum
+// SaveFits guards against overflow is formed only inside it.
 static void P_SaveNeedPadded (size_t pad, size_t count, const char* what)
 {
     size_t	left = (size_t)(save_end - save_p);
@@ -96,17 +92,14 @@ void P_SaveNeedAligned (size_t count, const char* what)
 
 
 //
-// P_SaveRoom / P_SaveRoomAligned — DOOM-0374.
+// P_SaveRoom / P_SaveRoomAligned
 //
 // The write side's mirror of P_SaveNeed, keeping the same invariant: save_p
 // never moves past save_max, because nothing advances it that has not been asked
-// for here. Vanilla's only check ran in G_DoSaveGame once the whole archive had
-// been written, so it reported an overrun of the Z_Malloc block that had already
-// happened — and the damage stays inside mainzone, where testing.md's savegame
-// section says ASAN cannot see it.
+// for here.
 //
-// DOOM-0421: a write that does not fit grows the buffer instead of refusing, so
-// a large modern PWAD, whose thinkers alone run past SAVEGAMESIZE, still saves.
+// A write that does not fit grows the buffer instead of refusing, so a large
+// modern PWAD, whose thinkers alone run past SAVEGAMESIZE, still saves.
 // The buffer is malloc'd rather than zone-allocated because the whole zone heap
 // is a few megabytes and holds the level too. Growing moves the buffer, so no
 // caller may hold a pointer into it across one of these calls: each takes its
@@ -114,7 +107,7 @@ void P_SaveNeedAligned (size_t count, const char* what)
 // before taking its short* cursor. The padding survives the move because
 // malloc's alignment is a multiple of the 4 bytes SavePadBytes aligns to.
 //
-// DOOM-0399: pad passed through rather than folded, as on the read side above.
+// pad is passed through, not added to count, as on the read side above.
 static void P_SaveRoomPadded (size_t pad, size_t count, const char* what)
 {
     size_t	left = (size_t)(save_max - save_p);
@@ -747,11 +740,9 @@ void P_ArchiveSpecials (void)
 
 
 //
-// P_UnArchiveSpecials
-//
-//
 // P_SectorFromSave
-// DOOM-0254: a savegame stores each special's sector as a bare index and the
+//
+// A savegame stores each special's sector as a bare index and the
 // loader turns it straight back into a pointer. The file is user data (and may
 // have been written by a different level), so range-check before dereferencing.
 //
@@ -766,6 +757,9 @@ static sector_t* P_SectorFromSave (const void* stored)
 }
 
 
+//
+// P_UnArchiveSpecials
+//
 void P_UnArchiveSpecials (void)
 {
     byte		tclass;

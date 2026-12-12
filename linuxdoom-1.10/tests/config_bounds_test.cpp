@@ -31,7 +31,7 @@ int main()
     check(ConfigParseInt("-1", &v) != 0 && v == -1,
           "a negative parses -- -1 is the legal \"unbound\" mouse/joy button");
     check(ConfigParseInt("0x1d", &v) != 0 && v == 0x1d,
-          "hex parses, which is how key bindings are written");
+          "hex parses, for a hand-edited config");
     check(ConfigParseInt("0xFF", &v) != 0 && v == 255, "upper-case hex parses");
 
     // ---- ConfigParseInt: values that are not ----

@@ -513,8 +513,9 @@ void AM_clearMarks(void)
 }
 
 //
-// should be called at the start of every level
-// right now, i figure it out myself
+// Resets the automap for a new level: marks, map bounds and the starting
+// zoom. AM_Start calls it when the map or episode has changed since the
+// automap was last opened.
 //
 void AM_LevelInit(void)
 {
@@ -570,7 +571,7 @@ void AM_Start (void)
 }
 
 //
-// set the window scale to the maximum size
+// Zoom fully out: min_scale_mtof, at which the whole map fits the window.
 //
 void AM_minOutWindowScale(void)
 {
@@ -580,7 +581,7 @@ void AM_minOutWindowScale(void)
 }
 
 //
-// set the window scale to the minimum size
+// Zoom fully in: max_scale_mtof.
 //
 void AM_maxOutWindowScale(void)
 {
@@ -1267,8 +1268,8 @@ void AM_drawMarks(void)
 	{
 	    //      w = SHORT(marknums[i]->width);
 	    //      h = SHORT(marknums[i]->height);
-	    w = 5; // because something's wrong with the wad, i guess
-	    h = 6; // because something's wrong with the wad, i guess
+	    w = 5; // a fixed box, not the patch's own size; the stock
+	    h = 6; // AMMNUM glyphs are at most 3x5, so it covers them
 	    fx = CXMTOF(markpoints[i].x);
 	    fy = CYMTOF(markpoints[i].y);
 	    if (fx >= f_x && fx <= f_w - w && fy >= f_y && fy <= f_h - h)

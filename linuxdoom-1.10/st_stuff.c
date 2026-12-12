@@ -775,10 +775,10 @@ int ST_calcPainOffset(void)
 
 
 //
-// This is a not-very-pretty routine which handles
-//  the face states and their timing.
-// the precedence of expressions is:
-//  dead > evil grin > turned head > straight ahead
+// Picks the status-bar face and how long to hold it. A check runs only while
+// nothing of higher priority holds the face; from highest:
+//  dead > evil grin (new weapon) > hurt by another > hurt by yourself >
+//  rapid fire > god mode or invulnerability > looking around (the default)
 //
 void ST_updateFaceWidget(void)
 {
@@ -989,7 +989,7 @@ void ST_updateWidgets(void)
 	    keyboxes[i] = i+3;
     }
 
-    // refresh everything if this is him coming back to life
+    // pick the face for this tic
     ST_updateFaceWidget();
 
     // used by the w_armsbg widget
@@ -1167,7 +1167,7 @@ void ST_loadGraphics(void)
     }
 
     // Load percent key.
-    //Note: why not load STMINUS here, too?
+    // (The minus sign, STTMINUS, is loaded by STlib_init.)
     tallpercent = (patch_t *) W_CacheLumpName("STTPRCNT", PU_STATIC);
 
     // key cards

@@ -58,22 +58,11 @@ rcsid[] __attribute__((used)) = "$Id: wi_stuff.c,v 1.7 1997/02/03 22:45:13 b1 Ex
 
 
 //
-// Different vetween registered DOOM (1994) and
-//  Ultimate DOOM - Final edition (retail, 1995?).
-// This is supposedly ignored for commercial
-//  release (aka DOOM II), which had 34 maps
-//  in one episode. So there.
+// NUMEPISODES and NUMMAPS size the DOOM and Ultimate DOOM tables: up to four
+// episodes of nine maps. DOOM II (commercial) has one episode of 32 maps and
+// uses NUMCMAPS instead.
 #define NUMEPISODES	4
 #define NUMMAPS		9
-
-
-// in tics
-//U #define PAUSELEN		(TICRATE*2) 
-//U #define SCORESTEP		100
-//U #define ANIMPERIOD		32
-// pixel distance from "(YOU)" to "PLAYER N"
-//U #define STARDIST		10 
-//U #define WK 1
 
 
 // GLOBAL LOCATIONS
@@ -297,7 +286,6 @@ static anim_t *anims[NUMEPISODES] =
 
 // in seconds
 #define SHOWNEXTLOCDELAY	4
-//#define SHOWLASTLOCDELAY	SHOWNEXTLOCDELAY
 
 
 // used to accelerate or skip a stage
@@ -402,9 +390,6 @@ void WI_unloadData(void);	// WI_loadData calls it before WI_End's own declaratio
 //
 
 // slam background
-// UNUSED static unsigned char *background=0;
-
-
 void WI_slamBackground(void)
 {
     memcpy(screens[0], screens[1], SCREENWIDTH * SCREENHEIGHT);
@@ -827,8 +812,6 @@ int WI_fragSum(int playernum)
 	
     // JDC hack - negative frags.
     frags -= plrs[playernum].frags[playernum];
-    // UNUSED if (frags < 0)
-    // 	frags = 0;
 
     return frags;
 }
@@ -1079,11 +1062,9 @@ void WI_initNetgameStats(void)
 
     cnt_pause = TICRATE;
 
-    // DOOM-0403: dofrags is a static and this loop accumulates INTO it, so
-    // without the reset it only ever grows. One frag anywhere in the session
-    // left the frags column and its narrower layout (NG_STATSX) switched on for
-    // every later level, including ones where nobody fragged anyone. Vanilla
-    // behaviour; the intent is plainly "does THIS level have frags".
+    // dofrags is a static the loop below adds into, so reset it each level:
+    // it says whether THIS level has frags (it picks the frags column and
+    // the NG_STATSX layout).
     dofrags = 0;
 
     for (i=0 ; i<MAXPLAYERS ; i++)
@@ -1568,18 +1549,6 @@ void WI_loadData(void)
     // full-width copy carries it. No-op at 4:3 (WIDESCREENDELTA == 0).
     V_ExtendSides(1);
 
-
-    // UNUSED unsigned char *pic = screens[1];
-    // if (gamemode == commercial)
-    // {
-    // darken the background image
-    // while (pic != screens[1] + SCREENHEIGHT*SCREENWIDTH)
-    // {
-    //   *pic = colormaps[256*25 + *pic];
-    //   pic++;
-    // }
-    //}
-
     if (gamemode == commercial)
     {
 	NUMCMAPS = 32;								
@@ -1772,8 +1741,6 @@ void WI_unloadData(void)
     Z_ChangeTag(victims, PU_CACHE);
     Z_ChangeTag(killers, PU_CACHE);
     Z_ChangeTag(total, PU_CACHE);
-    //  Z_ChangeTag(star, PU_CACHE);
-    //  Z_ChangeTag(bstar, PU_CACHE);
     
     for (i=0 ; i<MAXPLAYERS ; i++)
 	Z_ChangeTag(p[i], PU_CACHE);
@@ -1811,13 +1778,10 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
 
     wbs = wbstartstruct;
 
-    // DOOM-0254: this guard read `#ifdef RANGECHECKING` (the project's macro is
-    // RANGECHECK) around an RNGCHECK() that is defined nowhere, so it has never
-    // compiled. The fields it meant to guard index real arrays — epsd indexes
-    // lnodes[]/anims[], last/next index lnames[] (32 entries in commercial, 9
-    // otherwise), pnum indexes plyr[] — and they follow gamemap, so a PWAD with
-    // MAP33+ walks off the end. The intermission is cosmetic, so clamp rather
-    // than abort.
+    // These fields index real arrays -- epsd indexes lnodes[]/anims[], last/next
+    // index lnames[] (32 entries in commercial, 9 otherwise), pnum indexes
+    // plyr[] -- and they follow gamemap, so a PWAD with MAP33+ would walk off
+    // the end. The intermission is cosmetic, so clamp rather than abort.
     if (gamemode == commercial)
     {
 	if (wbs->last < 0)	wbs->last = 0;
