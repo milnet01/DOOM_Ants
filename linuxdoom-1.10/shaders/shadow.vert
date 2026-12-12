@@ -19,20 +19,13 @@ layout(push_constant) uniform Push {
     int  numFlat;
 } pc;
 
-layout(location = 0) in vec3  inPos;
-layout(location = 1) in vec3  inNormal;   // unused; binding layout must match mesh.vert
-layout(location = 2) in vec2  inUV;
-layout(location = 3) in float inLight;     // unused
-layout(location = 4) in int   inTexnum;
-layout(location = 5) in int   inFlags;
+#include "formulas/mesh_vertex.glsl"   // mesh.vert's attributes; inNormal and inLight unused here
 
 layout(location = 0) out vec2 vUV;
 layout(location = 1) flat out int vTexnum;
 layout(location = 2) flat out int vFlags;
 
-const int FLAG_PSPRITE = 0x8;   // matches RB_MESH_PSPRITE in r_mesh.h
-const int FLAG_SKY     = 0x10;  // matches RB_MESH_SKY
-const int FLAG_SKYDOME = 0x40;  // matches RB_MESH_SKYDOME
+#include "formulas/mesh_flags.glsl"
 
 void main()
 {

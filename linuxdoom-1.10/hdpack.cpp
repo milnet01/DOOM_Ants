@@ -50,7 +50,7 @@ template <typename Fn> void forRows(int rows, Fn fn)
     for (std::thread& t : pool) t.join();
 }
 
-// The picture's kind, from its name: the map suffix kHdV1Maps uses, or one of the two overlays.
+// The picture's kind, from its name: the map suffix kHdMaps uses, or one of the two overlays.
 // Returns 0 for a name that says nothing; that picture is left to the PNG path.
 unsigned formatFor(const std::string& name, bool plain)
 {

@@ -100,6 +100,9 @@ typedef struct
 // picture to follow is named separately: vtexslot is one of these and vtexsec is
 // the sector whose floor or ceiling picture it is. Plain floors and ceilings keep
 // vtexslot 0 and take their picture from vsector/vplane.
+#define RB_TEXSLOT_TOP       0   // the sidedef's toptexture
+#define RB_TEXSLOT_MID       1   // its midtexture
+#define RB_TEXSLOT_BOTTOM    2   // its bottomtexture
 #define RB_TEXSLOT_FLOORPIC  3
 #define RB_TEXSLOT_CEILPIC   4
 

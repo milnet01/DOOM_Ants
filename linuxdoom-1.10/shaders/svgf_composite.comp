@@ -7,7 +7,8 @@
 // stay sharp), then tonemaps with the SAME exposure -> Khronos PBR-Neutral ->
 // sRGB operator as the live mode-4 path and writes the swapchain-bound storage
 // image the present path blits. Sky pixels carry their stored linear colour
-// straight through the tonemap.
+// straight through the tonemap. Along the way it upsamples the fog, adds the light-amp
+// visor, and writes the motion vectors TAAU reprojects by.
 //
 #extension GL_EXT_buffer_reference     : require
 #extension GL_EXT_scalar_block_layout  : require
@@ -236,7 +237,7 @@ void main()
             vec3  toEye = eye - gp.xyz;
             float dist  = length(toEye);
             vec3  N     = imageLoad(gnorm[cur], p).xyz;
-            float lit   = dot(illum, vec3(0.2126, 0.7152, 0.0722));   // linear luminance
+            float lit   = lum(illum);   // linear luminance (svgf_shared.glsl)
             L += VISOR_TINT * albedo
                * visorShade(normalize(N), toEye / max(dist, 1e-4), dist)
                * visorLitFade(lit, VISOR_LIT_FULL_RT) * VISOR_GAIN_RT;

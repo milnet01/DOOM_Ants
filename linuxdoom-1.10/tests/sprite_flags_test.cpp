@@ -77,7 +77,7 @@ int main()
     // 5.
     char want[32];
     snprintf(want, sizeof want, "FLAG_SHADOW *= *0x%x\\b", RB_MESH_SHADOW);
-    for (const char* shader : {"shaders/mesh.frag", "shaders/shadow.frag", "shaders/pt_common.glsl"})
+    for (const char* shader : {"shaders/formulas/mesh_flags.glsl", "shaders/pt_common.glsl"})
         check(std::regex_search(slurp(shader), std::regex(want)),
               (std::string("the shader agrees on the bit: ") + shader).c_str());
 

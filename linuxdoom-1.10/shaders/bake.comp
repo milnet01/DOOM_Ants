@@ -83,14 +83,69 @@ float bakeReach(vec3 P, vec3 d)
          ? rayQueryGetIntersectionTEXT(rq, true) : BAKE_REACH_FAR;
 }
 
+// SH-L1 radiance as 12 floats, channel-major R[4] G[4] B[4], at buf[at].
+void writeSH(Probes buf, uint at, vec4 r, vec4 g, vec4 b)
+{
+    buf.p[at + 0u] = r.x; buf.p[at + 1u] = r.y; buf.p[at + 2u]  = r.z; buf.p[at + 3u]  = r.w;
+    buf.p[at + 4u] = g.x; buf.p[at + 5u] = g.y; buf.p[at + 6u]  = g.z; buf.p[at + 7u]  = g.w;
+    buf.p[at + 8u] = b.x; buf.p[at + 9u] = b.y; buf.p[at + 10u] = b.z; buf.p[at + 11u] = b.w;
+}
+
+// The light a bake ray brings back from the world surface it hit: triangle i0, normal n
+// faced toward the probe at P.
+vec3 bakeHitRadiance(rayQueryEXT rq, vec3 P, vec3 wi, vec3 n, uint i0, bool bounce, inout uint seed)
+{
+    int   texnum = floatBitsToInt(pc.verts.v[i0 + VERT_TEX]);
+    int   flags  = floatBitsToInt(pc.verts.v[i0 + VERT_FLAGS]);
+    // MATERIAL_ID's rule (pt_common.glsl); the bake's rays meet no sprites.
+    uint  id     = ((flags & FLAG_FLAT) != 0) ? (pc.misc.y + uint(texnum))
+                                              : uint(texnum);
+
+    // Barycentric-interpolate the UV (flat-shaded normal, but per-vertex UVs)
+    // so the bake reflects the same per-texel albedo the megakernel does —
+    // pt_common is shared precisely so the two agree on what a surface
+    // reflects.
+    vec2 bc = rayQueryGetIntersectionBarycentricsEXT(rq, true);
+    vec2 uv = hitTexUV(pc.verts, i0, bc);
+    vec3  albedo = decodeAlbedo(id, uv);
+    float tHit   = rayQueryGetIntersectionTEXT(rq, true);
+    vec3  hitP   = P + wi * tHit;
+
+    // Outgoing radiance from the hit toward the probe: NEE direct only
+    // (addEmission=false — directly-visible emitters are the frame's NEE
+    // job; folding them in here too would double-count). This pass's probes
+    // therefore hold INDIRECT radiance.
+    // Wall and floor emitters [0, omniStart) stay oriented; the light Things that
+    // never move or go (DOOM-0642 B3) follow as omni lights, as in a frame.
+    // DOOM-0119: hitSec 0xFFFFFFFF + numSectors 0 -> REJECT cull off (the bake
+    // never culls).
+    // DOOM-0103 INV-2: a zero view direction and setting 0, so the probes hold
+    // no highlight; noSpec stays zero.
+    // Multi-bounce: passes 2+ (giEnabled) take the light this surface received
+    // from the PREVIOUS bounce's probes; pass 1's direct light is added after the
+    // loop. Pass 1 builds 1-bounce indirect; pass 2 = 2 bounces, pass 3 = 3, etc.
+    vec3 noSpec, Li;
+    if (bounce)
+        Li = albedo * giIrradianceAt(pc.prevProbes, hitP, n);
+    else
+        Li = shadeSurface(hitP, n, albedo, id, pc.misc.z, pc.misc2.x,
+                          pc.emit, pc.matEmis, BAKE_NEE, false,
+                          1.0,   // unused: addEmission is false for the bake
+                          0xFFFFFFFFu, 0u, pc.emitSec, pc.reject,
+                          NeeLists(uvec2(0u)), -1,   // DOOM-0653: the global pick
+                          vec3(0.0), 1.0, vec3(kSpecF0), 0u, 0u, noSpec, seed);
+    return Li;
+}
+
 void main()
 {
-    const uint pi = gl_GlobalInvocationID.x;
-    if (pi >= pc.misc.x)
+    const uint probeIndex = gl_GlobalInvocationID.x;
+    if (probeIndex >= pc.misc.x)
         return;
 
-    const uint dims = uint(pc.probes.p[5]) * uint(pc.probes.p[6]) * uint(pc.probes.p[7]);
-    const uint base = GI_PROBE_HDR + dims + pi * GI_PROBE_REC;
+    const uint latticeCount = uint(pc.probes.p[GI_PROBE_DIMS]) * uint(pc.probes.p[GI_PROBE_DIMS + 1u])
+                            * uint(pc.probes.p[GI_PROBE_DIMS + 2u]);
+    const uint base = GI_PROBE_HDR + latticeCount + probeIndex * GI_PROBE_REC;
     const vec3 P = vec3(pc.probes.p[base + 0u], pc.probes.p[base + 1u], pc.probes.p[base + 2u]);
 
     // DOOM-0652 B4: passes 2+ cast the same rays to the same hits, so their direct light
@@ -99,10 +154,10 @@ void main()
     const bool bounce = pc.misc.w != 0u;
     if (bounce)
     {
-        for (uint k = 16u; k < 22u; k++)
+        for (uint k = GI_PROBE_REACH; k < GI_PROBE_REACH + 6u; k++)
             pc.probes.p[base + k] = pc.prevProbes.p[base + k];
-        pc.probes.p[base + 3u] = pc.prevProbes.p[base + 3u];
-        if (pc.prevProbes.p[base + 3u] == 0.0)
+        pc.probes.p[base + GI_PROBE_VALID] = pc.prevProbes.p[base + GI_PROBE_VALID];
+        if (pc.prevProbes.p[base + GI_PROBE_VALID] == 0.0)
             return;                              // inside solid map: readers skip it
     }
 
@@ -142,59 +197,19 @@ void main()
             == gl_RayQueryCommittedIntersectionTriangleEXT)
         {
             // Flat-shaded hit-surface decode (mirrors the megakernel's primary
-            // hit): non-indexed soup, 18 floats/vertex, vertex 0 of triangle prim
-            // at prim*3*18. Normal faced toward the probe.
+            // hit; layout at VERT_FLOATS). Normal faced toward the probe.
             const int  prim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
-            const uint i0   = uint(prim) * 3u * 18u;
+            const uint i0   = uint(prim) * 3u * VERT_FLOATS;
             vec3 n = normalize(vec3(pc.verts.v[i0 + 3u], pc.verts.v[i0 + 4u], pc.verts.v[i0 + 5u]));
             if (dot(n, wi) > 0.0) { n = -n; backHits++; }   // the mesh's normals face the air
             // DOOM-0652 B4: past the cap the probe is invalid whatever the other rays see,
             // so stop paying for them. Readers skip an invalid probe, so its SH can stay.
             if (!bounce && float(backHits) > BAKE_BACK_MAX * float(BAKE_RAYS))
             {
-                pc.probes.p[base + 3u] = 0.0;
+                pc.probes.p[base + GI_PROBE_VALID] = 0.0;
                 return;
             }
-            int   texnum = floatBitsToInt(pc.verts.v[i0 + 8u]);
-            int   flags  = floatBitsToInt(pc.verts.v[i0 + 9u]);
-            uint  id     = ((flags & FLAG_FLAT) != 0) ? (pc.misc.y + uint(texnum))
-                                                      : uint(texnum);
-
-            // Barycentric-interpolate the UV (flat-shaded normal, but per-vertex UVs)
-            // so the bake reflects the same per-texel albedo the megakernel does —
-            // pt_common is shared precisely so the two agree on what a surface
-            // reflects. 18 floats/vertex, UV at [6,7]; v1 at +24, v2 at +42.
-            vec2 bc = rayQueryGetIntersectionBarycentricsEXT(rq, true);
-            vec2 uv = (1.0 - bc.x - bc.y) * vec2(pc.verts.v[i0 +  6u], pc.verts.v[i0 +  7u])
-                    +          bc.x        * vec2(pc.verts.v[i0 + 24u], pc.verts.v[i0 + 25u])
-                    +          bc.y        * vec2(pc.verts.v[i0 + 42u], pc.verts.v[i0 + 43u]);
-            vec3  albedo = decodeAlbedo(id, uv);
-            float tHit   = rayQueryGetIntersectionTEXT(rq, true);
-            vec3  hitP   = P + wi * tHit;
-
-            // Outgoing radiance from the hit toward the probe: NEE direct only
-            // (addEmission=false — directly-visible emitters are the frame's NEE
-            // job; folding them in here too would double-count). This pass's probes
-            // therefore hold INDIRECT radiance.
-            // Wall and floor emitters [0, omniStart) stay oriented; the light Things that
-            // never move or go (DOOM-0642 B3) follow as omni lights, as in a frame.
-            // DOOM-0119: hitSec 0xFFFFFFFF + numSectors 0 -> REJECT cull off (the bake
-            // never culls).
-            // DOOM-0103 INV-2: a zero view direction and setting 0, so the probes hold
-            // no highlight; noSpec stays zero.
-            // Multi-bounce: passes 2+ (giEnabled) take the light this surface received
-            // from the PREVIOUS bounce's probes; pass 1's direct light is added after the
-            // loop. Pass 1 builds 1-bounce indirect; pass 2 = 2 bounces, pass 3 = 3, etc.
-            vec3 noSpec;
-            if (bounce)
-                Li = albedo * giIrradianceAt(pc.prevProbes, hitP, n);
-            else
-                Li = shadeSurface(hitP, n, albedo, id, pc.misc.z, pc.misc2.x,
-                                  pc.emit, pc.matEmis, BAKE_NEE, false,
-                                  1.0,   // unused: addEmission is false for the bake
-                                  0xFFFFFFFFu, 0u, pc.emitSec, pc.reject,
-                                  NeeLists(uvec2(0u)), -1,   // DOOM-0653: the global pick
-                                  vec3(0.0), 1.0, vec3(kSpecF0), 0u, 0u, noSpec, seed);
+            Li = bakeHitRadiance(rq, P, wi, n, i0, bounce, seed);
         }
         else
         {
@@ -222,7 +237,7 @@ void main()
     float norm = (4.0 * PI) / float(BAKE_RAYS);
     shR *= norm; shG *= norm; shB *= norm;
 
-    const uint dbase = pi * 12u;
+    const uint dbase = probeIndex * 12u;
     if (bounce)
     {
         shR += vec4(pc.direct.p[dbase + 0u], pc.direct.p[dbase + 1u], pc.direct.p[dbase + 2u],  pc.direct.p[dbase + 3u]);
@@ -231,27 +246,21 @@ void main()
     }
     else
     {
-        pc.direct.p[dbase + 0u] = shR.x; pc.direct.p[dbase + 1u] = shR.y; pc.direct.p[dbase + 2u]  = shR.z; pc.direct.p[dbase + 3u]  = shR.w;
-        pc.direct.p[dbase + 4u] = shG.x; pc.direct.p[dbase + 5u] = shG.y; pc.direct.p[dbase + 6u]  = shG.z; pc.direct.p[dbase + 7u]  = shG.w;
-        pc.direct.p[dbase + 8u] = shB.x; pc.direct.p[dbase + 9u] = shB.y; pc.direct.p[dbase + 10u] = shB.z; pc.direct.p[dbase + 11u] = shB.w;
+        writeSH(pc.direct, dbase, shR, shG, shB);
     }
 
-    pc.probes.p[base + 4u]  = shR.x; pc.probes.p[base + 5u]  = shR.y;
-    pc.probes.p[base + 6u]  = shR.z; pc.probes.p[base + 7u]  = shR.w;
-    pc.probes.p[base + 8u]  = shG.x; pc.probes.p[base + 9u]  = shG.y;
-    pc.probes.p[base + 10u] = shG.z; pc.probes.p[base + 11u] = shG.w;
-    pc.probes.p[base + 12u] = shB.x; pc.probes.p[base + 13u] = shB.y;
-    pc.probes.p[base + 14u] = shB.z; pc.probes.p[base + 15u] = shB.w;
+    writeSH(pc.probes, base + GI_PROBE_SH, shR, shG, shB);
 
     if (bounce)
         return;                                  // reach and valid were copied above
 
     // DOOM-0652 B3: the reach giIrradianceAt tests a point against, and the valid flag.
-    pc.probes.p[base + 16u] = bakeReach(P, vec3( 1, 0, 0));
-    pc.probes.p[base + 17u] = bakeReach(P, vec3(-1, 0, 0));
-    pc.probes.p[base + 18u] = bakeReach(P, vec3( 0, 1, 0));
-    pc.probes.p[base + 19u] = bakeReach(P, vec3( 0,-1, 0));
-    pc.probes.p[base + 20u] = bakeReach(P, vec3( 0, 0, 1));
-    pc.probes.p[base + 21u] = bakeReach(P, vec3( 0, 0,-1));
-    pc.probes.p[base + 3u]  = (float(backHits) > BAKE_BACK_MAX * float(BAKE_RAYS)) ? 0.0 : 1.0;
+    const uint reach = base + GI_PROBE_REACH;
+    pc.probes.p[reach + 0u] = bakeReach(P, vec3( 1, 0, 0));
+    pc.probes.p[reach + 1u] = bakeReach(P, vec3(-1, 0, 0));
+    pc.probes.p[reach + 2u] = bakeReach(P, vec3( 0, 1, 0));
+    pc.probes.p[reach + 3u] = bakeReach(P, vec3( 0,-1, 0));
+    pc.probes.p[reach + 4u] = bakeReach(P, vec3( 0, 0, 1));
+    pc.probes.p[reach + 5u] = bakeReach(P, vec3( 0, 0,-1));
+    pc.probes.p[base + GI_PROBE_VALID] = (float(backHits) > BAKE_BACK_MAX * float(BAKE_RAYS)) ? 0.0 : 1.0;
 }

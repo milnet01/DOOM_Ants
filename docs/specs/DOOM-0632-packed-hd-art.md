@@ -36,7 +36,7 @@ fallback when a picture is not in the pack.
   kept (`rb_image_load`, then `rb_image_downscale_max` to `kHdMaxEdge`), and hands RGBA8 pixels to
   `BuildHdSet`. `UploadImageBatch` uploads level 0 and makes each further level with
   `vkCmdBlitImage`.
-- **The pictures.** `kHdV1Maps` names seven kinds per material: `alb` and `emis` (sRGB colour),
+- **The pictures.** `kHdMaps` names seven kinds per material: `alb` and `emis` (sRGB colour),
   `nrm` (linear, three channels), and `rgh`, `met`, `ao`, `hgt` (one channel). Two overlays ride the
   same array: `overlays/grunge.png` (one channel) and `overlays/dirt.png` (sRGB colour). Every one
   is uploaded as four bytes a pixel today.
@@ -150,7 +150,7 @@ A block format's level is `ceil(w/4) × ceil(h/4)` blocks. Formats 4 to 6 are th
 the baker uses 1 to 3 by kind, and a per-file override list in the baker moves one picture to an
 uncompressed format if the user's eye finds it damaged at B6.
 The kind comes from the file name's
-suffix, as `kHdV1Maps` spells them, or from the two overlay names. A picture whose name gives
+suffix, as `kHdMaps` spells them, or from the two overlay names. A picture whose name gives
 neither is left out of the pack and loads from its PNG; every committed picture carries one.
 The override list is `hdpack_overrides.csv` at the asset root, one `path,plain` row a picture.
 

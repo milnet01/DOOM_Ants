@@ -20,6 +20,8 @@
 #ifndef SCENE_RECOMBINE_GLSL
 #define SCENE_RECOMBINE_GLSL
 
+#include "view_depth.glsl"   // VIEWZ_*: the depth tags in DIRECT's alpha
+
 // DOOM-0170 L2b — AO darkens AMBIENT fully; on DOOM's emitter-heavy floors the sector
 // light is diluted by point-light DIRECT, so pure ambient-only AO is nearly invisible
 // there. Apply a FRACTION of the occlusion to DIRECT too, so contact shadows read on lit
@@ -40,14 +42,14 @@ struct SceneParts
 {
     vec3  direct;    // AO-weighted DIRECT: flashlight, point lights, sprite/sky colour
     vec3  ambient;   // AO-weighted AMBIENT: sector light + GI bounce
-    float viewZ;     // DIRECT's alpha - the sky/far backdrop writes 100000.0 (mesh.frag)
+    float viewZ;     // DIRECT's alpha - the sky/far backdrop writes VIEWZ_SKY (mesh.frag)
 };
 
-// The weapon psprite's viewZ tag. mesh.frag writes -0.5 for it, apart from world
-// sprites at <= -1.0. DOOM-0331 INV-3: the bloom extract and the combine both skip it.
+// The weapon psprite's viewZ tag, VIEWZ_WEAPON, apart from world sprites at or below
+// VIEWZ_SPRITE_MAX. DOOM-0331 INV-3: the bloom extract and the combine both skip it.
 bool sceneIsWeapon(float viewZ)
 {
-    return viewZ > -1.0 && viewZ < 0.0;
+    return viewZ > VIEWZ_SPRITE_MAX && viewZ < 0.0;
 }
 
 // ambient / directS are the AMBIENT and DIRECT samples for this pixel; uv is its

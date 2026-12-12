@@ -77,6 +77,49 @@ vec4 sampleHist(uint slot, vec2 df, ivec2 ddim)
     return mix(mix(c00, c10, t.x), mix(c01, c11, t.x), t.y);
 }
 
+// DOOM-0595: FSR 2's luma-instability term (ffx_fsr2_accumulate.h): 1 where the history
+// h4.rgb should stay unclamped, else 0. Where this frame's luma has swung back toward an older
+// frame's, past the last frame's, the pixel is flipping with the jitter: clamping its history
+// to this frame's box (hc) would hand the flip straight to the output. FSR keeps four
+// frames; the spare history alpha gives two: N-1 (h4.a) reprojected from hist[prev], N-2 from
+// hist[cur] at d before this pass overwrites it, so only where the motion rounds to zero
+// (each invocation reads its own pixel). Gated off by motion, where unclamped history would
+// ghost. Only pixels the clamp moves pay for the N-2 read (+0.2 ms at 4270x2000 when every
+// pixel did).
+float lumaInstability(vec4 h4, vec3 hc, vec2 prevD, ivec2 d, uint cur,
+                      float lumaNow, float lumaStd, float speed)
+{
+    float inst = 0.0;
+    vec2  prevD2 = 2.0 * prevD - vec2(d);
+    float l1 = h4.a, d0 = lumaNow - l1;
+    if (hc != h4.rgb && all(equal(ivec2(floor(prevD2 + 0.5)), d)) && abs(d0) >= 1.0 / 255.0) {
+        float l2 = imageLoad(hist[cur], d).a, d1 = lumaNow - l2;
+        bool  flip = l2 != 0.0 && sign(d1) == sign(d0) && abs(d1) < abs(d0);
+        inst = (flip && clamp(lumaStd / 0.1, 0.0, 1.0) > 1.0 / 255.0) ? 1.0 : 0.0;
+        inst *= 1.0 - clamp(speed / kInstMoveOff, 0.0, 1.0);
+    }
+    return inst;
+}
+
+// DOOM-0595: this frame's blend weight, by how near its jittered sample landed to display
+// pixel d. A fixed 0.1 averaged every jitter phase equally, which re-blurred the result
+// to render resolution whatever the filter. The nearest sample sits at render
+// index rn + jitter. On a still pixel the peak is FSR 2's 1/12 (0.2 let each
+// frame's noise through: flicker -36 % close, -44 % far at 50 % scale); the
+// longer memory then needs the narrower kernel (0.01 of the peak one display
+// pixel off) or it averages off-pixel phases into the edges. The floor keeps a
+// pixel no sample lands on from going stale. The peak rises back to 0.2 as the
+// surface moves (full at kMoveFull display px per frame), where a long history
+// would smear.
+float currentWeight(vec2 rf, ivec2 rdim, vec2 scale, ivec2 d, float speed)
+{
+    const float kStill = 1.0 / 12.0, kMove = 0.2, kMoveFull = 2.0;
+    float peak  = mix(kStill, kMove, clamp(speed / kMoveFull, 0.0, 1.0));
+    ivec2 rn = clamp(ivec2(floor(rf - pc.jitter.xy + 0.5)), ivec2(0), rdim - 1);
+    vec2  dd = (vec2(rn) + 0.5 + pc.jitter.xy) / scale - 0.5 - vec2(d);
+    return clamp(peak * exp(-4.58 * dot(dd, dd)), 0.02 * peak, peak);
+}
+
 void main()
 {
     ivec2 d    = ivec2(gl_GlobalInvocationID.xy);
@@ -150,41 +193,10 @@ void main()
         vec4 h4 = sampleHist(prev, prevD, ddim);
         vec3 h  = h4.rgb;
         float speed = length(prevD - vec2(d));
-        // DOOM-0595: FSR 2's luma-instability term (ffx_fsr2_accumulate.h). Where this
-        // frame's luma has swung back toward an older frame's, past the last frame's,
-        // the pixel is flipping with the jitter: clamping its history to this frame's
-        // box would hand the flip straight to the output, so keep history unclamped.
-        // FSR keeps four frames; the spare history alpha gives two: N-1 reprojected
-        // from hist[prev], N-2 from hist[cur] at d before this pass overwrites it, so
-        // only where the motion rounds to zero (each invocation reads its own pixel).
-        // Gated off by motion, where unclamped history would ghost. Only pixels the
-        // clamp moves pay for the N-2 read (+0.2 ms at 4270x2000 when every pixel did).
         vec3  hc = clamp(h, cmin, cmax);
-        float inst = 0.0;
-        vec2  prevD2 = 2.0 * prevD - vec2(d);
-        float l1 = h4.a, d0 = lumaNow - l1;
-        if (hc != h && all(equal(ivec2(floor(prevD2 + 0.5)), d)) && abs(d0) >= 1.0 / 255.0) {
-            float l2 = imageLoad(hist[cur], d).a, d1 = lumaNow - l2;
-            bool  flip = l2 != 0.0 && sign(d1) == sign(d0) && abs(d1) < abs(d0);
-            inst = (flip && clamp(lumaStd / 0.1, 0.0, 1.0) > 1.0 / 255.0) ? 1.0 : 0.0;
-            inst *= 1.0 - clamp(speed / kInstMoveOff, 0.0, 1.0);
-        }
+        float inst = lumaInstability(h4, hc, prevD, d, cur, lumaNow, lumaStd, speed);
         h = mix(hc, h, inst);              // neighbourhood-clamp = anti-ghosting
-        // DOOM-0595: weight this frame by how near its jittered sample landed to d.
-        // A fixed 0.1 averaged every jitter phase equally, which re-blurred the result
-        // to render resolution whatever the filter. The nearest sample sits at render
-        // index rn + jitter. On a still pixel the peak is FSR 2's 1/12 (0.2 let each
-        // frame's noise through: flicker -36 % close, -44 % far at 50 % scale); the
-        // longer memory then needs the narrower kernel (0.01 of the peak one display
-        // pixel off) or it averages off-pixel phases into the edges. The floor keeps a
-        // pixel no sample lands on from going stale. The peak rises back to 0.2 as the
-        // surface moves (full at kMoveFull display px per frame), where a long history
-        // would smear.
-        const float kStill = 1.0 / 12.0, kMove = 0.2, kMoveFull = 2.0;
-        float peak  = mix(kStill, kMove, clamp(speed / kMoveFull, 0.0, 1.0));
-        ivec2 rn = clamp(ivec2(floor(rf - pc.jitter.xy + 0.5)), ivec2(0), rdim - 1);
-        vec2  dd = (vec2(rn) + 0.5 + pc.jitter.xy) / scale - 0.5 - vec2(d);
-        float a  = clamp(peak * exp(-4.58 * dot(dd, dd)), 0.02 * peak, peak);
+        float a  = currentWeight(rf, rdim, scale, d, speed);
         outC = mix(h, cur_c, a);
     } else {
         outC = cur_c;                      // no valid history -> current sample

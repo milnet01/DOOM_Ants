@@ -56,6 +56,13 @@ layout(push_constant) uniform PC {
 #include "formulas/svgf_shared.glsl"   // lum, svgfReprojectPrev (DOOM-0440)
 #include "formulas/formulas.glsl"      // doomTemporalAlpha: both histories' blend (DOOM-0388)
 
+// The variances and the highlight's second moment are stored in rgba16f images (atrous[],
+// hspec), where a value past the half ceiling becomes +Inf, and the a-trous pass then
+// weights it by a neighbour's zero to NaN (DOOM-0409). A stddev of ~255 is already far
+// wider than any luminance edge-stop can use. The "history < 4" floors below lift both
+// variances the same way while history is short.
+const float kHalfCeil = 65000.0;
+
 void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -209,11 +216,11 @@ void main()
     // in hspec.a. Its variance is that of the highlight, never of the matte light.
     float ls   = lum(spec);
     float nm1s = lum(outS);
-    float nm2s = min(valid ? mix(m2s, ls * ls, specAlpha) : ls * ls, 65000.0);
+    float nm2s = min(valid ? mix(m2s, ls * ls, specAlpha) : ls * ls, kHalfCeil);
     float varS = valid ? max(0.0, nm2s - nm1s * nm1s) : 1.0e3;
     if (newHist < 4.0) varS = max(varS, 4.0 - newHist);
     if (noSample) varS = max(varS, 1.0e3);
-    varS = min(varS, 65000.0);
+    varS = min(varS, kHalfCeil);
     float nm1  = valid ? mix(m1, l,     alpha) : l;
     // A carried pixel keeps its second moment too: l * l there is m1 squared, not a reading.
     float nm2  = (noSample && valid) ? m2 : valid ? mix(m2, l * l, alpha) : l * l;
@@ -224,10 +231,7 @@ void main()
     float var = valid ? max(0.0, nm2 - nm1 * nm1) : 1.0e3;
     if (newHist < 4.0) var = max(var, 4.0 - newHist);
     if (noSample) var = max(var, 1.0e3);        // no estimate: lean on the neighbours
-    // atrous[] is rgba16f, so a variance past the half ceiling stores as +Inf, and the
-    // a-trous pass then weights it by a neighbour's zero to NaN (DOOM-0409). A stddev of
-    // ~255 is already far wider than any luminance edge-stop can use.
-    var = min(var, 65000.0);
+    var = min(var, kHalfCeil);
 
     imageStore(hmom[cur], p, vec4(nm1, nm2, newHist, 0.0));
     imageStore(atrous[0], p, vec4(outC, var));

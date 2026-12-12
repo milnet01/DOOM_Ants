@@ -57,33 +57,7 @@ layout(location = 1) out vec4 outDirect;
 // lights' dials and their per-light falloff), shared with mesh.vert.
 #include "formulas/raster_lights.glsl"
 
-// Must match mesh.vert's block byte-for-byte (shared push-constant range). Only mvp and
-// extralight are vertex-only. This stage reads the rest: yaw pans the sky panorama,
-// numWall/numFlat give the material-id offsets (walls|flats|sprites), eyeX/Y/Z place the
-// camera (flashlight, highlights, facing and view-depth tests), and the fields below
-// carry the flashlight, GI probes, light grid and fixed colormap. mesh.vert reads the probes
-// and the light grid too, for Things (DOOM-0642 B5).
-layout(push_constant) uniform Push {
-    mat4  mvp;
-    float extralight;
-    float yaw;          // view yaw, radians
-    float eyeX;
-    float eyeY;
-    float eyeZ;
-    int   numWall;      // flats start at this id; sprites at numWall + numFlat
-    int   numFlat;
-    float flashlight;   // DOOM-0044 headlamp on/off (1=on); Solid raster cone
-    // DOOM-0170 L1a/L1b: baked SH-L1 GI probes + per-subsector point lights read in
-    // raster (RT-off). 64-bit device addresses (8-byte aligned; byte offset 96/104/112,
-    // probeCount at 120) keep the block under the 128 B guaranteed floor.
-    ProbesRO probes;    // baked SH-L1 probe lattice (DOOM-0652 B3; 0 if no bake)
-    TriSs    triSs;      // unused by both stages since DOOM-0652 B3; the block keeps its shape
-    LightsRO lights;     // DOOM-0652: the light grid
-    uint     probeCount; // probes on the lattice; 0 disables the bounce and the lights
-    // DOOM-0455: RB_FIXED_* (formulas/fixed_colormap.glsl) at offset 124. The block is
-    // now 128 B, the guaranteed floor, so it is full: the next field needs a buffer.
-    uint     fixedMode;
-} pc;
+#include "formulas/mesh_push.glsl"   // pc, shared with mesh.vert
 
 layout(set = 0, binding = 0) uniform sampler2D paletteTex;   // 256x1 PLAYPAL RGB
 
@@ -162,16 +136,8 @@ vec2 hdWDx, hdWDy;   // the world coordinate's
 #include "formulas/glow_lines.glsl"     // DOOM-0660: shared with the trace
 #endif
 
-const int FLAG_FLAT    = 0x1;   // matches RB_MESH_FLAT in r_mesh.h
-const int FLAG_MASKED  = 0x2;   // matches RB_MESH_MASKED in r_mesh.h
-const int FLAG_SPRITE  = 0x4;   // matches RB_MESH_SPRITE in r_mesh.h
-const int FLAG_SHADOW  = 0x200; // matches RB_MESH_SHADOW in r_mesh.h
-const int FLAG_EMISSIVE = 0x20; // matches RB_MESH_EMISSIVE in r_mesh.h: a sprite that is a light
-const int FLAG_MODEL   = 0x400; // matches RB_MESH_MODEL in r_mesh.h
-const int FLAG_PSPRITE = 0x8;   // matches RB_MESH_PSPRITE in r_mesh.h
-const int FLAG_SKY     = 0x10;  // matches RB_MESH_SKY in r_mesh.h (NDC backdrop quad)
-const int FLAG_SKYDOME = 0x40;  // matches RB_MESH_SKYDOME (world-space sky occluder)
-const int FLAG_BLOB    = 0x80;  // matches RB_MESH_BLOB in r_mesh.h (blob-shadow decal)
+#include "formulas/mesh_flags.glsl"   // FLAG_*, meshModelLight, meshAlphaTested
+#include "formulas/view_depth.glsl"   // VIEWZ_*: the depth tags DIRECT's alpha carries
 
 const float PI = 3.14159265358979;
 
@@ -220,10 +186,143 @@ float flashlightShadow(vec3 worldPos)
     return sum / 9.0;
 }
 
+#ifndef SINGLE_TARGET
+// The tangent frame per pixel, from screen derivatives (no vertex attribute carries one).
+// T and B come back unnormalised; false where either is too short to normalise.
+bool tangentFrame(vec3 n, vec3 dpx, vec3 dpy, vec2 dux, vec2 duy, out vec3 T, out vec3 B)
+{
+    const vec3 py = cross(dpy, n), px = cross(n, dpx);
+    // Window y runs down the screen here, so py and px give minus the true gradients
+    // on a surface facing the viewer; this sign makes them dP/du and dP/dv, as the
+    // trace's frame is.
+    const float hand = sign(dot(n, cross(dpx, dpy)));
+    T = (py * dux.x + px * duy.x) * hand;
+    B = (py * dux.y + px * duy.y) * hand;
+    return dot(T, T) > 1e-20 && dot(B, B) > 1e-20;
+}
+
+// HD map slot i of mc at sUV, de-tiled where the material allows it.
+vec3 hdMap(MatCtrl mc, int i, vec2 sUV, vec2 dG)
+{
+    return detileFor(mc) ? detile(uint(mc.maps[i]), sUV, dG) : HD_TEX(mc.maps[i], sUV).rgb;
+}
+float hdMapR(MatCtrl mc, int i, vec2 sUV, vec2 dG)
+{
+    return detileFor(mc) ? detileR(uint(mc.maps[i]), sUV, dG) : HD_TEX(mc.maps[i], sUV).r;
+}
+
+// The surface's own read before the palette: an HD material's maps (Ultra), or else the
+// derived surface detail. Either may move uv01 (parallax) and bend shadeN; each output
+// keeps the caller's default where no map gives it.
+void readSurface(int id, vec2 sz, bool worldSurf, inout vec2 uv01, inout vec3 shadeN,
+                 inout bool hd, inout vec3 hdCol, inout float hdOcc, inout vec3 hdGlow,
+                 inout float specR, inout float metal)
+{
+    // Derivatives are taken before any branch: they are undefined in non-uniform control flow.
+    vec3 dpx = dFdx(vWorldPos), dpy = dFdy(vWorldPos);
+    vec2 dux = dFdx(uv01),      duy = dFdy(uv01);
+    vec2 wUV = vec2(0.0);
+    if (kHdPipeline)
+    {
+        wUV   = detileWorldUV(vWorldPos, normalize(vNormal));
+        hdWDx = dFdx(wUV);
+        hdWDy = dFdy(wUV);
+    }
+    MatCtrl mc;
+    if (kHdPipeline && (worldSurf || (vFlags & FLAG_MODEL) != 0))
+    {
+        mc = ctrl[id];
+        hd = mc.usePBR != 0u && mc.maps[0] >= 0;
+    }
+    if (hd)
+    {
+        const vec2 hdScale = vec2(mc.uvScale, mc.uvScaleV);
+        hdDx = dux * hdScale;
+        hdDy = duy * hdScale;
+        const vec2 baseUV = uv01 * hdScale;
+        const vec2 dG     = wUV / kDetileWorldCell;
+        const vec3 n  = normalize(vNormal);
+        vec3 T, B;
+        const bool frame = tangentFrame(n, dpx, dpy, dux, duy, T, B);
+        vec2 sUV = baseUV;
+        if (frame)
+        {
+            T = normalize(T);
+            B = normalize(B);
+            const vec3 dir = normalize(vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ));
+            sUV = detileFor(mc) ? detilePOM(mc, baseUV, T, B, n, dir, dG, sz)
+                             : hdParallaxUV(mc, baseUV, T, B, n, dir, sz);
+        }
+        hdCol = hdMap(mc, 0, sUV, dG);
+        if (mc.maps[4] >= 0)
+            hdOcc = hdMapR(mc, 4, sUV, dG);
+        if (mc.maps[5] >= 0)
+            hdGlow = hdMap(mc, 5, sUV, dG);
+        // DOOM-0619: rising bubbles in a marked model's liquid, pale in colour and in glow.
+        if ((mc.flags & kCtrlBubbles) != 0u)
+        {
+            const float b = bubbleAt(vWorldPos, shadow.misc.x, hdGlow);
+            hdCol  = mix(hdCol, kBubblePale, b);
+            hdGlow = mix(hdGlow, kBubblePale * max(hdGlow.r, max(hdGlow.g, hdGlow.b)), b);
+        }
+        if (mc.maps[2] >= 0)
+            specR = hdMapR(mc, 2, sUV, dG);
+        if (mc.maps[3] >= 0)
+            metal = hdMapR(mc, 3, sUV, dG);
+        if (frame && mc.maps[1] >= 0)
+        {
+            const vec3 tn = detileFor(mc) ? detileNormalTS(uint(mc.maps[1]), sUV, dG)
+                                       : HD_TEX(mc.maps[1], sUV).xyz * 2.0 - 1.0;
+            shadeN  = normalize(tn.x * T + tn.y * B + tn.z * n);
+        }
+    }
+    else if ((vFlags & FLAG_PSPRITE) == 0 && surfHas(uint(id)))
+    {
+        vec3 n  = normalize(vNormal);   // geometric
+        vec3 T, B;
+        if (tangentFrame(n, dpx, dpy, dux, duy, T, B))
+        {
+            T = normalize(T);
+            B = normalize(B);
+            vec3 V  = normalize(vec3(pc.eyeX, pc.eyeY, pc.eyeZ) - vWorldPos);
+            vec3 vT = vec3(dot(V, T), dot(V, B), dot(V, n));
+            uv01 = surfOffsetUV(uint(id), uv01, vT);   // colour and relief read here (INV-4)
+            vec3 tn = surfSample(uint(id), uv01).xyz;
+            shadeN  = normalize(tn.x * T + tn.y * B + tn.z * n);
+            specR   = surfRoughness(uint(id), uv01);
+        }
+    }
+}
+#endif
+
+// Sky backdrop: the classic panorama (formulas/sky_panorama.glsl), keyed on pc.yaw. The sky is
+// a wall texture (atlas id == texnum). Fullbright, so no shade term and the muzzle flash never
+// touches it. FLAG_SKY is the full-screen NDC backdrop quad; FLAG_SKYDOME is the DOOM-0162
+// world-space occluder. Both sample the panorama identically (screen yaw + vScreenUV); they
+// differ only in the vertex stage (NDC vs MVP-projected).
+#include "formulas/sky_panorama.glsl"
+void shadeSky()
+{
+    int   id    = vTexnum;                  // the sky is a wall texture
+    vec2  sz    = vec2(textureSize(materialTex[nonuniformEXT(id)], 0));
+    float ndcX  = vScreenUV.x * 2.0 - 1.0;
+    float col   = skyColumn(pc.yaw, ndcX, sz);
+    vec2  uv    = vec2(col, skyRow(vScreenUV.y, ndcX, sz)) / sz;
+    float idx   = texture(materialTex[nonuniformEXT(id)], uv).r * 255.0;
+    vec3  skyCol = texture(paletteTex, vec2((idx + 0.5) / 256.0, 0.5)).rgb;
+    float fog   = skyHorizonHaze(vScreenUV.y);
+    vec3 skyOut = mix(skyCol, SKY_FOG_COL, fog);
+#ifdef SINGLE_TARGET
+    outColor    = vec4(skyOut, 1.0);
+#else
+    outDirect   = vec4(skyOut, VIEWZ_SKY);   // sky: fullbright DIRECT + far depth (SSAO skips it)
+    outAmbient  = vec4(0.0);                 // ...and never AO-darkened
+#endif
+}
+
 void main()
 {
-    // DOOM-0539: a light inside a pickup's model feeds the emitter list and is never seen.
-    if ((vFlags & (FLAG_MODEL | FLAG_SPRITE)) == FLAG_MODEL)
+    if (meshModelLight(vFlags))
         discard;
     // DOOM-0631: a model fading into its sprite shares the pixels with it. The dither drops
     // single pixels, so it discards only after the last texture read: a quad neighbour
@@ -237,59 +336,9 @@ void main()
         discard;
 #endif
 
-    // Sky backdrop: a cylindrical panorama keyed on the view yaw, exactly like
-    // classic DOOM. The sky is a wall texture (atlas id == texnum). 90 deg of
-    // view spans one texture width; screen x maps to a ray-yaw offset via atan
-    // (perspective, 90 deg horizontal FOV -> tan(45)=1), and pc.yaw pans it as
-    // the player turns. Vertically the 128px sky fills the top half of the
-    // frame with the horizon at screen centre. Fullbright, so no shade term and
-    // the muzzle flash never touches it.
-    // FLAG_SKY is the full-screen NDC backdrop quad; FLAG_SKYDOME is the DOOM-0162
-    // world-space occluder. Both sample the sky panorama identically (screen yaw +
-    // vScreenUV); they differ only in the vertex stage (NDC vs MVP-projected).
     if ((vFlags & (FLAG_SKY | FLAG_SKYDOME)) != 0)
     {
-        int   id    = vTexnum;                  // the sky is a wall texture
-        vec2  sz    = vec2(textureSize(materialTex[nonuniformEXT(id)], 0));
-        float ndcX  = vScreenUV.x * 2.0 - 1.0;
-        // DOOM's sky column is viewangle + xtoviewangle[x], and xtoviewangle is
-        // +left/-right; ndcX is -left/+right, so the screen term is -atan(ndcX).
-        float ang   = pc.yaw - atan(ndcX);
-        float col   = ang / (PI * 0.5) * sz.x;  // REPEAT wraps the column
-        // Vertical: DOOM's fixed sky scale -- one 320x200 logical screen pixel per
-        // texel, with the texture's skytexturemid (row 100) pinned to the horizon
-        // at screen centre. Mirrors classic r_sky (dc_texturemid = skytexturemid =
-        // 100<<FRACBITS, dc_iscale = FRACUNIT).
-        // The sqrt makes it a true cylinder around the viewer. A perspective view
-        // stretches the sky sideways towards the frame's edges; without the same
-        // stretch upwards, mountains widen and squash as they cross the screen, which
-        // reads as an absurdly wide field of view. It is 1 at screen centre, so the
-        // scale there is still classic's.
-        float row   = 100.0 + (vScreenUV.y - 0.5) * 200.0 / sqrt(1.0 + ndcX * ndcX);
-        // DOOM-0143/0162: below the horizon the fixed scale runs row past the 128px
-        // sky texture. The old "* 2.0 then clamp to the base row" squashed the
-        // panorama and showed a black band across distant outdoor views where the
-        // floor did not reach the horizon (DOOM-0076); leaving the vertical REPEAT
-        // instead wraps to the bright top-of-sky rows -- a bright band. Both are
-        // wrong: the pixel is undefined (classic never draws sky below the horizon).
-        // Clamp to stop the bright wrap, then fade the below-horizon strip into a
-        // soft haze so sky dissolves into mist at the wall line rather than either
-        // seam. This matters now DOOM-0162 draws the sky occluder in the raster view
-        // (it fills the window below eye level). Mirrors pathtrace.comp skyPanorama;
-        // col still REPEAT-wraps for the 360deg panorama.
-        row = min(row, sz.y - 0.5);
-        vec2  uv    = vec2(col, row) / sz;
-        float idx   = texture(materialTex[nonuniformEXT(id)], uv).r * 255.0;
-        vec3  skyCol = texture(paletteTex, vec2((idx + 0.5) / 256.0, 0.5)).rgb;
-        const vec3 SKY_FOG_COL = vec3(0.5);     // neutral haze tone (see DOOM-0143)
-        float fog   = smoothstep(0.50, 0.63, vScreenUV.y);
-        vec3 skyOut = mix(skyCol, SKY_FOG_COL, fog);
-#ifdef SINGLE_TARGET
-        outColor    = vec4(skyOut, 1.0);
-#else
-        outDirect   = vec4(skyOut, 100000.0);   // sky: fullbright DIRECT + far depth (SSAO skips it)
-        outAmbient  = vec4(0.0);                 // ...and never AO-darkened
-#endif
+        shadeSky();
         return;
     }
 
@@ -332,8 +381,8 @@ void main()
     // the geometric normal, so flat light never darkens a whole bumped wall (INV-7).
     vec3  shadeN  = normalize(vNormal);
 #ifndef SINGLE_TARGET
-    // DOOM-0182: an HD material, read as the trace reads it (primaryHitSurface). hdOcc is its
-    // AO, which only the ambient term takes.
+    // DOOM-0182: an HD material, read as the trace reads it (primaryHitSurface), or the
+    // derived surface detail (DOOM-0273). hdOcc is the HD AO, which only the ambient term takes.
     const bool worldSurf = (vFlags & (FLAG_SPRITE | FLAG_PSPRITE)) == 0;
     bool  hd     = false;
     vec3  hdCol  = vec3(0.0);
@@ -341,92 +390,7 @@ void main()
     vec3  hdGlow = vec3(0.0);   // DOOM-0538: the HD emissive map, linear
     float specR  = 1.0;         // DOOM-0103: the highlight's roughness; 1.0 where no map gives one
     float metal  = 0.0;         // DOOM-0517: the HD metallic map; 0 everywhere else
-    {
-        // Tangent frame per pixel from screen derivatives (no vertex attribute carries one).
-        // Taken outside the branch: derivatives are undefined in non-uniform control flow.
-        vec3 dpx = dFdx(vWorldPos), dpy = dFdy(vWorldPos);
-        vec2 dux = dFdx(uv01),      duy = dFdy(uv01);
-        vec2 wUV = vec2(0.0);
-        if (kHdPipeline)
-        {
-            wUV   = detileWorldUV(vWorldPos, normalize(vNormal));
-            hdWDx = dFdx(wUV);
-            hdWDy = dFdy(wUV);
-        }
-        MatCtrl mc;
-        if (kHdPipeline && (worldSurf || (vFlags & FLAG_MODEL) != 0))
-        {
-            mc = ctrl[id];
-            hd = mc.usePBR != 0u && mc.maps[0] >= 0;
-        }
-        if (hd)
-        {
-            const vec2 hdScale = vec2(mc.uvScale, mc.uvScaleV);
-            hdDx = dux * hdScale;
-            hdDy = duy * hdScale;
-            const vec2 baseUV = uv01 * hdScale;
-            const vec2 dG     = wUV / kDetileWorldCell;
-            const vec3 n  = normalize(vNormal);
-            const vec3 py = cross(dpy, n), px = cross(n, dpx);
-            // Window y runs down the screen here, so py and px give minus the true gradients
-            // on a surface facing the viewer; this sign makes them dP/du and dP/dv, as the
-            // trace's frame is.
-            const float hand = sign(dot(n, cross(dpx, dpy)));
-            vec3 T = (py * dux.x + px * duy.x) * hand;
-            vec3 B = (py * dux.y + px * duy.y) * hand;
-            const bool frame = dot(T, T) > 1e-20 && dot(B, B) > 1e-20;
-            vec2 sUV = baseUV;
-            if (frame)
-            {
-                T = normalize(T);
-                B = normalize(B);
-                const vec3 dir = normalize(vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ));
-                sUV = detileFor(mc) ? detilePOM(mc, baseUV, T, B, n, dir, dG, sz)
-                                 : hdParallaxUV(mc, baseUV, T, B, n, dir, sz);
-            }
-            hdCol = detileFor(mc) ? detile(uint(mc.maps[0]), sUV, dG) : HD_TEX(mc.maps[0], sUV).rgb;
-            if (mc.maps[4] >= 0)
-                hdOcc = detileFor(mc) ? detileR(uint(mc.maps[4]), sUV, dG) : HD_TEX(mc.maps[4], sUV).r;
-            if (mc.maps[5] >= 0)
-                hdGlow = detileFor(mc) ? detile(uint(mc.maps[5]), sUV, dG) : HD_TEX(mc.maps[5], sUV).rgb;
-            // DOOM-0619: rising bubbles in a marked model's liquid, pale in colour and in glow.
-            if ((mc.flags & kCtrlBubbles) != 0u)
-            {
-                const float b = bubbleAt(vWorldPos, shadow.misc.x, hdGlow);
-                hdCol  = mix(hdCol, kBubblePale, b);
-                hdGlow = mix(hdGlow, kBubblePale * max(hdGlow.r, max(hdGlow.g, hdGlow.b)), b);
-            }
-            if (mc.maps[2] >= 0)
-                specR = detileFor(mc) ? detileR(uint(mc.maps[2]), sUV, dG) : HD_TEX(mc.maps[2], sUV).r;
-            if (mc.maps[3] >= 0)
-                metal = detileFor(mc) ? detileR(uint(mc.maps[3]), sUV, dG) : HD_TEX(mc.maps[3], sUV).r;
-            if (frame && mc.maps[1] >= 0)
-            {
-                const vec3 tn = detileFor(mc) ? detileNormalTS(uint(mc.maps[1]), sUV, dG)
-                                           : HD_TEX(mc.maps[1], sUV).xyz * 2.0 - 1.0;
-                shadeN  = normalize(tn.x * T + tn.y * B + tn.z * n);
-            }
-        }
-        else if ((vFlags & FLAG_PSPRITE) == 0 && surfHas(uint(id)))
-        {
-            vec3 n  = normalize(vNormal);   // geometric
-            vec3 py = cross(dpy, n), px = cross(n, dpx);
-            const float hand = sign(dot(n, cross(dpx, dpy)));   // as the HD branch above
-            vec3 T  = (py * dux.x + px * duy.x) * hand;
-            vec3 B  = (py * dux.y + px * duy.y) * hand;
-            if (dot(T, T) > 1e-20 && dot(B, B) > 1e-20)
-            {
-                T = normalize(T);
-                B = normalize(B);
-                vec3 V  = normalize(vec3(pc.eyeX, pc.eyeY, pc.eyeZ) - vWorldPos);
-                vec3 vT = vec3(dot(V, T), dot(V, B), dot(V, n));
-                uv01 = surfOffsetUV(uint(id), uv01, vT);   // colour and relief read here (INV-4)
-                vec3 tn = surfSample(uint(id), uv01).xyz;
-                shadeN  = normalize(tn.x * T + tn.y * B + tn.z * n);
-                specR   = surfRoughness(uint(id), uv01);
-            }
-        }
-    }
+    readSurface(id, sz, worldSurf, uv01, shadeN, hd, hdCol, hdOcc, hdGlow, specR, metal);
 #endif
     float index   = texture(materialTex[nonuniformEXT(id)], uv01).r * 255.0;
 
@@ -434,8 +398,7 @@ void main()
     // as palette index 0 (the gaps between posts); drop those texels so they
     // read as cut-outs, not boxes. A genuine index-0 (black) texel inside such
     // art is dropped too — DOOM art avoids it.
-    // A model's UVs run across its HD atlas, not this art, so index means nothing there.
-    if ((vFlags & (FLAG_SPRITE | FLAG_MASKED)) != 0 && (vFlags & FLAG_MODEL) == 0 && index < 0.5)
+    if (meshAlphaTested(vFlags) && index < 0.5)
         discard;
 
     vec3  albedo  = texture(paletteTex, vec2((index + 0.5) / 256.0, 0.5)).rgb;
@@ -581,54 +544,52 @@ void main()
     if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE | FLAG_SKY | FLAG_SKYDOME)) == 0 &&
         pc.probeCount > 0u)
     {
-        {
-            vec3 nrm = normalize(vNormal);
-            ambient += GI_BOUNCE_STRENGTH * albedo * giIrradianceAt(pc.probes, vWorldPos, nrm);
+        vec3 nrm = normalize(vNormal);
+        ambient += GI_BOUNCE_STRENGTH * albedo * giIrradianceAt(pc.probes, vWorldPos, nrm);
 
-            // DOOM-0652: direct light from every light whose range reaches this
-            // fragment's cell of the light grid (raster_lights.glsl). Each is a point
-            // stand-in for a cluster of NEE area lights (or one moving sprite's), with a
-            // Lambert facing term here. No cast shadows (that is the RT-on / key-light
-            // job, §4.4); a light's polar wall map stops it at the walls between (B2).
-            vec3 plight = vec3(0.0);
-            vec3 ppool  = vec3(0.0);   // DOOM-0539/0551: pickup lights, rolled off apart
-            vec3 plamp  = vec3(0.0);   // DOOM-0645: the pool close to a lamp
+        // DOOM-0652: direct light from every light whose range reaches this
+        // fragment's cell of the light grid (raster_lights.glsl). Each is a point
+        // stand-in for a cluster of NEE area lights (or one moving sprite's), with a
+        // Lambert facing term here. No cast shadows (that is the RT-on / key-light
+        // job, §4.4); a light's polar wall map stops it at the walls between (B2).
+        vec3 plight = vec3(0.0);
+        vec3 ppool  = vec3(0.0);   // DOOM-0539/0551: pickup lights, rolled off apart
+        vec3 plamp  = vec3(0.0);   // DOOM-0645: the pool close to a lamp
 #ifndef SINGLE_TARGET
-            vec3 pspec  = vec3(0.0);   // DOOM-0103: every slot's highlight, beside plight
+        vec3 pspec  = vec3(0.0);   // DOOM-0103: every slot's highlight, beside plight
 #endif
-            LightsRO L = pc.lights;
-            if (L.u[RG_ON] != 0u)
+        LightsRO L = pc.lights;
+        if (L.u[RG_ON] != 0u)
+        {
+            RasterCell cl = rasterCellAt(L, vWorldPos.xy);
+            // Where the walls are tested from: NBIAS off the surface; a floor's offset
+            // has no 2D part.
+            vec2 wallP = vWorldPos.xy + nrm.xy * RASTER_POLAR_NBIAS;
+            for (uint k = 0u; k < cl.ns + cl.nd; k++)
             {
-                RasterCell cl = rasterCellAt(L, vWorldPos.xy);
-                // Where the walls are tested from: NBIAS off the surface; a floor's offset
-                // has no 2D part.
-                vec2 wallP = vWorldPos.xy + nrm.xy * RASTER_POLAR_NBIAS;
-                for (uint k = 0u; k < cl.ns + cl.nd; k++)
+                vec3  dir, lit;
+                float reach, pool;
+                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, lit, reach, pool))
+                    continue;
+                float ndl = max(dot(shadeN, dir), 0.0);
+#ifndef SINGLE_TARGET
+                if (specLit && ndl > 0.0)
                 {
-                    vec3  dir, lit;
-                    float reach, pool;
-                    if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, lit, reach, pool))
-                        continue;
-                    float ndl = max(dot(shadeN, dir), 0.0);
-#ifndef SINGLE_TARGET
-                    if (specLit && ndl > 0.0)
-                    {
-                        float ndh = max(dot(shadeN, normalize(dir + specV)), 0.0);
-                        pspec += pow(ndh, specN) * specNorm * ndl * lit;
-                    }
-#endif
-                    rasterLightSort(lit * ndl, reach, pool, plight, ppool, plamp);
+                    float ndh = max(dot(shadeN, normalize(dir + specV)), 0.0);
+                    pspec += pow(ndh, specN) * specNorm * ndl * lit;
                 }
-            }
-            direct += albedo * (rasterLightMix(plight, ppool, plamp) * diffW);   // point lights are DIRECT
-#ifndef SINGLE_TARGET
-            // The same gain and roll-off as plight, so one panel's many slots cannot stack
-            // the highlight to white.
-            pspec  *= POINT_LIGHT_GAIN;
-            pspec   = pspec / (1.0 + pspec);
-            direct += kRasterSpecStrength * pspec * specCol;
 #endif
+                rasterLightSort(lit * ndl, reach, pool, plight, ppool, plamp);
+            }
         }
+        direct += albedo * (rasterLightMix(plight, ppool, plamp) * diffW);   // point lights are DIRECT
+#ifndef SINGLE_TARGET
+        // The same gain and roll-off as plight, so one panel's many slots cannot stack
+        // the highlight to white.
+        pspec  *= POINT_LIGHT_GAIN;
+        pspec   = pspec / (1.0 + pspec);
+        direct += kRasterSpecStrength * pspec * specCol;
+#endif
     }
     // DOOM-0642 B5: a monster, item or model takes the same bounce and point lights, worked
     // out at its vertices by mesh.vert (zero when it takes none), all DIRECT like the rest of
@@ -702,12 +663,12 @@ void main()
     // wall — a black halo around every monster — and darkens the sprite's own silhouette. They
     // are grounded by blob shadows (L2d) instead, so they must not take part in SSAO at all.
     // Mark them by NEGATING the packed depth: ssao.frag treats a negative sample as "skip"
-    // (neither receiver nor occluder). Sky stays +100000 (> its far guard); world stays [1, ∞);
-    // world sprites are (-∞, -1]; the weapon is -0.5.
+    // (neither receiver nor occluder). The tags are formulas/view_depth.glsl's: sky VIEWZ_SKY,
+    // world [1, ∞), world sprites (-∞, VIEWZ_SPRITE_MAX], the weapon VIEWZ_WEAPON.
     vec3  vfwd  = vec3(cos(pc.yaw), sin(pc.yaw), 0.0);
     float viewZ;
     if ((vFlags & FLAG_PSPRITE) != 0)
-        viewZ = -0.5;
+        viewZ = VIEWZ_WEAPON;
     else {
         float d = max(dot(vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ), vfwd), 1.0);
         viewZ = ((vFlags & FLAG_SPRITE) != 0) ? -d : d;   // sprites: negative = SSAO ignores

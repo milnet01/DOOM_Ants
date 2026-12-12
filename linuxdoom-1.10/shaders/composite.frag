@@ -87,8 +87,8 @@ void main()
     vec3 toned = pbrNeutralToneMapping(hdr);
     // DOOM-0455: invulnerability's grey negative, on the display-referred value after
     // the bloom add (an inverted halo is a dark smudge). Never the sky: mesh.frag tags it
-    // with a far depth, the same >= 50000.0 test ssao.frag and the bloom extract use.
-    if (pc.fixedMode == RB_FIXED_INVERT && sp.viewZ < 50000.0)
+    // with a far depth, the same VIEWZ_SKY_MIN test ssao.frag and the bloom extract use.
+    if (pc.fixedMode == RB_FIXED_INVERT && sp.viewZ < VIEWZ_SKY_MIN)
         toned = fixedInvert(toned);
     outColor = vec4(toned, 1.0);
 }

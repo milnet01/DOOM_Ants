@@ -298,6 +298,13 @@ static int wall_span_tiles(const seg_t* seg)
 // share a rule; uppers and lowers each have their own.
 enum { PEG_ONESIDED, PEG_UPPER, PEG_LOWER, PEG_MID };
 
+// The sidedef texture a wall of this pegging kind draws: one-sided walls and two-sided
+// rails draw the midtexture.
+static int peg_texslot(int pegkind)
+{
+    return pegkind == PEG_UPPER ? RB_TEXSLOT_TOP : pegkind == PEG_LOWER ? RB_TEXSLOT_BOTTOM : RB_TEXSLOT_MID;
+}
+
 // DOOM-0541: the sunk rectangles of Ultra's walls that have real depth, from relief.csv, in file
 // order. A later row covers an earlier one on the same texture.
 #define RELIEF_MAX_ROWS 1024
@@ -372,6 +379,11 @@ int RB_WallReliefLoaded(void)
     return relief_count > 0;
 }
 
+// Line specials that build stairs (7 and 8: 8 units a step; 100 and 127: turbo, 16 units) or
+// make a donut (9). 7, 9 and 127 are switches, 8 and 100 walk-over lines (p_switch.c, p_spec.c).
+enum { LS_STAIRS_SWITCH = 7, LS_STAIRS_WALK = 8, LS_DONUT = 9,
+       LS_TURBO_STAIRS_WALK = 100, LS_TURBO_STAIRS_SWITCH = 127 };
+
 // Which sectors can move. Relief vertices stand still, so a wall on such a sector stays a plain
 // quad that follows it. Better a flat wall than one that a door leaves hanging in the air.
 // A line's tagged sectors come from the playsim's tag chains (P_FindSectorFromLineTag, DOOM-0682),
@@ -426,7 +438,8 @@ static void relief_mark_moving(void)
     for (i = 0; i < numlines; i++)
     {
         const int sp = lines[i].special;
-        if (!lines[i].tag || !(sp == 7 || sp == 8 || sp == 9 || sp == 100 || sp == 127))
+        if (!lines[i].tag || !(sp == LS_STAIRS_SWITCH || sp == LS_STAIRS_WALK || sp == LS_DONUT
+                              || sp == LS_TURBO_STAIRS_WALK || sp == LS_TURBO_STAIRS_SWITCH))
             continue;
         n = 0;
         FOR_TAGGED(&lines[i], s)
@@ -447,7 +460,7 @@ static void relief_mark_moving(void)
                 o = (int)((ld->frontsector == sec ? ld->backsector : ld->frontsector) - sectors);
                 if (relief_moves[o] & 2)
                     continue;
-                if (sp == 9)
+                if (sp == LS_DONUT)      // a donut moves every neighbour; stairs spread by floor picture
                     relief_moves[o] |= 1;
                 else if (sectors[o].floorpic == sec->floorpic)
                 {
@@ -665,7 +678,7 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
         c.x1 = x1; c.y1 = y1; c.ux = dx / len; c.uy = dy / len; c.nx = nx; c.ny = ny;
         c.u0 = u0; c.zt = zt; c.vtop = vtop; c.light = light;
         c.side = (int)(seg->sidedef - sides);
-        c.slot = pegkind == PEG_UPPER ? 0 : pegkind == PEG_LOWER ? 2 : 1;
+        c.slot = peg_texslot(pegkind);
         if (emit_relief_wall(bld, seg, texnum, flags, pegkind, &c, u1, vbot))
             return;
     }
@@ -681,11 +694,10 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
     bl.vtexplane = br.vtexplane = tr.vtexplane = tl.vtexplane = anchorplane;
     bl.vtexoff   = br.vtexoff   = tr.vtexoff   = tl.vtexoff   = vtexoff;
     // Tag the live-texture source so switches/animations refresh per frame
-    // (DOOM-0066). Slot follows the pegkind: upper=top, lower=bottom, one-sided
-    // and two-sided rail both draw the midtexture.
+    // (DOOM-0066). The slot follows the pegkind (peg_texslot).
     {
         int side = (int)(seg->sidedef - sides);
-        int slot = pegkind == PEG_UPPER ? 0 : pegkind == PEG_LOWER ? 2 : 1;
+        int slot = peg_texslot(pegkind);
         bl.vtexside = br.vtexside = tr.vtexside = tl.vtexside = side;
         bl.vtexslot = br.vtexslot = tr.vtexslot = tl.vtexslot = slot;
     }
@@ -2092,8 +2104,8 @@ static int float_bits_differ(float a, float b)
 static int wall_live_tex(const rb_vertex_t* v, int cur)
 {
     const side_t* sd = &sides[v->vtexside];
-    int base = v->vtexslot == 0 ? sd->toptexture
-             : v->vtexslot == 2 ? sd->bottomtexture
+    int base = v->vtexslot == RB_TEXSLOT_TOP ? sd->toptexture
+             : v->vtexslot == RB_TEXSLOT_BOTTOM ? sd->bottomtexture
              : sd->midtexture;
     return (base > 0 && base < numtextures) ? texturetranslation[base] : cur;
 }

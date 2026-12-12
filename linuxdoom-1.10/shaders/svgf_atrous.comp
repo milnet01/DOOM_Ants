@@ -81,15 +81,15 @@ void main()
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     int   w = int(pc.misc.y), h = int(pc.misc.z);
     uint cur  = pc.misc.x;
-    int  step = int(pc.misc.w);
+    int  holeStep = int(pc.misc.w);
     uint ping = pc.misc2.x, pong = ping ^ 1u;
     // DOOM-0678: with specular off the highlight images hold nothing to filter; the
     // composite then reads zero, which is what a filtered zero was.
     bool specOn = pc.misc3.y != 0u;
 
 #ifdef ATROUS_TILE
-    tileOrg = ivec2(gl_WorkGroupID.xy) * kTileGroup - 2 * step;
-    int dim = kTileGroup + 4 * step;
+    tileOrg = ivec2(gl_WorkGroupID.xy) * kTileGroup - 2 * holeStep;
+    int dim = kTileGroup + 4 * holeStep;
     for (int i = int(gl_LocalInvocationIndex); i < dim * dim; i += kTileGroup * kTileGroup) {
         ivec2 q = tileOrg + ivec2(i % dim, i / dim);
         if (q.x < 0 || q.y < 0 || q.x >= w || q.y >= h) continue;   // never read
@@ -144,7 +144,7 @@ void main()
     for (int dy = -2; dy <= 2; dy++)
     for (int dx = -2; dx <= 2; dx++) {
         if (dx == 0 && dy == 0) continue;
-        ivec2 q = p + ivec2(dx, dy) * step;
+        ivec2 q = p + ivec2(dx, dy) * holeStep;
         if (q.x < 0 || q.y < 0 || q.x >= w || q.y >= h) continue;
 
         vec4 gq = posAt(q);

@@ -396,6 +396,30 @@ float emissiveMask(vec3 albedoLinear) {
 // emitter list (14 floats/record: v0[3] v1[3] v2[3] Le[3] cdf pdf) and the
 // per-material Le table (3 floats/material), all read by GPU address.
 layout(buffer_reference, scalar) readonly buffer Verts    { float v[]; };
+// Verts holds rb_vertex_t (r_mesh.h), VERT_FLOATS floats a vertex. The mesh is non-indexed,
+// so triangle p's vertex 0 starts at p * 3u * VERT_FLOATS. Field offsets in a vertex:
+const uint VERT_FLOATS = 18u;
+const uint VERT_NORMAL = 3u;    // nx, ny, nz
+const uint VERT_UV     = 6u;    // u, v in texels
+const uint VERT_TEX    = 8u;    // texnum (int bits)
+const uint VERT_FLAGS  = 9u;    // RB_MESH_* bits (int bits)
+const uint VERT_LIGHT  = 10u;   // sector light, 0..1
+const uint VERT_SECTOR = 11u;   // a sprite or model's Thing subsector (int bits)
+
+// Vertex k (0..2) of the triangle starting at i0: its texel UV, its normal (unnormalised).
+vec2 vertUV(Verts vb, uint i0, uint k)
+{
+    uint o = i0 + k * VERT_FLOATS + VERT_UV;
+    return vec2(vb.v[o], vb.v[o + 1u]);
+}
+
+// The texel UV at barycentrics bc of the triangle starting at i0.
+vec2 hitTexUV(Verts vb, uint i0, vec2 bc)
+{
+    return (1.0 - bc.x - bc.y) * vertUV(vb, i0, 0u)
+         +          bc.x        * vertUV(vb, i0, 1u)
+         +          bc.y        * vertUV(vb, i0, 2u);
+}
 layout(buffer_reference, scalar) readonly buffer Emitters { float e[]; };
 layout(buffer_reference, scalar) readonly buffer MatEmis  { float m[]; };
 
@@ -461,6 +485,8 @@ uint neeCellList(NeeLists nee, int neeCell, uint omniStart, out uint first)
 // in it. `pdf` is the mixture's, so the sample is unbiased whichever draw made it (spec
 // INV-1). An empty list gives the global draw alone, exactly as before DOOM-0653 (INV-4).
 // cdfMax is the static prefix's top cdf.
+// Its three searches and directNEEVerify's are one lower-bound binary search (first index
+// whose key is not below the target), each over its own array and stride.
 uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, uint first,
                    uint count, inout uint seed, out float pdf)
 {
@@ -474,7 +500,7 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
     {
         float u  = (u0 / a) * cdfMax;
         uint  lo = 0u, hi = omniStart - 1u;
-        while (lo < hi)
+        while (lo < hi)                         // lower bound: global cdf
         {
             uint mid = (lo + hi) >> 1u;
             if (emit.e[mid * 14u + 12u] < u) lo = mid + 1u;
@@ -487,7 +513,7 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
         float u  = (u0 - a) / (1.0 - a);
         uint  en = nee.w[NEE_HDR_ENTRY_AT];
         uint  lo = first, hi = first + count - 1u;
-        while (lo < hi)
+        while (lo < hi)                         // lower bound: the cell's cluster cdf
         {
             uint mid = (lo + hi) >> 1u;
             if (uintBitsToFloat(nee.w[en + mid * NEE_ENTRY_WORDS + 1u]) < u) lo = mid + 1u;
@@ -498,7 +524,7 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
         uint tr = nee.w[NEE_HDR_TRI_AT];
         float u1 = rnd(seed);
         uint tlo = nee.w[cl], thi = nee.w[cl] + nee.w[cl + 1u] - 1u;
-        while (tlo < thi)
+        while (tlo < thi)                       // lower bound: the cluster's triangle cdf
         {
             uint mid = (tlo + thi) >> 1u;
             if (uintBitsToFloat(nee.w[tr + 2u * mid + 1u]) < u1) tlo = mid + 1u;
@@ -522,7 +548,7 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
         {
             uint en = nee.w[NEE_HDR_ENTRY_AT];
             uint lo = first, hi = first + count;
-            while (lo < hi)
+            while (lo < hi)                     // lower bound: cluster id in the list
             {
                 uint mid = (lo + hi) >> 1u;
                 if (nee.w[en + mid * NEE_ENTRY_WORDS] < ck) lo = mid + 1u;
@@ -536,6 +562,13 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
     }
     return k;
 }
+
+// The unified bindless material id: walls (masked mid-walls too) by texnum, flats after the
+// walls (flatBase = numWall), sprites after the flats (spriteBase = numWall + numFlat). A
+// macro, not a function, so a base is read only on the branch that uses it.
+#define MATERIAL_ID(texnum, flags, isSprite, spriteBase, flatBase)                        \
+    ((isSprite) ? ((spriteBase) + uint(texnum))                                           \
+                : ((((flags) & FLAG_FLAT) != 0) ? ((flatBase) + uint(texnum)) : uint(texnum)))
 
 // Linear surface albedo: fetch the paletted DOOM texel exactly as the raster
 // mesh.frag does (R8 index -> PLAYPAL RGB), then de-gamma to linear. `id` is the
@@ -791,6 +824,12 @@ vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
     return L;
 }
 
+// A unit tangent to n, crossed with whichever axis n is not near, so it never degenerates.
+vec3 stableTangent(vec3 n)
+{
+    return normalize(cross(abs(n.z) < 0.999 ? vec3(0,0,1) : vec3(1,0,0), n));
+}
+
 // Cosine-weighted hemisphere direction around normal n (build step 4d). The
 // returned direction's pdf is cos(theta)/PI, so a Lambert brdf*cos/pdf collapses to
 // the surface albedo — used by both the brute-force estimator and the white-furnace
@@ -798,7 +837,7 @@ vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
 vec3 cosineHemisphere(vec3 n, inout uint seed)
 {
     float u1 = rnd(seed), u2 = rnd(seed);
-    vec3  t  = normalize(cross(abs(n.z) < 0.999 ? vec3(0,0,1) : vec3(1,0,0), n));
+    vec3  t  = stableTangent(n);
     vec3  b  = cross(n, t);
     float r  = sqrt(u1), phi = 2.0 * PI * u2;
     return t * (r * cos(phi)) + b * (r * sin(phi)) + n * sqrt(max(0.0, 1.0 - u1));
@@ -844,7 +883,7 @@ vec3 directNEEVerify(vec3 hitP, vec3 n, vec3 albedo, uint emitCount,
     {
         uint hi = emitCount - 1u;
         lo = omniStart;
-        while (lo < hi)
+        while (lo < hi)                         // lower bound, as in neePickStatic: sprite cdf
         {
             uint mid = (lo + hi) >> 1u;
             if (emit.e[mid * 14u + 12u] < u) lo = mid + 1u;

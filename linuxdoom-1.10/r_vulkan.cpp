@@ -3028,7 +3028,7 @@ static void CheckPass(VkResult r, const char* call, const char* pass)
 // A set layout from `binds`, a pool sized FROM those bindings (each type's
 // descriptors times the number of sets, so no pass derives its pool by hand), and
 // one set per entry of `sets`.
-static void CreateComputeSets(const VkDescriptorSetLayoutBinding* binds, uint32_t n,
+static void CreatePassDescriptorSets(const VkDescriptorSetLayoutBinding* binds, uint32_t n,
                               const char* pass, VkDescriptorSetLayout* layout,
                               VkDescriptorPool* pool,
                               std::initializer_list<VkDescriptorSet*> sets)
@@ -3283,7 +3283,7 @@ void CreateRtComputePipeline()
     binds[7].descriptorCount = 1;
     binds[7].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
 
-    CreateComputeSets(binds, 8, "rt", &g.rtDsLayout, &g.rtDsPool, { &g.rtDs });
+    CreatePassDescriptorSets(binds, 8, "rt", &g.rtDsLayout, &g.rtDsPool, { &g.rtDs });
 
     // Push constant: RtPushConstants (declared with kRtPushBytes, which its size is
     // static_asserted against — a short range silently drops the trailing fields).
@@ -3358,7 +3358,7 @@ void CreateBakePipeline()
     tlasBind.descriptorCount = 1;
     tlasBind.stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
 
-    CreateComputeSets(&tlasBind, 1, "bake", &g.bakeDsLayout, &g.bakeDsPool, { &g.bakeDs });
+    CreatePassDescriptorSets(&tlasBind, 1, "bake", &g.bakeDsLayout, &g.bakeDsPool, { &g.bakeDs });
 
     // Push constant: uvec4 (probeCount/numWall/emitterCount/giEnabled) + 8 uint64
     // buffer addresses (verts, emit, matEmis, probes, prevProbes, direct, + DOOM-0119
@@ -3403,7 +3403,7 @@ void CreateSvgfDescriptorLayout()
     // label-on-upscaled-output variant, binding 7 retargeted in WriteTaauDescriptor) and
     // DOOM-0345 R1's svgfSplitDs (binding 7 retargeted at rtHdrImage for the -DBLOOM_SPLIT
     // composite; written in WriteSvgfDescriptor alongside svgfDs).
-    CreateComputeSets(b, kSvgfBindings, "svgf", &g.svgfDsLayout, &g.svgfDsPool,
+    CreatePassDescriptorSets(b, kSvgfBindings, "svgf", &g.svgfDsLayout, &g.svgfDsPool,
                       { &g.svgfDs, &g.labelTaauDs, &g.svgfSplitDs });
 }
 
@@ -3445,7 +3445,7 @@ void CreateRtTonemapPipeline()
         b[i].descriptorType  = (i < 2) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
                                        : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
-    CreateComputeSets(b, 3, "rtTonemap", &g.rtTonemapDsLayout, &g.rtTonemapDsPool,
+    CreatePassDescriptorSets(b, 3, "rtTonemap", &g.rtTonemapDsLayout, &g.rtTonemapDsPool,
                       { &g.rtTonemapDs });
     // Push: uvec2 renderExtent + float intensity + float ev + uint fixedMode.
     CreateComputeLayout(&g.rtTonemapDsLayout, 1, sizeof(RtTonemapPC), "rtTonemap",
@@ -3466,7 +3466,7 @@ void CreateBloomExtractRtPipeline()
         b[i].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         b[i].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    CreateComputeSets(b, 2, "bloomExtractRt", &g.bloomExtractRtDsLayout,
+    CreatePassDescriptorSets(b, 2, "bloomExtractRt", &g.bloomExtractRtDsLayout,
                       &g.bloomExtractRtDsPool, { &g.bloomExtractRtDs });
     // Push: uvec2 renderExtent + threshold + knee.
     CreateComputeLayout(&g.bloomExtractRtDsLayout, 1, 16, "bloomExtractRt",
@@ -3500,7 +3500,7 @@ void CreateTaauPipeline()
         b[i].descriptorCount = counts[i];
         b[i].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    CreateComputeSets(b, 4, "taau", &g.taauDsLayout, &g.taauDsPool, { &g.taauDs });
+    CreatePassDescriptorSets(b, 4, "taau", &g.taauDsLayout, &g.taauDsPool, { &g.taauDs });
     // Push: 48 bytes, matching TaauPC in RecordRtTrace + taau.comp.
     CreateComputeLayout(&g.taauDsLayout, 1, 48, "taau", &g.taauPipeLayout);
     CreateComputePipe(taau_comp_spv, taau_comp_spv_len, g.taauPipeLayout, "taau", &g.taauPipeline);
@@ -3526,7 +3526,7 @@ void CreateBloomPipeline()
         b[i].descriptorCount = 1;
         b[i].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    CreateComputeSets(b, 4, "bloomExtract", &g.bloomExtractDsLayout, &g.bloomExtractDsPool,
+    CreatePassDescriptorSets(b, 4, "bloomExtract", &g.bloomExtractDsLayout, &g.bloomExtractDsPool,
                       { &g.bloomExtractDs });
     // Push: vec2 uvScale + aoEnable + threshold + knee + chainScale.
     CreateComputeLayout(&g.bloomExtractDsLayout, 1, 6 * sizeof(float), "bloomExtract",
@@ -3547,7 +3547,7 @@ void CreateBloomPipeline()
         bb[1] = bb[0];
         bb[1].binding        = 1;
         bb[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        CreateComputeSets(bb, 2, "bloomBlur", &g.bloomBlurDsLayout, &g.bloomBlurDsPool,
+        CreatePassDescriptorSets(bb, 2, "bloomBlur", &g.bloomBlurDsLayout, &g.bloomBlurDsPool,
                           { &g.bloomBlurDs[0], &g.bloomBlurDs[1] });
         // Push: vec2 dir + vec2 srcTexelSize.
         CreateComputeLayout(&g.bloomBlurDsLayout, 1, 4 * sizeof(float), "bloomBlur",
@@ -6061,7 +6061,7 @@ void CreatePipeline()
         wb[1] = wb[0];
         wb[1].binding         = 1;
         wb[1].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        CreateComputeSets(wb, 2, "wipe", &g.wipeDsLayout, &g.wipeDsPool, { &g.wipeDs });
+        CreatePassDescriptorSets(wb, 2, "wipe", &g.wipeDsLayout, &g.wipeDsPool, { &g.wipeDs });
 
         CreateRtBuffer(sizeof g.wipeY,
                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -6110,7 +6110,7 @@ void CreatePipeline()
         gb.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         gb.descriptorCount = 1;
         gb.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        CreateComputeSets(&gb, 1, "gamma", &g.gammaDsLayout, &g.gammaDsPool, { &g.gammaDs });
+        CreatePassDescriptorSets(&gb, 1, "gamma", &g.gammaDsLayout, &g.gammaDsPool, { &g.gammaDs });
 
         VkPushConstantRange gpcr = {};
         gpcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -7411,7 +7411,7 @@ static const float kHdBudgetMB  = 1024.0f; // per-map VRAM ceiling (DOOM-0042 sp
 // its own list of these suffixes and their sRGB choice: a map added here must be added
 // there too, or the baker leaves it as a PNG.
 struct HdMapSpec { int k; const char* suffix; bool srgb; };
-static const HdMapSpec kHdV1Maps[] = {
+static const HdMapSpec kHdMaps[] = {
     { RB_ALB,  "alb",  true  },   // sRGB (hardware de-gammas)
     { RB_NRM,  "nrm",  false },   // linear
     { RB_RGH,  "rgh",  false },
@@ -7951,7 +7951,7 @@ static bool LoadHdMaterials(bool usePack)
 
         std::vector<Planned> mine;
         bool albedoOk = false;
-        for (const HdMapSpec& ms : kHdV1Maps) {
+        for (const HdMapSpec& ms : kHdMaps) {
             char rel[192]; const char* relPath = nullptr;
             if (r.is_hero) {
                 if (r.maps[ms.k][0] == '\0') continue;      // empty hero cell = no map (default)
@@ -7997,10 +7997,10 @@ static bool LoadHdMaterials(bool usePack)
     // outside the budget and the reported total (DOOM-0410). Probe them now and reserve
     // their share, so the ceiling covers everything uploaded.
     struct Overlay { const char* rel; const char* tag; bool srgb; bool present; float mb;
-                     const rb_hdpack_entry_t* packed; };
+                     const rb_hdpack_entry_t* packed; int* slotOut; };   // slotOut: where its image slot goes
     Overlay overlays[2] = {
-        { "overlays/grunge.png", "DOOM-0179: grime overlay", false, false, 0.0f, nullptr },
-        { "overlays/dirt.png",   "DOOM-0181: dirt overlay",  true,  false, 0.0f, nullptr },
+        { "overlays/grunge.png", "DOOM-0179: grime overlay", false, false, 0.0f, nullptr, &g.hdGrungeIdx },
+        { "overlays/dirt.png",   "DOOM-0181: dirt overlay",  true,  false, 0.0f, nullptr, &g.hdDirtIdx },
     };
     float overlayMB = 0.0f;
     for (Overlay& o : overlays) {
@@ -8117,8 +8117,7 @@ static bool LoadHdMaterials(bool usePack)
     // pc.misc5.x / .z. A missing or undecodable file just leaves that overlay off (-1).
     g.hdGrungeIdx = -1;
     g.hdDirtIdx   = -1;
-    for (int oi = 0; oi < 2; oi++) {
-        Overlay& o = overlays[oi];
+    for (Overlay& o : overlays) {
         char op[RB_ASSET_PATH_MAX];
         if (srcs.empty() || (int)srcs.size() >= maxImages) break;   // no HD, or no room
         if (!o.present || !rb_asset_path(op, sizeof(op), o.rel)) {
@@ -8134,7 +8133,7 @@ static bool LoadHdMaterials(bool usePack)
             decoded.push_back(img);
             srcs.push_back({ img.pixels, img.w, img.h, o.srgb });   // grime UNORM, dirt sRGB
         }
-        (oi == 0 ? g.hdGrungeIdx : g.hdDirtIdx) = slot;
+        *o.slotOut = slot;
         usedMB += srcMB(srcs.back());
         printf("%s id %d  %dx%d.\n", o.tag, slot, srcs.back().w, srcs.back().h);
     }

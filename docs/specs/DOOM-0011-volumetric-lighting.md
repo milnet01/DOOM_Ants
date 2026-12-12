@@ -2387,7 +2387,7 @@ reasoning stays there.
   `skyPanorama`'s `SKY_FOG_COL` band is a **screen-space** wash pinned to the frame's vertical
   midpoint. It knows nothing about the world, so it cannot agree with real fog at any setting —
   L1b's `fog *= 0.5` only halved the mismatch, and it painted a grey ramp starting on the same
-  screen row no matter where the camera stood. Shipped: `if (pc.misc6[2] != 0u) fog = 0.0;`.
+  screen row no matter where the camera stood. Shipped: `if (pc.misc6.z != 0u) fog = 0.0;`.
   The band existed to mask DOOM-0143's below-horizon row-clamp seam; real aerial fog now sits at
   ~98 % right at the horizon, which hides that seam far better. **Fog OFF is untouched**, so
   DOOM-0143's protection is intact there (INV-8). L1c's near-white base cannot re-open this — it

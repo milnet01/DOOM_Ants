@@ -29,6 +29,12 @@ const uint  GI_PROBE_MAP   = 22u;
 const uint  GI_PROBE_BINS  = 32u;
 const float GI_PROBE_NBIAS = 8.0;
 const float GI_PROBE_SLACK = 8.0;
+// Where fields sit: the header's nx, ny, nz; a record's valid flag (0 = inside solid map),
+// its SH R[4] G[4] B[4], and its reach +x -x +y -y +z -z.
+const uint  GI_PROBE_DIMS  = 5u;
+const uint  GI_PROBE_VALID = 3u;
+const uint  GI_PROBE_SH    = 4u;
+const uint  GI_PROBE_REACH = 16u;
 
 // DOOM-0652 B5: does the probe whose polar map starts at m see the point d from it across?
 // light_grid.h's PolarCoord (diamond angle, GI_PROBE_BINS bins) and ProbeSeesAcross: the
@@ -73,7 +79,8 @@ vec3 giIrradianceAt(ProbesRO pr, vec3 pos, vec3 n)
     vec3  x    = pos + n * GI_PROBE_NBIAS;
     vec3  o    = vec3(pr.p[0], pr.p[1], pr.p[2]);
     vec3  sp   = vec3(pr.p[3], pr.p[3], pr.p[4]);
-    ivec3 dim  = ivec3(int(pr.p[5]), int(pr.p[6]), int(pr.p[7]));
+    ivec3 dim  = ivec3(int(pr.p[GI_PROBE_DIMS]), int(pr.p[GI_PROBE_DIMS + 1u]),
+                       int(pr.p[GI_PROBE_DIMS + 2u]));
     uint  rec0 = GI_PROBE_HDR + uint(dim.x * dim.y * dim.z);
     vec3  c    = (x - o) / sp;
     vec3  bf   = floor(c);
@@ -97,7 +104,7 @@ vec3 giIrradianceAt(ProbesRO pr, vec3 pos, vec3 n)
         if (idx < 0.0)
             continue;
         uint b = rec0 + uint(idx) * GI_PROBE_REC;
-        if (pr.p[b + 3u] == 0.0)
+        if (pr.p[b + GI_PROBE_VALID] == 0.0)
             continue;
         vec3  share = mix(1.0 - f, f, vec3(off));
         rb[k] = b;
@@ -105,7 +112,7 @@ vec3 giIrradianceAt(ProbesRO pr, vec3 pos, vec3 n)
         present |= 1u << k;
         // B5: across by the probe's polar map, up and down by its z reach (spec 4.5).
         vec3  d     = x - vec3(pr.p[b], pr.p[b + 1u], pr.p[b + 2u]);
-        float reach = d.z >= 0.0 ? pr.p[b + 20u] : pr.p[b + 21u];
+        float reach = d.z >= 0.0 ? pr.p[b + GI_PROBE_REACH + 4u] : pr.p[b + GI_PROBE_REACH + 5u];
         bool  sees  = abs(d.z) <= reach + GI_PROBE_SLACK;
         float m     = pr.p[b + GI_PROBE_MAP];
         if (sees && m >= 0.0)
@@ -128,6 +135,7 @@ vec3 giIrradianceAt(ProbesRO pr, vec3 pos, vec3 n)
             continue;
         uint  b = rb[k];
         float w = rw[k];
+        // The SH, GI_PROBE_SH onward: R[4] G[4] B[4].
         sR += w * vec4(pr.p[b +  4u], pr.p[b +  5u], pr.p[b +  6u], pr.p[b +  7u]);
         sG += w * vec4(pr.p[b +  8u], pr.p[b +  9u], pr.p[b + 10u], pr.p[b + 11u]);
         sB += w * vec4(pr.p[b + 12u], pr.p[b + 13u], pr.p[b + 14u], pr.p[b + 15u]);

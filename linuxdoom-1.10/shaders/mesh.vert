@@ -13,34 +13,13 @@
 //
 
 // DOOM-0170 L1a/L1b: the baked GI probes and the raster light grid. The fragment stage
-// lights world surfaces with them; this stage lights Things (DOOM-0642 B5). The push
-// block must match mesh.frag byte-for-byte.
+// lights world surfaces with them; this stage lights Things (DOOM-0642 B5).
 #include "formulas/gi_probe.glsl"
 #include "formulas/raster_lights.glsl"
 
-layout(push_constant) uniform Push {
-    mat4  mvp;          // projection * view, column-major (Vulkan clip space)
-    float extralight;   // muzzle-flash view brighten, added to every shade [0,1]
-    float yaw;          // view yaw (radians); the sky fragment path pans by it
-    float eyeX;         // camera world position (separate floats: tight push-
-    float eyeY;         // constant packing, no vec3 16-byte alignment hole);
-    float eyeZ;         // drives the distance light falloff in the fragment shader
-    int   numWall;      // material-id offsets (fragment-only; the vertex stage
-    int   numFlat;      // ignores them, but the block must match mesh.frag's)
-    float flashlight;   // DOOM-0044 headlamp on/off (1=on); Solid raster cone
-    ProbesRO probes;    // DOOM-0170 L1a/L1b; this stage reads probes and lights for Things
-    TriSs    triSs;
-    LightsRO lights;
-    uint     probeCount;
-    uint     fixedMode;  // DOOM-0455 (fragment-only; block must match mesh.frag)
-} pc;
+#include "formulas/mesh_push.glsl"   // pc, shared with mesh.frag
 
-layout(location = 0) in vec3  inPos;
-layout(location = 1) in vec3  inNormal;
-layout(location = 2) in vec2  inUV;
-layout(location = 3) in float inLight;
-layout(location = 4) in int   inTexnum;
-layout(location = 5) in int   inFlags;
+#include "formulas/mesh_vertex.glsl"   // inPos .. inFlags, shared with shadow.vert
 
 layout(location = 0) out vec3  vNormal;
 layout(location = 1) out vec2  vUV;
@@ -59,12 +38,7 @@ layout(location = 7) out vec3  vWorldPos;  // world position; DOOM-0044 flashlig
 layout(location = 8) out vec3  vThingGi;
 layout(location = 9) out vec3  vThingLit;
 
-const int FLAG_PSPRITE = 0x8;   // matches RB_MESH_PSPRITE in r_mesh.h
-const int FLAG_SKY     = 0x10;  // matches RB_MESH_SKY in r_mesh.h (NDC backdrop quad)
-const int FLAG_SKYDOME = 0x40;  // matches RB_MESH_SKYDOME (world-space sky occluder)
-const int FLAG_SPRITE   = 0x4;   // matches RB_MESH_SPRITE in r_mesh.h
-const int FLAG_EMISSIVE = 0x20;  // matches RB_MESH_EMISSIVE: a sprite that is itself a light
-const int FLAG_MODEL    = 0x400; // matches RB_MESH_MODEL: a triangle of a pickup's model
+#include "formulas/mesh_flags.glsl"
 
 // DOOM-0642 B5/B6: a Thing's bounce and point light at pos, into vThingGi and vThingLit.
 // A billboard faces every light; anything else takes the Lambert term. noFlash leaves out

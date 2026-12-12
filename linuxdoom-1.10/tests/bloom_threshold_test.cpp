@@ -179,22 +179,26 @@ int main()
           "the raster extract reads its terms through the guarded function");
 
     // ---- 3. The sky never GENERATES bloom on this chain (INV-9). ----
-    // mesh.frag writes the sky as outDirect = vec4(skyOut, 100000.0); ssao.frag reads
-    // the same far depth at >= 50000.0 to skip it. Before this guard INV-9 held only
+    // mesh.frag writes the sky as outDirect = vec4(skyOut, VIEWZ_SKY); ssao.frag reads
+    // the same far depth at >= VIEWZ_SKY_MIN to skip it (formulas/view_depth.glsl). Before this guard INV-9 held only
     // because a sky texel's DIRECT could not reach a ramp start of 1.15 — which a
     // per-chain scale on that term reaches at 1.5, so the invariant rode on whatever
     // chainScale happened to be. Generation only: INV-9 keeps the COMBINE free of any
     // sky test, so a lamp beside a sky edge still bleeds its halo onto the backdrop.
-    check(has(exq, "sp.viewZ >= 50000.0"),
+    const std::string vdq = squeeze(slurp(DOOM_TESTS_ROOT "/shaders/formulas/view_depth.glsl"));
+    check(has(vdq, "const float VIEWZ_SKY = 100000.0;") && has(vdq, "const float VIEWZ_SKY_MIN = 50000.0;"),
+          "the sky's tag is past the readers' far guard");
+    check(has(exq, "sp.viewZ >= VIEWZ_SKY_MIN"),
           "the raster extract tests the sky's far depth before generating");
-    check(has(exq, "sp.viewZ >= 50000.0) w = 0.0;"),
+    check(has(exq, "sp.viewZ >= VIEWZ_SKY_MIN) w = 0.0;"),
           "a sky texel contributes exactly zero weight to the extract");
 
     // ---- 3b. The weapon is never bloomed, nor bloomed over (INV-3). ----
     // mesh.frag tags the weapon psprite viewZ = -0.5. The extract skipping it stops
     // the weapon GENERATING a halo; until 2026-11-28 the combine still laid a nearby
     // lamp's halo over it. Both now ask the one shared test.
-    check(has(rcq, "bool sceneIsWeapon(float viewZ) { return viewZ > -1.0 && viewZ < 0.0; }"),
+    check(has(vdq, "const float VIEWZ_WEAPON = -0.5;") && has(vdq, "const float VIEWZ_SPRITE_MAX = -1.0;")
+              && has(rcq, "bool sceneIsWeapon(float viewZ) { return viewZ > VIEWZ_SPRITE_MAX && viewZ < 0.0; }"),
           "sceneIsWeapon matches mesh.frag's -0.5 weapon tag and no world sprite");
     check(has(exq, "if (sceneIsWeapon(sp.viewZ)) w = 0.0;"),
           "a weapon texel contributes exactly zero weight to the extract");

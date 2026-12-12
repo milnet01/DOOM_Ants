@@ -6,7 +6,7 @@
 // forward-distance depth into the DIRECT target's alpha (the raster camera is yaw-only,
 // so that distance is exactly the projection's clip.w); this stage reconstructs a
 // view-space position for each pixel from that depth alone — no depth buffer, no matrices,
-// just the fixed 90-degree FOV (tanH) and the frame aspect. It samples a 16-point hemisphere
+// just the fixed 90-degree FOV (tanH) and the frame aspect. It samples a KERNEL-point hemisphere
 // kernel oriented by the reconstructed normal and outputs an occlusion factor: 1.0 = open,
 // ->0 in a tight corner / where a nearer surface crowds the sample. The composite blurs this
 // and applies it fully to AMBIENT and partly to DIRECT (AO_DIRECT_WEIGHT, scene_recombine.glsl).
@@ -15,6 +15,7 @@ layout(location = 0) in  vec2  vUV;
 layout(location = 0) out float outAO;
 
 layout(set = 0, binding = 0) uniform sampler2D directTex;   // .a = forward-distance linear depth
+#include "formulas/view_depth.glsl"   // VIEWZ_SKY_MIN: the sky's tag in that alpha
 
 layout(push_constant) uniform Push {
     vec2  uvScale;    // the render-scaled corner of the scene target the world filled (L2a)
@@ -31,7 +32,7 @@ const int KERNEL = 16;
 // Fixed hemisphere kernel (tangent space, +z = surface normal). Normalized in use; each
 // sample's radius accelerates with the index so taps cluster near the origin (better contact
 // definition) then reach out — the standard hemisphere-kernel weighting without a UBO upload.
-const vec3 KERN[16] = vec3[16](
+const vec3 KERN[KERNEL] = vec3[KERNEL](
     vec3( 0.53,  0.18,  0.83), vec3(-0.62, -0.20,  0.75), vec3( 0.10,  0.61,  0.78),
     vec3(-0.15, -0.55,  0.82), vec3( 0.74, -0.42,  0.52), vec3(-0.70,  0.45,  0.55),
     vec3( 0.34,  0.72,  0.60), vec3(-0.28, -0.80,  0.53), vec3( 0.88,  0.10,  0.46),
@@ -69,7 +70,7 @@ vec2 projUV(vec3 p)
     return vec2(ndcX, ndcY) * 0.5 + 0.5;
 }
 
-// Interleaved gradient noise (Jimenez 2014) -> a per-pixel rotation angle, so the 16 taps
+// Interleaved gradient noise (Jimenez 2014) -> a per-pixel rotation angle, so the KERNEL taps
 // cover more directions than a fixed kernel and the composite's blur cleans the dither.
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
@@ -83,7 +84,7 @@ void main()
     // 2x2 quad can straddle a sky or sprite edge, and a derivative read across lanes that
     // have already returned is undefined (GLSL: derivatives need uniform control flow).
     vec3  dPx = dFdx(P), dPy = dFdy(P);
-    if (z >= 50000.0) { outAO = 1.0; return; }   // sky / far backdrop: never occluded
+    if (z >= VIEWZ_SKY_MIN) { outAO = 1.0; return; }   // sky / far backdrop: never occluded
     if (z <= 0.0)     { outAO = 1.0; return; }   // sprite billboard (negative-tagged): no AO on monsters/items
 
     vec3 N = normalize(cross(dPx, dPy));

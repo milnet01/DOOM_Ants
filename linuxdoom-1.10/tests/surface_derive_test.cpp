@@ -302,8 +302,11 @@ int main()
                 break;
             }
             if (line.find("shadeN") != std::string::npos) {
+                // readSurface takes shadeN inout only to bend it; its body writes and never reads it.
                 const bool def = line.find("shadeN  =") != std::string::npos
-                              || line.find("vec3  shadeN") != std::string::npos;
+                              || line.find("vec3  shadeN") != std::string::npos
+                              || line.find("inout vec3 shadeN") != std::string::npos
+                              || line.find("readSurface(id,") != std::string::npos;
                 if (def) continue;
                 shadeUses++;
                 if (line.find("facing") == std::string::npos && line.find("ndl") == std::string::npos

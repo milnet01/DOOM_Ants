@@ -65,7 +65,7 @@ int main()
     check(vk.find("g.hdBuilt ? (noSpec ? g.hdNoSpecPipeline : g.hdPipeline)") != std::string::npos,
           "the world draws with an HD pipeline only when the HD set is built");
 
-    check(mf.find("vec3 T = (py * dux.x + px * duy.x) * hand;") != std::string::npos
+    check(mf.find("T = (py * dux.x + px * duy.x) * hand;") != std::string::npos
               && mf.find("const float hand = sign(dot(n, cross(dpx, dpy)));") != std::string::npos,
           "the HD tangent frame is corrected for window y running down");
 

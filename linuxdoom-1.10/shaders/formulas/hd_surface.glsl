@@ -81,7 +81,7 @@ vec2 detileWorldUV(vec3 hitP, vec3 n) {
 
 // misc5.y quality dial: 0 = off, 1 = 2-tap, 2 = 4-tap; any other value = off.
 bool detileOn()   { return HD_DETILE_DIAL == 1u || HD_DETILE_DIAL == 2u; }
-bool detileFor(MatCtrl mc) { return detileOn() && (mc.flags & 32u) == 0u; }   // RB_FLAG_NO_DETILE
+bool detileFor(MatCtrl mc) { return detileOn() && (mc.flags & kCtrlNoDetile) == 0u; }
 int  detileTaps() { return HD_DETILE_DIAL == 2u ? 4 : (HD_DETILE_DIAL == 1u ? 2 : 0); }
 
 // misc5.w: filth (dirt-stain) master toggle — 1 = on (shipped look), 0 = off (`[` key).
@@ -117,7 +117,8 @@ vec3 detile(uint mapIdx, vec2 sUV, vec2 g) {
     return mix(mix(s00, s10, b.x), mix(s01, s11, b.x), b.y);
 }
 
-// DOOM-0181 L2: scalar (.r) de-tile — for the AO map. Same 4-corner blend as detile().
+// DOOM-0181 L2: scalar (.r) de-tile, for the AO, roughness and metal maps. Same 4-corner
+// blend as detile(); a change to one belongs in both, and in detileNormalTS's loop.
 float detileR(uint mapIdx, vec2 sUV, vec2 g) {
     ivec2 cell = ivec2(floor(g)); vec2 f = fract(g);
     vec2 b = smoothstep(vec2(0.25), vec2(0.75), f);
@@ -164,7 +165,7 @@ vec3 detileNormalTS(uint mapIdx, vec2 sUV, vec2 g) {
 // is the same depth in the world on both axes, however its art is scaled.
 vec2 hdParallaxUV(MatCtrl mc, vec2 baseUV, vec3 T, vec3 B, vec3 n, vec3 dir, vec2 texSz)
 {
-    if (mc.usePBR == 0u || (mc.flags & 1u) == 0u || mc.maps[6] < 0) return baseUV;  // bit0 = pom
+    if (mc.usePBR == 0u || (mc.flags & kCtrlPom) == 0u || mc.maps[6] < 0) return baseUV;
     vec3  vT = normalize(vec3(dot(-dir, T), dot(-dir, B), dot(-dir, n)));  // view dir, tangent space
     // Real depth needs more steps or a box's side shows as slices, and a higher nv floor or
     // a grazing ray spans more wall than any step count can resolve.
@@ -188,10 +189,7 @@ vec2 hdParallaxUV(MatCtrl mc, vec2 baseUV, vec3 T, vec3 B, vec3 n, vec3 dir, vec
         curH = HD_TEX(mc.maps[6], curUV).r;
         if (curD >= (1.0 - curH)) break;         // ray dipped below the height field
     }
-    float h0 = (1.0 - prevH) - prevD;            // signed gap above the surface (prev step)
-    float h1 = (1.0 - curH)  - curD;             // signed gap below the surface (cur step)
-    float t  = h0 / max(h0 - h1, 1e-5);
-    return mix(prevUV, curUV, clamp(t, 0.0, 1.0));
+    return pomRefine(prevUV, curUV, prevH, curH, prevD, curD);   // surface_detail.glsl
 }
 
 // DOOM-0181 L3: parallax-occlusion march in de-tiled space (§4.4). Compute the dominant cell's

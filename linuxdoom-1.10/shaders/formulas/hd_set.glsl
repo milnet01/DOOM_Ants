@@ -19,3 +19,9 @@ layout(set = HD_SET, binding = 1) uniform sampler2D hdTex[];   // bindless RGBA8
 
 // POM march depth (Task 14): the parallax offset spans at most this fraction of one UV tile.
 const float kPomHeightScale = 0.06;
+
+// MatCtrl.flags bits hd_surface.glsl tests, rb_materials.h's RB_FLAG_*. The others are named
+// beside their readers: kCtrlBubbles (bubbles.glsl), GLOW_LINES (glow_lines.glsl), the liquid
+// bits (specular.glsl, pathtrace.comp) and GLOW_WHOLE (pathtrace.comp).
+const uint kCtrlPom      = 1u;    // RB_FLAG_POM
+const uint kCtrlNoDetile = 32u;   // RB_FLAG_NO_DETILE

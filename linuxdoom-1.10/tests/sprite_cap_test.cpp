@@ -146,7 +146,7 @@ int main()
         check(glsl.find("FLAG_FADE_SHIFT = 12;") != std::string::npos
               && glsl.find("FLAG_FADE_MASK  = 0xF000;") != std::string::npos
               && glsl.find("FLAG_FADE_INV   = 0x10000;") != std::string::npos
-              && shd.find("FLAG_FADE_INV = 0x10000;") != std::string::npos,
+              && shd.find("#include \"formulas/model_fade.glsl\"") != std::string::npos,
               "5: the shaders read the same fade bits");
     }
 

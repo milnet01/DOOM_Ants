@@ -931,8 +931,10 @@ int main()
                     if (mf.compare(i, 6, "viewZ=") != 0) continue;
                     found = true;
                     const size_t semi = mf.find(';', i);
-                    negative = mf.substr(i, semi == std::string::npos ? std::string::npos : semi - i) == "viewZ=-0.5";
+                    negative = mf.substr(i, semi == std::string::npos ? std::string::npos : semi - i) == "viewZ=VIEWZ_WEAPON";
                 }
+                const std::string vd = compact(scrape_strip_code(slurp("shaders/formulas/view_depth.glsl")));
+                negative = negative && vd.find("constfloatVIEWZ_WEAPON=-0.5;") != std::string::npos;
                 check(found, "DOOM-0378: mesh.frag assigns viewZ under the FLAG_PSPRITE test");
                 check(found && negative, "DOOM-0378: the weapon overlay writes viewZ=-0.5 (a negative tag), not a positive depth");
                 check(mf.find("viewZ=1.0;") == std::string::npos,
@@ -972,14 +974,16 @@ int main()
                     if (i >= 2 && bc.compare(i - 2, 2, "if") == 0)
                         conds += bc.substr(i, at - i + 1);
                 }
-                check(conds.find("sp.viewZ>=50000.0") != std::string::npos,
-                      "DOOM-0378: the sky test (sp.viewZ >= 50000.0) still gives w = 0.0");
+                check(conds.find("sp.viewZ>=VIEWZ_SKY_MIN") != std::string::npos,
+                      "DOOM-0378: the sky test (sp.viewZ >= VIEWZ_SKY_MIN) still gives w = 0.0");
                 // The weapon band lives in scene_recombine.glsl's sceneIsWeapon, which
                 // the raster combine shares (DOOM-0666).
                 check(conds.find("sceneIsWeapon(sp.viewZ)") != std::string::npos,
                       "DOOM-0378: the weapon test (sceneIsWeapon) gives w = 0.0");
                 const std::string rc = compact(scrape_strip_code(slurp("shaders/formulas/scene_recombine.glsl")));
-                check(rc.find("returnviewZ>-1.0&&viewZ<0.0;") != std::string::npos,
+                const std::string vdc = compact(scrape_strip_code(slurp("shaders/formulas/view_depth.glsl")));
+                check(rc.find("returnviewZ>VIEWZ_SPRITE_MAX&&viewZ<0.0;") != std::string::npos
+                          && vdc.find("constfloatVIEWZ_SPRITE_MAX=-1.0;") != std::string::npos,
                       "DOOM-0378: sceneIsWeapon is the weapon band (-1.0, 0.0)");
             }
 

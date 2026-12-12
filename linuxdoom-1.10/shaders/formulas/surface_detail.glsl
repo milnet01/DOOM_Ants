@@ -70,6 +70,18 @@ float surfHeight(uint id, vec2 uv01)
     return textureLod(materialTex[nonuniformEXT(SURF_BASE + id)], uv01, 0.0).b;
 }
 
+// The march's last step: bisect between the step above the height field (prev) and the one
+// below it (cur). heights are white = raised; depths run 0..1 into the surface. Shared by
+// surfParallaxUV and hd_surface.glsl's hdParallaxUV, whose marches differ only in the map
+// they read.
+vec2 pomRefine(vec2 prevUV, vec2 curUV, float prevH, float curH, float prevD, float curD)
+{
+    float h0 = (1.0 - prevH) - prevD;              // gap above the surface, previous step
+    float h1 = (1.0 - curH)  - curD;               // gap below it, this step
+    float t  = h0 / max(h0 - h1, 1e-5);
+    return mix(prevUV, curUV, clamp(t, 0.0, 1.0));
+}
+
 // Traced view: hdParallaxUV's march over the derived height — steps into the surface
 // until the ray dips below the height field, then one bisection. Primary hit only, no
 // self-shadowing. viewTS is the unit direction toward the eye in the tangent frame.
@@ -92,10 +104,7 @@ vec2 surfParallaxUV(uint id, vec2 uv01, vec3 viewTS)
         curH = surfHeight(id, curUV);
         if (curD >= (1.0 - curH)) break;
     }
-    float h0 = (1.0 - prevH) - prevD;              // gap above the surface, previous step
-    float h1 = (1.0 - curH)  - curD;               // gap below it, this step
-    float t  = h0 / max(h0 - h1, 1e-5);
-    return mix(prevUV, curUV, clamp(t, 0.0, 1.0));
+    return pomRefine(prevUV, curUV, prevH, curH, prevD, curD);
 }
 
 // Rasterised view: parallax offset mapping with offset limiting, one height read. Height

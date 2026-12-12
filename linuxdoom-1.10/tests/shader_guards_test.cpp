@@ -84,7 +84,7 @@ int main()
     }
 
     // bugs 25: the sky-only base shows no HD emissive glow on the display path.
-    check(has(pt, "if (!skyOnly()) L += hdEmissive("), "mode 4's HD glow is gated on skyOnly");
+    check(has(pt, "if (!noSurfaceGlow()) L += hdEmissive("), "mode 4's HD glow is gated on noSurfaceGlow");
 
     // readability-a 288: the view-mode specialization constant sits at global scope.
     {
