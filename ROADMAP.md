@@ -17036,12 +17036,17 @@ defect visible before a player finds it.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
 
-- 📋 [DOOM-0742] **The Classic renderer draws a few demo frames differently from run to run.**
+- ✅ [DOOM-0742] **The Classic renderer draws a few demo frames differently from run to run.**
   Found by DOOM-0696, DOOM-0701 and DOOM-0702's frame-hash runs: the same
   master binary gives a different screen at a few fixed tics (doom d1m1:
   467, 768, 783, 1159), while the playsim hash stays identical. Something
   in drawing reads uninitialised or stale memory. Reproduce with two
   runs of one binary, then run under ASAN/valgrind to find the read.
+  Cause: R_DrawMaskedColumn first row started a hair above texel 0; the
+  128 mask read texel 127, past short posts, sometimes into
+  never-written zone memory (valgrind: R_DrawColumn via
+  R_DrawMaskedColumn). Fix nudges dc_texturemid so frac starts at 0.
+  d1m1 demo: 1371 such posts before, 0 after; two runs frame-identical.
   **Layman:** A few individual frames of the original-look renderer come out slightly differently each time, which points at a hidden memory bug.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
