@@ -479,7 +479,10 @@ void R_GenerateLookup (int texnum)
 	R_PatchColumns (patch, realpatch, texture->width, &x, &x2);
 	for ( ; x<x2 ; x++)
 	{
-	    patches_on_column[x]++;
+	    // Only none, one or several matters. Held at 2, so a byte cannot
+	    // wrap: 256 read as none and 257 as one (DOOM-0729).
+	    if (patches_on_column[x] < 2)
+		patches_on_column[x]++;
 	    collump[x] = patch->patch;
 	    colofs[x] = LONG(realpatch->columnofs[x-x1])+3;
 	}

@@ -1683,6 +1683,8 @@ int main()
                  "DOOM-0741: the ready-ammo widget starts on ST_readyAmmo, never past ammo[]");
         body_has("r_things.c", "R_DrawMaskedColumn", "if(frac0<0)dc_texturemid-=(fixed_t)frac0;", false,
                  "DOOM-0742: a post's first row never starts above texel 0");
+        body_has("r_data.c", "R_GenerateLookup", "if(patches_on_column[x]<2)patches_on_column[x]++;", false,
+                 "DOOM-0729: the per-column patch count stops at 2, so it cannot wrap");
         body_has("wi_stuff.c", "WI_unloadData", "wbs->epsd", true,
                  "DOOM-0676: WI_unloadData frees the episode it loaded, not the current one");
         body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(i,&splat,1)", false,
