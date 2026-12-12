@@ -181,7 +181,9 @@ void P_Ticker (void)
     if (paused)
 	return;
 		
-    // pause if in menu and at least one tic has been run
+    // pause if in menu and at least one tic has been run. viewz == 1 is the
+    // "no tic yet" mark P_SetupLevel leaves; the first P_PlayerThink sets
+    // the real eye height over it.
     if ( !netgame
 	 && menuactive
 	 && !demoplayback

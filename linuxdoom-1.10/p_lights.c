@@ -102,12 +102,12 @@ void T_LightFlash (lightflash_t* flash)
     if (flash->sector->lightlevel == flash->maxlight)
     {
 	flash-> sector->lightlevel = flash->minlight;
-	flash->count = (P_Random()&flash->mintime)+1;
+	flash->count = (P_Random()&flash->minmask)+1;
     }
     else
     {
 	flash-> sector->lightlevel = flash->maxlight;
-	flash->count = (P_Random()&flash->maxtime)+1;
+	flash->count = (P_Random()&flash->maxmask)+1;
     }
 
 }
@@ -136,9 +136,11 @@ void P_SpawnLightFlash (sector_t*	sector)
     flash->maxlight = sector->lightlevel;
 
     flash->minlight = P_FindMinSurroundingLight(sector,sector->lightlevel);
-    flash->maxtime = 64;
-    flash->mintime = 7;
-    flash->count = (P_Random()&flash->maxtime)+1;
+    // Masks, not lengths: dark for 1-8 tics, bright for 1 or 65 (id's
+    // values; demos depend on them).
+    flash->maxmask = 64;
+    flash->minmask = 7;
+    flash->count = (P_Random()&flash->maxmask)+1;
 }
 
 
@@ -198,7 +200,8 @@ P_SpawnStrobeFlash
     if (flash->minlight == flash->maxlight)
 	flash->minlight = 0;
 
-    // nothing special about it during gameplay
+    // nothing special about it during gameplay. A caller that needs the
+    // special kept (P_SpawnSpecials' strobe-and-hurt 4) puts it back.
     sector->special = 0;	
 
     if (!inSync)
@@ -217,12 +220,9 @@ void EV_StartLightStrobing(line_t*	line)
     sector_t*	sec;
 	
     secnum = -1;
-    while ((secnum = P_FindSectorFromLineTag(line,secnum)) >= 0)
+    while ((secnum = P_FindIdleSectorFromLineTag(line,secnum)) >= 0)
     {
 	sec = &sectors[secnum];
-	if (sec->specialdata)
-	    continue;
-	
 	P_SpawnStrobeFlash (sec,SLOWDARK, 0);
     }
 }

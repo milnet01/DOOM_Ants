@@ -63,7 +63,7 @@ void T_MoveCeiling (ceiling_t* ceiling)
 	res = T_MovePlane(ceiling->sector,
 			  ceiling->speed,
 			  ceiling->topheight,
-			  false,1,ceiling->direction);
+			  false,PLANE_CEILING,ceiling->direction);
 	
 	if (!(leveltime&7))
 	{
@@ -90,6 +90,7 @@ void T_MoveCeiling (ceiling_t* ceiling)
 	      case silentCrushAndRaise:
 		S_StartSound((mobj_t *)&ceiling->sector->soundorg,
 			     sfx_pstop);
+		// fall through: it turns back down like the others
 	      case fastCrushAndRaise:
 	      case crushAndRaise:
 		ceiling->direction = -1;
@@ -107,7 +108,7 @@ void T_MoveCeiling (ceiling_t* ceiling)
 	res = T_MovePlane(ceiling->sector,
 			  ceiling->speed,
 			  ceiling->bottomheight,
-			  ceiling->crush,1,ceiling->direction);
+			  ceiling->crush,PLANE_CEILING,ceiling->direction);
 	
 	if (!(leveltime&7))
 	{
@@ -127,8 +128,11 @@ void T_MoveCeiling (ceiling_t* ceiling)
 	      case silentCrushAndRaise:
 		S_StartSound((mobj_t *)&ceiling->sector->soundorg,
 			     sfx_pstop);
+		// fall through
 	      case crushAndRaise:
+		// back to full speed after crushing slowed it
 		ceiling->speed = CEILSPEED;
+		// fall through: fastCrushAndRaise never slows, so only turns
 	      case fastCrushAndRaise:
 		ceiling->direction = 1;
 		break;
@@ -188,15 +192,14 @@ EV_DoCeiling
       case silentCrushAndRaise:
       case crushAndRaise:
 	P_ActivateInStasisCeiling(line);
+	break;
       default:
 	break;
     }
 	
-    while ((secnum = P_FindSectorFromLineTag(line,secnum)) >= 0)
+    while ((secnum = P_FindIdleSectorFromLineTag(line,secnum)) >= 0)
     {
 	sec = &sectors[secnum];
-	if (sec->specialdata)
-	    continue;
 	
 	// new ceiling thinker
 	rtn = 1;
@@ -218,6 +221,7 @@ EV_DoCeiling
 	  case crushAndRaise:
 	    ceiling->crush = true;
 	    ceiling->topheight = sec->ceilingheight;
+	    // fall through: they lower like lowerAndCrush
 	  case lowerAndCrush:
 	  case lowerToFloor:
 	    ceiling->bottomheight = sec->floorheight;
@@ -334,6 +338,10 @@ int	EV_CeilingCrushStop(line_t	*line)
 	    && (activeceilings[i]->direction != 0))
 	{
 	    activeceilings[i]->olddirection = activeceilings[i]->direction;
+	    // A NULL function freezes the thinker: P_RunThinkers skips it but
+	    // keeps it linked, it stays in activeceilings for
+	    // P_ActivateInStasisCeiling to restart, and P_ArchiveSpecials
+	    // finds it there to save it.
 	    activeceilings[i]->thinker.function.acv = (actionf_v)NULL;
 	    activeceilings[i]->direction = 0;		// in-stasis
 	    rtn = 1;

@@ -243,48 +243,44 @@ P_ChangeSwitchTexture
     // place. Play it from this line's sector.
     soundorg = (mobj_t *)&line->frontsector->soundorg;
 
-    // EXIT SWITCH?
+    // EXIT SWITCH? Never true: the exit switch (11) is one-shot, so its
+    // special was zeroed above and it plays sfx_swtchn like any switch.
+    // Kept as id shipped it: fixing it changes what players hear.
     if (line->special == 11)                
 	sound = sfx_swtchx;
 	
+    // The first table entry matching the top, middle or bottom texture,
+    // tested in that order, is the one that flips.
     for (i = 0;i < numswitches*2;i++)
     {
+	short*		tex;
+	bwhere_e	where;
+
 	if (switchlist[i] == texTop)
 	{
-	    S_StartSound(soundorg,sound);
-	    sd->toptexture = switchlist[i^1];
-
-	    if (useAgain)
-		P_StartButton(line,top,switchlist[i],BUTTONTIME);
-
-	    return;
+	    tex = &sd->toptexture;
+	    where = top;
+	}
+	else if (switchlist[i] == texMid)
+	{
+	    tex = &sd->midtexture;
+	    where = middle;
+	}
+	else if (switchlist[i] == texBot)
+	{
+	    tex = &sd->bottomtexture;
+	    where = bottom;
 	}
 	else
-	{
-	    if (switchlist[i] == texMid)
-	    {
-		S_StartSound(soundorg,sound);
-		sd->midtexture = switchlist[i^1];
+	    continue;
 
-		if (useAgain)
-		    P_StartButton(line, middle,switchlist[i],BUTTONTIME);
+	S_StartSound(soundorg,sound);
+	*tex = switchlist[i^1];
 
-		return;
-	    }
-	    else
-	    {
-		if (switchlist[i] == texBot)
-		{
-		    S_StartSound(soundorg,sound);
-		    sd->bottomtexture = switchlist[i^1];
+	if (useAgain)
+	    P_StartButton(line,where,switchlist[i],BUTTONTIME);
 
-		    if (useAgain)
-			P_StartButton(line, bottom,switchlist[i],BUTTONTIME);
-
-		    return;
-		}
-	    }
-	}
+	return;
     }
 }
 
@@ -312,8 +308,8 @@ P_UseSpecialLine
 	switch(line->special)
 	{
 	  case 124:
-	    // Sliding door open&close
-	    // UNUSED?
+	    // id's sliding door, never finished: it gets past this test,
+	    // but no case below handles 124, so the use does nothing.
 	    break;
 
 	  default:
@@ -363,11 +359,6 @@ P_UseSpecialLine
       case 118:		// Blazing door open
 	EV_VerticalDoor (line, thing);
 	break;
-	
-	//UNUSED - Door Slide Open&Close
-	// case 124:
-	// EV_SlidingDoor (line, thing);
-	// break;
 
 	// SWITCHES
       case 7:
@@ -450,7 +441,7 @@ P_UseSpecialLine
 	
       case 50:
 	// Close Door
-	if (EV_DoDoor(line,close))
+	if (EV_DoDoor(line,closeDoor))
 	    P_ChangeSwitchTexture(line,0);
 	break;
 	
@@ -480,7 +471,7 @@ P_UseSpecialLine
 	
       case 103:
 	// Open Door
-	if (EV_DoDoor(line,open))
+	if (EV_DoDoor(line,openDoor))
 	    P_ChangeSwitchTexture(line,0);
 	break;
 	
@@ -539,7 +530,7 @@ P_UseSpecialLine
 	// BUTTONS
       case 42:
 	// Close Door
-	if (EV_DoDoor(line,close))
+	if (EV_DoDoor(line,closeDoor))
 	    P_ChangeSwitchTexture(line,1);
 	break;
 	
@@ -563,7 +554,7 @@ P_UseSpecialLine
 	
       case 61:
 	// Open Door
-	if (EV_DoDoor(line,open))
+	if (EV_DoDoor(line,openDoor))
 	    P_ChangeSwitchTexture(line,1);
 	break;
 	

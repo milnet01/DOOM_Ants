@@ -81,10 +81,8 @@ extern boolean		message_dontfuckwithme;
 extern boolean		chat_on;		// in heads-up code
 
 #ifdef DOOM_DEV
-// DOOM-0294. Both are defined in the play sim and declared in p_local.h, which
-// this file cannot include -- p_spec.h's vldoor_e has a `close` enumerator that
-// collides with POSIX close() from <unistd.h> above. Hence the repeated
-// prototypes.
+// DOOM-0294. Both are defined in the play sim and declared in p_local.h; the
+// menu repeats the two prototypes rather than include the play sim's headers.
 void P_ForgetPlayerTargets (void);      // p_enemy.c
 extern int dev_freezemonsters;          // p_tick.c
 extern int rb_devshot;                  // r_vulkan.cpp (screenshot request, in frames)

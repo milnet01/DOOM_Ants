@@ -59,7 +59,7 @@ void T_PlatRaise(plat_t* plat)
 	res = T_MovePlane(plat->sector,
 			  plat->speed,
 			  plat->high,
-			  plat->crush,0,1);
+			  plat->crush,PLANE_FLOOR,1);
 					
 	if (plat->type == raiseAndChange
 	    || plat->type == raiseToNearestAndChange)
@@ -106,7 +106,7 @@ void T_PlatRaise(plat_t* plat)
 	break;
 	
       case	down:
-	res = T_MovePlane(plat->sector,plat->speed,plat->low,false,0,-1);
+	res = T_MovePlane(plat->sector,plat->speed,plat->low,false,PLANE_FLOOR,-1);
 
 	if (res == pastdest)
 	{
@@ -126,6 +126,7 @@ void T_PlatRaise(plat_t* plat)
 		plat->status = down;
 	    S_StartSound((mobj_t *)&plat->sector->soundorg,sfx_pstart);
 	}
+	break;
       case	in_stasis:
 	break;
     }
@@ -162,12 +163,9 @@ EV_DoPlat
 	break;
     }
 	
-    while ((secnum = P_FindSectorFromLineTag(line,secnum)) >= 0)
+    while ((secnum = P_FindIdleSectorFromLineTag(line,secnum)) >= 0)
     {
 	sec = &sectors[secnum];
-
-	if (sec->specialdata)
-	    continue;
 	
 	// Find lowest & highest floors around sector
 	rtn = 1;
@@ -180,6 +178,7 @@ EV_DoPlat
 	switch(type)
 	{
 	  case raiseToNearestAndChange:
+	  case raiseAndChange:
 	    plat->speed = PLATSPEED/2;
 	    // DOOM-0398: neither "and change" type set low, and Z_Malloc does
 	    // not zero. T_PlatRaise's crushed path switches status to down,
@@ -189,22 +188,14 @@ EV_DoPlat
 	    // DOOM-0372: no front sidedef means sides[-1].sector, a wild pointer.
 	    if (line->frontsector)
 		sec->floorpic = line->frontsector->floorpic;
-	    plat->high = P_FindNextHighestFloor(sec,sec->floorheight);
-	    plat->wait = 0;
-	    plat->status = up;
-	    // NO MORE DAMAGE, IF APPLICABLE
-	    sec->special = 0;		
-
-	    S_StartSound((mobj_t *)&sec->soundorg,sfx_stnmov);
-	    break;
-	    
-	  case raiseAndChange:
-	    plat->speed = PLATSPEED/2;
-	    plat->low = sec->floorheight;	// DOOM-0398, as above
-	    // DOOM-0372: no front sidedef means sides[-1].sector, a wild pointer.
-	    if (line->frontsector)
-		sec->floorpic = line->frontsector->floorpic;
-	    plat->high = sec->floorheight + amount*FRACUNIT;
+	    if (type == raiseToNearestAndChange)
+	    {
+		plat->high = P_FindNextHighestFloor(sec,sec->floorheight);
+		// NO MORE DAMAGE, IF APPLICABLE
+		sec->special = 0;
+	    }
+	    else
+		plat->high = sec->floorheight + amount*FRACUNIT;
 	    plat->wait = 0;
 	    plat->status = up;
 
@@ -212,20 +203,8 @@ EV_DoPlat
 	    break;
 	    
 	  case downWaitUpStay:
-	    plat->speed = PLATSPEED * 4;
-	    plat->low = P_FindLowestFloorSurrounding(sec);
-
-	    if (plat->low > sec->floorheight)
-		plat->low = sec->floorheight;
-
-	    plat->high = sec->floorheight;
-	    plat->wait = 35*PLATWAIT;
-	    plat->status = down;
-	    S_StartSound((mobj_t *)&sec->soundorg,sfx_pstart);
-	    break;
-	    
 	  case blazeDWUS:
-	    plat->speed = PLATSPEED * 8;
+	    plat->speed = PLATSPEED * (type == blazeDWUS ? 8 : 4);
 	    plat->low = P_FindLowestFloorSurrounding(sec);
 
 	    if (plat->low > sec->floorheight)
@@ -288,6 +267,8 @@ void EV_StopPlat(line_t* line)
 	{
 	    (activeplats[j])->oldstatus = (activeplats[j])->status;
 	    (activeplats[j])->status = in_stasis;
+	    // Frozen the way EV_CeilingCrushStop freezes a ceiling: a NULL
+	    // function, kept in activeplats for P_ActivateInStasis.
 	    (activeplats[j])->thinker.function.acv = (actionf_v)NULL;
 	}
 }

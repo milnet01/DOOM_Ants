@@ -43,7 +43,15 @@ rcsid[] __attribute__((used)) = "$Id: p_floor.c,v 1.4 1997/02/03 16:47:54 b1 Exp
 //
 
 //
-// Move a plane (floor or ceiling) and check for crushing
+// Move a plane (floor or ceiling) and check for crushing.
+// The four branches below look alike but differ on purpose, and demos depend
+// on every difference:
+//  - A move that reaches dest snaps to it. If that squeezes a thing the plane
+//    goes back, but the result is still pastdest, not crushed.
+//  - A floor going down that squeezes a thing goes back: crushed.
+//  - A floor going up or a ceiling going down that squeezes a thing goes back
+//    unless crush is set; then it stays, and keeps crushing: crushed either way.
+//  - A ceiling going up never goes back: opening space squeezes nothing.
 //
 result_e
 T_MovePlane
@@ -51,7 +59,7 @@ T_MovePlane
   fixed_t	speed,
   fixed_t	dest,
   boolean	crush,
-  int		floorOrCeiling,
+  plane_e	floorOrCeiling,
   int		direction )
 {
     boolean	flag;
@@ -59,7 +67,7 @@ T_MovePlane
 	
     switch(floorOrCeiling)
     {
-      case 0:
+      case PLANE_FLOOR:
 	// FLOOR
 	switch(direction)
 	{
@@ -74,7 +82,6 @@ T_MovePlane
 		{
 		    sector->floorheight =lastpos;
 		    P_ChangeSector(sector,crush);
-		    //return crushed;
 		}
 		return pastdest;
 	    }
@@ -103,7 +110,6 @@ T_MovePlane
 		{
 		    sector->floorheight = lastpos;
 		    P_ChangeSector(sector,crush);
-		    //return crushed;
 		}
 		return pastdest;
 	    }
@@ -126,7 +132,7 @@ T_MovePlane
 	}
 	break;
 									
-      case 1:
+      case PLANE_CEILING:
 	// CEILING
 	switch(direction)
 	{
@@ -142,7 +148,6 @@ T_MovePlane
 		{
 		    sector->ceilingheight = lastpos;
 		    P_ChangeSector(sector,crush);
-		    //return crushed;
 		}
 		return pastdest;
 	    }
@@ -175,24 +180,13 @@ T_MovePlane
 		{
 		    sector->ceilingheight = lastpos;
 		    P_ChangeSector(sector,crush);
-		    //return crushed;
 		}
 		return pastdest;
 	    }
 	    else
 	    {
-		lastpos = sector->ceilingheight;
 		sector->ceilingheight += speed;
-		flag = P_ChangeSector(sector,crush);
-// UNUSED
-#if 0
-		if (flag == true)
-		{
-		    sector->ceilingheight = lastpos;
-		    P_ChangeSector(sector,crush);
-		    return crushed;
-		}
-#endif
+		P_ChangeSector(sector,crush);
 	    }
 	    break;
 	}
@@ -213,7 +207,7 @@ void T_MoveFloor(floormove_t* floor)
     res = T_MovePlane(floor->sector,
 		      floor->speed,
 		      floor->floordestheight,
-		      floor->crush,0,floor->direction);
+		      floor->crush,PLANE_FLOOR,floor->direction);
     
     if (!(leveltime&7))
 	S_StartSound((mobj_t *)&floor->sector->soundorg,
@@ -230,6 +224,7 @@ void T_MoveFloor(floormove_t* floor)
 	      case donutRaise:
 		floor->sector->special = floor->newspecial;
 		floor->sector->floorpic = floor->texture;
+		break;
 	      default:
 		break;
 	    }
@@ -241,6 +236,7 @@ void T_MoveFloor(floormove_t* floor)
 	      case lowerAndChange:
 		floor->sector->special = floor->newspecial;
 		floor->sector->floorpic = floor->texture;
+		break;
 	      default:
 		break;
 	    }
@@ -270,13 +266,9 @@ EV_DoFloor
 
     secnum = -1;
     rtn = 0;
-    while ((secnum = P_FindSectorFromLineTag(line,secnum)) >= 0)
+    while ((secnum = P_FindIdleSectorFromLineTag(line,secnum)) >= 0)
     {
 	sec = &sectors[secnum];
-		
-	// ALREADY MOVING?  IF SO, KEEP GOING...
-	if (sec->specialdata)
-	    continue;
 	
 	// new floor thinker
 	rtn = 1;
@@ -314,6 +306,7 @@ EV_DoFloor
 
 	  case raiseFloorCrush:
 	    floor->crush = true;
+	    // fall through: it rises like raiseFloor, 8 units short
 	  case raiseFloor:
 	    floor->direction = 1;
 	    floor->sector = sec;
@@ -477,20 +470,18 @@ EV_BuildStairs
 
     secnum = -1;
     rtn = 0;
-    while ((secnum = P_FindSectorFromLineTag(line,secnum)) >= 0)
+    while ((secnum = P_FindIdleSectorFromLineTag(line,secnum)) >= 0)
     {
 	sec = &sectors[secnum];
-		
-	// ALREADY MOVING?  IF SO, KEEP GOING...
-	if (sec->specialdata)
-	    continue;
 	
 	// new floor thinker
 	rtn = 1;
 	floor = P_SpawnSectorThinker (sizeof(*floor), sec, (actionf_p1) T_MoveFloor);
 	floor->direction = 1;
 	floor->sector = sec;
-	speed = 0; stairsize = 0;	// shut up compiler warning
+	// Both stair_e cases set these, but the switch has no default, so
+	// -O2's -Wmaybe-uninitialized cannot see it and warns without this.
+	speed = 0; stairsize = 0;
 	switch(type)
 	{
 	  case build8:
@@ -516,22 +507,16 @@ EV_BuildStairs
 	    ok = 0;
 	    for (i = 0;i < sec->linecount;i++)
 	    {
-		if ( !((sec->lines[i])->flags & ML_TWOSIDED) )
+		if ( !P_LineTwoSided(sec->lines[i]) )
 		    continue;
 					
 		tsec = (sec->lines[i])->frontsector;
-		// DOOM-0372: ML_TWOSIDED above is a map flag, not proof a
-		// sidedef exists; p_spec.c's donut walker already guards this.
-		if (!tsec)
-		    continue;
 		newsecnum = tsec-sectors;
 		
 		if (secnum != newsecnum)
 		    continue;
 
 		tsec = (sec->lines[i])->backsector;
-		if (!tsec)
-		    continue;
 		newsecnum = tsec - sectors;
 
 		if (tsec->floorpic != texture)

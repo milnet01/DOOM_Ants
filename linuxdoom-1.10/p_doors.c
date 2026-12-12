@@ -39,20 +39,6 @@ rcsid[] __attribute__((used)) = "$Id: p_doors.c,v 1.4 1997/02/03 16:47:53 b1 Exp
 #include "dstrings.h"
 #include "sounds.h"
 
-#if 0
-//
-// Sliding door frame information
-//
-slidename_t	slideFrameNames[MAXSLIDEDOORS] =
-{
-    {"GDOORF1","GDOORF2","GDOORF3","GDOORF4",	// front
-     "GDOORB1","GDOORB2","GDOORB3","GDOORB4"},	// back
-	 
-    {"\0","\0","\0","\0"}
-};
-#endif
-
-
 //
 // VERTICAL DOORS
 //
@@ -134,14 +120,14 @@ void T_VerticalDoor (vldoor_t* door)
 		break;
 		
 	      case normal:
-	      case close:
+	      case closeDoor:
 		door->sector->specialdata = NULL;
 		P_RemoveThinker (&door->thinker);  // unlink and free
 		break;
 		
 	      case close30ThenOpen:
 		door->direction = 0;
-		door->topcountdown = 35*30;
+		door->topcountdown = 30*TICRATE;
 		break;
 		
 	      default:
@@ -153,7 +139,7 @@ void T_VerticalDoor (vldoor_t* door)
 	    switch(door->type)
 	    {
 	      case blazeClose:
-	      case close:		// DO NOT GO BACK UP!
+	      case closeDoor:		// DO NOT GO BACK UP!
 		break;
 		
 	      default:
@@ -184,7 +170,7 @@ void T_VerticalDoor (vldoor_t* door)
 		
 	      case close30ThenOpen:
 	      case blazeOpen:
-	      case open:
+	      case openDoor:
 		door->sector->specialdata = NULL;
 		P_RemoveThinker (&door->thinker);  // unlink and free
 		break;
@@ -199,17 +185,21 @@ void T_VerticalDoor (vldoor_t* door)
 
 
 //
-// P_HasKey
-// True if the player holds the card or the skull of one colour. If not,
-// say which key is missing and grunt.
+// P_CheckKeyOrGrunt
+// True if p holds the card or the skull of one colour. If not, it says which
+// key is missing and grunts. A thing with no player (a monster) never holds
+// a key, and is refused silently.
 //
 static boolean
-P_HasKey
+P_CheckKeyOrGrunt
 ( player_t*	p,
   card_t	card,
   card_t	skull,
   char*		message )
 {
+    if (!p)
+	return false;
+
     if (p->cards[card] || p->cards[skull])
 	return true;
 
@@ -234,31 +224,30 @@ EV_DoLockedDoor
 	
     p = thing->player;
 	
-    // DOOM-0398: this is the ONLY !p test the three lock cases need. Each
-    // used to repeat it; DOOM-0364 removed the blue one and left two copies
-    // of a guard that cannot fire, in two shapes.
-    if (!p)
-	return 0;
-		
     switch(line->special)
     {
       case 99:	// Blue Lock
       case 133:
-	if (!P_HasKey (p, it_bluecard, it_blueskull, PD_BLUEO))
+	if (!P_CheckKeyOrGrunt (p, it_bluecard, it_blueskull, PD_BLUEO))
 	    return 0;
 	break;
 	
       case 134: // Red Lock
       case 135:
-	if (!P_HasKey (p, it_redcard, it_redskull, PD_REDO))
+	if (!P_CheckKeyOrGrunt (p, it_redcard, it_redskull, PD_REDO))
 	    return 0;
 	break;
 	
       case 136:	// Yellow Lock
       case 137:
-	if (!P_HasKey (p, it_yellowcard, it_yellowskull, PD_YELLOWO))
+	if (!P_CheckKeyOrGrunt (p, it_yellowcard, it_yellowskull, PD_YELLOWO))
 	    return 0;
-	break;	
+	break;
+
+      default:
+	// Only P_UseSpecialLine calls this, with the six specials above. A
+	// new locked special that misses its case stays shut, not open.
+	return 0;
     }
 
     return EV_DoDoor(line,type);
@@ -277,12 +266,9 @@ EV_DoDoor
     secnum = -1;
     rtn = 0;
     
-    while ((secnum = P_FindSectorFromLineTag(line,secnum)) >= 0)
+    while ((secnum = P_FindIdleSectorFromLineTag(line,secnum)) >= 0)
     {
 	sec = &sectors[secnum];
-	if (sec->specialdata)
-	    continue;
-		
 	
 	// new door thinker
 	rtn = 1;
@@ -303,7 +289,7 @@ EV_DoDoor
 			 sfx_bdcls);
 	    break;
 	    
-	  case close:
+	  case closeDoor:
 	    door->topheight = P_FindLowestCeilingSurrounding(sec);
 	    door->topheight -= 4*FRACUNIT;
 	    door->direction = -1;
@@ -330,7 +316,7 @@ EV_DoDoor
 	    break;
 	    
 	  case normal:
-	  case open:
+	  case openDoor:
 	    door->direction = 1;
 	    door->topheight = P_FindLowestCeilingSurrounding(sec);
 	    door->topheight -= 4*FRACUNIT;
@@ -370,28 +356,19 @@ EV_VerticalDoor
     {
       case 26: // Blue Lock
       case 32:
-	if ( !player )
-	    return;
-	
-	if (!P_HasKey (player, it_bluecard, it_blueskull, PD_BLUEK))
+	if (!P_CheckKeyOrGrunt (player, it_bluecard, it_blueskull, PD_BLUEK))
 	    return;
 	break;
 	
       case 27: // Yellow Lock
       case 34:
-	if ( !player )
-	    return;
-	
-	if (!P_HasKey (player, it_yellowcard, it_yellowskull, PD_YELLOWK))
+	if (!P_CheckKeyOrGrunt (player, it_yellowcard, it_yellowskull, PD_YELLOWK))
 	    return;
 	break;
 	
       case 28: // Red Lock
       case 33:
-	if ( !player )
-	    return;
-	
-	if (!P_HasKey (player, it_redcard, it_redskull, PD_REDK))
+	if (!P_CheckKeyOrGrunt (player, it_redcard, it_redskull, PD_REDK))
 	    return;
 	break;
     }
@@ -475,7 +452,7 @@ EV_VerticalDoor
       case 32:
       case 33:
       case 34:
-	door->type = open;
+	door->type = openDoor;
 	line->special = 0;
 	break;
 	
@@ -510,7 +487,7 @@ void P_SpawnDoorCloseIn30 (sector_t* sec)
     door->direction = 0;
     door->type = normal;
     door->speed = VDOORSPEED;
-    door->topcountdown = 30 * 35;
+    door->topcountdown = 30 * TICRATE;
     // DOOM-0672: id never set these, so opening the door again while it
     // waited or closed raised it toward height 0. It starts open, at its
     // ceiling.
@@ -538,219 +515,6 @@ P_SpawnDoorRaiseIn5Mins
     door->topheight = P_FindLowestCeilingSurrounding(sec);
     door->topheight -= 4*FRACUNIT;
     door->topwait = VDOORWAIT;
-    door->topcountdown = 5 * 60 * 35;
+    door->topcountdown = 5 * 60 * TICRATE;
 }
 
-
-
-// UNUSED
-// Separate into p_slidoor.c?
-
-#if 0		// ABANDONED TO THE MISTS OF TIME!!!
-//
-// EV_SlidingDoor : slide a door horizontally
-// (animate midtexture, then set noblocking line)
-//
-
-
-slideframe_t slideFrames[MAXSLIDEDOORS];
-
-void P_InitSlidingDoorFrames(void)
-{
-    int		i;
-    int		f1;
-    int		f2;
-    int		f3;
-    int		f4;
-	
-    // DOOM II ONLY...
-    if ( gamemode != commercial)
-	return;
-	
-    for (i = 0;i < MAXSLIDEDOORS; i++)
-    {
-	if (!slideFrameNames[i].frontFrame1[0])
-	    break;
-			
-	f1 = R_TextureNumForName(slideFrameNames[i].frontFrame1);
-	f2 = R_TextureNumForName(slideFrameNames[i].frontFrame2);
-	f3 = R_TextureNumForName(slideFrameNames[i].frontFrame3);
-	f4 = R_TextureNumForName(slideFrameNames[i].frontFrame4);
-
-	slideFrames[i].frontFrames[0] = f1;
-	slideFrames[i].frontFrames[1] = f2;
-	slideFrames[i].frontFrames[2] = f3;
-	slideFrames[i].frontFrames[3] = f4;
-		
-	f1 = R_TextureNumForName(slideFrameNames[i].backFrame1);
-	f2 = R_TextureNumForName(slideFrameNames[i].backFrame2);
-	f3 = R_TextureNumForName(slideFrameNames[i].backFrame3);
-	f4 = R_TextureNumForName(slideFrameNames[i].backFrame4);
-
-	slideFrames[i].backFrames[0] = f1;
-	slideFrames[i].backFrames[1] = f2;
-	slideFrames[i].backFrames[2] = f3;
-	slideFrames[i].backFrames[3] = f4;
-    }
-}
-
-
-//
-// Return index into "slideFrames" array
-// for which door type to use
-//
-int P_FindSlidingDoorType(line_t*	line)
-{
-    int		i;
-    int		val;
-	
-    for (i = 0;i < MAXSLIDEDOORS;i++)
-    {
-	val = sides[line->sidenum[0]].midtexture;
-	if (val == slideFrames[i].frontFrames[0])
-	    return i;
-    }
-	
-    return -1;
-}
-
-void T_SlidingDoor (slidedoor_t*	door)
-{
-    switch(door->status)
-    {
-      case sd_opening:
-	if (!door->timer--)
-	{
-	    if (++door->frame == SNUMFRAMES)
-	    {
-		// IF DOOR IS DONE OPENING...
-		sides[door->line->sidenum[0]].midtexture = 0;
-		sides[door->line->sidenum[1]].midtexture = 0;
-		door->line->flags &= ML_BLOCKING^0xff;
-					
-		if (door->type == sdt_openOnly)
-		{
-		    door->frontsector->specialdata = NULL;
-		    P_RemoveThinker (&door->thinker);
-		    break;
-		}
-					
-		door->timer = SDOORWAIT;
-		door->status = sd_waiting;
-	    }
-	    else
-	    {
-		// IF DOOR NEEDS TO ANIMATE TO NEXT FRAME...
-		door->timer = SWAITTICS;
-					
-		sides[door->line->sidenum[0]].midtexture =
-		    slideFrames[door->whichDoorIndex].
-		    frontFrames[door->frame];
-		sides[door->line->sidenum[1]].midtexture =
-		    slideFrames[door->whichDoorIndex].
-		    backFrames[door->frame];
-	    }
-	}
-	break;
-			
-      case sd_waiting:
-	// IF DOOR IS DONE WAITING...
-	if (!door->timer--)
-	{
-	    // CAN DOOR CLOSE?
-	    if (door->frontsector->thinglist != NULL ||
-		door->backsector->thinglist != NULL)
-	    {
-		door->timer = SDOORWAIT;
-		break;
-	    }
-
-	    //door->frame = SNUMFRAMES-1;
-	    door->status = sd_closing;
-	    door->timer = SWAITTICS;
-	}
-	break;
-			
-      case sd_closing:
-	if (!door->timer--)
-	{
-	    if (--door->frame < 0)
-	    {
-		// IF DOOR IS DONE CLOSING...
-		door->line->flags |= ML_BLOCKING;
-		door->frontsector->specialdata = NULL;
-		P_RemoveThinker (&door->thinker);
-		break;
-	    }
-	    else
-	    {
-		// IF DOOR NEEDS TO ANIMATE TO NEXT FRAME...
-		door->timer = SWAITTICS;
-					
-		sides[door->line->sidenum[0]].midtexture =
-		    slideFrames[door->whichDoorIndex].
-		    frontFrames[door->frame];
-		sides[door->line->sidenum[1]].midtexture =
-		    slideFrames[door->whichDoorIndex].
-		    backFrames[door->frame];
-	    }
-	}
-	break;
-    }
-}
-
-
-
-void
-EV_SlidingDoor
-( line_t*	line,
-  mobj_t*	thing )
-{
-    sector_t*		sec;
-    slidedoor_t*	door;
-	
-    // DOOM II ONLY...
-    if (gamemode != commercial)
-	return;
-    
-    // Make sure door isn't already being animated
-    sec = line->frontsector;
-    door = NULL;
-    if (sec->specialdata)
-    {
-	if (!thing->player)
-	    return;
-			
-	door = sec->specialdata;
-	if (door->type == sdt_openAndClose)
-	{
-	    if (door->status == sd_waiting)
-		door->status = sd_closing;
-	}
-	else
-	    return;
-    }
-    
-    // Init sliding door vars
-    if (!door)
-    {
-	door = Z_Malloc (sizeof(*door), PU_LEVSPEC, 0);
-	P_AddThinker (&door->thinker);
-	sec->specialdata = door;
-		
-	door->type = sdt_openAndClose;
-	door->status = sd_opening;
-	door->whichDoorIndex = P_FindSlidingDoorType(line);
-
-	if (door->whichDoorIndex < 0)
-	    I_Error("EV_SlidingDoor: Can't use texture for sliding door!");
-			
-	door->frontsector = sec;
-	door->backsector = line->backsector;
-	door->thinker.function = T_SlidingDoor;
-	door->timer = SWAITTICS;
-	door->frame = 0;
-	door->line = line;
-    }
-}
-#endif

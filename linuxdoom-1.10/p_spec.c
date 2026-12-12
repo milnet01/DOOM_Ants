@@ -63,7 +63,7 @@ rcsid[] __attribute__((used)) = "$Id: p_spec.c,v 1.6 1997/02/03 22:45:12 b1 Exp 
 typedef struct
 {
     boolean	istexture;
-    int		picnum;
+    int		picnum;		// the cycle's last frame; only sizes numpics
     int		basepic;
     int		numpics;
     int		speed;
@@ -130,8 +130,6 @@ animdef_t		animdefs[] =
     {true,	"SFALL4",	"SFALL1",	8},
     {true,	"WFALL4",	"WFALL1",	8},
     {true,	"DBRAIN4",	"DBRAIN1",	8},
-	
-    {-1}
 };
 
 anim_t		anims[MAXANIMS];
@@ -155,7 +153,7 @@ void P_InitPicAnims (void)
     
     //	Init animation
     lastanim = anims;
-    for (i=0 ; animdefs[i].istexture != -1 ; i++)
+    for (i=0 ; i < (int)(sizeof(animdefs)/sizeof(animdefs[0])) ; i++)
     {
 	if (animdefs[i].istexture)
 	{
@@ -239,15 +237,10 @@ twoSided
 ( int	sector,
   int	line )
 {
-    // DOOM-0372: ML_TWOSIDED is a map flag, not proof that either sidedef
-    // exists. getSide() and getSector() are only ever reached through this
-    // test, so requiring real sidenums here keeps sides[-1] out of all five
-    // of their call sites.
-    line_t*	ld = sectors[sector].lines[line];
-
-    return (ld->flags & ML_TWOSIDED)
-	&& ld->sidenum[0] != -1
-	&& ld->sidenum[1] != -1;
+    // getSide() and getSector() are only ever reached through this test, so
+    // P_LineTwoSided's guarantee of both sidedefs keeps sides[-1] out of all
+    // five of their call sites.
+    return P_LineTwoSided (sectors[sector].lines[line]);
 }
 
 
@@ -263,7 +256,7 @@ getNextSector
 ( line_t*	line,
   sector_t*	sec )
 {
-    if (!(line->flags & ML_TWOSIDED))
+    if (!P_LineTwoSided (line))
 	return NULL;
 		
     if (line->frontsector == sec)
@@ -275,28 +268,44 @@ getNextSector
 
 
 //
+// P_ScanNeighbours
+// The lowest (or highest) floor (or ceiling) height among sec's neighbours,
+// or seed when none goes past it. The four P_Find*Surrounding below differ
+// only in these three choices.
+//
+static fixed_t
+P_ScanNeighbours
+( sector_t*	sec,
+  fixed_t	seed,
+  boolean	ceiling,
+  boolean	highest )
+{
+    int			i;
+    sector_t*		other;
+    fixed_t		h;
+
+    for (i=0 ;i < sec->linecount ; i++)
+    {
+	other = getNextSector(sec->lines[i],sec);
+
+	if (!other)
+	    continue;
+
+	h = ceiling ? other->ceilingheight : other->floorheight;
+	if (highest ? h > seed : h < seed)
+	    seed = h;
+    }
+    return seed;
+}
+
+
+//
 // P_FindLowestFloorSurrounding()
 // FIND LOWEST FLOOR HEIGHT IN SURROUNDING SECTORS
 //
 fixed_t	P_FindLowestFloorSurrounding(sector_t* sec)
 {
-    int			i;
-    line_t*		check;
-    sector_t*		other;
-    fixed_t		floor = sec->floorheight;
-	
-    for (i=0 ;i < sec->linecount ; i++)
-    {
-	check = sec->lines[i];
-	other = getNextSector(check,sec);
-
-	if (!other)
-	    continue;
-	
-	if (other->floorheight < floor)
-	    floor = other->floorheight;
-    }
-    return floor;
+    return P_ScanNeighbours (sec, sec->floorheight, false, false);
 }
 
 
@@ -304,28 +313,12 @@ fixed_t	P_FindLowestFloorSurrounding(sector_t* sec)
 //
 // P_FindHighestFloorSurrounding()
 // FIND HIGHEST FLOOR HEIGHT IN SURROUNDING SECTORS
+// Seeded at -500: a sector whose every neighbour floor is lower gets
+// -500, not its highest neighbour. Recorded demos depend on it.
 //
 fixed_t	P_FindHighestFloorSurrounding(sector_t *sec)
 {
-    int			i;
-    line_t*		check;
-    sector_t*		other;
-    // Seeded at -500: a sector whose every neighbour floor is lower gets
-    // -500, not its highest neighbour. Recorded demos depend on it.
-    fixed_t		floor = -500*FRACUNIT;
-	
-    for (i=0 ;i < sec->linecount ; i++)
-    {
-	check = sec->lines[i];
-	other = getNextSector(check,sec);
-	
-	if (!other)
-	    continue;
-	
-	if (other->floorheight > floor)
-	    floor = other->floorheight;
-    }
-    return floor;
+    return P_ScanNeighbours (sec, -500*FRACUNIT, false, true);
 }
 
 
@@ -395,50 +388,18 @@ P_FindNextHighestFloor
 fixed_t
 P_FindLowestCeilingSurrounding(sector_t* sec)
 {
-    int			i;
-    line_t*		check;
-    sector_t*		other;
-    fixed_t		height = MAXINT;
-	
-    for (i=0 ;i < sec->linecount ; i++)
-    {
-	check = sec->lines[i];
-	other = getNextSector(check,sec);
-
-	if (!other)
-	    continue;
-
-	if (other->ceilingheight < height)
-	    height = other->ceilingheight;
-    }
-    return height;
+    return P_ScanNeighbours (sec, MAXINT, true, false);
 }
 
 
 //
 // FIND HIGHEST CEILING IN THE SURROUNDING SECTORS
+// Seeded at 0: a sector whose every neighbour ceiling is lower gets 0,
+// not its highest neighbour. Recorded demos depend on it.
 //
 fixed_t	P_FindHighestCeilingSurrounding(sector_t* sec)
 {
-    int		i;
-    line_t*	check;
-    sector_t*	other;
-    // Seeded at 0: a sector whose every neighbour ceiling is lower gets 0,
-    // not its highest neighbour. Recorded demos depend on it.
-    fixed_t	height = 0;
-	
-    for (i=0 ;i < sec->linecount ; i++)
-    {
-	check = sec->lines[i];
-	other = getNextSector(check,sec);
-
-	if (!other)
-	    continue;
-
-	if (other->ceilingheight > height)
-	    height = other->ceilingheight;
-    }
-    return height;
+    return P_ScanNeighbours (sec, 0, true, true);
 }
 
 
@@ -516,6 +477,21 @@ P_FindSectorFromLineTag
     }
 #endif
     return i;
+}
+
+
+//
+// P_FindIdleSectorFromLineTag
+//
+int
+P_FindIdleSectorFromLineTag
+( const line_t*	line,
+  int		start )
+{
+    while ((start = P_FindSectorFromLineTag (line, start)) >= 0)
+	if (!sectors[start].specialdata)
+	    break;
+    return start;
 }
 
 
@@ -638,13 +614,13 @@ P_CrossSpecialLine
 	// All from here to RETRIGGERS.
       case 2:
 	// Open Door
-	EV_DoDoor(line,open);
+	EV_DoDoor(line,openDoor);
 	line->special = 0;
 	break;
 
       case 3:
 	// Close Door
-	EV_DoDoor(line,close);
+	EV_DoDoor(line,closeDoor);
 	line->special = 0;
 	break;
 
@@ -897,7 +873,7 @@ P_CrossSpecialLine
 	
       case 75:
 	// Close Door
-	EV_DoDoor(line,close);
+	EV_DoDoor(line,closeDoor);
 	break;
 	
       case 76:
@@ -942,7 +918,7 @@ P_CrossSpecialLine
 
       case 86:
 	// Open Door
-	EV_DoDoor(line,open);
+	EV_DoDoor(line,openDoor);
 	break;
 	
       case 87:
@@ -1083,7 +1059,7 @@ P_ShootSpecialLine
 	
       case 46:
 	// OPEN DOOR
-	EV_DoDoor(line,open);
+	EV_DoDoor(line,openDoor);
 	P_ChangeSwitchTexture(line,1);
 	break;
 	
@@ -1267,6 +1243,10 @@ void P_UpdateSpecials (void)
 
 //
 // Special Stuff that can not be categorized
+// A donut is three sectors, each inside the next: s1, the tagged hole, is
+// ringed by s2, its neighbour across s1's first line, and s3 is the outer
+// sector, the back of s2's first two-sided line not backed by s1. The hole
+// lowers and the ring rises, both to s3's floor, and the ring takes s3's flat.
 //
 int EV_DoDonut(line_t*	line)
 {
@@ -1280,13 +1260,9 @@ int EV_DoDonut(line_t*	line)
 	
     secnum = -1;
     rtn = 0;
-    while ((secnum = P_FindSectorFromLineTag(line,secnum)) >= 0)
+    while ((secnum = P_FindIdleSectorFromLineTag(line,secnum)) >= 0)
     {
 	s1 = &sectors[secnum];
-		
-	// ALREADY MOVING?  IF SO, KEEP GOING...
-	if (s1->specialdata)
-	    continue;
 			
 	rtn = 1;
 	s2 = getNextSector(s1->lines[0],s1);
@@ -1303,14 +1279,10 @@ int EV_DoDonut(line_t*	line)
 	    // non-two-sided lines as designed. This can change which line a donut
 	    // picks, so a vanilla demo may desync; the user ruled (2026-11-28) that
 	    // id's bugs are fixed anyway.
-	    if (!(s2->lines[i]->flags & ML_TWOSIDED) ||
+	    if (!P_LineTwoSided(s2->lines[i]) ||
 		(s2->lines[i]->backsector == s1))
 		continue;
 	    s3 = s2->lines[i]->backsector;
-	    // Loading clears the flag on a line with no back sidedef
-	    // (DOOM-0523); this keeps a NULL from s3->floorpic below anyway.
-	    if (!s3)
-		continue;
 	    
 	    //	Spawn rising slime
 	    floor = P_SpawnSectorThinker (sizeof(*floor), s2, (actionf_p1) T_MoveFloor);
@@ -1406,6 +1378,8 @@ void P_SpawnSpecials (void)
 	    
 	  case 4:
 	    // STROBE FAST/DEATH SLIME
+	    // P_SpawnStrobeFlash clears the special, as every light and door
+	    // spawner here does; 4 goes back so P_PlayerInSpecialSector hurts.
 	    P_SpawnStrobeFlash(sector,FASTDARK,0);
 	    sector->special = 4;
 	    break;
@@ -1477,7 +1451,4 @@ void P_SpawnSpecials (void)
     
     for (i = 0;i < MAXBUTTONS;i++)
 	memset(&buttonlist[i],0,sizeof(button_t));
-
-    // UNUSED: no horizonal sliders.
-    //	P_InitSlidingDoorFrames();
 }

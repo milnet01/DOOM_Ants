@@ -67,6 +67,12 @@ P_CrossSpecialLine
 
 void    P_PlayerInSpecialSector (player_t* player);
 
+// True when ld has a sector on each side. P_LoadLineDefs refuses a linedef
+// with no front sidedef (DOOM-0422) and clears ML_TWOSIDED on one with no
+// back sidedef (DOOM-0523), so the flag alone answers it. Every special that
+// asks "is this line two-sided?" asks this.
+#define P_LineTwoSided(ld)	(((ld)->flags & ML_TWOSIDED) != 0)
+
 int
 twoSided
 ( int		sector,
@@ -97,6 +103,14 @@ fixed_t P_FindHighestCeilingSurrounding(sector_t* sec);
 
 int
 P_FindSectorFromLineTag
+( const line_t*	line,
+  int		start );
+
+// The next sector after start tagged like line that no special is moving
+// yet (specialdata NULL), or -1. Every EV_* that starts a mover walks its
+// tagged sectors with this, so a busy sector is left to its own mover.
+int
+P_FindIdleSectorFromLineTag
 ( const line_t*	line,
   int		start );
 
@@ -148,8 +162,10 @@ typedef struct
     int		count;
     int		maxlight;
     int		minlight;
-    int		maxtime;
-    int		mintime;
+    // Bit masks, not durations: each phase lasts (P_Random() & mask) + 1
+    // tics, so maxmask 64 holds the light up for 1 or 65 tics, never between.
+    int		maxmask;
+    int		minmask;
     
 } lightflash_t;
 
@@ -245,7 +261,8 @@ typedef struct
 
 
 
- // max # of wall switches in a level
+ // Size of the switch texture table, in on/off PAIRS (switchlist holds
+ // MAXSWITCHES*2 texture numbers), not a limit on switches in a level.
 #define MAXSWITCHES		50
 
  // 4 players, 4 buttons each at once, max.
@@ -337,8 +354,8 @@ typedef enum
 {
     normal,
     close30ThenOpen,
-    close,
-    open,
+    closeDoor,	// not "close"/"open": those are POSIX functions
+    openDoor,
     raiseIn5Mins,
     blazeRaise,
     blazeOpen,
@@ -396,90 +413,6 @@ void
 P_SpawnDoorRaiseIn5Mins
 ( sector_t*	sec,
   int		secnum );
-
-
-
-#if 0 // UNUSED
-//
-//      Sliding doors...
-//
-typedef enum
-{
-    sd_opening,
-    sd_waiting,
-    sd_closing
-
-} sd_e;
-
-
-
-typedef enum
-{
-    sdt_openOnly,
-    sdt_closeOnly,
-    sdt_openAndClose
-
-} sdt_e;
-
-
-
-
-typedef struct
-{
-    thinker_t	thinker;
-    sdt_e	type;
-    line_t*	line;
-    int		frame;
-    int		whichDoorIndex;
-    int		timer;
-    sector_t*	frontsector;
-    sector_t*	backsector;
-    sd_e	 status;
-
-} slidedoor_t;
-
-
-
-typedef struct
-{
-    char	frontFrame1[9];
-    char	frontFrame2[9];
-    char	frontFrame3[9];
-    char	frontFrame4[9];
-    char	backFrame1[9];
-    char	backFrame2[9];
-    char	backFrame3[9];
-    char	backFrame4[9];
-    
-} slidename_t;
-
-
-
-typedef struct
-{
-    int             frontFrames[4];
-    int             backFrames[4];
-
-} slideframe_t;
-
-
-
-// how many frames of animation
-#define SNUMFRAMES		4
-
-#define SDOORWAIT		35*3
-#define SWAITTICS		4
-
-// how many diff. types of anims
-#define MAXSLIDEDOORS	5                            
-
-void P_InitSlidingDoorFrames(void);
-
-void
-EV_SlidingDoor
-( line_t*	line,
-  mobj_t*	thing );
-#endif
 
 
 
@@ -616,13 +549,22 @@ typedef enum
     
 } result_e;
 
+// Which of a sector's planes T_MovePlane moves.
+typedef enum
+{
+    PLANE_FLOOR,
+    PLANE_CEILING
+
+} plane_e;
+
+// direction is the mover's own: 1 up, -1 down; any other value moves nothing.
 result_e
 T_MovePlane
 ( sector_t*	sector,
   fixed_t	speed,
   fixed_t	dest,
   boolean	crush,
-  int		floorOrCeiling,
+  plane_e	floorOrCeiling,
   int		direction );
 
 int
