@@ -30,8 +30,9 @@
 #
 # The image, the apt package list (packaging/ci-deps.txt), and the build/test/boot-smoke
 # commands below are the SAME ones build.yml uses. The image is read from build.yml's
-# runs-on and the package list is a shared file, so neither can drift; if you change the
-# make commands or the smoke step, change them in build.yml too.
+# runs-on, and the package list and the boot smoke (packaging/boot-smoke.sh) are shared
+# files, so none of them can drift; if you change the two make commands, change them in
+# build.yml too.
 #
 # Usage:
 #   packaging/ci-local.sh              # container if available, else native
@@ -40,6 +41,10 @@
 #   packaging/ci-local.sh --docs       # documentation-only push: skip if the last CI
 #                                      # run passed (needs ANTS_PUSH_REFS), else run all
 #   packaging/ci-local.sh --classify-docs < paths   # exit 0 if every path is docs
+#
+# Exit codes: 0 PASSED (or a documentation-only skip); 1 FAILED; 2 PARTIAL -- what
+# ran was green, but a check could not run here (it is named in the banner). A
+# usage error also exits 2.
 #
 # The pre-push hook passes --docs and --classify-docs itself (.ants/gate.conf); run
 # by hand, the script always runs the whole gate.
@@ -90,12 +95,13 @@ APT_CACHE_WINDOWS="$SCRATCH/cache/ci-apt-windows"
 
 MODE="auto"
 DOCS_MODE=0
+CLASSIFY_DOCS=0
 for arg in "$@"; do
   case "$arg" in
     --native)    MODE="native" ;;
     --container) MODE="container" ;;
     --docs)      DOCS_MODE=1 ;;
-    --classify-docs) ;;           # handled below, before anything else runs
+    --classify-docs) CLASSIFY_DOCS=1 ;;   # handled below, before anything else runs
     *) echo "usage: $0 [--native|--container] [--docs] | --classify-docs" >&2; exit 2 ;;
   esac
 done
@@ -120,7 +126,7 @@ docs_patterns() {
 # path matches a pattern, and there is at least one path and one pattern. The
 # shared pre-push hook calls this (.ants/gate.conf docsCommand); any other exit,
 # a crash included, makes the push a code push.
-if [ "${1:-}" = "--classify-docs" ]; then
+if [ "$CLASSIFY_DOCS" = 1 ]; then
   mapfile -t pats < <(docs_patterns)
   [ "${#pats[@]}" -gt 0 ] || exit 1
   seen=0
@@ -215,7 +221,12 @@ export_head() {
 }
 echo "==> Exporting HEAD to a clean tree (mimics CI's fresh checkout)..."
 
-if [ "$MODE" = "native" ]; then
+# --- native job 1 of 2: linux -- build, unit tests, boot smoke -------------------
+# With THIS machine's toolchain. CI runs the boot smoke against Freedoom; here it
+# reuses whatever IWAD is around. DOOM-0375: a WAD-less box does not pass
+# silently -- the skip is recorded and the run reports PARTIAL rather than PASSED.
+native_linux_job() {
+  local smoke_wad="" w
   WORK="$WORK_ROOT/src"
   export_head "$WORK"
   echo "==> MODE: native -- $(gcc --version | head -1)"
@@ -224,33 +235,37 @@ if [ "$MODE" = "native" ]; then
   make -C "$WORK/linuxdoom-1.10"
   echo "==> Unit tests: make test"
   make -C "$WORK/linuxdoom-1.10" test
-  # DOOM-0203: headless boot smoke (native only — needs a local IWAD + SDL
-  # runtime). CI runs this against Freedoom; locally we reuse whatever IWAD is
-  # around. DOOM-0375: a WAD-less box no longer passes silently — the skip is
-  # recorded and the run reports PARTIAL rather than PASSED.
-  SMOKE_WAD=""
   for w in "$REPO/wads/doom.wad" "$REPO/wads/doom1.wad" \
            /usr/share/games/doom/freedoom1.wad /usr/share/games/doom/doom1.wad; do
-    [ -f "$w" ] && { SMOKE_WAD="$w"; break; }
+    [ -f "$w" ] && { smoke_wad="$w"; break; }
   done
-  if [ -n "$SMOKE_WAD" ]; then
-    echo "==> Headless boot smoke: -bootsmoke against $(basename "$SMOKE_WAD")"
-    # The engine's own exit status decides, as in build.yml: a crash or hang
-    # after the OK line still fails. Only the display filter may find nothing.
-    smoke_rc=0
-    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-      timeout 120 "$WORK/linuxdoom-1.10/linux/linuxxdoom" \
-      -iwad "$SMOKE_WAD" -warp 1 1 -bootsmoke 105 2>&1 \
-      | tee "$WORK/smoke.log" | { grep -E 'bootsmoke|error|Error' || true; } \
-      || smoke_rc=$?
-    [ "$smoke_rc" = 0 ] || { echo "    boot smoke FAILED: the engine exited $smoke_rc" >&2; exit 1; }
-    grep -q "bootsmoke: .* tics simulated OK" "$WORK/smoke.log"
+  if [ -n "$smoke_wad" ]; then
+    echo "==> Headless boot smoke: -bootsmoke against $(basename "$smoke_wad")"
+    "$WORK/packaging/boot-smoke.sh" "$smoke_wad" "$WORK/smoke.log" \
+      || { echo "    boot smoke FAILED (see the engine's output above)" >&2; exit 1; }
     echo "    boot smoke PASSED (engine booted + rendered 105 tics, exit 0)"
   else
     echo "==> Headless boot smoke SKIPPED (no IWAD found; CI runs it against Freedoom)"
     SKIPPED_JOBS+=("linux: headless boot smoke -- no IWAD found")
   fi
-else
+}
+
+# --- native job 2 of 2: windows-syntax -- with this machine's cross-compiler -------
+native_windows_job() {
+  echo
+  echo "==> Windows cross-compile check (native toolchain)"
+  if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+    ( cd "$WORK" && packaging/windows-smoke.sh --syntax-only )
+  else
+    echo "    SKIPPED -- no mingw-w64 cross-compiler installed."
+    echo "    CI runs this job; install gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64,"
+    echo "    or use the default container mode, to cover it locally."
+    SKIPPED_JOBS+=("windows-syntax: cross-compile sweep -- no mingw-w64")
+  fi
+}
+
+# --- container mode: both jobs at once, each in CI's image ---------------------------
+container_jobs() {
   echo "==> MODE: container ($ENGINE, $CI_IMAGE) -- faithful mirror of GitHub CI"
   # Refresh the image first, as GitHub refreshes its runner image: a local copy
   # pulled months ago carries older base packages than the runner has. Only a
@@ -271,7 +286,7 @@ else
   # to a host uid the user cannot read or delete; and dpkg skips its fsync calls
   # (force-unsafe-io), which only protect against a power cut mid-install, and
   # the container is thrown away either way.
-  APT_SETUP='
+  local APT_SETUP='
     export DEBIAN_FRONTEND=noninteractive
     rm -f /etc/apt/apt.conf.d/docker-clean
     echo "APT::Sandbox::User \"root\";" > /etc/apt/apt.conf.d/99doom-cache
@@ -289,26 +304,21 @@ else
         -w /src "$CI_IMAGE" bash -euc "$APT_SETUP$3"
   }
 
-  # --- job 1 of 2: linux -- step-for-step mirror of build.yml's `linux` job ------
-  # The shared dep list plus freedoom (the boot smoke's IWAD), then the two make
-  # commands and the DOOM-0203 boot smoke.
+  # Job 1 of 2: linux -- step-for-step mirror of build.yml's `linux` job: the
+  # shared dep list plus freedoom (the boot smoke's IWAD), then the two make
+  # commands and the boot smoke.
   # shellcheck disable=SC2016  # the $(...) expand inside the container, not here
-  LINUX_JOB='
-    set -o pipefail
+  local LINUX_JOB='
     apt_cached install -y --no-install-recommends \
       $(awk "NF && \$1 !~ /^#/ {print \$1}" '"$DEPS_FILE"') freedoom
     apt_cached autoclean -y >/dev/null
     echo "container: $(gcc --version | head -1)"
     make -C linuxdoom-1.10
     make -C linuxdoom-1.10 test
-    export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
-    timeout 120 ./linuxdoom-1.10/linux/linuxxdoom \
-      -iwad /usr/share/games/doom/freedoom1.wad \
-      -warp 1 1 -bootsmoke 105 2>&1 | tee smoke.log
-    grep -q "bootsmoke: .* tics simulated OK" smoke.log
+    packaging/boot-smoke.sh /usr/share/games/doom/freedoom1.wad
   '
 
-  # --- job 2 of 2: windows-syntax -- mirror of build.yml's `windows-syntax` job --
+  # Job 2 of 2: windows-syntax -- mirror of build.yml's `windows-syntax` job.
   # Cross-compiles every translation unit with -fsyntax-only and never links.
   # Deliberately NOT ci-deps.txt: as in the workflow, only the cross-compilers and
   # the two header generators. windows-smoke.sh stages the upstream SDL2 /
@@ -321,7 +331,7 @@ else
   # pkg-config is here only so the Makefile emits the same expected "Package sdl2
   # was not found" noise the workflow documents, rather than a different
   # "pkg-config: No such file or directory"; nothing here links against SDL2.
-  WINDOWS_JOB='
+  local WINDOWS_JOB='
     apt_cached install -y --no-install-recommends \
       gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 glslc xxd \
       make curl ca-certificates pkg-config
@@ -332,6 +342,7 @@ else
   # Both jobs at once, as GitHub runs them. Each has its own tree and apt cache,
   # so neither can see the other's files or locks. The Windows job's output is
   # held in a file and printed after the Linux job's, so the two never interleave.
+  local LINUX_RC=0 WIN_RC=0
   export_head "$WORK_ROOT/linux"
   export_head "$WORK_ROOT/windows"
   echo "==> Running both jobs in parallel; the Windows job's output follows the Linux job's."
@@ -340,9 +351,7 @@ else
   run_job "$WORK_ROOT/windows" "$APT_CACHE_WINDOWS" "$WINDOWS_JOB" \
     > "$WORK_ROOT/windows.log" 2>&1 &
   WIN_PID=$!
-  LINUX_RC=0
   run_job "$WORK_ROOT/linux" "$APT_CACHE_LINUX" "$LINUX_JOB" || LINUX_RC=$?
-  WIN_RC=0
   wait "$WIN_PID" || WIN_RC=$?
   WIN_PID=""
   echo
@@ -358,42 +367,38 @@ else
     echo "==================================================================="
     exit 1
   fi
-fi
+}
 
-# --- native job 2 of 2: windows-syntax ---------------------------------------------
-# The container mode ran this job above, beside the Linux one. Natively it runs
-# here, after the Linux job, with this machine's cross-compiler.
-if [ "$MODE" = "native" ]; then
+# --- the verdict: PASSED (exit 0) or PARTIAL (exit 2) --------------------------------
+report() {
+  local job
   echo
-  echo "==> Windows cross-compile check (native toolchain)"
-  if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-    ( cd "$WORK" && packaging/windows-smoke.sh --syntax-only )
+  echo "==================================================================="
+  if [ ${#SKIPPED_JOBS[@]} -eq 0 ]; then
+    echo " ci-local: PASSED -- both CI jobs green on a clean HEAD checkout"
+    echo "   linux          build + unit tests + headless boot smoke"
+    echo "   windows-syntax cross-compile syntax sweep"
+    echo " (MODE=$MODE$( [ "$MODE" = container ] && echo '; this is exactly what GitHub Actions runs' ))"
+    echo "==================================================================="
   else
-    echo "    SKIPPED -- no mingw-w64 cross-compiler installed."
-    echo "    CI runs this job; install gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64,"
-    echo "    or use the default container mode, to cover it locally."
-    SKIPPED_JOBS+=("windows-syntax: cross-compile sweep -- no mingw-w64")
+    # DOOM-0375: what ran was green, but the gate did not cover this push. Exit 2
+    # rather than 0 or 1, so the pre-push hook can tell "could not check" from
+    # "checked and failed".
+    echo " ci-local: PARTIAL -- ${#SKIPPED_JOBS[@]} check(s) did not run here"
+    for job in "${SKIPPED_JOBS[@]}"; do
+      echo "   NOT RUN: $job"
+    done
+    echo " Everything that did run was green. CI will run the rest, unchecked by you."
+    echo " (MODE=$MODE)"
+    echo "==================================================================="
+    exit 2
   fi
-fi
+}
 
-echo
-echo "==================================================================="
-if [ ${#SKIPPED_JOBS[@]} -eq 0 ]; then
-  echo " ci-local: PASSED -- both CI jobs green on a clean HEAD checkout"
-  echo "   linux          build + unit tests + headless boot smoke"
-  echo "   windows-syntax cross-compile syntax sweep"
-  echo " (MODE=$MODE$( [ "$MODE" = container ] && echo '; this is exactly what GitHub Actions runs' ))"
-  echo "==================================================================="
+if [ "$MODE" = "native" ]; then
+  native_linux_job
+  native_windows_job
 else
-  # DOOM-0375: what ran was green, but the gate did not cover this push. Exit 2
-  # rather than 0 or 1, so the pre-push hook can tell "could not check" from
-  # "checked and failed".
-  echo " ci-local: PARTIAL -- ${#SKIPPED_JOBS[@]} check(s) did not run here"
-  for job in "${SKIPPED_JOBS[@]}"; do
-    echo "   NOT RUN: $job"
-  done
-  echo " Everything that did run was green. CI will run the rest, unchecked by you."
-  echo " (MODE=$MODE)"
-  echo "==================================================================="
-  exit 2
+  container_jobs
 fi
+report

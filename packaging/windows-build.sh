@@ -23,7 +23,6 @@ VERSION="${1:-dev}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$REPO/packaging/build"
 WINZIP="$BUILD/doom_ants-$VERSION-windows-x86_64.zip"
-WIN_PREFIX="$REPO/mingw-deps/prefix"
 # shellcheck source=packaging/windows-dlls.sh
 source "$REPO/packaging/windows-dlls.sh"   # WIN_RUNTIME_DLLS
 # shellcheck source=packaging/ultra-art.sh
@@ -47,7 +46,7 @@ echo "==> Packaging Windows zip..."
 for f in "${WIN_RUNTIME_DLLS[@]}"; do
   [ -f "$f" ] || { echo "windows-build.sh: missing runtime DLL '$f'" >&2; exit 1; }
 done
-STAGE="$(mktemp -d)"
+STAGE="$(mktemp -d -p "$BUILD")"   # not /tmp, which is RAM on some machines
 trap 'rm -rf "$STAGE"' EXIT
 NAME="doom_ants-$VERSION-windows-x86_64"
 mkdir -p "$STAGE/$NAME"

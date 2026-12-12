@@ -30,6 +30,7 @@ cmake-build-*/
 # Generated shader artifacts (DOOM-0008): GLSL -> SPIR-V -> embedded C header
 /linuxdoom-1.10/shaders/*.spv
 /linuxdoom-1.10/shaders/*.spv.h
+/linuxdoom-1.10/shaders/*.spv.h.d
 
 # Generated embedded-asset artifacts (DOOM-0206): bundled .ttf -> C byte array
 /linuxdoom-1.10/assets/*.ttf.h

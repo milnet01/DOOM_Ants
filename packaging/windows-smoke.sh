@@ -4,16 +4,16 @@
 # a release. Cross-builds the .exe, then boots it under Wine on a virtual
 # screen and asserts the engine actually reached the end of its boot smoke.
 #
-# Why this exists: CI builds Linux only, so the mingw target used to be
-# compiled exactly once per release (packaging/release.sh). Two Windows-only
-# compile errors accumulated over the 193 commits between v0.5.0 and v0.6.0 and
-# surfaced only when 0.6.0 was cut. See DOOM-0324.
+# CI runs only the --syntax-only half (build.yml's windows-syntax job): it never
+# links the .exe or runs it. This script does both, so a Windows-only break shows
+# up before a release is cut rather than during it (DOOM-0324).
 #
 # Usage:
 #   packaging/windows-smoke.sh                 # build + boot + assert
 #   packaging/windows-smoke.sh --no-build      # reuse mingw/doom_ants.exe
 #   packaging/windows-smoke.sh --syntax-only   # compile check alone, no Wine
 #   packaging/windows-smoke.sh --iwad=path.wad # pick the data file
+#   packaging/windows-smoke.sh --tics=N        # boot-smoke tics to simulate (default 35)
 #   packaging/windows-smoke.sh --keep          # keep the sandbox for poking at
 #
 # On a clean checkout this stages mingw-deps/prefix (packaging/mingw-deps.sh,
@@ -25,14 +25,8 @@
 #      --syntax-only, the compile sweep passed (the engine is not run then)
 #   1  the build (or syntax sweep) failed
 #   2  the engine never reached the boot-smoke line — it died or hung early
-#   3  the engine booted fine but never exited (shutdown hang; DOOM-0325 --
-#      currently EXPECTED here, and it is a WINE fault, not an engine one.
-#      Reproduced with no DOOM code in the picture, and measured clean on real
-#      Windows: ~550 runs on Win10 22H2 exited every time, with breadcrumbs
-#      showing the whole teardown -- Mix_HaltMusic, Mix_CloseAudio, Mix_Quit --
-#      completing. Which SDL_mixer call Wine deadlocks in is NOT established;
-#      the earlier "native-MIDI stop" attribution was wrong (native MIDI is
-#      opt-in via the SDL_NATIVE_MUSIC hint, which this engine never sets)
+#   3  the engine booted fine but never exited. EXPECTED under Wine: its
+#      SDL_mixer teardown hangs, while real Windows exits cleanly (DOOM-0325)
 #   4  the engine booted fine, then exited with a non-zero code -- a real
 #      failure in teardown, NOT the accepted Wine hang, so never read as 3
 #      (DOOM-0413; it used to share 3)
@@ -45,13 +39,14 @@
 # screen or steal focus, and teardown kills only this run's wineserver -- never
 # `wine` by name, which would end a game the user is playing.
 #
+# No -e on purpose: each failure below exits with its own code (1-6 above), so
+# every command that can fail is checked by hand.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 ENG="$REPO/linuxdoom-1.10"
-WIN_PREFIX="$REPO/mingw-deps/prefix"
 # shellcheck source=packaging/windows-dlls.sh
-source "$REPO/packaging/windows-dlls.sh"   # WIN_RUNTIME_DLLS
+source "$REPO/packaging/windows-dlls.sh"   # WIN_PREFIX, WIN_RUNTIME_DLLS
 
 BUILD=1
 SYNTAX_ONLY=0
@@ -74,7 +69,7 @@ done
 # Both of these exist on a machine that has built the tree before, which is why
 # they went unnoticed until this ran on a clean checkout (a CI runner):
 #   - the upstream SDL2 / SDL2_mixer / Vulkan headers the sweep compiles against
-#   - the generated *.spv.h / *.ttf.h headers r_vulkan.cpp #includes
+#   - the generated *.spv.h / *.ttf.h headers rb_shaders.cpp and r_vulkan.cpp #include
 # Both steps are no-ops once satisfied, so this costs nothing on a warm tree.
 command -v x86_64-w64-mingw32-gcc >/dev/null || {
   echo "windows-smoke.sh: mingw cross-compiler not found" >&2; exit 1; }
@@ -151,7 +146,10 @@ fi
   exit 5; }
 
 # ---- 4. sandbox --------------------------------------------------------------
-SANDBOX="$(mktemp -d -t doom-ants-winsmoke-XXXXXX)"
+# Under packaging/build, not /tmp: /tmp is RAM on some machines, and the Wine
+# prefix alone is a few hundred MB.
+mkdir -p "$REPO/packaging/build"
+SANDBOX="$(mktemp -d -p "$REPO/packaging/build" winsmoke-XXXXXX)"
 XVFB_PID=""
 cleanup() {
   # Kill ONLY this run's wineserver, addressed through our own throwaway
@@ -238,9 +236,8 @@ echo "    $(grep 'tics simulated OK' "$LOG")"
 if [ "$RUN_RC" -eq 124 ]; then
   echo "FAIL: booted and simulated $TICS tics, but the process never exited (${ELAPSED}s)."
   echo "      Known, and it is Wine's fault, not the engine's: SDL_mixer teardown"
-  echo "      deadlocks under Wine (reproduced with no DOOM code involved), while"
-  echo "      real Windows exits cleanly -- ~550 measured runs, whole teardown"
-  echo "      completing. The compile+boot result above still stands. DOOM-0325."
+  echo "      hangs under Wine, while real Windows exits cleanly. The compile+boot"
+  echo "      result above still stands. DOOM-0325."
   exit 3
 fi
 if [ "$RUN_RC" -ne 0 ]; then

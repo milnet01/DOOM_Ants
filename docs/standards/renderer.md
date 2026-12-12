@@ -37,15 +37,14 @@ assume they are separate code paths.
 - **GLSL, compiled ahead-of-time to SPIR-V** — never compiled at runtime.
 - The Makefile runs `glslc --target-env=vulkan1.2 -O` on each shader in
   `linuxdoom-1.10/shaders/`, then `xxd -i -n <name>_spv` embeds the SPIR-V as a
-  C byte array (`*.spv.h`) that `r_vulkan.cpp` `#include`s. The shipped binary is
+  C byte array (`*.spv.h`) that `rb_shaders.cpp` `#include`s. The shipped binary is
   **self-contained** — no runtime shader files.
 - `--target-env=vulkan1.2` is a **floor**, not a pin (the path tracer needs
   SPIR-V 1.5 for `VK_KHR_ray_query` + `buffer_reference`) — see the dependencies
   standard's Permanent constraints.
-- Shared shader code lives in `pt_common.glsl`, `#include`d by the compute
-  shaders. **`glslc` emits no auto-dependency for a GLSL `#include`**, so when a
-  shader includes another, add the dependency explicitly in the Makefile or an
-  edit to the included file won't rebuild the dependents.
+- Shared shader code lives in `pt_common.glsl` and `shaders/formulas/`,
+  `#include`d by the shaders. The Makefile has `glslc` write each shader's
+  include graph (`-MD`), so a new `#include` needs no Makefile edit.
 
 ## Push-constant lanes — a scarce shared resource
 

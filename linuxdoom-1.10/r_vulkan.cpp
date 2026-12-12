@@ -120,43 +120,49 @@ static const int kGameModeCommercial = 2;
 // The GPU control struct mirrors this byte-for-byte in pathtrace.comp (std430).
 static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430 MatCtrl)");
 
-// Compiled shaders, embedded as byte arrays (Makefile: GLSL -> SPIR-V -> xxd).
-#include "shaders/mesh.vert.spv.h"
-#include "shaders/mesh.frag.spv.h"
-#include "shaders/mesh_overlay.frag.spv.h"   // DOOM-0170 L2b: 1-output variant (RT weapon overlay)
-#include "shaders/shadow.vert.spv.h"
-#include "shaders/shadow.frag.spv.h"
-#include "shaders/blob.vert.spv.h"
-#include "shaders/blob.frag.spv.h"
-#include "shaders/overlay.vert.spv.h"
-#include "shaders/overlay.frag.spv.h"
-#include "shaders/tint.frag.spv.h"          // DOOM-0379: palette flash blend
-#include "shaders/wipe.frag.spv.h"          // DOOM-0379: screen melt
-#include "shaders/gamma.frag.spv.h"         // DOOM-0491: the gamma setting
-#include "shaders/composite.vert.spv.h"
 #include "rb_exposure.h"
 #include "rb_sharpness.h"
 #include "render_scale.h"   // DOOM-0596 / DOOM-0622: RsRenderSize, DrsStep
 #include "frame_pace.h"     // DOOM-0277: the traced view's even frame rate
-#include "shaders/composite.frag.spv.h"
-#include "shaders/text.vert.spv.h"          // DOOM-0206 L1b: display-res menu glyph text
-#include "shaders/text.frag.spv.h"
-#include "shaders/cursor.frag.spv.h"        // DOOM-0206 v2: RGBA menu skull cursor (M_SKULL1)
-#include "shaders/ssao.frag.spv.h"          // DOOM-0170 L2b: half-res SSAO (contact shadows)
-#include "shaders/pathtrace.comp.spv.h"
-#include "shaders/bake.comp.spv.h"
-#include "shaders/svgf_temporal.comp.spv.h"
-#include "shaders/svgf_atrous.comp.spv.h"
-#include "shaders/svgf_composite.comp.spv.h"
-#include "shaders/label.comp.spv.h"
-#include "shaders/taau.comp.spv.h"
-#include "shaders/rcas.comp.spv.h"                   // DOOM-0599: sharpen after TAAU
-#include "shaders/bloom_extract_raster.comp.spv.h"   // DOOM-0331 L2: raster bright pass
-#include "shaders/bloom_blur.comp.spv.h"             // DOOM-0331 L3: separable blur (both chains)
-#include "shaders/svgf_composite_split.comp.spv.h"   // DOOM-0345 R1: composite, -DBLOOM_SPLIT
-#include "shaders/svgf_atrous_tile.comp.spv.h"       // DOOM-0678: a-trous, -DATROUS_TILE
-#include "shaders/rt_tonemap.comp.spv.h"             // DOOM-0345 R1: RT expose + tone-map + combine
-#include "shaders/bloom_extract_rt.comp.spv.h"       // DOOM-0345 R2: RT bright pass
+
+// The compiled shaders, embedded as byte arrays (Makefile: GLSL -> SPIR-V -> xxd -i).
+// rb_shaders.cpp #includes the generated headers that define them, so a shader edit
+// recompiles that small file instead of this one. Each name needs its #include there;
+// a missing one fails the link.
+#define RB_SHADER(n) extern unsigned char n##_spv[]; extern unsigned int n##_spv_len;
+RB_SHADER(mesh_vert)
+RB_SHADER(mesh_frag)
+RB_SHADER(mesh_overlay_frag)
+RB_SHADER(shadow_vert)
+RB_SHADER(shadow_frag)
+RB_SHADER(blob_vert)
+RB_SHADER(blob_frag)
+RB_SHADER(overlay_vert)
+RB_SHADER(overlay_frag)
+RB_SHADER(tint_frag)
+RB_SHADER(wipe_frag)
+RB_SHADER(gamma_frag)
+RB_SHADER(composite_vert)
+RB_SHADER(composite_frag)
+RB_SHADER(text_vert)
+RB_SHADER(text_frag)
+RB_SHADER(cursor_frag)
+RB_SHADER(ssao_frag)
+RB_SHADER(pathtrace_comp)
+RB_SHADER(bake_comp)
+RB_SHADER(svgf_temporal_comp)
+RB_SHADER(svgf_atrous_comp)
+RB_SHADER(svgf_composite_comp)
+RB_SHADER(label_comp)
+RB_SHADER(taau_comp)
+RB_SHADER(rcas_comp)
+RB_SHADER(bloom_extract_raster_comp)
+RB_SHADER(bloom_blur_comp)
+RB_SHADER(svgf_composite_split_comp)
+RB_SHADER(svgf_atrous_tile_comp)
+RB_SHADER(rt_tonemap_comp)
+RB_SHADER(bloom_extract_rt_comp)
+#undef RB_SHADER
 #include "assets/Oxanium-SemiBold.ttf.h"    // DOOM-0206 L4: bundled OFL menu font (oxanium_ttf[])
 #include "run_ledger.h"                     // DOOM-0502: per-frame rows for a benchmark run
 

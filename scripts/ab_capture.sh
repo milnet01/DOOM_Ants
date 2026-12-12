@@ -31,6 +31,7 @@
 #
 set -e
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+[ $# -ge 5 ] || { echo "usage: $0 <outdir> <name> <x> <y> <deg> [extra doom args...]" >&2; exit 2; }
 OUT="$1"; NAME="$2"; X="$3"; Y="$4"; DEG="$5"; shift 5
 # Both paths are used after the cd below, so make them absolute first.
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"

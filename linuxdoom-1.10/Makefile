@@ -7,9 +7,6 @@
 CC=  gcc  # C engine: 1997 C
 CXX= g++  # 3D renderer back-end (DOOM-0008): C++ behind the plain-C seam
 
-# -std=gnu11: this is 1997 C89. gnu11 keeps the K&R idioms it relies on
-# (empty () = unspecified args for the action-function table in info.c)
-# that C23 — gcc's current default — would reject.
 # SDL2 replaces the legacy X11 video / sndserver audio (DOOM-0004).
 # SDL2_mixer renders the in-WAD music as General MIDI (DOOM-0016).
 SDL_CFLAGS:=$(shell pkg-config --cflags sdl2 SDL2_mixer)
@@ -24,31 +21,26 @@ VULKAN_LIBS:=$(shell pkg-config --libs vulkan 2>/dev/null || echo -lvulkan)
 # that include it — no more full `make clean` after a header edit, and no silently
 # stale object with a mismatched struct layout. The .d files are -include'd below.
 DEPFLAGS=-MMD -MP
-# Optimisation (DOOM-0434). The engine shipped at -O0 -- no -O flag at all --
-# which looks inherited from id's 1997 Makefile rather than decided; every other
-# flag here carries an explaining comment and that one did not. Measured before
-# switching it on: -O2 costs 4.8% less user CPU on Classic over six timedemo runs
-# of the walkuse fixture (16.791s -> 15.981s). That is the honest figure; the
-# "multiple of a frame" the review lanes claimed is not supported by anything
-# measured, and the real CPU pole is the Solid/Ultra per-frame build, which this
-# measurement does not reach.
-#
-# -fno-strict-aliasing IS NOT OPTIONAL and is written here rather than inherited.
-# This code type-puns routinely -- w_wad.c's *(int *)lump_p->name, i_net.c's
-# *(int*)&sw -- and -O2 turns strict aliasing on. Both this and
-# -fno-strict-overflow were ALREADY arriving on Linux, but by accident: they fall
-# out of `pkg-config --cflags sdl2 SDL2_mixer` via the pipewire/spa dependency
-# chain, which is nobody's decision and can change under us. Worse, the `windows`
-# target below OVERRIDES SDL_CFLAGS with a bare include path, so the cross-build
-# was getting neither. Adding -O2 while relying on the inherited flags would have
-# enabled strict aliasing for the Windows build ALONE, on the platform that is
-# hardest to test and that already lost launches to a signed-overflow wrap
-# (tic_time.h). Stated explicitly, both targets get both.
+# Optimisation (DOOM-0434). -fno-strict-aliasing and -fno-strict-overflow are
+# NOT OPTIONAL, and both targets (native and `windows`) must get both:
+#   - this code type-puns routinely -- w_wad.c's *(int *)lump_p->name, i_net.c's
+#     *(int*)&sw -- and -O2 turns strict aliasing on;
+#   - the Windows build has already lost launches to a signed-overflow wrap
+#     (tic_time.h).
+# They are written here rather than inherited. On Linux both also arrive through
+# `pkg-config --cflags sdl2 SDL2_mixer` (its pipewire/spa dependency chain), which
+# is nobody's decision and can change; the `windows` target replaces SDL_CFLAGS,
+# so without this line the cross-build would get neither.
+# -O2 measured 4.8% less user CPU on Classic than no -O flag (six timedemo runs of
+# the walkuse fixture, 16.791s -> 15.981s).
 OPTFLAGS=-O2 -fno-strict-aliasing -fno-strict-overflow
 
 # DOOM-0452: the language standards and defines are named so that
 # packaging/windows-smoke.sh reads them (`make print-CSTD`) instead of keeping a
 # copy -- its copy had drifted to -std=gnu++20 without -Wall.
+# -std=gnu11: this is 1997 C89. gnu11 keeps the K&R idioms it relies on
+# (empty () = unspecified args for the action-function table in info.c)
+# that C23 — gcc's current default — would reject.
 CSTD=-std=gnu11
 CXXSTD=-std=c++23
 DEFS=-DNORMALUNIX -DLINUX
@@ -87,7 +79,7 @@ O=linux
 
 # Shaders (DOOM-0008): GLSL compiled to SPIR-V with glslc, then embedded as C
 # byte arrays with xxd so the binary is self-contained (no runtime shader
-# files). r_vulkan.cpp #includes the generated *.spv.h headers.
+# files). rb_shaders.cpp #includes the generated *.spv.h headers.
 SHADER_DIR=shaders
 SHADER_SRCS=$(SHADER_DIR)/mesh.vert $(SHADER_DIR)/mesh.frag \
 		$(SHADER_DIR)/shadow.vert $(SHADER_DIR)/shadow.frag \
@@ -111,7 +103,7 @@ SHADER_HDRS=$(SHADER_SRCS:=.spv.h)
 # DOOM-0345 R1 — a second build of svgf_composite.comp with -DBLOOM_SPLIT (stores unexposed
 # linear radiance into rtHdrImage instead of tone-mapping straight to rtImage), used only
 # when the bloom dial is on. Not derived from a source file of its own, so it needs the
-# explicit rule below and is appended here so it builds + gates r_vulkan.o like the rest.
+# explicit rule below and is appended here so it builds + gates rb_shaders.o like the rest.
 SHADER_HDRS+=$(SHADER_DIR)/svgf_composite_split.comp.spv.h
 # DOOM-0678 — a second build of svgf_atrous.comp with -DATROUS_TILE (the shared-memory tile
 # for the narrow hole steps). Same explicit-rule reason as the composite split above.
@@ -119,12 +111,12 @@ SHADER_HDRS+=$(SHADER_DIR)/svgf_atrous_tile.comp.spv.h
 # DOOM-0170 L2b — a second build of mesh.frag with -DSINGLE_TARGET (one combined colour
 # output) for the RT weapon overlay, which draws into the single-attachment swapchain pass.
 # Not derived from a source file of its own (it IS mesh.frag), so it needs the explicit rule
-# below and is appended here so it builds + gates r_vulkan.o like the other shader headers.
+# below and is appended here so it builds + gates rb_shaders.o like the other shader headers.
 SHADER_HDRS+=$(SHADER_DIR)/mesh_overlay.frag.spv.h
 # DOOM-0206 v2 — crisp menu skull cursor: an RGBA-sampling fragment variant of the text
 # pipeline (samples the decoded WAD M_SKULL1 instead of the R8 glyph atlas). Built by the
 # generic $(SHADER_DIR)/%.spv.h rule (array name cursor_frag_spv); listed here so it builds
-# and gates r_vulkan.o like the other shader headers.
+# and gates rb_shaders.o like the other shader headers.
 SHADER_HDRS+=$(SHADER_DIR)/cursor.frag.spv.h
 
 # DOOM-0206 L4 — the bundled Oxanium menu font (OFL), embedded as a C byte array the same
@@ -189,6 +181,7 @@ OBJS=				\
 		$(O)/rb_text.o		\
 		$(O)/menu_text.o		\
 		$(O)/r_vulkan.o		\
+		$(O)/rb_shaders.o		\
 		$(O)/r_bsp.o			\
 		$(O)/r_data.o			\
 		$(O)/r_draw.o			\
@@ -255,7 +248,7 @@ print-%:
 clean:
 	rm -f *.o *~ *.flc
 	rm -f linux/* mingw/* linux/.dev-* mingw/.dev-*
-	rm -f $(SHADER_DIR)/*.spv $(SHADER_DIR)/*.spv.h
+	rm -f $(SHADER_DIR)/*.spv $(SHADER_DIR)/*.spv.h $(SHADER_DIR)/*.spv.h.d
 	rm -f $(ASSET_DIR)/*.ttf.h
 
 # ---- compile_commands.json (for the static analysers) ----
@@ -357,7 +350,7 @@ $(O)/$(BIN):	$(OBJS) $(O)/i_main.o
 	$(CXX) $(LDFLAGS) $(OBJS) $(O)/i_main.o \
 	-o $(O)/$(BIN) $(LIBS) $(EXTRALIBS)
 
-# The generated headers r_vulkan.cpp #includes: the shaders (GLSL -> SPIR-V -> C
+# The generated headers rb_shaders.cpp and r_vulkan.cpp #include: the shaders (GLSL -> SPIR-V -> C
 # byte array) and the bundled menu font. Broken out as its own phony target so a
 # syntax-only check, which never links, can materialise just these -- on a fresh
 # clone they don't exist yet and every #include of them fails.
@@ -370,7 +363,8 @@ generated:	$(SHADER_HDRS) $(ASSET_HDRS)
 # flags so the one OBJS list and pattern rules are reused unchanged. Winsock
 # (-lws2_32) replaces BSD sockets; vulkan-1.dll ships with the user's GPU
 # driver, so it is linked (-lvulkan-1) but not bundled. Static libgcc/libstdc++
-# keep the GCC runtime out of the distributable.
+# keep the GCC runtime out of the distributable. The scripts name the same prefix
+# in packaging/windows-dlls.sh.
 WIN_PREFIX=../mingw-deps/prefix
 windows:	generated
 	mkdir -p mingw
@@ -420,146 +414,24 @@ $(O)/%.o:	%.cpp | $(O)
 # .comp extension by glslc; xxd -n pins a stable array name (mesh_vert_spv, ...).
 # --target-env=vulkan1.2 is required by pathtrace.comp (VK_KHR_ray_query +
 # buffer_reference need SPIR-V 1.5); harmless for the 1.0-era raster shaders.
-# DOOM-0452: the one GLSL -> embedded-header recipe, called by this rule and the two
-# variant rules below, so --target-env lives in one place.
+# DOOM-0452: the one GLSL -> embedded-header recipe, called by this rule and the three
+# variant rules below, so --target-env lives in one place. -MD -MF writes the
+# shader's include graph to <header>.d, read below.
 #   $(call spv_embed,<source>,<output base name>,<extra glslc flags>)
 define spv_embed
-	glslc --target-env=vulkan1.2 -O $(3) $(1) -o $(SHADER_DIR)/$(2).spv
+	glslc --target-env=vulkan1.2 -O -MD -MF $@.d -MT $@ $(3) $(1) -o $(SHADER_DIR)/$(2).spv
 	xxd -i -n $(subst .,_,$(2))_spv $(SHADER_DIR)/$(2).spv > $@
 endef
 
 $(SHADER_DIR)/%.spv.h:	$(SHADER_DIR)/%
 	$(call spv_embed,$<,$*,)
 
-# The path-tracer compute shaders #include the shared shading header
-# (pt_common.glsl); glslc emits no auto-dep here, so name it explicitly or an edit
-# to the shared math would silently skip the recompile (the same hazard the C
-# objects have — see the "make clean after a shared header" project note). Listed
-# after the default goal (all:) so it stays a dependency, not make's first target.
-$(SHADER_DIR)/pathtrace.comp.spv.h $(SHADER_DIR)/bake.comp.spv.h: \
-		$(SHADER_DIR)/pt_common.glsl
-# pathtrace.comp also #includes the tone pipeline (Workbench-exported scalar curves
-# + the hand-written PBR-Neutral operator), step 4b-iii. The SVGF composite reuses
-# the same tone operator (step 6a).
-$(SHADER_DIR)/pathtrace.comp.spv.h $(SHADER_DIR)/svgf_composite.comp.spv.h \
-$(SHADER_DIR)/composite.frag.spv.h: \
-		$(SHADER_DIR)/formulas/formulas.glsl \
-		$(SHADER_DIR)/formulas/pbr_neutral_tonemap.glsl
-
-# DOOM-0331 L2 — the raster HDR recombination is shared between the composite (which
-# tone-maps it) and the bloom bright pass (which thresholds it), so both consumers rebuild
-# when the include changes. Same missing-auto-dep hazard as the two rules above.
-$(SHADER_DIR)/composite.frag.spv.h $(SHADER_DIR)/bloom_extract_raster.comp.spv.h: \
-		$(SHADER_DIR)/formulas/scene_recombine.glsl
-
-# DOOM-0345 R1 — the RT tone operator is shared by the composite (both variants) and the
-# new rt_tonemap pass; DOOM-0440 added pathtrace.comp, which carried a third copy.
-# Same missing-auto-dep hazard; the include pulls formulas.glsl and
-# pbr_neutral_tonemap.glsl in itself, so an edit to either still reaches these through the
-# rule above (svgf_composite) and through this one's own prerequisites (rt_tonemap).
-$(SHADER_DIR)/svgf_composite.comp.spv.h $(SHADER_DIR)/svgf_composite_split.comp.spv.h \
-$(SHADER_DIR)/rt_tonemap.comp.spv.h $(SHADER_DIR)/pathtrace.comp.spv.h: \
-		$(SHADER_DIR)/formulas/tonemap_encode.glsl \
-		$(SHADER_DIR)/formulas/formulas.glsl \
-		$(SHADER_DIR)/formulas/pbr_neutral_tonemap.glsl
-
-# DOOM-0440 — the GI probe read side (ProbesRO, giIrradiance) is shared by the path
-# tracer, through pt_common.glsl, and by both variants of the raster mesh.frag.
-$(SHADER_DIR)/pathtrace.comp.spv.h $(SHADER_DIR)/bake.comp.spv.h \
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/gi_probe.glsl
-
-# DOOM-0642 B5 — the raster light grid's read side is shared by both variants of the
-# raster mesh.frag (world surfaces) and mesh.vert (Things), which also reads the probes.
-# Same missing-auto-dep hazard as the rule above.
-$(SHADER_DIR)/mesh.vert.spv.h $(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/raster_lights.glsl
-$(SHADER_DIR)/mesh.vert.spv.h: $(SHADER_DIR)/formulas/gi_probe.glsl
-
-# DOOM-0630 — the sector-light curve is shared by the path tracer and both variants of
-# the raster mesh.frag.
-$(SHADER_DIR)/pathtrace.comp.spv.h \
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/sector_light.glsl
-
-# DOOM-0631 — the model-to-sprite dither is shared by the path tracer and both variants of
-# the raster mesh.frag. Same missing-auto-dep hazard as the rules above.
-$(SHADER_DIR)/pathtrace.comp.spv.h \
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/model_fade.glsl
-
-# DOOM-0660 — the teleporter line glow is shared by the path tracer and both variants of
-# the raster mesh.frag. Same missing-auto-dep hazard as the rules above.
-$(SHADER_DIR)/pathtrace.comp.spv.h \
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/glow_lines.glsl
-
-# DOOM-0619 — the rising bubbles are shared by the path tracer and the raster mesh.frag.
-# Same missing-auto-dep hazard as the rules above.
-$(SHADER_DIR)/pathtrace.comp.spv.h \
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/bubbles.glsl
-
-# DOOM-0440 — lum and the previous-frame reprojection are shared by the SVGF passes;
-# DOOM-0609 — the sky marker in the motion vector by the composite and the upscaler.
-$(SHADER_DIR)/svgf_temporal.comp.spv.h $(SHADER_DIR)/svgf_atrous.comp.spv.h \
-$(SHADER_DIR)/svgf_atrous_tile.comp.spv.h \
-$(SHADER_DIR)/svgf_composite.comp.spv.h $(SHADER_DIR)/svgf_composite_split.comp.spv.h \
-$(SHADER_DIR)/taau.comp.spv.h: \
-		$(SHADER_DIR)/formulas/svgf_shared.glsl
-
-# DOOM-0440 — the bloom soft-knee weight (formulas.glsl's bloomKneeQuadratic) is
-# shared by both bright passes. Same missing-auto-dep hazard as the rules above.
-$(SHADER_DIR)/bloom_extract_raster.comp.spv.h $(SHADER_DIR)/bloom_extract_rt.comp.spv.h: \
-		$(SHADER_DIR)/formulas/formulas.glsl
-
-# DOOM-0388 — the a-trous pass calls formulas.glsl's depth and luminance edge stops.
-$(SHADER_DIR)/svgf_atrous.comp.spv.h $(SHADER_DIR)/svgf_atrous_tile.comp.spv.h: \
-		$(SHADER_DIR)/formulas/formulas.glsl
-
-# DOOM-0550 — the Spectre's bend and darkening are shared by the composite, which shows
-# them, and the raster bloom extract, which thresholds them. Same missing-auto-dep hazard.
-$(SHADER_DIR)/composite.frag.spv.h $(SHADER_DIR)/bloom_extract_raster.comp.spv.h: \
-		$(SHADER_DIR)/formulas/spectre_bend.glsl
-
-# DOOM-0455 — invulnerability's invert and the visor's lamp are shared by every site
-# that applies them. Same missing-auto-dep hazard as the rules above.
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h \
-$(SHADER_DIR)/composite.frag.spv.h $(SHADER_DIR)/rt_tonemap.comp.spv.h \
-$(SHADER_DIR)/svgf_composite.comp.spv.h $(SHADER_DIR)/svgf_composite_split.comp.spv.h: \
-		$(SHADER_DIR)/formulas/fixed_colormap.glsl
-
-# DOOM-0273 — the derived surface map's read and parallax are shared by the path tracer and
-# both variants of the raster mesh.frag. Same missing-auto-dep hazard as the rules above.
-$(SHADER_DIR)/pathtrace.comp.spv.h \
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/surface_detail.glsl
-
-# DOOM-0182 — the HD set, de-tiling and filth are shared by the path tracer and the raster
-# mesh.frag. Same missing-auto-dep hazard as the rules above.
-$(SHADER_DIR)/pathtrace.comp.spv.h \
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/hd_set.glsl \
-		$(SHADER_DIR)/formulas/hd_surface.glsl \
-		$(SHADER_DIR)/formulas/pcg_hash.glsl \
-		$(SHADER_DIR)/formulas/formulas.glsl
-$(SHADER_DIR)/bake.comp.spv.h: $(SHADER_DIR)/formulas/pcg_hash.glsl
-
-# DOOM-0511 — an emitter's visible glow is shared by the raw display path (through
-# pt_common.glsl) and both composite variants. Same missing-auto-dep hazard as above.
-$(SHADER_DIR)/pathtrace.comp.spv.h $(SHADER_DIR)/bake.comp.spv.h \
-$(SHADER_DIR)/svgf_composite.comp.spv.h $(SHADER_DIR)/svgf_composite_split.comp.spv.h: \
-		$(SHADER_DIR)/formulas/shown_emission.glsl
-
-# DOOM-0103 — the specular lobe is shared by every path-tracer site through pt_common.glsl
-# and by both variants of the raster mesh.frag. Same missing-auto-dep hazard as above.
-$(SHADER_DIR)/pathtrace.comp.spv.h $(SHADER_DIR)/bake.comp.spv.h \
-$(SHADER_DIR)/mesh.frag.spv.h $(SHADER_DIR)/mesh_overlay.frag.spv.h: \
-		$(SHADER_DIR)/formulas/specular.glsl
-# DOOM-0549 — specular.glsl includes formulas.glsl, and make does not follow that, so bake
-# names it itself. svgf_temporal includes formulas.glsl directly (doomTemporalAlpha).
-$(SHADER_DIR)/bake.comp.spv.h $(SHADER_DIR)/svgf_temporal.comp.spv.h: \
-		$(SHADER_DIR)/formulas/formulas.glsl
+# Each shader's #include graph comes from glslc itself (-MD above): the .d file
+# beside each header names every file the compile read, as gcc's -MMD does for the
+# C objects. The empty rule stands in for -MP: a .glsl file that is deleted or
+# renamed is then simply out of date, not "No rule to make target".
+-include $(SHADER_HDRS:=.d)
+$(SHADER_DIR)/%.glsl: ;
 
 # DOOM-0345 R1 — the BLOOM_SPLIT variant of svgf_composite.comp. Explicit rule (the pattern
 # rule above can't produce it — there is no svgf_composite_split.comp source); depends on
@@ -583,8 +455,10 @@ $(SHADER_DIR)/mesh_overlay.frag.spv.h:	$(SHADER_DIR)/mesh.frag
 $(ASSET_DIR)/Oxanium-SemiBold.ttf.h:	$(ASSET_DIR)/Oxanium-SemiBold.ttf
 	xxd -i -n oxanium_ttf $< > $@
 
-# The Vulkan back-end embeds the compiled shaders and the bundled menu font.
-$(O)/r_vulkan.o:	$(SHADER_HDRS) $(ASSET_HDRS)
+# The Vulkan back-end embeds the compiled shaders (rb_shaders.cpp) and the bundled
+# menu font (r_vulkan.cpp).
+$(O)/rb_shaders.o:	$(SHADER_HDRS)
+$(O)/r_vulkan.o:	$(ASSET_HDRS)
 # DOOM-0712: -svgfdump names the glslc that built the shaders in its capture.json.
 $(O)/r_vulkan.o: CXXFLAGS += -DDOOM_GLSLC_VERSION='"$(shell glslc --version 2>/dev/null | head -n1)"'
 

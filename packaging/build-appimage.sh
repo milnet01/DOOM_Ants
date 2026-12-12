@@ -24,6 +24,8 @@ BUILD="$PKG/build"
 TOOLS="$PKG/tools"
 # shellcheck source=packaging/ultra-art.sh
 source "$PKG/ultra-art.sh"
+# shellcheck source=packaging/fetch-pinned.sh
+source "$PKG/fetch-pinned.sh"
 APPDIR="$BUILD/AppDir"
 OUT="$BUILD/doom_ants-$VERSION-x86_64.AppImage"
 
@@ -44,7 +46,7 @@ make -C "$REPO/linuxdoom-1.10" hdpack
 # the same commit, and nothing would notice.
 #
 # To move a pin: change the tag, run this script, and copy the sha256 it prints
-# on the mismatch. Verify the new hash against the upstream release page before
+# on the mismatch (fetch-pinned.sh). Verify the new hash against the upstream release page before
 # committing it -- copying whatever came down defeats the point.
 LINUXDEPLOY_TAG=1-alpha-20251107-1
 LINUXDEPLOY_SHA=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
@@ -57,31 +59,10 @@ RUNTIME_SHA=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 mkdir -p "$TOOLS"
 
-# fetch <name> <url> <sha256>
-#
-# The hash is checked on EVERY run, not only after a download: the cache is a
-# plain directory, so a file already sitting there is exactly as untrusted as
-# one arriving now. A mismatch removes the file, so the next run re-fetches
-# rather than failing forever on a bad cache entry.
+# fetch <name> <url> <sha256>: a checked tool in the cache, made executable.
 fetch() {
-    dest="$TOOLS/$1"
-
-    if [ ! -f "$dest" ]; then
-        # A stalled download fails rather than hanging the build.
-        curl -fsSL --connect-timeout 20 --max-time 600 -o "$dest" "$2" || { rm -f "$dest"; exit 1; }
-    fi
-
-    got="$(sha256sum "$dest" | cut -d' ' -f1)"
-    if [ "$got" != "$3" ]; then
-        echo "build-appimage.sh: $1 is not the pinned build -- refusing to run it." >&2
-        echo "  expected $3" >&2
-        echo "  got      $got" >&2
-        echo "  from     $2" >&2
-        rm -f "$dest"
-        exit 1
-    fi
-
-    chmod +x "$dest"
+    fetch_pinned "$TOOLS/$1" "$2" "$3"
+    chmod +x "$TOOLS/$1"
 }
 
 fetch linuxdeploy.AppImage \
