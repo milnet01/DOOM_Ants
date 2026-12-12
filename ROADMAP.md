@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=723 -->
+<!-- ants-roadmap-id-high-water: DOOM=727 -->
 
 # Roadmap
 
@@ -12689,7 +12689,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0696] **Full review batch 33: software-renderer readability: things, segs, BSP, planes.**
+- ✅ [DOOM-0696] **Full review batch 33: software-renderer readability: things, segs, BSP, planes.**
   Review type: Debt.
   Batch 33 of 43. 28 findings, plus 2 merged duplicates.
   - r_segs.c:122-134 — The wall-light-table choice appears twice: here
@@ -12738,6 +12738,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 27 fixed, 1 dismissed (rb_mapmarkonly already moved by
+  DOOM-0686), 2 merged duplicates (530854b). Shared helpers for wall and
+  sprite lighting, span clipping, tier drawing and sprite placement;
+  rw_angle1 is angle_t. Proof: Classic framebuffer hash identical old vs
+  new over 11 demos at size 10, 7 at size 7 and 11 warps; a mutant
+  changed 1746 frames. Found DOOM-0727 (low detail crashes, before this
+  batch). Ledger: DOOM-0696-close.md (local).
   **Layman:** Make the Classic renderer's wall, sprite and floor code easier to follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -12786,7 +12793,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0698] **Full review batch 35: gameplay readability: monsters, things, weapons.**
+- ✅ [DOOM-0698] **Full review batch 35: gameplay readability: monsters, things, weapons.**
   Review type: Debt.
   Batch 35 of 43. 29 findings, plus 1 merged duplicate.
   - p_pspr.c:198 — P_CheckAmmo (146) uses count = BFGCELLS with >=, a
@@ -12820,6 +12827,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 29 fixed, 1 queued as DOOM-0726 (the half-step only tests
+  positive momentum: id's bug, a behaviour change) (4428f44). Helpers
+  P_NextMobj, P_SpawnZ, P_XYFriction, P_MonsterSound, P_ZombieShot,
+  P_MissileMomFromAngle, P_SpawnBrainRocket; A_BossDeath split into
+  P_IsLevelBoss and P_BossDeathSpecial. Proof: per-tic playsim hash
+  identical old vs new over 15 crafted and 7 IWAD demos; a one-line
+  mutant changed demo1. make test green. Ledger: DOOM-0698-close.md
+  (local).
   **Layman:** Make the monster, item and weapon code easier to follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -13076,7 +13091,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0705] **Full review batch 42: build and packaging scripts: duplication and comments.**
+- ✅ [DOOM-0705] **Full review batch 42: build and packaging scripts: duplication and comments.**
   Review type: Debt, Document.
   Batch 42 of 43. 18 findings, and 2 earlier items.
   - Makefile:414-520 — The shader include graph is kept by hand in about
@@ -13101,6 +13116,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   windows-smoke.sh (SANDBOX) and mingw-deps.sh (WORK) still create temp
   dirs in /tmp, which is RAM on this machine. release.sh's matching case
   was fixed in DOOM-0677 (mktemp -p "$DIST").
+  2026-12-12: 20 fixed, 2 dismissed (one shared rm line; splitting
+  release.sh cannot be proven without a publish) (465f2bf). Shader
+  include deps now come from glslc -MD; shaders compile in
+  rb_shaders.cpp so a shader edit no longer rebuilds r_vulkan.cpp; one
+  fetch-pinned.sh and one boot-smoke.sh (on a fresh config). Proof: all
+  32 .spv and their headers byte-identical; ci-local --native and
+  --container PASSED. Found: DOOM-0724, DOOM-0725. Ledger:
+  DOOM-0705-close.md (local).
   **Layman:** Remove copied steps from the build and release scripts and fix their comments.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -15289,7 +15312,7 @@ defect visible before a player finds it.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 11.
 
-- 📋 [DOOM-0452] **Build and tooling: the Windows release packaging is duplicated, and the Windows syntax gate checks the tree with the wrong flags.**
+- ✅ [DOOM-0452] **Build and tooling: the Windows release packaging is duplicated, and the Windows syntax gate checks the tree with the wrong flags.**
   Grouped: all are build-system or tooling, none touches engine behaviour.
 
   HIGHEST VALUE FIRST:
@@ -15382,6 +15405,9 @@ defect visible before a player finds it.
     staged-deps path is written in four places: mingw-deps.sh:42…
     Placed in DOOM-0705 (full-review batch 42 of 43); do it in that
     batch's session.
+  2026-12-12: closed in DOOM-0705 (465f2bf): the shader recipe and
+  include graph live once, and a shader edit no longer recompiles
+  r_vulkan.cpp.
   **Layman:** The script that packages a Windows release duplicates another script almost line for line, including the text players read. And the check that tells us "this compiles for Windows" uses a different C++ version than the real build does, so it is not checking what it claims to.
   Kind: review-fix.
   Source: optimise-refactor sweep 2026-09-20, lane 14.
@@ -16638,6 +16664,61 @@ defect visible before a player finds it.
   **Layman:** A help file still tells players to install things the current download already includes.
   Kind: doc-fix.
   Source: full-review-2026-11-28 (found while closing DOOM-0690).
+
+- ✅ [DOOM-0724] **-bootsmoke writes its pinned software renderer into the config it ran with.**
+  -bootsmoke pins rendermode to RB_CLASSIC (d_main.c, before RB_Init) and
+  exits through I_Quit, whose teardown calls M_SaveDefaults. Run without
+  -config, it rewrites the player's ~/.doomrc with renderer 0. The local
+  pre-push gate ran it that way on the host, so every gated push reset
+  the player's tier to Classic.
+  Red 2026-12-12: a config holding renderer 1 came back holding renderer
+  0 after -bootsmoke 5. DOOM-0705 moved the gate onto a fresh config;
+  this item makes the engine itself not save on a -bootsmoke run.
+  2026-12-12: fixed. -bootsmoke sets M_NoSaveDefaults, so M_SaveDefaults
+  writes nothing on its exit. Red: renderer 1 came back as 0 after
+  -bootsmoke 5; green: it stays 1. DOOM-0705 also moved the gate onto a
+  fresh config.
+  **Layman:** Running the automatic start-up test quietly switched the player's chosen graphics mode back to Classic.
+  Kind: fix.
+  Source: in-session-2026-12-12 (found closing DOOM-0705).
+
+- 📋 [DOOM-0725] **-rtverify fails on master: the light-sampling check reads 13.66% against a 0.50% bar.**
+  Found 2026-12-12 while closing DOOM-0705: -rtverify -warp 1 1 fails at
+  9d0ebb5 and gives identical numbers on the build before that batch, so
+  the batch did not cause it. INV-6 (DOOM-0009) read 0.1091% on
+  2026-08-02 (DOOM-0295's note). Bisect between then and now for the
+  commit that moved it, then decide whether the estimator or the check's
+  reference is wrong.
+  **Layman:** The automatic check that the ray-traced lighting adds up correctly is failing, and nobody noticed when it started.
+  Kind: fix.
+  Source: in-session-2026-12-12 (found closing DOOM-0705).
+
+- 📋 [DOOM-0726] **A fast move west or south goes in one step, so it can pass through a thin wall or a thing.**
+  P_XYMovement splits a move over MAXMOVE/2 into two halves, because
+  P_TryMove tests only where a move ends. It tests `xmove > MAXMOVE/2 ||
+  ymove > MAXMOVE/2`, so only positive momentum is split: id's 1997 bug.
+  The fix is to test the magnitude. It changes movement, so recorded
+  demos that reach that speed westward or southward will desync. The
+  user's 2026-11-28 ruling is to fix id's gameplay bugs even where demo
+  sync breaks. Prove it with the per-tic A/B: only demos with a fast
+  west/south move may differ. DOOM-0698's comment in P_XYMovement goes
+  when this lands.
+  **Layman:** Something moving very fast to the west or south can slip through a wall it should hit, because the 1997 code only checks fast moves going east or north.
+  Kind: fix.
+  Source: full-review-2026-11-28 (readability-b row 307, queued by DOOM-0698).
+
+- 📋 [DOOM-0727] **Classic low detail crashes mid-game: a column is drawn past the low-detail view width.**
+  Found 2026-12-12 by DOOM-0696's frame-hash runs, on master before that
+  batch: Classic with detaillevel 1, -timedemo on doom walkfire and doom2
+  mixmap, view sizes 7 and 10. It dies with I_Error "R_DrawColumnLow: 113
+  to 113 at 808" (x past the low-detail width) or a segfault (exit 139),
+  at a different tic each run. An older note records a low-detail A/B
+  that passed, so it broke since. Reproduce, then bisect; suspect the
+  widescreen and view-size changes that size columns from SCREENWIDTH
+  where low detail draws half as many.
+  **Layman:** Playing the original-look mode with the Low detail setting can crash the game.
+  Kind: fix.
+  Source: in-session-2026-12-12 (found by DOOM-0696 proof runs).
 
 ## 0.11.0 — The frame budget
 
