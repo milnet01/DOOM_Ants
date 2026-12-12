@@ -244,8 +244,7 @@ static const char* M_RenderScaleName(void)
 	snprintf(buf, sizeof buf, "Dynamic (%dx%d)", dw, dh);
     else
 	snprintf(buf, sizeof buf, "%dx%d (%d%%)", dw, dh,
-		 rb_renderscale < RS_CLAMP_MIN ? RS_CLAMP_MIN
-		 : (rb_renderscale > RS_MAX_PCT ? RS_MAX_PCT : rb_renderscale));
+		 RsClampPct (rb_renderscale));
     return buf;
 }
 

@@ -8631,6 +8631,37 @@ void BuildDynamicEmitters()
     }
 }
 
+// One level-mesh triangle as a static NEE emitter: its Le, with *w its power weight
+// (luminance(Le) * area), or null when it is no light. kinds has bit 1 for walls and bit 2
+// for flats (the light lab's switches, DOOM-0650); a triangle of a kind switched off, a
+// material outside the table, a material with no Le, or a zero weight is no light.
+// DOOM-0407: a zero-weight record gets pdf 0, and the shader divides by it. nee_build_cdf's
+// uniform fallback fires only when EVERY weight is zero. A zero-area triangle emits
+// nothing, so dropping it is exact (as ClusterStaticFogLights already does).
+// BuildStaticEmitterSet and RetexStaticEmitters both ask here, so a retexture keeps the
+// set a full scan would build.
+static const float* StaticTriLe(const rb_vertex_t* tri, int kinds, float* w)
+{
+    const bool isFlat   = (tri->flags & RB_MESH_FLAT) != 0;
+    const int  matCount = (int)(g.matEmissive.size() / 3);
+    if (!(kinds & (isFlat ? 2 : 1)))
+        return nullptr;   // the light lab has this kind switched off
+    const int id = isFlat ? g.matNumWall + tri->texnum : tri->texnum;
+    if (id < 0 || id >= matCount)
+        return nullptr;
+    const float* le = &g.matEmissive[(size_t)id * 3];
+    if (le[0] + le[1] + le[2] <= 0.0f)
+        return nullptr;   // material isn't a light source
+    const float ex1 = tri[1].x - tri[0].x, ey1 = tri[1].y - tri[0].y, ez1 = tri[1].z - tri[0].z;
+    const float ex2 = tri[2].x - tri[0].x, ey2 = tri[2].y - tri[0].y, ez2 = tri[2].z - tri[0].z;
+    const float cx = ey1 * ez2 - ez1 * ey2;
+    const float cy = ez1 * ex2 - ex1 * ez2;
+    const float cz = ex1 * ey2 - ey1 * ex2;
+    const float area = 0.5f * std::sqrt(cx * cx + cy * cy + cz * cz);
+    *w = emis::luminance(le[0], le[1], le[2]) * area;
+    return (*w > 0.0f) ? le : nullptr;
+}
+
 // Fill the cached static NEE emitter set (g.staticEmit/g.staticWgt) from a mesh
 // vertex array: every triangle whose material Le > 0, with a 14-float record
 // (v0[3] v1[3] v2[3] Le[3] cdf pdf) and a power weight (luminance(Le) * area).
@@ -8663,37 +8694,17 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
         return;
     }
 
-    const int matCount = (int)(g.matEmissive.size() / 3);
     const int numtris  = g.levelMesh->numverts / 3;
-    g.staticEmit.reserve(64 * 14);
+    g.staticEmit.reserve(64 * NEE_EMIT_STRIDE);
     g.staticWgt.reserve(64);
     for (int t = 0; t < numtris; t++)
     {
         const rb_vertex_t* tri = &v[t * 3];
-        const int texnum = tri->texnum;
-        const bool isFlat = (tri->flags & RB_MESH_FLAT) != 0;
-        if (!(isFlat ? flats : walls))
-            continue;   // the light lab has this kind switched off
-        const int id = isFlat ? g.matNumWall + texnum : texnum;
-        if (id < 0 || id >= matCount)
+        float              wgt;
+        const float*       le = StaticTriLe(tri, g.staticEmitKinds, &wgt);
+        if (!le)
             continue;
-        const float* le = &g.matEmissive[(size_t)id * 3];
-        if (le[0] + le[1] + le[2] <= 0.0f)
-            continue;   // material isn't a light source
-
-        const float ex1 = tri[1].x - tri[0].x, ey1 = tri[1].y - tri[0].y, ez1 = tri[1].z - tri[0].z;
-        const float ex2 = tri[2].x - tri[0].x, ey2 = tri[2].y - tri[0].y, ez2 = tri[2].z - tri[0].z;
-        const float cx = ey1 * ez2 - ez1 * ey2;
-        const float cy = ez1 * ex2 - ex1 * ez2;
-        const float cz = ex1 * ey2 - ey1 * ex2;
-        const float area = 0.5f * std::sqrt(cx * cx + cy * cy + cz * cz);
-        const float wgt  = emis::luminance(le[0], le[1], le[2]) * area;
-        // DOOM-0407: a zero-weight record gets pdf 0, and the shader divides by it.
-        // nee_build_cdf's uniform fallback fires only when EVERY weight is zero. A
-        // zero-area triangle emits nothing, so dropping it is exact (as
-        // ClusterStaticFogLights already does).
-        if (!(wgt > 0.0f))
-            continue;
+        const int id = (tri->flags & RB_MESH_FLAT) ? g.matNumWall + tri->texnum : tri->texnum;
 
         for (int k = 0; k < 3; k++)
         {
@@ -8715,8 +8726,8 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
     // staticLightsDirty is sticky until a full rebuild, so comparing with the previous
     // build is enough even when several builds land between two raster frames.
     bool sameVerts = g.staticEmit.size() == g.prevStaticEmit.size();
-    for (size_t r = 0; sameVerts && r < g.staticEmit.size(); r += 14)
-        sameVerts = std::memcmp(&g.staticEmit[r], &g.prevStaticEmit[r], 9 * sizeof(float)) == 0;
+    for (size_t r = 0; sameVerts && r < g.staticEmit.size(); r += NEE_EMIT_STRIDE)
+        sameVerts = std::memcmp(&g.staticEmit[r], &g.prevStaticEmit[r], NEE_EMIT_LE * sizeof(float)) == 0;
     if (sameVerts)
         g.staticLightLeDirty = true;
     else
@@ -8735,37 +8746,16 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
 {
     const int kinds = (LightKindOn(LAB_WALLS) ? 1 : 0) | (LightKindOn(LAB_FLATS) ? 2 : 0);
     if (rb_retexLost || !v || !g.levelMesh || g.matEmissive.empty() || kinds != g.staticEmitKinds ||
-        g.staticEmitTri.size() != g.staticWgt.size() || g.staticEmit.size() != g.staticWgt.size() * 14)
+        g.staticEmitTri.size() != g.staticWgt.size() || g.staticEmit.size() != g.staticWgt.size() * NEE_EMIT_STRIDE)
         return false;
     const int numtris  = g.levelMesh->numverts / 3;
-    const int matCount = (int)(g.matEmissive.size() / 3);
-    // The same tests, in the same arithmetic, as BuildStaticEmitterSet: le is null for a
-    // triangle that is no light, else its Le, with *w its power weight.
-    auto light = [&](int t, float* w) -> const float* {
-        const rb_vertex_t* tri = &v[t * 3];
-        const bool isFlat = (tri->flags & RB_MESH_FLAT) != 0;
-        if (!(kinds & (isFlat ? 2 : 1)))
-            return nullptr;
-        const int id = isFlat ? g.matNumWall + tri->texnum : tri->texnum;
-        if (id < 0 || id >= matCount)
-            return nullptr;
-        const float* le = &g.matEmissive[(size_t)id * 3];
-        if (le[0] + le[1] + le[2] <= 0.0f)
-            return nullptr;
-        const float ex1 = tri[1].x - tri[0].x, ey1 = tri[1].y - tri[0].y, ez1 = tri[1].z - tri[0].z;
-        const float ex2 = tri[2].x - tri[0].x, ey2 = tri[2].y - tri[0].y, ez2 = tri[2].z - tri[0].z;
-        const float cx = ey1 * ez2 - ez1 * ey2;
-        const float cy = ez1 * ex2 - ex1 * ez2;
-        const float cz = ex1 * ey2 - ey1 * ex2;
-        const float area = 0.5f * std::sqrt(cx * cx + cy * cy + cz * cz);
-        *w = emis::luminance(le[0], le[1], le[2]) * area;
-        return (*w > 0.0f) ? le : nullptr;
-    };
+    // The rule BuildStaticEmitterSet applies: le is null for a triangle that is no light.
+    auto light = [&](int t, float* w) -> const float* { return StaticTriLe(&v[t * 3], kinds, w); };
     // Every emitter still where the set has it; a moved one changes the clusters.
     for (size_t e = 0; e < g.staticEmitTri.size(); e++)
     {
         const rb_vertex_t* tri = &v[g.staticEmitTri[e] * 3];
-        const float* rec = &g.staticEmit[e * 14];
+        const float* rec = &g.staticEmit[e * NEE_EMIT_STRIDE];
         for (int k = 0; k < 3; k++)
             if (rec[k * 3] != tri[k].x || rec[k * 3 + 1] != tri[k].y || rec[k * 3 + 2] != tri[k].z)
                 return false;
@@ -8798,10 +8788,11 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
         const int id = (tri->flags & RB_MESH_FLAT) ? g.matNumWall + tri->texnum : tri->texnum;
         g.staticEmitLiquid[e] = std::find(g.liquidMatIds.begin(), g.liquidMatIds.end(), id)
                                 != g.liquidMatIds.end() ? 1u : 0u;
-        float* rec = &g.staticEmit[e * 14];
-        if (rec[9] == le[0] && rec[10] == le[1] && rec[11] == le[2] && g.staticWgt[e] == w)
+        float* rec = &g.staticEmit[e * NEE_EMIT_STRIDE];
+        if (rec[NEE_EMIT_LE] == le[0] && rec[NEE_EMIT_LE + 1] == le[1] && rec[NEE_EMIT_LE + 2] == le[2]
+            && g.staticWgt[e] == w)
             continue;
-        rec[9] = le[0]; rec[10] = le[1]; rec[11] = le[2];
+        rec[NEE_EMIT_LE] = le[0]; rec[NEE_EMIT_LE + 1] = le[1]; rec[NEE_EMIT_LE + 2] = le[2];
         g.staticWgt[e] = w;
         leMoved = true;
     }
@@ -8855,7 +8846,7 @@ void BuildEmitterList()
     g.emitCap = (uint32_t)g.staticWgt.size() + SPR_EMIT_MAX;
     if (LightLab())
         BuildStaticEmitterSet(g.levelMesh->verts);   // now the set the lab has on
-    CreateRtBuffer((VkDeviceSize)g.emitCap * 14u * sizeof(float),
+    CreateRtBuffer((VkDeviceSize)g.emitCap * NEE_EMIT_STRIDE * sizeof(float),
                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                    &g.emitBuf, &g.emitMem);
@@ -9007,8 +8998,8 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
     // set past it on a texture change, so walking staticN records of it read past its
     // end. g.staticEmit always holds exactly staticN records, and reading it also avoids
     // the write-combined memory the mapped copy lives in (the DOOM-0170 trap).
-    if ((size_t)staticN * 14 > g.staticEmit.size())
-        staticN = (int)(g.staticEmit.size() / 14);
+    if ((size_t)staticN * NEE_EMIT_STRIDE > g.staticEmit.size())
+        staticN = (int)(g.staticEmit.size() / NEE_EMIT_STRIDE);
     const float* em = g.staticEmit.data();
 
     // key -> index into `out`. The key is the lattice cell, so the clustering is a pure
@@ -9018,7 +9009,7 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
 
     for (int e = 0; e < staticN; e++)
     {
-        const float* rec = &em[(size_t)e * 14];
+        const float* rec = &em[(size_t)e * NEE_EMIT_STRIDE];
         // Record layout (pt_common.glsl, the "14 floats/record" emitter-list comment):
         // v0[3] v1[3] v2[3] Le[3] cdf pdf.
         const float e1[3] = { rec[3] - rec[0], rec[4] - rec[1], rec[5] - rec[2] };
@@ -9078,7 +9069,7 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         const float poolGain = ((size_t)e < g.staticEmitLiquid.size() && g.staticEmitLiquid[(size_t)e])
                        ? RB_FOG_LIGHT_GOO_GAIN : 1.0f;
         float col[3];
-        RasterLightColour(&rec[9], 0.0f, col);
+        RasterLightColour(&rec[NEE_EMIT_LE], 0.0f, col);
 
         RbLightCluster& L = out[(size_t)ci];
         // Le is RADIANCE (emissive_derive.h: palette mean x kEmissiveScale). A point
@@ -9087,7 +9078,7 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         L.x  += cx * a;  L.y += cy * a;  L.z += cz * a;   // area-weighted centroid
         for (int k = 0; k < 3; k++)
         {
-            L.fogI[k] += rec[9 + k] * a * poolGain;       // intensity = sum(Le * area)
+            L.fogI[k] += rec[NEE_EMIT_LE + k] * a * poolGain;       // intensity = sum(Le * area)
             L.col[k]  += col[k];
         }
         L.nx += nx; L.ny += ny; L.nz += nz;               // |n| = 2 * area: area-weighted
@@ -9491,7 +9482,7 @@ static void RefreshStaticLightColours(int staticN)
     // The rebuild kept each emitter's cluster (g.neeEmitCluster), so the colours are summed
     // through it rather than clustering again (DOOM-0679): same emitters, same order, so
     // the same sums ClusterStaticLights makes.
-    const int n = std::min(staticN, (int)(g.staticEmit.size() / 14));
+    const int n = std::min(staticN, (int)(g.staticEmit.size() / NEE_EMIT_STRIDE));
     if (g.neeEmitCluster.size() != (size_t)staticN || n != staticN || !g.emitMapped)
     {
         RebuildStaticLightGrid(staticN);          // not the same clusters after all
@@ -9505,7 +9496,7 @@ static void RefreshStaticLightColours(int staticN)
         if (ci < 0 || (size_t)ci >= g.rasterClusterLight.size())
             continue;
         float c[3];
-        RasterLightColour(&g.staticEmit[(size_t)e * 14 + 9], 0.0f, c);
+        RasterLightColour(&g.staticEmit[(size_t)e * NEE_EMIT_STRIDE + NEE_EMIT_LE], 0.0f, c);
         for (int k = 0; k < 3; k++) col[(size_t)ci * 3 + k] += c[k];
     }
     for (size_t ci = 0; ci < g.rasterClusterLight.size(); ci++)
@@ -9587,7 +9578,7 @@ void BuildRasterPointLights(bool withFlash)
     const int staticN = StaticLightCount();
     // This frame's moving sprite emitters. frameDynEmit holds every one FinalizeEmitters
     // merged, so the min never bites; it keeps a mismatch from reading past the copy.
-    const int dynN = std::max(0, std::min(emitN - staticN, (int)(g.frameDynEmit.size() / 14)));
+    const int dynN = std::max(0, std::min(emitN - staticN, (int)(g.frameDynEmit.size() / NEE_EMIT_STRIDE)));
 
     uint32_t* out = (uint32_t*)g.lightMapped;
     if (g.rasterGrid.w <= 0)
@@ -9605,10 +9596,10 @@ void BuildRasterPointLights(bool withFlash)
     const int       erN = (int)g.frameDynReach.size();
     for (int d = 0; d < dynN; d++)
     {
-        const float* r = &em[(size_t)d * 14];
+        const float* r = &em[(size_t)d * NEE_EMIT_STRIDE];
         const float reach = d < erN ? er[d] : 0.0f;
         float col[3];
-        RasterLightColour(&r[9], reach, col);
+        RasterLightColour(&r[NEE_EMIT_LE], reach, col);
         const float peak  = std::max(col[0], std::max(col[1], col[2]));
         const float range = reach > 0.0f ? reach : lgrid::RasterLightRange(peak);
         if (!(range > 0.0f))
@@ -12119,15 +12110,14 @@ void RecordRtTrace(uint32_t idx)
     // reprojection, and advance the history parity — but only on denoised frames,
     // so [parity^1] always names the last frame that actually wrote the G-buffer
     // (a stretch of non-denoised modes can't leave a stale prev that wrongly
-    // validates). The basis mirrors the camera built at the top of this function.
+    // validates). The basis is copied from this frame's push block (pc).
     if (denoise)
     {
-        g.prevCamPos[0] = g.lastView.x; g.prevCamPos[1] = g.lastView.y; g.prevCamPos[2] = g.lastView.z;
-        g.prevCamDir[0] = c;            g.prevCamDir[1] = s;            g.prevCamDir[2] = 0.0f;
-        g.prevCamRight[0] = s;          g.prevCamRight[1] = -c;         g.prevCamRight[2] = 0.0f;
-        g.prevCamRight[3] = 1.0f;                                       // tan(hFov/2)
-        g.prevCamUp[0] = 0.0f; g.prevCamUp[1] = 0.0f; g.prevCamUp[2] = 1.0f;
-        g.prevCamUp[3] = (float)dispH / (float)dispW;                  // tan(vFov/2), display aspect
+        // xyz only for the position and direction: their w carries this frame's jitter.
+        std::memcpy(g.prevCamPos,   pc.camPos,   sizeof(g.prevCamPos));
+        std::memcpy(g.prevCamDir,   pc.camDir,   sizeof(g.prevCamDir));
+        std::memcpy(g.prevCamRight, pc.camRight, sizeof(g.prevCamRight));   // w = tan(hFov/2)
+        std::memcpy(g.prevCamUp,    pc.camUp,    sizeof(g.prevCamUp));      // w = tan(vFov/2)
         g.svgfPrevW = w; g.svgfPrevH = h;
         g.svgfFrame++;
     }
@@ -12630,6 +12620,20 @@ static double PaceBeforePresent()
 // next. One frame earlier, and reading heights that are now current rather than stale --
 // strictly the better order; it is called out because the old comment there says "last
 // frame RB_UpdateMeshHeights saw ...", which is no longer true in RT.
+// DOOM-0082: last frame RB_UpdateMeshHeights saw a switch press/revert (or an animated
+// flat) change a face's live texture; rebuild the static emitter set from the live vertex
+// buffer so a now-lit switch pools light — and stops when it reverts. Cheap and rare (only
+// on an actual texture change). Both views run it before BuildDynamicEmitters.
+static void RefreshStaticEmitters()
+{
+    if (g.worldEmitDirty && g.vbufShadow)
+    {
+        if (!RetexStaticEmitters(g.vbufShadow))   // DOOM-0258
+            BuildStaticEmitterSet(g.vbufShadow);   // RAM twin of g.vbufMapped (DOOM-0443)
+        g.worldEmitDirty = false;
+    }
+}
+
 static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
 {
     const double tBuild0 = cprof ? CpuNowMs() : 0.0;
@@ -12690,12 +12694,7 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         if (worldSet)
         {
             const double tL0 = cprof ? CpuNowMs() : 0.0;
-            if (g.worldEmitDirty && g.vbufShadow)
-            {
-                if (!RetexStaticEmitters(g.vbufShadow))   // DOOM-0258
-                    BuildStaticEmitterSet(g.vbufShadow);   // RAM twin of g.vbufMapped (DOOM-0443)
-                g.worldEmitDirty = false;
-            }
+            RefreshStaticEmitters();
             BuildDynamicEmitters();     // refill g.emitBuf (static + emissive sprites)
             BuildRasterPointLights(true);   // -> g.lightBuf (the light grid's cell lists)
             if (cprof) g.cpuBuildMs[1] += CpuNowMs() - tL0;   // emitter refill + point-light cull
@@ -12722,16 +12721,7 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
                         (size_t)g.sprWorldVertCount * sizeof(rb_vertex_t));
         }
 
-        // DOOM-0082: last frame RB_UpdateMeshHeights saw a switch press/revert (or an
-        // animated flat) change a face's live texture; rebuild the static emitter set
-        // from the live vertex buffer so a now-lit switch pools light — and stops when
-        // it reverts. Cheap and rare (only on an actual texture change).
-        if (g.worldEmitDirty && g.vbufShadow)
-        {
-            if (!RetexStaticEmitters(g.vbufShadow))   // DOOM-0258
-                BuildStaticEmitterSet(g.vbufShadow);   // RAM twin of g.vbufMapped (DOOM-0443)
-            g.worldEmitDirty = false;
-        }
+        RefreshStaticEmitters();
 
         // DOOM-0084: append this frame's emissive sprites (lamps/torches/barrels)
         // to the NEE light list so they pool light onto their surroundings.
@@ -14131,8 +14121,7 @@ extern "C" void RB_Vulkan_LedgerFacts(rl_facts_t* f)
     f->width = (int)g.extent.width;
     f->height = (int)g.extent.height;
     // A ledger run is never Dynamic (DrsOn), so the row's fixed size is the run's.
-    f->render_scale_pct = rb_renderscale < RS_CLAMP_MIN ? RS_CLAMP_MIN
-                        : (rb_renderscale > RS_MAX_PCT ? RS_MAX_PCT : rb_renderscale);
+    f->render_scale_pct = RsClampPct(rb_renderscale);
     f->vsync = g.presentVsync;
     f->pipelined = 1;       // the CPU build overlaps the previous frame's GPU work (DOOM-0074)
     f->frames_in_flight = (int)VulkanState::kFramesInFlight;

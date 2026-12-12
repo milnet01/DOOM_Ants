@@ -305,7 +305,7 @@ int main()
                     "DOOM-0432 INV-3");
         reader_asks("r_things.c", things, "R_DrawVisSprite", "W_PatchOk", "W_PatchLumpOk", kCol,
                     "DOOM-0432 INV-3");
-        reader_asks("r_mesh.c", mesh, "blit_tile", "W_PatchOk", "W_PatchLumpOk", kCol,
+        reader_asks("r_mesh.c", mesh, "blit_sprite_patch", "W_PatchOk", "W_PatchLumpOk", kCol,
                     "DOOM-0432 INV-3");
         reader_asks("m_menu.c", menu, "M_DecodePatchRGBA", "W_PatchLumpOk", nullptr, kCol,
                     "DOOM-0432 INV-3");
@@ -326,7 +326,7 @@ int main()
         {
             static const char* const kReaders[] = {
                 "V_BlitPatch", "F_DrawPatchCol", "M_DecodePatchRGBA", "R_GenerateLookup",
-                "R_GenerateComposite", "R_RenderTextureToAtlas", "R_DrawVisSprite", "blit_tile" };
+                "R_GenerateComposite", "R_RenderTextureToAtlas", "R_DrawVisSprite", "blit_sprite_patch" };
             std::vector<std::string> files;
             std::error_code ec;
             for (const auto& e : std::filesystem::directory_iterator(DOOM_TESTS_ROOT, ec))
@@ -1059,8 +1059,8 @@ int main()
                 check(whole_tok(b, "RB_MESH_FLAT") != std::string::npos, "DOOM-0142: emit_flat_wall marks the quad RB_MESH_FLAT");
             }
 
-            // 3. the wall loop fills both a lower and an upper untextured step.
-            if (get_body("r_mesh.c", mesh, "RB_BuildLevelMesh", &b))
+            // 3. the per-seg walls fill both a lower and an upper untextured step.
+            if (get_body("r_mesh.c", mesh, "emit_seg_walls", &b))
             {
                 int calls = 0;
                 for (size_t at = 0; (at = b.find("emit_flat_wall", at)) != std::string::npos; at += 14)
@@ -1070,7 +1070,7 @@ int main()
                     const size_t p = scrape_skipws(b, end);
                     if (p < b.size() && b[p] == '(') calls++;
                 }
-                check(calls >= 2, "DOOM-0142: RB_BuildLevelMesh calls emit_flat_wall at least twice (lower and upper step)");
+                check(calls >= 2, "DOOM-0142: emit_seg_walls calls emit_flat_wall at least twice (lower and upper step)");
             }
 
             // 4. the live height update follows the recorded picture sector.

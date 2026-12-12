@@ -52,12 +52,15 @@ int main()
           "a zero-length opening is one point");
 
     // 4.
-    // Inside RB_BuildSeepField's own body, comments blanked.
+    // Inside seep_rasterise, RB_BuildSeepField's per-cell step, comments blanked.
     const std::string src = scrape_strip_code(scrape_read(std::string(DOOM_TESTS_ROOT) + "/r_mesh.c"));
-    std::string body;
-    check(scrape_body_of(src, "RB_BuildSeepField", &body), "r_mesh.c defines RB_BuildSeepField");
+    std::string body, build;
+    check(scrape_body_of(src, "seep_rasterise", &body), "r_mesh.c defines seep_rasterise");
     check(scrape_count(body, std::regex("\\bRB_SeepPointSegDist\\s*\\(\\s*cx\\s*,\\s*cy\\s*,")) >= 1,
-          "RB_BuildSeepField measures each cell through RB_SeepPointSegDist");
+          "seep_rasterise measures each cell through RB_SeepPointSegDist");
+    check(scrape_body_of(src, "RB_BuildSeepField", &build)
+              && scrape_count(build, std::regex("\\bseep_rasterise\\s*\\(")) >= 1,
+          "RB_BuildSeepField rasterises through seep_rasterise");
 
     return check_summary("seep_dist_test");
 }

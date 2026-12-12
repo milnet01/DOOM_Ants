@@ -6,7 +6,7 @@
 // of up to 32767 made an image taller than any device allows (an invalid
 // vkCreateImage). RB_BuildAtlas then summed shelf heights in an int with no
 // ceiling: about 33 tiles 2048 wide and 32767 tall made (oy + y) * dstw overflow
-// int in blit_tile and write before the atlas buffer, after a multi-gigabyte
+// int in blit_tile's sprite path and write before the atlas buffer, after a multi-gigabyte
 // calloc. A WAD is untrusted input (docs/standards/security.md).
 //
 // The decisions live in atlas_bounds.h so the boundary cases can be held with
@@ -73,7 +73,7 @@ int main()
     // ---- INV-3: the constants are consistent with each other and with int.
     // At RB_ATLAS_MAX_ROWS rows, (rows * RB_ATLAS_WIDTH) must fit a signed
     // 32-bit int with room for one more tile of the largest height. This is
-    // the product blit_tile forms as (oy + y) * dstw. Derived from the
+    // the product blit_sprite_patch forms as (oy + y) * dstw. Derived from the
     // constants, not from remembered numbers.
     {
         const long long widest = RB_ATLAS_WIDTH;

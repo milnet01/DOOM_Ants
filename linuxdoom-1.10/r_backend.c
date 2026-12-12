@@ -470,6 +470,13 @@ int RB_GfxPreset(void)
     return GfxMatchPreset(&s, RB_RtCapable());
 }
 
+// A path-tracer view the `~` cycle can show: 0-4 and 6. 5 is -rtverify's headless
+// path, not a view. -rtview and RB_Init's sanitiser both test with this.
+static int RB_ViewIsValid(int v)
+{
+    return v >= 0 && v <= 6 && v != 5;
+}
+
 // At boot and on each tier change: hold rt_mode to what this machine can do
 // (INV-6) and apply it, then let -rtview pin the view over it.
 static void RB_ApplyTierRt(void)
@@ -482,8 +489,8 @@ static void RB_ApplyTierRt(void)
 
     // `-rtview N` pins the path-tracer view for a headless run (DOOM-0351). It is applied
     // after the rt_mode view so it wins, and it pins nothing else, so it can A/B one
-    // toggle (-shotverify, by contrast, loads the whole golden config). Accepted: 0-4
-    // and 6, as RB_Init's sanitiser; 5 is -rtverify's path, not a view. A refused value
+    // toggle (-shotverify, by contrast, loads the whole golden config). Accepted: what
+    // RB_ViewIsValid accepts, as RB_Init's sanitiser. A refused value
     // is printed and ignored, never clamped and never fatal (DOOM-0026 INV-3): the
     // message is what tells a headless capture it rendered the tier default instead.
     {
@@ -496,7 +503,7 @@ static void RB_ApplyTierRt(void)
             else if (!RB_ParseIntArg(myargv[p + 1], &v))
                 printf("-rtview: \"%s\" is not a whole number; view stays %d.\n",
                        myargv[p + 1], rb_rtdebug);
-            else if (v < 0 || v > 6 || v == 5)
+            else if (!RB_ViewIsValid(v))
                 printf("-rtview: %d is not a view (want 0-4 or 6; 5 is -rtverify); "
                        "view stays %d.\n", v, rb_rtdebug);
             else
@@ -527,7 +534,7 @@ void RB_Init(void)
     // denoised SVGF view, also the default for a fresh config).
     {
         extern int rb_rtdebug;          // r_vulkan.cpp
-        if (rb_rtdebug < 0 || rb_rtdebug > 6 || rb_rtdebug == 5)
+        if (!RB_ViewIsValid(rb_rtdebug))
             rb_rtdebug = 6;
     }
 

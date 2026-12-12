@@ -60,16 +60,19 @@ static inline int RenderSpanValid (int x1, int x2, int y, int viewwidth, int vie
     return 1;
 }
 
-// DOOM-0364: the eye height the 3D views use -- never above 4 map units under
-// the ceiling. P_CalcHeight's airborne / no-momentum branch sets viewz with no
-// ceiling clamp (id's 1997 behaviour), so the camera can rise through a low
-// ceiling in mid-air. Classic keeps that; the 3D views take the eye through
-// here instead (user decision, 2026-09-30).
+// DOOM-0364: the eye height the 3D views use -- never above RENDER_EYE_CLEARANCE
+// map units under the ceiling. P_CalcHeight's airborne / no-momentum branch sets
+// viewz with no ceiling clamp (id's 1997 behaviour), so the camera can rise
+// through a low ceiling in mid-air. Classic keeps that; the 3D views take the eye
+// through here instead (user decision, 2026-09-30).
 // Fixed point. The subtraction cannot overflow for any ceiling in DOOM's map
-// range (a 16-bit height shifted by FRACBITS).
+// range (a 16-bit height shifted by FRACBITS). The 65536 is FRACUNIT, written
+// out because this header includes nothing, so a test can use it alone.
+#define RENDER_EYE_CLEARANCE	4
+
 static inline int RenderEyeZ (int viewz, int ceilingz)
 {
-    const int top = ceilingz - 4 * 65536;
+    const int top = ceilingz - RENDER_EYE_CLEARANCE * 65536;
 
     return viewz > top ? top : viewz;
 }

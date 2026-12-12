@@ -195,27 +195,41 @@ static void seg_line_xy(const seg_t* seg, float* x1, float* y1,
                      seg->v2->y / (double)FRACUNIT, x2, y2);
 }
 
+// The seg's two ends on its linedef (seg_line_xy), its length, and its front-facing unit
+// normal: the front sector is on the right-hand side walking v1->v2, so the normal is the
+// direction turned -90 degrees, (dy, -dx) / len. A zero-length seg gets a zero normal.
+static float seg_frame(const seg_t* seg, float* x1, float* y1, float* x2, float* y2,
+                       float* nx, float* ny)
+{
+    float dx, dy, len;
+    seg_line_xy(seg, x1, y1, x2, y2);
+    dx  = *x2 - *x1; dy = *y2 - *y1;
+    len = sqrtf(dx * dx + dy * dy);
+    *nx = len > 0.0f ? dy / len : 0.0f;
+    *ny = len > 0.0f ? -dx / len : 0.0f;
+    return len;
+}
+
 // DOOM-0141: emit a sky-border wall (the vertical gap between two open-sky sectors of
 // different ceiling height, where classic DOOM shows sky in place of an upper
 // texture) as sky backdrop geometry. Fills the [zb, zt] span across the seg so the
 // view can't see through to geometry beyond; flagged RB_MESH_SKYDOME (world-space
 // sky, UVs unused) so both the tracer and the raster occluder pass paint it as sky.
 // DOOM-0322: `offset` moves the quad that many map units into the seg's FRONT
-// sector, along (dy, -dx)/len -- the negation of the normal below, which points
-// into the back sector. sky_seal.h says when a seal needs it.
+// sector, along seg_frame's front normal. The quad's own normal is that one negated,
+// pointing into the back sector. sky_seal.h says when a seal needs it.
 static void emit_sky_wall(builder_t* bld, const seg_t* seg, fixed_t zb, fixed_t zt,
                           float offset)
 {
     float x1, y1, x2, y2;
     float zbf = zb / (float)FRACUNIT, ztf = zt / (float)FRACUNIT;
-    float dx, dy, len, nx, ny;
+    float nx, ny;
     rb_vertex_t a, b, c, d;
     if (ztf <= zbf) return;
-    seg_line_xy(seg, &x1, &y1, &x2, &y2);
-    dx = x2 - x1; dy = y2 - y1;
-    len = sqrtf(dx * dx + dy * dy);
-    nx = len > 0.0f ? -dy / len : 0.0f;
-    ny = len > 0.0f ?  dx / len : 0.0f;
+    if (seg_frame(seg, &x1, &y1, &x2, &y2, &nx, &ny) > 0.0f)
+    {
+        nx = -nx; ny = -ny;               // into the back sector
+    }
     x1 -= nx * offset; y1 -= ny * offset;
     x2 -= nx * offset; y2 -= ny * offset;
     a = mkv(x1, y1, zbf, nx, ny, 0.0f, 0.0f, 0.0f, skytexture, RB_MESH_SKYDOME, 1.0f);
@@ -237,7 +251,7 @@ static void emit_flat_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t 
                            int picsec, int picslot,
                            int botsec, int botplane, int topsec, int topplane)
 {
-    float x1, y1, x2, y2, zb, zt, dx, dy, len, nx, ny, u0, u1, light;
+    float x1, y1, x2, y2, zb, zt, len, nx, ny, u0, u1, light;
     const sector_t* ps = &sectors[picsec];
     int   pic = picslot == RB_TEXSLOT_CEILPIC ? ps->ceilingpic : ps->floorpic;
     rb_vertex_t bl, br, tr, tl;
@@ -245,12 +259,9 @@ static void emit_flat_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t 
     if (topz < bottomz) return;               // inverted: skip, as emit_wall does
     if (pic < 0 || pic >= numflats) return;   // DOOM-0073-style bound on a WAD short
 
-    seg_line_xy(seg, &x1, &y1, &x2, &y2);
-    zb = bottomz / (float)FRACUNIT; zt = topz / (float)FRACUNIT;
-    dx = x2 - x1; dy = y2 - y1;
-    len = sqrtf(dx * dx + dy * dy);
+    len = seg_frame(seg, &x1, &y1, &x2, &y2, &nx, &ny);   // front-facing, as emit_wall
     if (len < 1e-4f) return;
-    nx = dy / len; ny = -dx / len;            // front-facing, as emit_wall
+    zb = bottomz / (float)FRACUNIT; zt = topz / (float)FRACUNIT;
     u0 = (seg->offset + seg->sidedef->textureoffset) / (float)FRACUNIT;
     u1 = u0 + len;
 
@@ -389,9 +400,63 @@ enum { LS_STAIRS_SWITCH = 7, LS_STAIRS_WALK = 8, LS_DONUT = 9,
 // A line's tagged sectors come from the playsim's tag chains (P_FindSectorFromLineTag, DOOM-0682),
 // and the stair walk follows each sector's own lines, so a big map costs about lines + sectors per
 // mover rather than lines x sectors (DOOM-0681).
+// relief_moves[] holds bits: RELIEF_MOVES for a sector that can move, and RELIEF_FRONTIER
+// for one already queued by the stair or donut walk in progress (cleared to RELIEF_MOVES
+// when that walk ends).
+#define RELIEF_MOVES    1
+#define RELIEF_FRONTIER 2
+
+#define FOR_TAGGED(ld, s) \
+    for (s = P_FindSectorFromLineTag(ld, -1); s >= 0; s = P_FindSectorFromLineTag(ld, s))
+
+// Stairs and donuts also move sectors with no tag of their own. A stair spreads across two-sided
+// lines to neighbours with the same floor picture; a donut moves the tagged sector's neighbours.
+// queue has room for numsectors entries.
+static void relief_mark_walks(int* queue)
+{
+    int i, s, k, n;
+    for (i = 0; i < numlines; i++)
+    {
+        const int sp = lines[i].special;
+        if (!lines[i].tag || !(sp == LS_STAIRS_SWITCH || sp == LS_STAIRS_WALK || sp == LS_DONUT
+                              || sp == LS_TURBO_STAIRS_WALK || sp == LS_TURBO_STAIRS_SWITCH))
+            continue;
+        n = 0;
+        FOR_TAGGED(&lines[i], s)
+        {
+            relief_moves[s] |= RELIEF_FRONTIER;
+            queue[n++] = s;
+        }
+        for (k = 0; k < n; k++)             // a donut only reads the tagged sectors
+        {
+            const sector_t* sec = &sectors[queue[k]];
+            int             j;
+            for (j = 0; j < sec->linecount; j++)
+            {
+                const line_t* ld = sec->lines[j];
+                int           o;
+                if (!ld->frontsector || !ld->backsector)
+                    continue;
+                o = (int)((ld->frontsector == sec ? ld->backsector : ld->frontsector) - sectors);
+                if (relief_moves[o] & RELIEF_FRONTIER)
+                    continue;
+                if (sp == LS_DONUT)      // a donut moves every neighbour; stairs spread by floor picture
+                    relief_moves[o] |= RELIEF_MOVES;
+                else if (sectors[o].floorpic == sec->floorpic)
+                {
+                    relief_moves[o] |= RELIEF_FRONTIER;
+                    queue[n++] = o;
+                }
+            }
+        }
+        for (k = 0; k < n; k++)
+            relief_moves[queue[k]] = RELIEF_MOVES;
+    }
+}
+
 static void relief_mark_moving(void)
 {
-    int    i, s, k, n;
+    int    i, s;
     int *  queue;
     relief_verts = 0;
     relief_thin  = 0;
@@ -406,13 +471,10 @@ static void relief_mark_moving(void)
         relief_moves = NULL;
         return;
     }
-#define FOR_TAGGED(ld, s) \
-    for (s = P_FindSectorFromLineTag(ld, -1); s >= 0; s = P_FindSectorFromLineTag(ld, s))
-
     for (s = 0; s < numsectors; s++)
         if (sectors[s].tag == 666 || sectors[s].tag == 667     // boss deaths move these
             || RB_ReliefSectorSpecialMoves(sectors[s].special))  // DOOM-0544: timed doors
-            relief_moves[s] = 1;
+            relief_moves[s] = RELIEF_MOVES;
     for (i = 0; i < numlines; i++)
     {
         const line_t* ld = &lines[i];
@@ -422,59 +484,21 @@ static void relief_mark_moving(void)
         if (RB_ReliefManualDoor(ld->special))
         {
             if (ld->backsector)
-                relief_moves[ld->backsector - sectors] = 1;
+                relief_moves[ld->backsector - sectors] = RELIEF_MOVES;
             continue;
         }
         // Any other mover moves every sector with its tag, tag 0 too:
         // P_FindSectorFromLineTag has no tag-0 guard. The back sector is marked as
         // well, at the cost of a flat wall, for a tag-0 line whose special is unknown.
         if (ld->tag == 0 && ld->backsector)
-            relief_moves[ld->backsector - sectors] = 1;
+            relief_moves[ld->backsector - sectors] = RELIEF_MOVES;
         FOR_TAGGED(ld, s)
-            relief_moves[s] = 1;
+            relief_moves[s] = RELIEF_MOVES;
     }
-    // Stairs and donuts also move sectors with no tag of their own. A stair spreads across two-sided
-    // lines to neighbours with the same floor picture; a donut moves the tagged sector's neighbours.
-    for (i = 0; i < numlines; i++)
-    {
-        const int sp = lines[i].special;
-        if (!lines[i].tag || !(sp == LS_STAIRS_SWITCH || sp == LS_STAIRS_WALK || sp == LS_DONUT
-                              || sp == LS_TURBO_STAIRS_WALK || sp == LS_TURBO_STAIRS_SWITCH))
-            continue;
-        n = 0;
-        FOR_TAGGED(&lines[i], s)
-        {
-            relief_moves[s] |= 2;           // 2 marks this walk's frontier
-            queue[n++] = s;
-        }
-        for (k = 0; k < n; k++)             // a donut only reads the tagged sectors
-        {
-            const sector_t* sec = &sectors[queue[k]];
-            int             j;
-            for (j = 0; j < sec->linecount; j++)
-            {
-                const line_t* ld = sec->lines[j];
-                int           o;
-                if (!ld->frontsector || !ld->backsector)
-                    continue;
-                o = (int)((ld->frontsector == sec ? ld->backsector : ld->frontsector) - sectors);
-                if (relief_moves[o] & 2)
-                    continue;
-                if (sp == LS_DONUT)      // a donut moves every neighbour; stairs spread by floor picture
-                    relief_moves[o] |= 1;
-                else if (sectors[o].floorpic == sec->floorpic)
-                {
-                    relief_moves[o] |= 2;
-                    queue[n++] = o;
-                }
-            }
-        }
-        for (k = 0; k < n; k++)
-            relief_moves[queue[k]] = 1;
-    }
-#undef FOR_TAGGED
+    relief_mark_walks(queue);
     free(queue);
 }
+#undef FOR_TAGGED
 
 typedef struct
 {
@@ -574,9 +598,13 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
                       int botsec, int botplane, int topsec, int topplane)
 {
     float x1, y1, x2, y2, zb, zt;
-    float dx, dy, len, nx, ny;
+    float len, nx, ny;
     float u0, u1, vtop, vbot, light, vtexoff;
     int   anchorsec, anchorplane;
+    // The sidedef and texture slot this wall draws, for the relief walls and the
+    // per-frame live-texture refresh (DOOM-0066).
+    const int side = (int)(seg->sidedef - sides);
+    const int slot = peg_texslot(pegkind);
     rb_vertex_t bl, br, tr, tl;
 
     // Keep zero-height walls (topz == bottomz): a closed door/lift sector
@@ -588,15 +616,9 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
     if (topz < bottomz)    return;   // inverted: skip
     if (texnum <= 0)       return;   // "-" / no texture: nothing to draw here
 
-    seg_line_xy(seg, &x1, &y1, &x2, &y2);
-    zb = bottomz / (float)FRACUNIT; zt = topz / (float)FRACUNIT;
-
-    // Front-facing normal: the seg's front sector is on the right-hand side
-    // walking v1->v2, i.e. the direction rotated -90deg => (dy, -dx).
-    dx = x2 - x1; dy = y2 - y1;
-    len = sqrtf(dx * dx + dy * dy);
+    len = seg_frame(seg, &x1, &y1, &x2, &y2, &nx, &ny);   // front-facing normal
     if (len < 1e-4f) return;         // degenerate seg
-    nx = dy / len; ny = -dx / len;
+    zb = bottomz / (float)FRACUNIT; zt = topz / (float)FRACUNIT;
 
     // U (horizontal) in DOOM texels: along the wall from the seg + sidedef
     // offset. The shader divides by texture size; REPEAT wraps.
@@ -675,10 +697,11 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
 
     {
         relief_ctx_t c = { 0 };
-        c.x1 = x1; c.y1 = y1; c.ux = dx / len; c.uy = dy / len; c.nx = nx; c.ny = ny;
+        // Along the seg, v1->v2: the normal turned back +90 degrees.
+        c.x1 = x1; c.y1 = y1; c.ux = -ny; c.uy = nx; c.nx = nx; c.ny = ny;
         c.u0 = u0; c.zt = zt; c.vtop = vtop; c.light = light;
-        c.side = (int)(seg->sidedef - sides);
-        c.slot = peg_texslot(pegkind);
+        c.side = side;
+        c.slot = slot;
         if (emit_relief_wall(bld, seg, texnum, flags, pegkind, &c, u1, vbot))
             return;
     }
@@ -695,12 +718,8 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
     bl.vtexoff   = br.vtexoff   = tr.vtexoff   = tl.vtexoff   = vtexoff;
     // Tag the live-texture source so switches/animations refresh per frame
     // (DOOM-0066). The slot follows the pegkind (peg_texslot).
-    {
-        int side = (int)(seg->sidedef - sides);
-        int slot = peg_texslot(pegkind);
-        bl.vtexside = br.vtexside = tr.vtexside = tl.vtexside = side;
-        bl.vtexslot = br.vtexslot = tr.vtexslot = tl.vtexslot = slot;
-    }
+    bl.vtexside = br.vtexside = tr.vtexside = tl.vtexside = side;
+    bl.vtexslot = br.vtexslot = tr.vtexslot = tl.vtexslot = slot;
     push_quad(bld, bl, br, tr, tl);
 }
 
@@ -926,174 +945,219 @@ static void carve_caps(builder_t* bld, int root, const poly_t* box)
     free(stack);
 }
 
-rb_mesh_t* RB_BuildLevelMesh(void)
+// Reverse map seg -> subsector for the per-triangle GI tag: subsectors own
+// contiguous seg ranges (firstline..firstline+numlines), so invert that once.
+// A wall's lit face is in its seg's subsector, so that's the probe to sample.
+static int* seg_subsector_map(void)
 {
-    builder_t bld = { 0 };
-    rb_mesh_t* mesh;
-    int* seg2ss;
-    int i, s, k;
-
-    bld.cur_ss = -1;   // untagged until a wall/cap sets it (step 4c)
-    if (rendermode == RB_RT3D && relief_count)
-        relief_mark_moving();
-
-    // Reverse map seg -> subsector for the per-triangle GI tag: subsectors own
-    // contiguous seg ranges (firstline..firstline+numlines), so invert that once.
-    // A wall's lit face is in its seg's subsector, so that's the probe to sample.
-    seg2ss = malloc(numsegs * sizeof(int));
+    int* seg2ss = malloc(numsegs * sizeof(int));
+    int  i, s, k;
     if (!seg2ss)
         I_Error("RB_BuildLevelMesh: out of memory for seg->subsector map");
     for (i = 0; i < numsegs; i++) seg2ss[i] = -1;
     for (s = 0; s < numsubsectors; s++)
         for (k = 0; k < subsectors[s].numlines; k++)
             seg2ss[subsectors[s].firstline + k] = s;
+    return seg2ss;
+}
 
-    // DOOM-0322: every sky ceiling cap sits at one height, the level's highest
-    // sky ceiling, so a taller sky area shows over a lower one (sky_seal.h).
+// DOOM-0322: every sky ceiling cap sits at one height, the level's highest
+// sky ceiling, so a taller sky area shows over a lower one (sky_seal.h).
+static void level_sky_lid(builder_t* bld)
+{
+    int*           ceil  = malloc((numsectors + 1) * sizeof(int));
+    unsigned char* isSky = malloc(numsectors + 1);
+    int            lid   = 0;
+    int            i;
+    if (!ceil || !isSky)
+        I_Error("RB_BuildLevelMesh: out of memory for the sky lid");
+    for (i = 0; i < numsectors; i++)
     {
-        int*           ceil  = malloc((numsectors + 1) * sizeof(int));
-        unsigned char* isSky = malloc(numsectors + 1);
-        int            lid   = 0;
-        if (!ceil || !isSky)
-            I_Error("RB_BuildLevelMesh: out of memory for the sky lid");
-        for (i = 0; i < numsectors; i++)
-        {
-            ceil[i]  = sectors[i].ceilingheight;
-            isSky[i] = (unsigned char)(sectors[i].ceilingpic == skyflatnum);
-        }
-        bld.haveSkyLid = RB_SkyLidHeight(ceil, isSky, numsectors, &lid);
-        bld.skyLid     = lid;
-        free(ceil);
-        free(isSky);
+        ceil[i]  = sectors[i].ceilingheight;
+        isSky[i] = (unsigned char)(sectors[i].ceilingpic == skyflatnum);
     }
+    bld->haveSkyLid = RB_SkyLidHeight(ceil, isSky, numsectors, &lid);
+    bld->skyLid     = lid;
+    free(ceil);
+    free(isSky);
+}
+
+// One seg's walls: the sky seal, then a one-sided wall, or a two-sided line's upper step,
+// lower step and middle rail. side and front are non-NULL.
+static void emit_seg_walls(builder_t* bld, seg_t* seg)
+{
+    side_t*   side  = seg->sidedef;
+    sector_t* front = seg->frontsector;
+    sector_t* back  = seg->backsector;
+
+    // Sector indices for the per-frame dynamic-height update (DOOM-0049):
+    // each wall edge is tagged with the sector + plane whose height set it.
+    int fi = (int)(front - sectors);
+
+    // DOOM-0322: seal a sky front's edge from its ceiling up to the lid,
+    // wherever the other side is not sky, so a view over a raised lid cannot
+    // escape over this edge (sky_seal.h).
+    if (bld->haveSkyLid)
+    {
+        fixed_t zb, zt;
+        int     backSide;
+        if (RB_SkySeal(front->ceilingpic == skyflatnum, front->ceilingheight,
+                       back != NULL, back && back->ceilingpic == skyflatnum,
+                       back ? back->ceilingheight : 0, bld->skyLid,
+                       &zb, &zt, &backSide))
+            emit_sky_wall(bld, seg, zb, zt,
+                          backSide ? RB_SKY_SEAL_OFFSET : 0.0f);
+    }
+
+    if (!back)
+    {
+        // One-sided solid wall: front floor..ceiling, mid texture.
+        emit_wall(bld, seg, front->floorheight,
+                  front->ceilingheight, side->midtexture, 0, PEG_ONESIDED,
+                  fi, RB_PLANE_FLOOR, fi, RB_PLANE_CEIL);
+        return;
+    }
+
+    int bi = (int)(back - sectors);
+
+    // Upper step: the wall between the two ceilings. RB_UpperStepKind
+    // (sky_seal.h) picks what fills it. Both ceilings sky -> nothing: DOOM's
+    // outdoor height-change hack (r_segs.c), where Classic draws sky in the
+    // gap; the raised lid gives the 3D view the same (DOOM-0322). Otherwise a
+    // top texture is drawn when the side has one -- including when only the
+    // front ceiling is sky, a doorway cut into an outdoor wall (the lintel
+    // above E1M1's exit door) -- else the back ceiling's flat or the sky.
+    // DOOM-0500: built whichever ceiling is higher now. Top edge = front
+    // ceiling; bottom edge = RB_PLANE_CEIL_STEP, never above the front
+    // ceiling, so a step that is not showing has zero height and grows if a
+    // ceiling moves past its neighbour's (step_wall.h), and a rising door
+    // ceiling shrinks it. The sky fill is static, so it keeps the load-time
+    // test.
+    {
+        fixed_t stepz = RB_UpperStepBottom(front->ceilingheight,
+                                           back->ceilingheight);
+        switch (RB_UpperStepKind(front->ceilingpic == skyflatnum,
+                                 back->ceilingpic == skyflatnum,
+                                 side->toptexture > 0))
+        {
+        case RB_UPPER_WALL:
+            emit_wall(bld, seg, stepz, front->ceilingheight,
+                      side->toptexture, 0, PEG_UPPER,
+                      bi, RB_PLANE_CEIL_STEP, fi, RB_PLANE_CEIL);
+            break;
+        // DOOM-0142: untextured upper step -- the back ceiling's flat, or the
+        // sky where that ceiling is sky.
+        case RB_UPPER_SKY:
+            if (front->ceilingheight > back->ceilingheight)
+                emit_sky_wall(bld, seg, back->ceilingheight,
+                              front->ceilingheight, 0.0f);
+            break;
+        case RB_UPPER_FLAT:
+            emit_flat_wall(bld, seg, stepz, front->ceilingheight,
+                           bi, RB_TEXSLOT_CEILPIC,
+                           bi, RB_PLANE_CEIL_STEP, fi, RB_PLANE_CEIL);
+            break;
+        default:   // RB_UPPER_NONE
+            break;
+        }
+    }
+
+    // Lower step: bottom = front floor, top = back floor (a lift floor
+    // raising/lowering changes the relevant edge). Built on BOTH sides of
+    // every line, whichever floor is higher at load: the top edge is
+    // RB_PLANE_FLOOR_STEP, never below the front floor, so a step that is not
+    // showing has zero height and grows when a floor moves past its
+    // neighbour's -- a lift built level with its neighbour (DOOM-0068), or
+    // E1M8's star sinking below the floors around it (DOOM-0500, step_wall.h).
+    // Classic re-derives the step each frame.
+    {
+        fixed_t stepz = RB_LowerStepTop(front->floorheight, back->floorheight);
+        if (side->bottomtexture > 0)
+            emit_wall(bld, seg, front->floorheight, stepz,
+                      side->bottomtexture, 0, PEG_LOWER,
+                      fi, RB_PLANE_FLOOR, bi, RB_PLANE_FLOOR_STEP);
+        // DOOM-0142: untextured lower step -- the back floor's flat, or the
+        // sky where that floor is sky. The sky fill is static, so it keeps
+        // the load-time test.
+        else if (back->floorpic == skyflatnum)
+        {
+            if (front->floorheight <= back->floorheight)
+                emit_sky_wall(bld, seg, front->floorheight,
+                              back->floorheight, 0.0f);
+        }
+        else
+            emit_flat_wall(bld, seg, front->floorheight, stepz,
+                           bi, RB_TEXSLOT_FLOORPIC,
+                           fi, RB_PLANE_FLOOR, bi, RB_PLANE_FLOOR_STEP);
+    }
+
+    // Middle (rails/grates): alpha-tested, spans the shared opening. The
+    // bottom edge follows the higher floor, the top edge the lower ceiling.
+    if (side->midtexture)
+    {
+        int     bsec = front->floorheight > back->floorheight ? fi : bi;
+        int     tsec = front->ceilingheight < back->ceilingheight ? fi : bi;
+        fixed_t zb = front->floorheight > back->floorheight
+                   ? front->floorheight : back->floorheight;
+        fixed_t zt = front->ceilingheight < back->ceilingheight
+                   ? front->ceilingheight : back->ceilingheight;
+        emit_wall(bld, seg, zb, zt, side->midtexture, RB_MESH_MASKED, PEG_MID,
+                  bsec, RB_PLANE_FLOOR, tsec, RB_PLANE_CEIL);
+    }
+}
+
+// DOOM-0011: the outdoor fog layer's base altitude — the lowest floor under open
+// sky. See rb_mesh_t's field comment for why this must be one level-wide number.
+static float lowest_sky_floor(void)
+{
+    fixed_t lowest = 0;
+    int     found  = 0;
+    int     i;
+    for (i = 0; i < numsectors; i++)
+    {
+        if (sectors[i].ceilingpic != skyflatnum)
+            continue;
+        if (!found || sectors[i].floorheight < lowest)
+            lowest = sectors[i].floorheight;
+        found = 1;
+    }
+    return found ? lowest / (float)FRACUNIT : 0.0f;
+}
+
+// DOOM-0300: this level's wisp heading. A pure function of the map's own identity, so
+// the same map always draws the same angle and different maps differ -- see the field
+// comment in r_mesh.h for why this must not be a real roll. Two rounds of an integer
+// avalanche mix, because episode and map are small adjacent integers and the low bits
+// of a plain multiply would walk the angle in step with the map number.
+static float level_wisp_angle(void)
+{
+    unsigned int h = (unsigned int)gameepisode * 2654435761u
+                   + (unsigned int)gamemap     * 2246822519u;
+    h ^= h >> 15;  h *= 2654435761u;  h ^= h >> 13;
+    return (float)(h & 0xFFFFu) * (6.28318530718f / 65536.0f);
+}
+
+rb_mesh_t* RB_BuildLevelMesh(void)
+{
+    builder_t bld = { 0 };
+    rb_mesh_t* mesh;
+    int* seg2ss;
+    int i;
+
+    bld.cur_ss = -1;   // untagged until a wall/cap sets it (step 4c)
+    if (rendermode == RB_RT3D && relief_count)
+        relief_mark_moving();
+
+    seg2ss = seg_subsector_map();
+    level_sky_lid(&bld);
 
     // Walls.
     for (i = 0; i < numsegs; i++)
     {
-        seg_t*    seg   = &segs[i];
-        side_t*   side  = seg->sidedef;
-        sector_t* front = seg->frontsector;
-        sector_t* back  = seg->backsector;
-
-        if (!side || !front)
+        if (!segs[i].sidedef || !segs[i].frontsector)
             continue;
-
         bld.cur_ss = seg2ss[i];   // tag this seg's wall quads (step 4c)
-
-        // Sector indices for the per-frame dynamic-height update (DOOM-0049):
-        // each wall edge is tagged with the sector + plane whose height set it.
-        int fi = (int)(front - sectors);
-
-        // DOOM-0322: seal a sky front's edge from its ceiling up to the lid,
-        // wherever the other side is not sky, so a view over a raised lid cannot
-        // escape over this edge (sky_seal.h).
-        if (bld.haveSkyLid)
-        {
-            fixed_t zb, zt;
-            int     backSide;
-            if (RB_SkySeal(front->ceilingpic == skyflatnum, front->ceilingheight,
-                           back != NULL, back && back->ceilingpic == skyflatnum,
-                           back ? back->ceilingheight : 0, bld.skyLid,
-                           &zb, &zt, &backSide))
-                emit_sky_wall(&bld, seg, zb, zt,
-                              backSide ? RB_SKY_SEAL_OFFSET : 0.0f);
-        }
-
-        if (!back)
-        {
-            // One-sided solid wall: front floor..ceiling, mid texture.
-            emit_wall(&bld, seg, front->floorheight,
-                      front->ceilingheight, side->midtexture, 0, PEG_ONESIDED,
-                      fi, RB_PLANE_FLOOR, fi, RB_PLANE_CEIL);
-            continue;
-        }
-
-        int bi = (int)(back - sectors);
-
-        // Upper step: the wall between the two ceilings. RB_UpperStepKind
-        // (sky_seal.h) picks what fills it. Both ceilings sky -> nothing: DOOM's
-        // outdoor height-change hack (r_segs.c), where Classic draws sky in the
-        // gap; the raised lid gives the 3D view the same (DOOM-0322). Otherwise a
-        // top texture is drawn when the side has one -- including when only the
-        // front ceiling is sky, a doorway cut into an outdoor wall (the lintel
-        // above E1M1's exit door) -- else the back ceiling's flat or the sky.
-        // DOOM-0500: built whichever ceiling is higher now. Top edge = front
-        // ceiling; bottom edge = RB_PLANE_CEIL_STEP, never above the front
-        // ceiling, so a step that is not showing has zero height and grows if a
-        // ceiling moves past its neighbour's (step_wall.h), and a rising door
-        // ceiling shrinks it. The sky fill is static, so it keeps the load-time
-        // test.
-        {
-            fixed_t stepz = RB_UpperStepBottom(front->ceilingheight,
-                                               back->ceilingheight);
-            switch (RB_UpperStepKind(front->ceilingpic == skyflatnum,
-                                     back->ceilingpic == skyflatnum,
-                                     side->toptexture > 0))
-            {
-            case RB_UPPER_WALL:
-                emit_wall(&bld, seg, stepz, front->ceilingheight,
-                          side->toptexture, 0, PEG_UPPER,
-                          bi, RB_PLANE_CEIL_STEP, fi, RB_PLANE_CEIL);
-                break;
-            // DOOM-0142: untextured upper step -- the back ceiling's flat, or the
-            // sky where that ceiling is sky.
-            case RB_UPPER_SKY:
-                if (front->ceilingheight > back->ceilingheight)
-                    emit_sky_wall(&bld, seg, back->ceilingheight,
-                                  front->ceilingheight, 0.0f);
-                break;
-            case RB_UPPER_FLAT:
-                emit_flat_wall(&bld, seg, stepz, front->ceilingheight,
-                               bi, RB_TEXSLOT_CEILPIC,
-                               bi, RB_PLANE_CEIL_STEP, fi, RB_PLANE_CEIL);
-                break;
-            default:   // RB_UPPER_NONE
-                break;
-            }
-        }
-
-        // Lower step: bottom = front floor, top = back floor (a lift floor
-        // raising/lowering changes the relevant edge). Built on BOTH sides of
-        // every line, whichever floor is higher at load: the top edge is
-        // RB_PLANE_FLOOR_STEP, never below the front floor, so a step that is not
-        // showing has zero height and grows when a floor moves past its
-        // neighbour's -- a lift built level with its neighbour (DOOM-0068), or
-        // E1M8's star sinking below the floors around it (DOOM-0500, step_wall.h).
-        // Classic re-derives the step each frame.
-        {
-            fixed_t stepz = RB_LowerStepTop(front->floorheight, back->floorheight);
-            if (side->bottomtexture > 0)
-                emit_wall(&bld, seg, front->floorheight, stepz,
-                          side->bottomtexture, 0, PEG_LOWER,
-                          fi, RB_PLANE_FLOOR, bi, RB_PLANE_FLOOR_STEP);
-            // DOOM-0142: untextured lower step -- the back floor's flat, or the
-            // sky where that floor is sky. The sky fill is static, so it keeps
-            // the load-time test.
-            else if (back->floorpic == skyflatnum)
-            {
-                if (front->floorheight <= back->floorheight)
-                    emit_sky_wall(&bld, seg, front->floorheight,
-                                  back->floorheight, 0.0f);
-            }
-            else
-                emit_flat_wall(&bld, seg, front->floorheight, stepz,
-                               bi, RB_TEXSLOT_FLOORPIC,
-                               fi, RB_PLANE_FLOOR, bi, RB_PLANE_FLOOR_STEP);
-        }
-
-        // Middle (rails/grates): alpha-tested, spans the shared opening. The
-        // bottom edge follows the higher floor, the top edge the lower ceiling.
-        if (side->midtexture)
-        {
-            int     bsec = front->floorheight > back->floorheight ? fi : bi;
-            int     tsec = front->ceilingheight < back->ceilingheight ? fi : bi;
-            fixed_t zb = front->floorheight > back->floorheight
-                       ? front->floorheight : back->floorheight;
-            fixed_t zt = front->ceilingheight < back->ceilingheight
-                       ? front->ceilingheight : back->ceilingheight;
-            emit_wall(&bld, seg, zb, zt, side->midtexture, RB_MESH_MASKED, PEG_MID,
-                      bsec, RB_PLANE_FLOOR, tsec, RB_PLANE_CEIL);
-        }
+        emit_seg_walls(&bld, &segs[i]);
     }
 
     // Floor/ceiling caps: carve each subsector's exact convex cell out of the
@@ -1135,33 +1199,8 @@ rb_mesh_t* RB_BuildLevelMesh(void)
     mesh->sky      = bld.sky;     // DOOM-0141: RT-only sky backdrop tris
     mesh->numsky   = bld.skycount;
 
-    // DOOM-0011: the outdoor fog layer's base altitude — the lowest floor under open
-    // sky. See rb_mesh_t's field comment for why this must be one level-wide number.
-    {
-        fixed_t lowest = 0;
-        int     found  = 0;
-        for (i = 0; i < numsectors; i++)
-        {
-            if (sectors[i].ceilingpic != skyflatnum)
-                continue;
-            if (!found || sectors[i].floorheight < lowest)
-                lowest = sectors[i].floorheight;
-            found = 1;
-        }
-        mesh->fogFloorZ = found ? lowest / (float)FRACUNIT : 0.0f;
-    }
-
-    // DOOM-0300: this level's wisp heading. A pure function of the map's own identity, so
-    // the same map always draws the same angle and different maps differ -- see the field
-    // comment in r_mesh.h for why this must not be a real roll. Two rounds of an integer
-    // avalanche mix, because episode and map are small adjacent integers and the low bits
-    // of a plain multiply would walk the angle in step with the map number.
-    {
-        unsigned int h = (unsigned int)gameepisode * 2654435761u
-                       + (unsigned int)gamemap     * 2246822519u;
-        h ^= h >> 15;  h *= 2654435761u;  h ^= h >> 13;
-        mesh->wispAngle = (float)(h & 0xFFFFu) * (6.28318530718f / 65536.0f);
-    }
+    mesh->fogFloorZ = lowest_sky_floor();
+    mesh->wispAngle = level_wisp_angle();
     if (rendermode == RB_RT3D && relief_count)
         printf("RB_BuildLevelMesh: relief walls - %d vertices, %d wall(s) too thin for "
                "their art left flat.\n", relief_verts, relief_thin);
@@ -1651,6 +1690,7 @@ int RB_RefreshSunClearance(rb_seep_t* field)
 
 // DOOM-0281, defined with the rest of the change detector below the flood.
 static void RB_SeepSeedOpenings(void);
+static int  RB_SeepLineOpen(line_t* ld);
 
 static void RB_HeapPush(rb_heapent_t* h, int* n, float d, int node)
 {
@@ -1686,21 +1726,13 @@ static rb_heapent_t RB_HeapPop(rb_heapent_t* h, int* n)
     return top;
 }
 
-rb_seep_t* RB_BuildSeepField(void)
+// RB_BuildSeepField step 1: one portal node per OPEN two-sided seg, seeded at zero
+// where either side is open to the sky. *np gets the count; the array has room for
+// numsegs.
+static rb_portal_t* seep_collect_portals(int* np)
 {
-    rb_seep_t*    field;
-    rb_portal_t*  portals = NULL;
-    rb_heapent_t* heap    = NULL;
-    int*          secFirst = NULL;   // per-sector index into secList (numsectors + 1 entries)
-    int*          secList  = NULL;   // portal indices grouped by sector
-    int           np = 0, heapN = 0, i, j, ix, iy;
-    float         minX, minY, maxX, maxY, cell;
-    int           gw, gh;
-    rb_cellgeom_t* geom = NULL;                    // DOOM-0289, retained on the field
-    float          sunUx, sunUy;
-    fixed_t        nudgeX, nudgeY;
-
-    // --- 1. One node per OPEN two-sided seg --------------------------------
+    rb_portal_t* portals;
+    int          i, n = 0;
     portals = (rb_portal_t*)malloc((size_t)(numsegs > 0 ? numsegs : 1) * sizeof(rb_portal_t));
     if (!portals)
         I_Error("RB_BuildSeepField: out of memory for %d portals", numsegs);
@@ -1709,39 +1741,38 @@ rb_seep_t* RB_BuildSeepField(void)
     {
         seg_t*  sg = &segs[i];
         line_t* ld = sg->linedef;
-        if (!ld || !sg->backsector || !(ld->flags & ML_TWOSIDED))
-            continue;
-        // A self-referencing sector (the vanilla deep-water / fake-wall trick) is
-        // two-sided with a full-height opening but is DRAWN solid. Without this the
-        // flood walks straight through what the player sees as a wall.
-        if (ld->frontsector == ld->backsector)
-            continue;
-        // A shut DOOM door is still a two-sided linedef, so one-sidedness is the
-        // wrong test -- the opening is. P_LineOpening returns void and writes the
-        // file-scope globals, which are not re-entrant, so this stays single-threaded.
-        P_LineOpening(ld);
-        if (openrange <= 0)
+        // The same test as the opening cache's (RB_SeepLineOpen), so the cache tracks
+        // what this flood does with the line.
+        if (!ld || !sg->backsector || !RB_SeepLineOpen(ld))
             continue;
 
-        portals[np].x1   = sg->v1->x / (float)FRACUNIT;
-        portals[np].y1   = sg->v1->y / (float)FRACUNIT;
-        portals[np].x2   = sg->v2->x / (float)FRACUNIT;
-        portals[np].y2   = sg->v2->y / (float)FRACUNIT;
-        portals[np].x    = 0.5f * (portals[np].x1 + portals[np].x2);
-        portals[np].y    = 0.5f * (portals[np].y1 + portals[np].y2);
-        portals[np].secA = (int)(sg->frontsector - sectors);
-        portals[np].secB = (int)(sg->backsector  - sectors);
+        portals[n].x1   = sg->v1->x / (float)FRACUNIT;
+        portals[n].y1   = sg->v1->y / (float)FRACUNIT;
+        portals[n].x2   = sg->v2->x / (float)FRACUNIT;
+        portals[n].y2   = sg->v2->y / (float)FRACUNIT;
+        portals[n].x    = 0.5f * (portals[n].x1 + portals[n].x2);
+        portals[n].y    = 0.5f * (portals[n].y1 + portals[n].y2);
+        portals[n].secA = (int)(sg->frontsector - sectors);
+        portals[n].secB = (int)(sg->backsector  - sectors);
         // Seeded at zero if EITHER side is open to the sky: standing in that opening
         // is standing in outdoor air.
-        portals[np].d    = (sectors[portals[np].secA].ceilingpic == skyflatnum ||
-                            sectors[portals[np].secB].ceilingpic == skyflatnum)
-                         ? 0.0f : RB_SEEP_DMAX;
-        np++;
+        portals[n].d    = (sectors[portals[n].secA].ceilingpic == skyflatnum ||
+                           sectors[portals[n].secB].ceilingpic == skyflatnum)
+                        ? 0.0f : RB_SEEP_DMAX;
+        n++;
     }
+    *np = n;
+    return portals;
+}
 
-    // --- 2. Group portals by sector, so "shares a sector" is an O(1) lookup --
-    secFirst = (int*)calloc((size_t)numsectors + 1, sizeof(int));
-    secList  = (int*)malloc((size_t)(np * 2 > 0 ? np * 2 : 1) * sizeof(int));
+// RB_BuildSeepField step 2: group portals by sector, so "shares a sector" is an O(1)
+// lookup. Sector s's portals are (*secList)[(*secFirst)[s] .. (*secFirst)[s + 1]).
+static void seep_index_sectors(const rb_portal_t* portals, int np, int** secFirstOut,
+                               int** secListOut)
+{
+    int* secFirst = (int*)calloc((size_t)numsectors + 1, sizeof(int));
+    int* secList  = (int*)malloc((size_t)(np * 2 > 0 ? np * 2 : 1) * sizeof(int));
+    int  i, j;
     if (!secFirst || !secList)
         I_Error("RB_BuildSeepField: out of memory for the sector index");
     for (i = 0; i < np; i++)
@@ -1768,64 +1799,76 @@ rb_seep_t* RB_BuildSeepField(void)
         }
         free(fill);
     }
+    *secFirstOut = secFirst;
+    *secListOut  = secList;
+}
 
-    // --- 3. Dijkstra from the whole seed set at once ------------------------
-    // Weights are portal-to-portal distances (non-negative) and the graph is finite,
-    // so this terminates. An empty seed set -- a level with no open sky at all --
-    // simply settles nothing and every cell ends at RB_SEEP_DMAX.
-    heap = (rb_heapent_t*)malloc((size_t)(np * 4 + 1) * sizeof(rb_heapent_t));
+// RB_BuildSeepField step 3: Dijkstra from the whole seed set at once, leaving each
+// portal's d at its distance from open sky.
+// Weights are portal-to-portal distances (non-negative) and the graph is finite,
+// so this terminates. An empty seed set -- a level with no open sky at all --
+// simply settles nothing and every cell ends at RB_SEEP_DMAX.
+static void seep_flood(rb_portal_t* portals, int np, const int* secFirst, const int* secList)
+{
+    // DOOM-0406: the heap GROWS rather than capping. np*4+1 was not a bound on
+    // anything: with lazy deletion the push count tracks successful RELAXATIONS,
+    // which scale with the edge count -- a sector with d portals contributes d^2
+    // edges -- not with np. Past the old cap the relaxation still ran while the
+    // push was dropped, so a node's distance fell and it was never re-expanded,
+    // leaving its neighbours holding distances derived from the larger value.
+    // The field then under-reported connectivity and fog failed to reach rooms
+    // it should, with nothing reporting the overflow.
+    int           cap   = np * 4 + 1;
+    int           heapN = 0, i;
+    rb_heapent_t* heap  = (rb_heapent_t*)malloc((size_t)cap * sizeof(rb_heapent_t));
     if (!heap)
         I_Error("RB_BuildSeepField: out of memory for the search heap");
-    {
-        // DOOM-0406: the heap GROWS rather than capping. np*4+1 was not a bound on
-        // anything: with lazy deletion the push count tracks successful RELAXATIONS,
-        // which scale with the edge count -- a sector with d portals contributes d^2
-        // edges -- not with np. Past the old cap the relaxation still ran while the
-        // push was dropped, so a node's distance fell and it was never re-expanded,
-        // leaving its neighbours holding distances derived from the larger value.
-        // The field then under-reported connectivity and fog failed to reach rooms
-        // it should, with nothing reporting the overflow.
-        int cap = np * 4 + 1;
-        for (i = 0; i < np; i++)
-            if (portals[i].d == 0.0f)
-                RB_HeapPush(heap, &heapN, 0.0f, i);
+    for (i = 0; i < np; i++)
+        if (portals[i].d == 0.0f)
+            RB_HeapPush(heap, &heapN, 0.0f, i);
 
-        while (heapN > 0)
+    while (heapN > 0)
+    {
+        rb_heapent_t e = RB_HeapPop(heap, &heapN);
+        int s;
+        if (e.d > portals[e.node].d)
+            continue;                       // beaten by a shorter route already
+        for (s = 0; s < 2; s++)
         {
-            rb_heapent_t e = RB_HeapPop(heap, &heapN);
-            int s;
-            if (e.d > portals[e.node].d)
-                continue;                       // beaten by a shorter route already
-            for (s = 0; s < 2; s++)
+            int sec = (s == 0) ? portals[e.node].secA : portals[e.node].secB;
+            int k;
+            for (k = secFirst[sec]; k < secFirst[sec + 1]; k++)
             {
-                int sec = (s == 0) ? portals[e.node].secA : portals[e.node].secB;
-                int k;
-                for (k = secFirst[sec]; k < secFirst[sec + 1]; k++)
+                int   v  = secList[k];
+                float dx = portals[v].x - portals[e.node].x;
+                float dy = portals[v].y - portals[e.node].y;
+                float nd = e.d + sqrtf(dx * dx + dy * dy);
+                if (nd >= portals[v].d || nd >= RB_SEEP_DMAX)
+                    continue;
+                portals[v].d = nd;
+                if (heapN >= cap)
                 {
-                    int   v  = secList[k];
-                    float dx = portals[v].x - portals[e.node].x;
-                    float dy = portals[v].y - portals[e.node].y;
-                    float nd = e.d + sqrtf(dx * dx + dy * dy);
-                    if (nd >= portals[v].d || nd >= RB_SEEP_DMAX)
-                        continue;
-                    portals[v].d = nd;
-                    if (heapN >= cap)
-                    {
-                        rb_heapent_t* grown;
-                        cap  *= 2;
-                        grown = (rb_heapent_t*)realloc(heap, (size_t)cap * sizeof(rb_heapent_t));
-                        if (!grown)
-                            I_Error("RB_BuildSeepField: out of memory growing the search heap");
-                        heap = grown;
-                    }
-                    RB_HeapPush(heap, &heapN, nd, v);
+                    rb_heapent_t* grown;
+                    cap  *= 2;
+                    grown = (rb_heapent_t*)realloc(heap, (size_t)cap * sizeof(rb_heapent_t));
+                    if (!grown)
+                        I_Error("RB_BuildSeepField: out of memory growing the search heap");
+                    heap = grown;
                 }
+                RB_HeapPush(heap, &heapN, nd, v);
             }
         }
     }
     free(heap);
+}
 
-    // --- 4. Rasterise: resolve d PER CELL, not per node ---------------------
+// RB_BuildSeepField step 4a: the field's grid over the map's bounding box plus a one-cell
+// void ring, its cell size, and its arrays, unfilled.
+static rb_seep_t* seep_alloc_field(void)
+{
+    rb_seep_t* field;
+    float      minX, minY, maxX, maxY, cell;
+    int        gw, gh, i;
     minX = minY =  1e30f;
     maxX = maxY = -1e30f;
     for (i = 0; i < numvertexes; i++)
@@ -1874,7 +1917,53 @@ rb_seep_t* RB_BuildSeepField(void)
     field->geom    = malloc((size_t)gw * (size_t)gh * sizeof(rb_cellgeom_t));
     if (!field->d || !field->sky || !field->zLo || !field->zHi || !field->geom)
         I_Error("RB_BuildSeepField: out of memory for %dx%d cells", gw, gh);
-    geom = (rb_cellgeom_t*)field->geom;
+    return field;
+}
+
+// One cell of the void ring round the field.
+    // The void ring is unreachable by construction. It has to be written
+    // explicitly rather than looked up: DOOM's BSP partitions the whole
+    // plane, so a point outside the map still lands in some leaf, and that
+    // leaf's sector could be an outdoor one -- which would wrap outdoor air
+    // onto the map edge under CLAMP_TO_EDGE.
+    //
+    // DOOM-0289: the ring plays OPPOSITE roles in the two halves of the field,
+    // which is why it is spelled out rather than left to a default. For the SEEP
+    // it is a blocker (INV-12), unchanged. For the CLEARANCE it is open sky: past
+    // the map's bounding box there is no geometry at all, so a march that reaches
+    // the ring has ESCAPED. Marking it solid -- which `fz = cz` of any form would,
+    // via `solid = (cz <= fz)` -- would block every march leaving the map along
+    // +u, and since the shipped kSunDir points at +X/+Y that carves a
+    // systematically unlit band two or three cells deep along exactly those edges
+    // of every outdoor area. The zLo/zHi writes are not optional bookkeeping
+    // either: this branch `continue`s, so they would otherwise reach FloatToHalf
+    // as uninitialised malloc bytes.
+static void seep_ring_cell(rb_seep_t* field, int c)
+{
+    rb_cellgeom_t* geom = (rb_cellgeom_t*)field->geom;
+    field->d[c]   = RB_SEEP_DMAX;
+    field->sky[c] = 0.0f;
+    field->zLo[c] = -RB_SUN_NEVER;   // maximally WIDE, not empty
+    field->zHi[c] =  RB_SUN_NEVER;
+    geom[c].fz     = 0.0f;
+    geom[c].cz     = 1e30f;          // a sky ceiling above anything
+    geom[c].sec    = -1;
+    geom[c].sky    = 1;
+    geom[c].isvoid = 0;
+    geom[c].solid  = 0;
+}
+
+// RB_BuildSeepField step 4b: resolve d PER CELL, not per node -- each cell's distance
+// through the nearest opening of its own sector -- and fill the geometry cache.
+static void seep_rasterise(rb_seep_t* field, const rb_portal_t* portals,
+                           const int* secFirst, const int* secList)
+{
+    rb_cellgeom_t* geom = (rb_cellgeom_t*)field->geom;   // DOOM-0289, retained on the field
+    const int      gw = field->w, gh = field->h;
+    const float    cell = field->cell;
+    float          sunUx, sunUy;
+    fixed_t        nudgeX, nudgeY;
+    int            ix, iy;
     // DOOM-0289: the tie-break nudge that keeps a doorway-threshold cell centre off the
     // linedef it sits exactly on, biased toward the air the sun ray is about to enter.
     // Hoisted out of both loops -- the heading is fixed. See RB_SUN_NUDGE on why it is one
@@ -1893,35 +1982,9 @@ rb_seep_t* RB_BuildSeepField(void)
             float sky  = 0.0f;
             int   sec, k;
 
-            // The void ring is unreachable by construction. It has to be written
-            // explicitly rather than looked up: DOOM's BSP partitions the whole
-            // plane, so a point outside the map still lands in some leaf, and that
-            // leaf's sector could be an outdoor one -- which would wrap outdoor air
-            // onto the map edge under CLAMP_TO_EDGE.
-            //
-            // DOOM-0289: the ring plays OPPOSITE roles in the two halves of the field,
-            // which is why it is spelled out rather than left to a default. For the SEEP
-            // it is a blocker (INV-12), unchanged. For the CLEARANCE it is open sky: past
-            // the map's bounding box there is no geometry at all, so a march that reaches
-            // the ring has ESCAPED. Marking it solid -- which `fz = cz` of any form would,
-            // via `solid = (cz <= fz)` -- would block every march leaving the map along
-            // +u, and since the shipped kSunDir points at +X/+Y that carves a
-            // systematically unlit band two or three cells deep along exactly those edges
-            // of every outdoor area. The zLo/zHi writes are not optional bookkeeping
-            // either: this branch `continue`s, so they would otherwise reach FloatToHalf
-            // as uninitialised malloc bytes.
             if (ix == 0 || iy == 0 || ix == gw - 1 || iy == gh - 1)
             {
-                field->d[iy * gw + ix]   = RB_SEEP_DMAX;
-                field->sky[iy * gw + ix] = 0.0f;
-                field->zLo[iy * gw + ix] = -RB_SUN_NEVER;   // maximally WIDE, not empty
-                field->zHi[iy * gw + ix] =  RB_SUN_NEVER;
-                geom[iy * gw + ix].fz     = 0.0f;
-                geom[iy * gw + ix].cz     = 1e30f;          // a sky ceiling above anything
-                geom[iy * gw + ix].sec    = -1;
-                geom[iy * gw + ix].sky    = 1;
-                geom[iy * gw + ix].isvoid = 0;
-                geom[iy * gw + ix].solid  = 0;
+                seep_ring_cell(field, iy * gw + ix);
                 continue;
             }
 
@@ -1937,7 +2000,7 @@ rb_seep_t* RB_BuildSeepField(void)
                 {
                     for (k = secFirst[sec]; k < secFirst[sec + 1]; k++)
                     {
-                        rb_portal_t* pt = &portals[secList[k]];
+                        const rb_portal_t* pt = &portals[secList[k]];
                         float nd = pt->d + RB_SeepPointSegDist(cx, cy, pt->x1, pt->y1,
                                                                pt->x2, pt->y2);
                         if (nd < best)
@@ -1949,6 +2012,22 @@ rb_seep_t* RB_BuildSeepField(void)
             field->sky[iy * gw + ix] = sky;
         }
     }
+}
+
+rb_seep_t* RB_BuildSeepField(void)
+{
+    rb_seep_t*   field;
+    rb_portal_t* portals;
+    int*         secFirst;   // per-sector index into secList (numsectors + 1 entries)
+    int*         secList;    // portal indices grouped by sector
+    int          np;
+
+    portals = seep_collect_portals(&np);
+    seep_index_sectors(portals, np, &secFirst, &secList);
+    seep_flood(portals, np, secFirst, secList);
+
+    field = seep_alloc_field();
+    seep_rasterise(field, portals, secFirst, secList);
 
     // DOOM-0289: the clearance interval, from the geometry cache the loop above just
     // filled. A SECOND double loop, run after the rasterise has finished -- not fused
@@ -1984,16 +2063,21 @@ rb_seep_t* RB_BuildSeepField(void)
 static unsigned char* rb_seepOpen  = NULL;   // one byte per linedef
 static int            rb_seepOpenN = 0;      // numlines rb_seepOpen is sized for
 
+// Is this linedef an opening the flood walks through? The flood (seep_collect_portals)
+// and the cache below both ask here, so the cache tracks what the flood does.
 static int RB_SeepLineOpen(line_t* ld)
 {
-    // Same three rejections the flood applies to a seg, so the bit tracks what the
-    // flood would actually do with this line. P_LineOpening writes file-scope globals
-    // and is not re-entrant; this runs on the render thread between tics, where the
-    // playsim is not mid-P_TryMove -- the same window RB_BuildSeepField uses.
     if (!(ld->flags & ML_TWOSIDED) || !ld->backsector)
         return 0;
-    if (ld->frontsector == ld->backsector)   // self-referencing fake wall
+    // A self-referencing sector (the vanilla deep-water / fake-wall trick) is
+    // two-sided with a full-height opening but is DRAWN solid. Without this the
+    // flood walks straight through what the player sees as a wall.
+    if (ld->frontsector == ld->backsector)
         return 0;
+    // A shut DOOM door is still a two-sided linedef, so one-sidedness is the
+    // wrong test -- the opening is. P_LineOpening returns void and writes
+    // file-scope globals, which are not re-entrant; this runs on the render thread
+    // between tics, where the playsim is not mid-P_TryMove.
     P_LineOpening(ld);
     return openrange > 0;
 }
@@ -2142,6 +2226,29 @@ static void note_retex(int first, int count)
         rb_retexLost = 1;
 }
 
+// One static wall run (DOOM-0612): vertices [first, end) share one sidedef, so one
+// texture source and one sector's light, and never move. Checked once, written whole.
+// Returns 1 when the run's texture changed.
+static int update_static_run(const rb_vertex_t* v, int first, int end,
+                             rb_vertex_t* dst, rb_vertex_t* shadow)
+{
+    int newtex = wall_live_tex(v, shadow[first].texnum);
+    // One sidedef per run, so one sector lights it (vert_light.h).
+    const float newlight = vert_live_light(v);
+    int k, retex = 0;
+    if (newtex != shadow[first].texnum)
+    {
+        for (k = first; k < end; k++)
+            shadow[k].texnum = dst[k].texnum = newtex;
+        note_retex(first, end - first);
+        retex = 1;
+    }
+    if (newlight >= 0.0f && float_bits_differ(shadow[first].light, newlight))
+        for (k = first; k < end; k++)
+            shadow[k].light = dst[k].light = newlight;
+    return retex;
+}
+
 int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* shadow)
 {
     int i;
@@ -2165,33 +2272,22 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
     {
         const rb_vertex_t* v = &mesh->verts[i];
         float newz;
+        int newtex;
         if (r < mesh->numruns && mesh->runs[r].first == i)
         {
-            const int first = i, end = i + mesh->runs[r].count;
-            int newtex = wall_live_tex(v, shadow[first].texnum);
-            // One sidedef per run, so one sector lights it (vert_light.h).
-            const float newlight = vert_live_light(v);
-            int k;
-            if (newtex != shadow[first].texnum)
-            {
-                for (k = first; k < end; k++)
-                    shadow[k].texnum = dst[k].texnum = newtex;
-                note_retex(first, end - first);
+            const int end = i + mesh->runs[r].count;
+            if (update_static_run(v, i, end, dst, shadow))
                 retex = 1;
-            }
-            if (newlight >= 0.0f && float_bits_differ(shadow[first].light, newlight))
-                for (k = first; k < end; k++)
-                    shadow[k].light = dst[k].light = newlight;
             i = end - 1;
             r++;
             continue;
         }
-        // Live texture id (DOOM-0066). A pressed switch swaps the sidedef's
+        // The per-vertex path. Live texture id (DOOM-0066). A pressed switch swaps the sidedef's
         // texture and animated walls/flats cycle the translation table each tic;
         // the baked texnum reflects neither. Re-derive exactly what the software
         // renderer samples: texturetranslation[sidedef tex] for walls,
         // flattranslation[sector pic] for flats. Cheap: one array read per vertex.
-        int newtex = shadow[i].texnum;
+        newtex = shadow[i].texnum;
         if (v->flags & RB_MESH_FLAT)
         {
             // A plain floor/ceiling follows its own plane's picture; a filled step
@@ -2334,6 +2430,80 @@ static int sprite_opaque_black(void)
     return idx;
 }
 
+// A sprite lump's tile: a posted (masked) patch. blit_tile's third kind.
+static void blit_sprite_patch(rb_atlas_t* atlas, int id, int ox, int oy, int w, int h)
+{
+    unsigned char* dst  = atlas->pixels;
+    const int      dstw = atlas->atlasw;
+    int col, row;
+    // The atlas slot is pre-zeroed
+    // (calloc), so untouched texels stay palette index 0 = transparent; we
+    // write only the opaque pixels each post lists. Same column walk the
+    // software masked-column drawer uses: data at post+3, next post at
+    // +length+4.
+    // DOOM-0228: every offset below comes out of the lump itself, so each
+    // is checked against the lump's real length before it is followed. A
+    // column or post that does not fit is skipped; the slot is pre-zeroed,
+    // so the result is a transparent gap rather than a read past the end.
+    const int   sprnum  = firstspritelump + (id - numtextures - numflats);
+    const int   sprlen  = W_LumpLength(sprnum);
+    const patch_t* patch;
+    // DOOM-0406: resolve the opaque-black index BEFORE caching the patch.
+    // It lazily caches PLAYPAL on its first call, and Z_Malloc purges
+    // PU_CACHE blocks from the rover forward to make room -- which can
+    // include the very patch this branch is about to walk. Pass 2 runs in id
+    // order and has cached every wall and flat by the time it reaches a
+    // sprite, so PLAYPAL having been evicted is the EXPECTED state here, not
+    // a remote one. Called from inside the post loop, as it was, that purge
+    // freed the patch mid-walk and the walk carried on reading it.
+    (void)sprite_opaque_black();
+
+    // DOOM-0432: a patch the other readers refuse is refused here too,
+    // whole, so the tiers agree. The per-read bounds below stay.
+    if (!W_PatchLumpOk(sprnum))
+        return;
+
+    patch = W_CacheLumpNum(sprnum, PU_CACHE);
+
+    if (!PatchHeaderFits(sprlen, w))
+        return;
+
+    for (col = 0; col < w; col++)
+    {
+        int             pos    = (int) LONG(patch->columnofs[col]);
+        const column_t* column;
+
+        if (!PatchColumnFits(pos, sprlen))
+            continue;
+
+        column = (const column_t*)((const byte*)patch + pos);
+        while (column->topdelta != 0xff)
+        {
+            const byte* src = (const byte*)column + 3;
+
+            if (!PatchPostFits(pos, column->length, sprlen))
+                break;
+
+            for (row = 0; row < column->length; row++)
+            {
+                int  y     = column->topdelta + row;
+                byte texel = src[row];
+                // Opaque black -> near-black, so it survives the index-0
+                // transparency test instead of becoming a hole. Sprites only: why is
+                // at sprite_opaque_black; walls and flats keep their index 0.
+                if (texel == 0)
+                    texel = (byte)sprite_opaque_black();
+                if (y >= 0 && y < h)
+                    dst[(oy + y) * dstw + (ox + col)] = texel;
+            }
+            pos += column->length + 4;
+            if (!PatchColumnFits(pos, sprlen))
+                break;
+            column = (const column_t*)((const byte*)patch + pos);
+        }
+    }
+}
+
 // Copy one tile's palette indices into the atlas at (ox,oy). DOOM-0273: also
 // marks a wall's covered texels and records a wall's or flat's name.
 static void blit_tile(rb_atlas_t* atlas, int id, int ox, int oy, int w, int h)
@@ -2369,73 +2539,7 @@ static void blit_tile(rb_atlas_t* atlas, int id, int ox, int oy, int w, int h)
                 dst[(oy + row) * dstw + (ox + col)] = flat[row * 64 + col];
     }
     else
-    {
-        // Sprite lump: a posted (masked) patch. The atlas slot is pre-zeroed
-        // (calloc), so untouched texels stay palette index 0 = transparent; we
-        // write only the opaque pixels each post lists. Same column walk the
-        // software masked-column drawer uses: data at post+3, next post at
-        // +length+4.
-        // DOOM-0228: every offset below comes out of the lump itself, so each
-        // is checked against the lump's real length before it is followed. A
-        // column or post that does not fit is skipped; the slot is pre-zeroed,
-        // so the result is a transparent gap rather than a read past the end.
-        const int   sprnum  = firstspritelump + (id - numtextures - numflats);
-        const int   sprlen  = W_LumpLength(sprnum);
-        const patch_t* patch;
-        // DOOM-0406: resolve the opaque-black index BEFORE caching the patch.
-        // It lazily caches PLAYPAL on its first call, and Z_Malloc purges
-        // PU_CACHE blocks from the rover forward to make room -- which can
-        // include the very patch this branch is about to walk. Pass 2 runs in id
-        // order and has cached every wall and flat by the time it reaches a
-        // sprite, so PLAYPAL having been evicted is the EXPECTED state here, not
-        // a remote one. Called from inside the post loop, as it was, that purge
-        // freed the patch mid-walk and the walk carried on reading it.
-        (void)sprite_opaque_black();
-
-        // DOOM-0432: a patch the other readers refuse is refused here too,
-        // whole, so the tiers agree. The per-read bounds below stay.
-        if (!W_PatchLumpOk(sprnum))
-            return;
-
-        patch = W_CacheLumpNum(sprnum, PU_CACHE);
-
-        if (!PatchHeaderFits(sprlen, w))
-            return;
-
-        for (col = 0; col < w; col++)
-        {
-            int             pos    = (int) LONG(patch->columnofs[col]);
-            const column_t* column;
-
-            if (!PatchColumnFits(pos, sprlen))
-                continue;
-
-            column = (const column_t*)((const byte*)patch + pos);
-            while (column->topdelta != 0xff)
-            {
-                const byte* src = (const byte*)column + 3;
-
-                if (!PatchPostFits(pos, column->length, sprlen))
-                    break;
-
-                for (row = 0; row < column->length; row++)
-                {
-                    int  y     = column->topdelta + row;
-                    byte texel = src[row];
-                    // Opaque black -> near-black, so it survives the index-0
-                    // transparency test instead of becoming a hole.
-                    if (texel == 0)
-                        texel = (byte)sprite_opaque_black();
-                    if (y >= 0 && y < h)
-                        dst[(oy + y) * dstw + (ox + col)] = texel;
-                }
-                pos += column->length + 4;
-                if (!PatchColumnFits(pos, sprlen))
-                    break;
-                column = (const column_t*)((const byte*)patch + pos);
-            }
-        }
-    }
+        blit_sprite_patch(atlas, id, ox, oy, w, h);
 }
 
 const unsigned char* RB_PlayPal(void)
@@ -2664,6 +2768,7 @@ int RB_SpriteLumpGlows(int lump)
 // are forced by name in ForceLiquidEmissive, sprites have RB_SpriteLumpGlows).
 //
 // Names absent from the loaded IWAD are skipped, so one table serves DOOM and DOOM II.
+// wall_light_cast, wall_dim_light and wall_glow_whole below tune walls on this list.
 static char wall_light_tex[][9] = {
     // Fire, lava and hell glow
     "FIREWALL", "FIREWALA", "FIREWALB", "FIREBLU1", "FIREBLU2",
@@ -2711,7 +2816,8 @@ static void ensure_wall_light_map(void)
 
 // DOOM-0511: how much light a listed wall CASTS, as a multiple of what its texels
 // derive. Only the cast light moves: the visible glow of a bright light is its own
-// texture at shownEmission's cap, whatever its Le. A name not here casts 1x.
+// texture at shownEmission's cap, whatever its Le. A name not here casts 1x. Only lights
+// cast, so a name here must also be in wall_light_tex.
 // REDWALL1: the user's references keep the room dark round a bright red cross; at 1x
 // its E2M1 corridor walls measured three times the reference's brightness.
 // Key-door strips (DOOM-0646): the yellow strip's texels are far brighter than the blue
@@ -2725,7 +2831,8 @@ static struct { char name[9]; float cast; } wall_light_cast[] = {
 };
 
 // DOOM-0646: listed walls whose brightest texels sit under the derivation's bright test,
-// so they are read at its lower one (emissive_derive.h kDimLightBrightValue).
+// so they are read at its lower one (emissive_derive.h kDimLightBrightValue). A name here
+// must also be in wall_light_tex.
 static char wall_dim_light[][9] = { "DOORBLU", "DOORRED" };
 
 int RB_WallTexDimLight(int texnum)
@@ -2740,6 +2847,7 @@ int RB_WallTexDimLight(int texnum)
 // DOOM-0659: listed walls that are glowing material through and through, so every
 // texel shows the glow in its own colour. The bright-texel mask suits a lamp on a dark
 // stand; on REDWALL1 it left the darker red of each block black beside its bright spots.
+// A name here must also be in wall_light_tex.
 static char wall_glow_whole[][9] = { "REDWALL1" };
 
 int RB_WallTexGlowsWhole(int texnum)
@@ -2774,16 +2882,40 @@ int RB_WallTexEmits(int texnum)
 // The light of the sector a thing stands in, 0..1.
 static float sector_light(const mobj_t* thing)
 {
-    float light = thing->subsector->sector->lightlevel / 255.0f;
-    if (light < 0.0f) light = 0.0f;
-    if (light > 1.0f) light = 1.0f;
-    return light;
+    return RB_LevelLight(thing->subsector->sector->lightlevel);
 }
 
 // A thing's shade: its sector's light, or full on a fullbright frame.
 static float thing_light(const mobj_t* thing)
 {
     return (thing->frame & FF_FULLBRIGHT) ? 1.0f : sector_light(thing);
+}
+
+// A sprite lump's size and offsets in texels, and its UVs: inset half a texel so nearest
+// sampling stays inside the rect, and swapped left-right for a flipped frame. Shared by the
+// world billboards (sprite_quad) and the weapon (RB_BuildPSprites).
+typedef struct { float w, h, loff, toff, u0, u1, v0, v1; } sprite_patch_t;
+
+static sprite_patch_t sprite_patch(int lump, boolean flip)
+{
+    sprite_patch_t p;
+    p.w    = spritewidth[lump]     / (float)FRACUNIT;
+    p.h    = (float)sprite_h[lump];
+    p.loff = spriteoffset[lump]    / (float)FRACUNIT;
+    p.toff = spritetopoffset[lump] / (float)FRACUNIT;
+    p.u0 = 0.5f;  p.u1 = p.w - 0.5f;
+    p.v0 = 0.5f;  p.v1 = p.h - 0.5f;
+    if (flip) { float t = p.u0; p.u0 = p.u1; p.u1 = t; }
+    return p;
+}
+
+// A quad's six vertices, from its corners in order round it: triangles (a, b, c) and
+// (a, c, d), as push_quad splits a mesh quad. Billboards, the weapon and blob shadows.
+static void quad_verts(rb_vertex_t* out, rb_vertex_t a, rb_vertex_t b, rb_vertex_t c,
+                       rb_vertex_t d)
+{
+    out[0] = a; out[1] = b; out[2] = c;
+    out[3] = a; out[4] = c; out[5] = d;
 }
 
 // One thing's billboard: the six vertices (two triangles) facing the eye, written
@@ -2801,10 +2933,9 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
     spriteframe_t* sprframe;
     int            lump;
     int            sflags;
-    int            i = 0;
     boolean        flip;
-    float          wpx, hpx, loff, toff, cx, cy, topz, botz, ld, rd, light;
-    float          u0, u1, v0, v1;
+    sprite_patch_t pt;
+    float          cx, cy, topz, botz, ld, rd, light;
 
     if (thing == players[consoleplayer].mo)
         return false;                   // our own body, first person
@@ -2841,17 +2972,13 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
     if (lump < 0)
         return false;
 
-    wpx  = spritewidth[lump]     / (float)FRACUNIT;
-    hpx  = (float)sprite_h[lump];
-    loff = spriteoffset[lump]    / (float)FRACUNIT;
-    toff = spritetopoffset[lump] / (float)FRACUNIT;
-
+    pt   = sprite_patch(lump, flip);
     cx   = thing->x / (float)FRACUNIT;
     cy   = thing->y / (float)FRACUNIT;
-    topz = thing->z / (float)FRACUNIT + toff;
-    botz = topz - hpx;
-    ld   = -loff;                       // left edge along right vector
-    rd   = -loff + wpx;                 // right edge
+    topz = thing->z / (float)FRACUNIT + pt.toff;
+    botz = topz - pt.h;
+    ld   = -pt.loff;                    // left edge along right vector
+    rd   = -pt.loff + pt.w;             // right edge
 
     light = thing_light(thing);
 
@@ -2865,18 +2992,12 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
                             (thing->frame & FF_FULLBRIGHT) || sprite_glows(thing->sprite),
                             MF_SPECIAL, MF_SHADOW);
 
-    // UVs inset half a texel so nearest sampling stays inside the rect.
-    u0 = 0.5f;  u1 = wpx - 0.5f;
-    v0 = 0.5f;  v1 = hpx - 0.5f;
-    if (flip) { float t = u0; u0 = u1; u1 = t; }
-
     // Corners: left-top, right-top, right-bottom, left-bottom.
-    q[i++] = mkv(cx + rx*ld, cy + ry*ld, topz, nx, ny, 0.0f, u0, v0, lump, sflags, light);
-    q[i++] = mkv(cx + rx*rd, cy + ry*rd, topz, nx, ny, 0.0f, u1, v0, lump, sflags, light);
-    q[i++] = mkv(cx + rx*rd, cy + ry*rd, botz, nx, ny, 0.0f, u1, v1, lump, sflags, light);
-    q[i++] = mkv(cx + rx*ld, cy + ry*ld, topz, nx, ny, 0.0f, u0, v0, lump, sflags, light);
-    q[i++] = mkv(cx + rx*rd, cy + ry*rd, botz, nx, ny, 0.0f, u1, v1, lump, sflags, light);
-    q[i++] = mkv(cx + rx*ld, cy + ry*ld, botz, nx, ny, 0.0f, u0, v1, lump, sflags, light);
+    quad_verts(q,
+               mkv(cx + rx*ld, cy + ry*ld, topz, nx, ny, 0.0f, pt.u0, pt.v0, lump, sflags, light),
+               mkv(cx + rx*rd, cy + ry*rd, topz, nx, ny, 0.0f, pt.u1, pt.v0, lump, sflags, light),
+               mkv(cx + rx*rd, cy + ry*rd, botz, nx, ny, 0.0f, pt.u1, pt.v1, lump, sflags, light),
+               mkv(cx + rx*ld, cy + ry*ld, botz, nx, ny, 0.0f, pt.u0, pt.v1, lump, sflags, light));
     return true;
 }
 
@@ -3000,7 +3121,7 @@ static const rb_model_t* thing_model(const mobj_t* thing)
 
 // Where a model stands: at the thing, turned by an angle its map position fixes, so a row of
 // pickups does not face one way and none turns as it is passed.
-typedef struct { float tx, ty, tz, c, s, light; int lump; } model_place_t;
+typedef struct { float tx, ty, tz, cosA, sinA, light; int lump; } model_place_t;
 
 static model_place_t model_place(const mobj_t* thing)
 {
@@ -3008,8 +3129,8 @@ static model_place_t model_place(const mobj_t* thing)
     const float    a = (thing_hash(thing) >> 16) / 65536.0f * 2.0f * 3.14159265f;
     p.lump  = sprites[thing->sprite].spriteframes[0].lump[0];
     p.light = sector_light(thing);   // a lamp's model is shaded; its glow is its _emis map
-    p.c     = cosf(a);
-    p.s     = sinf(a);
+    p.cosA  = cosf(a);
+    p.sinA  = sinf(a);
     p.tx    = thing->x / (float)FRACUNIT;
     p.ty    = thing->y / (float)FRACUNIT;
     p.tz    = thing->z / (float)FRACUNIT;
@@ -3025,7 +3146,7 @@ static void model_verts(const mobj_t* thing, const rb_model_t* m, rb_vertex_t* o
     const model_place_t p = model_place(thing);
     const float         w = spritewidth[p.lump] / (float)FRACUNIT;
     const float         h = (float)sprite_h[p.lump];
-    const float         c = p.c, s = p.s;
+    const float         c = p.cosA, s = p.sinA;
     uint32_t            i;
 
     for (i = 0; i < m->numVerts; i++)
@@ -3043,7 +3164,7 @@ static void model_verts(const mobj_t* thing, const rb_model_t* m, rb_vertex_t* o
 static void model_lights(const mobj_t* thing, const rb_model_t* m, rb_vertex_t* out)
 {
     const model_place_t p = model_place(thing);
-    const float         c = p.c, s = p.s;
+    const float         c = p.cosA, s = p.sinA;
     uint32_t            i;
 
     for (i = 0; i < m->numLights; i++)
@@ -3348,9 +3469,7 @@ static int blob_verts(const mobj_t* thing, rb_vertex_t* out, int room)
     cy    = thing->y / (float)FRACUNIT;
     fz    = thing->floorz / (float)FRACUNIT + 1.0f;   // 1 unit up: hug floor, no z-fight
     rad   = (thing->radius / (float)FRACUNIT) * 1.35f; // a touch wider than the hitbox
-    light = thing->subsector->sector->lightlevel / 255.0f;
-    if (light < 0.0f) light = 0.0f;
-    if (light > 1.0f) light = 1.0f;
+    light = sector_light(thing);
 
     // Horizontal quad (normal +z), UV = radial corner coords for blob.frag.
     {
@@ -3358,8 +3477,7 @@ static int blob_verts(const mobj_t* thing, rb_vertex_t* out, int room)
         rb_vertex_t b = mkv(cx + rad, cy - rad, fz, 0.0f, 0.0f, 1.0f,  1.0f, -1.0f, 0, RB_MESH_BLOB, light);
         rb_vertex_t c = mkv(cx + rad, cy + rad, fz, 0.0f, 0.0f, 1.0f,  1.0f,  1.0f, 0, RB_MESH_BLOB, light);
         rb_vertex_t d = mkv(cx - rad, cy + rad, fz, 0.0f, 0.0f, 1.0f, -1.0f,  1.0f, 0, RB_MESH_BLOB, light);
-        out[0] = a; out[1] = b; out[2] = c;
-        out[3] = a; out[4] = c; out[5] = d;
+        quad_verts(out, a, b, c, d);
     }
     return 6;
 }
@@ -3412,7 +3530,7 @@ _Static_assert (RB_PSPRITE_MAX_VERTS == 6 * NUMPSPRITES,
 int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
 {
     player_t* player;
-    float     baselight;
+    float     baselight;   // the player's sector light, 0..1
     int       i, n = 0;
     int       fl = RB_MESH_SPRITE | RB_MESH_PSPRITE;
     // DOOM's weapon lives in 320x200, displayed 4:3. x is scaled by (4/3)/aspect
@@ -3436,7 +3554,7 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
     player = &players[consoleplayer];
     if (!player->mo)
         return 0;
-    baselight = player->mo->subsector->sector->lightlevel / 255.0f;
+    baselight = sector_light(player->mo);
 
     for (i = 0; i < NUMPSPRITES; i++)
     {
@@ -3445,10 +3563,10 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
         spriteframe_t* sprframe;
         int            lump;
         boolean        flip;
-        float          wpx, hpx, loff, toff, light;
+        sprite_patch_t pt;
+        float          light;
         float          lx, rx, ty, by;          // rect in 320x200 HUD space
         float          nx0, nx1, ny0, ny1;      // same rect in NDC
-        float          u0, u1, v0, v1;
 
         if (!psp->state)
             continue;
@@ -3460,19 +3578,15 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
         sprframe = &sprdef->spriteframes[psp->state->frame & FF_FRAMEMASK];
         lump = sprframe->lump[0];               // psprites are never rotated
         flip = (boolean)sprframe->flip[0];
-        if (lump < 0)                           // like RB_BuildSprites: a missing
+        if (lump < 0)                           // like sprite_quad: a missing
             continue;                           // rotation lump is -1 (OOB guard)
 
-        wpx  = spritewidth[lump]     / (float)FRACUNIT;
-        hpx  = (float)sprite_h[lump];
-        loff = spriteoffset[lump]    / (float)FRACUNIT;
-        toff = spritetopoffset[lump] / (float)FRACUNIT;
-
+        pt = sprite_patch(lump, flip);
         // psp->sx / psp->sy carry the weapon bob; offsets re-centre the patch.
-        lx = psp->sx / (float)FRACUNIT - loff;
-        ty = psp->sy / (float)FRACUNIT - toff;
-        rx = lx + wpx;
-        by = ty + hpx;
+        lx = psp->sx / (float)FRACUNIT - pt.loff;
+        ty = psp->sy / (float)FRACUNIT - pt.toff;
+        rx = lx + pt.w;
+        by = ty + pt.h;
 
         // 320 wide, 200 tall -> NDC [-1,1]; Vulkan y points down (y=0 is top).
         // x is scaled about screen centre to undo the widescreen stretch.
@@ -3482,24 +3596,18 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
         ny1 = vy0 + by * vyscl;
 
         light = (psp->state->frame & FF_FULLBRIGHT) ? 1.0f : baselight;
-        if (light < 0.0f) light = 0.0f;
-        if (light > 1.0f) light = 1.0f;
-
-        u0 = 0.5f;  u1 = wpx - 0.5f;
-        v0 = 0.5f;  v1 = hpx - 0.5f;
-        if (flip) { float t = u0; u0 = u1; u1 = t; }
 
         if (n + 6 > maxverts)
             return n;
 
         // Normal toward +z keeps the placeholder Lambert term constant for the
-        // weapon. left-top, right-top, right-bottom, then left-top, rb, left-bot.
-        out[n++] = mkv(nx0, ny0, 0.0f, 0.0f, 0.0f, 1.0f, u0, v0, lump, fl, light);
-        out[n++] = mkv(nx1, ny0, 0.0f, 0.0f, 0.0f, 1.0f, u1, v0, lump, fl, light);
-        out[n++] = mkv(nx1, ny1, 0.0f, 0.0f, 0.0f, 1.0f, u1, v1, lump, fl, light);
-        out[n++] = mkv(nx0, ny0, 0.0f, 0.0f, 0.0f, 1.0f, u0, v0, lump, fl, light);
-        out[n++] = mkv(nx1, ny1, 0.0f, 0.0f, 0.0f, 1.0f, u1, v1, lump, fl, light);
-        out[n++] = mkv(nx0, ny1, 0.0f, 0.0f, 0.0f, 1.0f, u0, v1, lump, fl, light);
+        // weapon. Corners: left-top, right-top, right-bottom, left-bottom.
+        quad_verts(out + n,
+                   mkv(nx0, ny0, 0.0f, 0.0f, 0.0f, 1.0f, pt.u0, pt.v0, lump, fl, light),
+                   mkv(nx1, ny0, 0.0f, 0.0f, 0.0f, 1.0f, pt.u1, pt.v0, lump, fl, light),
+                   mkv(nx1, ny1, 0.0f, 0.0f, 0.0f, 1.0f, pt.u1, pt.v1, lump, fl, light),
+                   mkv(nx0, ny1, 0.0f, 0.0f, 0.0f, 1.0f, pt.u0, pt.v1, lump, fl, light));
+        n += 6;
     }
     return n;
 }

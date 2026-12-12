@@ -29,6 +29,8 @@
 
 // Floats per emitter record in the GPU buffer: v0[3] v1[3] v2[3] Le[3] cdf pdf.
 static const int NEE_EMIT_STRIDE = 14;
+// Where a record's Le[3] starts.
+static const int NEE_EMIT_LE = 9;
 
 // Build the cumulative (cdf) + per-item (pdf) power-sampling table from a set of
 // non-negative weights (weight = luminance(Le) * triangle area). cdf[i] is the

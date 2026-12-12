@@ -32,6 +32,15 @@ static inline const int* RsHeights (int dispW, int dispH)
     return dispW * 2 < dispH * 3 ? rsTallHeights : rsWideHeights;
 }
 
+// A render_scale percentage held to RS_CLAMP_MIN..RS_MAX_PCT, the size the world is
+// drawn at; the menu row and the run ledger report the same number.
+static inline int RsClampPct (int pct)
+{
+    if (pct < RS_CLAMP_MIN) pct = RS_CLAMP_MIN;
+    if (pct > RS_MAX_PCT)   pct = RS_MAX_PCT;
+    return pct;
+}
+
 static inline int RsPctOfHeight (int h, int dispH)
 {
     return (h * 100 + dispH / 2) / dispH;
@@ -72,8 +81,7 @@ static inline void RsRenderSize (int dispW, int dispH, int pct, int* w, int* h)
     const int*	hs = RsHeights (dispW, dispH);
     int		i;
 
-    if (pct < RS_CLAMP_MIN) pct = RS_CLAMP_MIN;
-    if (pct > RS_MAX_PCT)   pct = RS_MAX_PCT;
+    pct = RsClampPct (pct);
 
     *w = dispW * pct / 100;
     *h = dispH * pct / 100;
