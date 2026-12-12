@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=727 -->
+<!-- ants-roadmap-id-high-water: DOOM=728 -->
 
 # Roadmap
 
@@ -12512,7 +12512,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0692] **Full review batch 29: duplication and long functions in Vulkan setup and resources.**
+- ✅ [DOOM-0692] **Full review batch 29: duplication and long functions in Vulkan setup and resources.**
   Review type: Debt.
   Batch 29 of 43. 30 findings, and 1 earlier item.
   - r_vulkan.cpp:1793 — The four-feature bindless test exists three
@@ -12555,6 +12555,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 27 fixed, 2 dismissed (DeviceHasRT duplicate and the
+  depth= hex parse, both already gone in DOOM-0669), 1 queued as
+  DOOM-0728 (split the 516-line pipeline builder) (e0ce983). One
+  device-feature check (Missing3DFeature), shared
+  acceleration-structure, image-barrier and viewport helpers, the
+  denoiser binding list from one table, kGpuTimerSlots, LoadHdModelRows
+  split out; renamed RecordSpriteBlasAndTlas, kNonOpaqueGeom and the
+  emissive *Value thresholds. Proof: ab_capture old vs new on E1M1 and
+  MAP01 in Solid raster, Ultra raster and Ultra RT within the old
+  build's own run-to-run noise (Ultra views pixel-identical); .spv
+  byte-identical; make, make test green. DOOM-0262 was already closed
+  (7689e1e). Ledger: DOOM-0692-close.md (local).
   **Layman:** Tidy the 3D start-up and loading code so a fix lands in one place, not several.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -16719,6 +16731,16 @@ defect visible before a player finds it.
   **Layman:** Playing the original-look mode with the Low detail setting can crash the game.
   Kind: fix.
   Source: in-session-2026-12-12 (found by DOOM-0696 proof runs).
+
+- 📋 [DOOM-0728] **Split the 516-line pipeline-creation function in r_vulkan.cpp into one builder per pipeline.**
+  DOOM-0692 queued it: the split rewrites most of its lines, and it also
+  builds the menu, wipe, wireframe and weapon-overlay pipelines, which
+  ab_capture's Solid/Ultra views do not reach. Prove it with captures that
+  cover those four (menu open, a level wipe, the DEV wireframe, a weapon
+  raised) as well as the usual raster and RT views, plus the .spv check.
+  **Layman:** Tidy one very long piece of the 3D start-up code so it is easier to change safely.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, DOOM-0692 finding 23, queued).
 
 ## 0.11.0 — The frame budget
 
