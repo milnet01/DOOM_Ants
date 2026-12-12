@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=722 -->
+<!-- ants-roadmap-id-high-water: DOOM=723 -->
 
 # Roadmap
 
@@ -6675,6 +6675,11 @@ into `CHANGELOG.md`.
   the 22 files in the three trees excluded. Nothing moved on disk, so
   DOOM-0085 and the id-original READMEs in each directory are
   untouched.
+  Correction (2026-12-12, found by DOOM-0690): the "genuine sprintf
+  overflow in sndserv/wadread.c" above is not one. getsfx writes "ds"
+  plus a sound name into char name[20], and the names come from the
+  sound table, at most 6 characters, so it cannot overflow as called.
+  The item's outcome (the three trees are outside the sweeps) stands.
 
 - ✅ [DOOM-0414] **Nine findings in the three dead helper trees, held until DOOM-0312 decides their fate.**
   Liveness was ESTABLISHED, not assumed, three ways: no -DSNDSERV in
@@ -12309,7 +12314,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0687] **Full review batch 24: false comments in the gameplay code.**
+- ✅ [DOOM-0687] **Full review batch 24: false comments in the gameplay code.**
   Review type: Document.
   Batch 24 of 43. 31 findings, and 1 earlier item.
   - bot_steer.h:13-14 — Comment says 'about 390 degrees a second at 35
@@ -12348,11 +12353,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: all 31 findings re-verified by quoted text and fixed
+  (39c6684), with DOOM-0469. Comment-only except
+  P_FindNextHighestFloor's stderr message, which now names its function
+  and the real count. Two findings (the light search, the skull limit)
+  were already fixed in code by DOOM-0672; their comments now give the
+  rule. make clean of warnings; make test green. Ledger:
+  DOOM-0687-close.md (local).
   **Layman:** Comments in the gameplay code that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0688] **Full review batch 25: false comments in menus, HUD and save/config code.**
+- ✅ [DOOM-0688] **Full review batch 25: false comments in menus, HUD and save/config code.**
   Review type: Document.
   Batch 25 of 43. 28 findings.
   - st_stuff.c:768-773 — The comment lists priorities that disagree with
@@ -12381,11 +12393,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 27 fixed, 1 dismissed (rb 48, already fixed) (ef6f5b2).
+  Behaviour-neutral: F_BunnyScroll names PFUBWIDTH (checked 320 in both
+  IWADs), dead commented-out code in wi_stuff.c deleted, a config test
+  message corrected. Two history comments left for DOOM-0701 and
+  DOOM-0704. make test green. Ledger: DOOM-0688-close.md (local).
   **Layman:** Comments in the menu, on-screen display and save code that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0689] **Full review batch 26: false comments in the game loop, netgame, video and sound.**
+- ✅ [DOOM-0689] **Full review batch 26: false comments in the game loop, netgame, video and sound.**
   Review type: Document.
   Batch 26 of 43. 23 findings.
   - i_video.c:254 — This is I_PollGamepad's description, but it sits
@@ -12417,11 +12434,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 21 fixed, 1 dismissed (d_net.c "at least one tic": no such
+  comment exists), 1 fixed without the suggested IdentifyVersion rename
+  (tests and the DOOM-0060 spec use the name) (87724bc).
+  Behaviour-neutral: SNDSRV guard spelled SNDSERV (neither defined),
+  S_StartMusicInfo log lines name it. The dead SNDINTR path is queued on
+  DOOM-0704. make test green. Ledger: DOOM-0689-close.md (local).
   **Layman:** Comments in the main loop, multiplayer, screen and sound code that say the wrong thing.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0690] **Full review batch 27: specs and standards that contradict the code.**
+- ✅ [DOOM-0690] **Full review batch 27: specs and standards that contradict the code.**
   Review type: Document.
   Batch 27 of 43. 12 findings, and 4 earlier items.
   - docs/standards/renderer.md — Lane table calls misc7.w free and
@@ -12463,6 +12486,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Found by DOOM-0684's sweep: docs/specs/DOOM-0103-specular-lobe.md INV-4's
   "Breaks when" says the composite adds hspec; since DOOM-0565 it adds
   satrous. Fix it in this batch.
+  2026-12-12: all 12 findings plus the DOOM-0027 and DOOM-0103 notes
+  fixed, and DOOM-0395, 0417, 0473, 0518 closed with it (87e1045). Specs
+  gain dated amendment notes where the old design would mislead; history
+  rows untouched. Three shader comments still stated the withdrawn AO
+  rule and now match scene_recombine.glsl. Found on the way: DOOM-0312's
+  sprintf evidence corrected; the stale RELEASE_README install section
+  filed as DOOM-0723. make test green. Ledger: DOOM-0690-close.md
+  (local).
   **Layman:** Design documents and house rules that no longer match what the code does.
   Kind: doc-fix.
   Source: full-review-2026-11-28.
@@ -12910,6 +12941,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12, from DOOM-0688: M_DrawDevMenu (m_menu.c) tells the
+  DOOM-0403 down-arrow story instead of the rule; cut it to the rule
+  here.
   **Layman:** Make the menu code easier to follow and split its one huge file.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -13033,6 +13067,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12, from DOOM-0689: i_sound.c still carries the whole dead
+  SNDINTR path (the timer block, `flag`, the prototypes and the `#elif
+  SNDINTR` branches). Nothing defines SNDINTR, so nothing builds it;
+  remove it here. Also from DOOM-0688: the WritePCXfile header in
+  m_misc.c tells the DOOM-0675 story instead of the rule.
   **Layman:** Make the save, settings, game-data, screen and sound code easier to follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -14812,7 +14851,7 @@ defect visible before a player finds it.
   Source: review-code 2026-09-01, lane asset-tooling.
   Lanes: tooling, assets.
 
-- 📋 [DOOM-0395] **Eight contract documents state things the code contradicts, and one roadmap item's headline evidence is false.**
+- ✅ [DOOM-0395] **Eight contract documents state things the code contradicts, and one roadmap item's headline evidence is false.**
   Handed on rather than fixed, because review-code reports and does not edit, and
   because a contract change is review-contract's gate. Each names which side the
   reviewing lane judged wrong.
@@ -14860,6 +14899,8 @@ defect visible before a player finds it.
   and documented in overlay.frag, so the spec is the side to change.
   Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
     batch's session.
+  2026-12-12: closed in DOOM-0690 (87e1045). One part dismissed:
+  CLAUDE.md already says nothing builds sndserv/, sersrc/ and ipx/.
   **Layman:** The review found places where a design document and the code disagree and the DOCUMENT is the wrong one — including a roadmap item whose main piece of evidence turns out not to exist. These need correcting so the next reader is not misled, but none of them is a code change.
   Kind: doc-fix.
   Source: review-code 2026-09-01, multiple lanes.
@@ -14988,7 +15029,7 @@ defect visible before a player finds it.
   Source: review-code 2026-09-01 -- stated as a coverage gap, not a finding.
   Lanes: docs.
 
-- 📋 [DOOM-0417] **Three false-positive ledger entries now describe code that no longer exists.**
+- ✅ [DOOM-0417] **Three false-positive ledger entries now describe code that no longer exists.**
   DOOM-0364's fixes invalidated three records in .ants_review_falsepos.jsonl.
   Each dismissed a cppcheck finding on the grounds that the code was harmless and
   should be left alone; the code has since been removed, so the dismissal now
@@ -15032,6 +15073,10 @@ defect visible before a player finds it.
   audit_run.
   Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
     batch's session.
+  2026-12-12: closed in DOOM-0690 (87e1045). Two stale records removed
+  from .ants_review_falsepos.jsonl, the third split to keep its r_mesh
+  half. The process point (sweep the ledger in close-findings) was sent
+  to claude-config.
   **Layman:** The project keeps a list of checker warnings that were investigated and found harmless, so nobody re-investigates them. Three of those entries describe code that was deleted on 2026-09-01 — so the list now tells a future reviewer to ignore something that is not there.
   Kind: doc-fix.
   Source: review-code 2026-09-01 lane game-loop; verified against current source.
@@ -15375,7 +15420,7 @@ defect visible before a player finds it.
   Kind: review-fix.
   Source: field-pass-2026-09-27 (cpp.md § Tests, testing.md §6, for the claude-config session).
 
-- 📋 [DOOM-0469] **The neighbour-scan seeds that recorded demos depend on carry no comment saying so.**
+- ✅ [DOOM-0469] **The neighbour-scan seeds that recorded demos depend on carry no comment saying so.**
   p_spec.c: P_FindHighestFloorSurrounding seeds `-500*FRACUNIT` and
   P_FindHighestCeilingSurrounding seeds `0`. That is the same behaviour on two
   fields with different seeds. The difference shows only for a sector whose
@@ -15385,6 +15430,9 @@ defect visible before a player finds it.
   input that behaves differently. Comment-only, so no A/B is needed.
   Placed in DOOM-0687 (full-review batch 24 of 43); do it in that
     batch's session.
+  2026-12-12: done in DOOM-0687 (39c6684). Each neighbour-scan seed
+  carries a comment naming the input that behaves differently and that
+  demos depend on it.
   **Layman:** Two lookup functions start from odd values on purpose, and nothing in the code warns a future editor not to tidy them.
   Kind: doc-fix.
   Source: field-pass-2026-09-27 (coding.md §1.3 as amended by claude-config b9bc284).
@@ -15467,7 +15515,7 @@ defect visible before a player finds it.
   Source: check-code --tree 2026-09-01, deferred by the user.
   Lanes: engine.
 
-- 📋 [DOOM-0473] **versioning-overrides.md does not name a save's or the settings file's location as a breaking surface.**
+- ✅ [DOOM-0473] **versioning-overrides.md does not name a save's or the settings file's location as a breaking surface.**
   Found by a field pass for the ~/.claude session (versioning.md § 3 now lists
   "where that file lives on disk"). Saves are written as a bare relative
   `doomsavN.dsg` (g_game.c, m_menu.c, d_main.c), so they land in whatever
@@ -15478,6 +15526,7 @@ defect visible before a player finds it.
   The edit changes what a conformer checks, so it goes through the gate.
   Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
     batch's session.
+  2026-12-12: closed in DOOM-0690 (87e1045).
   **Layman:** The rule about what counts as a breaking change forgets one case: moving where saved games or settings are kept, which would make a player's saves seem to disappear.
   Kind: doc-fix.
   Source: field-pass-2026-09-28 (versioning.md § 3, for the claude-config session).
@@ -16568,6 +16617,19 @@ defect visible before a player finds it.
   **Layman:** A rounding slip in how the traced view picks which light to sample. Too small to see; filed so it is fixed properly.
   Kind: fix.
   Source: UT_Ants review of ExperiRays EXRAY-0011 slice 3, relayed by experirays 2026-12-10.
+
+- 📋 [DOOM-0723] **docs/RELEASE_README.txt's install section describes a download that no longer exists.**
+  It tells Linux players to install SDL2 and run ./linuxxdoom. The real
+  download is an AppImage that bundles SDL and a soundfont, and the
+  Windows zip has its own layout. Nothing in packaging/ ships this file,
+  but releases.md and dependencies.md name it as the canonical list of
+  what a player needs, so it is still read. Rewrite the section from
+  what release.sh actually builds (packaging/README.md is the other
+  half), or move the prerequisite list to packaging/README.md and point
+  both standards there.
+  **Layman:** A help file still tells players to install things the current download already includes.
+  Kind: doc-fix.
+  Source: full-review-2026-11-28 (found while closing DOOM-0690).
 
 ## 0.11.0 — The frame budget
 
@@ -21782,12 +21844,14 @@ in CLAUDE.md describes.
   Kind: feature.
   Source: review-contract-2026-10-26.
 
-- 📋 [DOOM-0518] **renderer.md calls Solid a rasteriser only, though each tier has both views.**
+- ✅ [DOOM-0518] **renderer.md calls Solid a rasteriser only, though each tier has both views.**
   docs/standards/renderer.md describes Solid as a "Vulkan rasteriser".
   CLAUDE.md § Render tiers gives Solid and Ultra each a rasterised and a
   ray-traced view. Found by the CLAUDE.md tier review, 2026-10-26.
   Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
     batch's session.
+  2026-12-12: closed in DOOM-0690 (87e1045): renderer.md gives Solid and
+  Ultra each a rasterised and a ray-traced view.
   **Layman:** One of the project's rule files still describes Solid the old way; it needs bringing up to date.
   Kind: doc-fix.
   Source: review-contract-2026-10-26.
