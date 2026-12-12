@@ -21,7 +21,7 @@
 
 // Bytes of 4-byte alignment padding sitting between `p` and the next aligned
 // position — the alignment step vanilla's PADSAVEP macro made, which both
-// P_SaveNeedAligned and P_SaveRoomAligned now own.
+// P_SaveNeedAligned and P_SaveReserveAligned now own.
 //
 // This has to be counted as part of the read, not applied before it: at the very
 // end of a truncated file the padding alone steps the cursor past the allocation

@@ -112,14 +112,66 @@ M_WriteFile
 
 
 //
+// Writing a temp file beside the real one, then replacing the real one with it
+// in one step, so a crash or a power cut mid-write never costs the old file.
+// M_WriteFileAtomic (savegames) and M_SaveDefaults (the config) both do it.
+//
+
+// The temp name is predictable ("<name>.tmp"), so it is created exclusively and
+// never opened through a symlink someone left there. A crash can leave a stale
+// temp, so that is removed first. Returns the descriptor, or -1.
+static int M_CreateTemp (const char* tmpfile)
+{
+    remove (tmpfile);
+    return open (tmpfile, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_BINARY,
+		 0666);
+}
+
+// The replace is atomic for what is ON DISK, so the bytes must get there first:
+// otherwise a power cut can commit the replace with the new contents still in
+// the page cache, and leave an empty file.
+static boolean M_SyncFd (int fd)
+{
+#ifdef _WIN32
+    return _commit (fd) == 0;
+#else
+    return fsync (fd) == 0;
+#endif
+}
+
+// Moves tmpfile over name in one step: rename(2) replaces an existing file on
+// POSIX, but Windows' rename() refuses one, so there MoveFileExA does it. On
+// failure the temp is removed; who names the caller in the message.
+static boolean M_ReplaceFile (const char* tmpfile, const char* name,
+			      const char* who)
+{
+#ifdef _WIN32
+    if (!MoveFileExA (tmpfile, name, MOVEFILE_REPLACE_EXISTING))
+    {
+	fprintf (stderr, "%s: can't replace %s: Win32 error %lu\n",
+		 who, name, (unsigned long) GetLastError ());
+	remove (tmpfile);
+	return false;
+    }
+#else
+    if (rename (tmpfile, name) != 0)
+    {
+	fprintf (stderr, "%s: can't replace %s: %s\n",
+		 who, name, strerror (errno));
+	remove (tmpfile);
+	return false;
+    }
+#endif
+    return true;
+}
+
+
+//
 // M_WriteFileAtomic
 //
-// DOOM-0399: M_WriteFile opens the destination with O_TRUNC, so the old file is
-// destroyed before a single new byte exists. For a savegame that means a crash
-// or a power cut mid-write takes the previous save with it -- the one the player
-// would want back. Write a temp beside it, get the bytes onto the disk, then
-// replace in one step, which is the same dance M_SaveDefaults does for the
-// config (DOOM-0353) and for the same reason.
+// M_WriteFile opens the destination with O_TRUNC, so the old file is gone
+// before a single new byte exists. A savegame goes through here instead, so a
+// failed write keeps the previous save.
 //
 boolean
 M_WriteFileAtomic
@@ -139,31 +191,15 @@ M_WriteFileAtomic
 	return false;
     }
 
-    // DOOM-0675: the temp name is predictable, so it is created exclusively and
-    // never opened through a symlink someone left there -- the same guard
-    // M_SaveDefaults has (DOOM-0400). A crash can leave a stale temp, so it is
-    // removed first.
-    remove (tmpfile);
-    handle = open (tmpfile, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_BINARY,
-		   0666);
+    handle = M_CreateTemp (tmpfile);
 
     if (handle == -1)
 	return false;
 
     count = write (handle, source, length);
 
-    // The replace below is atomic with respect to what is ON DISK, so the bytes
-    // have to reach it first -- otherwise a power cut can leave the rename
-    // committed and the new file's contents still in the page cache, which is
-    // the outcome the whole dance exists to prevent.
     if (count == length)
-    {
-#ifdef _WIN32
-	count = _commit (handle) == 0 ? count : -1;
-#else
-	count = fsync (handle) == 0 ? count : -1;
-#endif
-    }
+	count = M_SyncFd (handle) ? count : -1;
 
     close (handle);
 
@@ -173,25 +209,7 @@ M_WriteFileAtomic
 	return false;
     }
 
-#ifdef _WIN32
-    if (!MoveFileExA (tmpfile, name, MOVEFILE_REPLACE_EXISTING))
-    {
-	fprintf (stderr, "M_WriteFileAtomic: can't replace %s: Win32 error "
-		 "%lu\n", name, (unsigned long) GetLastError ());
-	remove (tmpfile);
-	return false;
-    }
-#else
-    if (rename (tmpfile, name) != 0)
-    {
-	fprintf (stderr, "M_WriteFileAtomic: can't replace %s: %s\n",
-		 name, strerror (errno));
-	remove (tmpfile);
-	return false;
-    }
-#endif
-
-    return true;
+    return M_ReplaceFile (tmpfile, name, "M_WriteFileAtomic");
 }
 
 
@@ -442,8 +460,7 @@ void M_WriteDefaults (FILE* f)
 
     for (i=0 ; i<numdefaults ; i++)
     {
-	if (defaults[i].defaultvalue > -0xfff
-	    && defaults[i].defaultvalue < 0xfff)
+	if (!M_DefaultIsString (&defaults[i]))
 	{
 	    fprintf (f,"%s\t\t%i\n",defaults[i].name,*defaults[i].location);
 	} else {
@@ -482,18 +499,8 @@ void M_SaveDefaults (void)
 	return;
     }
 
-    // DOOM-0400: fopen("w") follows a symlink, and this temp path is entirely
-    // predictable -- "<config>.tmp". Harmless for ~/.doomrc, but -config
-    // /tmp/foo puts it somewhere another user can pre-create the link. O_EXCL
-    // refuses to open anything that already exists, symlink included, so the
-    // stale temp is removed first (a crash can leave one) and the create is
-    // then exclusive. O_NOFOLLOW closes the dangling-symlink race where the
-    // platform has it.
-    remove (tmpfile);
     {
-	int	fd = open (tmpfile,
-			   O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_BINARY,
-			   0666);
+	int	fd = M_CreateTemp (tmpfile);
 
 	if (fd == -1)
 	{
@@ -515,17 +522,7 @@ void M_SaveDefaults (void)
 
     M_WriteDefaults (f);
 
-    // DOOM-0400: the replace below is atomic with respect to what is ON DISK, so
-    // the bytes have to reach it first. Without this a power loss can commit the
-    // rename with the new contents still in the page cache and leave an empty
-    // config -- exactly the outcome the temp-plus-rename exists to prevent.
-    if (fflush (f) != 0
-#ifdef _WIN32
-	|| _commit (fileno (f)) != 0
-#else
-	|| fsync (fileno (f)) != 0
-#endif
-	)
+    if (fflush (f) != 0 || !M_SyncFd (fileno (f)))
     {
 	fprintf (stderr, "M_SaveDefaults: can't flush %s: %s\n",
 		 tmpfile, strerror (errno));
@@ -542,27 +539,101 @@ void M_SaveDefaults (void)
 	return;
     }
 
-    // DOOM-0353: rename(2) silently replaces an existing destination on POSIX,
-    // which is what makes the temp-file dance above atomic. Windows' rename()
-    // does NOT — it fails with EEXIST once a config exists — so every settings
-    // change was dropped from the second launch onward. MoveFileExA with
-    // MOVEFILE_REPLACE_EXISTING is the Win32 equivalent, and keeps the
-    // replace-in-one-step property; remove()-then-rename() would not.
-#ifdef _WIN32
-    if (!MoveFileExA (tmpfile, defaultfile, MOVEFILE_REPLACE_EXISTING))
+    M_ReplaceFile (tmpfile, defaultfile, "M_SaveDefaults");
+}
+
+
+//
+// M_SetDefault
+//
+// Applies one "name value" line of the config file. The table, not the file,
+// decides each setting's kind (M_DefaultIsString): a value of the wrong kind, a
+// malformed number or an unknown name keeps the setting as it was and the game
+// starts anyway, since the file is one the game writes itself and a bad line
+// means it was corrupted or hand-edited.
+//
+static void M_SetDefault (const char* def, char* strparm)
+{
+    int		i;
+    char*	newstring = NULL;
+    int		parm = 0;
+    boolean	isstring = false;
+
+    if (strparm[0] == '"')
     {
-	fprintf (stderr, "M_SaveDefaults: can't replace %s: Win32 error %lu\n",
-		 defaultfile, (unsigned long) GetLastError ());
-	remove (tmpfile);
+	// get a string default
+	char*	text = ConfigUnquote (strparm);
+
+	isstring = true;
+	newstring = (char *) malloc(strlen(text) + 1);
+	if (!newstring)
+	    I_Error ("M_LoadDefaults: out of memory for string default");
+	strcpy(newstring, text);
     }
-#else
-    if (rename (tmpfile, defaultfile) != 0)
+    // config_bounds.h owns the parse and its own tests: a malformed number is
+    // refused, never read as whatever parm held before.
+    else if (!ConfigParseInt (strparm, &parm))
     {
-	fprintf (stderr, "M_SaveDefaults: can't replace %s: %s\n",
-		 defaultfile, strerror (errno));
-	remove (tmpfile);
+	printf ("M_LoadDefaults: ignoring %s -- \"%s\" is not a "
+		"number, keeping the default\n", def, strparm);
+	return;
     }
-#endif
+    for (i=0 ; i<numdefaults ; i++)
+	if (!strcmp(def, defaults[i].name))
+	{
+	    // A pointer written through an int*, or an int through a char*,
+	    // corrupts memory, so a value of the wrong kind is refused.
+	    if (isstring != M_DefaultIsString (&defaults[i]))
+	    {
+		printf ("M_LoadDefaults: ignoring %s -- expected "
+			"%s, keeping the default\n", def,
+			M_DefaultIsString (&defaults[i])
+			    ? "a quoted string" : "a number");
+		if (isstring)
+		    free (newstring);
+		break;
+	    }
+	    if (!isstring)
+		*defaults[i].location = parm;
+	    else
+	    {
+		// A key given twice replaces the string an earlier
+		// line malloc'd; the built-in default is a literal
+		// and is never freed.
+		char **slot = (char **)defaults[i].location;
+
+		if (*slot != (char *)defaults[i].defaultvalue)
+		    free (*slot);
+		*slot = newstring;
+	    }
+	    break;
+	}
+    // No entry has this name: nothing else owns newstring. Both paths inside
+    // the loop break with i below numdefaults.
+    if (isstring && i == numdefaults)
+	free (newstring);
+}
+
+
+//
+// M_DefaultOf
+// The built-in default of the setting stored at location, from defaults[].
+//
+static int M_DefaultOf (const int* location)
+{
+    int		i;
+
+    for (i=0 ; i<numdefaults ; i++)
+	if (defaults[i].location == location)
+	    return (int)defaults[i].defaultvalue;
+    I_Error ("M_DefaultOf: no defaults[] row holds this setting");
+    return 0;
+}
+
+// A setting outside lo..hi goes back to its built-in default.
+static void M_ClampSetting (int* location, int lo, int hi)
+{
+    *location = ConfigClamp (*location, lo, hi, M_DefaultOf (location));
 }
 
 
@@ -577,9 +648,6 @@ void M_LoadDefaults (void)
     FILE*	f;
     char	def[80];
     char	strparm[100];
-    char*	newstring;
-    int		parm;
-    boolean	isstring;
     
     // set everything to base values
     numdefaults = sizeof(defaults)/sizeof(defaults[0]);
@@ -610,150 +678,69 @@ void M_LoadDefaults (void)
     {
 	while (!feof(f))
 	{
-	    isstring = false;
 	    if (fscanf (f, "%79s %99[^\n]\n", def, strparm) == 2)
-	    {
-		if (strparm[0] == '"')
-		{
-		    // get a string default
-		    char*	text = ConfigUnquote (strparm);
-
-		    isstring = true;
-		    newstring = (char *) malloc(strlen(text) + 1);
-		    if (!newstring)
-			I_Error ("M_LoadDefaults: out of memory for string default");
-		    strcpy(newstring, text);
-		}
-		// DOOM-0383: vanilla ignored sscanf's return into a `parm` it
-		// never initialised, so a malformed value silently kept the
-		// PREVIOUS line's number -- and on the first line of the file,
-		// whatever was on the stack. That is how indeterminate values
-		// reached settings used as array indices. config_bounds.h owns
-		// the parse and its own tests.
-		else if (!ConfigParseInt (strparm, &parm))
-		{
-		    printf ("M_LoadDefaults: ignoring %s -- \"%s\" is not a "
-			    "number, keeping the default\n", def, strparm);
-		    continue;
-		}
-		for (i=0 ; i<numdefaults ; i++)
-		    if (!strcmp(def, defaults[i].name))
-		    {
-			// DOOM-0384: the file said what KIND this value is and
-			// nothing checked it against the table. Quoting a
-			// numeric setting (`usegamma "x"`) wrote a pointer
-			// through an int*, four bytes past it and over the
-			// adjacent global; leaving a string setting unquoted
-			// (`chatmacro0 5`) wrote an int into a char*, leaving a
-			// truncated pointer that HU_Init later hands to strcpy.
-			//
-			// Keep the built-in default and carry on, rather than
-			// refusing to start: this file is one the game itself
-			// writes, so a mismatch means it was corrupted or
-			// hand-edited, and that is the same posture the clamps
-			// below take (DOOM-0254).
-			if (isstring != M_DefaultIsString (&defaults[i]))
-			{
-			    printf ("M_LoadDefaults: ignoring %s -- expected "
-				    "%s, keeping the default\n", def,
-				    M_DefaultIsString (&defaults[i])
-					? "a quoted string" : "a number");
-			    if (isstring)
-				free (newstring);
-			    break;
-			}
-			if (!isstring)
-			    *defaults[i].location = parm;
-			else
-			{
-			    // A key given twice replaces the string an earlier
-			    // line malloc'd; the built-in default is a literal
-			    // and is never freed.
-			    char **slot = (char **)defaults[i].location;
-
-			    if (*slot != (char *)defaults[i].defaultvalue)
-				free (*slot);
-			    *slot = newstring;
-			}
-			break;
-		    }
-		// DOOM-0403: nothing owns newstring when the key matches no
-		// entry -- the loop runs to numdefaults and falls out, and the
-		// only two frees are inside it. A config carrying an unknown
-		// quoted key leaks one allocation per such line. i is the
-		// loop's own counter, so reaching numdefaults is exactly the
-		// no-match case; both in-loop paths break with i below it.
-		if (isstring && i == numdefaults)
-		    free (newstring);
-	    }
+		M_SetDefault (def, strparm);
 	}
 
 	fclose (f);
     }
 
-    // DOOM-0254: ~/.doomrc is a plain text file the user (or anything else on
-    // the machine) can edit, and these four are used as array indices or as an
-    // allocation size — usegamma indexes gammatable[5] during I_SetPalette,
-    // screenblocks drives R_SetViewSize, detailLevel picks a column function,
-    // snd_channels sizes the channel table. Clamp them once, here, rather than
-    // at every use site. DOOM-0253 tracks sweeping the rest of the table.
-    if (usegamma < 0 || usegamma > 4)
-	usegamma = 0;
+    // The config is a plain text file anyone can edit, and these settings are
+    // used as array indices, an allocation size, or reach an I_Error. Clamp
+    // them once, here, rather than at every use site: usegamma indexes
+    // gammatable[5] during I_SetPalette, screenblocks drives R_SetViewSize,
+    // detailLevel picks a column function, snd_channels sizes the channel table.
+    M_ClampSetting (&usegamma, 0, 4);
     if (screenblocks < 3)
 	screenblocks = 3;
     if (screenblocks > 11)
 	screenblocks = 11;
-    if (detailLevel < 0 || detailLevel > 1)
-	detailLevel = 0;
-    if (numChannels < 1 || numChannels > 32)
-	numChannels = 3;
+    M_ClampSetting (&detailLevel, 0, 1);
+    M_ClampSetting (&numChannels, 1, 32);
 
-    // DOOM-0383: the rest of the table DOOM-0253 asked about. The answer is
-    // yes -- twelve more are used as array indices or reach an I_Error.
-    //
     // The volumes are the worst of them: S_SetSfxVolume calls I_Error outside
     // 0..127, and S_Init runs it at STARTUP, so a bad number here refuses to
     // launch the game -- and the menu, which is how you would put it back, is
     // behind the thing that will not start. The menu's own range is 0..15.
-    snd_SfxVolume   = ConfigClamp (snd_SfxVolume,   0, 15, 15);
-    snd_MusicVolume = ConfigClamp (snd_MusicVolume, 0, 15, 8);
+    M_ClampSetting (&snd_SfxVolume, 0, 15);
+    M_ClampSetting (&snd_MusicVolume, 0, 15);
 
     // Every key_* indexes gamekeydown[NUMKEYS] in G_BuildTiccmd, once per tic.
     // The WRITE side is already guarded (g_game.c, `if (ev->data1 < NUMKEYS)`);
     // this is the config-fed READ, which was not.
-    key_right       = ConfigClamp (key_right,       0, NUMKEYS-1, KEY_RIGHTARROW);
-    key_left        = ConfigClamp (key_left,        0, NUMKEYS-1, KEY_LEFTARROW);
-    key_up          = ConfigClamp (key_up,          0, NUMKEYS-1, KEY_UPARROW);
-    key_down        = ConfigClamp (key_down,        0, NUMKEYS-1, KEY_DOWNARROW);
-    key_strafeleft  = ConfigClamp (key_strafeleft,  0, NUMKEYS-1, ',');
-    key_straferight = ConfigClamp (key_straferight, 0, NUMKEYS-1, '.');
-    key_fire        = ConfigClamp (key_fire,        0, NUMKEYS-1, KEY_RCTRL);
-    key_use         = ConfigClamp (key_use,         0, NUMKEYS-1, ' ');
-    key_strafe      = ConfigClamp (key_strafe,      0, NUMKEYS-1, KEY_RALT);
-    key_speed       = ConfigClamp (key_speed,       0, NUMKEYS-1, KEY_RSHIFT);
+    M_ClampSetting (&key_right, 0, NUMKEYS-1);
+    M_ClampSetting (&key_left, 0, NUMKEYS-1);
+    M_ClampSetting (&key_up, 0, NUMKEYS-1);
+    M_ClampSetting (&key_down, 0, NUMKEYS-1);
+    M_ClampSetting (&key_strafeleft, 0, NUMKEYS-1);
+    M_ClampSetting (&key_straferight, 0, NUMKEYS-1);
+    M_ClampSetting (&key_fire, 0, NUMKEYS-1);
+    M_ClampSetting (&key_use, 0, NUMKEYS-1);
+    M_ClampSetting (&key_strafe, 0, NUMKEYS-1);
+    M_ClampSetting (&key_speed, 0, NUMKEYS-1);
 
     // mousebuttons is &mousearray[1] over boolean[4] and joybuttons is
     // &joyarray[1] over boolean[5] -- the offset is deliberate, so that -1
     // ("unbound") is a legal index. That makes the ranges -1..2 and -1..3.
-    mousebfire    = ConfigClamp (mousebfire,    -1, 2, 0);
-    mousebstrafe  = ConfigClamp (mousebstrafe,  -1, 2, 1);
-    mousebforward = ConfigClamp (mousebforward, -1, 2, 2);
+    M_ClampSetting (&mousebfire, -1, 2);
+    M_ClampSetting (&mousebstrafe, -1, 2);
+    M_ClampSetting (&mousebforward, -1, 2);
 
-    joybfire   = ConfigClamp (joybfire,   -1, 3, 0);
-    joybstrafe = ConfigClamp (joybstrafe, -1, 3, 1);
-    joybuse    = ConfigClamp (joybuse,    -1, 3, 3);
-    joybspeed  = ConfigClamp (joybspeed,  -1, 3, 2);
+    M_ClampSetting (&joybfire, -1, 3);
+    M_ClampSetting (&joybstrafe, -1, 3);
+    M_ClampSetting (&joybuse, -1, 3);
+    M_ClampSetting (&joybspeed, -1, 3);
 
     // The cycling render settings. Their hotkeys step them with `(v + 1) % n`,
     // and C's % keeps the sign, so a negative value from the file stays
     // negative through every press: rt_fog -2 makes `;` index fog_msg[-1] in
-    // I_GetEvent and hand that pointer to strncpy, and rt_detile does the same
-    // to det_name[] on `]`. Bring them into range here, once, as above.
-    rb_detile = ConfigClamp (rb_detile, 0, 2, 2);
-    rb_fog    = ConfigClamp (rb_fog,    0, 3, 2);
-    rb_bloom  = ConfigClamp (rb_bloom,  0, 3, 2);
-    rb_drs    = ConfigClamp (rb_drs,    0, 1, 1);
-    rt_pace   = ConfigClamp (rt_pace,   0, 1, 1);
+    // I_HandleDebugKey and hand that pointer to strncpy, and rt_detile does the
+    // same to det_name[] on `]`. Bring them into range here, once, as above.
+    M_ClampSetting (&rb_detile, 0, 2);
+    M_ClampSetting (&rb_fog, 0, 3);
+    M_ClampSetting (&rb_bloom, 0, 3);
+    M_ClampSetting (&rb_drs, 0, 1);
+    M_ClampSetting (&rt_pace, 0, 1);
 
     // DOOM-0617 (INV-9). Range only: whether this machine can trace at all is
     // not known until RB_Init, which holds rt_mode to Off without it.
@@ -804,8 +791,7 @@ typedef struct
 //
 // WritePCXfile
 //
-// DOOM-0675: returns M_WriteFile's result, which was dropped, so a failed
-// write still showed "screen shot".
+// Returns whether the file was written, so M_ScreenShot can say so.
 //
 static boolean
 WritePCXfile

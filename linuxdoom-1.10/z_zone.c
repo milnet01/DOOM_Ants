@@ -41,7 +41,6 @@ rcsid[] __attribute__((used)) = "$Id: z_zone.c,v 1.4 1997/02/03 16:47:58 b1 Exp 
 //  because it will get overwritten automatically if needed.
 // 
  
-#define ZONEID	0x1d4a11
 
 
 typedef struct

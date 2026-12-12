@@ -45,10 +45,6 @@ rcsid[] __attribute__((used)) = "$Id: i_unix.c,v 1.5 1997/02/03 22:45:10 b1 Exp 
 
 #include "mus2mid.h"
 
-// Timer stuff. Experimental.
-#include <time.h>
-#include <signal.h>
-
 #include "z_zone.h"
 
 #include "i_system.h"
@@ -66,34 +62,9 @@ rcsid[] __attribute__((used)) = "$Id: i_unix.c,v 1.5 1997/02/03 22:45:10 b1 Exp 
 // Separate sound server process.
 FILE*	sndserver=0;
 char*	sndserver_filename = "./sndserver ";
-#elif SNDINTR
-
-// Update all 30 millisecs, approx. 30fps synchronized.
-// Linux resolution is allegedly 10 millisecs,
-//  scale is microseconds.
-#define SOUND_INTERVAL     500
-
-// Get the interrupt. Set duration in millisecs.
-int I_SoundSetTimer( int duration_of_tick );
-void I_SoundDelTimer( void );
-#else
-// None?
 #endif
 
-
-// A quick hack to establish a protocol between
-// synchronous mix buffer updates and asynchronous
-// audio writes. Probably redundant with gametic.
-#ifdef SNDINTR
-static int flag = 0;            // only referenced by the SNDINTR interrupt path
-#endif
-
-// SAMPLECOUNT and BUFMUL size the 1997 software mix, which only the SNDINTR path reads
-// (and that path no longer compiles). SDL2_mixer mixes now; its device buffer is the
-// chunk size I_InitMusic passes to Mix_OpenAudioDevice.
-#define SAMPLECOUNT		1024
-#define NUM_CHANNELS		8
-#define BUFMUL                  4
+#define NUM_CHANNELS		8	// DOOM's mixing slots: the fewest mixer channels allocated
 
 // DOOM-0047: the SFX mixer OUTPUT rate. Raised 11025 -> 44100 because SDL's Windows
 // WASAPI backend resamples an 11025 Hz device badly (near-silent effects; SDL bug
@@ -101,7 +72,7 @@ static int flag = 0;            // only referenced by the SNDINTR interrupt path
 // music device), so WASAPI does no awkward resampling. The DOOM sound lumps are
 // SFXRATE (11025 Hz) sources; the step table below rescales them to this output
 // rate so pitch is unchanged. Linux was already fine and stays bit-identical.
-#define SAMPLERATE		44100	// Hz (SFX mixer output / device rate)
+#define SAMPLERATE		44100	// Hz: the rate I_InitMusic asks the shared device for
 #define SFXRATE			11025	// Hz (DOOM sound-lump source rate)
 
 // DOOM-0047/0156: effects play through SDL2_mixer as chunks on the SAME device as
@@ -166,19 +137,12 @@ static boolean		sound_ok = false;	// the SDL2_mixer device opened OK
 
 //
 // SFX API
-// Note: this was called by S_Init.
-// However, whatever they did in the
-// old DPMS based DOS version, this
-// were simply dummies in the Linux
-// version.
-// See soundserver initdata().
+// I_SetChannels: called by S_Init, after I_InitSound has opened the device.
+// Gives the mixer enough channels for every sound S_StartSound may play.
 //
 void I_SetChannels()
 {
-  // DOOM-0047: effects play as SDL2_mixer chunks now (see I_StartSound). Just make
-  // sure the mixer has at least DOOM's mixing-slot count of channels; the device
-  // was already opened in I_InitSound. (The old software-mixer lookup tables that
-  // lived here are gone.)
+  // At least DOOM's mixing-slot count of channels.
   // DOOM-0385: and at least snd_channels (1..32, clamped by M_LoadDefaults, which
   // runs before this), or past eight sounds the mixer drops one silently and DOOM's
   // own priority eviction in S_getChannel never gets to choose which.
@@ -549,10 +513,6 @@ void I_ShutdownSound(void)
     fflush(sndserver);
   }
 #else
-#ifdef SNDINTR
-  I_SoundDelTimer();
-#endif
-
   // DOOM-0047/0156: effects play as SDL2_mixer chunks on the shared device -- stop
   // any playing channels and free every lazily-built pitch chunk. The device itself
   // is owned by the music side (Mix_CloseAudio runs in I_ShutdownMusic).
@@ -613,12 +573,7 @@ I_InitSound()
 #else
     
   int i;
-  
-#ifdef SNDINTR
-  fprintf( stderr, "I_SoundSetTimer: %d microsecs\n", SOUND_INTERVAL );
-  I_SoundSetTimer( SOUND_INTERVAL );
-#endif
-    
+
   // Bring up the SDL audio subsystem (SDL2_mixer needs it too).
   // DOOM-0675: not fatal, the same as a device that will not open in
   // I_InitMusic -- the game runs silent. sound_ok stays false, so nothing
@@ -686,7 +641,7 @@ void I_InitMusic(void)
 
   // DOOM-0047: open the ONE audio device shared by effects (Mix_Chunks) AND music.
   // Effects need it even when MIDI is unavailable, so open it BEFORE the MIDI check.
-  if (Mix_OpenAudioDevice(44100, MIX_DEFAULT_FORMAT, 2, 2048, NULL,
+  if (Mix_OpenAudioDevice(SAMPLERATE, MIX_DEFAULT_FORMAT, 2, 2048, NULL,
 			  SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) < 0)
   {
     fprintf(stderr, "I_InitMusic: could not open audio device (%s); "
@@ -697,7 +652,7 @@ void I_InitMusic(void)
   // Query the rate it actually opened at (ALLOW_FREQUENCY_CHANGE may pick 48 kHz);
   // effect chunks are converted to this rate. Allocate DOOM's effect channels.
   {
-    int		freq = 44100, chans = 2;
+    int		freq = SAMPLERATE, chans = 2;
     Uint16	fmt = MIX_DEFAULT_FORMAT;
 
     if (Mix_QuerySpec(&freq, &fmt, &chans) && freq > 0)
@@ -745,7 +700,7 @@ void I_InitMusic(void)
   // Apply the volume the menu/config already chose (0-15 -> 0-128).
   I_SetMusicVolume(snd_MusicVolume);
 
-  fprintf(stderr, "I_InitMusic: music ready (44100 Hz, SDL2_mixer)\n");
+  fprintf(stderr, "I_InitMusic: music ready (%d Hz, SDL2_mixer)\n", SAMPLERATE);
 }
 
 void I_ShutdownMusic(void)
@@ -877,104 +832,3 @@ void I_UnRegisterSong(int handle)
   s->midi = NULL;
 }
 
-
-
-//
-// Experimental stuff.
-// A Linux timer interrupt, for asynchronous
-//  sound output.
-// I ripped this out of the Timer class in
-//  our Difference Engine, including a few
-//  SUN remains...
-//
-// Only used when SNDINTR drives output via /dev/dsp; the SDL backend pulls
-// audio on its own thread. Kept as id's original code, for the record only:
-// it no longer COMPILES if SNDINTR is defined, because it writes audio_fd and
-// mixbuffer, which DOOM-0047 removed with the /dev/dsp path (DOOM-0450).
-#ifdef SNDINTR
-#ifdef sun
-    typedef     sigset_t        tSigSet;
-#else    
-    typedef     int             tSigSet;
-#endif
-
-
-// We might use SIGVTALRM and ITIMER_VIRTUAL, if the process
-//  time independend timer happens to get lost due to heavy load.
-// SIGALRM and ITIMER_REAL doesn't really work well.
-// There are issues with profiling as well.
-static int /*__itimer_which*/  itimer = ITIMER_REAL;
-
-static int sig = SIGALRM;
-
-// Interrupt handler.
-void I_HandleSoundTimer( int ignore )
-{
-  // Debug.
-  //fprintf( stderr, "%c", '+' ); fflush( stderr );
-  
-  // Feed sound device if necesary.
-  if ( flag )
-  {
-    // See I_SubmitSound().
-    // Write it to DSP device.
-    write(audio_fd, mixbuffer, SAMPLECOUNT*BUFMUL);
-
-    // Reset flag counter.
-    flag = 0;
-  }
-  else
-    return;
-  
-  // UNUSED, but required.
-  ignore = 0;
-  return;
-}
-
-// Get the interrupt. Set duration in millisecs.
-int I_SoundSetTimer( int duration_of_tick )
-{
-  // Needed for gametick clockwork.
-  struct itimerval    value;
-  struct itimerval    ovalue;
-  struct sigaction    act;
-  struct sigaction    oact;
-
-  int res;
-  
-  // This sets to SA_ONESHOT and SA_NOMASK, thus we can not use it.
-  //     signal( _sig, handle_SIG_TICK );
-  
-  // Now we have to change this attribute for repeated calls.
-  act.sa_handler = I_HandleSoundTimer;
-#ifndef sun    
-  //ac	t.sa_mask = _sig;
-#endif
-  act.sa_flags = SA_RESTART;
-  
-  sigaction( sig, &act, &oact );
-
-  value.it_interval.tv_sec    = 0;
-  value.it_interval.tv_usec   = duration_of_tick;
-  value.it_value.tv_sec       = 0;
-  value.it_value.tv_usec      = duration_of_tick;
-
-  // Error is -1.
-  res = setitimer( itimer, &value, &ovalue );
-
-  // Debug.
-  if ( res == -1 )
-    fprintf( stderr, "I_SoundSetTimer: interrupt n.a.\n");
-  
-  return res;
-}
-
-
-// Remove the interrupt. Set duration to zero.
-void I_SoundDelTimer()
-{
-  // Debug.
-  if ( I_SoundSetTimer( 0 ) == -1)
-    fprintf( stderr, "I_SoundDelTimer: failed to remove interrupt. Doh!\n");
-}
-#endif // SNDINTR

@@ -8,12 +8,12 @@
 // DOOM-0374 adds the write side, which had no check at all: G_DoSaveGame only
 // compared the finished length against SAVEGAMESIZE, after every byte had already
 // been written into the Z_Malloc block. The Writer walk below composes the same
-// two decisions the way P_SaveRoom / P_SaveRoomAligned do.
+// two decisions the way P_SaveReserve / P_SaveReserveAligned do.
 //
 // DOOM-0421 turned the write side's refusal into growth: where SaveFits says a
-// write does not fit, P_SaveRoom reallocs to SaveGrowCapacity. The Writer walk
+// write does not fit, P_SaveReserve reallocs to SaveGrowCapacity. The Writer walk
 // still pins where SaveFits draws that line; the GrowingWriter walk composes the
-// growth itself, the way P_SaveRoomPadded does.
+// growth itself, the way P_SaveReservePadded does.
 //
 // p_saveg.c itself cannot be unit tested (P_UnArchiveThinkers wants Z_Malloc, a
 // loaded level and the thinker list), so the two decisions the cursor makes live
@@ -86,7 +86,7 @@ struct Writer {
 
     size_t remaining() const { return (size_t)(max - p); }
 
-    // P_SaveRoom: require room for count bytes, no alignment step.
+    // P_SaveReserve: require room for count bytes, no alignment step.
     bool room(size_t count)
     {
         if (!ok) return false;
@@ -94,7 +94,7 @@ struct Writer {
         return true;
     }
 
-    // P_SaveRoomAligned: the padding is part of what must fit, for the same
+    // P_SaveReserveAligned: the padding is part of what must fit, for the same
     // reason it is on the read side — applying it first is what steps the cursor
     // past the allocation on a buffer that ends mid-alignment.
     bool room_aligned(size_t count)
@@ -109,7 +109,7 @@ struct Writer {
     void emit(size_t count) { p += count; }
 };
 
-// DOOM-0421: the save-path cursor as P_SaveRoomPadded composes it now — a write
+// DOOM-0421: the save-path cursor as P_SaveReservePadded composes it now — a write
 // that does not fit reallocs the buffer to SaveGrowCapacity and moves the cursor
 // with it. `ok` going false is the engine's out-of-memory I_Error.
 struct GrowingWriter {
@@ -317,7 +317,7 @@ int main()
             scrape_strip_code(scrape_read(DOOM_TESTS_ROOT "/p_saveg.c"));
         const struct { const char* fn; const char* padded; const char* limit; } kForms[] = {
             { "P_SaveNeedAligned", "P_SaveNeedPadded", "save_end" },
-            { "P_SaveRoomAligned", "P_SaveRoomPadded", "save_max" },
+            { "P_SaveReserveAligned", "P_SaveReservePadded", "save_max" },
         };
         for (const auto& f : kForms)
         {

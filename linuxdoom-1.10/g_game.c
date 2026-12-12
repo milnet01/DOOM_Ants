@@ -84,7 +84,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 // for 32-bit structs; on 64-bit every saved pointer field doubles, and the
 // mobjs alone on DOOM II's biggest maps (~700 * ~256 B) come to about 175 KiB.
 //
-// It is not a limit: every write in G_DoSaveGame asks P_SaveRoom first, which
+// It is not a limit: every write in G_DoSaveGame asks P_SaveReserve first, which
 // grows the buffer when the write does not fit.
 #define SAVEGAMESIZE	0x80000
 #define SAVESTRINGSIZE	24
@@ -1715,7 +1715,7 @@ void G_DoSaveGame (void)
     // SAVEGAMESIZE - so a save overran the screen buffers into the heap and
     // crashed (worse on 64-bit, where the archived structs are larger). The
     // load path already uses a heap buffer via M_ReadFile; mirror it.
-    // DOOM-0421: malloc'd, because P_SaveRoom grows it with realloc.
+    // DOOM-0421: malloc'd, because P_SaveReserve grows it with realloc.
     save_p = savebuffer = malloc (SAVEGAMESIZE);
     if (!savebuffer)
 	I_Error ("G_DoSaveGame: could not allocate the savegame buffer");
@@ -1724,7 +1724,7 @@ void G_DoSaveGame (void)
     // DOOM-0374: every write below is asked for first, so the buffer is grown
     // before it is overrun rather than overrun first. The header is fixed-size,
     // so it is bounded in one go, mirroring the load path above.
-    P_SaveRoom (SAVE_HEADER_SIZE, "header");
+    P_SaveReserve (SAVE_HEADER_SIZE, "header");
 
     memcpy (save_p, description, SAVESTRINGSIZE);
     save_p += SAVESTRINGSIZE; 
@@ -1753,7 +1753,7 @@ void G_DoSaveGame (void)
     P_ArchiveThinkers (); 
     P_ArchiveSpecials (); 
 	 
-    P_SaveRoom (1, "consistancy marker");
+    P_SaveReserve (1, "consistancy marker");
     *save_p++ = 0x1d;		// consistancy marker 
 	 
     length = save_p - savebuffer;

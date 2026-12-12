@@ -206,13 +206,49 @@ char*			reloadname;
 static int		reloadcount;
 
 
+//
+// W_ReadDirectory
+// Reads a WAD's lump directory, once header holds its numlumps and
+// infotableofs in host order. The directory must lie inside the file
+// (DOOM-0093) and, when expect is not -1, hold exactly expect lumps. Returns
+// a malloc'd copy for the caller to free, or NULL when that malloc fails, so
+// the caller can say what it was reading.
+//
+static filelump_t* W_ReadDirectory (int handle, const wadinfo_t* header,
+				    long filelen, int expect,
+				    const char* who, const char* filename)
+{
+    filelump_t*	dir;
+    int		length;
+
+    if (!WadDirFits (header->numlumps, header->infotableofs,
+		     filelen, (long)sizeof(filelump_t)))
+	I_Error ("%s: %s has a corrupt lump directory", who, filename);
+    // A lump count that changed since startup would overrun lumpinfo and
+    // lumpcache, which cannot grow here (DOOM-0400).
+    if (expect != -1 && header->numlumps != expect)
+	I_Error ("%s: %s now holds %d lump(s), not the %d it had at "
+		 "startup -- restart to pick that up",
+		 who, filename, header->numlumps, expect);
+
+    // numlumps comes from the file, so a huge request must fail cleanly.
+    length = header->numlumps*sizeof(filelump_t);
+    dir = malloc (length);
+    if (!dir)
+	return NULL;
+    lseek (handle, header->infotableofs, SEEK_SET);
+    if (read (handle, dir, length) != length)
+	I_Error ("%s: %s has a truncated lump directory", who, filename);
+    return dir;
+}
+
+
 void W_AddFile (char *filename)
 {
     wadinfo_t		header;
     lumpinfo_t*		lump_p;
     unsigned		i;
     int			handle;
-    int			length;
     int			startlump;
     filelump_t*		fileinfo;
     filelump_t*		fileinfo_heap = NULL;	// malloc'd base (WAD branch); freed at end, NULL-safe for the single-lump path
@@ -289,22 +325,11 @@ void W_AddFile (char *filename)
 	}
 	header.numlumps = LONG(header.numlumps);
 	header.infotableofs = LONG(header.infotableofs);
-	// DOOM-0093: validate the directory against the real file size before trusting
-	// numlumps/infotableofs -- a crafted numlumps overflows the int `length`
-	// (numlumps*16) and the fill loop reads an OOB / uninitialised directory.
-	if (!WadDirFits (header.numlumps, header.infotableofs,
-			 filelen, (long)sizeof(filelump_t)))
-	    I_Error ("W_AddFile: %s has a corrupt lump directory", filename);
-	length = header.numlumps*sizeof(filelump_t);
-	// alloca() is obsolete and numlumps is attacker-controlled, so a huge
-	// request must fail gracefully: use a checked heap allocation.
-	fileinfo = fileinfo_heap = malloc (length);
+	fileinfo = fileinfo_heap =
+	    W_ReadDirectory (handle, &header, filelen, -1, "W_AddFile", filename);
 	if (!fileinfo)
 	    I_Error ("W_AddFile: couldn't malloc %i bytes for %s",
-		     length, filename);
-	lseek (handle, header.infotableofs, SEEK_SET);
-	if (read (handle, fileinfo, length) != length)
-	    I_Error ("W_AddFile: %s has a truncated lump directory", filename);
+		     (int)(header.numlumps*sizeof(filelump_t)), filename);
 	numlumps += header.numlumps;
     }
 
@@ -320,6 +345,8 @@ void W_AddFile (char *filename)
     // DOOM-0428: -1 (re-open the reload file on every read) only for the file
     // that just registered itself as reloadable. Testing reloadname alone gave
     // every later -file the -1 too, and its lumps were read out of the reload file.
+    // Any other file keeps its descriptor open: W_ReadLump reads its lumps
+    // through it for the rest of the run.
     storehandle = (reloadname == filename) ? -1 : handle;
 	
     for (i=startlump ; i<numlumps ; i++,lump_p++, fileinfo++)
@@ -337,12 +364,13 @@ void W_AddFile (char *filename)
     free (fileinfo_heap);	// no-op when NULL (single-lump path)
 
     // DOOM-0400: only for the file that just registered itself as reloadable --
-    // a later -file leaves reloadname pointing at the earlier one.
+    // a later -file leaves reloadname pointing at the earlier one. Its lumps
+    // are read by reopening it, so its descriptor closes here.
     if (reloadname == filename)
+    {
 	reloadcount = numlumps - reloadlump;
-
-    if (reloadname == filename)
 	close (handle);
+    }
 }
 
 
@@ -360,7 +388,6 @@ void W_Reload (void)
     lumpinfo_t*		lump_p;
     unsigned		i;
     int			handle;
-    int			length;
     long		filelen;
     filelump_t*		fileinfo;
     filelump_t*		fileinfo_heap;
@@ -373,33 +400,17 @@ void W_Reload (void)
 
     if (read (handle, &header, sizeof(header)) != (int)sizeof(header))
 	I_Error ("W_Reload: %s is too short to hold a WAD header", reloadname);
-    lumpcount = LONG(header.numlumps);
+    lumpcount = header.numlumps = LONG(header.numlumps);
     header.infotableofs = LONG(header.infotableofs);
-    // DOOM-0093: same directory validation as W_AddFile (reload path).
     filelen = filelength(handle);
-    if (!WadDirFits (lumpcount, header.infotableofs,
-		     filelen, (long)sizeof(filelump_t)))
-	I_Error ("W_Reload: %s has a corrupt lump directory", reloadname);
-    // DOOM-0400: lumpinfo and lumpcache were sized at startup for the lumps this
-    // file held THEN, and the loop below indexes both by the count read from the
-    // file NOW. Growing the file between the two is a heap overflow in lumpinfo
-    // and a Z_Free walk past the end of lumpcache. The arrays cannot grow here,
-    // so a changed count is refused rather than clamped -- a clamp would load
-    // half a directory and call it a reload.
-    if (lumpcount != reloadcount)
-	I_Error ("W_Reload: %s now holds %d lump(s), not the %d it had at "
-		 "startup -- restart to pick that up",
-		 reloadname, lumpcount, reloadcount);
-
-    length = lumpcount*sizeof(filelump_t);
-    // alloca() is obsolete; use a checked heap allocation (lumpcount is
-    // read straight from the file header, so a huge value must fail safely).
-    fileinfo = fileinfo_heap = malloc (length);
+    // The count must match startup's: lumpinfo and lumpcache were sized for
+    // it, and a clamp would load half a directory and call it a reload.
+    fileinfo = fileinfo_heap = W_ReadDirectory (handle, &header, filelen,
+						reloadcount, "W_Reload",
+						reloadname);
     if (!fileinfo)
-	I_Error ("W_Reload: couldn't malloc %i bytes", length);
-    lseek (handle, header.infotableofs, SEEK_SET);
-    if (read (handle, fileinfo, length) != length)
-	I_Error ("W_Reload: %s has a truncated lump directory", reloadname);
+	I_Error ("W_Reload: couldn't malloc %i bytes",
+		 (int)(lumpcount*sizeof(filelump_t)));
     
     // Fill in lumpinfo
     lump_p = &lumpinfo[reloadlump];

@@ -26,6 +26,7 @@ rcsid[] __attribute__((used)) = "$Id: p_tick.c,v 1.4 1997/02/03 16:47:55 b1 Exp 
 
 #include "i_system.h"
 #include <stdint.h>
+#include <stddef.h>	// offsetof, for the specials table
 #include <stdlib.h>	// realloc: DOOM-0421 grows the save buffer
 #include "z_zone.h"
 #include "p_local.h"
@@ -92,7 +93,7 @@ void P_SaveNeedAligned (size_t count, const char* what)
 
 
 //
-// P_SaveRoom / P_SaveRoomAligned
+// P_SaveReserve / P_SaveReserveAligned
 //
 // The write side's mirror of P_SaveNeed, keeping the same invariant: save_p
 // never moves past save_max, because nothing advances it that has not been asked
@@ -108,7 +109,7 @@ void P_SaveNeedAligned (size_t count, const char* what)
 // malloc's alignment is a multiple of the 4 bytes SavePadBytes aligns to.
 //
 // pad is passed through, not added to count, as on the read side above.
-static void P_SaveRoomPadded (size_t pad, size_t count, const char* what)
+static void P_SaveReservePadded (size_t pad, size_t count, const char* what)
 {
     size_t	left = (size_t)(save_max - save_p);
     size_t	used = (size_t)(save_p - savebuffer);
@@ -130,16 +131,16 @@ static void P_SaveRoomPadded (size_t pad, size_t count, const char* what)
     save_max = grown + capacity;
 }
 
-void P_SaveRoom (size_t count, const char* what)
+void P_SaveReserve (size_t count, const char* what)
 {
-    P_SaveRoomPadded (0, count, what);
+    P_SaveReservePadded (0, count, what);
 }
 
-void P_SaveRoomAligned (size_t count, const char* what)
+void P_SaveReserveAligned (size_t count, const char* what)
 {
     size_t	pad = SavePadBytes (save_p);
 
-    P_SaveRoomPadded (pad, count, what);
+    P_SaveReservePadded (pad, count, what);
     save_p += pad;
 }
 
@@ -175,7 +176,7 @@ void P_ArchivePlayers (void)
 	if (!playeringame[i])
 	    continue;
 	
-	P_SaveRoomAligned (sizeof(player_t), "players");
+	P_SaveReserveAligned (sizeof(player_t), "players");
 
 	dest = (player_t *)save_p;
 	memcpy (dest,&players[i],sizeof(player_t));
@@ -255,8 +256,16 @@ void P_UnArchivePlayers (void)
 // determined by the level currently loaded, so both directions measure it up
 // front and check once instead of per element — their loops then walk a raw
 // short* exactly as vanilla did. Sides are counted the way those loops visit
-// them, so a one-sided linedef contributes its 3 shorts and no side record.
+// them, so a one-sided linedef contributes its line record and no side record.
 //
+// The record sizes below are the number of shorts each loop in P_ArchiveWorld
+// and P_UnArchiveWorld moves per sector, line and side. A field added to one
+// loop goes in the other and in its count here; both loops check the total.
+//
+#define WORLD_SECTOR_SHORTS	7	// heights, flats, light, special, tag
+#define WORLD_LINE_SHORTS	3	// flags, special, tag
+#define WORLD_SIDE_SHORTS	5	// offsets, top, bottom, middle textures
+
 static size_t P_WorldBytes (void)
 {
     int			i;
@@ -264,13 +273,13 @@ static size_t P_WorldBytes (void)
     line_t*		li;
     size_t		need;
 
-    need = (size_t)numsectors * 7;
+    need = (size_t)numsectors * WORLD_SECTOR_SHORTS;
     for (i=0, li = lines ; i<numlines ; i++,li++)
     {
-	need += 3;
+	need += WORLD_LINE_SHORTS;
 	for (j=0 ; j<2 ; j++)
 	    if (li->sidenum[j] != -1)
-		need += 5;
+		need += WORLD_SIDE_SHORTS;
     }
     return need * sizeof(short);
 }
@@ -287,8 +296,9 @@ void P_ArchiveWorld (void)
     line_t*		li;
     side_t*		si;
     short*		put;
+    size_t		bytes = P_WorldBytes ();
 
-    P_SaveRoom (P_WorldBytes (), "world state");
+    P_SaveReserve (bytes, "world state");
 
     put = (short *)save_p;
     
@@ -325,7 +335,10 @@ void P_ArchiveWorld (void)
 	    *put++ = si->midtexture;	
 	}
     }
-	
+
+    if ((size_t)((byte *)put - save_p) != bytes)
+	I_Error ("P_ArchiveWorld: wrote %d bytes, not the %d P_WorldBytes counted",
+		 (int)((byte *)put - save_p), (int)bytes);
     save_p = (byte *)put;
 }
 
@@ -342,8 +355,9 @@ void P_UnArchiveWorld (void)
     line_t*		li;
     side_t*		si;
     short*		get;
+    size_t		bytes = P_WorldBytes ();
 
-    P_SaveNeed (P_WorldBytes (), "world state");
+    P_SaveNeed (bytes, "world state");
 
     get = (short *)save_p;
 
@@ -389,6 +403,9 @@ void P_UnArchiveWorld (void)
 		P_SaveIndex (*get++, numtextures, "side midtexture");
 	}
     }
+    if ((size_t)((byte *)get - save_p) != bytes)
+	I_Error ("P_UnArchiveWorld: read %d bytes, not the %d P_WorldBytes counted",
+		 (int)((byte *)get - save_p), (int)bytes);
     save_p = (byte *)get;	
 }
 
@@ -421,9 +438,9 @@ void P_ArchiveThinkers (void)
     {
 	if (th->function.acp1 == (actionf_p1)P_MobjThinker)
 	{
-	    P_SaveRoom (1, "thinker tag");
+	    P_SaveReserve (1, "thinker tag");
 	    *save_p++ = tc_mobj;
-	    P_SaveRoomAligned (sizeof(*mobj), "thinker");
+	    P_SaveReserveAligned (sizeof(*mobj), "thinker");
 	    mobj = (mobj_t *)save_p;
 	    memcpy (mobj, th, sizeof(*mobj));
 	    save_p += sizeof(*mobj);
@@ -438,7 +455,7 @@ void P_ArchiveThinkers (void)
     }
 
     // add a terminating marker
-    P_SaveRoom (1, "thinker end marker");
+    P_SaveReserve (1, "thinker end marker");
     *save_p++ = tc_end;	
 }
 
@@ -577,36 +594,68 @@ enum
     tc_glow,
     tc_endspecials
 
-} specials_e;	
-
+};
 
 
 //
-// Things to handle:
+// The specials a save keeps, by tag: the thinker function that marks one, its
+// struct, and where in that struct its sector pointer sits. Each is saved as a
+// copy of the struct, with the sector stored as an index into sectors[].
 //
-// T_MoveCeiling, (ceiling_t: sector_t * swizzle), - active list
-// T_VerticalDoor, (vldoor_t: sector_t * swizzle),
-// T_MoveFloor, (floormove_t: sector_t * swizzle),
-// T_LightFlash, (lightflash_t: sector_t * swizzle),
-// T_StrobeFlash, (strobe_t: sector_t *),
-// T_Glow, (glow_t: sector_t *),
-// T_PlatRaise, (plat_t: sector_t *), - active list
-//
+typedef struct
+{
+    actionf_p1	func;
+    size_t	size;
+    size_t	sectoroff;
+    const char*	what;		// for the out-of-room error
+} specialtype_t;
+
+static const specialtype_t specialtypes[tc_endspecials] =
+{
+    [tc_ceiling] = { (actionf_p1)T_MoveCeiling, sizeof(ceiling_t),
+		     offsetof(ceiling_t, sector), "ceiling" },
+    [tc_door]    = { (actionf_p1)T_VerticalDoor, sizeof(vldoor_t),
+		     offsetof(vldoor_t, sector), "door" },
+    [tc_floor]   = { (actionf_p1)T_MoveFloor, sizeof(floormove_t),
+		     offsetof(floormove_t, sector), "floor" },
+    [tc_plat]    = { (actionf_p1)T_PlatRaise, sizeof(plat_t),
+		     offsetof(plat_t, sector), "platform" },
+    [tc_flash]   = { (actionf_p1)T_LightFlash, sizeof(lightflash_t),
+		     offsetof(lightflash_t, sector), "light flash" },
+    [tc_strobe]  = { (actionf_p1)T_StrobeFlash, sizeof(strobe_t),
+		     offsetof(strobe_t, sector), "strobe" },
+    [tc_glow]    = { (actionf_p1)T_Glow, sizeof(glow_t),
+		     offsetof(glow_t, sector), "glow" },
+};
+
+static void P_ArchiveSpecial (thinker_t* th, int tclass)
+{
+    const specialtype_t*	type = &specialtypes[tclass];
+    sector_t*			sec;
+
+    P_SaveReserve (1, "special tag");
+    *save_p++ = tclass;
+    P_SaveReserveAligned (type->size, type->what);
+    memcpy (save_p, th, type->size);
+    memcpy (&sec, save_p + type->sectoroff, sizeof(sec));
+    sec = (sector_t *)(sec - sectors);
+    memcpy (save_p + type->sectoroff, &sec, sizeof(sec));
+    save_p += type->size;
+}
+
+
 void P_ArchiveSpecials (void)
 {
     thinker_t*		th;
-    ceiling_t*		ceiling;
-    vldoor_t*		door;
-    floormove_t*	floor;
-    plat_t*		plat;
-    lightflash_t*	flash;
-    strobe_t*		strobe;
-    glow_t*		glow;
     int			i;
 	
     // save off the current thinkers
     for (th = thinkercap.next ; th != &thinkercap ; th=th->next)
     {
+	// A NULL function is a ceiling or platform in stasis: stopped by
+	// EV_CeilingCrushStop or EV_StopPlat until P_ActivateInStasisCeiling or
+	// P_ActivateInStasis gives it back. Only the active lists say which.
+	// Both are saved, or a stopped one would never wake after a load.
 	if (th->function.acv == (actionf_v)NULL)
 	{
 	    for (i = 0; i < MAXCEILINGS;i++)
@@ -615,125 +664,29 @@ void P_ArchiveSpecials (void)
 	    
 	    if (i<MAXCEILINGS)
 	    {
-		P_SaveRoom (1, "special tag");
-		*save_p++ = tc_ceiling;
-		P_SaveRoomAligned (sizeof(*ceiling), "ceiling");
-		ceiling = (ceiling_t *)save_p;
-		memcpy (ceiling, th, sizeof(*ceiling));
-		save_p += sizeof(*ceiling);
-		ceiling->sector = (sector_t *)(ceiling->sector - sectors);
+		P_ArchiveSpecial (th, tc_ceiling);
 		continue;
 	    }
 
-	    // DOOM-0675: a platform in stasis (P_StopPlat) has a NULL function
-	    // too, and vanilla saved only ceilings from this branch -- so a
-	    // stopped lift vanished from the save and stayed stopped forever,
-	    // since nothing was left for P_ActivateInStasis to wake. The loader
-	    // already keeps a NULL function NULL for tc_plat.
 	    for (i = 0; i < MAXPLATS; i++)
 		if (activeplats[i] == (plat_t *)th)
 		    break;
 
 	    if (i<MAXPLATS)
+		P_ArchiveSpecial (th, tc_plat);
+	    continue;
+	}
+
+	for (i = 0; i < tc_endspecials; i++)
+	    if (th->function.acp1 == specialtypes[i].func)
 	    {
-		P_SaveRoom (1, "special tag");
-		*save_p++ = tc_plat;
-		P_SaveRoomAligned (sizeof(*plat), "platform");
-		plat = (plat_t *)save_p;
-		memcpy (plat, th, sizeof(*plat));
-		save_p += sizeof(*plat);
-		plat->sector = (sector_t *)(plat->sector - sectors);
+		P_ArchiveSpecial (th, i);
+		break;
 	    }
-	    continue;
-	}
-			
-	if (th->function.acp1 == (actionf_p1)T_MoveCeiling)
-	{
-	    P_SaveRoom (1, "special tag");
-	    *save_p++ = tc_ceiling;
-	    P_SaveRoomAligned (sizeof(*ceiling), "ceiling");
-	    ceiling = (ceiling_t *)save_p;
-	    memcpy (ceiling, th, sizeof(*ceiling));
-	    save_p += sizeof(*ceiling);
-	    ceiling->sector = (sector_t *)(ceiling->sector - sectors);
-	    continue;
-	}
-			
-	if (th->function.acp1 == (actionf_p1)T_VerticalDoor)
-	{
-	    P_SaveRoom (1, "special tag");
-	    *save_p++ = tc_door;
-	    P_SaveRoomAligned (sizeof(*door), "door");
-	    door = (vldoor_t *)save_p;
-	    memcpy (door, th, sizeof(*door));
-	    save_p += sizeof(*door);
-	    door->sector = (sector_t *)(door->sector - sectors);
-	    continue;
-	}
-			
-	if (th->function.acp1 == (actionf_p1)T_MoveFloor)
-	{
-	    P_SaveRoom (1, "special tag");
-	    *save_p++ = tc_floor;
-	    P_SaveRoomAligned (sizeof(*floor), "floor");
-	    floor = (floormove_t *)save_p;
-	    memcpy (floor, th, sizeof(*floor));
-	    save_p += sizeof(*floor);
-	    floor->sector = (sector_t *)(floor->sector - sectors);
-	    continue;
-	}
-			
-	if (th->function.acp1 == (actionf_p1)T_PlatRaise)
-	{
-	    P_SaveRoom (1, "special tag");
-	    *save_p++ = tc_plat;
-	    P_SaveRoomAligned (sizeof(*plat), "platform");
-	    plat = (plat_t *)save_p;
-	    memcpy (plat, th, sizeof(*plat));
-	    save_p += sizeof(*plat);
-	    plat->sector = (sector_t *)(plat->sector - sectors);
-	    continue;
-	}
-			
-	if (th->function.acp1 == (actionf_p1)T_LightFlash)
-	{
-	    P_SaveRoom (1, "special tag");
-	    *save_p++ = tc_flash;
-	    P_SaveRoomAligned (sizeof(*flash), "light flash");
-	    flash = (lightflash_t *)save_p;
-	    memcpy (flash, th, sizeof(*flash));
-	    save_p += sizeof(*flash);
-	    flash->sector = (sector_t *)(flash->sector - sectors);
-	    continue;
-	}
-			
-	if (th->function.acp1 == (actionf_p1)T_StrobeFlash)
-	{
-	    P_SaveRoom (1, "special tag");
-	    *save_p++ = tc_strobe;
-	    P_SaveRoomAligned (sizeof(*strobe), "strobe");
-	    strobe = (strobe_t *)save_p;
-	    memcpy (strobe, th, sizeof(*strobe));
-	    save_p += sizeof(*strobe);
-	    strobe->sector = (sector_t *)(strobe->sector - sectors);
-	    continue;
-	}
-			
-	if (th->function.acp1 == (actionf_p1)T_Glow)
-	{
-	    P_SaveRoom (1, "special tag");
-	    *save_p++ = tc_glow;
-	    P_SaveRoomAligned (sizeof(*glow), "glow");
-	    glow = (glow_t *)save_p;
-	    memcpy (glow, th, sizeof(*glow));
-	    save_p += sizeof(*glow);
-	    glow->sector = (sector_t *)(glow->sector - sectors);
-	    continue;
-	}
     }
 	
     // add a terminating marker
-    P_SaveRoom (1, "special end marker");
+    P_SaveReserve (1, "special end marker");
     *save_p++ = tc_endspecials;	
 
 }
@@ -754,6 +707,24 @@ static sector_t* P_SectorFromSave (const void* stored)
 	I_Error ("P_UnArchiveSpecials: sector index %d out of range (level has "
 		 "%d)", index, numsectors);
     return &sectors[index];
+}
+
+
+//
+// P_UnArchiveSpecial
+//
+// Reads one special saved by P_ArchiveSpecial into a new level-lifetime
+// block. The caller turns its stored sector index back into a pointer.
+//
+static void* P_UnArchiveSpecial (size_t size, const char* what)
+{
+    void*	special;
+
+    P_SaveNeedAligned (size, what);
+    special = Z_Malloc (size, PU_LEVEL, NULL);
+    memcpy (special, save_p, size);
+    save_p += size;
+    return special;
 }
 
 
@@ -782,11 +753,11 @@ void P_UnArchiveSpecials (void)
 	  case tc_endspecials:
 	    return;	// end of list
 
+	  // A ceiling or platform saved in stasis has a NULL function (see
+	  // P_ArchiveSpecials). It stays NULL, so the stasis wake-up still
+	  // finds it on the active list.
 	  case tc_ceiling:
-	    P_SaveNeedAligned (sizeof(*ceiling), "ceiling");
-	    ceiling = Z_Malloc (sizeof(*ceiling), PU_LEVEL, NULL);
-	    memcpy (ceiling, save_p, sizeof(*ceiling));
-	    save_p += sizeof(*ceiling);
+	    ceiling = P_UnArchiveSpecial (sizeof(*ceiling), "ceiling");
 	    ceiling->sector = P_SectorFromSave (ceiling->sector);
 	    ceiling->sector->specialdata = ceiling;
 
@@ -798,10 +769,7 @@ void P_UnArchiveSpecials (void)
 	    break;
 				
 	  case tc_door:
-	    P_SaveNeedAligned (sizeof(*door), "door");
-	    door = Z_Malloc (sizeof(*door), PU_LEVEL, NULL);
-	    memcpy (door, save_p, sizeof(*door));
-	    save_p += sizeof(*door);
+	    door = P_UnArchiveSpecial (sizeof(*door), "door");
 	    door->sector = P_SectorFromSave (door->sector);
 	    door->sector->specialdata = door;
 	    door->thinker.function.acp1 = (actionf_p1)T_VerticalDoor;
@@ -809,10 +777,7 @@ void P_UnArchiveSpecials (void)
 	    break;
 				
 	  case tc_floor:
-	    P_SaveNeedAligned (sizeof(*floor), "floor");
-	    floor = Z_Malloc (sizeof(*floor), PU_LEVEL, NULL);
-	    memcpy (floor, save_p, sizeof(*floor));
-	    save_p += sizeof(*floor);
+	    floor = P_UnArchiveSpecial (sizeof(*floor), "floor");
 	    floor->sector = P_SectorFromSave (floor->sector);
 	    floor->sector->specialdata = floor;
 	    floor->thinker.function.acp1 = (actionf_p1)T_MoveFloor;
@@ -820,10 +785,7 @@ void P_UnArchiveSpecials (void)
 	    break;
 				
 	  case tc_plat:
-	    P_SaveNeedAligned (sizeof(*plat), "platform");
-	    plat = Z_Malloc (sizeof(*plat), PU_LEVEL, NULL);
-	    memcpy (plat, save_p, sizeof(*plat));
-	    save_p += sizeof(*plat);
+	    plat = P_UnArchiveSpecial (sizeof(*plat), "platform");
 	    plat->sector = P_SectorFromSave (plat->sector);
 	    plat->sector->specialdata = plat;
 
@@ -835,30 +797,21 @@ void P_UnArchiveSpecials (void)
 	    break;
 				
 	  case tc_flash:
-	    P_SaveNeedAligned (sizeof(*flash), "light flash");
-	    flash = Z_Malloc (sizeof(*flash), PU_LEVEL, NULL);
-	    memcpy (flash, save_p, sizeof(*flash));
-	    save_p += sizeof(*flash);
+	    flash = P_UnArchiveSpecial (sizeof(*flash), "light flash");
 	    flash->sector = P_SectorFromSave (flash->sector);
 	    flash->thinker.function.acp1 = (actionf_p1)T_LightFlash;
 	    P_AddThinker (&flash->thinker);
 	    break;
 				
 	  case tc_strobe:
-	    P_SaveNeedAligned (sizeof(*strobe), "strobe");
-	    strobe = Z_Malloc (sizeof(*strobe), PU_LEVEL, NULL);
-	    memcpy (strobe, save_p, sizeof(*strobe));
-	    save_p += sizeof(*strobe);
+	    strobe = P_UnArchiveSpecial (sizeof(*strobe), "strobe");
 	    strobe->sector = P_SectorFromSave (strobe->sector);
 	    strobe->thinker.function.acp1 = (actionf_p1)T_StrobeFlash;
 	    P_AddThinker (&strobe->thinker);
 	    break;
 				
 	  case tc_glow:
-	    P_SaveNeedAligned (sizeof(*glow), "glow");
-	    glow = Z_Malloc (sizeof(*glow), PU_LEVEL, NULL);
-	    memcpy (glow, save_p, sizeof(*glow));
-	    save_p += sizeof(*glow);
+	    glow = P_UnArchiveSpecial (sizeof(*glow), "glow");
 	    glow->sector = P_SectorFromSave (glow->sector);
 	    glow->thinker.function.acp1 = (actionf_p1)T_Glow;
 	    P_AddThinker (&glow->thinker);

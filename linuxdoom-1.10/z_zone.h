@@ -57,6 +57,10 @@ void    Z_ChangeTag2 (void *ptr, int tag);
 int     Z_FreeMemory (void);
 
 
+// Every block header carries this, so a pointer that is not a zone block's
+// is caught before it is used as one.
+#define ZONEID	0x1d4a11
+
 typedef struct memblock_s
 {
     int			size;	// including the header and possibly tiny fragments
@@ -73,7 +77,7 @@ typedef struct memblock_s
 //
 #define Z_ChangeTag(p,t) \
 { \
-    if (( (memblock_t *)( (byte *)(p) - sizeof(memblock_t)))->id!=0x1d4a11) \
+    if (( (memblock_t *)( (byte *)(p) - sizeof(memblock_t)))->id!=ZONEID) \
         I_Error("Z_CT at " __FILE__ ":%i",__LINE__); \
     Z_ChangeTag2(p,t); \
 };

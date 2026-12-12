@@ -140,8 +140,6 @@ static boolean		warned_uncached;
 // number of channels available
 int			numChannels;	
 
-static int		nextcleanup;
-
 
 
 //
@@ -259,11 +257,24 @@ void S_Start(void)
   
   S_ChangeMusic(mnum, true);
   
-  nextcleanup = 15;
 }	
 
 
-
+//
+// S_LinkVolume
+// A linked sound (one sfxinfo standing in for another) adds its own volume
+// offset to the caller's, capped at the sfx volume. Returns false when the
+// sum falls below 1: the sound is not to be heard at all.
+//
+static boolean S_LinkVolume (sfxinfo_t* sfx, int* volume)
+{
+    *volume += sfx->volume;
+    if (*volume < 1)
+	return false;
+    if (*volume > snd_SfxVolume)
+	*volume = snd_SfxVolume;
+    return true;
+}
 
 
 void
@@ -304,13 +315,8 @@ S_StartSoundAtVolume
   {
     pitch = sfx->pitch;
     priority = sfx->priority;
-    volume += sfx->volume;
-    
-    if (volume < 1)
+    if (!S_LinkVolume (sfx, &volume))
       return;
-    
-    if (volume > snd_SfxVolume)
-      volume = snd_SfxVolume;
   }	
   else
   {
@@ -550,28 +556,6 @@ void S_UpdateSounds(void* listener_p)
     
     mobj_t*	listener = (mobj_t*)listener_p;
 
-
-    
-    // Clean up unused data.
-    // This is currently not done for 16bit (sounds cached static).
-    // DOS 8bit remains. 
-    /*if (gametic > nextcleanup)
-    {
-	for (i=1 ; i<NUMSFX ; i++)
-	{
-	    if (S_sfx[i].usefulness < 1
-		&& S_sfx[i].usefulness > -1)
-	    {
-		if (--S_sfx[i].usefulness == -1)
-		{
-		    Z_ChangeTag(S_sfx[i].data, PU_CACHE);
-		    S_sfx[i].data = 0;
-		}
-	    }
-	}
-	nextcleanup = gametic + 15;
-    }*/
-    
     for (cnum=0 ; cnum<numChannels ; cnum++)
     {
 	c = &channels[cnum];
@@ -589,15 +573,10 @@ void S_UpdateSounds(void* listener_p)
 		if (sfx->link)
 		{
 		    pitch = sfx->pitch;
-		    volume += sfx->volume;
-		    if (volume < 1)
+		    if (!S_LinkVolume (sfx, &volume))
 		    {
 			S_StopChannel(cnum);
 			continue;
-		    }
-		    else if (volume > snd_SfxVolume)
-		    {
-			volume = snd_SfxVolume;
 		    }
 		}
 
@@ -836,8 +815,6 @@ void S_StopMusic(void)
 
 void S_StopChannel(int cnum)
 {
-
-    int		i;
     channel_t*	c = &channels[cnum];
 
     if (c->sfxinfo)
@@ -852,17 +829,6 @@ void S_StopChannel(int cnum)
 	    I_StopSound(c->handle);
 	}
 
-	// check to see
-	//  if other channels are playing the sound
-	for (i=0 ; i<numChannels ; i++)
-	{
-	    if (cnum != i
-		&& c->sfxinfo == channels[i].sfxinfo)
-	    {
-		break;
-	    }
-	}
-	
 	// degrade usefulness of sound data
 	c->sfxinfo->usefulness--;
 
@@ -899,6 +865,9 @@ S_AdjustSoundParams
     // From _GG1_ p.428. Appox. eucledian distance fast.
     approx_dist = adx + ady - ((adx < ady ? adx : ady)>>1);
     
+    // Map 8 (E1M8..E4M8, and MAP08 in DOOM II too) is vanilla's boss-level
+    // rule: every sound is heard however far away, and fades only to a floor
+    // of 15 (below) instead of to silence.
     if (gamemap != 8
 	&& approx_dist > S_CLIPPING_DIST)
     {

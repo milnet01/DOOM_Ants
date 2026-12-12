@@ -77,14 +77,9 @@ typedef enum
 // Do or do not use external soundserver.
 // The sndserver binary to be run separately
 //  has been introduced by Dave Taylor.
-// The integrated sound support is experimental,
-//  and unfinished. Default is synchronous.
-// Experimental asynchronous timer based is
-//  handled by SNDINTR.
 // DOOM_Ants: the SDL2 backend mixes in-process (see i_sound.c), so the
 //  external sndserver is no longer used.
 //#define SNDSERV  1
-//#define SNDINTR  1
 
 
 // This one switches between MIT SHM (no proper mouse)

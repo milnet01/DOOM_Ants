@@ -607,9 +607,7 @@ void D_DoomLoop (void)
 #ifndef SNDSERV
 	I_UpdateSound();
 #endif	
-#ifndef SNDINTR
 	I_SubmitSound();
-#endif
     }
 }
 

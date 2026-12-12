@@ -1150,17 +1150,20 @@ int main()
     // holds that the comparison is there and comes before the read it guards.
     {
         const std::string wad = scrape_strip_code(slurp("w_wad.c"));
+        if (get_body("w_wad.c", wad, "W_ReadDirectory", &b))
+        {
+            const std::string q = nows(b);
+            const size_t guard = q.find("if(!WadDirFits(");
+            const size_t read = q.find("malloc(");
+            check(guard != std::string::npos && read != std::string::npos && guard < read &&
+                      q.find("I_Error(", guard) < read,
+                  "DOOM-0093: W_ReadDirectory refuses a lump directory outside the file before reading it");
+        }
         const char* const kWadFns[] = { "W_AddFile", "W_Reload" };
         for (const char* fn : kWadFns)
             if (get_body("w_wad.c", wad, fn, &b))
-            {
-                const std::string q = nows(b);
-                const size_t guard = q.find("if(!WadDirFits(");
-                const size_t read = q.find("malloc(");
-                check(guard != std::string::npos && read != std::string::npos && guard < read &&
-                          q.find("I_Error(", guard) < read,
-                      "DOOM-0093: W_AddFile and W_Reload refuse a lump directory outside the file before reading it");
-            }
+                check(nows(b).find("W_ReadDirectory(handle,") != std::string::npos,
+                      (std::string("DOOM-0093: ") + fn + " reads its lump directory through W_ReadDirectory").c_str());
 
         const std::string net = scrape_strip_code(slurp("i_net.c"));
         if (get_body("i_net.c", net, "PacketGet", &b))
@@ -1434,11 +1437,13 @@ int main()
               "DOOM-0673: debug keys are dead while the menu or chat takes keys");
         for (const char* k : { "f", "BACKQUOTE", "BACKSLASH", "RIGHTBRACKET", "LEFTBRACKET",
                                "QUOTE", "SEMICOLON", "SLASH" })
-            body_has("i_video.c", "I_GetEvent",
+            body_has("i_video.c", "I_HandleDebugKey",
                      (std::string("sdlevent->key.keysym.sym==SDLK_") + k + "&&I_HotkeyLive(&sdlevent->key)").c_str(),
                      false, (std::string("DOOM-0673: the SDLK_") + k + " debug key asks I_HotkeyLive").c_str());
-        body_has("i_video.c", "I_GetEvent", "lightlab&&I_HotkeyLive(&sdlevent->key)", false,
+        body_has("i_video.c", "I_HandleDebugKey", "lightlab&&I_HotkeyLive(&sdlevent->key)", false,
                  "DOOM-0673: the light-lab number keys ask I_HotkeyLive");
+        body_has("i_video.c", "I_GetEvent", "if(I_HandleDebugKey(sdlevent))break;", false,
+                 "DOOM-0673: a key press goes to the debug keys before the game");
     }
 
     // DOOM-0674 (full-review batch 11): game-loop, netgame and startup fixes.
@@ -1546,16 +1551,21 @@ int main()
             check(a != std::string::npos && z != std::string::npos && a < z, what);
         };
 
-        body_has("m_misc.c", "M_LoadDefaults", "ConfigUnquote(strparm)", false,
+        body_has("m_misc.c", "M_SetDefault", "ConfigUnquote(strparm)", false,
                  "DOOM-0675: a string default strips a closing quote only when it has one");
-        body_has("m_misc.c", "M_LoadDefaults", "strparm[len-1]=0", true,
+        body_has("m_misc.c", "M_SetDefault", "strparm[len-1]=0", true,
                  "DOOM-0675: a string default no longer drops its last character blind");
-        body_has("m_misc.c", "M_WriteFileAtomic", "O_EXCL", false,
+        body_has("m_misc.c", "M_LoadDefaults", "M_SetDefault(def,strparm)", false,
+                 "DOOM-0675: each config line goes through M_SetDefault");
+        body_has("m_misc.c", "M_CreateTemp", "O_EXCL", false,
                  "DOOM-0675: the temp file is created, never opened through what is there");
-        body_has("m_misc.c", "M_WriteFileAtomic", "O_NOFOLLOW", false,
+        body_has("m_misc.c", "M_CreateTemp", "O_NOFOLLOW", false,
                  "DOOM-0675: the temp file is not opened through a symlink");
-        in_order("m_misc.c", "M_WriteFileAtomic", "remove(tmpfile)", "open(tmpfile",
+        in_order("m_misc.c", "M_CreateTemp", "remove(tmpfile)", "open(tmpfile",
                  "DOOM-0675: a leftover temp file is removed before the exclusive create");
+        for (const char* fn : { "M_WriteFileAtomic", "M_SaveDefaults" })
+            body_has("m_misc.c", fn, "M_CreateTemp(tmpfile)", false,
+                     (std::string("DOOM-0675: ") + fn + " creates its temp file through M_CreateTemp").c_str());
         body_has("m_misc.c", "M_ReadFile", "fileinfo.st_size>INT_MAX", false,
                  "DOOM-0675: M_ReadFile refuses a file whose size an int cannot hold");
         in_order("m_misc.c", "M_ScreenShot", "memcpy(palette,", "WritePCXfile(",

@@ -182,97 +182,58 @@ static int write_endtrack(musconv *c)
     return 0;
 }
 
+// One channel event: the queued delay, the status byte, then nbytes - 1 data
+// bytes (d2 is ignored when nbytes is 2). Returns 1 on an allocation failure.
+static int write_event(musconv *c, unsigned char status, unsigned char d1,
+                       unsigned char d2, int nbytes)
+{
+    unsigned char event[3];
+    int i;
+
+    event[0] = status;
+    event[1] = d1;
+    event[2] = d2;
+    if (write_time(c, c->queuedtime))
+        return 1;
+    for (i = 0; i < nbytes; i++)
+        writebytes(c, &event[i], 1);
+    if (c->error)
+        return 1;
+    c->tracksize += nbytes;
+    return 0;
+}
+
 static int write_presskey(musconv *c, int channel, unsigned char key,
                           unsigned char velocity)
 {
-    unsigned char working;
-
-    if (write_time(c, c->queuedtime))
-        return 1;
-    working = midi_presskey | channel;
-    writebytes(c, &working, 1);
-    working = key & 0x7F;
-    writebytes(c, &working, 1);
-    working = velocity & 0x7F;
-    writebytes(c, &working, 1);
-    if (c->error)
-        return 1;
-    c->tracksize += 3;
-    return 0;
+    return write_event(c, midi_presskey | channel, key & 0x7F,
+                       velocity & 0x7F, 3);
 }
 
 static int write_releasekey(musconv *c, int channel, unsigned char key)
 {
-    unsigned char working;
-
-    if (write_time(c, c->queuedtime))
-        return 1;
-    working = midi_releasekey | channel;
-    writebytes(c, &working, 1);
-    working = key & 0x7F;
-    writebytes(c, &working, 1);
-    working = 0;
-    writebytes(c, &working, 1);
-    if (c->error)
-        return 1;
-    c->tracksize += 3;
-    return 0;
+    return write_event(c, midi_releasekey | channel, key & 0x7F, 0, 3);
 }
 
 static int write_pitchwheel(musconv *c, int channel, int wheel)
 {
-    unsigned char working;
-
-    if (write_time(c, c->queuedtime))
-        return 1;
-    working = midi_pitchwheel | channel;
-    writebytes(c, &working, 1);
-    working = wheel & 0x7F;
-    writebytes(c, &working, 1);
-    working = (wheel >> 7) & 0x7F;
-    writebytes(c, &working, 1);
-    if (c->error)
-        return 1;
-    c->tracksize += 3;
-    return 0;
+    return write_event(c, midi_pitchwheel | channel, wheel & 0x7F,
+                       (wheel >> 7) & 0x7F, 3);
 }
 
 static int write_changepatch(musconv *c, int channel, unsigned char patch)
 {
-    unsigned char working;
-
-    if (write_time(c, c->queuedtime))
-        return 1;
-    working = midi_changepatch | channel;
-    writebytes(c, &working, 1);
-    working = patch & 0x7F;
-    writebytes(c, &working, 1);
-    if (c->error)
-        return 1;
-    c->tracksize += 2;
-    return 0;
+    return write_event(c, midi_changepatch | channel, patch & 0x7F, 0, 2);
 }
 
 static int write_changecontroller_valued(musconv *c, int channel,
                                          unsigned char control,
                                          unsigned char value)
 {
-    unsigned char working;
-
-    if (write_time(c, c->queuedtime))
-        return 1;
-    working = midi_changecontroller | channel;
-    writebytes(c, &working, 1);
-    working = control & 0x7F;
-    writebytes(c, &working, 1);
     // Quirk preserved from vanilla DOOM / DMX: a value of 0x80 or more is
     // clamped to 0x7F. Kept so converted MIDI reproduces the original exactly.
-    working = (value & 0x80) ? 0x7F : value;
-    writebytes(c, &working, 1);
-    if (c->error)
-        return 1;
-    c->tracksize += 3;
-    return 0;
+    return write_event(c, midi_changecontroller | channel, control & 0x7F,
+                       (value & 0x80) ? 0x7F : value, 3);
 }
 
 static int write_changecontroller_valueless(musconv *c, int channel,
@@ -344,7 +305,8 @@ int mus2mid(const unsigned char *mus, size_t muslen_real, unsigned char **mid_ou
         c.channelvelocities[i] = 127;
     }
 
-    // Bounds-checked single-byte read from the MUS lump.
+    // Bounds-checked single-byte read from the MUS lump. A read past the end
+    // jumps to fail, so it works only here, in mus2mid's own body.
 #define READ_BYTE(dst)                       \
     do {                                     \
         if (pos >= muslen) goto fail;        \
