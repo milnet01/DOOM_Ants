@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=734 -->
+<!-- ants-roadmap-id-high-water: DOOM=739 -->
 
 # Roadmap
 
@@ -12618,7 +12618,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0694] **Full review batch 31: shader copies and long shader main functions.**
+- ✅ [DOOM-0694] **Full review batch 31: shader copies and long shader main functions.**
   Review type: Debt.
   Batch 31 of 43. 32 findings, and 2 earlier items.
   - mesh.frag:263 — This is 558 lines handling sky, id mapping, the HD
@@ -12663,6 +12663,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 27 fixed, 12 in part, 9 dismissed (already done, or only
+  two copies), queued rows filed as DOOM-0735 (hit struct for
+  shadeSurface and pathtrace's modes), DOOM-0736 (named buffer reads,
+  DOOM-0560's last copies) and DOOM-0737 (PEG_MID and relief). New
+  shared shader files: mesh_flags, mesh_push, mesh_vertex, view_depth,
+  sky_panorama; long shader functions split; marchFog's measurement
+  history moved to docs/history/pathtrace-measurements.md. Proof: every
+  Makefile shader variant compiled old and new, 19 byte-identical, 10
+  identical after ID/order normalising (a one-constant mutant caught),
+  the rest phi order or one De Morgan rewrite; shaderstats unchanged for
+  pathtrace.comp; -rtverify PASS both (fog off); make, make test green
+  on master. Ledger: DOOM-0694-close.md (local).
   **Layman:** Share repeated graphics-card code and break up the longest shader programs.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -12923,7 +12935,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0700] **Full review batch 37: gameplay readability: movement, map utilities, setup, bot.**
+- ✅ [DOOM-0700] **Full review batch 37: gameplay readability: movement, map utilities, setup, bot.**
   Review type: Debt.
   Batch 37 of 43. 26 findings, plus 3 merged duplicates.
   - bot_play.c:377 — BOT_Think is 168 lines: fight, fetch, explore
@@ -12960,6 +12972,15 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Re-verify each finding against current source before fixing
     (close-findings § 2); details in
     docs/private/full-review-2026-11-28/ledger/ (local only).
+  2026-12-12: 26 fixed, 1 dismissed (the three line-side tests differ in
+  precision on purpose), 2 queued as the P_LoadThings break bug and the
+  bot's off-by-one report (filed beside this). Long functions split (bot
+  tic, P_PlayerThink, P_LoadNodes, REJECT load); P_SlideMove and
+  PTR_ShootTraverse lose their gotos; sight and aim stop sharing slope
+  globals; dead viewz lines in P_CalcHeight removed (DOOM-0364's Classic
+  behaviour kept). Proof: per-tic playsim hash identical over 15 demos
+  (mutant caught); bot runs on six maps identical; make, make test
+  green. Ledger: DOOM-0700-close.md (local).
   **Layman:** Make the movement, map-loading and test-bot code easier to follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -16198,7 +16219,7 @@ defect visible before a player finds it.
   Source: review-readability 2026-11-04, lanes 1 and 2 (duplication).
   Lanes: renderer.
 
-- 📋 [DOOM-0560] **Shader copies a fix must reach in every place: shadow rays, the POM march, the vertex stride, material ids, sky fog, the sky panorama and the de-tile blend.**
+- ✅ [DOOM-0560] **Shader copies a fix must reach in every place: shadow rays, the POM march, the vertex stride, material ids, sky fog, the sky panorama and the de-tile blend.**
   Remedies unverified; grade in brackets.
   - pathtrace.comp:496-501 and 526-531 [MEDIUM]: muzzleFlashDelta and
     flashlightDelta write their shadow ray by hand and skip occluded()'s
@@ -16228,6 +16249,7 @@ defect visible before a player finds it.
     This is the muzzle-flash shadow ray (lines 541-547). Placed in
     DOOM-0694 (full-review batch 31 of 43); do it in that batch's
     session.
+  2026-12-12: closed in DOOM-0694 in part; the rest is DOOM-0736.
   **Layman:** The graphics-card programs repeat the same maths in several places, and some copies have already drifted apart.
   Kind: refactor.
   Source: review-readability 2026-11-04, lane 3 (duplication).
@@ -16354,7 +16376,7 @@ defect visible before a player finds it.
   Source: review-readability 2026-11-04, lane 3 (stale comments).
   Lanes: shaders.
 
-- 📋 [DOOM-0564] **Names that mislead and special cases nobody wrote down, across the renderer and its shaders.**
+- ✅ [DOOM-0564] **Names that mislead and special cases nobody wrote down, across the renderer and its shaders.**
   Remedies unverified; grade in brackets.
   Names:
   - r_vulkan.cpp:6702 [LOW]: kHdV1Maps holds all seven maps; 'V1' made
@@ -16385,6 +16407,9 @@ defect visible before a player finds it.
   queued: user chose fix later 2026-11-04.
   Placed in DOOM-0694 (full-review batch 31 of 43); do it in that
     batch's session.
+  2026-12-12: closed in DOOM-0694; the PEG_MID question is DOOM-0737.
+  The identifiers named above are now kHdMaps, CreatePassDescriptorSets
+  and named misc fields.
   **Layman:** Some names say less or more than the code does, and some odd rules have no note saying why, so the next change could break them.
   Kind: refactor.
   Source: review-readability 2026-11-04, lanes 1-3 (names, unstated special cases).
@@ -16850,6 +16875,61 @@ defect visible before a player finds it.
   **Layman:** Tidy the code that releases the graphics card's memory when the game closes.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
+
+- 📋 [DOOM-0735] **Pass a surface-hit struct to the shaders' shading functions instead of two dozen loose arguments.**
+  shadeSurface (mesh.frag) takes 24 parameters, and pathtrace.comp's
+  modes 4 and 6 and its sky branches each need about 19 inputs, so
+  none can be split out of main. One hit struct unblocks all three
+  (DOOM-0694 rows 98, 95, 112). specular_test and bounds_wiring_test
+  read shadeSurface's arguments by position, and the light-grid walk's
+  weapon guards in main; rewrite those checks to read the struct's
+  fields. Prove with ab_capture (same-build control pair) and
+  shaderstats VGPRs unchanged.
+  **Layman:** Tidy the longest lighting code on the graphics card so it is easier to change.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
+
+- 📋 [DOOM-0736] **Name the shader vertex-buffer and probe reads, and share DOOM-0560's last shader copies.**
+  DOOM-0694 rows 93/94: pathtrace.comp main reads UVs, normals,
+  positions and the probe SH coefficients by bare offsets; the named
+  form changes the SPIR-V, so it needs ab_capture and shaderstats, not
+  the byte check. DOOM-0560 remainders: the material-id rule written
+  out in mode 3 and in bake.comp; the sky fog in-scatter line twice;
+  one body for the detile blend; the POM step loop twice (each reads a
+  different height map, so share it with the map as a parameter).
+  **Layman:** Tidy repeated pieces of the graphics-card code so a fix lands everywhere at once.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
+
+- 📋 [DOOM-0737] **Find out why middle-pegged walls get no wall relief, and say so in the code.**
+  DOOM-0541 (2426ea5) excludes PEG_MID walls from relief in r_mesh.c
+  with no recorded reason, and DOOM-0564 asked for a comment. Try
+  relief on a PEG_MID wall (a two-sided midtexture: grates, windows)
+  in a capture: if it breaks, the comment says how; if it doesn't, the
+  exclusion may be dropped.
+  **Layman:** Some see-through walls, like grates, never get the raised-surface effect; find out whether that is on purpose.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
+
+- 📋 [DOOM-0738] **On a DOOM 1 game, a map's things after its first DOOM II-only monster are never loaded.**
+  P_LoadThings breaks out of its loop at the first DOOM II thing type
+  when the IWAD is DOOM 1, so every later thing (monsters, items, the
+  player starts) is dropped, not just the DOOM II ones. id's 1997 bug;
+  the fix is continue, not break. Demos of such maps would play
+  differently; the user's 2026-11-28 ruling is to fix vanilla bugs.
+  Prove with a fixture PWAD holding a DOOM II monster before an item:
+  old drops the item, new keeps it. DOOM-0700 row 327.
+  **Layman:** A custom map made for DOOM II, played with DOOM 1, loses everything placed after the first DOOM II-only monster.
+  Kind: fix.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0700).
+
+- 📋 [DOOM-0739] **The test bot's report counts one more tic than its run length.**
+  bot_play.c's report tic count runs one past the -bot run length. The
+  capture scripts read that text, so fix the count and their parsing
+  together. DOOM-0700 row 310; for now a comment explains the extra tic.
+  **Layman:** The automatic test player's report is off by one step, which only matters to the test scripts.
+  Kind: fix.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0700).
 
 ## 0.11.0 — The frame budget
 
