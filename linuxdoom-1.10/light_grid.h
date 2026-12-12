@@ -105,6 +105,43 @@ struct ListStats {
 
 struct KeepAll { bool operator()(size_t, uint32_t) const { return true; } };
 
+// The cells light i's range reaches, in row-major order, that keep(cell, light) allows:
+// fn(cell, ix, iy) for each. A cell is reached when its box is within the range.
+template <class Keep, class Fn>
+inline void ForCellsInRange(const Grid& g, const Light2D* L, int i, const Keep& keep, Fn&& fn)
+{
+    const float R = L[i].range;
+    if (!(R > 0.0f)) return;
+    // The cells whose box can be within R: centres within R + half a cell.
+    const float reach = R + 0.5f * g.cell;
+    const int x0 = std::max(0,       (int)std::floor((L[i].x - reach - g.ox) / g.cell));
+    const int x1 = std::min(g.w - 1, (int)std::ceil ((L[i].x + reach - g.ox) / g.cell));
+    const int y0 = std::max(0,       (int)std::floor((L[i].y - reach - g.oy) / g.cell));
+    const int y1 = std::min(g.h - 1, (int)std::ceil ((L[i].y + reach - g.oy) / g.cell));
+    for (int iy = y0; iy <= y1; iy++)
+    for (int ix = x0; ix <= x1; ix++)
+        if (BoxDist(g, ix, iy, L[i].x, L[i].y) < R && keep((size_t)iy * g.w + ix, (uint32_t)i))
+            fn((size_t)iy * g.w + ix, ix, iy);
+}
+
+// A capped cell's cut (spec INV-3): of the cnt lights in l[], keep the keepN whose window
+// is largest at the cell's nearest point, written back to l[0..keepN) in light order, as an
+// uncapped cell keeps them. `rank` is scratch.
+inline void KeepLargestWindows(const Grid& g, const Light2D* L, int ix, int iy, uint32_t* l,
+                               uint32_t cnt, uint32_t keepN,
+                               std::vector<std::pair<float, uint32_t>>& rank)
+{
+    rank.clear();
+    for (uint32_t k = 0; k < cnt; k++)
+        rank.emplace_back(RasterWindow(BoxDist(g, ix, iy, L[l[k]].x, L[l[k]].y), L[l[k]].range), l[k]);
+    std::stable_sort(rank.begin(), rank.end(),
+                     [](const std::pair<float, uint32_t>& a,
+                        const std::pair<float, uint32_t>& b) { return a.first > b.first; });
+    rank.resize(keepN);
+    for (uint32_t k = 0; k < keepN; k++) l[k] = rank[k].second;
+    std::sort(l, l + keepN);
+}
+
 // Fill `cells` with two words per cell, cells in row-major order: the cell's first entry
 // in `idx` and its count; `idx` holds the lists end to end. A cell lists every light whose range reaches its box, in light order. A cell over
 // the cap keeps the cap lights whose window is largest at the cell's nearest point and
@@ -124,20 +161,7 @@ inline ListStats BuildCellLists(const Grid& g, const Light2D* L, int n, uint32_t
 
     std::vector<std::vector<uint32_t>> lists(cells);
     for (int i = 0; i < n; i++)
-    {
-        const float R = L[i].range;
-        if (!(R > 0.0f)) continue;
-        // The cells whose box can be within R: centres within R + half a cell.
-        const float reach = R + 0.5f * g.cell;
-        const int x0 = std::max(0,       (int)std::floor((L[i].x - reach - g.ox) / g.cell));
-        const int x1 = std::min(g.w - 1, (int)std::ceil ((L[i].x + reach - g.ox) / g.cell));
-        const int y0 = std::max(0,       (int)std::floor((L[i].y - reach - g.oy) / g.cell));
-        const int y1 = std::min(g.h - 1, (int)std::ceil ((L[i].y + reach - g.oy) / g.cell));
-        for (int iy = y0; iy <= y1; iy++)
-        for (int ix = x0; ix <= x1; ix++)
-            if (BoxDist(g, ix, iy, L[i].x, L[i].y) < R && keep((size_t)iy * g.w + ix, (uint32_t)i))
-                lists[(size_t)iy * g.w + ix].push_back((uint32_t)i);
-    }
+        ForCellsInRange(g, L, i, keep, [&](size_t c, int, int) { lists[c].push_back((uint32_t)i); });
 
     std::vector<std::pair<float, uint32_t>> rank;
     for (size_t c = 0; c < cells; c++)
@@ -148,16 +172,8 @@ inline ListStats BuildCellLists(const Grid& g, const Light2D* L, int n, uint32_t
         {
             st.overflow++;
             const int ix = (int)(c % (size_t)g.w), iy = (int)(c / (size_t)g.w);
-            rank.clear();
-            for (uint32_t i : l)
-                rank.emplace_back(RasterWindow(BoxDist(g, ix, iy, L[i].x, L[i].y), L[i].range), i);
-            std::stable_sort(rank.begin(), rank.end(),
-                             [](const std::pair<float, uint32_t>& a,
-                                const std::pair<float, uint32_t>& b) { return a.first > b.first; });
-            rank.resize(cap);
-            l.clear();
-            for (const auto& r : rank) l.push_back(r.second);
-            std::sort(l.begin(), l.end());     // light order, as an uncapped cell keeps
+            KeepLargestWindows(g, L, ix, iy, l.data(), (uint32_t)l.size(), cap, rank);
+            l.resize(cap);
         }
         cellsOut[2 * c]     = (uint32_t)idx.size();
         cellsOut[2 * c + 1] = (uint32_t)l.size();
@@ -193,25 +209,12 @@ inline ListStats BuildDynLists(const Grid& g, const Light2D* L, int n,
         return st;
 
     // Pass 1: count per cell (in cells[2c+1]) and remember which cells were touched.
-    auto forCells = [&](int i, auto&& fn) {
-        const float R = L[i].range;
-        if (!(R > 0.0f)) return;
-        const float reach = R + 0.5f * g.cell;
-        const int x0 = std::max(0,       (int)std::floor((L[i].x - reach - g.ox) / g.cell));
-        const int x1 = std::min(g.w - 1, (int)std::ceil ((L[i].x + reach - g.ox) / g.cell));
-        const int y0 = std::max(0,       (int)std::floor((L[i].y - reach - g.oy) / g.cell));
-        const int y1 = std::min(g.h - 1, (int)std::ceil ((L[i].y + reach - g.oy) / g.cell));
-        for (int iy = y0; iy <= y1; iy++)
-        for (int ix = x0; ix <= x1; ix++)
-            if (BoxDist(g, ix, iy, L[i].x, L[i].y) < R && keep((size_t)iy * g.w + ix, (uint32_t)i))
-                fn((size_t)iy * g.w + ix, ix, iy);
-    };
     // Each passing (cell, light) pair is kept in visit order, so pass 2 fills from them
     // without running the range test and keep() a second time (DOOM-0679).
     static std::vector<uint32_t> pairs;
     pairs.clear();
     for (int i = 0; i < n; i++)
-        forCells(i, [&](size_t c, int, int) {
+        ForCellsInRange(g, L, i, keep, [&](size_t c, int, int) {
             if (cells[2 * c + 1]++ == 0) touched.push_back((uint32_t)c);
             pairs.push_back((uint32_t)c);
             pairs.push_back((uint32_t)i);
@@ -246,16 +249,7 @@ inline ListStats BuildDynLists(const Grid& g, const Light2D* L, int n,
         if (cnt <= room) continue;
         st.overflow++;
         const int ix = (int)(c % (uint32_t)g.w), iy = (int)(c / (uint32_t)g.w);
-        uint32_t* l = &idx[cells[2 * c]];
-        rank.clear();
-        for (uint32_t k = 0; k < cnt; k++)
-            rank.emplace_back(RasterWindow(BoxDist(g, ix, iy, L[l[k]].x, L[l[k]].y), L[l[k]].range), l[k]);
-        std::stable_sort(rank.begin(), rank.end(),
-                         [](const std::pair<float, uint32_t>& a,
-                            const std::pair<float, uint32_t>& b) { return a.first > b.first; });
-        rank.resize(room);
-        for (uint32_t k = 0; k < room; k++) l[k] = rank[k].second;
-        std::sort(l, l + room);
+        KeepLargestWindows(g, L, ix, iy, &idx[cells[2 * c]], cnt, room, rank);
         cnt = room;
     }
     return st;
@@ -729,7 +723,7 @@ inline ListStats BuildNeeCellLists(const Grid& g, const float* cx, const float* 
             const size_t cell = (size_t)iy * g.w + ix;
             if (inBlock > st.worst) { st.worst = inBlock; st.worstCell = cell; }
             if (inBlock > cap) st.overflow++;
-            const float bx = g.ox + ix * g.cell, byc = g.oy + iy * g.cell;
+            const float cellX = g.ox + ix * g.cell, cellY = g.oy + iy * g.cell;   // the cell's centre
             l.clear();
             for (const auto& o : order)
             {
@@ -738,8 +732,8 @@ inline ListStats BuildNeeCellLists(const Grid& g, const float* cx, const float* 
                 // worst beats that bound, nothing later gets in.
                 if (l.size() >= cap && o.first < l.front().first) break;
                 const uint32_t c = o.second;
-                const float dx = std::max(std::fabs(cx[c] - bx) - hc, 0.0f);
-                const float dy = std::max(std::fabs(cy[c] - byc) - hc, 0.0f);
+                const float dx = std::max(std::fabs(cx[c] - cellX) - hc, 0.0f);
+                const float dy = std::max(std::fabs(cy[c] - cellY) - hc, 0.0f);
                 const float d2 = dx * dx + dy * dy;
                 if (!(d2 < range2)) continue;
                 const std::pair<float, uint32_t> e((float)(power[c] / std::max(d2, near2)), c);

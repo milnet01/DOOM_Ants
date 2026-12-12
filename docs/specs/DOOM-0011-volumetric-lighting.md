@@ -1469,7 +1469,7 @@ colour-frozen.
     full). This spec deliberately stays within the free lanes and does **not** add
     `misc7`, leaving that headroom for the future.
   - The fog lanes sit **beyond the 184-byte `-rtverify` prefix**
-    (`static_assert(sizeof(RtPC)==184)`, `r_vulkan.cpp` `RB_RtVerify`, which stops before
+    (`static_assert(kRtVerifyPushBytes == 184)`, `r_vulkan.cpp`; `RB_RtVerify` stops before
     `misc6`), so **`-rtverify` is unaffected** (INV-7).
 - **New `rb_view_t` field for the hell flag.** `rb_view_t` (`r_mesh.h:265-273`)
   currently carries only `x,y,z,angle,extralight,skytexnum`. Add one field

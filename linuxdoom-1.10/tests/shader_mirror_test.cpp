@@ -26,6 +26,10 @@
 //     formulas/fixed_colormap.glsl, and RB_INVERSECOLORMAP against p_user.c's
 //     INVERSECOLORMAP (DOOM-0455 INV-2). A mismatch shows the wrong powerup, or
 //     none, in the 3D views.
+//   - DOOM-0693: the fog torch list's softening radius, pt_common.glsl's kTorchSoftR2
+//     against BuildFogLightGrid's kSoftR2 in r_vulkan.cpp. Both are written r * r and
+//     the scrape reads the first factor. A mismatch ranks the fog's torches by a
+//     different curve than the shader draws them with.
 //   - DOOM-0273 INV-10: the members of the RT push block (pathtrace.comp's PC
 //     against r_vulkan.cpp's RtPushConstants) end misc6, misc7 on both sides, and
 //     ShadowUbo (mesh.frag) and ShadowUboData (r_vulkan.cpp) are lightVP, flags, hd,
@@ -259,6 +263,14 @@ int main()
     // DOOM-0642 B6: the rasterised muzzle flash stands where the traced one does.
     same(pt, "MUZZLE_FORWARD", vk, "MUZZLE_FORWARD");
     same(pt, "MUZZLE_DROP",    vk, "MUZZLE_DROP");
+    // DOOM-0693: the fog torch softening radius.
+    {
+        // From the declaration on: a comment above it also writes "kTorchSoftR2 =".
+        const std::string ptc = slurp(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
+        const size_t decl = ptc.find("const float kTorchSoftR2");
+        check(decl != std::string::npos, "pt_common.glsl still declares kTorchSoftR2");
+        same(decl == std::string::npos ? std::string() : ptc.substr(decl), "kTorchSoftR2", vk, "kSoftR2");
+    }
     const auto glslPc = members(pt, "layout(push_constant) uniform PC");
     const auto cPc    = members(vk, "struct RtPushConstants");
     std::printf("  [INV-10] PC tail: glsl \"%s\" c \"%s\"\n",

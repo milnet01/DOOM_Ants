@@ -711,7 +711,7 @@ that gets forgotten.** Each dispatch reads the previous one's output, so
 extract → blurH → blurV needs a `GENERAL` (compute write) →
 `SHADER_READ_ONLY_OPTIMAL` (sampled read) transition plus an execution
 dependency at each hop, and `bloomImage[2]` ends the chain in
-`SHADER_READ_ONLY_OPTIMAL` for the combine. The existing `svgfBarrier()` helper
+`SHADER_READ_ONLY_OPTIMAL` for the combine. The existing `SvgfBarrier()` helper
 is the idiom to follow.
 
 **And each dispatch needs the RETURN transition on the image it writes**, back to

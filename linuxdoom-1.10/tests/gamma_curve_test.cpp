@@ -79,8 +79,8 @@ int main()
     const std::string vk = slurp(std::string(DOOM_TESTS_ROOT) + "/r_vulkan.cpp");
     const size_t present = vk.find("extern \"C\" void RB_Vulkan_Present(void)");
     const size_t call = vk.find("RecordGamma(idx);", present);
-    const size_t shot = vk.find("DOOM-0294 developer screenshot", present);
-    const size_t branch = vk.find("end of the non-RT (raster) recording branch", present);
+    const size_t shot = vk.find("RecordDevShot(idx)", present);
+    const size_t branch = vk.find("RecordRasterFrame(idx, drawOverlay);", present);
     check(present != std::string::npos && call != std::string::npos, "Present records the pass");
     check(branch < call, "the pass comes after both recording branches");
     check(shot != std::string::npos && call < shot, "the pass comes before the developer shot");

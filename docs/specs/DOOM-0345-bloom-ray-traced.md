@@ -421,7 +421,7 @@ the menu and a render-res allocation would have to be recreated mid-play.
 
 **Barriers between the passes — and the hops are not all the same kind.** Each
 pass reads the previous one's output, so every hop needs an execution and memory
-dependency, and the existing `svgfBarrier()` helper is the idiom. The **layout**
+dependency, and the existing `SvgfBarrier()` helper is the idiom. The **layout**
 differs by image, and stating one rule for the whole chain gets it wrong:
 
 - **`rtHdrImage` stays in `GENERAL` for its whole life.** Its usage is STORAGE

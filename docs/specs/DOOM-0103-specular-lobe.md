@@ -154,8 +154,8 @@ block, so the setting is an argument.
 - Modes 4 and 6 (`pathtrace.comp`): `pc.misc7.y` and `h.mc.flags`. Where a
   goo stain takes the sheen (`wetOn()` and `h.gooWet > 0`), the setting
   passed is 0, so a puddle is not doubled either.
-- Mode 5: the constant 1 and `ctrl[id].flags`. Its push block, `RtPC`, is
-  184 bytes and does not reach `misc7`.
+- Mode 5: the constant 1 and `ctrl[id].flags`. It pushes only the first
+  `kRtVerifyPushBytes` (184) of `RtPushConstants` and does not reach `misc7`.
 - `bake.comp`: 0 for both.
 
 `shadeSurface`, `directNEEVerify` and `directAllLights` take the two values

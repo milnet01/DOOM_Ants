@@ -1504,6 +1504,22 @@ static int RenderScalePct()
 }
 
 // DOOM-0596: Dynamic needs each frame's GPU time, so it keeps the DOOM-0090 timestamps on.
+// The GPU timer slots (DOOM-0090). Each holds the time stamped as a phase ENDS, so a
+// phase's time is its slot minus the slot before it in frame order. Both paths share the
+// pool with different meanings; profRasterFrame says which one the last timed frame was.
+enum RasterTimerSlot : uint32_t {
+    TS_RASTER_START, TS_SHADOW_END, TS_SCENE_END, TS_SSAO_END, TS_BLOOM_END,
+    TS_COMPOSITE_END, TS_HUD_END, TS_RASTER_SLOTS
+};
+// The traced path's 5-9 split the span 2..3 (DOOM-0144, DOOM-0345), so in frame order
+// its slots run 0 1 2 5 6 7 8 9 3 4.
+enum TraceTimerSlot : uint32_t {
+    TS_TRACE_START, TS_SPRITES_END, TS_TRACE_END, TS_POST_END, TS_BLIT_END,
+    TS_TEMPORAL_END, TS_ATROUS_END, TS_SVGF_COMPOSITE_END, TS_RT_BLOOM_END, TS_TONEMAP_END,
+    TS_TRACE_SLOTS
+};
+static_assert(TS_TRACE_SLOTS == VulkanState::kGpuTimerSlots, "the traced path uses every slot");
+
 static bool GpuTimersWanted()
 {
     return (rb_profile || RL_Active() || DrsOn()) && g.gpuTimerPool;
@@ -3137,6 +3153,56 @@ static inline double CpuNowMs()
 // RtPushConstants struct RecordRtTrace fills must be the same number (DOOM-0669).
 static constexpr uint32_t kRtPushBytes = 256;
 
+// The megakernel's push block, member for member pathtrace.comp's PC. RecordRtTrace fills
+// it (FillRtPushConstants); RB_RtVerify fills and pushes only its first kRtVerifyPushBytes.
+struct RtPushConstants {
+    float    camPos[4];
+    float    camDir[4];
+    float    camRight[4];   // w = tan(hFov/2)
+    float    camUp[4];      // w = tan(vFov/2)
+    uint32_t misc[4];       // mode, width, height, numWall (flat-id offset)
+    uint32_t misc2[4];      // emitterCount, probeCount, muzzle-flash(z), flashlight(w)
+    // misc3..misc7: each lane is listed in docs/standards/renderer.md's push-constant table.
+    uint32_t misc3[4];      // x = seed base, y = spp, z = estimator (y, z: -rtverify only), w = SVGF parity
+    uint32_t misc4[4];      // x = sprite material base, y = omniStart, z = REJECT numSectors, w = sky texnum
+    uint32_t misc5[4];      // x = grime id, y = de-tile quality, z = dirt id, w = filth on
+    uint64_t vertsAddr;
+    uint64_t emitAddr;      // step-3b emitter list (0 if none)
+    uint64_t matEmisAddr;   // per-material Le table
+    uint64_t probeAddr;     // step-4 GI probe cache (0 if none)
+    uint64_t triSsAddr;     // per-triangle subsector id (0 if none)
+    uint64_t spriteVertsAddr; // DOOM-0100: per-frame billboard verts (0 if none)
+    uint64_t subSecAddr;      // DOOM-0119: subsector -> sector (0 if cull off)
+    uint64_t emitSecAddr;     // DOOM-0119: per-emitter sector (0 if cull off)
+    uint64_t rejectAddr;      // DOOM-0119: REJECT bitmatrix words (0 if cull off)
+    // DOOM-0183: ripple time + wet toggle. std430 aligns a uvec4 to 16 bytes, so the
+    // shader places misc6 at offset 224 (padded from the 216-byte tail) — mirror that
+    // pad here or the GLSL block and this struct disagree (INV-6). Appended AFTER the
+    // 184-byte -rtverify prefix, so verify is unaffected; stays within the 256-byte limit.
+    // DOOM-0011: the outdoor fog layer's base altitude (bit-cast float, world units,
+    // from RB_BuildLevelMesh). It lives in the FIRST of the two pad words the misc6
+    // alignment already forced, so it adds no bytes and -rtverify's 184-byte prefix is
+    // untouched.
+    uint32_t fogFloorZ;
+    // DOOM-0300: this level's wisp drift heading (bit-cast float, radians, from
+    // RB_BuildLevelMesh). Takes the SECOND of those two pad words -- misc6 is full --
+    // so it adds no bytes and the 184-byte -rtverify prefix is untouched.
+    uint32_t wispAngle;       // (with fogFloorZ, pads rejectAddr's 216 tail to 224)
+    uint32_t misc6[4];        // x = ripple time (float bits, seconds); y = bit 0 wet toggle, bit 1 -sourcedlight, bit 2 glow off;
+                              // z = fog strength (rb_fog 0..3, DOOM-0011); w = hell-haze (L4)
+    uint32_t misc7[4];        // DOOM-0273: x = surface detail (SurfaceDetailLane); y = the
+                              // DOOM-0103 specular setting (SpecularLane); z = surface-map base
+                              // (RB_MaterialCount()); w = HD mip bias, BIT-CAST float
+                              // (DOOM-0598). 256 bytes, the device limit.
+};
+static_assert(sizeof(RtPushConstants) == kRtPushBytes, "RT push-constant layout must match the shader and the pipeline's range");
+static_assert(offsetof(RtPushConstants, misc7) == 240, "misc7 follows misc6, as in pathtrace.comp");
+
+// -rtverify's mode 5 reads the members up to triSsAddr and no further, so RB_RtVerify
+// pushes that prefix alone. Members added after it leave -rtverify unaffected.
+static constexpr uint32_t kRtVerifyPushBytes = (uint32_t)offsetof(RtPushConstants, spriteVertsAddr);
+static_assert(kRtVerifyPushBytes == 184, "-rtverify's prefix ends after triSsAddr");
+
 // Move colour images (one mip, one layer) from UNDEFINED to GENERAL, discarding what
 // they held, recorded into cb. dstAccess and dstStages name what touches
 // them first, which is why the sites differ: a clear (TRANSFER_WRITE) where the caller
@@ -3219,8 +3285,8 @@ void CreateRtComputePipeline()
 
     CreateComputeSets(binds, 8, "rt", &g.rtDsLayout, &g.rtDsPool, { &g.rtDs });
 
-    // Push constant: RtPushConstants (laid out in RecordRtTrace, which static_asserts
-    // its size against kRtPushBytes — a short range silently drops the trailing fields).
+    // Push constant: RtPushConstants (declared with kRtPushBytes, which its size is
+    // static_asserted against — a short range silently drops the trailing fields).
     // RB_RtVerify's smaller push is a valid PREFIX of it. AT the 256-byte device limit.
     // Four sets: 0 = RT (TLAS + output image), 1 = the raster materials set
     // (g.dsLayout: PLAYPAL LUT + bindless material array), reused verbatim so the
@@ -9802,6 +9868,8 @@ void BuildSkyVis()
 // and again from RecordSeepRefresh once moving planes settle (DOOM-0296), after both the seep field (which owns the grid and its per-cell geometry) and the static
 // emitter set exist. Safe to call with neither: it uploads an empty grid, and the shader's
 // reach == 0 test then skips every slot, so the fog is exactly its pre-L3 self.
+// It also marks the DOOM-0651 sky-visibility map stale (g.skyVisStale), so
+// RecordSeepRefresh rebakes that on the same triggers; the empty-grid return above does not.
 void BuildFogLightGrid()
 {
     const rb_seep_t* f = g.seepField;
@@ -9825,11 +9893,11 @@ void BuildFogLightGrid()
     // equally there by construction, so the set changing between cells is a second-order
     // step rather than a seam. Phase is left out — it depends on the view ray, which the
     // bake does not have, and it is a per-sample factor common to every light anyway.
-    const float kSoftR2 = 32.0f * 32.0f;         // mirrors kTorchSoftR2 (pt_common.glsl)
+    const float kSoftR2 = 32.0f * 32.0f;         // kTorchSoftR2 in pt_common.glsl (shader_mirror_test)
     auto score = [&](const RbFogLight& L, float d2) -> float {
         const float r2 = L.reach * L.reach;
         if (d2 >= r2) return 0.0f;
-        const float win = 1.0f - (d2 / r2) * (d2 / r2);   // mirrors kTorchWindowPow = 2
+        const float win = 1.0f - (d2 / r2) * (d2 / r2);   // squared below, as torchInscatter does
         return L.lum * win * win / (d2 + kSoftR2);
     };
 
@@ -9988,6 +10056,76 @@ static void RecordPriorSubmitBarrier(VkCommandBuffer cb)
 // BuildEmitterList. The probe buffer lives in the card's memory; the last pass copies it
 // into a host-cached read buffer, whose host-read barrier makes the copy visible to the
 // map once that dispatch is waited on.
+// The bake's check on its own output (pf: the final probes, read back): per probe record,
+// the SH payload (floats 4..15) counted for finiteness and non-zero energy, the mean DC
+// (l=0) irradiance summed, and the INV-4 AMBIENT bound (below) taken.
+struct ProbeScan {
+    int      nonFinite = 0, nonZero = 0, invalid = 0;
+    double   dcSum[3] = { 0, 0, 0 };
+    float    giMax = 0.0f, giProbePos[3] = { 0, 0, 0 };
+    uint32_t giMaxProbe = 0;
+};
+
+static ProbeScan ScanProbeReadback(const float* pf)
+{
+    int   nonFinite = 0, nonZero = 0, invalid = 0;
+    double dcSum[3] = { 0, 0, 0 };
+    const size_t rec0 = lgrid::ProbeRecBase(g.probeLattice);
+    // DOOM-0331 §10 Q5 — the map's AMBIENT ceiling, which INV-4's ramp start has to clear.
+    // mesh.frag writes AMBIENT = albedo * sect + GI_BOUNCE_STRENGTH * albedo *
+    // giIrradianceAt(pos, n), a convex blend of probes, so with albedo <= 1 (paletted art) and sect <=
+    // BASE_SECTOR_DIM (0.75), map-wide
+    //     AMBIENT <= 0.75 + GI_BOUNCE_STRENGTH * max over probes and normals of giEvalSH()
+    // and that second term is a closed form of the SH-L1 payload already mapped here, so
+    // the bound costs one pass over data the finiteness scan is walking anyway. It is a
+    // BOUND, not a sample: taken per channel independently and over every normal DOOM can
+    // present -- horizontal for walls, +-Z for flats -- so it cannot read low. §4.2 called
+    // this ceiling "not arithmetic"; this is the arithmetic, and a map whose number rises
+    // above a preset's ramp start is the retune signal §10 Q5 wrote the branch for.
+    float giMax = 0.0f, giProbePos[3] = { 0, 0, 0 };
+    uint32_t giMaxProbe = 0;
+    const float kY00 = 0.282095f, kL1 = (2.0f / 3.0f) * 0.488603f;
+    for (uint32_t i = 0; i < g.probeCount; i++)
+    {
+        const float* r  = &pf[rec0 + (size_t)i * lgrid::PROBE_REC];
+        if (r[3] == 0.0f) { invalid++; continue; }             // inside solid map
+        const float* sh = r + 4;                               // 12 SH floats
+        for (int k = 0; k < 12; k++)
+        {
+            if (!std::isfinite(sh[k]))      nonFinite++;
+            else if (sh[k] != 0.0f)         nonZero++;
+        }
+        // DC term per channel (sh[0], sh[4], sh[8]) * Y00 = average radiance.
+        dcSum[0] += sh[0] * 0.282095; dcSum[1] += sh[4] * 0.282095; dcSum[2] += sh[8] * 0.282095;
+
+        // Per channel: basis order is 1<-n.y, 2<-n.z, 3<-n.x (giEvalSH()). A horizontal
+        // normal maximises sqrt(c1^2 + c3^2); a flat's normal maximises |c2|. giEvalSH
+        // clamps its result to >= 0, so a negative lobe cannot lower the ceiling either.
+        for (int c = 0; c < 3; c++)
+        {
+            const float* q = &sh[c * 4];
+            if (!std::isfinite(q[0]) || !std::isfinite(q[1])
+                || !std::isfinite(q[2]) || !std::isfinite(q[3]))
+                continue;
+            float dc    = q[0] * kY00;
+            float horiz = dc + kL1 * sqrtf(q[1] * q[1] + q[3] * q[3]);
+            float vert  = dc + kL1 * fabsf(q[2]);
+            float m     = fmaxf(horiz, vert);
+            if (m > giMax)
+            {
+                giMax = m; giMaxProbe = i;
+                const float* pos = r;
+                giProbePos[0] = pos[0]; giProbePos[1] = pos[1]; giProbePos[2] = pos[2];
+            }
+        }
+    }
+    ProbeScan out;
+    out.nonFinite = nonFinite; out.nonZero = nonZero; out.invalid = invalid;
+    for (int c = 0; c < 3; c++) { out.dcSum[c] = dcSum[c]; out.giProbePos[c] = giProbePos[c]; }
+    out.giMax = giMax; out.giMaxProbe = giMaxProbe;
+    return out;
+}
+
 void RunGiBake()
 {
     if (!g.rtEnabled || g.probeBuf == VK_NULL_HANDLE || g.probeCount == 0 ||
@@ -10130,65 +10268,19 @@ void RunGiBake()
     FinalizeEmitters(nullptr, nullptr);   // the static set again, as the callers left it
     // After an odd bounce count the final pass wrote g.probeBuf — readback below.
 
-    // Verify: scan the final SH payload (floats 4..15 of each record) for
-    // finiteness and non-zero energy, and report the mean DC (l=0) irradiance.
+    // Verify: scan the final probes (ScanProbeReadback) and report what they hold.
     void* mapped = nullptr;
     Check(vkMapMemory(g.device, readMem, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory(probeReadback)");
     const float* pf = (const float*)mapped;
-    int   nonFinite = 0, nonZero = 0, invalid = 0;
-    double dcSum[3] = { 0, 0, 0 };
-    const size_t rec0 = lgrid::ProbeRecBase(g.probeLattice);
-    // DOOM-0331 §10 Q5 — the map's AMBIENT ceiling, which INV-4's ramp start has to clear.
-    // mesh.frag writes AMBIENT = albedo * sect + GI_BOUNCE_STRENGTH * albedo *
-    // giIrradianceAt(pos, n), a convex blend of probes, so with albedo <= 1 (paletted art) and sect <=
-    // BASE_SECTOR_DIM (0.75), map-wide
-    //     AMBIENT <= 0.75 + GI_BOUNCE_STRENGTH * max over probes and normals of giEvalSH()
-    // and that second term is a closed form of the SH-L1 payload already mapped here, so
-    // the bound costs one pass over data the finiteness scan is walking anyway. It is a
-    // BOUND, not a sample: taken per channel independently and over every normal DOOM can
-    // present -- horizontal for walls, +-Z for flats -- so it cannot read low. §4.2 called
-    // this ceiling "not arithmetic"; this is the arithmetic, and a map whose number rises
-    // above a preset's ramp start is the retune signal §10 Q5 wrote the branch for.
-    float giMax = 0.0f, giProbePos[3] = { 0, 0, 0 };
-    uint32_t giMaxProbe = 0;
-    const float kY00 = 0.282095f, kL1 = (2.0f / 3.0f) * 0.488603f;
-    for (uint32_t i = 0; i < g.probeCount; i++)
-    {
-        const float* r  = &pf[rec0 + (size_t)i * lgrid::PROBE_REC];
-        if (r[3] == 0.0f) { invalid++; continue; }             // inside solid map
-        const float* sh = r + 4;                               // 12 SH floats
-        for (int k = 0; k < 12; k++)
-        {
-            if (!std::isfinite(sh[k]))      nonFinite++;
-            else if (sh[k] != 0.0f)         nonZero++;
-        }
-        // DC term per channel (sh[0], sh[4], sh[8]) * Y00 = average radiance.
-        dcSum[0] += sh[0] * 0.282095; dcSum[1] += sh[4] * 0.282095; dcSum[2] += sh[8] * 0.282095;
-
-        // Per channel: basis order is 1<-n.y, 2<-n.z, 3<-n.x (giEvalSH()). A horizontal
-        // normal maximises sqrt(c1^2 + c3^2); a flat's normal maximises |c2|. giEvalSH
-        // clamps its result to >= 0, so a negative lobe cannot lower the ceiling either.
-        for (int c = 0; c < 3; c++)
-        {
-            const float* q = &sh[c * 4];
-            if (!std::isfinite(q[0]) || !std::isfinite(q[1])
-                || !std::isfinite(q[2]) || !std::isfinite(q[3]))
-                continue;
-            float dc    = q[0] * kY00;
-            float horiz = dc + kL1 * sqrtf(q[1] * q[1] + q[3] * q[3]);
-            float vert  = dc + kL1 * fabsf(q[2]);
-            float m     = fmaxf(horiz, vert);
-            if (m > giMax)
-            {
-                giMax = m; giMaxProbe = i;
-                const float* pos = r;
-                giProbePos[0] = pos[0]; giProbePos[1] = pos[1]; giProbePos[2] = pos[2];
-            }
-        }
-    }
+    const ProbeScan scan = ScanProbeReadback(pf);
     vkUnmapMemory(g.device, readMem);
     vkDestroyBuffer(g.device, readBuf, nullptr);
     vkFreeMemory(g.device, readMem, nullptr);
+    const int      invalid = scan.invalid, nonFinite = scan.nonFinite, nonZero = scan.nonZero;
+    const double*  dcSum = scan.dcSum;
+    const float    giMax = scan.giMax;
+    const float*   giProbePos = scan.giProbePos;
+    const uint32_t giMaxProbe = scan.giMaxProbe;
     const double nValid = std::max((int)g.probeCount - invalid, 1);
     printf("RB_Vulkan: GI bake done (%d bounces, %.1f ms; passes %.0f/%.0f/%.0f ms) — %u probes, "
            "%d inside solid map, %d non-finite SH coeffs, %d non-zero; mean DC irradiance "
@@ -10232,20 +10324,8 @@ bool RB_RtVerify()
     // Same camera basis RecordRtTrace builds, so the verify view is what the player
     // sees at the trigger frame. mode 5 (verify accumulate) + the scene addresses.
     const float cc = std::cos(g.lastView.angle), ss = std::sin(g.lastView.angle);
-    struct RtPC {
-        float    camPos[4]; float camDir[4]; float camRight[4]; float camUp[4];
-        uint32_t misc[4]; uint32_t misc2[4]; uint32_t misc3[4];
-        // misc5 is pure padding for mode 5, but MUST be present so the buffer-address
-        // fields below land at the SAME push-constant offsets the shader reads them from. The
-        // megakernel reads pc.misc4.x (sprite id base, line 717), pc.misc4.y (omniStart,
-        // DOOM-0122) and dereferences pc.emit (line 736) in mode 5; without this padding
-        // those addresses shift 32 bytes and the NEE loop dereferences garbage (device-lost).
-        // (Latent since DOOM-0100 added misc4; DOOM-0179's misc5 widened it — fixed here so
-        // -rtverify matches the layout again.)
-        uint32_t misc4[4]; uint32_t misc5[4];
-        uint64_t vertsAddr, emitAddr, matEmisAddr, probeAddr, triSsAddr;
-    } pc = {};
-    static_assert(sizeof(RtPC) == 184, "verify push-constant layout must match the shader");
+    // Only the first kRtVerifyPushBytes are pushed; the rest stay zero.
+    RtPushConstants pc = {};
     pc.camPos[0] = g.lastView.x; pc.camPos[1] = g.lastView.y; pc.camPos[2] = g.lastView.z;
     pc.camDir[0] = cc;           pc.camDir[1] = ss;
     pc.camRight[0] = ss;         pc.camRight[1] = -cc;        pc.camRight[3] = 1.0f;
@@ -10305,7 +10385,7 @@ bool RB_RtVerify()
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, RtPipelineForMode(5u));
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
                                     g.rtPipeLayout, 0, 4, sets, 0, nullptr);
-            vkCmdPushConstants(cb, g.rtPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+            vkCmdPushConstants(cb, g.rtPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, kRtVerifyPushBytes, &pc);
             vkCmdDispatch(cb, (W + 7) / 8, (H + 7) / 8, 1);
             EndOneTime(cb);
         }
@@ -10431,12 +10511,9 @@ bool RB_RtVerify()
     return pass;
 }
 
-// Place this level's GI-bake probes (DOOM-0009 build step 4b-i, DOOM-0652 B3): a 3D
-// lattice over the seep field, uploaded with the SH payload zeroed —
-// the bake compute pass (4b-ii) fills it, the megakernel reads it (4c). Rebuilt
-// per level; no-op without RT. Both probe buffers live in the card's memory (DOOM-0652
-// B4); RunGiBake reads the result back through a separate host-cached copy.
-void BuildProbes()
+// Free the level's GI probe, per-triangle subsector, REJECT-cull and point-light buffers
+// and reset what describes them. BuildProbes starts with it; Shutdown frees the same set.
+static void DestroyProbeBuffers()
 {
     if (g.probeBuf)  { vkDestroyBuffer(g.device, g.probeBuf, nullptr);  g.probeBuf  = VK_NULL_HANDLE; }
     if (g.probeMem)  { vkFreeMemory(g.device, g.probeMem, nullptr);     g.probeMem  = VK_NULL_HANDLE; }
@@ -10461,6 +10538,160 @@ void BuildProbes()
     g.probeCount   = 0;
     g.probeLattice = {};
     g.numSectors = 0;
+}
+
+// DOOM-0652 B3/B5: this level's probe records into `rec` — the lattice header, the index,
+// one record per probe that lands in air, then the probes' polar wall maps — and sets
+// g.probeCount and g.probeLattice. Leaves `rec` empty (and the count 0) with no seep field
+// or no air. Layout: light_grid.h.
+static void BuildProbeRecords(std::vector<float>& rec)
+{
+    const rb_seep_t* f = g.seepField;
+    if (!f || f->w <= 0 || f->h <= 0 || !(f->cell > 0.0f))
+        return;
+    const double t0 = CpuNowMs();
+    // B5: the map's lines, their openings, and which cells each crosses.
+    const int nl = std::max(RB_LightWalls(nullptr, 0), 0);
+    std::vector<lgrid::Wall2D> walls((size_t)nl);
+    std::vector<float> gapLo((size_t)nl), gapHi((size_t)nl);
+    if (nl > 0)
+    {
+        RB_LightWalls(reinterpret_cast<rb_lwall_t*>(walls.data()), nl);
+        RB_LightWallGaps(gapLo.data(), gapHi.data(), nl);
+    }
+    lgrid::Grid gr;
+    gr.ox = f->originX; gr.oy = f->originY; gr.cell = f->cell; gr.w = f->w; gr.h = f->h;
+    std::vector<uint32_t> wallAt, wallIdx;
+    IndexWallsByCell(gr, walls, wallAt, wallIdx);
+    std::vector<uint32_t> cand, stamp((size_t)nl, 0u);
+    uint32_t tick = 0;
+
+    const size_t cols = (size_t)f->w * f->h;
+    std::vector<float> colF(cols, 0.0f), colC(cols, 0.0f), colX(cols), colY(cols);
+    float zmin = 1e30f, zmax = -1e30f;
+    int moved = 0;
+    for (int iy = 0; iy < f->h; iy++)
+        for (int ix = 0; ix < f->w; ix++)
+        {
+            const size_t c = (size_t)iy * f->w + ix;
+            colX[c] = f->originX + ix * f->cell;
+            colY[c] = f->originY + iy * f->cell;
+            float fz = 0.0f, cz = 0.0f;
+            // DOOM-0652 B4: the seep field's void test drops a column inside a wall or
+            // out past the map before any probe is baked there. The bake's back-hit
+            // flag stays for what this misses.
+            bool air = RB_SeepCellAir(f, ix, iy, &fz, &cz) && cz > fz;
+            // B5: a centre in a wall moves to an air sample of a 4 x 4 grid in the
+            // cell, so a corridor narrower than a cell gets probes of its own. The
+            // sample nearest the centre wins among those RB_PROBE_MARGIN clear of every
+            // blocking line, then among the rest: a probe hugging a wall sees the backs
+            // of its faces and the bake marks it inside solid map. A cell no line
+            // crosses is all void when its centre is.
+            if (!air && wallAt[c + 1] > wallAt[c])
+            {
+                GatherWalls(gr, wallAt, wallIdx, colX[c], colY[c], f->cell, stamp, tick, cand);
+                const float x0 = colX[c], y0 = colY[c];
+                float best = 1e30f;
+                for (int sy = 0; sy < 4; sy++)
+                    for (int sx = 0; sx < 4; sx++)
+                    {
+                        const float ox = ((float)sx - 1.5f) * 0.25f * f->cell;
+                        const float oy = ((float)sy - 1.5f) * 0.25f * f->cell;
+                        const float qx = x0 + ox, qy = y0 + oy;
+                        float sf = 0.0f, sc = 0.0f;
+                        float key = ox * ox + oy * oy;
+                        if (key < best && RB_PointAir(qx, qy, &sf, &sc) && sc > sf)
+                            for (uint32_t id : cand)
+                            {
+                                const lgrid::Wall2D& w = walls[id];
+                                if (w.kind != lgrid::LW_OPEN
+                                    && RB_SeepPointSegDist(qx, qy, w.x1, w.y1, w.x2, w.y2)
+                                           < lgrid::RB_PROBE_MARGIN)
+                                { key += 1e6f; break; }
+                            }
+                        if (key >= best || !(sc > sf))
+                            continue;
+                        best = key;
+                        fz = sf; cz = sc;
+                        colX[c] = qx;
+                        colY[c] = qy;
+                    }
+                air = best < 1e30f;
+                moved += air ? 1 : 0;
+            }
+            if (!air)
+                continue;
+            colF[c] = fz; colC[c] = cz;
+            zmin = std::min(zmin, fz); zmax = std::max(zmax, cz);
+        }
+    if (!(zmax > zmin))
+        return;
+    const lgrid::ProbeLattice L =
+        lgrid::MakeProbeLattice(f->originX, f->originY, f->cell, f->w, f->h, zmin, zmax);
+    rec.assign(lgrid::ProbeRecBase(L), -1.0f);
+    const float hdr[lgrid::PROBE_HDR] = { L.ox, L.oy, L.oz, L.cell, L.dz,
+                                          (float)L.nx, (float)L.ny, (float)L.nz };
+    std::copy(hdr, hdr + lgrid::PROBE_HDR, rec.begin());
+    uint32_t count = 0;
+    for (int iz = 0; iz < L.nz; iz++)
+        for (int iy = 0; iy < L.ny; iy++)
+            for (int ix = 0; ix < L.nx; ix++)
+            {
+                const size_t c = (size_t)iy * L.nx + ix;
+                const float  z = lgrid::ProbeLayerZ(L.oz + iz * L.dz, L.dz, colF[c], colC[c]);
+                if (std::isnan(z))
+                    continue;
+                rec[lgrid::PROBE_HDR + (size_t)iz * L.nx * L.ny + c] = (float)count++;
+                const size_t r = rec.size();
+                rec.resize(r + lgrid::PROBE_REC, 0.0f);   // SH and reach zeroed
+                rec[r + 0] = colX[c];
+                rec[r + 1] = colY[c];
+                rec[r + 2] = z;
+                rec[r + 3] = 1.0f;                         // valid until the bake says not
+                rec[r + lgrid::PROBE_MAP] = -1.0f;         // open across until B5's map
+            }
+    g.probeCount   = count;
+    g.probeLattice = L;
+
+    // B5: each probe's polar wall map, drawn from its own position and height, after the
+    // records. A probe with no wall in range stores none.
+    const float R = lgrid::RB_PROBE_POLAR_REACH * L.cell;
+    const size_t rec0 = lgrid::ProbeRecBase(L);
+    std::vector<float>    maps, m(lgrid::RB_PROBE_POLAR_BINS);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        float* r = &rec[rec0 + (size_t)i * lgrid::PROBE_REC];
+        GatherWalls(gr, wallAt, wallIdx, r[0], r[1], R, stamp, tick, cand);
+        if (!lgrid::BuildProbePolarMap(r[0], r[1], r[2], R, walls.data(), gapLo.data(),
+                                       gapHi.data(), cand.data(), (int)cand.size(), m.data()))
+            continue;
+        r[lgrid::PROBE_MAP] = (float)(rec.size() + maps.size());
+        maps.insert(maps.end(), m.begin(), m.end());
+    }
+    // A map start is a float index; past 2^24 floats it would round, so leave the maps
+    // out and every probe reads as open across (spec 5).
+    if (rec.size() + maps.size() >= lgrid::PROBE_FLOAT_LIMIT)
+    {
+        for (uint32_t i = 0; i < count; i++)
+            rec[rec0 + (size_t)i * lgrid::PROBE_REC + lgrid::PROBE_MAP] = -1.0f;
+        printf("RB_Vulkan: GI probes: %zu floats is past the map index limit; probe wall maps left out\n",
+               rec.size() + maps.size());
+        maps.clear();
+    }
+    const size_t nMaps = maps.size() / lgrid::RB_PROBE_POLAR_BINS;
+    rec.insert(rec.end(), maps.begin(), maps.end());
+    printf("RB_Vulkan: GI probes: %u on the lattice, %d void columns moved into air, %zu wall maps (%.1f ms)\n",
+           count, moved, nMaps, CpuNowMs() - t0);
+}
+
+// Place this level's GI-bake probes (DOOM-0009 build step 4b-i, DOOM-0652 B3): a 3D
+// lattice over the seep field, uploaded with the SH payload zeroed —
+// the bake compute pass (4b-ii) fills it, the megakernel reads it (4c). Rebuilt
+// per level; no-op without RT. Both probe buffers live in the card's memory (DOOM-0652
+// B4); RunGiBake reads the result back through a separate host-cached copy.
+void BuildProbes()
+{
+    DestroyProbeBuffers();
 
     if (!g.rtEnabled || !g.levelMesh)
         return;
@@ -10505,144 +10736,7 @@ void BuildProbes()
     // sector's air (lgrid::ProbeLayerZ); the bake marks a point that turns out to be inside
     // solid map invalid. Header, index, records and B5's polar maps: light_grid.h.
     std::vector<float> rec;
-    [&rec]() {
-        const rb_seep_t* f = g.seepField;
-        if (!f || f->w <= 0 || f->h <= 0 || !(f->cell > 0.0f))
-            return;
-        const double t0 = CpuNowMs();
-        // B5: the map's lines, their openings, and which cells each crosses.
-        const int nl = std::max(RB_LightWalls(nullptr, 0), 0);
-        std::vector<lgrid::Wall2D> walls((size_t)nl);
-        std::vector<float> gapLo((size_t)nl), gapHi((size_t)nl);
-        if (nl > 0)
-        {
-            RB_LightWalls(reinterpret_cast<rb_lwall_t*>(walls.data()), nl);
-            RB_LightWallGaps(gapLo.data(), gapHi.data(), nl);
-        }
-        lgrid::Grid gr;
-        gr.ox = f->originX; gr.oy = f->originY; gr.cell = f->cell; gr.w = f->w; gr.h = f->h;
-        std::vector<uint32_t> wallAt, wallIdx;
-        IndexWallsByCell(gr, walls, wallAt, wallIdx);
-        std::vector<uint32_t> cand, stamp((size_t)nl, 0u);
-        uint32_t tick = 0;
-
-        const size_t cols = (size_t)f->w * f->h;
-        std::vector<float> colF(cols, 0.0f), colC(cols, 0.0f), colX(cols), colY(cols);
-        float zmin = 1e30f, zmax = -1e30f;
-        int moved = 0;
-        for (int iy = 0; iy < f->h; iy++)
-            for (int ix = 0; ix < f->w; ix++)
-            {
-                const size_t c = (size_t)iy * f->w + ix;
-                colX[c] = f->originX + ix * f->cell;
-                colY[c] = f->originY + iy * f->cell;
-                float fz = 0.0f, cz = 0.0f;
-                // DOOM-0652 B4: the seep field's void test drops a column inside a wall or
-                // out past the map before any probe is baked there. The bake's back-hit
-                // flag stays for what this misses.
-                bool air = RB_SeepCellAir(f, ix, iy, &fz, &cz) && cz > fz;
-                // B5: a centre in a wall moves to an air sample of a 4 x 4 grid in the
-                // cell, so a corridor narrower than a cell gets probes of its own. The
-                // sample nearest the centre wins among those RB_PROBE_MARGIN clear of every
-                // blocking line, then among the rest: a probe hugging a wall sees the backs
-                // of its faces and the bake marks it inside solid map. A cell no line
-                // crosses is all void when its centre is.
-                if (!air && wallAt[c + 1] > wallAt[c])
-                {
-                    GatherWalls(gr, wallAt, wallIdx, colX[c], colY[c], f->cell, stamp, tick, cand);
-                    const float x0 = colX[c], y0 = colY[c];
-                    float best = 1e30f;
-                    for (int sy = 0; sy < 4; sy++)
-                        for (int sx = 0; sx < 4; sx++)
-                        {
-                            const float ox = ((float)sx - 1.5f) * 0.25f * f->cell;
-                            const float oy = ((float)sy - 1.5f) * 0.25f * f->cell;
-                            const float qx = x0 + ox, qy = y0 + oy;
-                            float sf = 0.0f, sc = 0.0f;
-                            float key = ox * ox + oy * oy;
-                            if (key < best && RB_PointAir(qx, qy, &sf, &sc) && sc > sf)
-                                for (uint32_t id : cand)
-                                {
-                                    const lgrid::Wall2D& w = walls[id];
-                                    if (w.kind != lgrid::LW_OPEN
-                                        && RB_SeepPointSegDist(qx, qy, w.x1, w.y1, w.x2, w.y2)
-                                               < lgrid::RB_PROBE_MARGIN)
-                                    { key += 1e6f; break; }
-                                }
-                            if (key >= best || !(sc > sf))
-                                continue;
-                            best = key;
-                            fz = sf; cz = sc;
-                            colX[c] = qx;
-                            colY[c] = qy;
-                        }
-                    air = best < 1e30f;
-                    moved += air ? 1 : 0;
-                }
-                if (!air)
-                    continue;
-                colF[c] = fz; colC[c] = cz;
-                zmin = std::min(zmin, fz); zmax = std::max(zmax, cz);
-            }
-        if (!(zmax > zmin))
-            return;
-        const lgrid::ProbeLattice L =
-            lgrid::MakeProbeLattice(f->originX, f->originY, f->cell, f->w, f->h, zmin, zmax);
-        rec.assign(lgrid::ProbeRecBase(L), -1.0f);
-        const float hdr[lgrid::PROBE_HDR] = { L.ox, L.oy, L.oz, L.cell, L.dz,
-                                              (float)L.nx, (float)L.ny, (float)L.nz };
-        std::copy(hdr, hdr + lgrid::PROBE_HDR, rec.begin());
-        uint32_t count = 0;
-        for (int iz = 0; iz < L.nz; iz++)
-            for (int iy = 0; iy < L.ny; iy++)
-                for (int ix = 0; ix < L.nx; ix++)
-                {
-                    const size_t c = (size_t)iy * L.nx + ix;
-                    const float  z = lgrid::ProbeLayerZ(L.oz + iz * L.dz, L.dz, colF[c], colC[c]);
-                    if (std::isnan(z))
-                        continue;
-                    rec[lgrid::PROBE_HDR + (size_t)iz * L.nx * L.ny + c] = (float)count++;
-                    const size_t r = rec.size();
-                    rec.resize(r + lgrid::PROBE_REC, 0.0f);   // SH and reach zeroed
-                    rec[r + 0] = colX[c];
-                    rec[r + 1] = colY[c];
-                    rec[r + 2] = z;
-                    rec[r + 3] = 1.0f;                         // valid until the bake says not
-                    rec[r + lgrid::PROBE_MAP] = -1.0f;         // open across until B5's map
-                }
-        g.probeCount   = count;
-        g.probeLattice = L;
-
-        // B5: each probe's polar wall map, drawn from its own position and height, after the
-        // records. A probe with no wall in range stores none.
-        const float R = lgrid::RB_PROBE_POLAR_REACH * L.cell;
-        const size_t rec0 = lgrid::ProbeRecBase(L);
-        std::vector<float>    maps, m(lgrid::RB_PROBE_POLAR_BINS);
-        for (uint32_t i = 0; i < count; i++)
-        {
-            float* r = &rec[rec0 + (size_t)i * lgrid::PROBE_REC];
-            GatherWalls(gr, wallAt, wallIdx, r[0], r[1], R, stamp, tick, cand);
-            if (!lgrid::BuildProbePolarMap(r[0], r[1], r[2], R, walls.data(), gapLo.data(),
-                                           gapHi.data(), cand.data(), (int)cand.size(), m.data()))
-                continue;
-            r[lgrid::PROBE_MAP] = (float)(rec.size() + maps.size());
-            maps.insert(maps.end(), m.begin(), m.end());
-        }
-        // A map start is a float index; past 2^24 floats it would round, so leave the maps
-        // out and every probe reads as open across (spec 5).
-        if (rec.size() + maps.size() >= lgrid::PROBE_FLOAT_LIMIT)
-        {
-            for (uint32_t i = 0; i < count; i++)
-                rec[rec0 + (size_t)i * lgrid::PROBE_REC + lgrid::PROBE_MAP] = -1.0f;
-            printf("RB_Vulkan: GI probes: %zu floats is past the map index limit; probe wall maps left out\n",
-                   rec.size() + maps.size());
-            maps.clear();
-        }
-        const size_t nMaps = maps.size() / lgrid::RB_PROBE_POLAR_BINS;
-        rec.insert(rec.end(), maps.begin(), maps.end());
-        printf("RB_Vulkan: GI probes: %u on the lattice, %d void columns moved into air, %zu wall maps (%.1f ms)\n",
-               count, moved, nMaps, CpuNowMs() - t0);
-    }();
+    BuildProbeRecords(rec);
 
     // Both probe buffers get the positions (SH zeroed): the bake ping-pongs between
     // them across bounce passes, and each pass reads its WRITE buffer's positions.
@@ -10945,33 +11039,60 @@ static float RadicalInverse(uint32_t i, uint32_t base)
     return r;
 }
 
+// DOOM-0331 / DOOM-0345 — the closed layout cycle every bloom target takes around a
+// compute write, in both chains and the blur. Outside a write each target sits in
+// SHADER_READ_ONLY_OPTIMAL (parked so at creation), because its readers SAMPLE it; the
+// write needs GENERAL. Both halves, every frame: the return half is the one that gets
+// forgotten, and without it every store, the first frame's included, meets the wrong
+// layout. BloomTargetBarrier is the template (sType, queue families, subresource range);
+// the other two fill in the rest and record the barrier.
+static VkImageMemoryBarrier BloomTargetBarrier()
+{
+    VkImageMemoryBarrier ib = {};
+    ib.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    ib.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    return ib;
+}
+
+static void BloomTargetToGeneral(VkImageMemoryBarrier& ib, VkImage image)
+{
+    ib.image         = image;
+    ib.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    ib.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
+    ib.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    ib.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                         0, nullptr, 0, nullptr, 1, &ib);
+}
+
+// `reader` is the stage of the next pass that samples the target.
+static void BloomTargetToSampled(VkImageMemoryBarrier& ib, VkPipelineStageFlags reader)
+{
+    ib.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
+    ib.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    ib.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, reader, 0,
+                         0, nullptr, 0, nullptr, 1, &ib);
+}
+
 // DOOM-0331 L3 (4.3) / DOOM-0440 — the separable bloom blur, recorded once for both chains.
 // One pipeline dispatched twice: pass 0 reads the half-res bloomImage[0] and writes the
 // quarter-res [1] (the half -> quarter downsample rides the bilinear fetch, so it is free);
 // pass 1 reads [1] and writes [2]. The two chains differ only in who reads pass 1's
 // output: the raster composite.frag (FRAGMENT) or rt_tonemap (COMPUTE), so that stage is
-// the parameter. `ib` is the caller's barrier template, taken by value (sType, queue
-// families and subresource range already set). Returns false if the blur is not ready.
-static bool RecordBloomBlur(VkImageMemoryBarrier ib, VkPipelineStageFlags pass1Reader)
+// the parameter. Returns false if the blur is not ready.
+static bool RecordBloomBlur(VkPipelineStageFlags pass1Reader)
 {
     if (!(g.bloomBlurPipeline && g.bloomBlurDs[0] && g.bloomBlurDs[1]))
         return false;
     vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.bloomBlurPipeline);
+    VkImageMemoryBarrier ib = BloomTargetBarrier();
     for (uint32_t p = 0; p < 2; p++)
     {
-        // Same closed cycle the extract uses: the target being written comes back to
-        // GENERAL for the imageStore, and returns to SHADER_READ_ONLY afterwards. Both
-        // directions, every frame -- the write->read half alone leaves every store in
-        // an invalid layout, including the very first one (these are parked
-        // SHADER_READ_ONLY at creation, so it is not a second-frame-only concern).
-        ib.image         = g.bloomImage[1 + p];
-        ib.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        ib.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-        ib.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        ib.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                             0, nullptr, 0, nullptr, 1, &ib);
+        BloomTargetToGeneral(ib, g.bloomImage[1 + p]);
 
         // dir carries the axis AND the per-pass step factor (4.3): pass 0 reads
         // half-res and writes quarter, so its offsets are doubled; pass 1 reads and
@@ -10992,13 +11113,7 @@ static bool RecordBloomBlur(VkImageMemoryBarrier ib, VkPipelineStageFlags pass1R
 
         // Pass 0's output feeds the next dispatch (compute); pass 1's feeds the chain's
         // own reader.
-        ib.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-        ib.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        ib.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                             p == 0 ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : pass1Reader, 0,
-                             0, nullptr, 0, nullptr, 1, &ib);
+        BloomTargetToSampled(ib, p == 0 ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : pass1Reader);
     }
     return true;
 }
@@ -11251,139 +11366,21 @@ static void SvgfDumpCollect()
     exit(0);
 }
 
-void RecordRtTrace(uint32_t idx)
+// One traced frame's sizes and switches, worked out at the top of RecordRtTrace.
+struct TraceFrame {
+    uint32_t w, h;              // render size: the trace, SVGF and TAAU's input
+    uint32_t dispW, dispH;      // display size: TAAU's output, the label, the blit
+    float    jitterX, jitterY;  // TAAU's sub-pixel jitter in render pixels (0 when off)
+    bool     taauActive, prof;  // prof: the GPU pass timers are on this frame
+};
+
+// RecordRtTrace's push block, filled from this frame's view and settings. No Vulkan call.
+// c and s are the cos and sin of the view yaw.
+static void FillRtPushConstants(RtPushConstants& pc, float c, float s, const TraceFrame& tf)
 {
-    const uint32_t dispW = g.extent.width, dispH = g.extent.height;
+    const uint32_t w = tf.w, h = tf.h, dispW = tf.dispW, dispH = tf.dispH;
+    const float    jitterX = tf.jitterX, jitterY = tf.jitterY;
 
-    // build step 6-d: the temporal upscaler runs only on the mode-6 denoised path
-    // with the Upscaler set to TAAU. When active, the path tracer + SVGF render into a
-    // render-scale sub-rectangle of the (display-sized) storage images and TAAU
-    // reconstructs the full display image; otherwise everything runs at display
-    // resolution and the present path blits rtImage as before (no behaviour change).
-    const bool taauActive = (rb_rtdebug == 6) && (rb_upscaler == 1)
-                          && g.taauPipeline != VK_NULL_HANDLE;
-    uint32_t renderW = dispW, renderH = dispH;
-    float jitterX = 0.0f, jitterY = 0.0f;
-    if (taauActive) {
-        int rw, rh;
-        RsRenderSize((int)dispW, (int)dispH, RenderScalePct(), &rw, &rh);
-        renderW = ((uint32_t)rw + 1u) & ~1u;   // round to even
-        renderH = ((uint32_t)rh + 1u) & ~1u;
-        if (renderW < 2u)    renderW = 2u;
-        if (renderW > dispW) renderW = dispW;
-        if (renderH < 2u)    renderH = 2u;
-        if (renderH > dispH) renderH = dispH;
-        // Halton(2,3) sub-pixel offset in render pixels, centred ([-0.5, 0.5)).
-        uint32_t j = (g.svgfFrame % 16u) + 1u;
-        jitterX = RadicalInverse(j, 2u) - 0.5f;
-        jitterY = RadicalInverse(j, 3u) - 0.5f;
-    }
-    // From here `w`,`h` are the RENDER dimensions driving the trace + SVGF + the TAAU
-    // input; `dispW`,`dispH` are the display dimensions for the label + final blit.
-    const uint32_t w = renderW, h = renderH;
-    if (rb_rtdebug == 6) SvgfDumpBeginFrame(w, h);   // DOOM-0712: -svgfdump
-
-    // DOOM-0090: per-pass GPU timer. Reset the pool + stamp the frame's GPU start,
-    // then stamp each pass boundary below. Read back by the next present after its fence
-    // wait: one frame is on the GPU at a time (the slots are CPU build copies), so it is
-    // complete. The readback in RB_Vulkan_Present names what each of the 10 slots times.
-    const bool prof = GpuTimersWanted();
-    if (prof) {
-        vkCmdResetQueryPool(g.cmd, g.gpuTimerPool, 0, VulkanState::kGpuTimerSlots);
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g.gpuTimerPool, 0);
-    }
-
-    // DOOM-0281: a door or lift that opened since the last flood has left the seep
-    // field describing a map that no longer exists. Re-flood and ease it here, so the
-    // copy lands ahead of the megakernel that samples it in this same buffer.
-    RecordSeepRefresh(g.cmd);
-
-    // DOOM-0131: refit the moving-sector world BLAS in-line (build step 5) when a
-    // door/lift shifted geometry this frame. Recorded into g.cmd ahead of the TLAS
-    // rebuild below (which reads the BLAS extents); an AS write->read barrier orders
-    // them. Folding this into the frame buffer removes the old standalone one-time
-    // submit that bubbled the GPU. blasDirty is latched in the present path even
-    // under raster, so a move finished off-screen is caught the first traced frame.
-    if (g.blasDirty)
-    {
-        RecordRefitAS(g.cmd);
-        VkMemoryBarrier rmb = {};
-        rmb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        rmb.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-        rmb.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR
-                          | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0,
-                             1, &rmb, 0, nullptr, 0, nullptr);
-        g.blasDirty = false;
-    }
-
-    // DOOM-0100: rebuild the per-frame sprite BLAS + TLAS (world + sprites) into
-    // g.cmd before the trace dispatch, so primary rays this frame hit the world
-    // sprites with real depth + lighting. No-op-ish when there are no sprites.
-    RecordSpriteBlasAndTlas();
-    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 1);
-
-    // rtImage -> GENERAL for the compute write (prior contents are discarded).
-    VkImageMemoryBarrier toGeneral = {};
-    toGeneral.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toGeneral.oldLayout        = VK_IMAGE_LAYOUT_UNDEFINED;
-    toGeneral.newLayout        = VK_IMAGE_LAYOUT_GENERAL;
-    toGeneral.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toGeneral.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toGeneral.image            = g.rtImage;
-    toGeneral.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    toGeneral.srcAccessMask    = 0;
-    toGeneral.dstAccessMask    = VK_ACCESS_SHADER_WRITE_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toGeneral);
-
-    // Camera basis: DOOM yaw in the xy plane, z up; 90 deg horizontal FOV
-    // (FIELDOFVIEW), vertical derived from the aspect — matching the raster
-    // Mat4PerspectiveH so the intersection view lines up with the raster one.
-    const float c = std::cos(g.lastView.angle), s = std::sin(g.lastView.angle);
-    struct RtPushConstants {
-        float    camPos[4];
-        float    camDir[4];
-        float    camRight[4];   // w = tan(hFov/2)
-        float    camUp[4];      // w = tan(vFov/2)
-        uint32_t misc[4];       // mode, width, height, numWall (flat-id offset)
-        uint32_t misc2[4];      // emitterCount, probeCount, muzzle-flash(z), flashlight(w)
-        // misc3..misc7: each lane is listed in docs/standards/renderer.md's push-constant table.
-        uint32_t misc3[4];      // x = seed base, y = spp, z = estimator (y, z: -rtverify only), w = SVGF parity
-        uint32_t misc4[4];      // x = sprite material base, y = omniStart, z = REJECT numSectors, w = sky texnum
-        uint32_t misc5[4];      // x = grime id, y = de-tile quality, z = dirt id, w = filth on
-        uint64_t vertsAddr;
-        uint64_t emitAddr;      // step-3b emitter list (0 if none)
-        uint64_t matEmisAddr;   // per-material Le table
-        uint64_t probeAddr;     // step-4 GI probe cache (0 if none)
-        uint64_t triSsAddr;     // per-triangle subsector id (0 if none)
-        uint64_t spriteVertsAddr; // DOOM-0100: per-frame billboard verts (0 if none)
-        uint64_t subSecAddr;      // DOOM-0119: subsector -> sector (0 if cull off)
-        uint64_t emitSecAddr;     // DOOM-0119: per-emitter sector (0 if cull off)
-        uint64_t rejectAddr;      // DOOM-0119: REJECT bitmatrix words (0 if cull off)
-        // DOOM-0183: ripple time + wet toggle. std430 aligns a uvec4 to 16 bytes, so the
-        // shader places misc6 at offset 224 (padded from the 216-byte tail) — mirror that
-        // pad here or the GLSL block and this struct disagree (INV-6). Appended AFTER the
-        // 184-byte -rtverify prefix, so verify is unaffected; stays within the 256-byte limit.
-        // DOOM-0011: the outdoor fog layer's base altitude (bit-cast float, world units,
-        // from RB_BuildLevelMesh). It lives in the FIRST of the two pad words the misc6
-        // alignment already forced, so it adds no bytes and -rtverify's 184-byte prefix is
-        // untouched.
-        uint32_t fogFloorZ;
-        // DOOM-0300: this level's wisp drift heading (bit-cast float, radians, from
-        // RB_BuildLevelMesh). Takes the SECOND of those two pad words -- misc6 is full --
-        // so it adds no bytes and the 184-byte -rtverify prefix is untouched.
-        uint32_t wispAngle;       // (with fogFloorZ, pads rejectAddr's 216 tail to 224)
-        uint32_t misc6[4];        // x = ripple time (float bits, seconds); y = bit 0 wet toggle, bit 1 -sourcedlight, bit 2 glow off;
-                                  // z = fog strength (rb_fog 0..3, DOOM-0011); w = hell-haze (L4)
-        uint32_t misc7[4];        // DOOM-0273: x = surface detail (SurfaceDetailLane); y = the
-                                  // DOOM-0103 specular setting (SpecularLane); z = surface-map base
-                                  // (RB_MaterialCount()); w = HD mip bias, BIT-CAST float
-                                  // (DOOM-0598). 256 bytes, the device limit.
-    } pc = {};
-    static_assert(sizeof(RtPushConstants) == kRtPushBytes, "RT push-constant layout must match the shader and the pipeline's range");
-    static_assert(offsetof(RtPushConstants, misc7) == 240, "misc7 follows misc6, as in pathtrace.comp");
     pc.camPos[0] = g.lastView.x; pc.camPos[1] = g.lastView.y; pc.camPos[2] = g.lastView.z;
     pc.camDir[0] = c;            pc.camDir[1] = s;            pc.camDir[2] = 0.0f;
     pc.camRight[0] = s;          pc.camRight[1] = -c;         pc.camRight[2] = 0.0f;
@@ -11471,6 +11468,548 @@ void RecordRtTrace(uint32_t idx)
     pc.subSecAddr  = g.subSecBuf  ? BufferAddress(g.subSecBuf)  : 0;   // DOOM-0119
     pc.emitSecAddr = g.emitSecBuf ? BufferAddress(g.emitSecBuf) : 0;
     pc.rejectAddr  = g.rejectBuf  ? BufferAddress(g.rejectBuf)  : 0;
+}
+
+// Compute->compute RAW barrier (storage image write -> read) between the denoiser passes
+// and the passes after them.
+static void SvgfBarrier()
+{
+    VkMemoryBarrier mb = {};
+    mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                         1, &mb, 0, nullptr, 0, nullptr);
+}
+
+// Push constants shared by the three denoiser passes (prefix-compatible: the
+// temporal/a-trous shaders ignore the trailing matEmis address).
+struct SvgfPC {
+    float    prevPos[4], prevDir[4], prevRight[4], prevUp[4];
+    uint32_t misc[4];    // x=cur parity, y=w, z=h, w=a-trous step / final src
+    uint32_t misc2[4];   // x=a-trous ping (source index), y=iter
+    uint32_t misc3[4];
+    uint64_t matEmis;
+};
+static_assert(sizeof(SvgfPC) == 120, "SVGF push-constant layout must match the shaders");
+
+// The SVGF passes' shared push block: last denoised frame's camera, this frame's parity and
+// render size, and the exposure EV.
+static void FillSvgfPushConstants(SvgfPC& spc, uint32_t svgfParity, uint32_t w, uint32_t h)
+{
+    spc.prevPos[0]   = g.prevCamPos[0];   spc.prevPos[1]   = g.prevCamPos[1];   spc.prevPos[2]   = g.prevCamPos[2];
+    spc.prevDir[0]   = g.prevCamDir[0];   spc.prevDir[1]   = g.prevCamDir[1];   spc.prevDir[2]   = g.prevCamDir[2];
+    spc.prevRight[0] = g.prevCamRight[0]; spc.prevRight[1] = g.prevCamRight[1]; spc.prevRight[2] = g.prevCamRight[2];
+    spc.prevRight[3] = g.prevCamRight[3];
+    spc.prevUp[0]    = g.prevCamUp[0];    spc.prevUp[1]    = g.prevCamUp[1];    spc.prevUp[2]    = g.prevCamUp[2];
+    spc.prevUp[3]    = g.prevCamUp[3];
+    spc.misc[0] = svgfParity;
+    spc.misc[1] = w; spc.misc[2] = h;
+    // DOOM-0096 brightness: map the rb_exposure slider to a photographic EV and hand it
+    // to the composite tonemap via misc3.x (bit-cast float). Only svgf_composite reads
+    // misc3.x.
+    {
+        float ev = RB_ExposureEV(rb_exposure);
+        std::memcpy(&spc.misc3[0], &ev, sizeof(float));
+    }
+}
+
+// Step 6a/6b's first two passes: temporal accumulation, then the a-trous iterations.
+// Returns the a-trous buffer the last iteration wrote, which the composite reads.
+static uint32_t RecordSvgfFilter(SvgfPC& spc, uint32_t svgfParity, const TraceFrame& tf)
+{
+    const uint32_t w = tf.w, h = tf.h;
+    const bool     prof = tf.prof;
+    const uint32_t gx = (w + 7) / 8, gy = (h + 7) / 8;
+
+    // 1) temporal accumulation (feed -> atrous[0]).
+    SvgfBarrier();
+    vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.svgfTemporal);
+    spc.misc[3] = 0; spc.misc2[0] = 0; spc.misc2[1] = 0;
+    // DOOM-0596: the size the history was drawn at. The scale can now move between
+    // frames, and svgf_temporal.comp looks its history up in that frame's pixels.
+    // The composite below overwrites these two lanes with its own values.
+    spc.misc2[2] = g.svgfPrevW ? g.svgfPrevW : w;
+    spc.misc2[3] = g.svgfPrevH ? g.svgfPrevH : h;
+    vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
+    if (SvgfDumpCapturing()) std::memcpy(&svgfDump.temporal, &spc, sizeof(SvgfDumpPC));
+    vkCmdDispatch(g.cmd, gx, gy, 1);
+    // DOOM-0144: split the denoise+TAAU bucket into its sub-passes (slots 5/6/7).
+    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TEMPORAL_END);
+
+    // 2) edge-aware a-trous: N iterations, hole step doubling, ping-ponging
+    //    atrous[0]<->atrous[1]. Iteration 0 also writes the colour history.
+    // DOOM-0090: N = 4, so the hole steps are 1, 2, 4 and 8. A coarser step would
+    // smooth only very-low-frequency residual noise, the least visible level, for
+    // the cost of a whole extra pass.
+    // DOOM-0678: steps up to kAtrousTileMaxStep run the shared-memory tile build in
+    // 16x16 groups (svgf_atrous.comp's kTileMaxStep); misc3.y tells the pass whether the
+    // specular channel is on. The composite below overwrites misc3.y with its own lane.
+    const int N = 4;
+    const uint32_t kAtrousTileMaxStep = 2;
+    uint32_t ping = 0;
+    spc.misc3[1] = SpecularLane();
+    for (int i = 0; i < N; i++) {
+        SvgfBarrier();
+        const uint32_t step  = 1u << i;
+        const bool     tiled = g.svgfAtrousTile && step <= kAtrousTileMaxStep;
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                          tiled ? g.svgfAtrousTile : g.svgfAtrous);
+        spc.misc[3]  = step;                 // hole step 1,2,4,8
+        spc.misc2[0] = ping;                 // source index
+        spc.misc2[1] = (uint32_t)i;          // iter (0 -> writes history)
+        vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
+        if (SvgfDumpCapturing()) std::memcpy(&svgfDump.atrous[i], &spc, sizeof(SvgfDumpPC));
+        if (tiled) vkCmdDispatch(g.cmd, (w + 15) / 16, (h + 15) / 16, 1);
+        else       vkCmdDispatch(g.cmd, gx, gy, 1);
+        ping ^= 1u;                           // last written buffer = final result
+    }
+    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_ATROUS_END);
+    if (SvgfDumpCapturing()) SvgfDumpRecordCopies(g.cmd, svgfParity, ping);   // DOOM-0712
+    return ping;
+}
+
+// Step 6's composite: the filtered lighting back onto the surfaces, into rtImage (or, with
+// the bloom split, rtHdrImage).
+static void RecordSvgfComposite(SvgfPC& spc, const RtPushConstants& pc, uint32_t ping,
+                                bool bloomActive, const TraceFrame& tf)
+{
+    const bool     prof = tf.prof;
+    const uint32_t gx = (tf.w + 7) / 8, gy = (tf.h + 7) / 8;
+
+    // 3) composite: re-modulate albedo + re-add emission + tonemap -> rtImage.
+    // DOOM-0345 R1: with the bloom dial on, the -DBLOOM_SPLIT variant runs instead and
+    // stores UNEXPOSED linear radiance into rtHdrImage (svgfSplitDs retargets binding
+    // 7 at it); rt_tonemap.comp below then adds the bloom, exposes and encodes. With
+    // the dial off this is byte-for-byte the pre-DOOM-0345 path (INV-1).
+    SvgfBarrier();
+    if (bloomActive)
+        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                g.svgfPipeLayout, 0, 1, &g.svgfSplitDs, 0, nullptr);
+    vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                      bloomActive ? g.svgfCompositeSplit : g.svgfComposite);
+    spc.misc[3]  = ping;                      // final a-trous source index
+    spc.matEmis  = g.matEmisBuf ? BufferAddress(g.matEmisBuf) : 0;
+    // DOOM-0011: mirror the megakernel's rb_fog gate (pc.misc6.z) into this smaller
+    // SvgfPC block (which has no misc6 of its own) via the free misc3.y lane — the
+    // composite's svgf_composite.comp reads it back as pc.misc3.y (INV-8).
+    spc.misc3[1] = pc.misc6[2];
+    // DOOM-0455: the powerup mode (misc3.z) and THIS frame's camera for the visor
+    // (misc2.zw, misc3.w as bit-cast floats). prevPos is the previous denoised
+    // frame's camera, so it will not do. Only the composite reads these lanes:
+    // the temporal and a-trous passes read misc2.xy alone, and of misc3 only the
+    // a-trous pass's y lane (DOOM-0678), set above.
+    spc.misc3[2] = (uint32_t)g.lastView.fixedMode;
+    std::memcpy(&spc.misc2[2], &g.lastView.x, sizeof(float));
+    std::memcpy(&spc.misc2[3], &g.lastView.y, sizeof(float));
+    std::memcpy(&spc.misc3[3], &g.lastView.z, sizeof(float));
+    vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
+    vkCmdDispatch(g.cmd, gx, gy, 1);
+    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_SVGF_COMPOSITE_END);
+}
+
+// DOOM-0345 R1/R2 — the traced bloom: the bright pass and blur, then rt_tonemap. The split
+// path only (bloomActive).
+static void RecordRtBloom(const SvgfPC& spc, const TraceFrame& tf)
+{
+    const uint32_t w = tf.w, h = tf.h;
+    const bool     prof = tf.prof;
+    const uint32_t gx = (w + 7) / 8, gy = (h + 7) / 8;
+
+    SvgfBarrier();                        // composite's rtHdrImage stores -> loads here
+
+    // 3a) DOOM-0345 R2 (§4.3) — the bright pass, then DOOM-0331's blur dispatched
+    //     twice. rtHdrImage stays in GENERAL throughout (STORAGE only, both readers
+    //     imageLoad it, so a SHADER_READ_ONLY transition would be invalid); the
+    //     bloom targets take the closed cycle of BloomTargetToGeneral and
+    //     BloomTargetToSampled, because their readers SAMPLE them. bloomRt is
+    //     "did the chain actually run", which is not the same as the dial being on.
+    bool bloomRt = false;
+    if (g.bloomExtractRtPipeline && g.bloomExtractRtDs && g.bloomView[0])
+    {
+        VkImageMemoryBarrier ib = BloomTargetBarrier();
+        BloomTargetToGeneral(ib, g.bloomImage[0]);
+
+        // threshold + knee from the ONE preset table (INV-8), and no EV: this chain
+        // thresholds UNEXPOSED radiance, which is the whole point of decision 5.
+        const BloomPreset& bp = CurrentBloomPreset();
+        struct { uint32_t renderExtent[2]; float threshold, knee; } epush =
+            { { w, h }, bp.threshold, bp.knee };
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.bloomExtractRtPipeline);
+        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                g.bloomExtractRtPipeLayout, 0, 1,
+                                &g.bloomExtractRtDs, 0, nullptr);
+        vkCmdPushConstants(g.cmd, g.bloomExtractRtPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
+                           0, sizeof(epush), &epush);
+        vkCmdDispatch(g.cmd, (g.bloomExtent[0].width + 7) / 8,
+                             (g.bloomExtent[0].height + 7) / 8, 1);
+
+        BloomTargetToSampled(ib, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);   // the blur's first pass reads it
+
+        // The shared blur (DOOM-0440); pass 1's output feeds rt_tonemap, a compute pass.
+        if (RecordBloomBlur(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
+            bloomRt = true;
+    }
+    static bool bloomRtWarned = false;
+    if (!bloomRt && !bloomRtWarned)
+    {
+        bloomRtWarned = true;
+        fprintf(stderr, "RT bloom: extract or blur not recorded "
+                "(extract pipeline %d, set %d, view %d)\n",
+                g.bloomExtractRtPipeline != VK_NULL_HANDLE,
+                g.bloomExtractRtDs != VK_NULL_HANDLE, g.bloomView[0] != VK_NULL_HANDLE);
+    }
+    // DOOM-0345 R3 — slot 8 closes the bloom bucket, and it is UNCONDITIONAL within
+    // this branch rather than paired with the inner guard: a frame where the dial is
+    // on but the chain was skipped (a pipeline or view missing) would otherwise
+    // leave the slot reset-and-unwritten and lose the whole print. Skipped work then
+    // reads ~0 ms, which is the truth.
+    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_RT_BLOOM_END);
+
+    RtTonemapPC tmpc = {};
+    tmpc.renderExtent[0] = w;
+    tmpc.renderExtent[1] = h;
+    // DOOM-0345 R2 — the combine, gated on whether the chain actually RAN this
+    // frame rather than on the dial: a frame that skipped the extract would
+    // otherwise blend whatever the raster chain last left in bloomImage[2]. Zero
+    // is the shader's own branch, not a multiply by zero (a NaN would survive one).
+    tmpc.bloomIntensity = bloomRt ? CurrentBloomPreset().intensity : 0.0f;
+    // The same EV svgf_composite receives (bit-cast in misc3.x), forwarded rather
+    // than recomputed so the two can never disagree — INV-6 is "applied exactly
+    // once", and on this path that once is here.
+    std::memcpy(&tmpc.ev, &spc.misc3[0], sizeof(float));
+    tmpc.fixedMode = spc.misc3[2];   // DOOM-0455: the same mode the composite got
+    vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.rtTonemapPipeline);
+    vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            g.rtTonemapPipeLayout, 0, 1, &g.rtTonemapDs, 0, nullptr);
+    vkCmdPushConstants(g.cmd, g.rtTonemapPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
+                       0, sizeof(tmpc), &tmpc);
+    vkCmdDispatch(g.cmd, gx, gy, 1);
+    // DOOM-0345 R3 — slot 9 closes rt_tonemap's bucket and opens TAAU's.
+    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TONEMAP_END);
+}
+
+// Build step 6-d: TAAU, then RCAS when the Sharpness slider is on.
+static void RecordTaau(uint32_t svgfParity, const TraceFrame& tf)
+{
+    const uint32_t dispW = tf.dispW, dispH = tf.dispH, renderW = tf.w, renderH = tf.h;
+    const float    jitterX = tf.jitterX, jitterY = tf.jitterY;
+
+    SvgfBarrier();                        // composite writes rtImage + MV -> TAAU reads
+    // TAAU output -> GENERAL for the compute write (it sat in TRANSFER_SRC
+    // after last frame's blit; every display pixel is overwritten here).
+    ParkInGeneral(g.cmd, g.taImg[TA_OUT], VK_ACCESS_SHADER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+
+    struct TaauPC {
+        uint32_t misc[4];    // x = cur parity, y = display W, z = display H, w = 1: RCAS writes the output
+        uint32_t misc2[4];   // x = render W, y = render H, z,w reserved
+        float    jitter[4];  // xy = render-pixel jitter, z = RCAS lobe scale
+    } tpc = {};
+    static_assert(sizeof(TaauPC) == 48, "TAAU push-constant layout must match taau.comp");
+    tpc.misc[0] = svgfParity; tpc.misc[1] = dispW;   tpc.misc[2] = dispH;
+    tpc.misc2[0] = renderW;   tpc.misc2[1] = renderH;
+    tpc.jitter[0] = jitterX;  tpc.jitter[1] = jitterY;
+    // DOOM-0599: the Sharpness slider; Off skips the RCAS pass entirely.
+    const float rcasScale = RB_SharpnessScale(rb_sharpness);
+    const bool  rcas = rcasScale > 0.0f && g.rcasPipeline != VK_NULL_HANDLE;
+    tpc.misc[3]   = rcas ? 1u : 0u;              // TAAU leaves the output to RCAS
+    tpc.jitter[2] = rcasScale;                   // read by rcas.comp only
+    vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.taauPipeline);
+    vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            g.taauPipeLayout, 0, 1, &g.taauDs, 0, nullptr);
+    vkCmdPushConstants(g.cmd, g.taauPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tpc), &tpc);
+    vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
+    if (rcas) {
+        SvgfBarrier();                    // TAAU writes hist[cur] -> RCAS reads its cross
+        // Same pipeline layout, so the set and tpc pushed above stay bound for RCAS.
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.rcasPipeline);
+        vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
+    }
+}
+
+// Step 6's denoiser chain, mode 6 only: feed (the trace dispatch, already recorded) ->
+// temporal accumulation -> N edge-aware a-trous iterations -> composite, then the traced
+// bloom and TAAU. Every pass reads and writes SVGF storage images in GENERAL, with a
+// compute->compute barrier between passes. The composite writes rtImage (the image the
+// blit reads), so the rtImage transitions are unchanged.
+static void RecordDenoiseChain(const TraceFrame& tf, const RtPushConstants& pc,
+                               uint32_t svgfParity, bool bloomActive)
+{
+    SvgfPC spc = {};
+    FillSvgfPushConstants(spc, svgfParity, tf.w, tf.h);
+
+    vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            g.svgfPipeLayout, 0, 1, &g.svgfDs, 0, nullptr);
+
+    const uint32_t ping = RecordSvgfFilter(spc, svgfParity, tf);
+
+    RecordSvgfComposite(spc, pc, ping, bloomActive, tf);
+
+    // DOOM-0345 R3 (§5, site 8) — the mode-6, dial-OFF dummy. Slots 8 and 9 are only
+    // WRITTEN on the split path, but they are always RESET, and a reset-but-unwritten
+    // slot returns VK_NOT_READY and drops the WHOLE print — which would kill the
+    // profiler on precisely the `bloom 0` arm the §6 measurement compares against.
+    // Collapsing them onto slot 7 here makes both buckets read ~0 and leaves
+    // profMs[7] = ts[3] - ts[9] still measuring TAAU. This is a SECOND site, not a
+    // duplicate of RecordRtTrace's !denoise one: the real slot-5/6/7 writes sit in this
+    // chain, which runs only when denoise, so a single block beside them never runs on a !denoise
+    // frame, and a single block sited outside it charges the whole TAAU interval to
+    // profMs[8] on an ordinary mode-6 bloom-0 frame.
+    if (tf.prof && !bloomActive)
+    {
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_RT_BLOOM_END);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TONEMAP_END);
+    }
+
+    // 3b) DOOM-0345 R1 (§4.4) — rt_tonemap: rtHdrImage (+ the blurred bloom, from R2)
+    //     -> expose -> tone-map -> encode -> rtImage. Only on the split path; with the
+    //     dial off this whole block is skipped and nothing here costs anything.
+    //     It sits BEFORE TAAU, so the halo is reprojected with everything else (§10 Q1
+    //     is the look call on that), and long before RecordRtOverlay, which is what
+    //     keeps the weapon and HUD out of the bloom in both directions (INV-2).
+    if (bloomActive)
+        RecordRtBloom(spc, tf);
+
+    // 4) temporal upscale (build step 6-d): reconstruct the full display image
+    //    from the render-res denoised colour (rtImage) + motion vectors + this
+    //    frame's jitter, accumulating into the parity history. TAAU only; the
+    //    blit then sources the upscaled output instead of rtImage.
+    if (tf.taauActive)
+        RecordTaau(svgfParity, tf);
+}
+
+// The on-screen mode label (Debug Views only) and, under the profiler, "PROFILER" below it.
+static void RecordModeLabel(const TraceFrame& tf)
+{
+    const uint32_t dispW = tf.dispW, dispH = tf.dispH;
+    const bool     taauActive = tf.taauActive;
+
+    VkMemoryBarrier mb = {};
+    mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                         1, &mb, 0, nullptr, 0, nullptr);
+
+    struct LabelPC { uint32_t w, h, count, scale; uint32_t chars[12]; } lpc = {};
+    static_assert(sizeof(LabelPC) == 64, "label push-constant layout must match label.comp");
+    lpc.w     = dispW;
+    lpc.h     = dispH;
+    lpc.scale = (dispH >= 1080u) ? 4u : (dispH >= 600u ? 3u : 2u);
+    lpc.count = ModeLabel(rb_rtdebug, lpc.chars);
+    // labelTaauDs retargets binding 7 (output) at the TAAU image; svgfDs writes
+    // rtImage. Both layout-compatible with the label pipeline layout.
+    VkDescriptorSet labelSet = taauActive ? g.labelTaauDs : g.svgfDs;
+    vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.labelPipeline);
+    vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            g.labelPipeLayout, 0, 1, &labelSet, 0, nullptr);
+    vkCmdPushConstants(g.cmd, g.labelPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
+                       0, sizeof(lpc), &lpc);
+    vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
+
+    // DOOM-0090: when the GPU profiler (`\`) is on, stamp "PROFILER" as a second
+    // line below the mode title, so it's clear on-screen the profiler is active
+    // (the per-pass timings still print to the terminal). Same pipeline + set;
+    // the high byte of scale selects line 1. A shader-write->write barrier orders
+    // it after the mode-label write (disjoint rows, but keeps validation happy).
+    if (rb_profile)
+    {
+        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                             1, &mb, 0, nullptr, 0, nullptr);
+        lpc.count = LabelGlyphs("PROFILER", lpc.chars);
+        lpc.scale |= (1u << 8);   // line 1 (below the mode title)
+        vkCmdPushConstants(g.cmd, g.labelPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
+                           0, sizeof(lpc), &lpc);
+        vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
+    }
+}
+
+// DOOM-0202: -shotverify capture. finalImage is still TRANSFER_SRC here (the blit
+// above just read it — a read/read alias, so no barrier), and it's R8G8B8A8_UNORM at
+// display res: copy it into a host-visible buffer so the present path can write a PNG
+// once this frame completes. The buffer is lazily sized to the (stable) display extent.
+static void RecordShotCopy(VkImage finalImage, uint32_t dispW, uint32_t dispH)
+{
+    const VkDeviceSize need = (VkDeviceSize)dispW * dispH * 4;
+    if (g.shotBuf == VK_NULL_HANDLE || g.shotBufSize < need)
+    {
+        if (g.shotBuf)    vkDestroyBuffer(g.device, g.shotBuf, nullptr);
+        if (g.shotBufMem) vkFreeMemory(g.device, g.shotBufMem, nullptr);
+        CreateRtBuffer(need, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                       &g.shotBuf, &g.shotBufMem);
+        g.shotBufSize = need;
+    }
+    VkBufferImageCopy region = {};
+    region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    region.imageExtent      = { dispW, dispH, 1 };
+    vkCmdCopyImageToBuffer(g.cmd, finalImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           g.shotBuf, 1, &region);
+    RecordHostReadBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    g.shotW = dispW; g.shotH = dispH;
+}
+
+// The final image (rtImage, or TAAU's output) to the swapchain: a 1:1 blit, the
+// -shotverify copy when armed, and the swapchain left in PRESENT_SRC.
+static void RecordFinalBlit(uint32_t idx, VkImage finalImage, const TraceFrame& tf,
+                            const VkImageMemoryBarrier& toGeneral)
+{
+    const uint32_t dispW = tf.dispW, dispH = tf.dispH;
+
+    // final image GENERAL -> TRANSFER_SRC; swapchain UNDEFINED -> TRANSFER_DST.
+    VkImageMemoryBarrier toSrc = toGeneral;
+    toSrc.image         = finalImage;
+    toSrc.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
+    toSrc.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    toSrc.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toSrc.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toSrc);
+
+    VkImageMemoryBarrier toDst = {};
+    toDst.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    toDst.oldLayout        = VK_IMAGE_LAYOUT_UNDEFINED;
+    toDst.newLayout        = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    toDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toDst.image            = g.images[idx];
+    toDst.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    toDst.srcAccessMask    = 0;
+    toDst.dstAccessMask    = VK_ACCESS_TRANSFER_WRITE_BIT;
+    // DOOM-0552: the first scope starts at TRANSFER, the stage the submit waits the
+    // acquire semaphore at, so the layout change is ordered after the acquire. From
+    // TOP_OF_PIPE it was not: a WRITE_AFTER_READ hazard against vkAcquireNextImageKHR.
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toDst);
+
+    // 1:1 blit (matched display extents); component-by-name copy, so R8G8B8A8 -> the
+    // B8G8R8A8 swapchain carries no red/blue swap. The final image is display-sized
+    // on every path (rtImage at display res, or the TAAU output), so this stays a
+    // nearest 1:1 copy — the resolution reconstruction already happened in TAAU.
+    VkImageBlit blit = {};
+    blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    blit.srcOffsets[1]  = { (int32_t)dispW, (int32_t)dispH, 1 };
+    blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    blit.dstOffsets[1]  = { (int32_t)dispW, (int32_t)dispH, 1 };
+    vkCmdBlitImage(g.cmd, finalImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   g.images[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                   1, &blit, VK_FILTER_NEAREST);
+
+    if (g.shotCapture)
+        RecordShotCopy(finalImage, dispW, dispH);   // DOOM-0202
+
+    // Swapchain TRANSFER_DST -> PRESENT_SRC for vkQueuePresentKHR.
+    VkImageMemoryBarrier toPresent = toDst;
+    toPresent.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    toPresent.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    toPresent.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    toPresent.dstAccessMask = 0;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &toPresent);
+}
+
+// The ray-traced frame, recorded in the profiler's phases: sprite BLAS/TLAS, the
+// megakernel trace, the denoiser chain with the traced bloom and TAAU (mode 6), then the
+// label and the blit. It leaves the swapchain image in PRESENT_SRC; RecordRtOverlay draws
+// the weapon and the 2D overlay over it.
+void RecordRtTrace(uint32_t idx)
+{
+    const uint32_t dispW = g.extent.width, dispH = g.extent.height;
+
+    // build step 6-d: the temporal upscaler runs only on the mode-6 denoised path
+    // with the Upscaler set to TAAU. When active, the path tracer + SVGF render into a
+    // render-scale sub-rectangle of the (display-sized) storage images and TAAU
+    // reconstructs the full display image; otherwise everything runs at display
+    // resolution and the present path blits rtImage as before (no behaviour change).
+    const bool taauActive = (rb_rtdebug == 6) && (rb_upscaler == 1)
+                          && g.taauPipeline != VK_NULL_HANDLE;
+    uint32_t renderW = dispW, renderH = dispH;
+    float jitterX = 0.0f, jitterY = 0.0f;
+    if (taauActive) {
+        int rw, rh;
+        RsRenderSize((int)dispW, (int)dispH, RenderScalePct(), &rw, &rh);
+        renderW = ((uint32_t)rw + 1u) & ~1u;   // round to even
+        renderH = ((uint32_t)rh + 1u) & ~1u;
+        if (renderW < 2u)    renderW = 2u;
+        if (renderW > dispW) renderW = dispW;
+        if (renderH < 2u)    renderH = 2u;
+        if (renderH > dispH) renderH = dispH;
+        // Halton(2,3) sub-pixel offset in render pixels, centred ([-0.5, 0.5)).
+        uint32_t j = (g.svgfFrame % 16u) + 1u;
+        jitterX = RadicalInverse(j, 2u) - 0.5f;
+        jitterY = RadicalInverse(j, 3u) - 0.5f;
+    }
+    // From here `w`,`h` are the RENDER dimensions driving the trace + SVGF + the TAAU
+    // input; `dispW`,`dispH` are the display dimensions for the label + final blit.
+    const uint32_t w = renderW, h = renderH;
+    if (rb_rtdebug == 6) SvgfDumpBeginFrame(w, h);   // DOOM-0712: -svgfdump
+
+    // DOOM-0090: per-pass GPU timer. Reset the pool + stamp the frame's GPU start,
+    // then stamp each pass boundary below. Read back by the next present after its fence
+    // wait: one frame is on the GPU at a time (the slots are CPU build copies), so it is
+    // complete. The readback in RB_Vulkan_Present names what each of the 10 slots times.
+    const bool prof = GpuTimersWanted();
+    const TraceFrame tf = { w, h, dispW, dispH, jitterX, jitterY, taauActive, prof };
+    if (prof) {
+        vkCmdResetQueryPool(g.cmd, g.gpuTimerPool, 0, VulkanState::kGpuTimerSlots);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g.gpuTimerPool, TS_TRACE_START);
+    }
+
+    // DOOM-0281: a door or lift that opened since the last flood has left the seep
+    // field describing a map that no longer exists. Re-flood and ease it here, so the
+    // copy lands ahead of the megakernel that samples it in this same buffer.
+    RecordSeepRefresh(g.cmd);
+
+    // DOOM-0131: refit the moving-sector world BLAS in-line (build step 5) when a
+    // door/lift shifted geometry this frame. Recorded into g.cmd ahead of the TLAS
+    // rebuild below (which reads the BLAS extents); an AS write->read barrier orders
+    // them. Folding this into the frame buffer removes the old standalone one-time
+    // submit that bubbled the GPU. blasDirty is latched in the present path even
+    // under raster, so a move finished off-screen is caught the first traced frame.
+    if (g.blasDirty)
+    {
+        RecordRefitAS(g.cmd);
+        VkMemoryBarrier rmb = {};
+        rmb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        rmb.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        rmb.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR
+                          | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0,
+                             1, &rmb, 0, nullptr, 0, nullptr);
+        g.blasDirty = false;
+    }
+
+    // DOOM-0100: rebuild the per-frame sprite BLAS + TLAS (world + sprites) into
+    // g.cmd before the trace dispatch, so primary rays this frame hit the world
+    // sprites with real depth + lighting. No-op-ish when there are no sprites.
+    RecordSpriteBlasAndTlas();
+    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_SPRITES_END);
+
+    // rtImage -> GENERAL for the compute write (prior contents are discarded).
+    VkImageMemoryBarrier toGeneral = {};
+    toGeneral.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    toGeneral.oldLayout        = VK_IMAGE_LAYOUT_UNDEFINED;
+    toGeneral.newLayout        = VK_IMAGE_LAYOUT_GENERAL;
+    toGeneral.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toGeneral.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toGeneral.image            = g.rtImage;
+    toGeneral.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    toGeneral.srcAccessMask    = 0;
+    toGeneral.dstAccessMask    = VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toGeneral);
+
+    // Camera basis: DOOM yaw in the xy plane, z up; 90 deg horizontal FOV
+    // (FIELDOFVIEW), vertical derived from the aspect — matching the raster
+    // Mat4PerspectiveH so the intersection view lines up with the raster one.
+    const float c = std::cos(g.lastView.angle), s = std::sin(g.lastView.angle);
+    RtPushConstants pc = {};
+    FillRtPushConstants(pc, c, s, tf);
 
     // SVGF denoised view (step 6): mode 6. The feed writes this frame's G-buffer
     // half into gpos[parity]/gnorm[parity]; the temporal pass reprojects last
@@ -11522,7 +12061,7 @@ void RecordRtTrace(uint32_t idx)
     vkCmdPushConstants(g.cmd, g.rtPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
                        0, sizeof(pc), &pc);
     vkCmdDispatch(g.cmd, (w + 7) / 8, (h + 7) / 8, 1);
-    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 2);
+    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TRACE_END);
 
     // Denoiser chain (step 6a/6b): feed (the dispatch above, mode 6) -> temporal
     // accumulation -> N edge-aware a-trous iterations -> composite, all reading/
@@ -11530,276 +12069,7 @@ void RecordRtTrace(uint32_t idx)
     // between passes. The composite writes rtImage (the same image the blit below
     // reads), so the rtImage transitions are unchanged. Only mode 6 runs this.
     if (denoise)
-    {
-        // Compute->compute RAW barrier (storage image write -> read) between passes.
-        auto svgfBarrier = [&]() {
-            VkMemoryBarrier mb = {};
-            mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-            mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-            vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                                 1, &mb, 0, nullptr, 0, nullptr);
-        };
-
-        // Push constants shared by the three denoiser passes (prefix-compatible: the
-        // temporal/a-trous shaders ignore the trailing matEmis address).
-        struct SvgfPC {
-            float    prevPos[4], prevDir[4], prevRight[4], prevUp[4];
-            uint32_t misc[4];    // x=cur parity, y=w, z=h, w=a-trous step / final src
-            uint32_t misc2[4];   // x=a-trous ping (source index), y=iter
-            uint32_t misc3[4];
-            uint64_t matEmis;
-        } spc = {};
-        static_assert(sizeof(SvgfPC) == 120, "SVGF push-constant layout must match the shaders");
-        spc.prevPos[0]   = g.prevCamPos[0];   spc.prevPos[1]   = g.prevCamPos[1];   spc.prevPos[2]   = g.prevCamPos[2];
-        spc.prevDir[0]   = g.prevCamDir[0];   spc.prevDir[1]   = g.prevCamDir[1];   spc.prevDir[2]   = g.prevCamDir[2];
-        spc.prevRight[0] = g.prevCamRight[0]; spc.prevRight[1] = g.prevCamRight[1]; spc.prevRight[2] = g.prevCamRight[2];
-        spc.prevRight[3] = g.prevCamRight[3];
-        spc.prevUp[0]    = g.prevCamUp[0];    spc.prevUp[1]    = g.prevCamUp[1];    spc.prevUp[2]    = g.prevCamUp[2];
-        spc.prevUp[3]    = g.prevCamUp[3];
-        spc.misc[0] = svgfParity;
-        spc.misc[1] = w; spc.misc[2] = h;
-        // DOOM-0096 brightness: map the rb_exposure slider to a photographic EV and hand it
-        // to the composite tonemap via misc3.x (bit-cast float). Only svgf_composite reads
-        // misc3.x.
-        {
-            float ev = RB_ExposureEV(rb_exposure);
-            std::memcpy(&spc.misc3[0], &ev, sizeof(float));
-        }
-
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                g.svgfPipeLayout, 0, 1, &g.svgfDs, 0, nullptr);
-
-        const uint32_t gx = (w + 7) / 8, gy = (h + 7) / 8;
-
-        // 1) temporal accumulation (feed -> atrous[0]).
-        svgfBarrier();
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.svgfTemporal);
-        spc.misc[3] = 0; spc.misc2[0] = 0; spc.misc2[1] = 0;
-        // DOOM-0596: the size the history was drawn at. The scale can now move between
-        // frames, and svgf_temporal.comp looks its history up in that frame's pixels.
-        // The composite below overwrites these two lanes with its own values.
-        spc.misc2[2] = g.svgfPrevW ? g.svgfPrevW : w;
-        spc.misc2[3] = g.svgfPrevH ? g.svgfPrevH : h;
-        vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
-        if (SvgfDumpCapturing()) std::memcpy(&svgfDump.temporal, &spc, sizeof(SvgfDumpPC));
-        vkCmdDispatch(g.cmd, gx, gy, 1);
-        // DOOM-0144: split the denoise+TAAU bucket into its sub-passes (slots 5/6/7).
-        if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 5);
-
-        // 2) edge-aware a-trous: N iterations, hole step doubling, ping-ponging
-        //    atrous[0]<->atrous[1]. Iteration 0 also writes the colour history.
-        // DOOM-0090: N = 4, so the hole steps are 1, 2, 4 and 8. A coarser step would
-        // smooth only very-low-frequency residual noise, the least visible level, for
-        // the cost of a whole extra pass.
-        // DOOM-0678: steps up to kAtrousTileMaxStep run the shared-memory tile build in
-        // 16x16 groups (svgf_atrous.comp's kTileMaxStep); misc3.y tells the pass whether the
-        // specular channel is on. The composite below overwrites misc3.y with its own lane.
-        const int N = 4;
-        const uint32_t kAtrousTileMaxStep = 2;
-        uint32_t ping = 0;
-        spc.misc3[1] = SpecularLane();
-        for (int i = 0; i < N; i++) {
-            svgfBarrier();
-            const uint32_t step  = 1u << i;
-            const bool     tiled = g.svgfAtrousTile && step <= kAtrousTileMaxStep;
-            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              tiled ? g.svgfAtrousTile : g.svgfAtrous);
-            spc.misc[3]  = step;                 // hole step 1,2,4,8
-            spc.misc2[0] = ping;                 // source index
-            spc.misc2[1] = (uint32_t)i;          // iter (0 -> writes history)
-            vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
-            if (SvgfDumpCapturing()) std::memcpy(&svgfDump.atrous[i], &spc, sizeof(SvgfDumpPC));
-            if (tiled) vkCmdDispatch(g.cmd, (w + 15) / 16, (h + 15) / 16, 1);
-            else       vkCmdDispatch(g.cmd, gx, gy, 1);
-            ping ^= 1u;                           // last written buffer = final result
-        }
-        if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 6);
-        if (SvgfDumpCapturing()) SvgfDumpRecordCopies(g.cmd, svgfParity, ping);   // DOOM-0712
-
-        // 3) composite: re-modulate albedo + re-add emission + tonemap -> rtImage.
-        // DOOM-0345 R1: with the bloom dial on, the -DBLOOM_SPLIT variant runs instead and
-        // stores UNEXPOSED linear radiance into rtHdrImage (svgfSplitDs retargets binding
-        // 7 at it); rt_tonemap.comp below then adds the bloom, exposes and encodes. With
-        // the dial off this is byte-for-byte the pre-DOOM-0345 path (INV-1).
-        svgfBarrier();
-        if (bloomActive)
-            vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                    g.svgfPipeLayout, 0, 1, &g.svgfSplitDs, 0, nullptr);
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                          bloomActive ? g.svgfCompositeSplit : g.svgfComposite);
-        spc.misc[3]  = ping;                      // final a-trous source index
-        spc.matEmis  = g.matEmisBuf ? BufferAddress(g.matEmisBuf) : 0;
-        // DOOM-0011: mirror the megakernel's rb_fog gate (pc.misc6.z) into this smaller
-        // SvgfPC block (which has no misc6 of its own) via the free misc3.y lane — the
-        // composite's svgf_composite.comp reads it back as pc.misc3.y (INV-8).
-        spc.misc3[1] = pc.misc6[2];
-        // DOOM-0455: the powerup mode (misc3.z) and THIS frame's camera for the visor
-        // (misc2.zw, misc3.w as bit-cast floats). prevPos is the previous denoised
-        // frame's camera, so it will not do. Only the composite reads these lanes:
-        // the temporal and a-trous passes read misc2.xy alone, and of misc3 only the
-        // a-trous pass's y lane (DOOM-0678), set above.
-        spc.misc3[2] = (uint32_t)g.lastView.fixedMode;
-        std::memcpy(&spc.misc2[2], &g.lastView.x, sizeof(float));
-        std::memcpy(&spc.misc2[3], &g.lastView.y, sizeof(float));
-        std::memcpy(&spc.misc3[3], &g.lastView.z, sizeof(float));
-        vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
-        vkCmdDispatch(g.cmd, gx, gy, 1);
-        if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 7);
-
-        // DOOM-0345 R3 (§5, site 8) — the mode-6, dial-OFF dummy. Slots 8 and 9 are only
-        // WRITTEN on the split path, but they are always RESET, and a reset-but-unwritten
-        // slot returns VK_NOT_READY and drops the WHOLE print — which would kill the
-        // profiler on precisely the `bloom 0` arm the §6 measurement compares against.
-        // Collapsing them onto slot 7 here makes both buckets read ~0 and leaves
-        // profMs[7] = ts[3] - ts[9] still measuring TAAU. This is a SECOND site, not a
-        // duplicate of the !denoise one below: the real slot-5/6/7 writes sit inside this
-        // `if (denoise)` region, so a single block beside them never runs on a !denoise
-        // frame, and a single block sited outside it charges the whole TAAU interval to
-        // profMs[8] on an ordinary mode-6 bloom-0 frame.
-        if (prof && !bloomActive)
-        {
-            vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 8);
-            vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 9);
-        }
-
-        // 3b) DOOM-0345 R1 (§4.4) — rt_tonemap: rtHdrImage (+ the blurred bloom, from R2)
-        //     -> expose -> tone-map -> encode -> rtImage. Only on the split path; with the
-        //     dial off this whole block is skipped and nothing here costs anything.
-        //     It sits BEFORE TAAU, so the halo is reprojected with everything else (§10 Q1
-        //     is the look call on that), and long before RecordRtOverlay, which is what
-        //     keeps the weapon and HUD out of the bloom in both directions (INV-2).
-        if (bloomActive)
-        {
-            svgfBarrier();                        // composite's rtHdrImage stores -> loads here
-
-            // 3a) DOOM-0345 R2 (§4.3) — the bright pass, then DOOM-0331's blur dispatched
-            //     twice. rtHdrImage stays in GENERAL throughout (STORAGE only, both readers
-            //     imageLoad it, so a SHADER_READ_ONLY transition would be invalid); the
-            //     bloom targets take the same closed GENERAL <-> SHADER_READ_ONLY cycle the
-            //     raster chain gives them, because their readers SAMPLE them. bloomRt is
-            //     "did the chain actually run", which is not the same as the dial being on.
-            bool bloomRt = false;
-            if (g.bloomExtractRtPipeline && g.bloomExtractRtDs && g.bloomView[0])
-            {
-                VkImageMemoryBarrier ib = {};
-                ib.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-                ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                ib.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-                ib.image            = g.bloomImage[0];
-                ib.oldLayout        = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                ib.newLayout        = VK_IMAGE_LAYOUT_GENERAL;
-                ib.srcAccessMask    = VK_ACCESS_SHADER_READ_BIT;
-                ib.dstAccessMask    = VK_ACCESS_SHADER_WRITE_BIT;
-                vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                                     0, nullptr, 0, nullptr, 1, &ib);
-
-                // threshold + knee from the ONE preset table (INV-8), and no EV: this chain
-                // thresholds UNEXPOSED radiance, which is the whole point of decision 5.
-                const BloomPreset& bp = CurrentBloomPreset();
-                struct { uint32_t renderExtent[2]; float threshold, knee; } epush =
-                    { { w, h }, bp.threshold, bp.knee };
-                vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.bloomExtractRtPipeline);
-                vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                        g.bloomExtractRtPipeLayout, 0, 1,
-                                        &g.bloomExtractRtDs, 0, nullptr);
-                vkCmdPushConstants(g.cmd, g.bloomExtractRtPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
-                                   0, sizeof(epush), &epush);
-                vkCmdDispatch(g.cmd, (g.bloomExtent[0].width + 7) / 8,
-                                     (g.bloomExtent[0].height + 7) / 8, 1);
-
-                ib.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-                ib.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                ib.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-                ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-                vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                                     0, nullptr, 0, nullptr, 1, &ib);
-
-                // The shared blur (DOOM-0440); pass 1's output feeds rt_tonemap, a compute pass.
-                if (RecordBloomBlur(ib, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
-                    bloomRt = true;
-            }
-            static bool bloomRtWarned = false;
-            if (!bloomRt && !bloomRtWarned)
-            {
-                bloomRtWarned = true;
-                fprintf(stderr, "RT bloom: extract or blur not recorded "
-                        "(extract pipeline %d, set %d, view %d)\n",
-                        g.bloomExtractRtPipeline != VK_NULL_HANDLE,
-                        g.bloomExtractRtDs != VK_NULL_HANDLE, g.bloomView[0] != VK_NULL_HANDLE);
-            }
-            // DOOM-0345 R3 — slot 8 closes the bloom bucket, and it is UNCONDITIONAL within
-            // this branch rather than paired with the inner guard: a frame where the dial is
-            // on but the chain was skipped (a pipeline or view missing) would otherwise
-            // leave the slot reset-and-unwritten and lose the whole print. Skipped work then
-            // reads ~0 ms, which is the truth.
-            if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 8);
-
-            RtTonemapPC tmpc = {};
-            tmpc.renderExtent[0] = w;
-            tmpc.renderExtent[1] = h;
-            // DOOM-0345 R2 — the combine, gated on whether the chain actually RAN this
-            // frame rather than on the dial: a frame that skipped the extract would
-            // otherwise blend whatever the raster chain last left in bloomImage[2]. Zero
-            // is the shader's own branch, not a multiply by zero (a NaN would survive one).
-            tmpc.bloomIntensity = bloomRt ? CurrentBloomPreset().intensity : 0.0f;
-            // The same EV svgf_composite receives (bit-cast in misc3.x), forwarded rather
-            // than recomputed so the two can never disagree — INV-6 is "applied exactly
-            // once", and on this path that once is here.
-            std::memcpy(&tmpc.ev, &spc.misc3[0], sizeof(float));
-            tmpc.fixedMode = spc.misc3[2];   // DOOM-0455: the same mode the composite got
-            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.rtTonemapPipeline);
-            vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                    g.rtTonemapPipeLayout, 0, 1, &g.rtTonemapDs, 0, nullptr);
-            vkCmdPushConstants(g.cmd, g.rtTonemapPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
-                               0, sizeof(tmpc), &tmpc);
-            vkCmdDispatch(g.cmd, gx, gy, 1);
-            // DOOM-0345 R3 — slot 9 closes rt_tonemap's bucket and opens TAAU's.
-            if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 9);
-        }
-
-        // 4) temporal upscale (build step 6-d): reconstruct the full display image
-        //    from the render-res denoised colour (rtImage) + motion vectors + this
-        //    frame's jitter, accumulating into the parity history. TAAU only; the
-        //    blit below then sources the upscaled output instead of rtImage.
-        if (taauActive)
-        {
-            svgfBarrier();                        // composite writes rtImage + MV -> TAAU reads
-            // TAAU output -> GENERAL for the compute write (it sat in TRANSFER_SRC
-            // after last frame's blit; every display pixel is overwritten here).
-            ParkInGeneral(g.cmd, g.taImg[TA_OUT], VK_ACCESS_SHADER_WRITE_BIT,
-                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-
-            struct TaauPC {
-                uint32_t misc[4];    // x = cur parity, y = display W, z = display H, w = 1: RCAS writes the output
-                uint32_t misc2[4];   // x = render W, y = render H, z,w reserved
-                float    jitter[4];  // xy = render-pixel jitter, z = RCAS lobe scale
-            } tpc = {};
-            static_assert(sizeof(TaauPC) == 48, "TAAU push-constant layout must match taau.comp");
-            tpc.misc[0] = svgfParity; tpc.misc[1] = dispW;   tpc.misc[2] = dispH;
-            tpc.misc2[0] = renderW;   tpc.misc2[1] = renderH;
-            tpc.jitter[0] = jitterX;  tpc.jitter[1] = jitterY;
-            // DOOM-0599: the Sharpness slider; Off skips the RCAS pass entirely.
-            const float rcasScale = RB_SharpnessScale(rb_sharpness);
-            const bool  rcas = rcasScale > 0.0f && g.rcasPipeline != VK_NULL_HANDLE;
-            tpc.misc[3]   = rcas ? 1u : 0u;              // TAAU leaves the output to RCAS
-            tpc.jitter[2] = rcasScale;                   // read by rcas.comp only
-            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.taauPipeline);
-            vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                    g.taauPipeLayout, 0, 1, &g.taauDs, 0, nullptr);
-            vkCmdPushConstants(g.cmd, g.taauPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tpc), &tpc);
-            vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
-            if (rcas) {
-                svgfBarrier();                    // TAAU writes hist[cur] -> RCAS reads its cross
-                // Same pipeline layout, so the set and tpc pushed above stay bound for RCAS.
-                vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.rcasPipeline);
-                vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
-            }
-        }
-    }
+        RecordDenoiseChain(tf, pc, svgfParity, bloomActive);
 
     // DOOM-0144: when the denoiser didn't run (non-mode-6 views), slots 5-7 were
     // never written this frame. The readback reads all 8 in one batch, so define them
@@ -11807,17 +12077,17 @@ void RecordRtTrace(uint32_t idx)
     // query batch fully available rather than VK_NOT_READY.
     if (prof && !denoise)
     {
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 5);
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 6);
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 7);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TEMPORAL_END);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_ATROUS_END);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_SVGF_COMPOSITE_END);
         // DOOM-0345 R3: 8 and 9 join them. Modes 1-5 run neither bloom nor rt_tonemap and
         // no TAAU either, so collapsing all five onto the same point is correct — and this
         // block is LATE (just before slot 3), which is why the mode-6 dial-off case above
         // needs a site of its own rather than sharing this one.
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 8);
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 9);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_RT_BLOOM_END);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TONEMAP_END);
     }
-    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 3);
+    if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_POST_END);
 
     // The image the present path blits: the upscaled TAAU output (display-res) when
     // TAAU ran, else rtImage (the megakernel / composite output, display-res on every
@@ -11834,124 +12104,12 @@ void RecordRtTrace(uint32_t idx)
     // (user request 2026-07-14). The compute->compute barrier orders it after the megakernel
     // (modes 1-4) / composite (mode 6) / TAAU (mode 6 upscaled) write; it only touches the label box.
     if (rb_rtdebug_menu && !g.shotCapture)   // DOOM-0202: never bake the debug label into a -shotverify golden
-    {
-        VkMemoryBarrier mb = {};
-        mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        mb.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                             1, &mb, 0, nullptr, 0, nullptr);
+        RecordModeLabel(tf);
 
-        struct LabelPC { uint32_t w, h, count, scale; uint32_t chars[12]; } lpc = {};
-        static_assert(sizeof(LabelPC) == 64, "label push-constant layout must match label.comp");
-        lpc.w     = dispW;
-        lpc.h     = dispH;
-        lpc.scale = (dispH >= 1080u) ? 4u : (dispH >= 600u ? 3u : 2u);
-        lpc.count = ModeLabel(rb_rtdebug, lpc.chars);
-        // labelTaauDs retargets binding 7 (output) at the TAAU image; svgfDs writes
-        // rtImage. Both layout-compatible with the label pipeline layout.
-        VkDescriptorSet labelSet = taauActive ? g.labelTaauDs : g.svgfDs;
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.labelPipeline);
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                g.labelPipeLayout, 0, 1, &labelSet, 0, nullptr);
-        vkCmdPushConstants(g.cmd, g.labelPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
-                           0, sizeof(lpc), &lpc);
-        vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
-
-        // DOOM-0090: when the GPU profiler (`\`) is on, stamp "PROFILER" as a second
-        // line below the mode title, so it's clear on-screen the profiler is active
-        // (the per-pass timings still print to the terminal). Same pipeline + set;
-        // the high byte of scale selects line 1. A shader-write->write barrier orders
-        // it after the mode-label write (disjoint rows, but keeps validation happy).
-        if (rb_profile)
-        {
-            vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                                 1, &mb, 0, nullptr, 0, nullptr);
-            lpc.count = LabelGlyphs("PROFILER", lpc.chars);
-            lpc.scale |= (1u << 8);   // line 1 (below the mode title)
-            vkCmdPushConstants(g.cmd, g.labelPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
-                               0, sizeof(lpc), &lpc);
-            vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
-        }
-    }
-
-    // final image GENERAL -> TRANSFER_SRC; swapchain UNDEFINED -> TRANSFER_DST.
-    VkImageMemoryBarrier toSrc = toGeneral;
-    toSrc.image         = finalImage;
-    toSrc.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-    toSrc.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    toSrc.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    toSrc.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toSrc);
-
-    VkImageMemoryBarrier toDst = {};
-    toDst.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toDst.oldLayout        = VK_IMAGE_LAYOUT_UNDEFINED;
-    toDst.newLayout        = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    toDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toDst.image            = g.images[idx];
-    toDst.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    toDst.srcAccessMask    = 0;
-    toDst.dstAccessMask    = VK_ACCESS_TRANSFER_WRITE_BIT;
-    // DOOM-0552: the first scope starts at TRANSFER, the stage the submit waits the
-    // acquire semaphore at, so the layout change is ordered after the acquire. From
-    // TOP_OF_PIPE it was not: a WRITE_AFTER_READ hazard against vkAcquireNextImageKHR.
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toDst);
-
-    // 1:1 blit (matched display extents); component-by-name copy, so R8G8B8A8 -> the
-    // B8G8R8A8 swapchain carries no red/blue swap. The final image is display-sized
-    // on every path (rtImage at display res, or the TAAU output), so this stays a
-    // nearest 1:1 copy — the resolution reconstruction already happened in TAAU.
-    VkImageBlit blit = {};
-    blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-    blit.srcOffsets[1]  = { (int32_t)dispW, (int32_t)dispH, 1 };
-    blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-    blit.dstOffsets[1]  = { (int32_t)dispW, (int32_t)dispH, 1 };
-    vkCmdBlitImage(g.cmd, finalImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                   g.images[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                   1, &blit, VK_FILTER_NEAREST);
-
-    // DOOM-0202: -shotverify capture. finalImage is still TRANSFER_SRC here (the blit
-    // above just read it — a read/read alias, so no barrier), and it's R8G8B8A8_UNORM at
-    // display res: copy it into a host-visible buffer so the present path can write a PNG
-    // once this frame completes. The buffer is lazily sized to the (stable) display extent.
-    if (g.shotCapture)
-    {
-        const VkDeviceSize need = (VkDeviceSize)dispW * dispH * 4;
-        if (g.shotBuf == VK_NULL_HANDLE || g.shotBufSize < need)
-        {
-            if (g.shotBuf)    vkDestroyBuffer(g.device, g.shotBuf, nullptr);
-            if (g.shotBufMem) vkFreeMemory(g.device, g.shotBufMem, nullptr);
-            CreateRtBuffer(need, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                           &g.shotBuf, &g.shotBufMem);
-            g.shotBufSize = need;
-        }
-        VkBufferImageCopy region = {};
-        region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        region.imageExtent      = { dispW, dispH, 1 };
-        vkCmdCopyImageToBuffer(g.cmd, finalImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                               g.shotBuf, 1, &region);
-        RecordHostReadBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-        g.shotW = dispW; g.shotH = dispH;
-    }
-
-    // Swapchain TRANSFER_DST -> PRESENT_SRC for vkQueuePresentKHR.
-    VkImageMemoryBarrier toPresent = toDst;
-    toPresent.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    toPresent.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    toPresent.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    toPresent.dstAccessMask = 0;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &toPresent);
+    RecordFinalBlit(idx, finalImage, tf, toGeneral);
 
     if (prof) {
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 4);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_BLIT_END);
         g.gpuTimersInUse = true;   // results ready to read at the top of next frame
         g.profRasterFrame = false; // this timed frame was the RT path -> RT readback interpretation
         g.drsScaled = taauActive;  // DOOM-0596: without the upscaler the scale changes nothing
@@ -12028,6 +12186,23 @@ static void RecordPaletteTint()
     vkCmdDraw(g.cmd, 3, 1, 0, 0);
 }
 
+// Point binding 0 of a one-image set (the melt's, the gamma pass's) at `view` through the
+// composite sampler. Safe from inside Present: the fence wait at its top means no frame
+// that read the set is still running.
+static void WriteSampledImage(VkDescriptorSet ds, VkImageView view)
+{
+    VkDescriptorImageInfo ii = { g.compositeSampler, view,
+                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkWriteDescriptorSet w = {};
+    w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w.dstSet          = ds;
+    w.dstBinding      = 0;
+    w.descriptorCount = 1;
+    w.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w.pImageInfo      = &ii;
+    vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
+}
+
 // DOOM-0379: the first present of a melt, before the new world records -- draw the
 // PREVIOUS frame's world again into g.wipeImage. Nothing has written its sources since:
 // the raster world is the composite of the scene, AO and bloom targets, re-run with that
@@ -12057,18 +12232,7 @@ static bool RecordWipeCapture()
         fci.layers          = 1;
         Check(vkCreateFramebuffer(g.device, &fci, nullptr, &g.wipeFb), "vkCreateFramebuffer(wipe)");
 
-        // Safe to rewrite here: the fence wait at the top of Present means no frame that
-        // read the set is still running.
-        VkDescriptorImageInfo ii = { g.compositeSampler, g.wipeView,
-                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkWriteDescriptorSet w = {};
-        w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet          = g.wipeDs;
-        w.dstBinding      = 0;
-        w.descriptorCount = 1;
-        w.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w.pImageInfo      = &ii;
-        vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
+        WriteSampledImage(g.wipeDs, g.wipeView);
     }
 
     const bool traced = g.lastWorld == 2;
@@ -12223,6 +12387,26 @@ static void RecordWipeDraw()
     vkCmdDraw(g.cmd, 3, 1, 0, 0);
 }
 
+// DOOM-0094: the end of both swapchain passes, raster and traced. The 2D HUD/menu/
+// messages/FPS compositor goes last and over everything: a vertexless full-screen triangle
+// that samples screens[0] and keys out the transparent index, so the world (and the traced
+// view's weapon) shows through. Set 0 is bound again because the melt (RecordWipeDraw)
+// binds its own. Then the palette tint, the crisp menu glyphs (DOOM-0206 L1b), and the
+// pass ends.
+static void RecordOverlayTail(bool drawOverlay)
+{
+    if (drawOverlay)
+    {
+        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                g.pipelineLayout, 0, 1, &g.ds, 0, nullptr);
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.overlayPipeline);
+        vkCmdDraw(g.cmd, 3, 1, 0, 0);
+    }
+    RecordPaletteTint();
+    FlushMenuText();
+    vkCmdEndRenderPass(g.cmd);
+}
+
 // DOOM-0094: draw the 2D presentation layer over the path-traced view. RecordRtTrace
 // blits the traced WORLD to the swapchain (and leaves it in PRESENT_SRC) but skips the
 // HUD/menu/messages/FPS overlay (all composited from screens[0]) and the player weapon
@@ -12306,20 +12490,7 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
 
     RecordWipeDraw();   // DOOM-0379: over the new weapon, as Classic's melt is
 
-    // 2D HUD/menu/messages/FPS compositor, last and over everything: samples screens[0]
-    // and keys out the transparent index so the traced view (and the weapon) shows through.
-    if (drawOverlay)
-    {
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                g.pipelineLayout, 0, 1, &g.ds, 0, nullptr);   // the melt rebinds set 0
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.overlayPipeline);
-        vkCmdDraw(g.cmd, 3, 1, 0, 0);
-    }
-
-    RecordPaletteTint();
-    FlushMenuText();   // DOOM-0206 L1b: crisp menu glyphs over the paletted overlay
-
-    vkCmdEndRenderPass(g.cmd);
+    RecordOverlayTail(drawOverlay);
 }
 
 
@@ -12592,18 +12763,7 @@ static void RecordGamma(uint32_t idx)
         CreateImage({ g.extent.width, g.extent.height, 1 }, g.format,
                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                     VK_IMAGE_ASPECT_COLOR_BIT, "gamma", &g.gammaImage, &g.gammaMemory, &g.gammaView);
-        // Safe to rewrite here: the fence wait at the top of Present means no frame that
-        // read the set is still running.
-        VkDescriptorImageInfo ii = { g.compositeSampler, g.gammaView,
-                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkWriteDescriptorSet w = {};
-        w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet          = g.gammaDs;
-        w.dstBinding      = 0;
-        w.descriptorCount = 1;
-        w.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w.pImageInfo      = &ii;
-        vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
+        WriteSampledImage(g.gammaDs, g.gammaView);
     }
 
     VkImageMemoryBarrier swap = {};
@@ -12685,6 +12845,947 @@ static void ApplyLightLab()
     BuildStaticEmitterSet(g.vbufShadow ? g.vbufShadow : g.levelMesh->verts);
     FinalizeEmitters(nullptr, nullptr);   // static only: what the bake reads
     RunGiBake();
+}
+
+// DOOM-0505: the GPU pass sums start afresh when `\` turns the profiler on and when the
+// timed view changes between raster and RT, so no print mixes old or foreign frames.
+static void ResetProfSums(int now)
+{
+    for (double& m : g.profMs) m = 0.0;
+    g.profFrames     = 0;
+    g.profLastReport = now;
+}
+
+// DOOM-0090: read back the previous frame's per-pass GPU timestamps (the fence
+// wait above guarantees that frame is complete, so this never stalls), convert
+// ticks -> ms, and print the running averages once a second. Raster or RT (routed by
+// profRasterFrame) / opt-in.
+// DOOM-0505: the sums start afresh when `\` turns the profiler on and when the timed
+// view changes between raster and RT, so no print mixes old or foreign frames.
+static void ReadGpuTimers()
+{
+    if (rb_profile && !g.profWasOn)
+        ResetProfSums(I_GetTimeMS());
+    g.profWasOn = rb_profile != 0;
+    if (g.gpuTimersInUse && g.gpuTimerPool)
+    {
+        uint64_t ts[VulkanState::kGpuTimerSlots] = {};
+        // Read only the slots the timed path actually wrote: raster wrote 7 (0..6, DOOM-0331 L4
+        // added the bloom bucket), RT wrote 10 (0..9, DOOM-0345 R3 appending bloom and
+        // rt_tonemap). Querying an unwritten-but-reset slot returns
+        // VK_NOT_READY and drops the whole print, so the count must match the path
+        // (profRasterFrame, set when the frame recorded). This array is a fixed stack
+        // buffer vkGetQueryPoolResults writes nq*8 bytes into — widening `nq` without
+        // widening it is a silent overflow, which is why DOOM-0011's fix ledger row 9.4
+        // names it.
+        uint32_t nq = g.profRasterFrame ? (uint32_t)TS_RASTER_SLOTS : VulkanState::kGpuTimerSlots;
+        if (vkGetQueryPoolResults(g.device, g.gpuTimerPool, 0, nq, nq * sizeof(uint64_t), ts,
+                sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+        {
+            const double k = (double)g.timestampPeriod / 1.0e6;   // ticks -> ms
+            // DOOM-0596: steer the Dynamic render scale by this frame's whole GPU span,
+            // against its view's floor (docs/standards/performance.md).
+            if (DrsOn() && g.drsScaled)
+            {
+                const int was = g.drs.pct;
+                DrsStep(&g.drs, (float)((double)(ts[g.profRasterFrame ? (uint32_t)TS_HUD_END : (uint32_t)TS_BLIT_END] - ts[0]) * k),
+                        g.profRasterFrame ? 1000.0f / 60.0f
+                                          : FpTracedBudgetMs(g.swapPaced, g.refreshHz));
+                if (g.drs.pct != was && rb_profile)
+                    printf("[drs] %d%% -> %d%%\n", was, g.drs.pct);
+            }
+            // DOOM-0502: the same intervals as the buckets below, one frame at a time.
+            // These count against the frame that submitted them, not the one reading now.
+            if (RL_Active())
+            {
+                const auto ms = [&](int to, int from) { return (double)(ts[to] - ts[from]) * k; };
+                const long long fr = g.gpuTimedFrame;
+                if (g.profRasterFrame)
+                {
+                    RL_GpuPass(fr, "shadow", 0, ms(TS_SHADOW_END, TS_RASTER_START));
+                    RL_GpuPass(fr, "scene", 0, ms(TS_SCENE_END, TS_SHADOW_END));
+                    RL_GpuPass(fr, "ssao", 0, ms(TS_SSAO_END, TS_SCENE_END));
+                    RL_GpuPass(fr, "bloom", 0, ms(TS_BLOOM_END, TS_SSAO_END));
+                    RL_GpuPass(fr, "composite", 0, ms(TS_COMPOSITE_END, TS_BLOOM_END));
+                    RL_GpuPass(fr, "hud", 0, ms(TS_HUD_END, TS_COMPOSITE_END));
+                    RL_GpuSpan(fr, ms(TS_HUD_END, TS_RASTER_START));
+                }
+                else
+                {
+                    RL_GpuPass(fr, "sprites", 0, ms(TS_SPRITES_END, TS_TRACE_START));
+                    RL_GpuPass(fr, "trace", 0, ms(TS_TRACE_END, TS_SPRITES_END));
+                    RL_GpuPass(fr, "denoise_post", 0, ms(TS_POST_END, TS_TRACE_END));
+                    RL_GpuPass(fr, "temporal", 1, ms(TS_TEMPORAL_END, TS_TRACE_END));
+                    RL_GpuPass(fr, "atrous", 1, ms(TS_ATROUS_END, TS_TEMPORAL_END));
+                    RL_GpuPass(fr, "composite", 1, ms(TS_SVGF_COMPOSITE_END, TS_ATROUS_END));
+                    RL_GpuPass(fr, "bloom", 1, ms(TS_RT_BLOOM_END, TS_SVGF_COMPOSITE_END));
+                    RL_GpuPass(fr, "tonemap", 1, ms(TS_TONEMAP_END, TS_RT_BLOOM_END));
+                    RL_GpuPass(fr, "taau", 1, ms(TS_POST_END, TS_TONEMAP_END));
+                    RL_GpuPass(fr, "blit", 0, ms(TS_BLIT_END, TS_POST_END));
+                    RL_GpuSpan(fr, ms(TS_BLIT_END, TS_TRACE_START));
+                }
+            }
+            if (g.profSumKind != (g.profRasterFrame ? 1 : 0))
+            {
+                ResetProfSums(I_GetTimeMS());
+                g.profSumKind = g.profRasterFrame ? 1 : 0;
+            }
+            if (g.profRasterFrame)
+            {
+                // Solid raster passes (DOOM-0170): ts 0..6 = start / shadow / scene / SSAO /
+                // bloom / composite / HUD. A skipped optional pass (torch off, SSAO off, bloom
+                // Off) reads ~0 ms. DOOM-0331 L4 inserted bloom at slot 4, so only the two
+                // buckets ABOVE the insert move -- [0]..[2] difference slots below it and are
+                // untouched; re-labelling those would mislabel three correct rows.
+                g.profMs[0] += (double)(ts[TS_SHADOW_END] - ts[TS_RASTER_START]) * k;   // flashlight shadow map
+                g.profMs[1] += (double)(ts[TS_SCENE_END] - ts[TS_SHADOW_END]) * k;   // scene MRT (world + lighting)
+                g.profMs[2] += (double)(ts[TS_SSAO_END] - ts[TS_SCENE_END]) * k;   // SSAO
+                g.profMs[3] += (double)(ts[TS_BLOOM_END] - ts[TS_SSAO_END]) * k;   // bloom extract + blur (DOOM-0331)
+                g.profMs[4] += (double)(ts[TS_COMPOSITE_END] - ts[TS_BLOOM_END]) * k;   // composite / tone-map
+                g.profMs[5] += (double)(ts[TS_HUD_END] - ts[TS_COMPOSITE_END]) * k;   // HUD overlay + present
+            }
+            else
+            {
+                g.profMs[0] += (double)(ts[TS_SPRITES_END] - ts[TS_TRACE_START]) * k;   // sprite BLAS/TLAS rebuild
+                g.profMs[1] += (double)(ts[TS_TRACE_END] - ts[TS_SPRITES_END]) * k;   // megakernel trace
+                // DOOM-0345 R3: this umbrella bucket now also spans bloom and rt_tonemap,
+                // so its printed word changed with it — leave it saying "denoise+taau" and
+                // the two new buckets below read as double-counted.
+                g.profMs[2] += (double)(ts[TS_POST_END] - ts[TS_TRACE_END]) * k;   // denoise + bloom + tonemap + TAAU
+                g.profMs[3] += (double)(ts[TS_BLIT_END] - ts[TS_POST_END]) * k;   // label + blit + present
+                // DOOM-0144 sub-breakdown of that bucket, DOOM-0345 R3 extending it:
+                g.profMs[4] += (double)(ts[TS_TEMPORAL_END] - ts[TS_TRACE_END]) * k;   // temporal accumulation
+                g.profMs[5] += (double)(ts[TS_ATROUS_END] - ts[TS_TEMPORAL_END]) * k;   // a-trous, every pass
+                g.profMs[6] += (double)(ts[TS_SVGF_COMPOSITE_END] - ts[TS_ATROUS_END]) * k;   // composite
+                // TAAU's interval MOVES with the append: ts[3] - ts[7] would now span bloom
+                // and rt_tonemap as well, which is exactly the silent absorption INV-7
+                // exists to catch. It ends at slot 9, and the two new buckets fill the gap.
+                g.profMs[8] += (double)(ts[TS_RT_BLOOM_END] - ts[TS_SVGF_COMPOSITE_END]) * k;   // bloom extract + blur (RT)
+                g.profMs[9] += (double)(ts[TS_TONEMAP_END] - ts[TS_RT_BLOOM_END]) * k;   // rt_tonemap (expose + combine)
+                g.profMs[7] += (double)(ts[TS_POST_END] - ts[TS_TONEMAP_END]) * k;   // TAAU upscale (display res)
+            }
+            g.profFrames++;
+            int now = I_GetTimeMS();
+            if (g.profLastReport == 0) g.profLastReport = now;
+            if (rb_profile && now - g.profLastReport >= 1000 && g.profFrames > 0)
+            {
+                const double f = 1.0 / (double)g.profFrames;
+                if (g.profRasterFrame)
+                {
+                    // DOOM-0331 L4: six buckets, not five. The format string and the argument
+                    // list widen TOGETHER -- widening one alone prints a plausible wrong table
+                    // (bloom's cost under `composite`, composite's under `hud`, HUD not at all).
+                    printf("[raster_profile] %3d fps | shadow %.2f | scene %.2f | ssao %.2f | "
+                           "bloom %.2f | composite %.2f | hud %.2f ms (avg/frame, Solid GPU only)\n",
+                           g.profFrames, g.profMs[0] * f, g.profMs[1] * f, g.profMs[2] * f,
+                           g.profMs[3] * f, g.profMs[4] * f, g.profMs[5] * f);
+                }
+                else
+                {
+                    int omni = (int)g.emitCount - (int)g.staticWgt.size();
+                    // DOOM-0345 R3: ten buckets, not eight. Format string and argument list
+                    // widen TOGETHER — widening one alone prints a plausible, WRONG table
+                    // that a performance gate would then read as fact. The umbrella is
+                    // renamed "denoise+post+taau" because its interval now also spans bloom
+                    // and rt_tonemap; "post" rather than "bloom" so the word `bloom` still
+                    // appears exactly once in this print, which is what INV-7's last grep
+                    // counts, and because the umbrella covers rt_tonemap too.
+                    printf("[rt_profile] %3d fps | sprites %.2f | megakernel %.2f | "
+                           "denoise+post+taau %.2f (temporal %.2f, atrous %.2f, composite %.2f, "
+                           "bloom %.2f, tonemap %.2f, taau %.2f) | blit %.2f ms | "
+                           "omni %d/%d lights (avg/frame, RT GPU only)\n",
+                           g.profFrames, g.profMs[0] * f, g.profMs[1] * f, g.profMs[2] * f,
+                           g.profMs[4] * f, g.profMs[5] * f, g.profMs[6] * f,
+                           g.profMs[8] * f, g.profMs[9] * f, g.profMs[7] * f,
+                           g.profMs[3] * f, omni < 0 ? 0 : omni, (int)g.emitCount);
+                }
+                fflush(stdout);
+                ResetProfSums(now);
+            }
+            // DOOM-0596: Dynamic keeps the timers on with the profiler off. Without this
+            // the first line after `\` would average every frame since boot.
+            if (!rb_profile)
+                ResetProfSums(now);
+        }
+        g.gpuTimersInUse = false;
+    }
+}
+
+// DOOM-0202: -shotverify arm + warmup counter. Decide — before this frame records —
+// whether it captures: armed AND the RT view is active AND the denoiser has had
+// kShotWarmup rendered frames to settle on the static spawn view. The copy is recorded
+// inside RecordRtTrace; the PNG write + exit happen after present (FinishShotVerify). A watchdog
+// bails if the RT view never becomes ready (launched in Solid, or no level warped in),
+// so a misconfigured run exits instead of spinning forever.
+static void ArmShotVerify(bool rtActive)
+{
+    if (rb_shotverify < 0)
+    {
+        rb_shotverify = (M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")) ? 1 : 0;
+        // DOOM-0208: pin a canonical, config-independent RT configuration for the
+        // golden-image gate. The shot modes render the normal path, which otherwise
+        // inherits ~/.doomrc — so a play-test tweak (a brighter rt_brightness, a
+        // stuck-on flashlight, a flipped effect toggle) silently poisons the golden.
+        // Force the shipped defaults (m_misc.c default table) so a capture is
+        // reproducible regardless of the user's live config, on both -shotverify
+        // (bless) and -shotcompare (compare). A new setting that changes the traced
+        // image gets a line here, at its m_misc.c default.
+        if (rb_shotverify == 1)
+        {
+            rb_rtdebug = 6; rb_rtdebug_menu = 0; rb_profile = 0;
+            rb_upscaler = 1; rb_renderscale = 50; rb_exposure = 10; rb_sharpness = 0;
+            rb_drs = 0;   // DOOM-0596: a golden frame is drawn at a fixed size
+            rb_detile = 2; rb_filth = 1; rb_wet = 1;
+            // DOOM-0331 INV-7: bloom ships on by default (§3 decision 4), so an
+            // unpinned dial would let ~/.doomrc back into the golden -- the same
+            // leak the rt_fog note below records. Pin it to the m_misc.c default.
+            rb_bloom = 2;
+            rb_flashlight = 0;
+            // DOOM-0011 shipped rt_fog (m_misc.c default 2) AFTER this pin was
+            // written; fog drives the volumetric march, so leaving it unpinned
+            // let the user's ~/.doomrc fog level back into the golden -- the
+            // exact leak this block exists to close. NOTE: the current golden
+            // predates fog, so re-blessing is still owed (tracked on DOOM-0202).
+            rb_fog = 2;
+            // DOOM-0548: the Shine and Surface Detail rows feed misc7, so pin them too.
+            rb_specular = 1; rb_surface_detail = 1;
+            // DOOM-0491: gamma runs on the swapchain image, after finalImage is copied, so
+            // this pin does not change the capture, only what the window shows.
+            usegamma = 0;
+        }
+    }
+    g.shotCapture = false;
+    if (rb_shotverify == 1)
+    {
+        // Presents since the last RT frame, not since arming (DOOM-0412): the old test
+        // (`shotFrame == 0`) fired only if the RT view was NEVER ready, so a view that
+        // became ready and then stopped -- level exit, RT-target rebuild, mode toggle --
+        // left the capture unarmed and the process spinning with no message (the
+        // DOOM-0347 shape).
+        static int stalledPresents = 0;
+        if (rtActive)
+        {
+            stalledPresents = 0;
+            if (g.shotFrame >= kShotWarmup) g.shotCapture = true;
+            g.shotFrame++;
+        }
+        else if (++stalledPresents > kShotGiveUp)
+        {
+            fprintf(stderr, "[shotverify] no Ultra RT frame for %d presents (%s; need renderer 1 "
+                            "+ a level warped in); giving up.\n", kShotGiveUp,
+                    g.shotFrame ? "it was ready, then stopped" : "it never became ready");
+            exit(2);
+        }
+    }
+}
+
+// DOOM-0273: the surface-detail flags ride ShadowUbo (the mesh push block is full), and
+// are written every frame, whatever the torch does.
+static void WriteShadowUboFrame()
+{
+    if (g.shadowUboMapped)
+    {
+        uint32_t* flags = static_cast<ShadowUboData*>(g.shadowUboMapped)->flags;
+        flags[0] = SurfaceDetailLane();
+        flags[1] = SpecularLane();   // DOOM-0103; mesh.frag reads it from B5
+        flags[2] = (uint32_t)RB_MaterialCount();
+        flags[3] = (uint32_t)(I_GetTimeMS() / 28);   // DOOM-0508: 35 Hz, the fuzz's flicker
+        uint32_t* hd = static_cast<ShadowUboData*>(g.shadowUboMapped)->hd;
+        hd[0] = (g.hdGrungeIdx >= 0) ? (uint32_t)g.hdGrungeIdx : 0xFFFFFFFFu;
+        hd[1] = (uint32_t)rb_detile;
+        hd[2] = (g.hdDirtIdx >= 0) ? (uint32_t)g.hdDirtIdx : 0xFFFFFFFFu;
+        hd[3] = rb_filth ? 1u : 0u;
+        float* misc = static_cast<ShadowUboData*>(g.shadowUboMapped)->misc;
+        misc[0] = EffectsSeconds();                    // DOOM-0619
+        misc[1] = (RoomLightOff() ? 1.0f : 0.0f) + (GlowOff() ? 2.0f : 0.0f);   // DOOM-0642 bits
+    }
+}
+
+// DOOM-0170 L2c: flashlight cast-shadow map (Pass A). When the torch is on, render the
+// world (walls/flats + monster/item billboards; the psprite/sky are clipped away in
+// shadow.vert) depth-only from the flashlight's viewpoint, so mesh.frag can PCF-test the
+// cone against it below. Recorded before (outside) the scene pass. Skipped — zero cost —
+// when the torch is off; g.shadowDs then still points at the last-parked depth image.
+static void RecordFlashlightShadow()
+{
+    if (rb_flashlight && g.haveCamera && g.atlasReady && g.vbuf && g.vertexCount
+        && g.shadowUboMapped && g.shadowPipeline)
+    {
+        // Light view-projection: the torch sits in a right chest pocket, NOT at the eye. A light
+        // co-located with the camera casts no VISIBLE shadow — every shadow falls directly behind
+        // its caster, hidden by that caster from the same viewpoint — so a small offset gives some
+        // parallax. It stays inside the player's 16-unit radius (DOOM-0499): further out, a wall
+        // the player stands beside sits between torch and scene, and casts a shadow the eye sees
+        // no cause for. The offset is in view space (right vector + world up) and MUST match
+        // mesh.frag's flashlight cone (FLASH_OFF_RIGHT / FLASH_OFF_UP) so the shadow lines up with
+        // the lit beam. Aimed along the view yaw; a square 90-degree frustum covers the beam.
+        static const float kFlashOffRight = 8.0f;    // view-right offset, world units
+        static const float kFlashOffUp    = -10.0f;  // world-up offset: chest height, below the eye
+        float lcos = std::cos(g.lastView.angle), lsin = std::sin(g.lastView.angle);
+        float lright[3] = { lsin, -lcos, 0.0f };     // view-right = fwd × worldUp
+        float leye[3] = { g.lastView.x + lright[0] * kFlashOffRight,
+                          g.lastView.y + lright[1] * kFlashOffRight,
+                          g.lastView.z + kFlashOffUp };
+        float lfwd[3] = { lcos, lsin, 0.0f };
+        float lup[3]  = { 0.0f, 0.0f, 1.0f };
+        float lview[16], lproj[16], lightVP[16];
+        Mat4LookAt(leye, lfwd, lup, lview);
+        Mat4PerspectiveH(kPi * 0.5f, 1.0f, 10.0f, 2000.0f, lproj);
+        Mat4Mul(lproj, lview, lightVP);
+        std::memcpy(static_cast<ShadowUboData*>(g.shadowUboMapped)->lightVP, lightVP, sizeof(lightVP));
+
+        VkClearValue sclear = {};
+        sclear.depthStencil = { 1.0f, 0 };
+        VkRenderPassBeginInfo srp = {};
+        srp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        srp.renderPass = g.shadowPass;
+        srp.framebuffer = g.shadowFb;
+        srp.renderArea.extent = { VulkanState::kShadowDim, VulkanState::kShadowDim };
+        srp.clearValueCount = 1;
+        srp.pClearValues = &sclear;
+        vkCmdBeginRenderPass(g.cmd, &srp, VK_SUBPASS_CONTENTS_INLINE);
+
+        SetFullViewport(g.cmd, { VulkanState::kShadowDim, VulkanState::kShadowDim });
+
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.shadowPipeline);
+        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                g.shadowPipeLayout, 0, 1, &g.ds, 0, nullptr);
+        struct { float m[16]; int nw; int nf; } spc;   // matches shadow.vert/frag push block
+        std::memcpy(spc.m, lightVP, sizeof(spc.m));
+        spc.nw = g.matNumWall;
+        spc.nf = g.matNumFlat;
+        vkCmdPushConstants(g.cmd, g.shadowPipeLayout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(spc), &spc);
+
+        VkDeviceSize soff = 0;
+        vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &soff);
+        vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
+        if (g.spriteVbuf && g.spriteVertCount)   // monsters/items cast (weapon clipped away)
+        {
+            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &soff);
+            vkCmdDraw(g.cmd, g.spriteVertCount, 1, g.skyVertCount, 0);
+        }
+        vkCmdEndRenderPass(g.cmd);
+    }
+}
+
+// Draw once we have the texture atlas and a camera (e.g. not in a pre-level
+// menu); otherwise the clear alone presents. The static level mesh and the
+// per-frame billboard sprites share the pipeline, descriptor set, and view
+// matrix — sprites just bind a second vertex buffer and draw after the walls.
+static void RecordRasterWorld(uint32_t sceneW, uint32_t sceneH)
+{
+    if (g.haveCamera && g.atlasReady)
+    {
+        VkViewport vpRect = {};
+        vpRect.width = (float)sceneW;         // render-scaled corner (L2a step 2)
+        vpRect.height = (float)sceneH;
+        vpRect.maxDepth = 1.0f;
+        vkCmdSetViewport(g.cmd, 0, 1, &vpRect);
+        VkRect2D scissor = { { 0, 0 }, { sceneW, sceneH } };
+        vkCmdSetScissor(g.cmd, 0, 1, &scissor);
+
+        // DOOM-0170 L2c: set 0 = g.ds (materials); set 1 = g.shadowDs (flashlight shadow
+        // map + lightVP), which mesh.frag samples. DOOM-0182: set 2 = the HD set. All bound
+        // once for the sky+world draws.
+        VkDescriptorSet worldDs[3] = { g.ds, g.shadowDs, g.hdSet };
+        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                g.pipelineLayout, 0, 3, worldDs, 0, nullptr);
+        // mat4 MVP, then the muzzle-flash brighten (mesh.vert adds it to every
+        // shade) and the view yaw (mesh.frag pans the sky by it). Push constants
+        // and descriptor sets are layout-scoped, so they outlive the pipeline
+        // binds below — set them once for both the sky and world pipelines.
+        float pcData[32] = {};
+        static_assert(sizeof pcData == sizeof g.lastWeaponPc, "the mesh push block (INV-9)");
+        std::memcpy(pcData, g.viewProj, 16 * sizeof(float));
+        pcData[16] = g.lastView.extralight;
+        pcData[17] = g.lastView.angle;
+        pcData[18] = g.lastView.x;     // camera world pos: distance light falloff
+        pcData[19] = g.lastView.y;
+        pcData[20] = g.lastView.z;
+        // Material-id offsets (ints, reinterpreted into the float buffer): the
+        // fragment shader maps per-category texnum -> unified bindless-array id.
+        std::memcpy(&pcData[21], &g.matNumWall, sizeof(int));
+        std::memcpy(&pcData[22], &g.matNumFlat, sizeof(int));
+        pcData[23] = rb_flashlight ? 1.0f : 0.0f;   // DOOM-0044 raster flashlight cone
+        // DOOM-0170 L1a/L1b: baked-probe indirect bounce + the light grid's point lights.
+        PushBakeAddrs(pcData);
+        // DOOM-0455: invulnerability / the visor (float 31), for the visor in mesh.frag.
+        const uint32_t fixedMode = (uint32_t)g.lastView.fixedMode;
+        std::memcpy(&pcData[31], &fixedMode, sizeof(uint32_t));
+        vkCmdPushConstants(g.cmd, g.pipelineLayout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof pcData, pcData);
+
+        VkDeviceSize off = 0;
+        // Sky first, behind everything: depth-off pipeline, the 6 verts at the
+        // front of the sprite buffer. The world then overdraws it wherever there
+        // is solid geometry, leaving sky only in the sky-flat openings.
+        if (g.spriteVbuf && g.skyVertCount)
+        {
+            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.skyPipeline);
+            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &off);
+            vkCmdDraw(g.cmd, g.skyVertCount, 1, 0, 0);
+        }
+
+        // Wireframe debug view (rb_wireframe, gamepad Share): draw the world and
+        // sprites as lines over the filled sky so what the mesh actually emits is
+        // visible. Falls back to the fill pipeline if the wire one was not built.
+        // DOOM-0680: with Specular off, the twin that has it compiled out.
+        const bool noSpec = !rb_specular && g.noSpecPipeline && g.hdNoSpecPipeline;
+        VkPipeline worldPipe = (rb_wireframe && g.wirePipeline) ? g.wirePipeline
+                             : g.hdBuilt ? (noSpec ? g.hdNoSpecPipeline : g.hdPipeline)
+                             : (noSpec ? g.noSpecPipeline : g.pipeline);
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
+        if (g.vbuf && g.vertexCount)
+        {
+            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &off);
+            vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
+        }
+        // DOOM-0162: draw the DOOM-0141 sky occluder mesh (the RT sky backdrop --
+        // emit_sky_wall/emit_sky_cap) here too, with the same world pipeline
+        // (cull-none, depth-ON). Its verts carry RB_MESH_SKYDOME so the vertex
+        // shader MVP-projects them (world-space, unlike the NDC backdrop quad) and
+        // mesh.frag paints them as the panorama; the depth test makes it occlude
+        // distant geometry and be occluded by nearer walls -- exactly what the tracer gets
+        // from the sky BLAS. Without this the raster sky is only the depth-OFF
+        // full-screen quad above, which cannot occlude, so far buildings hang in
+        // front of it (the "floating buildings" seen only in the raster view).
+        if (g.skyMeshBuf && g.skyMeshVerts)
+        {
+            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.skyMeshBuf, &off);
+            vkCmdDraw(g.cmd, g.skyMeshVerts, 1, 0, 0);
+        }
+        // DOOM-0170 L2d: blob shadows. Drawn after the world (so they alpha-blend onto the
+        // floor) but before the billboards (so a Thing's sprite sits on top of its own
+        // shadow). The blob pipeline binds here, then worldPipe is restored for the sprites.
+        if (g.blobPipeline && g.spriteVbuf && g.blobVertCount)
+        {
+            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.blobPipeline);
+            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &off);
+            vkCmdDraw(g.cmd, g.blobVertCount, 1, g.blobVertOffset, 0);
+            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
+        }
+        // Sprites + weapon: same buffer as the sky, but skip its leading verts.
+        if (g.spriteVbuf && g.spriteVertCount)
+        {
+            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &off);
+            vkCmdDraw(g.cmd, g.thingVertCount, 1, g.skyVertCount, 0);
+            // DOOM-0508: the world pipeline dropped the Spectres; this marks their shape.
+            // Before the weapon, whose own alpha then clears the mark so it never bends.
+            if (!rb_wireframe)
+            {
+                vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.spectrePipeline);
+                vkCmdDraw(g.cmd, g.thingVertCount, 1, g.skyVertCount, 0);
+                vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
+            }
+            vkCmdDraw(g.cmd, g.spriteVertCount - g.thingVertCount, 1,
+                      g.skyVertCount + g.thingVertCount, 0);
+        }
+    }
+}
+
+// DOOM-0170 L2b — SSAO pass (Pass C, §4.3). Half-res: reads the DIRECT target's packed
+// forward-distance depth (SHADER_READ after RecordRasterFrame's scene barrier) and writes the occlusion
+// image the composite multiplies into AMBIENT. Gated by rb_ssao; when off it is skipped and
+// the composite reads the parked AO image with aoEnable=0 (ignored). No clear (fully drawn).
+static void RecordSsao(const float uvScale[2])
+{
+    if (rb_ssao && g.aoPipeline && g.ssaoDs && g.haveCamera && g.atlasReady)
+    {
+        VkRenderPassBeginInfo arp = {};
+        arp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        arp.renderPass  = g.aoPass;
+        arp.framebuffer = g.aoFb;
+        arp.renderArea.extent = g.aoExtent;
+        arp.clearValueCount = 0;
+        vkCmdBeginRenderPass(g.cmd, &arp, VK_SUBPASS_CONTENTS_INLINE);
+
+        SetFullViewport(g.cmd, g.aoExtent);
+
+        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                g.aoPipeLayout, 0, 1, &g.ssaoDs, 0, nullptr);
+        float aoAspect = g.extent.height ? (float)g.extent.width / (float)g.extent.height : 1.0f;
+        // Matches ssao.frag's Push: uvScale, tanH (hfov 90 -> tan(45)=1), aspect, then the dials.
+        float sp[8] = { uvScale[0], uvScale[1], 1.0f, aoAspect,
+                        kSsaoRadius, kSsaoBias, kSsaoIntensity, kSsaoPower };
+        vkCmdPushConstants(g.cmd, g.aoPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(sp), sp);
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.aoPipeline);
+        vkCmdDraw(g.cmd, 3, 1, 0, 0);
+        vkCmdEndRenderPass(g.cmd);
+    }
+}
+
+// DOOM-0331 L2 (§4.1) — the raster bloom: the bright pass, then the shared blur (L3).
+// Compute dispatches, so they sit between two render passes: the SSAO pass has ended and
+// the swapchain pass has not begun. Skipped entirely when the dial is Off, so `bloom 0`
+// records nothing and stays byte-identical (INV-2). Returns whether the chain actually RAN
+// this frame, which is not the same as the dial being on (DOOM-0331 L3): the composite
+// draw is outside the camera gate (it composites the menu and the intermission too), so on
+// a frame with no world the halo in bloomImage[2] is last frame's. The combine reads the
+// return value, not rb_bloom.
+static bool RecordRasterBloom(const float uvScale[2])
+{
+    // The dial alone. RecordRtTrace's bloomActive also needs denoise and the split pipelines.
+    const bool rasterBloomWanted = (rb_bloom > 0);
+    if (!(rasterBloomWanted && g.bloomExtractRasterPipeline && g.bloomExtractDs
+          && g.haveCamera && g.atlasReady))
+        return false;
+
+    // The extract's three inputs are already in SHADER_READ_ONLY_OPTIMAL -- but they are
+    // not SYNCHRONISED for a compute reader. The explicit barrier after the scene pass
+    // stops at FRAGMENT_SHADER and the AO render pass's implicit external dependency
+    // ends at BOTTOM_OF_PIPE with no access mask, so neither reaches a dispatch. One
+    // execution + memory dependency out to COMPUTE_SHADER, and no layout transition.
+    VkMemoryBarrier mb = {};
+    mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                         1, &mb, 0, nullptr, 0, nullptr);
+
+    VkImageMemoryBarrier ib = BloomTargetBarrier();
+    BloomTargetToGeneral(ib, g.bloomImage[0]);
+
+    // threshold + knee come from the ONE preset table (INV-8); aoEnable and uvScale are
+    // the same two values the composite is handed, so the extract thresholds the value
+    // the composite will tone-map.
+    const BloomPreset& bp = CurrentBloomPreset();
+    float bpush[6] = { uvScale[0], uvScale[1], rb_ssao ? 1.0f : 0.0f, bp.threshold, bp.knee,
+                       kBloomRasterScale };
+    vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            g.bloomExtractPipeLayout, 0, 1, &g.bloomExtractDs, 0, nullptr);
+    vkCmdPushConstants(g.cmd, g.bloomExtractPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
+                       0, sizeof(bpush), bpush);
+    vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.bloomExtractRasterPipeline);
+    vkCmdDispatch(g.cmd, (g.bloomExtent[0].width + 7) / 8, (g.bloomExtent[0].height + 7) / 8, 1);
+
+    BloomTargetToSampled(ib, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);   // the blur's first pass reads it
+
+    // DOOM-0331 L3 (§4.3) — the separable blur (DOOM-0440); pass 1's output feeds
+    // composite.frag, a fragment shader.
+    return RecordBloomBlur(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+}
+
+// The rasterised frame (Solid, and Ultra's raster view), recorded in the profiler's six
+// phases: flashlight shadow, scene, SSAO, bloom, composite, HUD. It leaves the swapchain
+// image in PRESENT_SRC, as RecordRtTrace + RecordRtOverlay do. The timestamp writes stay
+// here between the phases, so each GPU bucket keeps its bounds.
+static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
+{
+    // Upload the overlay staging buffer into its sampled image before the render
+    // pass (transfers are illegal inside one). oldLayout UNDEFINED is fine: every
+    // texel is overwritten, so the previous frame's contents need not survive.
+    if (drawOverlay)
+        UploadOverlayImage();
+
+    // DOOM-0170 L2a step 2: render-scale the world. Draw it into the [0,sceneW]x[0,sceneH]
+    // corner of the full-size scene target (a fraction of the screen's pixels), then let the
+    // composite upscale that corner to the swapchain -- the same dynamic-resolution trick the
+    // path tracer uses (RecordRtTrace), so the render-scale menu takes effect per-frame with
+    // no swapchain rebuild. render_scale clamps to [25,100]; 100 renders full-res (uvScale 1,1
+    // -> byte-identical to before). The saving is the SHADING (fewer viewport pixels); the pass
+    // still clears the whole target to slate so the composite's linear edge tap never reads an
+    // un-rendered texel (which would seam the screen's right/bottom edge).
+    int rsw, rsh;
+    RsRenderSize((int)g.extent.width, (int)g.extent.height, RenderScalePct(), &rsw, &rsh);
+    uint32_t sceneW = (uint32_t)rsw, sceneH = (uint32_t)rsh;
+    float uvScale[2] = { (float)sceneW / (float)g.extent.width,
+                         (float)sceneH / (float)g.extent.height };
+
+    // DOOM-0170 perf: per-pass raster GPU timer (opt-in, the `\` key / rb_profile). Reset the
+    // pool + stamp the raster frame start here (outside any render pass), then a timestamp at
+    // each pass boundary below (shadow / scene / SSAO / composite / HUD). Read back at the top
+    // of the next present; profRasterFrame routes that readback to the raster interpretation.
+    // RT frames drive the same 10-slot pool from RecordRtTrace, and the two are mutually
+    // exclusive per frame, so they never collide.
+    const bool rprof = GpuTimersWanted();
+    if (rprof) {
+        vkCmdResetQueryPool(g.cmd, g.gpuTimerPool, 0, VulkanState::kGpuTimerSlots);
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g.gpuTimerPool, TS_RASTER_START);
+    }
+
+    WriteShadowUboFrame();
+
+    RecordFlashlightShadow();
+
+    if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_SHADOW_END);  // after shadow pass
+
+    // DOOM-0170 L2a: draw the world into the OFF-SCREEN scene target (scenePass leaves it
+    // in SHADER_READ_ONLY); the composite pass below samples it to the swapchain. Clear to
+    // a dark slate (world background) + far depth.
+    // DOOM-0170 L2b — three clears matching the scene pass's attachments: AMBIENT to the dark
+    // slate background, DIRECT to black (nothing directly lit until a light writes it), depth
+    // to far. The composite sums AMBIENT+DIRECT, so the visible background stays the slate.
+    VkClearValue clears[3] = {};
+    clears[0].color = { { 0.05f, 0.06f, 0.09f, 1.0f } };   // AMBIENT background
+    // DOOM-0378: DIRECT's alpha is the packed view depth (mesh.frag), so the clear
+    // writes the far/sky tag. 1.0 read as a surface one unit from the eye and ringed
+    // real geometry with occlusion wherever nothing had drawn.
+    clears[1].color = { { 0.0f, 0.0f, 0.0f, 100000.0f } }; // DIRECT (additive) starts at black
+    clears[2].depthStencil = { 1.0f, 0 };
+
+    VkRenderPassBeginInfo rp = {};
+    rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    rp.renderPass = g.scenePass;
+    rp.framebuffer = g.sceneFb;
+    rp.renderArea.extent = g.extent;   // clear the whole target (see note); viewport scales shading
+    rp.clearValueCount = 3;
+    rp.pClearValues = clears;
+    vkCmdBeginRenderPass(g.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
+
+    RecordRasterWorld(sceneW, sceneH);
+
+    // DOOM-0170 L2a: the world is now in the off-screen scene target. Close that pass and
+    // open the swapchain pass; a full-screen composite samples the scene to the screen
+    // (this is the tone-map seam for step 2), then the HUD draws on top in the same pass.
+    vkCmdEndRenderPass(g.cmd);   // end scenePass
+    if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_SCENE_END);  // after scene pass
+
+    // Transition BOTH scene targets (AMBIENT + DIRECT) COLOR_ATTACHMENT -> SHADER_READ and
+    // make the world writes visible to the composite's sample (see the scenePass note above).
+    {
+        VkImageMemoryBarrier b[2] = {};
+        b[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        b[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        b[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        b[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        b[0].srcQueueFamilyIndex = b[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b[0].image = g.sceneImage;
+        b[0].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        b[1] = b[0];
+        b[1].image = g.sceneDirImage;
+        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                             0, nullptr, 0, nullptr, 2, b);
+    }
+
+    RecordSsao(uvScale);
+
+    if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_SSAO_END);  // after SSAO pass
+
+    const bool bloomRecorded = RecordRasterBloom(uvScale);
+
+    // DOOM-0331 L4 (§5) — the bloom bucket's closing timestamp, slot 4, inserted in FRAME
+    // ORDER so the raster slots stay chronological (3 = SSAO, 4 = bloom, 5 = composite,
+    // 6 = HUD). UNCONDITIONAL on rprof rather than paired with a separate `!rasterBloomWanted`
+    // dummy: every slot the readback asks for must be written or vkGetQueryPoolResults
+    // returns VK_NOT_READY and drops the WHOLE [raster_profile] print -- including on the
+    // `bloom 0` arm §6 measures against. One write covers both arms (with the chain
+    // skipped it collapses onto slot 3 and the segment reads ~0 ms) and, unlike a
+    // `!rasterBloomWanted` dummy, it also covers the frames where the dial is on but the chain
+    // was skipped anyway (no camera, no atlas, no blur pipeline).
+    if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_BLOOM_END);  // after bloom extract+blur
+
+    rp.renderPass = g.renderPass;
+    rp.framebuffer = g.framebuffers[idx];
+    vkCmdBeginRenderPass(g.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
+    {
+        SetFullViewport(g.cmd, g.extent);
+        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                g.compositePipeLayout, 0, 1, &g.compositeDs, 0, nullptr);
+        // Tell the composite which [0,uvScale] corner of the scene target the render-scaled
+        // world filled (so it upscales exactly that region), plus whether SSAO is on (aoEnable;
+        // 0 makes the composite ignore the AO texture and leave AMBIENT un-occluded).
+        // DOOM-0331 L3: the fourth slot was a reserved `pad` and is now bloomIntensity, so the
+        // combine needs no push-layout change. 0 unless the chain actually ran this frame,
+        // which is what keeps `bloom 0` byte-identical (INV-2) and stops a stale halo showing
+        // over the menu or the intermission screen.
+        float coPush[5] = { uvScale[0], uvScale[1], rb_ssao ? 1.0f : 0.0f,
+                            bloomRecorded ? CurrentBloomPreset().intensity * kBloomRasterGain : 0.0f };
+        static_assert(sizeof coPush == sizeof g.lastCoPush, "the composite push block (INV-9)");
+        // DOOM-0455: invulnerability inverts the composited world and weapon (slot 4).
+        const uint32_t fixedMode = (uint32_t)g.lastView.fixedMode;
+        std::memcpy(&coPush[4], &fixedMode, sizeof(uint32_t));
+        vkCmdPushConstants(g.cmd, g.compositePipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(coPush), coPush);
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.compositePipeline);
+        vkCmdDraw(g.cmd, 3, 1, 0, 0);
+        // DOOM-0379: what a melt starting after this frame draws again.
+        std::memcpy(g.lastCoPush, coPush, sizeof g.lastCoPush);
+        g.lastWorld = 1;
+        RecordWipeDraw();
+        if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_COMPOSITE_END);  // after composite
+    }
+
+    // The 2D overlay is drawn outside the camera gate, so the full-screen 2D states
+    // (intermission/finale, the menu) composite even when no world was rendered; it sets
+    // its own viewport/scissor for that case.
+    if (drawOverlay)
+        SetFullViewport(g.cmd, g.extent);
+    RecordOverlayTail(drawOverlay);
+    if (rprof) {
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_HUD_END);  // after HUD/present
+        g.gpuTimersInUse  = true;   // results ready to read at the top of next frame
+        g.profRasterFrame = true;   // this timed frame was the raster path -> raster readback
+        g.drsScaled = true;
+        g.gpuTimedFrame = RL_CurrentFrame();
+    }
+}
+
+#ifdef DOOM_DEV
+// DOOM-0294 developer screenshot: copy the finished swapchain image -- exactly
+// what is about to be shown, HUD and all -- into a host-visible buffer. Both
+// recording branches leave g.images[idx] in PRESENT_SRC by the time they get
+// here, so this single block covers the raster and ray-traced views alike and
+// needs no knowledge of either. Transition it, copy, put it straight back, so
+// the present that follows is unaffected.
+// DOOM-0303: `-devshot N` arms that same capture after N presents, so a shot can be
+// taken headlessly under -noinput (F12 cannot be pressed there, and xdotool cannot
+// inject into a Wayland client). Unlike -shotverify this pins NOTHING: -shotverify
+// forces the canonical golden config (rb_fog/rb_wet/rb_flashlight/... above), which is
+// right for a reproducible gate and exactly wrong for a look investigation -- an A/B
+// over an effect toggle taken through -shotverify silently photographs the same pinned
+// frame twice. Costs nothing unless the flag is passed.
+// DOOM-0565: `-devshots K` takes K shots on consecutive presents from there, so frame-to-
+// frame flicker can be measured within one run; separate runs differ by more than noise.
+// Returns whether this frame was shot.
+static bool RecordDevShot(uint32_t idx)
+{
+    static int devShotsLeft = 1;
+    {
+        static bool devShotArmed = false;
+        if (!devShotArmed)
+        {
+            devShotArmed = true;
+            int p = M_CheckParm("-devshot");
+            if (p && p + 1 < myargc) rb_devshot = atoi(myargv[p + 1]);
+            p = M_CheckParm("-devshots");
+            if (p && p + 1 < myargc) devShotsLeft = std::max(1, atoi(myargv[p + 1]));
+        }
+    }
+    bool devShotThisFrame = false;
+    if (rb_devshot > 0 && --rb_devshot == 0)
+    {
+        if (--devShotsLeft > 0)
+            rb_devshot = 1;                      // the next present is shot too
+        if (!g.swapTransferSrc)
+        {
+            printf("dev: screenshot unavailable -- this surface will not allow the "
+                   "finished frame to be read back\n");
+            fflush(stdout);
+        }
+        else
+        {
+            const VkDeviceSize need = (VkDeviceSize)g.extent.width * g.extent.height * 4;
+            if (g.devShotBuf == VK_NULL_HANDLE || g.devShotBufSize < need)
+            {
+                if (g.devShotBuf)    vkDestroyBuffer(g.device, g.devShotBuf, nullptr);
+                if (g.devShotBufMem) vkFreeMemory(g.device, g.devShotBufMem, nullptr);
+                CreateRtBuffer(need, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                               &g.devShotBuf, &g.devShotBufMem);
+                g.devShotBufSize = need;
+            }
+
+            VkImageMemoryBarrier toSrc = {};
+            toSrc.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            toSrc.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            toSrc.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            toSrc.srcQueueFamilyIndex = toSrc.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toSrc.image = g.images[idx];
+            toSrc.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            // srcAccessMask is 0, not the writes that got the image here: PRESENT_SRC
+            // has no pending access of its own to flush, and naming one is what the
+            // validation layer flags. The SRC STAGE still names both, because that is
+            // the execution dependency that matters -- the raster path's last write to
+            // this image is a colour attachment, the RT path's is the blit.
+            toSrc.srcAccessMask = 0;
+            toSrc.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            vkCmdPipelineBarrier(g.cmd,
+                                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 0, 0, nullptr, 0, nullptr, 1, &toSrc);
+
+            VkBufferImageCopy region = {};
+            region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+            region.imageExtent      = { g.extent.width, g.extent.height, 1 };
+            vkCmdCopyImageToBuffer(g.cmd, g.images[idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   g.devShotBuf, 1, &region);
+            RecordHostReadBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+
+            VkImageMemoryBarrier back = toSrc;
+            back.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            back.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            back.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            back.dstAccessMask = 0;
+            vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                                 0, 0, nullptr, 0, nullptr, 1, &back);
+
+            g.devShotW = g.extent.width;
+            g.devShotH = g.extent.height;
+            devShotThisFrame = true;
+        }
+    }
+    return devShotThisFrame;
+}
+
+// DOOM-0294: write the developer screenshot. Same shape as the -shotverify write
+// below EXCEPT that the game keeps running afterwards -- this is a tool used
+// mid-play, not a headless one-shot gate.
+static void WriteDevShot()
+{
+    Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(present)");
+    void* mapped = nullptr;
+    Check(vkMapMemory(g.device, g.devShotBufMem, 0, VK_WHOLE_SIZE, 0, &mapped),
+          "vkMapMemory(devshot)");
+
+    const size_t   n  = (size_t)g.devShotW * g.devShotH;
+    unsigned char* px = (unsigned char*)malloc(n * 4);
+    if (!px)
+    {
+        fprintf(stderr, "dev: out of memory copying a %zu-byte screenshot\n", n * 4);
+    }
+    else
+    {
+        char path[64];
+        memcpy(px, mapped, n * 4);
+
+        // Swapchain colour order is the surface's choice, and on this hardware it
+        // is BGRA; stbi_write_png reads RGBA. Alpha is forced opaque because a
+        // presented image's alpha channel carries nothing meaningful -- left as it
+        // came, the PNG can open as a transparent mess in some viewers.
+        if (g.format == VK_FORMAT_B8G8R8A8_UNORM || g.format == VK_FORMAT_B8G8R8A8_SRGB)
+            for (size_t p = 0; p < n; p++)
+            {
+                unsigned char t = px[p * 4];
+                px[p * 4]     = px[p * 4 + 2];
+                px[p * 4 + 2] = t;
+            }
+        for (size_t p = 0; p < n; p++) px[p * 4 + 3] = 255;
+
+        // Only the 8-bit RGBA/BGRA layouts are encoded above. Anything else (a 10-bit
+        // A2B10G10R10 surface, say) is still 4 bytes a pixel, so nothing overflows, but
+        // the PNG would be wrong under a "wrote" line (DOOM-0412). Refuse it instead.
+        const bool eightBit = g.format == VK_FORMAT_B8G8R8A8_UNORM
+                           || g.format == VK_FORMAT_B8G8R8A8_SRGB
+                           || g.format == VK_FORMAT_R8G8B8A8_UNORM
+                           || g.format == VK_FORMAT_R8G8B8A8_SRGB
+                           || g.format == VK_FORMAT_A8B8G8R8_UNORM_PACK32
+                           || g.format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
+
+        // First free name, so a shot never silently replaces an earlier one.
+        // Shared with the Classic tier's capture (rb_image.c) so all three
+        // tiers write one naming scheme into one directory.
+        if (!eightBit)
+            fprintf(stderr, "dev: surface format %d is not 8-bit RGBA/BGRA; "
+                            "screenshot not written\n", (int)g.format);
+        else if (!rb_devshot_path(path, (int)sizeof path))
+            fprintf(stderr, "dev: dev-shots/ already holds 9999 screenshots\n");
+        else if (stbi_write_png(path, (int)g.devShotW, (int)g.devShotH, 4, px,
+                                (int)g.devShotW * 4))
+        {
+            printf("dev: wrote %s (%ux%u)\n", path, g.devShotW, g.devShotH);
+            G_DevShotInfo(path, (int)g.devShotW, (int)g.devShotH);
+        }
+        else
+        {
+            fprintf(stderr, "dev: failed to write %s\n", path);
+            remove(path);                       // the empty file rb_devshot_path claimed
+        }
+        free(px);
+        fflush(stdout);
+    }
+    vkUnmapMemory(g.device, g.devShotBufMem);
+}
+#endif
+
+// DOOM-0202: -shotverify write / -shotcompare gate + exit. The capture copy was
+// recorded into the frame just submitted; wait for the GPU to finish, then read the
+// host-visible buffer. One-shot: the process exits after writing / comparing.
+static void FinishShotVerify()
+{
+    Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(present)");
+    void* mapped = nullptr;
+    Check(vkMapMemory(g.device, g.shotBufMem, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory(shot)");
+
+    int cmp = M_CheckParm("-shotcompare");
+    if (cmp)
+    {
+        // Automated regression gate. Downscale the capture to a small, git-friendly
+        // canonical size (reusing rb_image.c's box filter), then either bootstrap the
+        // golden (ref missing — first run) or compare against it. Metric: mean-abs-error
+        // over RGB (alpha is a constant 255). Exit: 0 = pass/bootstrap, 3 = fail, 1 = i/o.
+        const char* ref = (cmp + 1 < myargc && myargv[cmp + 1][0] != '-')
+                          ? myargv[cmp + 1] : "shotgolden.png";
+        // Copy the mapped GPU buffer into a malloc'd rb_image_t (downscale frees it).
+        rb_image_t cap;
+        cap.w = (int)g.shotW; cap.h = (int)g.shotH;
+        size_t nbytes = (size_t)cap.w * cap.h * 4;
+        cap.pixels = (unsigned char*)malloc(nbytes);
+        if (cap.pixels) memcpy(cap.pixels, mapped, nbytes);
+        vkUnmapMemory(g.device, g.shotBufMem);
+        if (!cap.pixels) { fprintf(stderr, "[shotverify] OOM copying %zu-byte capture\n", nbytes); exit(1); }
+        // DOOM-0410: an unshrunk capture must not reach the compare, or worse the
+        // bootstrap branch, which would write a full-size golden.
+        if (rb_image_downscale_max(&cap, kGoldenEdge) == RB_DS_OOM)
+        {
+            fprintf(stderr, "[shotverify] OOM downscaling the %dx%d capture\n", cap.w, cap.h);
+            exit(1);
+        }
+
+        rb_image_t golden;
+        if (!rb_image_load(ref, &golden))
+        {
+            // rb_image_load returns 0 for "no such file" AND for "file is
+            // there but won't decode". Bootstrapping over the second case
+            // would silently replace a corrupt golden with whatever this
+            // run produced — i.e. the gate would pass by rewriting itself.
+            FILE* probe = fopen(ref, "rb");
+            if (probe)
+            {
+                fclose(probe);
+                fprintf(stderr, "[shotverify] FAIL golden %s exists but could not be "
+                                "decoded; refusing to overwrite it (delete it to "
+                                "re-bootstrap)\n", ref);
+                free(cap.pixels);
+                fflush(stderr);
+                exit(3);
+            }
+            int ok = stbi_write_png(ref, cap.w, cap.h, 4, cap.pixels, cap.w * 4);
+            if (ok) printf("[shotverify] wrote golden %s (%dx%d) — commit it, re-run to gate\n",
+                           ref, cap.w, cap.h);
+            else    fprintf(stderr, "[shotverify] failed to write golden %s\n", ref);
+            free(cap.pixels);
+            fflush(stdout);
+            exit(ok ? 0 : 1);
+        }
+        if (golden.w != cap.w || golden.h != cap.h)
+        {
+            fprintf(stderr, "[shotverify] FAIL size mismatch: golden %dx%d vs capture %dx%d "
+                            "(delete %s to re-bootstrap)\n", golden.w, golden.h, cap.w, cap.h, ref);
+            rb_image_free(&golden); free(cap.pixels); fflush(stderr); exit(3);
+        }
+        double sum = 0.0; size_t n = (size_t)cap.w * cap.h;
+        for (size_t i = 0; i < n; i++)
+            for (int c = 0; c < 3; c++)
+                sum += fabs((double)cap.pixels[i * 4 + c] - (double)golden.pixels[i * 4 + c]);
+        double mae = sum / (double)(n * 3);
+        rb_image_free(&golden); free(cap.pixels);
+        int pass = (mae <= kGoldenMAE);
+        printf("[shotverify] %s mae=%.3f (threshold %.3f, %dx%d) vs %s\n",
+               pass ? "PASS" : "FAIL", mae, kGoldenMAE, cap.w, cap.h, ref);
+        fflush(stdout);
+        exit(pass ? 0 : 3);
+    }
+
+    // Plain -shotverify: full-res PNG for eyeballing. Path = the arg after -shotverify
+    // (when present and not another flag), else "shotverify.png" in the cwd.
+    const char* path = "shotverify.png";
+    int p = M_CheckParm("-shotverify");
+    if (p && p + 1 < myargc && myargv[p + 1][0] != '-')
+        path = myargv[p + 1];
+    int ok = stbi_write_png(path, (int)g.shotW, (int)g.shotH, 4, mapped, (int)g.shotW * 4);
+    vkUnmapMemory(g.device, g.shotBufMem);
+    if (ok) printf("[shotverify] wrote %s (%ux%u, Ultra RT)\n", path, g.shotW, g.shotH);
+    else    fprintf(stderr, "[shotverify] stbi_write_png failed for %s\n", path);
+    fflush(stdout);
+    exit(ok ? 0 : 1);
 }
 
 extern "C" void RB_Vulkan_Present(void)
@@ -12807,162 +13908,9 @@ extern "C" void RB_Vulkan_Present(void)
         RL_FenceWait(fenceMs);
     }
 
-    // DOOM-0090: read back the previous frame's per-pass GPU timestamps (the fence
-    // wait above guarantees that frame is complete, so this never stalls), convert
-    // ticks -> ms, and print the running averages once a second. Raster or RT (routed by
-    // profRasterFrame) / opt-in.
-    // DOOM-0505: the sums start afresh when `\` turns the profiler on and when the timed
-    // view changes between raster and RT, so no print mixes old or foreign frames.
-    const auto resetProf = [](int now) {
-        for (double& m : g.profMs) m = 0.0;
-        g.profFrames     = 0;
-        g.profLastReport = now;
-    };
-    if (rb_profile && !g.profWasOn)
-        resetProf(I_GetTimeMS());
-    g.profWasOn = rb_profile != 0;
-    if (g.gpuTimersInUse && g.gpuTimerPool)
-    {
-        uint64_t ts[VulkanState::kGpuTimerSlots] = {};
-        // Read only the slots the timed path actually wrote: raster wrote 7 (0..6, DOOM-0331 L4
-        // added the bloom bucket), RT wrote 10 (0..9, DOOM-0345 R3 appending bloom and
-        // rt_tonemap). Querying an unwritten-but-reset slot returns
-        // VK_NOT_READY and drops the whole print, so the count must match the path
-        // (profRasterFrame, set when the frame recorded). This array is a fixed stack
-        // buffer vkGetQueryPoolResults writes nq*8 bytes into — widening `nq` without
-        // widening it is a silent overflow, which is why DOOM-0011's fix ledger row 9.4
-        // names it.
-        uint32_t nq = g.profRasterFrame ? 7u : VulkanState::kGpuTimerSlots;
-        if (vkGetQueryPoolResults(g.device, g.gpuTimerPool, 0, nq, nq * sizeof(uint64_t), ts,
-                sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
-        {
-            const double k = (double)g.timestampPeriod / 1.0e6;   // ticks -> ms
-            // DOOM-0596: steer the Dynamic render scale by this frame's whole GPU span,
-            // against its view's floor (docs/standards/performance.md).
-            if (DrsOn() && g.drsScaled)
-            {
-                const int was = g.drs.pct;
-                DrsStep(&g.drs, (float)((double)(ts[g.profRasterFrame ? 6 : 4] - ts[0]) * k),
-                        g.profRasterFrame ? 1000.0f / 60.0f
-                                          : FpTracedBudgetMs(g.swapPaced, g.refreshHz));
-                if (g.drs.pct != was && rb_profile)
-                    printf("[drs] %d%% -> %d%%\n", was, g.drs.pct);
-            }
-            // DOOM-0502: the same intervals as the buckets below, one frame at a time.
-            // These count against the frame that submitted them, not the one reading now.
-            if (RL_Active())
-            {
-                const auto ms = [&](int to, int from) { return (double)(ts[to] - ts[from]) * k; };
-                const long long fr = g.gpuTimedFrame;
-                if (g.profRasterFrame)
-                {
-                    RL_GpuPass(fr, "shadow", 0, ms(1, 0));
-                    RL_GpuPass(fr, "scene", 0, ms(2, 1));
-                    RL_GpuPass(fr, "ssao", 0, ms(3, 2));
-                    RL_GpuPass(fr, "bloom", 0, ms(4, 3));
-                    RL_GpuPass(fr, "composite", 0, ms(5, 4));
-                    RL_GpuPass(fr, "hud", 0, ms(6, 5));
-                    RL_GpuSpan(fr, ms(6, 0));
-                }
-                else
-                {
-                    RL_GpuPass(fr, "sprites", 0, ms(1, 0));
-                    RL_GpuPass(fr, "trace", 0, ms(2, 1));
-                    RL_GpuPass(fr, "denoise_post", 0, ms(3, 2));
-                    RL_GpuPass(fr, "temporal", 1, ms(5, 2));
-                    RL_GpuPass(fr, "atrous", 1, ms(6, 5));
-                    RL_GpuPass(fr, "composite", 1, ms(7, 6));
-                    RL_GpuPass(fr, "bloom", 1, ms(8, 7));
-                    RL_GpuPass(fr, "tonemap", 1, ms(9, 8));
-                    RL_GpuPass(fr, "taau", 1, ms(3, 9));
-                    RL_GpuPass(fr, "blit", 0, ms(4, 3));
-                    RL_GpuSpan(fr, ms(4, 0));
-                }
-            }
-            if (g.profSumKind != (g.profRasterFrame ? 1 : 0))
-            {
-                resetProf(I_GetTimeMS());
-                g.profSumKind = g.profRasterFrame ? 1 : 0;
-            }
-            if (g.profRasterFrame)
-            {
-                // Solid raster passes (DOOM-0170): ts 0..6 = start / shadow / scene / SSAO /
-                // bloom / composite / HUD. A skipped optional pass (torch off, SSAO off, bloom
-                // Off) reads ~0 ms. DOOM-0331 L4 inserted bloom at slot 4, so only the two
-                // buckets ABOVE the insert move -- [0]..[2] difference slots below it and are
-                // untouched; re-labelling those would mislabel three correct rows.
-                g.profMs[0] += (double)(ts[1] - ts[0]) * k;   // flashlight shadow map
-                g.profMs[1] += (double)(ts[2] - ts[1]) * k;   // scene MRT (world + lighting)
-                g.profMs[2] += (double)(ts[3] - ts[2]) * k;   // SSAO
-                g.profMs[3] += (double)(ts[4] - ts[3]) * k;   // bloom extract + blur (DOOM-0331)
-                g.profMs[4] += (double)(ts[5] - ts[4]) * k;   // composite / tone-map
-                g.profMs[5] += (double)(ts[6] - ts[5]) * k;   // HUD overlay + present
-            }
-            else
-            {
-                g.profMs[0] += (double)(ts[1] - ts[0]) * k;   // sprite BLAS/TLAS rebuild
-                g.profMs[1] += (double)(ts[2] - ts[1]) * k;   // megakernel trace
-                // DOOM-0345 R3: this umbrella bucket now also spans bloom and rt_tonemap,
-                // so its printed word changed with it — leave it saying "denoise+taau" and
-                // the two new buckets below read as double-counted.
-                g.profMs[2] += (double)(ts[3] - ts[2]) * k;   // denoise + bloom + tonemap + TAAU
-                g.profMs[3] += (double)(ts[4] - ts[3]) * k;   // label + blit + present
-                // DOOM-0144 sub-breakdown of that bucket, DOOM-0345 R3 extending it:
-                g.profMs[4] += (double)(ts[5] - ts[2]) * k;   // temporal accumulation
-                g.profMs[5] += (double)(ts[6] - ts[5]) * k;   // a-trous, every pass
-                g.profMs[6] += (double)(ts[7] - ts[6]) * k;   // composite
-                // TAAU's interval MOVES with the append: ts[3] - ts[7] would now span bloom
-                // and rt_tonemap as well, which is exactly the silent absorption INV-7
-                // exists to catch. It ends at slot 9, and the two new buckets fill the gap.
-                g.profMs[8] += (double)(ts[8] - ts[7]) * k;   // bloom extract + blur (RT)
-                g.profMs[9] += (double)(ts[9] - ts[8]) * k;   // rt_tonemap (expose + combine)
-                g.profMs[7] += (double)(ts[3] - ts[9]) * k;   // TAAU upscale (display res)
-            }
-            g.profFrames++;
-            int now = I_GetTimeMS();
-            if (g.profLastReport == 0) g.profLastReport = now;
-            if (rb_profile && now - g.profLastReport >= 1000 && g.profFrames > 0)
-            {
-                const double f = 1.0 / (double)g.profFrames;
-                if (g.profRasterFrame)
-                {
-                    // DOOM-0331 L4: six buckets, not five. The format string and the argument
-                    // list widen TOGETHER -- widening one alone prints a plausible wrong table
-                    // (bloom's cost under `composite`, composite's under `hud`, HUD not at all).
-                    printf("[raster_profile] %3d fps | shadow %.2f | scene %.2f | ssao %.2f | "
-                           "bloom %.2f | composite %.2f | hud %.2f ms (avg/frame, Solid GPU only)\n",
-                           g.profFrames, g.profMs[0] * f, g.profMs[1] * f, g.profMs[2] * f,
-                           g.profMs[3] * f, g.profMs[4] * f, g.profMs[5] * f);
-                }
-                else
-                {
-                    int omni = (int)g.emitCount - (int)g.staticWgt.size();
-                    // DOOM-0345 R3: ten buckets, not eight. Format string and argument list
-                    // widen TOGETHER — widening one alone prints a plausible, WRONG table
-                    // that a performance gate would then read as fact. The umbrella is
-                    // renamed "denoise+post+taau" because its interval now also spans bloom
-                    // and rt_tonemap; "post" rather than "bloom" so the word `bloom` still
-                    // appears exactly once in this print, which is what INV-7's last grep
-                    // counts, and because the umbrella covers rt_tonemap too.
-                    printf("[rt_profile] %3d fps | sprites %.2f | megakernel %.2f | "
-                           "denoise+post+taau %.2f (temporal %.2f, atrous %.2f, composite %.2f, "
-                           "bloom %.2f, tonemap %.2f, taau %.2f) | blit %.2f ms | "
-                           "omni %d/%d lights (avg/frame, RT GPU only)\n",
-                           g.profFrames, g.profMs[0] * f, g.profMs[1] * f, g.profMs[2] * f,
-                           g.profMs[4] * f, g.profMs[5] * f, g.profMs[6] * f,
-                           g.profMs[8] * f, g.profMs[9] * f, g.profMs[7] * f,
-                           g.profMs[3] * f, omni < 0 ? 0 : omni, (int)g.emitCount);
-                }
-                fflush(stdout);
-                resetProf(now);
-            }
-            // DOOM-0596: Dynamic keeps the timers on with the profiler off. Without this
-            // the first line after `\` would average every frame since boot.
-            if (!rb_profile)
-                resetProf(now);
-        }
-        g.gpuTimersInUse = false;
-    }
+    // DOOM-0090: the previous frame's per-pass GPU times. The fence wait above means
+    // that frame is complete, so this never stalls.
+    ReadGpuTimers();
 
     // INV-6 self-test (DOOM-0009 build step 4d). The first in-level present with the
     // full RT scene ready runs the rel-MSE + white-furnace proof against the current
@@ -12982,69 +13930,7 @@ extern "C" void RB_Vulkan_Present(void)
         exit(RB_RtVerify() ? 0 : 1);
     }
 
-    // DOOM-0202: -shotverify arm + warmup counter. Decide — before this frame records —
-    // whether it captures: armed AND the RT view is active AND the denoiser has had
-    // kShotWarmup rendered frames to settle on the static spawn view. The copy is recorded
-    // inside RecordRtTrace; the PNG write + exit happen after present (below). A watchdog
-    // bails if the RT view never becomes ready (launched in Solid, or no level warped in),
-    // so a misconfigured run exits instead of spinning forever.
-    if (rb_shotverify < 0)
-    {
-        rb_shotverify = (M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")) ? 1 : 0;
-        // DOOM-0208: pin a canonical, config-independent RT configuration for the
-        // golden-image gate. The shot modes render the normal path, which otherwise
-        // inherits ~/.doomrc — so a play-test tweak (a brighter rt_brightness, a
-        // stuck-on flashlight, a flipped effect toggle) silently poisons the golden.
-        // Force the shipped defaults (m_misc.c default table) so a capture is
-        // reproducible regardless of the user's live config, on both -shotverify
-        // (bless) and -shotcompare (compare).
-        if (rb_shotverify == 1)
-        {
-            rb_rtdebug = 6; rb_rtdebug_menu = 0; rb_profile = 0;
-            rb_upscaler = 1; rb_renderscale = 50; rb_exposure = 10; rb_sharpness = 0;
-            rb_drs = 0;   // DOOM-0596: a golden frame is drawn at a fixed size
-            rb_detile = 2; rb_filth = 1; rb_wet = 1;
-            // DOOM-0331 INV-7: bloom ships on by default (§3 decision 4), so an
-            // unpinned dial would let ~/.doomrc back into the golden -- the same
-            // leak the rt_fog note above records. Pin it to the m_misc.c default.
-            rb_bloom = 2;
-            rb_flashlight = 0;
-            // DOOM-0011 shipped rt_fog (m_misc.c default 2) AFTER this pin was
-            // written; fog drives the volumetric march, so leaving it unpinned
-            // let the user's ~/.doomrc fog level back into the golden -- the
-            // exact leak this block exists to close. NOTE: the current golden
-            // predates fog, so re-blessing is still owed (tracked on DOOM-0202).
-            rb_fog = 2;
-            // DOOM-0548: the Shine and Surface Detail rows feed misc7, so pin them too.
-            rb_specular = 1; rb_surface_detail = 1;
-            // DOOM-0491: gamma runs on the swapchain image, after finalImage is copied, so
-            // this pin does not change the capture, only what the window shows.
-            usegamma = 0;
-        }
-    }
-    g.shotCapture = false;
-    if (rb_shotverify == 1)
-    {
-        // Presents since the last RT frame, not since arming (DOOM-0412): the old test
-        // (`shotFrame == 0`) fired only if the RT view was NEVER ready, so a view that
-        // became ready and then stopped -- level exit, RT-target rebuild, mode toggle --
-        // left the capture unarmed and the process spinning with no message (the
-        // DOOM-0347 shape).
-        static int stalledPresents = 0;
-        if (rtActive)
-        {
-            stalledPresents = 0;
-            if (g.shotFrame >= kShotWarmup) g.shotCapture = true;
-            g.shotFrame++;
-        }
-        else if (++stalledPresents > kShotGiveUp)
-        {
-            fprintf(stderr, "[shotverify] no Ultra RT frame for %d presents (%s; need renderer 1 "
-                            "+ a level warped in); giving up.\n", kShotGiveUp,
-                    g.shotFrame ? "it was ready, then stopped" : "it never became ready");
-            exit(2);
-        }
-    }
+    ArmShotVerify(rtActive);   // DOOM-0202: is this frame the -shotverify capture?
 
     uint32_t idx = 0;
     const double tAcquire0 = cprof ? CpuNowMs() : 0.0;
@@ -13103,8 +13989,7 @@ extern "C" void RB_Vulkan_Present(void)
         RecordWipeColumns();
 
     // RT debug frame: trace + blit, then skip the raster render pass entirely
-    // (RecordRtTrace owns the swapchain layout transition to PRESENT_SRC). The
-    // `else` brace closes just before vkEndCommandBuffer.
+    // (RecordRtTrace owns the swapchain layout transition to PRESENT_SRC).
     if (rtActive)
     {
         RecordRtTrace(idx);
@@ -13112,561 +13997,12 @@ extern "C" void RB_Vulkan_Present(void)
         RecordRtOverlay(idx, drawOverlay);
     }
     else
-    {
-
-    // Upload the overlay staging buffer into its sampled image before the render
-    // pass (transfers are illegal inside one). oldLayout UNDEFINED is fine: every
-    // texel is overwritten, so the previous frame's contents need not survive.
-    if (drawOverlay)
-        UploadOverlayImage();
-
-    // DOOM-0170 L2a step 2: render-scale the world. Draw it into the [0,sceneW]x[0,sceneH]
-    // corner of the full-size scene target (a fraction of the screen's pixels), then let the
-    // composite upscale that corner to the swapchain -- the same dynamic-resolution trick the
-    // path tracer uses (RecordRtTrace), so the render-scale menu takes effect per-frame with
-    // no swapchain rebuild. render_scale clamps to [25,100]; 100 renders full-res (uvScale 1,1
-    // -> byte-identical to before). The saving is the SHADING (fewer viewport pixels); the pass
-    // still clears the whole target to slate so the composite's linear edge tap never reads an
-    // un-rendered texel (which would seam the screen's right/bottom edge).
-    int rsw, rsh;
-    RsRenderSize((int)g.extent.width, (int)g.extent.height, RenderScalePct(), &rsw, &rsh);
-    uint32_t sceneW = (uint32_t)rsw, sceneH = (uint32_t)rsh;
-    VkExtent2D sceneExtent = { sceneW, sceneH };
-    float uvScale[2] = { (float)sceneW / (float)g.extent.width,
-                         (float)sceneH / (float)g.extent.height };
-
-    // DOOM-0170 perf: per-pass raster GPU timer (opt-in, the `\` key / rb_profile). Reset the
-    // pool + stamp the raster frame start here (outside any render pass), then a timestamp at
-    // each pass boundary below (shadow / scene / SSAO / composite / HUD). Read back at the top
-    // of the next present; profRasterFrame routes that readback to the raster interpretation.
-    // RT frames drive the same 10-slot pool from RecordRtTrace, and the two are mutually
-    // exclusive per frame, so they never collide.
-    const bool rprof = GpuTimersWanted();
-    if (rprof) {
-        vkCmdResetQueryPool(g.cmd, g.gpuTimerPool, 0, VulkanState::kGpuTimerSlots);
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g.gpuTimerPool, 0);
-    }
-
-    // DOOM-0273: the surface-detail flags ride ShadowUbo (the mesh push block is full), and
-    // are written every frame, whatever the torch does.
-    if (g.shadowUboMapped)
-    {
-        uint32_t* flags = static_cast<ShadowUboData*>(g.shadowUboMapped)->flags;
-        flags[0] = SurfaceDetailLane();
-        flags[1] = SpecularLane();   // DOOM-0103; mesh.frag reads it from B5
-        flags[2] = (uint32_t)RB_MaterialCount();
-        flags[3] = (uint32_t)(I_GetTimeMS() / 28);   // DOOM-0508: 35 Hz, the fuzz's flicker
-        uint32_t* hd = static_cast<ShadowUboData*>(g.shadowUboMapped)->hd;
-        hd[0] = (g.hdGrungeIdx >= 0) ? (uint32_t)g.hdGrungeIdx : 0xFFFFFFFFu;
-        hd[1] = (uint32_t)rb_detile;
-        hd[2] = (g.hdDirtIdx >= 0) ? (uint32_t)g.hdDirtIdx : 0xFFFFFFFFu;
-        hd[3] = rb_filth ? 1u : 0u;
-        float* misc = static_cast<ShadowUboData*>(g.shadowUboMapped)->misc;
-        misc[0] = EffectsSeconds();                    // DOOM-0619
-        misc[1] = (RoomLightOff() ? 1.0f : 0.0f) + (GlowOff() ? 2.0f : 0.0f);   // DOOM-0642 bits
-    }
-
-    // DOOM-0170 L2c: flashlight cast-shadow map (Pass A). When the torch is on, render the
-    // world (walls/flats + monster/item billboards; the psprite/sky are clipped away in
-    // shadow.vert) depth-only from the flashlight's viewpoint, so mesh.frag can PCF-test the
-    // cone against it below. Recorded before (outside) the scene pass. Skipped — zero cost —
-    // when the torch is off; g.shadowDs then still points at the last-parked depth image.
-    if (rb_flashlight && g.haveCamera && g.atlasReady && g.vbuf && g.vertexCount
-        && g.shadowUboMapped && g.shadowPipeline)
-    {
-        // Light view-projection: the torch sits in a right chest pocket, NOT at the eye. A light
-        // co-located with the camera casts no VISIBLE shadow — every shadow falls directly behind
-        // its caster, hidden by that caster from the same viewpoint — so a small offset gives some
-        // parallax. It stays inside the player's 16-unit radius (DOOM-0499): further out, a wall
-        // the player stands beside sits between torch and scene, and casts a shadow the eye sees
-        // no cause for. The offset is in view space (right vector + world up) and MUST match
-        // mesh.frag's flashlight cone (FLASH_OFF_RIGHT / FLASH_OFF_UP) so the shadow lines up with
-        // the lit beam. Aimed along the view yaw; a square 90-degree frustum covers the beam.
-        static const float kFlashOffRight = 8.0f;    // view-right offset, world units
-        static const float kFlashOffUp    = -10.0f;  // world-up offset: chest height, below the eye
-        float lcos = std::cos(g.lastView.angle), lsin = std::sin(g.lastView.angle);
-        float lright[3] = { lsin, -lcos, 0.0f };     // view-right = fwd × worldUp
-        float leye[3] = { g.lastView.x + lright[0] * kFlashOffRight,
-                          g.lastView.y + lright[1] * kFlashOffRight,
-                          g.lastView.z + kFlashOffUp };
-        float lfwd[3] = { lcos, lsin, 0.0f };
-        float lup[3]  = { 0.0f, 0.0f, 1.0f };
-        float lview[16], lproj[16], lightVP[16];
-        Mat4LookAt(leye, lfwd, lup, lview);
-        Mat4PerspectiveH(kPi * 0.5f, 1.0f, 10.0f, 2000.0f, lproj);
-        Mat4Mul(lproj, lview, lightVP);
-        std::memcpy(static_cast<ShadowUboData*>(g.shadowUboMapped)->lightVP, lightVP, sizeof(lightVP));
-
-        VkClearValue sclear = {};
-        sclear.depthStencil = { 1.0f, 0 };
-        VkRenderPassBeginInfo srp = {};
-        srp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-        srp.renderPass = g.shadowPass;
-        srp.framebuffer = g.shadowFb;
-        srp.renderArea.extent = { VulkanState::kShadowDim, VulkanState::kShadowDim };
-        srp.clearValueCount = 1;
-        srp.pClearValues = &sclear;
-        vkCmdBeginRenderPass(g.cmd, &srp, VK_SUBPASS_CONTENTS_INLINE);
-
-        SetFullViewport(g.cmd, { VulkanState::kShadowDim, VulkanState::kShadowDim });
-
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.shadowPipeline);
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                g.shadowPipeLayout, 0, 1, &g.ds, 0, nullptr);
-        struct { float m[16]; int nw; int nf; } spc;   // matches shadow.vert/frag push block
-        std::memcpy(spc.m, lightVP, sizeof(spc.m));
-        spc.nw = g.matNumWall;
-        spc.nf = g.matNumFlat;
-        vkCmdPushConstants(g.cmd, g.shadowPipeLayout,
-                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, sizeof(spc), &spc);
-
-        VkDeviceSize soff = 0;
-        vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &soff);
-        vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
-        if (g.spriteVbuf && g.spriteVertCount)   // monsters/items cast (weapon clipped away)
-        {
-            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &soff);
-            vkCmdDraw(g.cmd, g.spriteVertCount, 1, g.skyVertCount, 0);
-        }
-        vkCmdEndRenderPass(g.cmd);
-    }
-
-    if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 1);  // after shadow pass
-
-    // DOOM-0170 L2a: draw the world into the OFF-SCREEN scene target (scenePass leaves it
-    // in SHADER_READ_ONLY); the composite pass below samples it to the swapchain. Clear to
-    // a dark slate (world background) + far depth.
-    // DOOM-0170 L2b — three clears matching the scene pass's attachments: AMBIENT to the dark
-    // slate background, DIRECT to black (nothing directly lit until a light writes it), depth
-    // to far. The composite sums AMBIENT+DIRECT, so the visible background stays the slate.
-    VkClearValue clears[3] = {};
-    clears[0].color = { { 0.05f, 0.06f, 0.09f, 1.0f } };   // AMBIENT background
-    // DOOM-0378: DIRECT's alpha is the packed view depth (mesh.frag), so the clear
-    // writes the far/sky tag. 1.0 read as a surface one unit from the eye and ringed
-    // real geometry with occlusion wherever nothing had drawn.
-    clears[1].color = { { 0.0f, 0.0f, 0.0f, 100000.0f } }; // DIRECT (additive) starts at black
-    clears[2].depthStencil = { 1.0f, 0 };
-
-    VkRenderPassBeginInfo rp = {};
-    rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    rp.renderPass = g.scenePass;
-    rp.framebuffer = g.sceneFb;
-    rp.renderArea.extent = g.extent;   // clear the whole target (see note); viewport scales shading
-    rp.clearValueCount = 3;
-    rp.pClearValues = clears;
-    vkCmdBeginRenderPass(g.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
-
-    // Draw once we have the texture atlas and a camera (e.g. not in a pre-level
-    // menu); otherwise the clear alone presents. The static level mesh and the
-    // per-frame billboard sprites share the pipeline, descriptor set, and view
-    // matrix — sprites just bind a second vertex buffer and draw after the walls.
-    if (g.haveCamera && g.atlasReady)
-    {
-        VkViewport vpRect = {};
-        vpRect.width = (float)sceneW;         // render-scaled corner (L2a step 2)
-        vpRect.height = (float)sceneH;
-        vpRect.maxDepth = 1.0f;
-        vkCmdSetViewport(g.cmd, 0, 1, &vpRect);
-        VkRect2D scissor = { { 0, 0 }, sceneExtent };
-        vkCmdSetScissor(g.cmd, 0, 1, &scissor);
-
-        // DOOM-0170 L2c: set 0 = g.ds (materials); set 1 = g.shadowDs (flashlight shadow
-        // map + lightVP), which mesh.frag samples. DOOM-0182: set 2 = the HD set. All bound
-        // once for the sky+world draws.
-        VkDescriptorSet worldDs[3] = { g.ds, g.shadowDs, g.hdSet };
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                g.pipelineLayout, 0, 3, worldDs, 0, nullptr);
-        // mat4 MVP, then the muzzle-flash brighten (mesh.vert adds it to every
-        // shade) and the view yaw (mesh.frag pans the sky by it). Push constants
-        // and descriptor sets are layout-scoped, so they outlive the pipeline
-        // binds below — set them once for both the sky and world pipelines.
-        float pcData[32] = {};
-        static_assert(sizeof pcData == sizeof g.lastWeaponPc, "the mesh push block (INV-9)");
-        std::memcpy(pcData, g.viewProj, 16 * sizeof(float));
-        pcData[16] = g.lastView.extralight;
-        pcData[17] = g.lastView.angle;
-        pcData[18] = g.lastView.x;     // camera world pos: distance light falloff
-        pcData[19] = g.lastView.y;
-        pcData[20] = g.lastView.z;
-        // Material-id offsets (ints, reinterpreted into the float buffer): the
-        // fragment shader maps per-category texnum -> unified bindless-array id.
-        std::memcpy(&pcData[21], &g.matNumWall, sizeof(int));
-        std::memcpy(&pcData[22], &g.matNumFlat, sizeof(int));
-        pcData[23] = rb_flashlight ? 1.0f : 0.0f;   // DOOM-0044 raster flashlight cone
-        // DOOM-0170 L1a/L1b: baked-probe indirect bounce + the light grid's point lights.
-        PushBakeAddrs(pcData);
-        // DOOM-0455: invulnerability / the visor (float 31), for the visor in mesh.frag.
-        const uint32_t fixedMode = (uint32_t)g.lastView.fixedMode;
-        std::memcpy(&pcData[31], &fixedMode, sizeof(uint32_t));
-        vkCmdPushConstants(g.cmd, g.pipelineLayout,
-                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, sizeof pcData, pcData);
-
-        VkDeviceSize off = 0;
-        // Sky first, behind everything: depth-off pipeline, the 6 verts at the
-        // front of the sprite buffer. The world then overdraws it wherever there
-        // is solid geometry, leaving sky only in the sky-flat openings.
-        if (g.spriteVbuf && g.skyVertCount)
-        {
-            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.skyPipeline);
-            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &off);
-            vkCmdDraw(g.cmd, g.skyVertCount, 1, 0, 0);
-        }
-
-        // Wireframe debug view (rb_wireframe, gamepad Share): draw the world and
-        // sprites as lines over the filled sky so what the mesh actually emits is
-        // visible. Falls back to the fill pipeline if the wire one was not built.
-        // DOOM-0680: with Specular off, the twin that has it compiled out.
-        const bool noSpec = !rb_specular && g.noSpecPipeline && g.hdNoSpecPipeline;
-        VkPipeline worldPipe = (rb_wireframe && g.wirePipeline) ? g.wirePipeline
-                             : g.hdBuilt ? (noSpec ? g.hdNoSpecPipeline : g.hdPipeline)
-                             : (noSpec ? g.noSpecPipeline : g.pipeline);
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
-        if (g.vbuf && g.vertexCount)
-        {
-            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &off);
-            vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
-        }
-        // DOOM-0162: draw the DOOM-0141 sky occluder mesh (the RT sky backdrop --
-        // emit_sky_wall/emit_sky_cap) here too, with the same world pipeline
-        // (cull-none, depth-ON). Its verts carry RB_MESH_SKYDOME so the vertex
-        // shader MVP-projects them (world-space, unlike the NDC backdrop quad) and
-        // mesh.frag paints them as the panorama; the depth test makes it occlude
-        // distant geometry and be occluded by nearer walls -- exactly what the tracer gets
-        // from the sky BLAS. Without this the raster sky is only the depth-OFF
-        // full-screen quad above, which cannot occlude, so far buildings hang in
-        // front of it (the "floating buildings" seen only in the raster view).
-        if (g.skyMeshBuf && g.skyMeshVerts)
-        {
-            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.skyMeshBuf, &off);
-            vkCmdDraw(g.cmd, g.skyMeshVerts, 1, 0, 0);
-        }
-        // DOOM-0170 L2d: blob shadows. Drawn after the world (so they alpha-blend onto the
-        // floor) but before the billboards (so a Thing's sprite sits on top of its own
-        // shadow). The blob pipeline binds here, then worldPipe is restored for the sprites.
-        if (g.blobPipeline && g.spriteVbuf && g.blobVertCount)
-        {
-            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.blobPipeline);
-            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &off);
-            vkCmdDraw(g.cmd, g.blobVertCount, 1, g.blobVertOffset, 0);
-            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
-        }
-        // Sprites + weapon: same buffer as the sky, but skip its leading verts.
-        if (g.spriteVbuf && g.spriteVertCount)
-        {
-            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &off);
-            vkCmdDraw(g.cmd, g.thingVertCount, 1, g.skyVertCount, 0);
-            // DOOM-0508: the world pipeline dropped the Spectres; this marks their shape.
-            // Before the weapon, whose own alpha then clears the mark so it never bends.
-            if (!rb_wireframe)
-            {
-                vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.spectrePipeline);
-                vkCmdDraw(g.cmd, g.thingVertCount, 1, g.skyVertCount, 0);
-                vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
-            }
-            vkCmdDraw(g.cmd, g.spriteVertCount - g.thingVertCount, 1,
-                      g.skyVertCount + g.thingVertCount, 0);
-        }
-    }
-
-    // DOOM-0170 L2a: the world is now in the off-screen scene target. Close that pass and
-    // open the swapchain pass; a full-screen composite samples the scene to the screen
-    // (this is the tone-map seam for step 2), then the HUD draws on top in the same pass.
-    vkCmdEndRenderPass(g.cmd);   // end scenePass
-    if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 2);  // after scene pass
-
-    // Transition BOTH scene targets (AMBIENT + DIRECT) COLOR_ATTACHMENT -> SHADER_READ and
-    // make the world writes visible to the composite's sample (see the scenePass note above).
-    {
-        VkImageMemoryBarrier b[2] = {};
-        b[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        b[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        b[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        b[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        b[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        b[0].srcQueueFamilyIndex = b[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        b[0].image = g.sceneImage;
-        b[0].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        b[1] = b[0];
-        b[1].image = g.sceneDirImage;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
-                             0, nullptr, 0, nullptr, 2, b);
-    }
-
-    // DOOM-0170 L2b — SSAO pass (Pass C, §4.3). Half-res: reads the DIRECT target's packed
-    // forward-distance depth (now SHADER_READ from the barrier above) and writes the occlusion
-    // image the composite multiplies into AMBIENT. Gated by rb_ssao; when off it is skipped and
-    // the composite reads the parked AO image with aoEnable=0 (ignored). No clear (fully drawn).
-    if (rb_ssao && g.aoPipeline && g.ssaoDs && g.haveCamera && g.atlasReady)
-    {
-        VkRenderPassBeginInfo arp = {};
-        arp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-        arp.renderPass  = g.aoPass;
-        arp.framebuffer = g.aoFb;
-        arp.renderArea.extent = g.aoExtent;
-        arp.clearValueCount = 0;
-        vkCmdBeginRenderPass(g.cmd, &arp, VK_SUBPASS_CONTENTS_INLINE);
-
-        SetFullViewport(g.cmd, g.aoExtent);
-
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                g.aoPipeLayout, 0, 1, &g.ssaoDs, 0, nullptr);
-        float aoAspect = g.extent.height ? (float)g.extent.width / (float)g.extent.height : 1.0f;
-        // Matches ssao.frag's Push: uvScale, tanH (hfov 90 -> tan(45)=1), aspect, then the dials.
-        float sp[8] = { uvScale[0], uvScale[1], 1.0f, aoAspect,
-                        kSsaoRadius, kSsaoBias, kSsaoIntensity, kSsaoPower };
-        vkCmdPushConstants(g.cmd, g.aoPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, sizeof(sp), sp);
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.aoPipeline);
-        vkCmdDraw(g.cmd, 3, 1, 0, 0);
-        vkCmdEndRenderPass(g.cmd);
-    }
-
-    if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 3);  // after SSAO pass
-
-    // DOOM-0331 L2 (§4.1) — the bloom bright pass. A compute dispatch, so it has to sit
-    // between two render passes: the SSAO pass has ended and the swapchain pass has not
-    // begun. Skipped entirely when the dial is Off, so `bloom 0` records nothing and stays
-    // byte-identical (INV-2). L2 only EXTRACTS -- nothing samples bloomImage[0] yet, so the
-    // frame is unchanged; the two blurs and the combine arrive at L3.
-    const bool bloomActive = (rb_bloom > 0);
-    const BloomPreset& bloomPreset = CurrentBloomPreset();
-    // DOOM-0331 L3: whether the chain actually RAN this frame, which is not the same as the
-    // dial being on -- the composite draw below is outside the camera gate (it composites the
-    // menu and the intermission too), so on a frame with no world the halo in bloomImage[2] is
-    // last frame's. The combine reads this, not rb_bloom.
-    bool bloomRecorded = false;
-    if (bloomActive && g.bloomExtractRasterPipeline && g.bloomExtractDs
-        && g.haveCamera && g.atlasReady)
-    {
-        // The extract's three inputs are already in SHADER_READ_ONLY_OPTIMAL -- but they are
-        // not SYNCHRONISED for a compute reader. The explicit barrier after the scene pass
-        // stops at FRAGMENT_SHADER and the AO render pass's implicit external dependency
-        // ends at BOTTOM_OF_PIPE with no access mask, so neither reaches a dispatch. One
-        // execution + memory dependency out to COMPUTE_SHADER, and no layout transition.
-        VkMemoryBarrier mb = {};
-        mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                             1, &mb, 0, nullptr, 0, nullptr);
-
-        // The RETURN transition, the half that gets forgotten: the target it is about to
-        // imageStore has to be back in GENERAL. It sits in SHADER_READ_ONLY_OPTIMAL both
-        // from the park at creation (so the FIRST bloomed frame needs this too, not just
-        // the second) and from the end of the previous bloomed frame below.
-        VkImageMemoryBarrier ib = {};
-        ib.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        ib.oldLayout        = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        ib.newLayout        = VK_IMAGE_LAYOUT_GENERAL;
-        ib.srcAccessMask    = VK_ACCESS_SHADER_READ_BIT;
-        ib.dstAccessMask    = VK_ACCESS_SHADER_WRITE_BIT;
-        ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        ib.image            = g.bloomImage[0];
-        ib.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                             0, nullptr, 0, nullptr, 1, &ib);
-
-        // threshold + knee come from the ONE preset table (INV-8); aoEnable and uvScale are
-        // the same two values the composite is handed below, so the extract thresholds the
-        // value the composite will tone-map.
-        const BloomPreset& bp = bloomPreset;
-        float bpush[6] = { uvScale[0], uvScale[1], rb_ssao ? 1.0f : 0.0f, bp.threshold, bp.knee,
-                           kBloomRasterScale };
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                g.bloomExtractPipeLayout, 0, 1, &g.bloomExtractDs, 0, nullptr);
-        vkCmdPushConstants(g.cmd, g.bloomExtractPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
-                           0, sizeof(bpush), bpush);
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.bloomExtractRasterPipeline);
-        vkCmdDispatch(g.cmd, (g.bloomExtent[0].width + 7) / 8, (g.bloomExtent[0].height + 7) / 8, 1);
-
-        // Back to SHADER_READ_ONLY_OPTIMAL, closing the cycle: every bloom target sits in
-        // that layout outside this block, which is what lets the transition above name one
-        // old layout for the parked first frame and every frame after it. The sampled
-        // reader this makes visible to is L3's first blur pass.
-        ib.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-        ib.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        ib.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                             0, nullptr, 0, nullptr, 1, &ib);
-
-        // DOOM-0331 L3 (§4.3) — the separable blur (RecordBloomBlur, DOOM-0440); pass 1's
-        // output feeds composite.frag, a fragment shader.
-        if (RecordBloomBlur(ib, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT))
-            bloomRecorded = true;
-    }
-
-    // DOOM-0331 L4 (§5) — the bloom bucket's closing timestamp, slot 4, inserted in FRAME
-    // ORDER so the raster slots stay chronological (3 = SSAO, 4 = bloom, 5 = composite,
-    // 6 = HUD). UNCONDITIONAL on rprof rather than paired with a separate `!bloomActive`
-    // dummy: every slot the readback asks for must be written or vkGetQueryPoolResults
-    // returns VK_NOT_READY and drops the WHOLE [raster_profile] print -- including on the
-    // `bloom 0` arm §6 measures against. One write covers both arms (with the chain
-    // skipped it collapses onto slot 3 and the segment reads ~0 ms) and, unlike a
-    // `!bloomActive` dummy, it also covers the frames where the dial is on but the chain
-    // was skipped anyway (no camera, no atlas, no blur pipeline).
-    if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 4);  // after bloom extract+blur
-
-    rp.renderPass = g.renderPass;
-    rp.framebuffer = g.framebuffers[idx];
-    vkCmdBeginRenderPass(g.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
-    {
-        SetFullViewport(g.cmd, g.extent);
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                g.compositePipeLayout, 0, 1, &g.compositeDs, 0, nullptr);
-        // Tell the composite which [0,uvScale] corner of the scene target the render-scaled
-        // world filled (so it upscales exactly that region), plus whether SSAO is on (aoEnable;
-        // 0 makes the composite ignore the AO texture and leave AMBIENT un-occluded).
-        // DOOM-0331 L3: the fourth slot was a reserved `pad` and is now bloomIntensity, so the
-        // combine needs no push-layout change. 0 unless the chain actually ran this frame,
-        // which is what keeps `bloom 0` byte-identical (INV-2) and stops a stale halo showing
-        // over the menu or the intermission screen.
-        float coPush[5] = { uvScale[0], uvScale[1], rb_ssao ? 1.0f : 0.0f,
-                            bloomRecorded ? bloomPreset.intensity * kBloomRasterGain : 0.0f };
-        static_assert(sizeof coPush == sizeof g.lastCoPush, "the composite push block (INV-9)");
-        // DOOM-0455: invulnerability inverts the composited world and weapon (slot 4).
-        const uint32_t fixedMode = (uint32_t)g.lastView.fixedMode;
-        std::memcpy(&coPush[4], &fixedMode, sizeof(uint32_t));
-        vkCmdPushConstants(g.cmd, g.compositePipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, sizeof(coPush), coPush);
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.compositePipeline);
-        vkCmdDraw(g.cmd, 3, 1, 0, 0);
-        // DOOM-0379: what a melt starting after this frame draws again.
-        std::memcpy(g.lastCoPush, coPush, sizeof g.lastCoPush);
-        g.lastWorld = 1;
-        RecordWipeDraw();
-        if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 5);  // after composite
-    }
-
-    // 2D HUD/menu compositor, last and over everything: a vertexless full-screen
-    // triangle that samples screens[0] and keys out the transparent index so the
-    // 3D scene shows through the view area. Drawn outside the camera gate so the
-    // full-screen 2D states (intermission/finale, the menu) composite even when
-    // no world was rendered; it sets its own viewport/scissor and binds the set
-    // for that case.
-    if (drawOverlay)
-    {
-        SetFullViewport(g.cmd, g.extent);
-
-        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                g.pipelineLayout, 0, 1, &g.ds, 0, nullptr);
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.overlayPipeline);
-        vkCmdDraw(g.cmd, 3, 1, 0, 0);
-    }
-
-    RecordPaletteTint();
-    FlushMenuText();   // DOOM-0206 L1b: crisp menu glyphs over the paletted overlay
-
-    vkCmdEndRenderPass(g.cmd);
-    if (rprof) {
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, 6);  // after HUD/present
-        g.gpuTimersInUse  = true;   // results ready to read at the top of next frame
-        g.profRasterFrame = true;   // this timed frame was the raster path -> raster readback
-        g.drsScaled = true;
-        g.gpuTimedFrame = RL_CurrentFrame();
-    }
-    }   // end of the non-RT (raster) recording branch
+        RecordRasterFrame(idx, drawOverlay);
 
     RecordGamma(idx);
 
 #ifdef DOOM_DEV
-    // DOOM-0294 developer screenshot: copy the finished swapchain image -- exactly
-    // what is about to be shown, HUD and all -- into a host-visible buffer. Both
-    // recording branches leave g.images[idx] in PRESENT_SRC by the time they get
-    // here, so this single block covers the raster and ray-traced views alike and
-    // needs no knowledge of either. Transition it, copy, put it straight back, so
-    // the present that follows is unaffected.
-    // DOOM-0303: `-devshot N` arms that same capture after N presents, so a shot can be
-    // taken headlessly under -noinput (F12 cannot be pressed there, and xdotool cannot
-    // inject into a Wayland client). Unlike -shotverify this pins NOTHING: -shotverify
-    // forces the canonical golden config (rb_fog/rb_wet/rb_flashlight/... above), which is
-    // right for a reproducible gate and exactly wrong for a look investigation -- an A/B
-    // over an effect toggle taken through -shotverify silently photographs the same pinned
-    // frame twice. Costs nothing unless the flag is passed.
-    // DOOM-0565: `-devshots K` takes K shots on consecutive presents from there, so frame-to-
-    // frame flicker can be measured within one run; separate runs differ by more than noise.
-    static int devShotsLeft = 1;
-    {
-        static bool devShotArmed = false;
-        if (!devShotArmed)
-        {
-            devShotArmed = true;
-            int p = M_CheckParm("-devshot");
-            if (p && p + 1 < myargc) rb_devshot = atoi(myargv[p + 1]);
-            p = M_CheckParm("-devshots");
-            if (p && p + 1 < myargc) devShotsLeft = std::max(1, atoi(myargv[p + 1]));
-        }
-    }
-    bool devShotThisFrame = false;
-    if (rb_devshot > 0 && --rb_devshot == 0)
-    {
-        if (--devShotsLeft > 0)
-            rb_devshot = 1;                      // the next present is shot too
-        if (!g.swapTransferSrc)
-        {
-            printf("dev: screenshot unavailable -- this surface will not allow the "
-                   "finished frame to be read back\n");
-            fflush(stdout);
-        }
-        else
-        {
-            const VkDeviceSize need = (VkDeviceSize)g.extent.width * g.extent.height * 4;
-            if (g.devShotBuf == VK_NULL_HANDLE || g.devShotBufSize < need)
-            {
-                if (g.devShotBuf)    vkDestroyBuffer(g.device, g.devShotBuf, nullptr);
-                if (g.devShotBufMem) vkFreeMemory(g.device, g.devShotBufMem, nullptr);
-                CreateRtBuffer(need, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                               &g.devShotBuf, &g.devShotBufMem);
-                g.devShotBufSize = need;
-            }
-
-            VkImageMemoryBarrier toSrc = {};
-            toSrc.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            toSrc.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-            toSrc.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            toSrc.srcQueueFamilyIndex = toSrc.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            toSrc.image = g.images[idx];
-            toSrc.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-            // srcAccessMask is 0, not the writes that got the image here: PRESENT_SRC
-            // has no pending access of its own to flush, and naming one is what the
-            // validation layer flags. The SRC STAGE still names both, because that is
-            // the execution dependency that matters -- the raster path's last write to
-            // this image is a colour attachment, the RT path's is the blit.
-            toSrc.srcAccessMask = 0;
-            toSrc.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier(g.cmd,
-                                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 0, 0, nullptr, 0, nullptr, 1, &toSrc);
-
-            VkBufferImageCopy region = {};
-            region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-            region.imageExtent      = { g.extent.width, g.extent.height, 1 };
-            vkCmdCopyImageToBuffer(g.cmd, g.images[idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                   g.devShotBuf, 1, &region);
-            RecordHostReadBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-
-            VkImageMemoryBarrier back = toSrc;
-            back.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            back.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-            back.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            back.dstAccessMask = 0;
-            vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                                 0, 0, nullptr, 0, nullptr, 1, &back);
-
-            g.devShotW = g.extent.width;
-            g.devShotH = g.extent.height;
-            devShotThisFrame = true;
-        }
-    }
+    const bool devShotThisFrame = RecordDevShot(idx);   // DOOM-0294
 #endif
 
     Check(vkEndCommandBuffer(g.cmd), "vkEndCommandBuffer");
@@ -13725,168 +14061,13 @@ extern "C" void RB_Vulkan_Present(void)
         Fail("vkQueuePresentKHR", pr);
 
 #ifdef DOOM_DEV
-    // DOOM-0294: write the developer screenshot. Same shape as the -shotverify write
-    // below EXCEPT that the game keeps running afterwards -- this is a tool used
-    // mid-play, not a headless one-shot gate.
     if (devShotThisFrame && g.devShotBuf)
-    {
-        Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(present)");
-        void* mapped = nullptr;
-        Check(vkMapMemory(g.device, g.devShotBufMem, 0, VK_WHOLE_SIZE, 0, &mapped),
-              "vkMapMemory(devshot)");
-
-        const size_t   n  = (size_t)g.devShotW * g.devShotH;
-        unsigned char* px = (unsigned char*)malloc(n * 4);
-        if (!px)
-        {
-            fprintf(stderr, "dev: out of memory copying a %zu-byte screenshot\n", n * 4);
-        }
-        else
-        {
-            char path[64];
-            memcpy(px, mapped, n * 4);
-
-            // Swapchain colour order is the surface's choice, and on this hardware it
-            // is BGRA; stbi_write_png reads RGBA. Alpha is forced opaque because a
-            // presented image's alpha channel carries nothing meaningful -- left as it
-            // came, the PNG can open as a transparent mess in some viewers.
-            if (g.format == VK_FORMAT_B8G8R8A8_UNORM || g.format == VK_FORMAT_B8G8R8A8_SRGB)
-                for (size_t p = 0; p < n; p++)
-                {
-                    unsigned char t = px[p * 4];
-                    px[p * 4]     = px[p * 4 + 2];
-                    px[p * 4 + 2] = t;
-                }
-            for (size_t p = 0; p < n; p++) px[p * 4 + 3] = 255;
-
-            // Only the 8-bit RGBA/BGRA layouts are encoded above. Anything else (a 10-bit
-            // A2B10G10R10 surface, say) is still 4 bytes a pixel, so nothing overflows, but
-            // the PNG would be wrong under a "wrote" line (DOOM-0412). Refuse it instead.
-            const bool eightBit = g.format == VK_FORMAT_B8G8R8A8_UNORM
-                               || g.format == VK_FORMAT_B8G8R8A8_SRGB
-                               || g.format == VK_FORMAT_R8G8B8A8_UNORM
-                               || g.format == VK_FORMAT_R8G8B8A8_SRGB
-                               || g.format == VK_FORMAT_A8B8G8R8_UNORM_PACK32
-                               || g.format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
-
-            // First free name, so a shot never silently replaces an earlier one.
-            // Shared with the Classic tier's capture (rb_image.c) so all three
-            // tiers write one naming scheme into one directory.
-            if (!eightBit)
-                fprintf(stderr, "dev: surface format %d is not 8-bit RGBA/BGRA; "
-                                "screenshot not written\n", (int)g.format);
-            else if (!rb_devshot_path(path, (int)sizeof path))
-                fprintf(stderr, "dev: dev-shots/ already holds 9999 screenshots\n");
-            else if (stbi_write_png(path, (int)g.devShotW, (int)g.devShotH, 4, px,
-                                    (int)g.devShotW * 4))
-            {
-                printf("dev: wrote %s (%ux%u)\n", path, g.devShotW, g.devShotH);
-                G_DevShotInfo(path, (int)g.devShotW, (int)g.devShotH);
-            }
-            else
-            {
-                fprintf(stderr, "dev: failed to write %s\n", path);
-                remove(path);                       // the empty file rb_devshot_path claimed
-            }
-            free(px);
-            fflush(stdout);
-        }
-        vkUnmapMemory(g.device, g.devShotBufMem);
-    }
+        WriteDevShot();   // DOOM-0294; the game keeps running
 #endif
 
-    // DOOM-0202: -shotverify write / -shotcompare gate + exit. The capture copy was
-    // recorded into the frame just submitted; wait for the GPU to finish, then read the
-    // host-visible buffer. One-shot: the process exits after writing / comparing.
+    // DOOM-0202: -shotverify write / -shotcompare gate; exits.
     if (g.shotCapture && g.shotBuf)
-    {
-        Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(present)");
-        void* mapped = nullptr;
-        Check(vkMapMemory(g.device, g.shotBufMem, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory(shot)");
-
-        int cmp = M_CheckParm("-shotcompare");
-        if (cmp)
-        {
-            // Automated regression gate. Downscale the capture to a small, git-friendly
-            // canonical size (reusing rb_image.c's box filter), then either bootstrap the
-            // golden (ref missing — first run) or compare against it. Metric: mean-abs-error
-            // over RGB (alpha is a constant 255). Exit: 0 = pass/bootstrap, 3 = fail, 1 = i/o.
-            const char* ref = (cmp + 1 < myargc && myargv[cmp + 1][0] != '-')
-                              ? myargv[cmp + 1] : "shotgolden.png";
-            // Copy the mapped GPU buffer into a malloc'd rb_image_t (downscale frees it).
-            rb_image_t cap;
-            cap.w = (int)g.shotW; cap.h = (int)g.shotH;
-            size_t nbytes = (size_t)cap.w * cap.h * 4;
-            cap.pixels = (unsigned char*)malloc(nbytes);
-            if (cap.pixels) memcpy(cap.pixels, mapped, nbytes);
-            vkUnmapMemory(g.device, g.shotBufMem);
-            if (!cap.pixels) { fprintf(stderr, "[shotverify] OOM copying %zu-byte capture\n", nbytes); exit(1); }
-            // DOOM-0410: an unshrunk capture must not reach the compare, or worse the
-            // bootstrap branch, which would write a full-size golden.
-            if (rb_image_downscale_max(&cap, kGoldenEdge) == RB_DS_OOM)
-            {
-                fprintf(stderr, "[shotverify] OOM downscaling the %dx%d capture\n", cap.w, cap.h);
-                exit(1);
-            }
-
-            rb_image_t golden;
-            if (!rb_image_load(ref, &golden))
-            {
-                // rb_image_load returns 0 for "no such file" AND for "file is
-                // there but won't decode". Bootstrapping over the second case
-                // would silently replace a corrupt golden with whatever this
-                // run produced — i.e. the gate would pass by rewriting itself.
-                FILE* probe = fopen(ref, "rb");
-                if (probe)
-                {
-                    fclose(probe);
-                    fprintf(stderr, "[shotverify] FAIL golden %s exists but could not be "
-                                    "decoded; refusing to overwrite it (delete it to "
-                                    "re-bootstrap)\n", ref);
-                    free(cap.pixels);
-                    fflush(stderr);
-                    exit(3);
-                }
-                int ok = stbi_write_png(ref, cap.w, cap.h, 4, cap.pixels, cap.w * 4);
-                if (ok) printf("[shotverify] wrote golden %s (%dx%d) — commit it, re-run to gate\n",
-                               ref, cap.w, cap.h);
-                else    fprintf(stderr, "[shotverify] failed to write golden %s\n", ref);
-                free(cap.pixels);
-                fflush(stdout);
-                exit(ok ? 0 : 1);
-            }
-            if (golden.w != cap.w || golden.h != cap.h)
-            {
-                fprintf(stderr, "[shotverify] FAIL size mismatch: golden %dx%d vs capture %dx%d "
-                                "(delete %s to re-bootstrap)\n", golden.w, golden.h, cap.w, cap.h, ref);
-                rb_image_free(&golden); free(cap.pixels); fflush(stderr); exit(3);
-            }
-            double sum = 0.0; size_t n = (size_t)cap.w * cap.h;
-            for (size_t i = 0; i < n; i++)
-                for (int c = 0; c < 3; c++)
-                    sum += fabs((double)cap.pixels[i * 4 + c] - (double)golden.pixels[i * 4 + c]);
-            double mae = sum / (double)(n * 3);
-            rb_image_free(&golden); free(cap.pixels);
-            int pass = (mae <= kGoldenMAE);
-            printf("[shotverify] %s mae=%.3f (threshold %.3f, %dx%d) vs %s\n",
-                   pass ? "PASS" : "FAIL", mae, kGoldenMAE, cap.w, cap.h, ref);
-            fflush(stdout);
-            exit(pass ? 0 : 3);
-        }
-
-        // Plain -shotverify: full-res PNG for eyeballing. Path = the arg after -shotverify
-        // (when present and not another flag), else "shotverify.png" in the cwd.
-        const char* path = "shotverify.png";
-        int p = M_CheckParm("-shotverify");
-        if (p && p + 1 < myargc && myargv[p + 1][0] != '-')
-            path = myargv[p + 1];
-        int ok = stbi_write_png(path, (int)g.shotW, (int)g.shotH, 4, mapped, (int)g.shotW * 4);
-        vkUnmapMemory(g.device, g.shotBufMem);
-        if (ok) printf("[shotverify] wrote %s (%ux%u, Ultra RT)\n", path, g.shotW, g.shotH);
-        else    fprintf(stderr, "[shotverify] stbi_write_png failed for %s\n", path);
-        fflush(stdout);
-        exit(ok ? 0 : 1);
-    }
+        FinishShotVerify();
 
     // DOOM-0170 perf: close the CPU-side segments and print once a second. cpuMs =
     // fenceWait / build / record / submit / present-total. The gap between the FPS
@@ -13989,7 +14170,7 @@ extern "C" void RB_Vulkan_Shutdown(void)
     {
         DestroyRtTargets();
         // DOOM-0129: free every per-mode megakernel variant + the shared module.
-        for (uint32_t m = 0; m < 7; m++)
+        for (uint32_t m = 0; m < std::size(g.rtPipeline); m++)
             if (g.rtPipeline[m]) vkDestroyPipeline(g.device, g.rtPipeline[m], nullptr);
         if (g.rtModule)     vkDestroyShaderModule(g.device, g.rtModule, nullptr);
         if (g.rtPipeLayout) vkDestroyPipelineLayout(g.device, g.rtPipeLayout, nullptr);
@@ -14067,27 +14248,11 @@ extern "C" void RB_Vulkan_Shutdown(void)
         if (g.emitMem)      vkFreeMemory(g.device, g.emitMem, nullptr);
         if (g.emitSecBuf)   vkDestroyBuffer(g.device, g.emitSecBuf, nullptr);
         if (g.emitSecMem)   vkFreeMemory(g.device, g.emitSecMem, nullptr);
-        // DOOM-0170 L1b per-subsector point-light buffer (host-visible, per-frame fill;
-        // DOOM-0074: one copy per in-flight slot).
-        for (uint32_t s = 0; s < VulkanState::kFramesInFlight; s++)
-        {
-            if (g.lightBufSlot[s]) vkDestroyBuffer(g.device, g.lightBufSlot[s], nullptr);
-            if (g.lightMemSlot[s]) vkFreeMemory(g.device, g.lightMemSlot[s], nullptr);
-        }
         if (g.matEmisBuf)   vkDestroyBuffer(g.device, g.matEmisBuf, nullptr);
         if (g.matEmisMem)   vkFreeMemory(g.device, g.matEmisMem, nullptr);
-        // GI bake probes + per-triangle subsector map (step 4).
-        if (g.probeBuf)     vkDestroyBuffer(g.device, g.probeBuf, nullptr);
-        if (g.probeMem)     vkFreeMemory(g.device, g.probeMem, nullptr);
-        if (g.probeBuf2)    vkDestroyBuffer(g.device, g.probeBuf2, nullptr);
-        if (g.probeMem2)    vkFreeMemory(g.device, g.probeMem2, nullptr);
-        if (g.triSsBuf)     vkDestroyBuffer(g.device, g.triSsBuf, nullptr);
-        if (g.triSsMem)     vkFreeMemory(g.device, g.triSsMem, nullptr);
-        // DOOM-0119 REJECT-lump light-cull buffers.
-        if (g.subSecBuf)    vkDestroyBuffer(g.device, g.subSecBuf, nullptr);
-        if (g.subSecMem)    vkFreeMemory(g.device, g.subSecMem, nullptr);
-        if (g.rejectBuf)    vkDestroyBuffer(g.device, g.rejectBuf, nullptr);
-        if (g.rejectMem)    vkFreeMemory(g.device, g.rejectMem, nullptr);
+        // GI bake probes, the per-triangle subsector map (step 4), the DOOM-0119 REJECT-cull
+        // buffers and the DOOM-0170 L1b point-light slots: the set BuildProbes rebuilds.
+        DestroyProbeBuffers();
     }
     // DOOM-0074: free every in-flight slot of the double-buffered vertex/sprite buffers.
     for (uint32_t s = 0; s < VulkanState::kFramesInFlight; s++)

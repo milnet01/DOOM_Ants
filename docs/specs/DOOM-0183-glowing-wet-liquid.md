@@ -318,7 +318,7 @@ should not undulate like a deep pool).
   - Appended so it respects std430 **16-byte alignment** (a `uvec4` at the current
     216-byte tail is not 16-aligned, so alignment padding is required — the exact
     resulting size, e.g. ~240 B, is pinned at implementation, not asserted here) and
-    sits **after** the 184-byte `-rtverify` range (`RtPC == 184`, `r_vulkan.cpp` `RB_RtVerify`)
+    sits **after** the 184-byte `-rtverify` range (`kRtVerifyPushBytes == 184`, `r_vulkan.cpp`)
     so verify is unaffected. Update in lockstep — the C++ struct + its `static_assert`
     (currently `216`, `r_vulkan.cpp` `RtPushConstants`), the `pcr.size` range (currently `216`,
     `r_vulkan.cpp` `CreateComputeLayout`), and the GLSL `layout(push_constant)` — staying within the
