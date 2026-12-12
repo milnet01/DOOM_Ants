@@ -146,6 +146,9 @@ OBJS=				\
 		$(O)/d_items.o		\
 		$(O)/g_game.o			\
 		$(O)/m_menu.o			\
+		$(O)/m_menu_game.o		\
+		$(O)/m_menu_save.o		\
+		$(O)/m_menu_video.o		\
 		$(O)/m_misc.o			\
 		$(O)/m_argv.o  		\
 		$(O)/m_bbox.o			\
@@ -224,6 +227,7 @@ endif
 ifeq ($(DEV),1)
 CFLAGS   += -DDOOM_DEV
 CXXFLAGS += -DDOOM_DEV
+OBJS     += $(O)/m_menu_dev.o
 endif
 
 # Toggling DEV must not leave objects from the other setting behind. The flag is

@@ -109,8 +109,12 @@ static boolean	secret_gold_built = false;
 static void	HU_drawSecret(void);		// defined below, used by HU_Drawer
 
 static boolean		message_on;
-boolean			message_dontfuckwithme;
-static boolean		message_nottobefuckedwith;
+// Set by whoever posts a message that must show even with messages off (the
+// Messages toggle's own confirmation, say); the message it posts is then held.
+boolean			message_forced;
+// The message on screen stays until it times out: a newer one does not replace
+// it, unless that one is forced too.
+static boolean		message_held;
 
 static hu_stext_t	w_message;
 static int		message_counter;
@@ -444,8 +448,8 @@ void HU_Start(void)
 
     plr = &players[consoleplayer];
     message_on = false;
-    message_dontfuckwithme = false;
-    message_nottobefuckedwith = false;
+    message_forced = false;
+    message_held = false;
     chat_on = false;
     secret_counter = 0;			// DOOM-0158: clear any popup from the last level
 
@@ -513,6 +517,22 @@ void HU_Drawer(void)
 }
 
 //
+// A string's width in the HUD font; a character the font lacks advances 4,
+// as the draws below do.
+//
+static int HU_TextWidth(const char* s)
+{
+    int		w = 0, c;
+
+    for ( ; *s ; s++)
+    {
+	c = D_ToUpper(*s) - HU_FONTSTART;
+	w += (c < 0 || c >= HU_FONTSIZE) ? 4 : SHORT(hu_font[c]->width);
+    }
+    return w;
+}
+
+//
 // HU_DrawFPS
 // Optional on-screen frame-rate counter (DOOM-0046). Shows "avg/low": the mean
 // frame rate over a ~half-second window (steadier than an instantaneous delta)
@@ -539,12 +559,7 @@ void HU_DrawFPS(void)
     sprintf(buf, "%d/%d", win.fps, win.low);
 
     // Measure the string in the HUD font so centre/right anchors line up.
-    w = 0;
-    for (i = 0; buf[i]; i++)
-    {
-	c = D_ToUpper(buf[i]) - HU_FONTSTART;
-	w += (c < 0 || c >= HU_FONTSIZE) ? 4 : SHORT(hu_font[c]->width);
-    }
+    w = HU_TextWidth(buf);
 
     // Position against the real frame, in logical units: the frame is
     // SCREENWIDTH/HIRES wide (320 at 4:3, wider on widescreen). V_DrawPatchAbs
@@ -632,17 +647,13 @@ static void HU_drawSecret(void)
 {
     const char*	msg = SECRETMESSAGE;
     const char*	p;
-    int		x, y, w = 0, c;
+    int		x, y, w, c;
 
     if (!secret_gold_built)
 	HU_buildSecretGold();
 
     // measure the string in the HUD font so it centres exactly
-    for (p=msg ; *p ; p++)
-    {
-	c = D_ToUpper(*p) - HU_FONTSTART;
-	w += (c < 0 || c >= HU_FONTSIZE) ? 4 : SHORT(hu_font[c]->width);
-    }
+    w = HU_TextWidth(msg);
 
     x = (ORIGWIDTH  - w) / 2;
     y = (ORIGHEIGHT - SHORT(hu_font[0]->height)) / 2;	// centre of the screen
@@ -669,11 +680,53 @@ void HU_Erase(void)
 
 }
 
+//
+// One byte of player i's chat, from their ticcmd. The chatchar byte carries two
+// kinds of value: 1 to MAXPLAYERS names whom the line is for (player number + 1)
+// and HU_BROADCAST means everyone; anything above HU_BROADCAST is a typed
+// character. A line ends at KEY_ENTER and shows here if it was meant for us.
+//
+static void HU_ReceiveChat(int i)
+{
+    int rc;
+    unsigned char c;	// a peer's chat byte: 0x80 and up must not read as a destination
+
+    c = players[i].cmd.chatchar;
+    if (c <= HU_BROADCAST)
+	chat_dest[i] = c;
+    else
+    {
+	if (c >= 'a' && c <= 'z')
+	    c = shiftxform[c];
+	rc = HUlib_keyInIText(&w_inputbuffer[i], c);
+	if (rc && c == KEY_ENTER)
+	{
+	    if (w_inputbuffer[i].l.len
+		&& (chat_dest[i] == consoleplayer+1
+		    || chat_dest[i] == HU_BROADCAST))
+	    {
+		HUlib_addMessageToSText(&w_message,
+					player_names[i],
+					w_inputbuffer[i].l.l);
+
+		message_held = true;
+		message_on = true;
+		message_counter = HU_MSGTIMEOUT;
+		if ( gamemode == commercial )
+		  S_StartSound(0, sfx_radio);
+		else
+		  S_StartSound(0, sfx_tink);
+	    }
+	    HUlib_resetIText(&w_inputbuffer[i]);
+	}
+    }
+    players[i].cmd.chatchar = 0;
+}
+
 void HU_Ticker(void)
 {
 
-    int i, rc;
-    unsigned char c;	// a peer's chat byte: 0x80 and up must not read as a destination
+    int i;
 
     // DOOM-0158: tick down the centred secret popup
     if (secret_counter)
@@ -683,22 +736,22 @@ void HU_Ticker(void)
     if (message_counter && !--message_counter)
     {
 	message_on = false;
-	message_nottobefuckedwith = false;
+	message_held = false;
     }
 
-    if (showMessages || message_dontfuckwithme)
+    if (showMessages || message_forced)
     {
 
 	// display message if necessary
-	if ((plr->message && !message_nottobefuckedwith)
-	    || (plr->message && message_dontfuckwithme))
+	if ((plr->message && !message_held)
+	    || (plr->message && message_forced))
 	{
 	    HUlib_addMessageToSText(&w_message, 0, plr->message);
 	    plr->message = 0;
 	    message_on = true;
 	    message_counter = HU_MSGTIMEOUT;
-	    message_nottobefuckedwith = message_dontfuckwithme;
-	    message_dontfuckwithme = 0;
+	    message_held = message_forced;
+	    message_forced = 0;
 	}
 
     } // else message_on = false;
@@ -710,39 +763,8 @@ void HU_Ticker(void)
 	{
 	    if (!playeringame[i])
 		continue;
-	    if (i != consoleplayer
-		&& (c = players[i].cmd.chatchar))
-	    {
-		if (c <= HU_BROADCAST)
-		    chat_dest[i] = c;
-		else
-		{
-		    if (c >= 'a' && c <= 'z')
-			c = shiftxform[c];
-		    rc = HUlib_keyInIText(&w_inputbuffer[i], c);
-		    if (rc && c == KEY_ENTER)
-		    {
-			if (w_inputbuffer[i].l.len
-			    && (chat_dest[i] == consoleplayer+1
-				|| chat_dest[i] == HU_BROADCAST))
-			{
-			    HUlib_addMessageToSText(&w_message,
-						    player_names[i],
-						    w_inputbuffer[i].l.l);
-			    
-			    message_nottobefuckedwith = true;
-			    message_on = true;
-			    message_counter = HU_MSGTIMEOUT;
-			    if ( gamemode == commercial )
-			      S_StartSound(0, sfx_radio);
-			    else
-			      S_StartSound(0, sfx_tink);
-			}
-			HUlib_resetIText(&w_inputbuffer[i]);
-		    }
-		}
-		players[i].cmd.chatchar = 0;
-	    }
+	    if (i != consoleplayer && players[i].cmd.chatchar)
+		HU_ReceiveChat(i);
 	}
     }
 
@@ -839,6 +861,8 @@ boolean HU_Responder(event_t *ev)
 	    HUlib_resetIText(&w_chat);
 	    HU_queueChatChar(HU_BROADCAST);
 	}
+	// The per-player keys pick one listener, which only means something with
+	// three or more players; with two, the chat key already reaches the other.
 	else if (netgame && numplayers > 2)
 	{
 	    for (i=0; i<MAXPLAYERS ; i++)

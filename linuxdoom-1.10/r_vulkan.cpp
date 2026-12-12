@@ -1697,7 +1697,7 @@ int rb_shotverify = -1;
 //
 // extern "C" like its rb_* siblings above: this whole region sits inside an
 // anonymous namespace, so a plain definition would be invisible to the C files
-// that set it (m_menu.c's menu row, i_video.c's F12).
+// that set it (m_menu_dev.c's menu row, i_video.c's F12).
 extern "C" { int rb_devshot = 0; }
 #endif
 static const int    kShotWarmup = 45;    // rendered RT frames before capture (denoiser settle)

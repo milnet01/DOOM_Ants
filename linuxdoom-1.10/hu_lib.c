@@ -35,9 +35,6 @@ rcsid[] __attribute__((used)) = "$Id: hu_lib.c,v 1.3 1997/01/26 07:44:58 b1 Exp 
 #include "r_local.h"
 #include "r_draw.h"
 
-// boolean : whether the screen is always erased
-#define noterased viewwindowx
-
 extern boolean	automapactive;	// am_map.c
 
 void HUlib_clearTextLine(hu_textline_t* t)

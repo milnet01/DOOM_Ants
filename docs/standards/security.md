@@ -23,7 +23,7 @@ validate before it trusts:
 | In-WAD music (MUS→MIDI) | `mus2mid.c` | a header can over-declare its own size and read past the lump |
 | Netgame packets | `i_net.c`, `d_net.c` | packet fields (`numtics`, `player`) index fixed arrays |
 | Command line & `@response` files | `d_main.c` | arg counts, `-warp` operands, response-file tokens |
-| User config `~/.doomrc` | `m_misc.c`, `m_menu.c` | out-of-range values index name/option arrays |
+| User config `~/.doomrc` | `m_misc.c`, `m_menu.c`, `m_menu_video.c` | out-of-range values index name/option arrays |
 | Save games (`.dsg`) | `p_saveg.c` | serialized state read back into structs |
 | Map lumps (vertexes, segs, sectors, sides, lines, nodes, blockmap, reject) | the `P_Load*` functions in `p_setup.c` | every cross-reference index is read from the WAD and indexes another lump's array (`P_WadIndex` refuses the map on a bad one); counts size allocations; BLOCKMAP dimensions say how far the reader walks (DOOM-0254) |
 | Packed HD art (`ultra.hdpack`, under `DOOMASSETDIR`) | `RB_HdPackParse` in `rb_hdpack.h` | entry, level and name counts size allocations, and level offsets say where the loader reads; a level's unpacked size is computed, never read from the file, and an LZ4 level is unpacked into exactly that much room (DOOM-0632) |

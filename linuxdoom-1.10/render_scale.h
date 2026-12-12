@@ -6,7 +6,7 @@
 // the row named, so both read RsRenderSize. And the Dynamic choice moves the
 // scale from the measured GPU time, which is DrsStep.
 //
-// They are here, rather than in m_menu.c and r_vulkan.cpp, so
+// They are here, rather than in m_menu_video.c and r_vulkan.cpp, so
 // tests/render_scale_test.cpp can hold them with no menu and no GPU -- the same
 // reason gfx_settings.h exists.
 #ifndef RENDER_SCALE_H

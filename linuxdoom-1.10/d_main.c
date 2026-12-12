@@ -1089,7 +1089,7 @@ void IdentifyVersion (void)
 // DOOM-0060 game-select: detect installed IWADs + relaunch into the other game.
 //
 // D_DetectIwads records one representative path per family so the game-select
-// chooser (m_menu.c) can offer both and relaunch into the other. The pure
+// chooser (m_menu_game.c) can offer both and relaunch into the other. The pure
 // filename->family classification lives in iwad_detect.h (unit-tested); here we
 // only do the directory scan (I/O) and the relaunch. Independent of which IWAD
 // IdentifyVersion loaded. See docs/specs/DOOM-0060-game-select.md.

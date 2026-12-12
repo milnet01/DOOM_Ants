@@ -4,7 +4,7 @@
 //
 // Why this exists: Classic reads none of the 3D tiers' settings, so a row for
 // one of them on RendererDef is a control that does nothing. The rows are an
-// enum in m_menu.c, which cannot be linked into a test (it wants the zone, the
+// enum in m_menu_video.c, which cannot be linked into a test (it wants the zone, the
 // WAD and the video layer), so this scrapes the source, on the model of
 // bounds_wiring_test.cpp.
 //
@@ -109,13 +109,17 @@ static std::vector<std::string> enum_members(const std::string& src, const std::
 
 int main()
 {
-    const std::string menu = strip(slurp("m_menu.c"));
+    const std::string menu = strip(slurp("m_menu_video.c"));
+    std::string all;
+    for (const char* f : { "m_menu.c", "m_menu_game.c", "m_menu_save.c", "m_menu_video.c",
+                           "m_menu_dev.c", "m_menu_local.h" })
+        all += strip(slurp(f)) + "\n";
 
     const std::vector<std::string> want =
         { "rm_renderer", "rm_widescreen", "rm_fillstretch", "rm_fps", "rm_back", "rm_end" };
     const std::vector<std::string> got = enum_members(menu, "renderer_e");
 
-    check(!got.empty(), "the renderer_e enum is found in m_menu.c");
+    check(!got.empty(), "the renderer_e enum is found in m_menu_video.c");
     check(got == want, "renderer_e lists rm_renderer, rm_widescreen, rm_fillstretch, rm_fps, rm_back, rm_end in that order");
     if (got != want)
     {
@@ -124,7 +128,7 @@ int main()
         std::printf("\n");
     }
 
-    check(!has_word(menu, "EffectsDef"), "EffectsDef does not appear in m_menu.c outside comments");
+    check(!has_word(all, "EffectsDef"), "EffectsDef does not appear in the menu sources outside comments");
 
     return check_summary("classic_menu_test");
 }

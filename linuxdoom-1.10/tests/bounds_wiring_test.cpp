@@ -1637,9 +1637,9 @@ int main()
         body_has("f_wipe.c", "wipe_initMelt", "i<width;", true,
                  "DOOM-0676: the melt fills only the columns it moves");
 
-        body_has("m_menu.c", "M_Drawer", "UI_ToDisplayX(vx", false,
+        body_has("m_menu.c", "M_DrawClassicMenu", "UI_ToDisplayX(vx", false,
                  "DOOM-0676: the Game Select skull maps through the widescreen offset");
-        body_has("m_menu.c", "M_Drawer", "vx*dW/ORIGWIDTH", true,
+        body_has("m_menu.c", "M_DrawClassicMenu", "vx*dW/ORIGWIDTH", true,
                  "DOOM-0676: the Game Select skull no longer scales 320 to the display blind");
         body_has("m_menu.c", "M_DrawCrispMenu", "UI_FromDisplayX(colX", false,
                  "DOOM-0676: the fallback skull maps back through the widescreen offset");
@@ -1659,14 +1659,14 @@ int main()
         body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(wbs->next,yah,2)", false,
                  "DOOM-0676: the you-are-here pair is passed as two pictures");
 
-        body_has("hu_stuff.c", "HU_Ticker", "unsignedcharc;", false,
+        body_has("hu_stuff.c", "HU_ReceiveChat", "unsignedcharc;", false,
                  "DOOM-0676: a chat byte at or above 0x80 is not read as a destination");
 
-        in_order("m_menu.c", "M_Responder", "cd->syncRows()", "caseKEY_DOWNARROW:",
+        in_order("m_menu.c", "M_MenuKey", "cd->syncRows()", "caseKEY_DOWNARROW:",
                  "DOOM-0676: hidden rows are brought up to date before a key moves the cursor");
         {
             std::string r;
-            if (get_body("m_menu.c", scrape_strip_code(slurp("m_menu.c")), "M_Responder", &r))
+            if (get_body("m_menu.c", scrape_strip_code(slurp("m_menu.c")), "M_MenuKey", &r))
             {
                 const std::string n = nows(r), k = "menuitems[i].status!=-1&&currentMenu->menuitems[i].alphaKey==ch";
                 const size_t a = n.find(k);
@@ -1675,7 +1675,9 @@ int main()
             }
         }
         {
-            const std::string m = nows(scrape_strip_code(slurp("m_menu.c")));
+            std::string m;
+            for (const char* f : { "m_menu.c", "m_menu_game.c", "m_menu_video.c", "m_menu_dev.c" })
+                m += nows(scrape_strip_code(slurp(f)));
             for (const char* e : { "main_end+1<=MAXCRISPROWS", "ep_end<=MAXCRISPROWS",
                                    "newg_end<=MAXCRISPROWS", "opt_end+1<=MAXCRISPROWS",
                                    "sound_end<=MAXCRISPROWS", "vid_end<=MAXCRISPROWS",

@@ -76,7 +76,7 @@ typedef unsigned char byte;
 
 
 // DOOM-0403: O_BINARY lives here because three translation units wanted it and
-// each had grown its own copy -- m_misc.c, w_wad.c, and m_menu.c, which is the
+// each had grown its own copy -- m_misc.c, w_wad.c, and the save menu (m_menu_save.c), which is the
 // one that never did and read a savegame in text mode as a result. Same shape
 // and same reason as the predefines above: a no-op on Unix, supplied by mingw
 // on Windows, so the guard only fills in what the platform has not.

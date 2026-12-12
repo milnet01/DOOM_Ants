@@ -2,7 +2,7 @@
 // as pure decisions on plain values.
 //
 // docs/specs/DOOM-0617-rt-effect-switches.md § 4 owns the design. The decisions
-// live here, rather than in m_menu.c and r_backend.c, so
+// live here, rather than in m_menu_video.c and r_backend.c, so
 // tests/gfx_settings_test.cpp and tests/config_bounds_test.cpp can hold them
 // with no config file, no menu and no GPU -- the same reason the *_bounds.h
 // headers exist.

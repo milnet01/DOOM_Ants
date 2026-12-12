@@ -25,9 +25,7 @@
 #include "r_defs.h"
 
 
-// background and foreground screen numbers
-// different from other modules.
-#define BG			1
+// the screen number the widgets draw to
 #define FG			0
 
 // font stuff
@@ -53,8 +51,9 @@ typedef struct
     char	l[HU_MAXLINELENGTH+1];	// line of text
     int		len;		      	// current line length
 
-    // whether this line needs to be udpated
-    int		needsupdate;	      
+    // frames left in which HUlib_eraseTextLine still clears this line's
+    // area; set on every change, counted down by each erase
+    int		needsupdate;
 
 } hu_textline_t;
 

@@ -38,22 +38,22 @@ const mt_vertex_t* mt_text_verts(int* n);
 const mt_vertex_t* mt_cursor_verts(int* n);
 const mt_vertex_t* mt_logo_verts(int* n);
 
-/* m_menu.c's half (it declares these itself). */
-void rb_text_begin(void);
+/* m_menu.c's half. */
+void rb_text_begin(void);           /* empties the queue; call first, once a frame */
 int  rb_text_width(const char* s, float scale);
 int  rb_text_line_height(float scale);
 void rb_text_draw(const char* s, int x, int y, float scale, unsigned rgba);
-int  rb_menu_safe_bottom(void);
+int  rb_menu_safe_bottom(void);     /* display-pixel Y nothing may draw below */
 int  rb_display_width(void);
 int  rb_display_height(void);
-void rb_menu_fill(int x, int y, int w, int h, unsigned rgba);
-int  rb_menu_cursor_ready(void);
+void rb_menu_fill(int x, int y, int w, int h, unsigned rgba);   /* solid quad */
+int  rb_menu_cursor_ready(void);    /* 1 once the skull is baked; else draw the patch */
 int  rb_menu_cursor_width(int h);
 void rb_menu_draw_cursor(int x, int y, int h);
-int  rb_menu_logo_ready(void);
+int  rb_menu_logo_ready(void);      /* 1 once the M_DOOM logo is baked */
 int  rb_menu_logo_width(int h);
 void rb_menu_draw_logo(int x, int y, int h);
-void rb_menu_dim(void);
+void rb_menu_dim(void);             /* dims the view down to rb_menu_safe_bottom() */
 
 #ifdef __cplusplus
 }
