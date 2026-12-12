@@ -11913,6 +11913,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   unrolled). Queued: row 26 on DOOM-0648. Captures: no change beyond
   noise. Ledger: docs/private/full-review-2026-11-28/ledger/
   DOOM-0678-close.md (local only).
+  2026-12-12 correction: this batch's timings ran in a 1708x800 window
+  (the kit passed no -scale), so they traced 854x400, not 1920x1080. The
+  before/after pairs compare like with like and stand; the absolute ms
+  and the 69 FPS on DOOM-0279 do not. At the user's 2135x1000 traced
+  size see DOOM-0279's 2026-12-12 note.
   **Layman:** Make the ray-traced view faster by cutting work the graphics card throws away.
   Kind: perf.
   Source: full-review-2026-11-28.
@@ -16942,6 +16947,11 @@ against.
   denoise+post+taau 1.4 ms per-frame medians; about 69 FPS by
   present-total. The 31.01 ms of 2026-11-15 is not what this spot
   measures today; other maps not timed.
+  2026-12-12, measured at 7b5bf28 at the user's size (4270x2000 window, render scale 50 fixed = 2135x1000 traced, fog 3, bloom 2, rt_pace 0), RX 6600, -inspect -freeze, per-frame medians of two runs each (repeat runs agree to 0.05 ms). The floor is NOT met. The 2026-12-07 note above traced only 854x400: its kit had no -scale, so its 69 FPS does not stand.
+  Map starts, median frame: E1M1 32.4-35.1 ms; MAP01 24.3; E3M1 19.3. Means are far worse (E1M1 17-19 FPS): about 1 frame in 10 takes 80-150 ms in a still scene, every pass slowed together and the fence wait longer than the passes, which fits a shared or slowed GPU more than the engine; the desktop was busy (GPU 88% before runs). Re-time on an idle machine before acting on the tail.
+  E1M1 frame, GPU ms: trace 18.65; denoise+post 11.2 (a-trous 6.65, temporal 1.6, TAAU 1.47, composite 0.78, bloom 0.24, tonemap 0.18); sprites 0.33; blit 0.34. About 2.8 ms of slack under 33.3.
+  Per effect, saving when off (trace / denoise+post): specular 3.2 / 3.4, frame -6.5; fog 3 1.4 / 0.3, frame -2; bloom 2 0 / 0.6; detile 2 0.3 / 0; filth 0.15 / 0; wet none measured. rt_shadows, rt_ao, rt_quality change nothing here: they drive DOOM-0617's Effects mode, not this view.
+  Biggest levers in this frame: the specular lobe (~20%) and the a-trous denoiser (6.65 ms at this size). Kit: Scratchpad/DOOM_Ants/d0279/ (run.sh, med.py, tail.py).
   **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
   Kind: perf.
   Lanes: renderer, shaders.

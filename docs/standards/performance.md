@@ -64,7 +64,9 @@ before and after any performance-affecting change; don't guess.
 For a per-frame record, run with `-frameledger FILE` (`linuxdoom-1.10/d_ledger.c`
 lists its flags). It writes frameledger's run file, which `frameledger check`,
 `report` and `floor --fps 60` (`--fps 30` for a traced run) read. A private display gives a small window by
-default, so pass `-scale`: `-scale 6` with `render_scale` 50 traces 1920x1200.
+default, so pass `-scale`: on a 3840x2160 private display, `-scale 5` gives the
+4270x2000 window of a 3840x2160 desktop, which `render_scale` 50 traces at
+2135x1000. Check the log's `swapchain up` line for the size a run drew.
 
 ## The comparison rule (this one bites)
 
