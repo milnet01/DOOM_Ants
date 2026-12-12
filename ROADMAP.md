@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=748 -->
+<!-- ants-roadmap-id-high-water: DOOM=749 -->
 
 # Roadmap
 
@@ -13145,7 +13145,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: full-review-2026-11-28.
 
-- 📋 [DOOM-0704] **Full review batch 41: save, config, WAD, video and sound readability.**
+- ✅ [DOOM-0704] **Full review batch 41: save, config, WAD, video and sound readability.**
   Review type: Debt.
   Batch 41 of 43. 31 findings, plus 1 merged duplicate.
   - p_saveg.c:274 — The world block's layout (7/3/5 shorts) is written
@@ -13189,6 +13189,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   SNDINTR` branches). Nothing defines SNDINTR, so nothing builds it;
   remove it here. Also from DOOM-0688: the WritePCXfile header in
   m_misc.c tells the DOOM-0675 story instead of the rule.
+  Batch 41 landed as 2c6f0bb: 28 findings fixed, 3 dismissed, 1 split,
+  no change in behaviour (15-demo per-tic hash, save/load A/B at 16
+  points, config and WAD A/B). Gate on master: make no warnings, make
+  test all passed. Ledger:
+  docs/private/full-review-2026-11-28/ledger/DOOM-0704-close.md.
   **Layman:** Make the save, settings, game-data, screen and sound code easier to follow.
   Kind: refactor.
   Source: full-review-2026-11-28.
@@ -17087,6 +17092,17 @@ defect visible before a player finds it.
   **Layman:** Make the ray-tracing check report its own settings, so a failure can be reproduced.
   Kind: chore.
   Source: in-session-2026-12-12 (DOOM-0725 investigation).
+
+- 📋 [DOOM-0749] **Loading the same save twice can give a different game state.**
+  The DOOM-0704 helper loaded one save repeatedly in one build and
+  got differing per-tic state hashes between runs, in both the old and
+  the new build, so it predates that batch. Find which state differs
+  (random seed, thinker order, an uninitialised field) and whether a
+  player can see it. Its test builds also crashed on exit when run
+  briefly with sound on; the normal build exits cleanly.
+  **Layman:** Loading a save should put the game in exactly the same state every time; a test run found it sometimes does not.
+  Kind: investigate.
+  Source: DOOM-0704 helper, 2026-12-12.
 
 ## 0.11.0 — The frame budget
 
