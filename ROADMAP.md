@@ -17073,13 +17073,18 @@ defect visible before a player finds it.
   Kind: chore.
   Source: full-review-2026-11-28 (DOOM-0571 remainder, queued by DOOM-0695).
 
-- 📋 [DOOM-0747] **-rtverify waits forever when the ray-traced view never starts.**
+- ✅ [DOOM-0747] **-rtverify waits forever when the ray-traced view never starts.**
   Launched with renderer 0 (Classic), or rt_mode 0, the RT view is never
   ready, so RB_RtVerify never runs and the process spins until killed
   (seen 2026-12-12: a 360 s timeout, exit 124, no message). -shotverify
   has a watchdog for this (DOOM-0412's stalled-presents counter); give
   -rtverify the same, exiting non-zero with a message naming the
   setting to change.
+  Fixed: RB_Init refuses -rtverify/-shotverify/-shotcompare under
+  Classic (exit 2, message); RB_Vulkan_Present gives -rtverify a
+  600-present watchdog naming what is missing (exit 2). Red: Classic
+  -warp and Ultra no-warp hit the 90 s cap; green: exit 2 in 1 s / 56 s;
+  Ultra -warp still PASS.
   **Layman:** The automatic ray-tracing check hangs, instead of saying what is wrong, if the game is set to the original look.
   Kind: fix.
   Source: in-session-2026-12-12 (DOOM-0725 investigation).
