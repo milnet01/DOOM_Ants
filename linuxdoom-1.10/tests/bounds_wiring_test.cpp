@@ -1677,6 +1677,8 @@ int main()
             check(exit11 != std::string::npos && exit11 < c.find("line->special=0;"),
                   "DOOM-0730: the exit switch is recognised before its special is cleared");
         }
+        body_has("p_setup.c", "P_LoadThings", "if(spawn==false)continue;", false,
+                 "DOOM-0738: a DOOM II monster on a DOOM 1 game skips only itself");
         body_has("wi_stuff.c", "WI_unloadData", "wbs->epsd", true,
                  "DOOM-0676: WI_unloadData frees the episode it loaded, not the current one");
         body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(i,&splat,1)", false,

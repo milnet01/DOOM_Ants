@@ -459,10 +459,10 @@ void P_LoadThings (int lump)
 		break;
 	    }
 	}
-	// id's break leaves the loop, not just the switch: on a non-commercial
-	// IWAD the first DOOM II monster stops every thing after it from loading.
+	// Skip only this thing. id's code broke out of the loop here, so the
+	// first DOOM II monster stopped every thing after it loading (DOOM-0738).
 	if (spawn == false)
-	    break;
+	    continue;
 
 	// Do spawn all other stuff. 
 	mt->x = SHORT(mt->x);
