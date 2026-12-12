@@ -17025,11 +17025,13 @@ defect visible before a player finds it.
   Kind: fix.
   Source: in-session-2026-12-12 (found by DOOM-0702 proof runs).
 
-- 📋 [DOOM-0741] **Switching renderer mid-game can show one frame of a wrong ammo count for the fist or chainsaw.**
+- ✅ [DOOM-0741] **Switching renderer mid-game can show one frame of a wrong ammo count for the fist or chainsaw.**
   ST_createWidgets points the ready-ammo widget past the end of the ammo
   array when the weapon uses none, and a renderer switch calls ST_Start
   between tics, so one frame reads it. Use ST_readyAmmo() (DOOM-0702)
   there too. DOOM-0702 rows 189 and 333.
+  ST_createWidgets uses ST_readyAmmo(). gdb on E1M1, fist + ST_Start:
+  old reads 50 (maxammo[1], past ammo[]), new 1994 (NOTANUMBER, blank).
   **Layman:** For a split second after changing the graphics mode, the ammo number can show nonsense while holding the fist or chainsaw.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
