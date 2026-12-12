@@ -62,9 +62,10 @@ The same four rules the code follows. A doc is a contract; it earns the same dis
 
 ## Specs (design docs)
 
-Any large or non-obvious feature gets a spec in `docs/specs/` **before**
-implementation — the spec is the contract the implementation must satisfy. A
-spec covers: the goal, the approach (with at least one alternative considered),
+Whether a feature needs a spec is decided by
+`~/.claude/standards/spec-format.md` § 1 alone; most work needs none. When it
+does, the spec goes in `docs/specs/` **before** implementation — it is the
+contract the implementation must satisfy. A spec covers: the goal, the approach (with at least one alternative considered),
 the affected files/subsystems, and how it will be verified. Keep claims about
 the existing code honest — check the source, don't rely on memory.
 

@@ -14540,7 +14540,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: release-gate-0.7.1-2026-08-19.
 
-- 📋 [DOOM-0362] **Settle whether documentation.md or the global standard decides when a feature needs a spec.**
+- ✅ [DOOM-0362] **Settle whether documentation.md or the global standard decides when a feature needs a spec.**
   `docs/standards/documentation.md` says any large or non-obvious feature
   gets a spec before implementation, with no skip case.
   `~/.claude/standards/spec-format.md` section 1 gives five triggers plus an
@@ -14556,6 +14556,9 @@ defect visible before a player finds it.
   those two documents. Deciding it is a call about how this project
   works, not a wording fix, which is why it was surfaced rather than
   settled.
+  2026-12-12: settled by the global CLAUDE.md rule 14b (spec-format.md §
+  1 alone decides; user, 2026-10-31). documentation.md § Specs now
+  defers to it, as docs/standards/spec-format.md already did.
   **Layman:** Two rulebooks disagree about when a design document is required, so the answer depends on which you happen to read.
   Kind: doc-fix.
   Source: in-session-2026-08-27 (surfaced by the DOOM-0361 review-contract gate, loop 1).
