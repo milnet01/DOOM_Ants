@@ -32,10 +32,10 @@ layout(location = 9) in vec3  vThingLit;
 // DOOM-0170 L2b — two colour outputs feeding the scene pass's two targets. outAmbient (0)
 // is DOOM's non-directional light (sector light × distance + baked indirect bounce) — the
 // term SSAO darkens (§4.3). outDirect (1) is the directional light (the DOOM-0044 flashlight
-// cone + the §4.1 point lights) plus the FULL colour of sprites/sky/psprite, so ambient
-// occlusion never dims a monster, the weapon, the sky, or a directly-lit surface. The
-// composite recombines them as DIRECT + AO×AMBIENT; before L2b-2's AO it is a plain sum,
-// so the split is invisible. Splitting HERE is the reason the scene pass grew a 2nd target.
+// cone + the §4.1 point lights) plus the FULL colour of sprites/sky/psprite. The composite
+// darkens AMBIENT fully by AO and DIRECT only partly (AO_DIRECT_WEIGHT in
+// formulas/scene_recombine.glsl); a monster, the weapon and the sky sit at AO 1 and keep
+// their brightness. Splitting HERE is the reason the scene pass grew a 2nd target.
 //
 // SINGLE_TARGET variant (mesh_overlay.frag.spv, built with -DSINGLE_TARGET): the RT weapon
 // overlay draws the weapon into the single-attachment swapchain pass, so that build writes
@@ -506,7 +506,7 @@ void main()
         sect = 0.0;
 
     // DOOM-0170 L2b — accumulate AMBIENT (sector + bounce; AO-affected) and DIRECT (flashlight
-    // + point lights; never AO'd) into separate targets. Sprites and the weapon psprite are
+    // + point lights; partly AO'd) into separate targets. Sprites and the weapon psprite are
     // billboards/cut-outs, so their whole shade goes to DIRECT — a depth-based world-geometry
     // AO must not darken a monster or the gun.
     bool spriteLike = (vFlags & (FLAG_SPRITE | FLAG_PSPRITE)) != 0;

@@ -203,8 +203,8 @@ answer is zero. `lgrid::ProbeBlendSH` is the C copy the tests read.
 ## 5. Data & resources
 
 - Light grid: two words per cell (first entry, count) and the lists end to end, for the
-  static lights and again for the moving ones, plus a light table of position, colour,
-  range, reach and sector. No list is longer than `RASTER_CELL_LIGHTS`. Host-visible, in the
+  static lights and again for the moving ones, plus a light table of position, range,
+  colour and reach (`RASTER_LIGHT_FLOATS` words a light; no sector). No list is longer than `RASTER_CELL_LIGHTS`. Host-visible, in the
   card's own memory where it can be (the CPU only writes it), one copy per frame in flight in
   `g.lightBufSlot`, grown to fit. It replaces the per-subsector
   `lightBuf`.

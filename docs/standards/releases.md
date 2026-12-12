@@ -143,7 +143,7 @@ AppImage toolchain (auto-fetched), `zip`, and an authenticated `gh`.
 > defaults to the parent. **Hand-run `gh` commands** — the asset replacement
 > above, `gh release view` — must target the fork explicitly with
 > `-R milnet01/DOOM_Ants` (or `--repo`). `release.sh` needs no such flag and
-> accepts none: it derives the slug from `origin` itself (line 158) and passes
+> accepts none: it derives the slug from `origin` itself (`github_slug`) and passes
 > `-R` on every `gh` call it makes.
 
 ## What ships, and when

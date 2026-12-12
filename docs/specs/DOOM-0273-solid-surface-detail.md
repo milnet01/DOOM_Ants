@@ -263,16 +263,17 @@ the `surf` code sits inside `#ifndef SINGLE_TARGET`, so that build has none.
 - **Config key `surface_detail`**, 0 = off, 1 = on, default 1. It lives in
   `m_misc.c`'s defaults beside `rt_detile`, with a row in the same menu.
 - **Traced view:** it appends `misc7 uvec4` to the push block. `misc7.x` is
-  the setting, 0 also when §4.2 skipped the maps. `misc7.y` is reserved for
-  DOOM-0103's specular setting. `misc7.z` is the surface-map base,
-  `RB_MaterialCount()`. `.w` stays free. Both places `renderer.md` names are
+  the setting, 0 also when §4.2 skipped the maps. `misc7.y` is DOOM-0103's
+  specular setting. `misc7.z` is the surface-map base,
+  `RB_MaterialCount()`. `.w` is DOOM-0598's HD mip bias (amended 2026-12-12). Both places `renderer.md` names are
   updated: the `PC` struct comment and the lane table.
 - **Rasterised view:** `ShadowUbo` gains a `uvec4 flags` after `lightVP`.
   Today the buffer is written only while the flashlight is on. `flags` is
   written every frame, whatever the flashlight does.
   `flags.x` is the setting, 0 also when §4.2 skipped the maps. `flags.y` is
-  reserved for DOOM-0103, `flags.z`
-  is the surface-map base, and `flags.w` stays free. `surfHas` compares
+  DOOM-0103's specular setting, `flags.z`
+  is the surface-map base, and `flags.w` is a 35 Hz count for the Spectre's fuzz
+  (DOOM-0508; amended 2026-12-12). `surfHas` compares
   against the sprite base, which each view already carries: `misc4.x` when
   traced, `pc.numWall + pc.numFlat` in `mesh.frag`.
 - **Classic** ignores the setting.

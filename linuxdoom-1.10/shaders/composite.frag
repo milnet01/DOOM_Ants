@@ -10,8 +10,8 @@ layout(location = 0) out vec4 outColor;
 
 // DOOM-0170 L2b — the scene is now TWO HDR targets: AMBIENT (sector light + baked bounce)
 // and DIRECT (flashlight + point lights + sprite/sky colour). The composite recombines them
-// as DIRECT + AMBIENT. Keeping them separate is what lets L2b-2 darken only AMBIENT with the
-// SSAO factor (DIRECT + AO×AMBIENT) so contact shadows never dim directly-lit surfaces.
+// with the SSAO factor in formulas/scene_recombine.glsl: AO darkens AMBIENT fully and DIRECT
+// only at AO_DIRECT_WEIGHT, so contact shadows read on lit floors without dimming lamp beams.
 layout(set = 0, binding = 0) uniform sampler2D ambientTex;
 layout(set = 0, binding = 1) uniform sampler2D directTex;
 // DOOM-0170 L2b — the half-res SSAO factor (§4.3). 1 = open, ->0 in corners/contacts. It maps

@@ -116,7 +116,7 @@ jobs:
   # libraries and no artifact upload. It runs in parallel with the Linux job, so
   # it costs no wall-clock. Wine + Xvfb would be needed to actually boot the
   # .exe; that stays local (packaging/windows-smoke.sh with no flags), not least
-  # because the Windows build currently never exits (DOOM-0325).
+  # because under Wine the build never exits (a Wine fault, DOOM-0325; real Windows exits).
   windows-syntax:
     name: Windows cross-compile check
     runs-on: ubuntu-24.04

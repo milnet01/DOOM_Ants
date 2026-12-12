@@ -214,10 +214,11 @@ today. The whole block is Ultra-RT-only by construction.
   (a) **enters the NEE emitter set** via `BuildStaticEmitterSet` (which reads
   `g.matEmissive` directly, *unmodulated*), so it casts soft coloured light on
   neighbours; and (b) **self-glows on the primary ray**, where the term is
-  `matEmis[id] · emissiveMask(albedo)` (`pt_common.glsl:213`; `emissiveMask` =
-  `smoothstep(0.30, 0.60, max-channel(albedo))`, `:46`) — i.e. the *self*-glow is
-  scaled by the surface's own brightness, so the saturated-green/orange liquid
-  albedo (max-channel well above 0.60) passes it and glows fully. No new light
+  `shownEmission(matEmis[id], albedo, emisWeight(mc, albedo))` (`emisWeight` in
+  `pathtrace.comp`, `shownEmission` in `formulas/shown_emission.glsl`). A liquid's
+  weight is −1, so it shows its forced `Le` flat across the whole pool, whatever its
+  texture (amended 2026-12-12: the term first scaled by `emissiveMask(albedo)`, which
+  made pools glow in patches, DOOM-0302 / DOOM-0511). No new light
   type, no new buffer (INV-7). Nukage animation already triggers an emitter-set
   rebuild (the DOOM-0082 live-retex path), so a cycling nukage flat keeps emitting.
 - **Colours and strength are compile-time `const`s** (`kNukageLe`, `kLavaLe` — the

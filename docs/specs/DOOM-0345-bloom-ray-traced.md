@@ -355,7 +355,7 @@ if (pc.bloomIntensity > 0.0) {
     // p is render-res; normalising by the RENDER extent already gives the
     // full-frame UV the bloom targets are mapped in (4.3) - no second factor.
     vec2 uv = (vec2(p) + 0.5) / vec2(pc.renderExtent);
-    L += texture(bloomTex, uv).rgb * pc.bloomIntensity;
+    L += textureLod(bloomTex, uv, 0.0).rgb * pc.bloomIntensity;   // compute: no implicit LOD
 }
 imageStore(rtImage, p, vec4(toneExposeEncode(L, pc.ev), 1.0));
 ```
@@ -433,7 +433,7 @@ differs by image, and stating one rule for the whole chain gets it wrong:
   descriptor, and this image is never sampled.
 - **`bloomImage[0..2]` do take `GENERAL` → `SHADER_READ_ONLY_OPTIMAL`**, because
   DOOM-0331 §5 gives them STORAGE **+ SAMPLED** and their readers sample them
-  (`texture(bloomTex, …)`). That covers extract → blurH → blurV, and leaves
+  (`bloomTex`; `textureLod` in compute). That covers extract → blurH → blurV, and leaves
   `bloomImage[2]` in `SHADER_READ_ONLY_OPTIMAL` for `rt_tonemap`'s bloom fetch.
   **Each also needs the return transition to `GENERAL` before its own store** —
   DOOM-0331 §5 owns that rule for both chains; it is not restated here.

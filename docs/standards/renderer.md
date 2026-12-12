@@ -14,8 +14,8 @@ The player picks one of three ways to draw the world, from the in-game menu:
 | Menu name | `rendermode_t` | What it is |
 |-----------|----------------|------------|
 | **Classic** | `RB_CLASSIC` | the original 1997 software renderer, on the CPU |
-| **Solid** | `RB_RASTER3D` | Vulkan rasteriser — the DOOM world on the GPU |
-| **Ultra** | `RB_RT3D` | Vulkan hardware **path tracer** — GI, ray-traced shadows |
+| **Solid** | `RB_RASTER3D` | the Vulkan backend with the original textures, upscaled; rasterised or ray-traced view |
+| **Ultra** | `RB_RT3D` | the Vulkan backend with HD replacement art; rasterised or ray-traced view |
 
 Solid and Ultra are the **same Vulkan backend** today. The tier picks the
 art; the Ray Tracing setting (`rt_mode`: the menu row and the `~` key) picks
@@ -67,11 +67,11 @@ Current allocation (verify against `pathtrace.comp` before relying on it):
 |------|---|---|---|---|
 | `misc` | mode | width | height | numWall (flat-id offset) |
 | `misc2` | emitter count | probe count | muzzle-flash strobe (float bits; 0 = not firing) | flashlight on/off |
-| `misc3` | sample-seed base | spp this dispatch | estimator (0 = power-NEE, 1 = brute-force) | SVGF frame parity (`r_vulkan.cpp` `RecordRtTrace`; the G-buffer ping-pong `pathtrace.comp:1195` indexes) |
+| `misc3` | sample-seed base | spp this dispatch | estimator (0 = power-NEE, 1 = brute-force) | SVGF frame parity (`r_vulkan.cpp` `RecordRtTrace`; indexes the G-buffer ping-pong in `pathtrace.comp`) |
 | `misc4` | sprite material base (numWall+numFlat) | omniStart | numSectors (DOOM-0119 REJECT cull, 0 = off) | sky wall-tex bindless id (0xFFFFFFFF = procedural sky) |
 | `misc5` | world-grime overlay bindless id | de-tile quality (0 off / 1 2-tap / 2 4-tap) | dirt-colour texture bindless id | filth master toggle |
-| `misc6` | ripple/wisp time (float bits, seconds) — **shared**: DOOM-0183 liquid ripples *and* DOOM-0011 fog-wisp drift, so it must stay written unconditionally | wet toggle | fog strength `rb_fog` 0..3 (DOOM-0011) | hell-haze density (float bits; DOOM-0011, reserved 0 until L4) |
-| `misc7` | surface detail (DOOM-0273; 1 on, 0 off or no maps made) | reserved for DOOM-0103's specular setting | surface-map base in `materialTex[]` (`RB_MaterialCount()`) | free |
+| `misc6` | ripple/wisp time (float bits, seconds) — **shared**: DOOM-0183 liquid ripples *and* DOOM-0011 fog-wisp drift, so it must stay written unconditionally | bit 0 wet toggle (`rb_wet`); bit 1 room light off (`RoomLightOff`, DOOM-0642); bit 2 surface glow off (`GlowOff`) | fog strength `rb_fog` 0..3 (DOOM-0011) | hell-haze density (float bits; DOOM-0011, reserved 0 until L4) |
+| `misc7` | surface detail (DOOM-0273; 1 on, 0 off or no maps made) | specular on/off (DOOM-0103, `SpecularLane`) | surface-map base in `materialTex[]` (`RB_MaterialCount()`) | HD mip bias, float bits: log2(display / render height) (DOOM-0598) |
 
 Beside the `uvec4` lanes sit two bare `uint` scalars, `fogFloorZ` and `wispAngle` — both
 bit-cast floats, both per-level rather than per-frame. They are not a sixth lane: they are
@@ -86,7 +86,7 @@ is why `misc7` starts at byte 240.
 `misc5`/`misc6` are the DOOM-0179/0181/0183/0011 lanes; the earlier lanes are
 DOOM-0009/0100 foundations; `misc7` is DOOM-0273's. **`misc6` is full and so are both pad
 words** — DOOM-0300 spent the second one. `misc7` brought the range to 256 B, the
-documented device limit, so no lane can be appended; `misc7.w` is the one free slot.
+documented device limit, so no lane can be appended and no slot is free.
 
 ## RT correctness gate
 

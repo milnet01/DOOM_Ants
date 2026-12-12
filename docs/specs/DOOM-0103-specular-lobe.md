@@ -423,7 +423,8 @@ of STONE2 walls and FLOOR5_2 floor leading to the REDWALL1 cross
   the test scene, in each view, both `surface_detail` values. Each pair
   differs by no more than a same-build control pair.
   *Breaks when:* a site adds the specular term without checking the setting,
-  or the composite adds an uninitialised `hspec`.
+  or the composite adds an uninitialised `satrous` (the à-trous output it adds
+  since DOOM-0565).
 
 - **INV-5** — A red light's highlight stays red. On the test scene, in
   Solid's traced view, take a capture with `specular` 1 minus one with

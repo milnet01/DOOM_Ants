@@ -112,8 +112,9 @@ pipeline path is a later option, not Stage 2). One dispatch over screen pixels.
 - **Acceleration structure:** the static map = one **BLAS** built once with
   `PREFER_FAST_TRACE | ALLOW_UPDATE`, not compacted: moving sectors refit it in
   place, and Vulkan cannot update a compacted AS (DOOM-0128). A **TLAS rebuilt every
-  frame** over a few hundred instances; billboards (sprites) update via TLAS
-  instance transforms. **Moving sectors (doors/lifts)** animate via DOOM-0049's
+  traced frame** over the world, the sky and one sprite instance; the sprites are a
+  throwaway triangle-soup BLAS rebuilt each traced frame (`BuildSpriteTlas`, DOOM-0100;
+  amended 2026-12-12: first designed as per-sprite instance transforms). **Moving sectors (doors/lifts)** animate via DOOM-0049's
   per-vertex plane-height patching (`RB_UpdateMeshHeights`) — and because that
   *moves vertices*, the affected sector's BLAS must be **refit** each active
   frame: a rigid TLAS instance transform cannot express a non-rigid wall-height
@@ -125,8 +126,7 @@ pipeline path is a later option, not Stage 2). One dispatch over screen pixels.
   deliberately **overrides perf §2's [HIGH]-confidence "no refit"** — that finding
   rests on the premise "nothing in classic DOOM deforms," which DOOM-0049's
   per-vertex patching disproves (door walls do deform). (DOOM-0008 §Approach and
-  §Geometry both state this — rigid movers → TLAS instance transform, moving
-  sectors → per-sector BLAS refit; this spec's §3 is what they defer to.) The
+  §Geometry both state this — moving sectors → per-sector BLAS refit; this spec's §3 is what they defer to.) The
   *only* part left open (§9) is the **granularity**, not whether to refit.
 - **Materials → bindless** *(shipped — build step 1, 2026-06-25)*. The Stage-1
   single R8 atlas (which packed walls, flats *and* sprites — `rb_atlas_t::numsprite`)

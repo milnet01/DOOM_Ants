@@ -13,7 +13,7 @@
 #   packaging/windows-smoke.sh                 # build + boot + assert
 #   packaging/windows-smoke.sh --no-build      # reuse mingw/doom_ants.exe
 #   packaging/windows-smoke.sh --syntax-only   # compile check alone, no Wine
-#   packaging/windows-smoke.sh --iwad path.wad # pick the data file
+#   packaging/windows-smoke.sh --iwad=path.wad # pick the data file
 #   packaging/windows-smoke.sh --keep          # keep the sandbox for poking at
 #
 # On a clean checkout this stages mingw-deps/prefix (packaging/mingw-deps.sh,

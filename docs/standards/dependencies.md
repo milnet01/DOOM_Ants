@@ -79,14 +79,14 @@ record it here too, with its reason. This project has none today.)
 
 Which direction each is matters, so it's named per entry:
 
-- **Cap — C engine `-std=gnu11`** (Makefile:10-12,27). The 1997 engine's
+- **Cap — C engine `-std=gnu11`** (the Makefile's `CSTD`). The 1997 engine's
   action-function table in `info.c` uses K&R empty `()` = *unspecified args*.
   C23 — which recent gcc selects by default, so the `-std=gnu11` pin is what
   keeps the engine on the old rules — makes empty `()` mean *no args* and rejects
   the table's function-pointer assignments, so the C engine won't compile under
   it. Clearing it means rewriting `info.c`'s idiom, not waiting for a newer gcc,
   so there is nothing to re-test.
-- **Floor — shader target `--target-env=vulkan1.2`** (Makefile:225-228). The
+- **Floor — shader target `--target-env=vulkan1.2`** (the Makefile's `glslc` rule). The
   *minimum* SPIR-V/Vulkan level `pathtrace.comp` needs (`VK_KHR_ray_query` +
   `buffer_reference` want SPIR-V 1.5). A newer target env is acceptable; older is
   not — a lower bound we require, not a version we're stuck under.
@@ -98,8 +98,8 @@ system libraries. The dependency surface is (the legacy `sndserv/` sound-server
 sub-Makefile is not built by CI or the default `make`, so it's out of scope):
 
 - **Linked libraries**, resolved by `pkg-config` at build time: SDL2, SDL2_mixer,
-  and the Vulkan loader (Makefile:15-20, 35 — Vulkan falls back to `-lvulkan` if
-  pkg-config lacks it, Makefile:20). Kept current automatically by the rolling
+  and the Vulkan loader (the Makefile's `SDL_LIBS` and `VULKAN_LIBS`; Vulkan falls
+  back to `-lvulkan` if pkg-config lacks it). Kept current automatically by the rolling
   distro (openSUSE Tumbleweed) — so "check for updates" here means a system
   update, and the pins to watch are ours, not theirs.
 - **Runtime libraries (music):** SDL2_mixer renders the in-WAD music through
@@ -112,14 +112,14 @@ sub-Makefile is not built by CI or the default `make`, so it's out of scope):
 - **Build tools:** gcc, g++, `glslc` (shaderc), `xxd`, `mold` (optional faster
   linker), `pkg-config`, `make`.
 - **Language dialects:** C engine `-std=gnu11` (a frozen dialect — see Permanent
-  constraints); C++ renderer back-end `-std=c++23` (Makefile:28-32, bumped from
+  constraints); C++ renderer back-end `-std=c++23` (the Makefile's `CXXSTD`, bumped from
   C++17 on 2026-07-03 per this rule — no caller changes needed; native build +
   unit tests green). The back-end tracks the latest C++ standard, so it moves
   forward on a sweep whenever a newer one lands, using current idioms.
-- **Windows cross-build:** `mingw64-cross-gcc`/`-c++` (Makefile:191-192) plus
+- **Windows cross-build:** `mingw64-cross-gcc`/`-c++` (the Makefile's `windows` target) plus
   SDL2 / SDL2_mixer / Vulkan dev libs staged under `../mingw-deps/prefix`
-  (Makefile:198-209). The staged versions are pinned in `mingw-deps/README.md:19-20`
-  (currently SDL2 2.32.10, SDL2_mixer 2.8.2, Vulkan-Headers 1.4.350.0) — a *manual
+  (`WIN_PREFIX`). The staged versions and their SHA-256 hashes are pinned in the
+  variables at the top of `packaging/mingw-deps.sh`, the single source of truth — a *manual
   snapshot*, the one place a version can silently go stale, so it gets the closest
   watch on the sweep.
 - **CI (GitHub Actions):** `.github/workflows/build.yml` pins the action

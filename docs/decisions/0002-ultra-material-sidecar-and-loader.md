@@ -46,3 +46,5 @@ as decisions, not just design:
 - **SDL2_image** — a heavier, new link dependency for what one PD header covers.
 - **A pre-baked binary material pack** — deferred (DOOM-0042 "Out of scope");
   v1 loads/downscales PNGs at map load, compression is a later optimisation.
+  Amended 2026-12-12: DOOM-0632 has since added the pack (`ultra.hdpack`, block-compressed
+  with mips); the PNG path remains the fallback.

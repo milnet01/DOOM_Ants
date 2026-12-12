@@ -1341,7 +1341,9 @@ h=int(a.shape[0]*0.805);print(numpy.abs(a[h:]-b[h:]).max())" on.png off.png
   # not a -A4 window. That window also spans the profMs[] argument list, so a
   # build that widened the args and left the labels at five still scores 1 if any
   # arg line carries a `// bloom` comment - the exact breach 5 site 5 describes.
-  grep -c 'bloom %\.2f' linuxdoom-1.10/r_vulkan.cpp   # -> 1
+  # Anchor on the raster print: DOOM-0345 gave the RT print its own `bloom` bucket, so
+  # the bare label returns 2 on an intact tree (amended 2026-12-12).
+  grep -c 'bloom %\.2f | composite' linuxdoom-1.10/r_vulkan.cpp   # -> 1
   ```
   Today those read `0 1 2 3 4 5`, the `nq` line is `? 6u : 8u`, and the print has
   no `bloom` — all verified against the current tree, and all three **must

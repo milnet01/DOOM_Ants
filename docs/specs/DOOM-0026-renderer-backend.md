@@ -224,8 +224,8 @@ section is the architecture the seam must accommodate, fulfilling DOOM-0026's
     ray-traced shadows, screen-space approximations for volumetrics.
   - **No usable Vulkan** → only `RB_CLASSIC` is offered.
   The persisted config choice is clamped to what is actually available, so a
-  config naming an unavailable mode silently falls back (and the menu reflects
-  reality).
+  config naming an unavailable mode silently falls back to the best tier at or
+  below it (`RB_BestAvailableAtOrBelow`, INV-3), and the menu reflects reality.
 
 ## UI compositing
 
@@ -303,7 +303,7 @@ renderer internals, all UI drawing code.
   `d_main.c` finds no `R_RenderPlayerView` / `I_FinishUpdate`; those symbols
   appear only in `r_backend.c`.
 - **INV-3** A config `renderer` value naming an unavailable back-end resolves to
-  the best available one (never errors, never a blank screen). *Test:* set
+  the best available one at or below it (never errors, never a blank screen). *Test:* set
   `renderer` to an RB_RT3D index in `~/.doomrc` on a build with no 3D back-end →
   engine runs Classic.
 - **INV-4** The 3D tiers are not selectable while no 3D back-end reports

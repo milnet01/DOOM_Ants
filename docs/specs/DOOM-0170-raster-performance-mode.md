@@ -120,13 +120,14 @@ buffer when `rtActive` is false:
                                    • INDIRECT (HDR): baked-probe bounce / ambient (§4.2)
                                    • NORMAL+SHINE (packed): view normal + shine bit (§4.6)
                                  (+ the existing depth attachment)
-                                 The direct/indirect split lets Pass E apply AO to the
-                                 indirect term only (§4.3), which one combined target can't.
+                                 The direct/indirect split lets Pass E apply AO fully to
+                                 the indirect term and partly to the direct (§4.3).
   Pass B′ Blob shadows           soft dark oval decals under things, composited into
-                                 DIRECT before the screen passes read it            (§4.5)
+                                 DIRECT and INDIRECT before the screen passes read it (§4.5)
   Pass C  SSAO (half-res)        from depth + NORMAL+SHINE → AO texture              (§4.3)
   Pass D  Scoped SSR (half-res)  shine-flagged texels ray-march depth/DIRECT        (§4.6)
-  Pass E  Composite → swapchain  DIRECT + AO×INDIRECT + shine·reflection, tonemap;
+  Pass E  Composite → swapchain  AOd×DIRECT + AO×INDIRECT + shine·reflection, tonemap;
+                                 (AOd = mix(1, AO, AO_DIRECT_WEIGHT), §4.3)
                                  then the existing 2D overlay (HUD/menu) on top
 ```
 
@@ -140,8 +141,8 @@ anchor, §4.5). No separate sprite pass is added.
 must render into off-screen images (a DIRECT and an INDIRECT HDR target + a
 normal/shine target, sharing the existing depth attachment) rather than straight to
 the swapchain; Pass E is the one that writes the swapchain image and hands it to the
-overlay. Splitting direct from indirect is what makes §4.3's "AO darkens ambient,
-not direct light" implementable — a single combined colour target could not. This
+overlay. Splitting direct from indirect is what lets §4.3 darken ambient fully and direct
+light only partly — a single combined colour target could not. This
 is the one structural change; each individual effect below is small.
 
 **Non-RT GPUs.** Passes A–E are pure raster (no ray queries) and run on any
@@ -312,9 +313,12 @@ A standard screen-space ambient-occlusion pass (Pass C) reads the depth buffer a
 the Pass-B NORMAL+SHINE target at **half resolution**, samples a kernel of **16 depth
 taps** in a hemisphere around each pixel, and writes a single-channel AO factor; a
 short bilateral blur removes the noise. Pass E multiplies the **INDIRECT** target
-(the §4.2 ambient/bounce term) by AO — never the DIRECT target — so corners and
-object-to-floor contacts darken without punching dark halos into directly-lit
-surfaces. This is exactly why Pass B keeps direct and indirect in separate targets
+(the §4.2 ambient/bounce term) by AO, and the DIRECT target by a partial AO,
+`mix(1, AO, AO_DIRECT_WEIGHT)` with the weight 0.5 (`formulas/scene_recombine.glsl`).
+The partial term makes contact shadows read on point-lit floors, where DIRECT
+dominates, while lamp beams, sprites and the weapon (pure DIRECT, AO near 1) stay
+bright. Amended 2026-12-12: this section first kept AO off DIRECT entirely, which
+left AO nearly invisible on DOOM's emitter-lit floors. This is exactly why Pass B keeps direct and indirect in separate targets
 (§3): AO on a single combined colour would be physically wrong. No per-light cost;
 cost is a fixed fraction of the frame.
 
@@ -339,17 +343,18 @@ direction/colour in its map data — deriving one is deferred; see §9 Q2.)
 
 Independent of the key light, each monster / barrel / dropped item gets a soft dark
 oval decal projected onto the floor beneath it (a cheap textured quad, built
-alongside the Pass-B billboard draw). It is composited into the **DIRECT** target in
+alongside the Pass-B billboard draw). It darkens the **DIRECT** and **INDIRECT** targets
+by the same alpha (`blob.frag`; the thing blocks light from every source) in
 **Pass B′** (§3), after
 the geometry pass and before the screen-space passes read it, so SSAO and SSR see a
 consistent frame. This grounds things even in a room with no dominant light (where
 Pass A is skipped), so nothing floats. Radius scales with the thing's size; the
 decal fades with the sector light so it never reads as a hard black spot.
 
-- **Avoiding double-darkening with SSAO (§4.3).** A blob decal and SSAO can both
-  darken the same contact patch. Because the blob writes DIRECT and AO modulates
-  only INDIRECT, they act on different targets and do not multiply into a black
-  smear; the blob is the grounding shadow, AO the ambient occlusion around it.
+- **Blob and SSAO stack (§4.3).** Both darken the same contact patch: the blob
+  darkens both targets, AO darkens INDIRECT fully and DIRECT at `AO_DIRECT_WEIGHT`.
+  Amended 2026-12-12: the first design kept them on different targets; darkening
+  ambient only made blobs vanish on emitter-lit floors.
 
 ### 4.6 Scoped SSR — wet-sheen reflections on liquids/metal
 

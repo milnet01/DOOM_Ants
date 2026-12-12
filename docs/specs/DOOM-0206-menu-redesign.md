@@ -310,6 +310,12 @@ the new Ray Tracing row, which needed a **new `M_ChangeRayTracing` handler**
 (`rt_view`), the `RB_Init` clamp, `RB_ApplyTierRt`, `M_ChangeDebugViews`, and the
 `~` key, with no dedicated RT on/off row). Ray Tracing row contract:
 
+> **Superseded by DOOM-0617** (annotated 2026-12-12). The row now cycles `rt_mode`
+> Off → Effects → Full through `RB_SetRtMode`, in both 3D tiers, and `rt_mode` persists,
+> so the first and third bullets below no longer hold. The Debug Views guard (second
+> bullet) still does. `DOOM-0617-rt-effect-switches.md` § 4.2 owns the row.
+
+
 - **On ⇔ `rb_rtdebug == 6`, Off ⇔ `rb_rtdebug == 0`**; `M_ChangeRayTracing`
   toggles between those two values.
 - **Greyed while Debug Views (`rb_rtdebug_menu`) is On.** The engine's

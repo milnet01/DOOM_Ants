@@ -192,8 +192,8 @@ A header-only reader, `rb_hdpack.h`, shared by the game, the baker and the tests
   today:
   - its `format` has the sRGB-ness the caller wants (`HdMapSpec::srgb`, or the overlay's);
   - the device can sample the format: 4 to 6 always, 1 to 3 only when the device reports
-    `textureCompressionBC`. Device creation enables that feature where it is reported; today it
-    requests it nowhere;
+    `textureCompressionBC`. Device creation enables that feature where it is reported
+    (`g.bcSupported`);
   - the loose PNG is absent, or its length and modification time equal `srcBytes` and `srcMtime`.
 - **Budget.** A packed picture counts its exact unpacked bytes across its levels, in place of
   `mbOf`'s four-bytes-a-pixel estimate. `kHdBudgetMB` and `rb_apply_budget` are unchanged, so a

@@ -11368,7 +11368,7 @@ void RecordRtTrace(uint32_t idx)
         // RB_BuildLevelMesh). Takes the SECOND of those two pad words -- misc6 is full --
         // so it adds no bytes and the 184-byte -rtverify prefix is untouched.
         uint32_t wispAngle;       // (with fogFloorZ, pads rejectAddr's 216 tail to 224)
-        uint32_t misc6[4];        // x = ripple time (float bits, seconds); y = bit 0 wet toggle, bit 1 -sourcedlight;
+        uint32_t misc6[4];        // x = ripple time (float bits, seconds); y = bit 0 wet toggle, bit 1 -sourcedlight, bit 2 glow off;
                                   // z = fog strength (rb_fog 0..3, DOOM-0011); w = hell-haze (L4)
         uint32_t misc7[4];        // DOOM-0273: x = surface detail (SurfaceDetailLane); y = the
                                   // DOOM-0103 specular setting (SpecularLane); z = surface-map base

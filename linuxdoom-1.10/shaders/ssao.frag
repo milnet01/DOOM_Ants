@@ -9,7 +9,7 @@
 // just the fixed 90-degree FOV (tanH) and the frame aspect. It samples a 16-point hemisphere
 // kernel oriented by the reconstructed normal and outputs an occlusion factor: 1.0 = open,
 // ->0 in a tight corner / where a nearer surface crowds the sample. The composite blurs this
-// and multiplies it into the AMBIENT term only (§4.3), so directly-lit surfaces never darken.
+// and applies it fully to AMBIENT and partly to DIRECT (AO_DIRECT_WEIGHT, scene_recombine.glsl).
 //
 layout(location = 0) in  vec2  vUV;
 layout(location = 0) out float outAO;

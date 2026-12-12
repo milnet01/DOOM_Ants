@@ -140,10 +140,10 @@ binary is self-contained.
 
 The scene is built **once per level** (hooked at the end of `P_SetupLevel`) into
 GPU buffers and a ray-tracing **acceleration structure** (BLAS per mesh, one
-TLAS). Per frame: set the camera from the view globals, refresh dynamic instance
-transforms (things/sprites) and refit the BLAS of any moving sector (doors/lifts),
+TLAS). Per frame: set the camera from the view globals, rebuild the sprite BLAS and
+the TLAS (things/sprites, below) and refit the BLAS of any moving sector (doors/lifts),
 trace, accumulate, denoise, composite the UI,
-present. Rigid movers (things/sprites) update TLAS instance transforms. Moving
+present. Moving
 sectors (doors/lifts) change wall/cap heights *non-rigidly* (§Geometry), so the
 affected sector's BLAS is **refit** (not rebuilt) each active frame — a rigid
 instance transform cannot express a wall-height change; DOOM-0009 §3 resolves this.
@@ -263,10 +263,12 @@ applies it, so firing lights the room.
 ## Things as billboarded sprites
 
 Things (monsters, items, decorations) stay **billboarded sprites** — load-bearing
-for the DOOM look; no voxels/models. Each thing is an alpha-tested quad placed in
-the TLAS as an instance of a unit-quad BLAS, with a **per-frame instance
-transform** that yaws the quad to face the camera (upright/cylindrical billboard)
-and scales it from `spritewidth`/`spriteoffset`/`spritetopoffset`
+for the DOOM look; no voxels/models. Each thing is an alpha-tested quad that yaws to face the camera
+(upright/cylindrical billboard), built by `RB_BuildSprites` (the raster path's
+billboards). Each traced frame `BuildSpriteTlas` rebuilds one throwaway
+triangle-soup sprite BLAS over all of them and adds it to the TLAS as one
+identity instance (amended 2026-12-12: the first design was a unit-quad BLAS
+per thing with a per-frame instance transform). The quad is sized from `spritewidth`/`spriteoffset`/`spritetopoffset`
 (`r_data.c` `R_InitSpriteLumps`). The sprite `lump`/`flip` is chosen by the same rotation
 formula as `r_things.c` `R_ProjectSprite`. The sprite's masked silhouette (R8 index + 1-bit
 mask) alpha-tests in the any-hit/closest-hit path, so primary rays show the
@@ -445,11 +447,14 @@ Not touched: all `r_*.c` software-renderer internals, all UI drawing logic
   colour; palette flashes tint the world.
 - **INV-4** The UI (status bar, HUD, menu, automap, pause, wipes) appears
   identical over the 3D world as over Classic. *Test:* open menu/automap under 3D
-  — UI-region pixels match Classic.
+  — UI-region pixels match Classic at an integer scale. At a non-integer scale they
+  differ by design: `overlay.frag` upscales with sharp-bilinear, which smooths texel
+  seams, while Classic presents through SDL with nearest filtering (amended 2026-12-12).
 - **INV-5** Scene + AS build is O(segs+subsectors+things) at level load; per-frame
-  cost is camera + instance-transform updates + trace, no full AS rebuild in a
-  static scene. *Test:* no BLAS rebuild between frames standing still
-  (timer/validation check).
+  cost is camera + the sprite BLAS and TLAS rebuild + trace; the world BLAS is never
+  rebuilt or refit in a static scene (the sprite BLAS and the TLAS are rebuilt every
+  traced frame by design, DOOM-0100; amended 2026-12-12). *Test:* no world-BLAS
+  rebuild or refit between frames standing still (timer/validation check).
 - **INV-6** The path tracer is unbiased up to Russian-roulette/clamp: a converged
   accumulation matches a reference render of the same scene within a small
   relative-MSE tolerance (exact threshold owned by DOOM-0009 INV-6: ≤ 0.5%

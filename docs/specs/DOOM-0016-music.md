@@ -99,7 +99,7 @@ the platform implementations of these functions change:
 | `I_PlaySong(h, looping)` | no-op | `Mix_PlayMusic` (loop forever when `looping`) |
 | `I_PauseSong` / `I_ResumeSong` | no-op | `Mix_PauseMusic` / `Mix_ResumeMusic` |
 | `I_StopSong` | no-op | `Mix_HaltMusic` |
-| `I_SetMusicVolume(v)` | stores var | `Mix_VolumeMusic(clamp((v * 128) / 15, 0, 128))` (`v` is 0–15) |
+| `I_SetMusicVolume(v)` | stores var | `Mix_VolumeMusic(clamp((v * 48) / 15, 0, 128))` (`v` is 0–15; 48 caps music below the effects, DOOM-0047) |
 | `I_UnRegisterSong(h)` | no-op | `Mix_FreeMusic` + free the song's MIDI buffer |
 | `I_ShutdownMusic` | empty | halt, close music device, `Mix_Quit` |
 

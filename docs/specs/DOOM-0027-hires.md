@@ -315,9 +315,11 @@ per primitive, not blanket:
 - **`V_DrawPatch`/`V_DrawPatchFlipped`/`V_CopyRect`** (logical args): the guards
   (`x+SHORT(patch->width) > SCREENWIDTH` in `V_DrawPatch`; in `V_DrawPatchFlipped`; the src+dest
   pair in `V_CopyRect`) compare the *logical* args against `ORIGWIDTH`/
-  `ORIGHEIGHT`. For `V_CopyRect` *both* the src and dest rects are logical (a
-  buffer's logical width is `ORIGWIDTH` regardless of its physical width), so both
-  compare against `ORIGWIDTH` — the physical fit is guaranteed by the scaling.
+  `ORIGHEIGHT`. For `V_CopyRect` *both* the src and dest rects are logical, and
+  each is checked against its own buffer's logical width and height (physical size
+  over that buffer's scale): a widescreen buffer is wider than `ORIGWIDTH`
+  (DOOM-0147) and the status-bar scratch is `ST_HEIGHT` tall (DOOM-0673). Amended
+  2026-12-12; the physical fit is guaranteed by the scaling.
 - **`V_DrawBlock`** (physical args): stays a physical `SCREENWIDTH` guard.
 
 Getting this split right is the core correctness task. (The `screenwidth[scrn]`

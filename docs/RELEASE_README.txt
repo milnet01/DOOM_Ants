@@ -64,7 +64,9 @@ Notes
 -----
 
 - Three view modes ship: Classic (the original software renderer, now at a
-  higher internal resolution and widescreen-aware), Solid (a Vulkan-rasterised
-  3D view), and Ultra (Vulkan ray tracing on hardware that supports it). Pick
+  higher internal resolution and widescreen-aware), Solid (3D on the GPU with the
+  original textures) and Ultra (3D with HD replacement art). Solid and Ultra each
+  draw rasterised or ray-traced (Ray Tracing row, or the ~ key) on hardware
+  that supports it. Pick
   one in Options -> Video.
 - Source code: https://github.com/milnet01/DOOM_Ants

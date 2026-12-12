@@ -144,8 +144,9 @@ free), and the title screen behind it. It is opened:
   game via that branch and bypass the picker. `-playdemo`/`-timedemo` also bypass it,
   but earlier and by a different route — they call `D_DoomLoop()` directly
   (d_main.c:1276 / 1283) and never reach line 1297 at all. Either way the hook is not
-  reached. `M_OpenGameSelect()` then additionally no-ops unless both families are
-  present **and** no explicit game was chosen on the command line.
+  reached. `D_DoomMain` then calls `M_OpenGameSelect()` only when both families are
+  present **and** no explicit game was chosen on the command line; the function itself
+  always opens the picker (amended 2026-12-12: the guard sits at the call site).
   "Explicit choice" = any of `-iwad`, `-shdev`, `-regdev`, `-comdev` (each makes
   `IdentifyVersion()` early-return with a specific game, d_main.c:702–765). `gamemode`
   alone cannot tell an auto-detected DOOM 2 from a `-iwad doom2.wad` one, so the hook
@@ -201,8 +202,8 @@ D_DoomMain
           G_InitNew(...)                 # -warp / net: straight into a game, no picker
       else:
           D_StartTitle()                 # title loop up (unchanged)
-          M_OpenGameSelect()             # NEW: no-op unless bothPresent && no explicit
-                                         #      game chosen; else picker on top of title
+          if bothPresent && no explicit game chosen:
+              M_OpenGameSelect()         # NEW: picker on top of title
   D_DoomLoop()                           # never returns
 
 Pick "the other game"  ->  [confirm iff usergame]  ->  D_RelaunchWithIwad(other)

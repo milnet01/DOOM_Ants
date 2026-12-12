@@ -15,9 +15,15 @@ stop working. In DOOM_Ants that is, most often, a change to one of these:
 - **Saved games.** A save that loaded in the previous release is refused or
   misread. The signature in `save_signature.h` refuses a save whose archived
   structs changed size; a change that keeps every size is misread instead.
-  Either way, any change to an archived struct is breaking.
+  Either way, any change to an archived struct is breaking. So is moving
+  where saves are written — today a bare `doomsavN.dsg` in the folder the game
+  was started from, or `c:\doomdata\` under `-cdrom` — because a player's
+  existing saves would seem to vanish.
 - **The settings file.** A `.doomrc` key is removed or renamed, or a value
-  means something different, so a player's setting is lost or misread.
+  means something different, so a player's setting is lost or misread; or the
+  file moves from where it is read today (`.doomrc` in `$HOME`, or
+  `%USERPROFILE%` on Windows; `c:/doomdata/default.cfg` under `-cdrom`), so
+  every setting seems lost.
 - **Command-line options.** An option is removed or renamed, or its meaning
   changes. Out of scope: options that only a developer build (`make DEV=1`)
   accepts, and the self-tests (`-rtverify`, `-shotverify`, `-shotcompare`,
