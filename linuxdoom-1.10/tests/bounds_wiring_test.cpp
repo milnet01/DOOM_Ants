@@ -1681,6 +1681,8 @@ int main()
                  "DOOM-0738: a DOOM II monster on a DOOM 1 game skips only itself");
         body_has("st_stuff.c", "ST_createWidgets", "ammo[weaponinfo[", true,
                  "DOOM-0741: the ready-ammo widget starts on ST_readyAmmo, never past ammo[]");
+        body_has("r_things.c", "R_DrawMaskedColumn", "if(frac0<0)dc_texturemid-=(fixed_t)frac0;", false,
+                 "DOOM-0742: a post's first row never starts above texel 0");
         body_has("wi_stuff.c", "WI_unloadData", "wbs->epsd", true,
                  "DOOM-0676: WI_unloadData frees the episode it loaded, not the current one");
         body_has("wi_stuff.c", "WI_drawShowNextLoc", "WI_drawOnLnode(i,&splat,1)", false,

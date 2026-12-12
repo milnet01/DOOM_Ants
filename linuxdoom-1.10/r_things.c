@@ -374,6 +374,17 @@ void R_DrawMaskedColumn (column_t* column)
 	    dc_texturemid = basetexturemid - (column->topdelta<<FRACBITS);
 	    // dc_source = (byte *)column + 3 - column->topdelta;
 
+	    // DOOM-0742: rounding can start the first row a hair above the
+	    // post's top. The drawer's 128 mask then reads texel 127, past a
+	    // short post, sometimes into memory never written. Move the post
+	    // down by that hair so the first row reads texel 0.
+	    {
+		const int64_t frac0 = dc_texturemid
+		    + (int64_t)(dc_yl-centery)*(uint32_t)dc_iscale;
+		if (frac0 < 0)
+		    dc_texturemid -= (fixed_t)frac0;
+	    }
+
 	    // Drawn by either R_DrawColumn
 	    //  or (SHADOW) R_DrawFuzzColumn.
 	    colfunc ();	
