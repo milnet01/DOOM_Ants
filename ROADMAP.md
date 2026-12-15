@@ -17854,6 +17854,12 @@ against.
   offers it, so the error is one RENDER frame, not one 60 Hz refresh;
   it was large only where frames are slow. Still owed: a play-test
   strafe on a real screen, and a Windows run.
+  2026-12-15, the user: they barely notice pacing and it does not bother
+  them; they want it fixed because other players may. The one stutter
+  they see and feel is the full ray-traced view when the frame rate drops
+  below 30. Scope: both views, measured with -frameledger first (1% and
+  0.1% lows beside the mean); start with the traced view below 30 fps,
+  which overlaps DOOM-0279's frame floor.
   **Layman:** The game's speed wobbles instead of holding steady. Even at a good average frame rate, uneven frames read as stutter -- this is about making each frame take the same time as the last.
   Kind: perf.
 
