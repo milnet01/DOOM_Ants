@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=750 -->
+<!-- ants-roadmap-id-high-water: DOOM=751 -->
 
 # Roadmap
 
@@ -24807,6 +24807,25 @@ in CLAUDE.md describes.
   Kind: fix.
   Source: found-2026-11-24.
   Lanes: renderer.
+
+- 📋 [DOOM-0751] **Shadow rays pass over sky walls, so lights leak into the next courtyard.**
+  Found 2026-12-15 tracing ExperiRays H8 (E1M1 start). The sky seal walls
+  (emit_sky_wall, sky_seal.h, DOOM-0322) and sky caps go only into the sky
+  BLAS, on mask 0x04, which only primary rays test. occluded() in
+  pt_common.glsl casts with mask 0x01, so a shadow ray passes over a
+  courtyard's wall above its sky ceiling. On E1M1 every leaking ray in
+  ExperiRays' copy of this mesh rule crossed lines 157, 158, 200-202 or
+  the upper of 212, the walls of sectors 11, 12 and 63 (sky, ceilings 24
+  and 64). In Classic those walls read as rising to the sky. Fix: add
+  0x04 to occluded()'s mask. A segment between two points below the lid
+  cannot cross the lid, so in practice only the seals block. The GI bake
+  (bake.comp) relies on a miss to collect sky radiance, so leave it as it
+  is, or count a hit on the sky instance as sky. Check: a lamp behind a
+  sky seal stops lighting the far side (A/B capture, E1M1 start); -rtverify
+  still passes.
+  **Layman:** In the ray-traced view, a little light from one outdoor area can shine over a wall into the next one, which the original game never shows.
+  Kind: fix.
+  Source: in-session-2026-12-15 (ExperiRays H8 ask B).
 
 ## 0.13.0 — The player's experience
 
