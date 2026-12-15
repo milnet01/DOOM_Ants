@@ -16832,6 +16832,10 @@ defect visible before a player finds it.
   configs were not kept. Next: make -rtverify print the settings and
   asset root it ran with (filed beside this), then re-run under load
   (another project's GPU job holding the card) before closing.
+  2026-12-15: reproduces on master a1dce9b with a minimal config
+  (renderer 1, rt_fog 0, render_scale_dynamic 0; -rtverify printed
+  rt_mode 0, render scale 50%, ultra.hdpack present): INV-6 13.64%, and
+  13.65% with DOOM-0751's mask change, on a private xwfb-run display.
   **Layman:** The automatic check that the ray-traced lighting adds up correctly is failing, and nobody noticed when it started.
   Kind: fix.
   Source: in-session-2026-12-12 (found closing DOOM-0705).
@@ -24808,7 +24812,7 @@ in CLAUDE.md describes.
   Source: found-2026-11-24.
   Lanes: renderer.
 
-- 📋 [DOOM-0751] **Shadow rays pass over sky walls, so lights leak into the next courtyard.**
+- ✅ [DOOM-0751] **Shadow rays pass over sky walls, so lights leak into the next courtyard.**
   Found 2026-12-15 tracing ExperiRays H8 (E1M1 start). The sky seal walls
   (emit_sky_wall, sky_seal.h, DOOM-0322) and sky caps go only into the sky
   BLAS, on mask 0x04, which only primary rays test. occluded() in
@@ -24823,6 +24827,10 @@ in CLAUDE.md describes.
   is, or count a hit on the sky instance as sky. Check: a lamp behind a
   sky seal stops lighting the far side (A/B capture, E1M1 start); -rtverify
   still passes.
+  2026-12-15: fixed: occluded() casts with 0x01 | 0x04, so sky seals and sky
+  floors block shadow rays; the bake keeps 0x01. ExperiRays' lab gained
+  the same rule (triangle class 6, branch skyseal). A capture at E1M1
+  start shows no change above the same-build noise.
   **Layman:** In the ray-traced view, a little light from one outdoor area can shine over a wall into the next one, which the original game never shows.
   Kind: fix.
   Source: in-session-2026-12-15 (ExperiRays H8 ask B).
