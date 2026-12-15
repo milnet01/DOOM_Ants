@@ -19,6 +19,9 @@
 //   9. RL_HashFile matches the published SHA-256 vectors, at every padding length.
 //  10. Each frame's rows are written when the next frame begins, never saved up
 //      into one large write that lands inside a recorded frame.
+//  11. A shown interval (FLED-0132) counts against the frame it times, in that
+//      frame's segment, never the extra frame; the header names its source only
+//      when the engine has one.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -249,6 +252,47 @@ int main()
         check(ftell(f) > before, "frame 0's rows were written as frame 1 began");
     }
     RL_Finish(20.0, -1, -1);
+    fclose(f);
+
+    // 11. FLED-0132: the shown frames. The header names the source, the mode and the
+    // refresh; a shown interval lands on the frame it times, in that frame's segment,
+    // and none lands on the extra frame. Left unset, the header leaves all three out.
+    f = tmpfile();
+    r = facts();
+    r.shown_clock = "present_wait";
+    r.present_mode = "fifo";
+    r.refresh_hz = 60.0;
+    check(RL_Open(f, &r, 1 << 16, 2) == 1, "a run with shown frames opens");
+    RL_FrameBegin(0.0);
+    RL_SetSegment("level:e1m1");
+    RL_FrameBegin(70.0);
+    RL_SetSegment("level:e1m2");
+    RL_Shown(0, 66.667);                // frame 0 learned it reached the screen now
+    RL_FrameBegin(140.0);               // the extra frame
+    RL_Shown(1, 83.333);
+    RL_Shown(2, 99.0);
+    check(RL_FrameBegin(210.0) == 1, "the shown run stops at its limit");
+    RL_Finish(210.0, -1, -1);
+    {
+        const std::string shown = slurp(f);
+        check(has(shown, ",\"shown_clock\":\"present_wait\""), "the header names the shown clock");
+        check(has(shown, ",\"present_mode\":\"fifo\""), "the header names the present mode");
+        check(has(shown, ",\"refresh_hz\":60.000"), "the header gives the refresh");
+        check(has(shown, "run-1,level:e1m1,0,frame,shown_interval,0,66.667\n"),
+              "frame 0's interval keeps frame 0's segment");
+        check(has(shown, "run-1,level:e1m2,1,frame,shown_interval,0,83.333\n"), "frame 1's interval");
+        check(!has(shown, "99.000"), "the extra frame gets no interval");
+    }
+    fclose(f);
+    f = tmpfile();
+    r = facts();
+    check(RL_Open(f, &r, 1 << 16, 0) == 1, "a run with no shown source opens");
+    RL_Finish(0.0, -1, -1);
+    {
+        const std::string unset = slurp(f);
+        check(!has(unset, "shown_clock") && !has(unset, "present_mode") && !has(unset, "refresh_hz"),
+              "unset, the three header fields are left out");
+    }
     fclose(f);
 
     return check_summary("run_ledger_test");

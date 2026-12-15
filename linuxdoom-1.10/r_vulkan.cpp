@@ -472,6 +472,12 @@ struct VulkanState
     PFN_vkWaitForPresentKHR  pfnWaitForPresent = nullptr;
     uint64_t                 presentId = 0;         // the last paced present's id; 0 = none yet
     double                   paceShownAt = -1.0;    // CpuNowMs the last frame showed; <0 unknown
+    // FLED-0132: the ledger frame that presented presentId, and the last id whose
+    // showing was timed, with its ledger frame and time (frame/shown_interval).
+    long long                presentIdFrame = -1;
+    uint64_t                 shownId = 0;
+    long long                shownFrame = -1;
+    double                   shownAt = 0.0;
     double                   paceLastPresent = 0.0; // CpuNowMs of the last paced hand-over
     double                   refreshHz = 0.0;       // the window's display; 0 = not reported
     std::vector<VkImage>     images;
@@ -2162,6 +2168,7 @@ void CreateSwapchain()
     g.presentVsync = presentMode == VK_PRESENT_MODE_FIFO_KHR;
     g.swapPaced = g.paceWanted;
     g.presentId = 0;   // present ids count per swapchain
+    g.shownId = 0;
     g.presentWait = g.presentWaitDevice;   // a new swapchain tries present wait again
     g.presentWaitMisses = 0;
     {
@@ -12587,6 +12594,16 @@ static void PaceWaitShown()
     {
         g.paceShownAt = CpuNowMs();
         g.presentWaitMisses = 0;
+        // FLED-0132: an interval needs the id before this one timed too, and inside the
+        // run: the first frame the run shows has none (FLED-0001 § 4.4).
+        if (g.presentId != g.shownId)
+        {
+            if (g.shownId && g.presentId == g.shownId + 1 && g.shownFrame >= 0)
+                RL_Shown(g.presentIdFrame, g.paceShownAt - g.shownAt);
+            g.shownId = g.presentId;
+            g.shownFrame = g.presentIdFrame;
+            g.shownAt = g.paceShownAt;
+        }
     }
     else if (r == VK_TIMEOUT && ++g.presentWaitMisses >= 3)
     {
@@ -14069,7 +14086,10 @@ extern "C" void RB_Vulkan_Present(void)
     VkResult pr = vkQueuePresentKHR(g.queue, &pi);
     const double queueMs = cprof ? CpuNowMs() - tQueue0 + paceMs : 0.0;
     if (pi.pNext && (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR))
+    {
         g.presentId = nextId;
+        g.presentIdFrame = RL_CurrentFrame();
+    }
     if (cprof) RL_PresentWait(queueMs);
     if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR)
         g.needRecreate = true;
@@ -14154,6 +14174,11 @@ extern "C" void RB_Vulkan_LedgerFacts(rl_facts_t* f)
     f->frames_in_flight = (int)VulkanState::kFramesInFlight;
     f->ray_tracing = g.lastRtActive;
     f->gpu_tick_ns = g.timestampPeriod;
+    // FLED-0132: only the paced traced view waits on each frame reaching the screen.
+    // It runs FIFO, where present wait misses no frame; anything else has no source.
+    f->shown_clock = (g.swapPaced && g.paceWanted && g.presentWait) ? "present_wait" : "none";
+    f->present_mode = g.presentVsync ? "fifo" : "mailbox";
+    f->refresh_hz = g.refreshHz;
 }
 
 extern "C" void RB_Vulkan_Shutdown(void)

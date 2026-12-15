@@ -47,6 +47,11 @@ typedef struct
     const char* inputs_json;        // the whole array, already JSON
     double      load_start;         // below 0: unknown, left out
     double      gpu_busy_start;     // below 0: unknown, left out
+    // FLED-0132: where frame/shown_interval comes from (FLED-0001 § 4.4), the
+    // swapchain's present mode and the display's refresh. NULL or 0: left out.
+    const char* shown_clock;
+    const char* present_mode;
+    double      refresh_hz;
 } rl_facts_t;
 
 // Starts a run writing to f, which must be seekable. cap is the row buffer's
@@ -80,6 +85,10 @@ void RL_Ext (const char* name, double value);
 // one that submitted the work. A frame before this run (below 0) is ignored.
 void RL_GpuPass (long long frame, const char* name, int depth, double ms);
 void RL_GpuSpan (long long frame, double ms);
+// FLED-0132: frame/shown_interval, the ms from the shown frame before this one
+// reaching the screen to this one reaching it. Learned a frame or more late, so
+// it counts against frame, like a GPU result.
+void RL_Shown (long long frame, double ms);
 
 // Ends the frame being drawn at now_ms, with no frame/wall, writes the close line
 // and rewrites the header with the end-of-run readings. Does not close f. Below 0

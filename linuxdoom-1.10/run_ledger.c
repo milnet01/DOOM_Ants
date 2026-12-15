@@ -154,6 +154,12 @@ static void RL_BuildHeader (double load_end, double gpu_busy_end)
 	RL_AppendSpan (&p, end, "load", f->load_start, load_end);
     if (f->gpu_busy_start >= 0)
 	RL_AppendSpan (&p, end, "gpu_busy_pct", f->gpu_busy_start, gpu_busy_end);
+    if (f->shown_clock)
+	RL_AppendString (&p, end, "shown_clock", f->shown_clock);
+    if (f->present_mode)
+	RL_AppendString (&p, end, "present_mode", f->present_mode);
+    if (f->refresh_hz > 0)
+	RL_AppendNumber (&p, end, "refresh_hz", f->refresh_hz);
     RL_AppendString (&p, end, "os", f->os);
     RL_Append (&p, end, "}");
 }
@@ -320,6 +326,12 @@ void RL_GpuSpan (long long frame, double ms)
 {
     if (rl.active && frame >= 0 && !(rl.limit && frame >= rl.limit))
 	fled_row (&rl.writer, RL_SegmentOf (frame), frame, "frame", "gpu_span", 0, ms);
+}
+
+void RL_Shown (long long frame, double ms)
+{
+    if (rl.active && frame >= 0 && !(rl.limit && frame >= rl.limit))
+	fled_row (&rl.writer, RL_SegmentOf (frame), frame, "frame", "shown_interval", 0, ms);
 }
 
 void RL_Finish (double now_ms, double load_end, double gpu_busy_end)
