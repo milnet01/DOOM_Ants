@@ -118,7 +118,14 @@ void D_LedgerInit (void)
 	ledger_scene = myargv[p + 1];
     p = M_CheckParm ("-frameledger-display");
     if (p && p + 1 < myargc)
+    {
+	// FLED-0001 allows these three only; any other word makes a file check refuses.
 	ledger_display = myargv[p + 1];
+	if (strcmp (ledger_display, "onscreen") && strcmp (ledger_display, "headless")
+	    && strcmp (ledger_display, "offscreen"))
+	    I_Error ("-frameledger-display takes onscreen, headless or offscreen, not %s",
+		     ledger_display);
+    }
 
     // Before the engine loads anything, so they measure the machine, not this run.
     load_start = D_ReadLoad ();
