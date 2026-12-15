@@ -644,16 +644,18 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
 
 // Shadow ray toward a sampled emitter point: true if a world-BLAS surface blocks it.
 // Opaque any-hit, terminate on first hit. tMax just short of the light so the emitter
-// face itself doesn't self-occlude. Cull mask 0x01 = the world BLAS only (DOOM-0100):
-// sprite billboards (mask 0x02) are alpha-cut-outs and do not occlude light in this
-// increment, so shadow rays skip them entirely. (DOOM-0120: split out so the RIS omni
+// face itself doesn't self-occlude. Cull mask 0x01 | 0x04 = the world BLAS and the sky
+// backdrop (DOOM-0751): a sky seal wall stands where Classic shows a courtyard wall rising
+// to the sky, so light must not pass over it. Both endpoints sit at or below the sky lid,
+// so the lid itself never blocks one. Sprite billboards (mask 0x02) are alpha-cut-outs and
+// do not occlude light in this increment, so shadow rays skip them entirely. (DOOM-0120: split out so the RIS omni
 // path and the direct sampleEmitter path cast the byte-identical occlusion ray.)
 bool occluded(vec3 hitP, vec3 n, vec3 wi, float dist)
 {
     float lift = rayLift(hitP);
     rayQueryEXT sq;
     rayQueryInitializeEXT(sq, topAS,
-        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x01u,
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x01u | 0x04u,
         // tMax never below tMin (DOOM-0093): a sample point within three lifts of the
         // surface gave tMax < tMin, which a ray query may not be initialised with. A zero-length
         // ray hits nothing, which is the right answer for a light that close.
