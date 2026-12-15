@@ -17122,13 +17122,22 @@ defect visible before a player finds it.
   Kind: chore.
   Source: in-session-2026-12-12 (DOOM-0725 investigation).
 
-- 📋 [DOOM-0749] **Loading the same save twice can give a different game state.**
+- ✅ [DOOM-0749] **Loading the same save twice can give a different game state.**
   The DOOM-0704 helper loaded one save repeatedly in one build and
   got differing per-tic state hashes between runs, in both the old and
   the new build, so it predates that batch. Find which state differs
   (random seed, thinker order, an uninitialised field) and whether a
   player can see it. Its test builds also crashed on exit when run
   briefly with sound on; the normal build exits cleanly.
+  2026-12-15: no defect; closed. A fresh-state probe (mobjs, thinkers,
+  sectors, player, prndindex, leveltime, hashed every 35 tics after each
+  load) loaded 12 saves (doom and doom2 demo1-3, saved at tics 400 and
+  1200) twice per run, in two runs each: every hash matched, including a
+  reload after 300 tics of play. The DOOM-0704 close note gives the cause
+  of the first report: that probe accumulated its hash from boot. Short
+  runs with sound on (warp and -loadgame, probe and master builds, 18
+  runs) all exited 0. A load restarts the random index from level setup,
+  not from the save, as in 1997.
   **Layman:** Loading a save should put the game in exactly the same state every time; a test run found it sometimes does not.
   Kind: investigate.
   Source: DOOM-0704 helper, 2026-12-12.
