@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=751 -->
+<!-- ants-roadmap-id-high-water: DOOM=752 -->
 
 # Roadmap
 
@@ -18813,6 +18813,27 @@ against.
   **Layman:** Saving on a hard drive freezes the game for about a fifth of a second; the save could be written in the background instead.
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0681).
+
+- 📋 [DOOM-0752] **Adaptive traced pacing: hold every frame for the same number of refreshes below 30 fps**
+  Found while measuring DOOM-0359 (2026-12-15). On a clean machine the
+  traced view at render scale 75 holds a steady ~70 ms frame (14.2 fps; 1%
+  low 11.5), and the raster view is smooth (1% low 60.9). So the stutter a
+  player can still feel in the traced view is likely how a frame lands on a
+  60 Hz screen: 70 ms is between 4 and 5 refreshes, so frames show for 4
+  or 5 refreshes in turn. rt_pace 1 asks for 2 refreshes (30 fps) and
+  cannot hold it below 30, so it is no help there.
+  Fix: when the paced traced view cannot hold its cadence, pick the
+  smallest whole number of refreshes its recent frame times fit (2, 3, 4)
+  and hold every frame for that many, so the screen gets an even 20 or 15
+  fps in place of an uneven 14. The pacing code is frame_pace.h and the
+  present_wait path in r_vulkan.cpp.
+  Blocked on FLED-0132 (frameledger frame/shown_interval rows): a private
+  display has no refresh, so only shown intervals, or the user's real
+  screen, can show whether this evens the frames out. Measure before and
+  after with them.
+  **Layman:** Below 30 frames a second the ray-traced view shows frames for uneven lengths of time, which reads as stutter; showing each for the same time would look smoother.
+  Kind: fix.
+  Source: DOOM-0359 2026-12-15.
 
 ## 0.12.0 — Light and materials
 
