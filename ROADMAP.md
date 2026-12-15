@@ -18814,7 +18814,7 @@ against.
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0681).
 
-- 📋 [DOOM-0752] **Adaptive traced pacing: hold every frame for the same number of refreshes below 30 fps**
+- ✅ [DOOM-0752] **Adaptive traced pacing: hold every frame for the same number of refreshes below 30 fps**
   Found while measuring DOOM-0359 (2026-12-15). On a clean machine the
   traced view at render scale 75 holds a steady ~70 ms frame (14.2 fps; 1%
   low 11.5), and the raster view is smooth (1% low 60.9). So the stutter a
@@ -18831,6 +18831,15 @@ against.
   display has no refresh, so only shown intervals, or the user's real
   screen, can show whether this evens the frames out. Measure before and
   after with them.
+  Closed as measured 2026-12-15, no hold built. On the user's real 60 Hz
+  screen (3840x2160, render scale 75) the traced GPU span is 67-70 ms,
+  just over 4 refreshes, so the existing pacing already shows each frame
+  for 5 refreshes: an even 12 fps, at spawn and in demo1, with or
+  without an adaptive hold (A/B, 2 runs a side). The uneven 14 fps came
+  from the private test display, which shows frames at once. Kept:
+  5ea21fd records frame/shown_interval, which is how this was measured;
+  the hold's patch is in the d0752 scratch. The traced view's stutter is
+  its low rate, not uneven frames.
   **Layman:** Below 30 frames a second the ray-traced view shows frames for uneven lengths of time, which reads as stutter; showing each for the same time would look smoother.
   Kind: fix.
   Source: DOOM-0359 2026-12-15.
