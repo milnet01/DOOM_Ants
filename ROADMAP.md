@@ -13286,7 +13286,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: security.
   Source: found-during-DOOM-0665-2026-11-28.
 
-- 📋 [DOOM-0713] **A moving lit face or a door flip rebuilds the whole static light grid and the traced NEE lists.**
+- ✅ [DOOM-0713] **A moving lit face or a door flip rebuilds the whole static light grid and the traced NEE lists.**
   Queued from DOOM-0679 (perf 19 r_vulkan.cpp:8988, perf 21 :8922).
   Measured 2026-12-07 on doom2 mixmap.wad, Ultra traced, render scale 50
   fixed: 275 full rebuilds in 2,100 tics, each about 0.9 ms of grid,
@@ -13296,6 +13296,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   A door flip in Solid relists every cell: 0.7-0.9 ms. Needs design: an
   incremental relist of the cells near the moved lights and a per-slot
   NEE buffer and address, not a one-line fix.
+  Closed 2026-12-17 (b751b88, 19d67f0). A lit face on a lift moves
+  only up or down: RetexStaticEmitters now updates its height in place
+  and RefreshStaticLightHeights rewrites the lights' heights, so the
+  grid and the NEE lists are kept. Mixmap timedemo (2,100 tics): full
+  rebuilds 275 -> 28 traced, 26 rasterised (each 1 ms grid + 3.9 ms NEE
+  median). Lit faces of zero area are now checked each pass, so one a
+  lift opens up joins the light set. A door re-lists only the lights it
+  redrew: 0.55 -> 0.48 ms per door; the rest is packing every cell
+  (0.33 ms) and the map redraws, left as is. Both checked against a full
+  rebuild by scratch probes.
   **Layman:** A lift carrying a glowing panel makes the renderer redo all its light lists instead of the few near the lift.
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
