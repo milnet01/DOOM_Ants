@@ -17927,6 +17927,15 @@ against.
   fog-off RecordSeepRefresh, tier-change rebuild, gamma/melt images,
   VkPipelineCache, debug pipelines, Save/Load menu reads, PLAYPAL cache,
   resize submits.
+  2026-12-17: fog-off seep refresh DROPPED: the seep field also feeds
+  the sky ambient share (DOOM-0292), so it cannot return early, and spec
+  DOOM-0011 4.4 keeps the fog-light bake running with fog off on purpose
+  (a stale grid on the ';' toggle). Since 0c1a6cd that bake costs at
+  most 5 ms a frame. The open sub-items left are all hitches on a player
+  action, not in play: tier change, resize (gamma image, one-time
+  submits), the first wipe (melt image), the first debug-view press,
+  opening Save/Load, and PLAYPAL if purged. VkPipelineCache is load
+  time. None is measured yet.
   **Layman:** The game's speed wobbles instead of holding steady. Even at a good average frame rate, uneven frames read as stutter -- this is about making each frame take the same time as the last.
   Kind: perf.
 
