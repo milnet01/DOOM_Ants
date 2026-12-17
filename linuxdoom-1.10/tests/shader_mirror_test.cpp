@@ -27,7 +27,7 @@
 //     INVERSECOLORMAP (DOOM-0455 INV-2). A mismatch shows the wrong powerup, or
 //     none, in the 3D views.
 //   - DOOM-0693: the fog torch list's softening radius, pt_common.glsl's kTorchSoftR2
-//     against BuildFogLightGrid's kSoftR2 in r_vulkan.cpp. Both are written r * r and
+//     against FogLightBakeRows' kSoftR2 in r_vulkan.cpp. Both are written r * r and
 //     the scrape reads the first factor. A mismatch ranks the fog's torches by a
 //     different curve than the shader draws them with.
 //   - DOOM-0273 INV-10: the members of the RT push block (pathtrace.comp's PC

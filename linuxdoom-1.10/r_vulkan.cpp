@@ -416,6 +416,9 @@ extern "C" int stbi_write_png(const char* filename, int w, int h, int comp,
 // namespace would be a DIFFERENT function that is never defined.
 void UploadFogLightGrid(const std::vector<float>& grid, uint32_t cells);
 void BuildFogLightGrid();
+void StartFogLightBake(float dt);
+void ServiceFogLightBake(float dt);
+void CancelFogLightBake();
 void BuildSkyVis();         // DOOM-0651
 
 namespace {
@@ -4204,6 +4207,7 @@ void UploadSeepField(rb_seep_t* f)
     // bake on exactly the event that should arm it.
     g.fogLightArmed = false;
     g.fogLightStill = g.fogLightWait = 0.0f;
+    CancelFogLightBake();                // DOOM-0359: its rows read the field freed below
 
     // Ownership transfer: the previous level's field (and its geometry cache) goes here.
     // g.seepField never keeps a field this function has just called unusable -- not
@@ -4502,6 +4506,7 @@ void RecordSeepRefresh(VkCommandBuffer cb)
             // correct ones this block just computed.
             RB_FreeSeepField(g.seepField);
             g.seepField = sf;                    // ownership transfers; do NOT free sf
+            CancelFogLightBake();                // DOOM-0359: a sliced bake read the old field
             // The new field's zLo/zHi were built from live heights, so the clearance is
             // current: nothing is left for the clearance-only rebuild to do (DOOM-0669).
             g.clearanceDirty = false;
@@ -4572,13 +4577,14 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     // to the mapped grid and UploadFogLightGrid's vkUpdateDescriptorSets legal. Its
     // P_CheckSightTrace runs on the render thread between tics -- the same window
     // RB_BuildSeepField uses two blocks up.
+    ServiceFogLightBake(dt);                     // DOOM-0359: a sliced re-bake carries on
     if (g.fogLightArmed)
     {
         g.fogLightStill += dt;
         g.fogLightWait  += dt;
         if (g.fogLightStill >= kFogLightSettle)
         {
-            BuildFogLightGrid();                 // planes stopped: the bake that counts
+            StartFogLightBake(dt);               // planes stopped: the bake that counts
             g.fogLightArmed = false;
             g.fogLightStill = g.fogLightWait = 0.0f;
         }
@@ -10111,30 +10117,116 @@ void BuildSkyVis()
     fflush(stdout);
 }
 
-// Bake the per-cell torch list for the current level and upload it. Runs at level load,
-// and again from RecordSeepRefresh once moving planes settle (DOOM-0296), after both the seep field (which owns the grid and its per-cell geometry) and the static
-// emitter set exist. Safe to call with neither: it uploads an empty grid, and the shader's
-// reach == 0 test then skips every slot, so the fog is exactly its pre-L3 self.
-// It also marks the DOOM-0651 sky-visibility map stale (g.skyVisStale), so
-// RecordSeepRefresh rebakes that on the same triggers; the empty-grid return above does not.
-void BuildFogLightGrid()
+// DOOM-0359: one fog-light bake, kept between calls so the re-bake after a door can be
+// spread over frames. Spec DOOM-0011 4.4 gates one bake at 6 ms and says to slice it when
+// it is longer; E3M6 and MAP24 measured 9.5 and 7.7 ms. The level-load and cap-path bakes
+// still run it to the end in one call.
+struct FogLightBake
 {
+    bool                               active = false;   // a sliced bake is under way
+    int                                row    = 0;       // next seep-grid row to bake
+    int                                frames = 0;       // frames it has run on
+    double                             ms = 0.0;         // CPU time, all frames
+    double                             frameMs = 0.0, longestMs = 0.0;   // this frame's, worst frame's
+    std::vector<RbFogLight>            lights;
+    std::vector<std::vector<int>>      bins;             // light indices per bin of cells
+    int                                binW = 0;
+    std::vector<float>                 grid;
+    std::vector<std::pair<float, int>> cand;             // (unoccluded score, light index)
+    int    lit = 0, sightTests = 0, air = 0, candCells = 0;
+    double statMin = 0.0, statMed = 0.0, statMax = 0.0;
+};
+static FogLightBake s_fogBake;
+static const int    kFogLightBin = 8;                    // seep cells per light-bin side
+
+static void FogLightBakeTimed(double t0)
+{
+    const double ms = CpuNowMs() - t0;
+    s_fogBake.ms      += ms;
+    s_fogBake.frameMs += ms;
+}
+
+static void FogLightBakeEndFrame()
+{
+    s_fogBake.longestMs = std::max(s_fogBake.longestMs, s_fogBake.frameMs);
+    s_fogBake.frameMs   = 0.0;
+    s_fogBake.frames++;
+}
+
+// Starts a bake of the per-cell torch list for the current level: clusters the lights and
+// bins them. It needs the seep field (which owns the grid and its per-cell geometry) and
+// the static emitter set. Without them it uploads an empty grid and returns false; the
+// shader's reach == 0 test then skips every slot, so the fog is exactly its pre-L3 self.
+// Otherwise it marks the DOOM-0651 sky-visibility map stale (g.skyVisStale), so
+// RecordSeepRefresh rebakes that on the same triggers.
+static bool FogLightBakeBegin()
+{
+    s_fogBake = FogLightBake();
+    FogLightBake&    b = s_fogBake;
     const rb_seep_t* f = g.seepField;
     const uint32_t   cells = (f ? (uint32_t)(f->w * f->h) : 0u);
-    std::vector<float> grid;
 
     if (!g.rtEnabled || !f || cells == 0)
     {
-        UploadFogLightGrid(grid, cells);
-        return;
+        UploadFogLightGrid(b.grid, cells);
+        return false;
     }
 
     g.skyVisStale = true;   // DOOM-0651: same triggers; RecordSeepRefresh bakes it
 
-    const double t0     = CpuNowMs();
-    const auto   lights = ClusterStaticFogLights((int)g.staticWgt.size());
-    grid.assign((size_t)cells * RB_FOG_LIGHTS_PER_CELL * 8u, 0.0f);
+    const double t0 = CpuNowMs();
+    b.lights = ClusterStaticFogLights((int)g.staticWgt.size());
+    b.grid.assign((size_t)cells * RB_FOG_LIGHTS_PER_CELL * 8u, 0.0f);
+    // Intensity stats, and the MEDIAN is the load-bearing one: kTorchShaftStrength is set
+    // against a typical light, not the brightest. Tuning it against the maximum was tried
+    // first and left every ordinary wall panel about 17x too dim to see (measured on E1M1,
+    // where one lava-lit cluster is 83741 against a median of a few thousand).
+    if (!b.lights.empty())
+    {
+        std::vector<float> lums;
+        lums.reserve(b.lights.size());
+        for (size_t i = 0; i < b.lights.size(); i++)
+            lums.push_back(b.lights[i].lum);
+        std::sort(lums.begin(), lums.end());
+        b.statMin = lums.front();
+        b.statMed = lums[lums.size() / 2];
+        b.statMax = lums.back();
+    }
 
+    // DOOM-0359: bin the lights by the cells their reach covers, so a cell scores only the
+    // lights near it instead of every light on the map (E3M6: 499 lights over 7639 air
+    // cells, about a third of a door's re-bake). Exact: a light whose reach misses a
+    // cell's centre in XY misses it in 3D too, so score() was 0 for it. Each bin keeps
+    // its lights in index order, so a cell's candidates come out as the same sequence.
+    b.binW = (f->w + kFogLightBin - 1) / kFogLightBin;
+    const int binH = (f->h + kFogLightBin - 1) / kFogLightBin;
+    b.bins.resize((size_t)b.binW * binH);
+    auto cellSpan = [&](float centre, float reach, float origin, int n, int* lo, int* hi) {
+        *lo = std::max(0,     (int)std::floor((centre - reach - origin) / f->cell));
+        *hi = std::min(n - 1, (int)std::ceil ((centre + reach - origin) / f->cell));
+    };
+    for (size_t li = 0; li < b.lights.size(); li++)
+    {
+        int x0, x1, y0, y1;
+        cellSpan(b.lights[li].x, b.lights[li].reach, f->originX, f->w, &x0, &x1);
+        cellSpan(b.lights[li].y, b.lights[li].reach, f->originY, f->h, &y0, &y1);
+        if (x0 > x1 || y0 > y1)
+            continue;                            // its reach misses the grid
+        for (int by = y0 / kFogLightBin; by <= y1 / kFogLightBin; by++)
+            for (int bx = x0 / kFogLightBin; bx <= x1 / kFogLightBin; bx++)
+                b.bins[(size_t)by * b.binW + bx].push_back((int)li);
+    }
+
+    FogLightBakeTimed(t0);
+    return true;
+}
+
+// Bakes rows until the budget is spent; returns true once the last row is done.
+static bool FogLightBakeRows(double budgetMs)
+{
+    FogLightBake&    b  = s_fogBake;
+    const rb_seep_t* f  = g.seepField;
+    const double     t0 = CpuNowMs();
     // Ranking key, and it is deliberately the SAME curve the shader evaluates
     // (torchInscatter): the two lights that trade places at a cell boundary then contribute
     // equally there by construction, so the set changing between cells is a second-order
@@ -10148,119 +10240,166 @@ void BuildFogLightGrid()
         return L.lum * win * win / (d2 + kSoftR2);
     };
 
-    // Intensity stats, and the MEDIAN is the load-bearing one: kTorchShaftStrength is set
-    // against a typical light, not the brightest. Tuning it against the maximum was tried
-    // first and left every ordinary wall panel about 17x too dim to see (measured on E1M1,
-    // where one lava-lit cluster is 83741 against a median of a few thousand).
-    int    lit = 0, sightTests = 0, air = 0, candCells = 0;
-    double statMin = 0.0, statMed = 0.0, statMax = 0.0;
-    if (!lights.empty())
+    for (; b.row < f->h && CpuNowMs() - t0 < budgetMs; b.row++)
     {
-        std::vector<float> lums;
-        lums.reserve(lights.size());
-        for (size_t i = 0; i < lights.size(); i++)
-            lums.push_back(lights[i].lum);
-        std::sort(lums.begin(), lums.end());
-        statMin = lums.front();
-        statMed = lums[lums.size() / 2];
-        statMax = lums.back();
-    }
-
-    std::vector<std::pair<float, int>> cand;     // (unoccluded score, light index)
-    for (int iy = 0; iy < f->h; iy++)
-    for (int ix = 0; ix < f->w; ix++)
-    {
-        float fz, cz;
-        if (!RB_SeepCellAir(f, ix, iy, &fz, &cz))
-            continue;                            // wall, void or shut door: no air to light
-        air++;
-        const float cx = f->originX + ix * f->cell;
-        const float cy = f->originY + iy * f->cell;
-        // Test where the fog actually is, not where the light is: a knee-high indoor pool
-        // (kFogIndoorPool), clamped into this cell's own air column so a crawlspace does
-        // not put the sample inside its ceiling.
-        float tz = fz + RB_FOG_LIGHT_TESTZ;
-        if (tz > cz - 4.0f) tz = fz + 0.5f * (cz - fz);
-
-        cand.clear();
-        for (size_t li = 0; li < lights.size(); li++)
+        const int iy = b.row;
+        for (int ix = 0; ix < f->w; ix++)
         {
-            const RbFogLight& L = lights[li];
-            const float dx = L.x - cx, dy = L.y - cy, dz = L.z - tz;
-            const float d2 = dx * dx + dy * dy + dz * dz;
-            const float s  = score(L, d2);
-            if (s > 0.0f)
-                cand.emplace_back(s, (int)li);
-        }
-        if (!cand.empty()) candCells++;
-        if (cand.empty())
-            continue;
-        std::sort(cand.begin(), cand.end(),
-                  [](const std::pair<float,int>& a, const std::pair<float,int>& b) {
-                      return a.first > b.first;
-                  });
+            float fz, cz;
+            if (!RB_SeepCellAir(f, ix, iy, &fz, &cz))
+                continue;                            // wall, void or shut door: no air to light
+            b.air++;
+            const float cx = f->originX + ix * f->cell;
+            const float cy = f->originY + iy * f->cell;
+            // Test where the fog actually is, not where the light is: a knee-high indoor pool
+            // (kFogIndoorPool), clamped into this cell's own air column so a crawlspace does
+            // not put the sample inside its ceiling.
+            float tz = fz + RB_FOG_LIGHT_TESTZ;
+            if (tz > cz - 4.0f) tz = fz + 0.5f * (cz - fz);
 
-        // Sight-test the best few and keep the first RB_FOG_LIGHTS_PER_CELL that any part
-        // of this cell can actually see. Ranking before testing is what bounds the bake:
-        // a map with hundreds of emitters pays the same handful of BSP walks per cell as
-        // one with a dozen.
-        // World units to 16.16 fixed. Clamped first: a sub-sample offset past the map's
-        // +X/+Y edge can exceed 32767, and the unclamped cast overflows int -- undefined,
-        // and in practice INT_MIN, a garbage trace origin (DOOM-0411).
-        auto toFixed = [](float v) {
-            return (int)(std::min(std::max(v, -32767.0f), 32767.0f) * 65536.0f);
-        };
-        const int probes = (int)std::min((size_t)RB_FOG_LIGHT_PROBES, cand.size());
-        uint32_t  kept   = 0;
-        float*    slot   = &grid[((size_t)iy * f->w + ix) * RB_FOG_LIGHTS_PER_CELL * 8u];
-        for (int c = 0; c < probes && kept < RB_FOG_LIGHTS_PER_CELL; c++)
-        {
-            const RbFogLight& L = lights[(size_t)cand[(size_t)c].second];
-            int seen = 0;
-            for (int sy = 0; sy < RB_FOG_LIGHT_SUBS; sy++)
-            for (int sx = 0; sx < RB_FOG_LIGHT_SUBS; sx++)
+            b.cand.clear();
+            for (const int li : b.bins[(size_t)(iy / kFogLightBin) * b.binW + ix / kFogLightBin])
             {
-                // Sub-lattice inside the cell, at the quarter points. A sample that lands
-                // inside a wall simply fails the trace, which is what grades the edge.
-                const float ox = ((sx + 0.5f) / RB_FOG_LIGHT_SUBS - 0.5f) * f->cell;
-                const float oy = ((sy + 0.5f) / RB_FOG_LIGHT_SUBS - 0.5f) * f->cell;
-                sightTests++;
-                if (P_CheckSightTrace(toFixed(cx + ox), toFixed(cy + oy), toFixed(tz),
-                                      toFixed(L.x), toFixed(L.y),
-                                      toFixed(L.z - 8.0f), toFixed(L.z + 8.0f)))
-                    seen++;
+                const RbFogLight& L = b.lights[(size_t)li];
+                const float dx = L.x - cx, dy = L.y - cy, dz = L.z - tz;
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                const float s  = score(L, d2);
+                if (s > 0.0f)
+                    b.cand.emplace_back(s, li);
             }
-            if (!seen)
+            if (!b.cand.empty()) b.candCells++;
+            if (b.cand.empty())
                 continue;
-            const float vis = (float)seen / (float)(RB_FOG_LIGHT_SUBS * RB_FOG_LIGHT_SUBS);
-            float* e = slot + kept * 8u;
-            e[0] = L.x;  e[1] = L.y;  e[2] = L.z;  e[3] = L.reach;
-            e[4] = L.r;  e[5] = L.gr; e[6] = L.b;  e[7] = vis;
-            kept++;
-        }
-        if (kept)
-            lit++;
-    }
+            std::sort(b.cand.begin(), b.cand.end(),
+                      [](const std::pair<float,int>& p, const std::pair<float,int>& q) {
+                          return p.first > q.first;
+                      });
 
+            // Sight-test the best few and keep the first RB_FOG_LIGHTS_PER_CELL that any part
+            // of this cell can actually see. Ranking before testing is what bounds the bake:
+            // a map with hundreds of emitters pays the same handful of BSP walks per cell as
+            // one with a dozen.
+            // World units to 16.16 fixed. Clamped first: a sub-sample offset past the map's
+            // +X/+Y edge can exceed 32767, and the unclamped cast overflows int -- undefined,
+            // and in practice INT_MIN, a garbage trace origin (DOOM-0411).
+            auto toFixed = [](float v) {
+                return (int)(std::min(std::max(v, -32767.0f), 32767.0f) * 65536.0f);
+            };
+            const int probes = (int)std::min((size_t)RB_FOG_LIGHT_PROBES, b.cand.size());
+            uint32_t  kept   = 0;
+            float*    slot   = &b.grid[((size_t)iy * f->w + ix) * RB_FOG_LIGHTS_PER_CELL * 8u];
+            for (int c = 0; c < probes && kept < RB_FOG_LIGHTS_PER_CELL; c++)
+            {
+                const RbFogLight& L = b.lights[(size_t)b.cand[(size_t)c].second];
+                int seen = 0;
+                for (int sy = 0; sy < RB_FOG_LIGHT_SUBS; sy++)
+                for (int sx = 0; sx < RB_FOG_LIGHT_SUBS; sx++)
+                {
+                    // Sub-lattice inside the cell, at the quarter points. A sample that lands
+                    // inside a wall simply fails the trace, which is what grades the edge.
+                    const float ox = ((sx + 0.5f) / RB_FOG_LIGHT_SUBS - 0.5f) * f->cell;
+                    const float oy = ((sy + 0.5f) / RB_FOG_LIGHT_SUBS - 0.5f) * f->cell;
+                    b.sightTests++;
+                    if (P_CheckSightTrace(toFixed(cx + ox), toFixed(cy + oy), toFixed(tz),
+                                          toFixed(L.x), toFixed(L.y),
+                                          toFixed(L.z - 8.0f), toFixed(L.z + 8.0f)))
+                        seen++;
+                }
+                if (!seen)
+                    continue;
+                const float vis = (float)seen / (float)(RB_FOG_LIGHT_SUBS * RB_FOG_LIGHT_SUBS);
+                float* e = slot + kept * 8u;
+                e[0] = L.x;  e[1] = L.y;  e[2] = L.z;  e[3] = L.reach;
+                e[4] = L.r;  e[5] = L.gr; e[6] = L.b;  e[7] = vis;
+                kept++;
+            }
+            if (kept)
+                b.lit++;
+        }
+    }
+    FogLightBakeTimed(t0);
+    return b.row >= f->h;
+}
+
+// Uploads the finished grid and prints the bake's line.
+static void FogLightBakeFinish()
+{
+    FogLightBake&  b     = s_fogBake;
+    const uint32_t cells = (uint32_t)(g.seepField->w * g.seepField->h);
+    const double   t0    = CpuNowMs();
     // DOOM-0296: the upload is inside the measurement, not after it. At level load the
     // distinction never mattered; once this runs per settled door it does -- the memset and
     // the ~225 KB memcpy into host-coherent (write-combined) memory are part of the hitch a
     // player feels, and quoting the bake alone would be a partial number presented as the
-    // event cost. Spec DOOM-0011 4.4 gates the figure below at <= 6 ms.
-    UploadFogLightGrid(grid, cells);
-    const double ms = CpuNowMs() - t0;
+    // event cost. Spec DOOM-0011 4.4 gates the longest frame at <= 6 ms.
+    UploadFogLightGrid(b.grid, cells);
+    FogLightBakeTimed(t0);
+    FogLightBakeEndFrame();
     // The counts are the cheap proof the bake did what it claims. "0 lit cells" with a
     // non-zero light count means the sight test is rejecting everything (a bad z, or a
     // grid/world transform mismatch) — which on screen looks exactly like L3 not being
     // wired in at all, and would otherwise be indistinguishable from it.
     printf("RB_Vulkan: DOOM-0011 L3 fog lights — %u emitter tris -> %u clustered lights "
-           "(intensity %.0f / %.0f med / %.0f), %d air / %d with a candidate / %d lit of %u cells, %d sight tests (%.1f ms, bake+upload).\n",
-           (uint32_t)g.staticWgt.size(), (uint32_t)lights.size(),
-           statMin, statMed, statMax, air, candCells, lit, cells, sightTests, ms);
+           "(intensity %.0f / %.0f med / %.0f), %d air / %d with a candidate / %d lit of %u cells, %d sight tests (%.1f ms, bake+upload; %d frame%s, longest %.1f ms).\n",
+           (uint32_t)g.staticWgt.size(), (uint32_t)b.lights.size(),
+           b.statMin, b.statMed, b.statMax, b.air, b.candCells, b.lit, cells, b.sightTests,
+           b.ms, b.frames, b.frames == 1 ? "" : "s", b.longestMs);
     fflush(stdout);
-
+    s_fogBake = FogLightBake();                  // frees the bake's buffers
 }
 
+void CancelFogLightBake()
+{
+    s_fogBake = FogLightBake();
+}
+
+// Runs a whole bake in one call: level load, and the cap path for a mover that never
+// settles. A sliced bake still under way is dropped.
+void BuildFogLightGrid()
+{
+    if (!FogLightBakeBegin())
+        return;
+    FogLightBakeRows(HUGE_VAL);
+    FogLightBakeFinish();
+}
+
+// DOOM-0359: a frame's row budget is a tenth of the last frame, between 2 and 5 ms. The
+// last frame also uploads the grid (under 1 ms), so no frame passes the spec's 6 ms gate;
+// a fast frame loses little, and a slow traced frame (~80 ms) finishes E3M6 in two.
+static double FogLightSliceMs(float dt)
+{
+    return std::min(5.0, std::max(2.0, 100.0 * dt));
+}
+
+// The re-bake after the planes settle, spread over frames when it is long.
+void StartFogLightBake(float dt)
+{
+    if (!FogLightBakeBegin())
+        return;
+    s_fogBake.active = true;
+    if (FogLightBakeRows(FogLightSliceMs(dt) - s_fogBake.ms))
+        FogLightBakeFinish();
+    else
+        FogLightBakeEndFrame();
+}
+
+// Each frame: carry a sliced bake on. A plane that moved since it began has made its rows
+// stale (and a re-flood may have swapped g.seepField), so it is dropped; the settle path
+// starts over once the planes stop.
+void ServiceFogLightBake(float dt)
+{
+    if (!s_fogBake.active)
+        return;
+    if (g.fogLightArmed)
+    {
+        CancelFogLightBake();
+        return;
+    }
+    if (FogLightBakeRows(FogLightSliceMs(dt)))
+        FogLightBakeFinish();
+    else
+        FogLightBakeEndFrame();
+}
 
 // Make this command buffer's earlier device writes visible to the host, for a buffer
 // the CPU maps and reads once the submit has been waited on. The wait is not enough on
@@ -14547,6 +14686,7 @@ extern "C" void RB_Vulkan_Shutdown(void)
         // it goes here beside the image it feeds.
         RB_FreeSeepField(g.seepField);
         g.seepField = nullptr;
+        CancelFogLightBake();                // DOOM-0359: a sliced bake read that field
         // INV-6 verify accumulator + readback (step 4d).
         if (g.rtAccumView)  vkDestroyImageView(g.device, g.rtAccumView, nullptr);
         if (g.rtAccum)      vkDestroyImage(g.device, g.rtAccum, nullptr);
