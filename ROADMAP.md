@@ -17191,8 +17191,11 @@ defect visible before a player finds it.
   Kind: investigate.
   Source: DOOM-0704 helper, 2026-12-12.
 
-- 📋 [DOOM-0750] **Rebuild the shaders and r_vulkan.o when glslc itself changes.**
+- ✅ [DOOM-0750] **Rebuild the shaders and r_vulkan.o when glslc itself changes.**
   The Makefile tracks shader sources and includes, not the compiler. A glslc upgrade (shaderc 2026.4 to 2026.5 on 2026-12-14) leaves every .spv.h and r_vulkan.o as they were, so the build ships the old SPIR-V, and DOOM_GLSLC_VERSION, the -svgfdump stamp ExperiRays' exact parity match reads, is stale until something else rebuilds r_vulkan.o. If only r_vulkan.o rebuilds, the stamp names a compiler that did not build the shaders. Fix: a stamp file holding `glslc --version` that the shader headers and r_vulkan.o depend on, rewritten only when its contents change. Worked around today with make -B on linux/rb_shaders.o and linux/r_vulkan.o.
+  Shipped: shaders/glslc.version stamp, rewritten only on a version
+  change; the shader headers and r_vulkan.o depend on it. Proved with a
+  glslc shim reporting another version.
   **Layman:** After the shader compiler is updated, a normal build keeps the old compiled shaders, and a debug capture can name the new compiler for shaders the old one built.
   Kind: fix.
   Source: in-session-2026-12-14 (cap1214 re-capture).
