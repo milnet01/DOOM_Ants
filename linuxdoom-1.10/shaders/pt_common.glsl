@@ -454,6 +454,12 @@ float rayLift(vec3 p)
 // BuildNeeCellLists in the layout nee_sampling.h describes (uint words, floats bit-cast).
 // Every name below MUST equal nee_sampling.h's (shader_mirror_test.cpp).
 layout(buffer_reference, scalar) readonly buffer NeeLists { uint w[]; };
+
+// DOOM-0722: the sprite lights' cell lists, after the emitCount sector words in EmitSec.
+// Layout and reasoning: nee_sampling.h (each name MUST equal its, shader_mirror_test.cpp).
+const uint  NEE_SPR_HDR_CELLS  = 0u;
+const uint  NEE_SPR_HDR_LIGHTS = 1u;
+const uint  NEE_SPR_HDR_WORDS  = 2u;
 const float NEE_GLOBAL_FRAC    = 0.1;
 const uint  NEE_HDR_CELLS      = 0u;
 const uint  NEE_HDR_EMITTERS   = 1u;
@@ -642,6 +648,34 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
     return Le * G * inv;                        // unshadowed estimate (pre-BRDF)
 }
 
+// DOOM-0722: the tail's draw from the sprite lights' table at s[tab, tab + 2n): a sprite light
+// (counted from omniStart) by power, pdfSel its chance. nee_spr_pick mirrors it for the tests.
+uint neePickOmni(EmitSec emitSec, uint tab, uint n, float u01, out float pdfSel)
+{
+    uint a = 0u, b = n - 1u;
+    while (a < b)
+    {
+        uint mid = (a + b) >> 1;
+        if (uintBitsToFloat(emitSec.s[tab + 2u * mid]) < u01) a = mid + 1u;
+        else                                                  b = mid;
+    }
+    pdfSel = uintBitsToFloat(emitSec.s[tab + 2u * a + 1u]);
+    return a;
+}
+
+// DOOM-0722: whether a cell's ascending sprite list s[at, at + count) holds light i.
+bool sprListHas(EmitSec emitSec, uint at, uint count, uint i)
+{
+    uint a = 0u, b = count;
+    while (a < b)
+    {
+        uint m = (a + b) >> 1;
+        if (emitSec.s[at + m] < i) a = m + 1u;
+        else                       b = m;
+    }
+    return a < count && emitSec.s[at + a] == i;
+}
+
 // Shadow ray toward a sampled emitter point: true if a world-BLAS surface blocks it.
 // Opaque any-hit, terminate on first hit. tMax just short of the light so the emitter
 // face itself doesn't self-occlude. Cull mask 0x01 | 0x04 = the world BLAS and the sky
@@ -693,6 +727,7 @@ vec3 sampleEmitter(uint k, vec3 hitP, vec3 n, float pdfSel, uint omniStart, Emit
 // -> no cull); numSectors is the REJECT matrix dimension (0 = cull off). emitSec +
 // reject are the cull buffers. They gate ONLY the omnidirectional sprite loop below;
 // the GI bake passes numSectors 0 (its omni loop is empty, omniStart == emitCount).
+// DOOM-0722: emitSec also carries the sprite lights' cell lists, read at neeCell.
 // DOOM-0653: nee and neeCell are the traced view's cell lists and the hit's cell, which
 // the static pick mixes in (neePickStatic); the bake passes neeCell -1, the global pick.
 // DOOM-0103: `spec` receives the specular sum, kept apart from the returned matte light
@@ -700,6 +735,55 @@ vec3 sampleEmitter(uint k, vec3 hitP, vec3 n, float pdfSel, uint omniStart, Emit
 // surface's roughness, f0 its specF0 (DOOM-0517); specSet and ctrlFlags go to specOn.
 // The bake passes v = 0 and specSet 0, so it adds none (INV-2). A metal's caller passes
 // albedo times (1 - metal), so a metal casts no matte light.
+// DOOM-0120 RIS: sprite light k as one candidate of the reservoir (sel*, wsum), its estimate
+// scaled by `scale`: 1 for a light weighed outright, 1 / its chance for DOOM-0722's tail draw.
+// Unbiased for any scale, since a candidate's target is scaled with its estimate.
+void risSprite(uint k, float scale, vec3 hitP, vec3 n, vec3 albedo, uint omniStart,
+               Emitters emit, uint hitSec, uint numSectors, EmitSec emitSec, Reject reject,
+               vec3 f0, uint specSet, uint ctrlFlags, inout vec3 selRefl, inout vec3 selC,
+               inout vec3 selWi, inout float selDist, inout float selTgt, inout float selScale,
+               inout float wsum, inout uint seed)
+{
+    // DOOM-0119 REJECT-lump cull: drop a sprite whose sector is provably
+    // invisible from this hit's sector before it ever enters the candidate pool
+    // — exact + free. Bypassed when either sector is unknown (a static centroid
+    // on a linedef, or a sprite hit) or the level carries no REJECT data.
+    if (numSectors > 0u && hitSec < numSectors)
+    {
+        uint es = emitSec.s[k];
+        if (es < numSectors)
+        {
+            uint pnum    = hitSec * numSectors + es;
+            uint bytenum = pnum >> 3u;
+            uint byteval = (reject.w[bytenum >> 2u] >> ((bytenum & 3u) * 8u)) & 0xFFu;
+            if ((byteval & (1u << (pnum & 7u))) != 0u)
+                return;                           // not visible -> not a candidate
+        }
+    }
+    vec3  wi; float dist;
+    vec3  c = emitterContribUnshadowed(k, hitP, n, 1.0, omniStart, emit, wi, dist, seed);
+    // Per-light firefly clamp BEFORE resampling — mirrors the old per-sprite
+    // min(rad, FIREFLY_MAX). The RIS sum of pre-clamped lights then needs no
+    // second clamp, so a torch-lit room stays as bright as the old loop while a
+    // degenerate near-light can't blow up the reservoir weight.
+    vec3  refl   = min(albedo * (1.0 / PI) * c, vec3(FIREFLY_MAX));
+    // DOOM-0103 §4.2: a cheap stand-in for the highlight, lit like a matte surface
+    // of colour f0. Without it a fully metal surface (no matte part) picks no light
+    // at all. The real lobe is evaluated for the survivor only: one GGX per pixel
+    // per light costs too much (+1 ms megakernel, 1920x1200 traced, 2026-11-05).
+    vec3  sguess = specOn(specSet, ctrlFlags)
+                 ? min(f0 * (1.0 / PI) * c, vec3(FIREFLY_MAX)) : vec3(0.0);
+    // VALUE target (max channel, matching the brightness convention), so a
+    // saturated light can't over-weight.
+    float tgt    = risTarget(refl, sguess) * scale;
+    if (tgt <= 0.0) return;
+    wsum += tgt;
+    if (rnd(seed) * wsum < tgt)                   // weighted reservoir: keep w.p. tgt/wsum
+    {
+        selRefl = refl; selC = c; selWi = wi; selDist = dist; selTgt = tgt; selScale = scale;
+    }
+}
+
 vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
                   uint omniStart, Emitters emit, MatEmis matEmis, uint nSamples,
                   bool addEmission, float emisMask, uint hitSec, uint numSectors,
@@ -771,56 +855,50 @@ vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
         vec3  selRefl = vec3(0.0);     // survivor's clamped UNSHADOWED reflected radiance
         vec3  selC    = vec3(0.0);     // survivor's unshadowed incident estimate (DOOM-0103)
         vec3  selWi   = vec3(0.0);
-        float selDist = 0.0, selTgt = 0.0, wsum = 0.0;
-        for (uint k = omniStart; k < emitCount; k++)
+        float selDist = 0.0, selTgt = 0.0, selScale = 1.0, wsum = 0.0;
+        // DOOM-0722: with a list for the hit's cell, weigh the cell's sprite lights and one
+        // tail draw over all of them (nee_sampling.h); without one, every sprite light.
+        uint sprN = emitCount - omniStart, sprTab = emitCount + NEE_SPR_HDR_WORDS;
+        uint sprAt = 0u, sprCount = sprN;
+        bool listed = false;
+        if (neeCell >= 0 && sprN > 0u && any(notEqual(uvec2(emitSec), uvec2(0u))))
         {
-            // DOOM-0119 REJECT-lump cull: drop a sprite whose sector is provably
-            // invisible from this hit's sector before it ever enters the candidate pool
-            // — exact + free. Bypassed when either sector is unknown (a static centroid
-            // on a linedef, or a sprite hit) or the level carries no REJECT data.
-            if (numSectors > 0u && hitSec < numSectors)
+            uint cells = emitSec.s[emitCount + NEE_SPR_HDR_CELLS];
+            if (uint(neeCell) < cells && emitSec.s[emitCount + NEE_SPR_HDR_LIGHTS] == sprN)
             {
-                uint es = emitSec.s[k];
-                if (es < numSectors)
-                {
-                    uint pnum    = hitSec * numSectors + es;
-                    uint bytenum = pnum >> 3u;
-                    uint byteval = (reject.w[bytenum >> 2u] >> ((bytenum & 3u) * 8u)) & 0xFFu;
-                    if ((byteval & (1u << (pnum & 7u))) != 0u)
-                        continue;                 // not visible -> not a candidate
-                }
+                uint cellAt = sprTab + 2u * sprN;
+                uint c      = cellAt + 2u * uint(neeCell);
+                sprAt    = cellAt + 2u * cells + emitSec.s[c];
+                sprCount = emitSec.s[c + 1u];
+                listed   = true;
             }
-            vec3  wi; float dist;
-            vec3  c = emitterContribUnshadowed(k, hitP, n, 1.0, omniStart, emit, wi, dist, seed);
-            // Per-light firefly clamp BEFORE resampling — mirrors the old per-sprite
-            // min(rad, FIREFLY_MAX). The RIS sum of pre-clamped lights then needs no
-            // second clamp, so a torch-lit room stays as bright as the old loop while a
-            // degenerate near-light can't blow up the reservoir weight.
-            vec3  refl   = min(albedo * (1.0 / PI) * c, vec3(FIREFLY_MAX));
-            // DOOM-0103 §4.2: a cheap stand-in for the highlight, lit like a matte surface
-            // of colour f0. Without it a fully metal surface (no matte part) picks no light
-            // at all. The real lobe is evaluated for the survivor only: one GGX per pixel
-            // per light costs too much (+1 ms megakernel, 1920x1200 traced, 2026-11-05).
-            vec3  sguess = specOn(specSet, ctrlFlags)
-                         ? min(f0 * (1.0 / PI) * c, vec3(FIREFLY_MAX)) : vec3(0.0);
-            // VALUE target (max channel, matching the brightness convention), so a
-            // saturated light can't over-weight.
-            float tgt    = risTarget(refl, sguess);
-            if (tgt <= 0.0) continue;
-            wsum += tgt;
-            if (rnd(seed) * wsum < tgt)           // weighted reservoir: keep w.p. tgt/wsum
-            {
-                selRefl = refl; selC = c; selWi = wi; selDist = dist; selTgt = tgt;
-            }
+        }
+        for (uint i = 0u; i < sprCount; i++)
+        {
+            uint k = omniStart + (listed ? emitSec.s[sprAt + i] : i);
+            risSprite(k, 1.0, hitP, n, albedo, omniStart, emit, hitSec, numSectors, emitSec,
+                      reject, f0, specSet, ctrlFlags, selRefl, selC, selWi, selDist, selTgt,
+                      selScale, wsum, seed);
+        }
+        if (listed && sprCount < sprN)
+        {
+            float pj;
+            uint  i = neePickOmni(emitSec, sprTab, sprN, rnd(seed), pj);
+            if (pj > 0.0 && !sprListHas(emitSec, sprAt, sprCount, i))
+                risSprite(omniStart + i, 1.0 / pj, hitP, n, albedo, omniStart, emit, hitSec, numSectors,
+                          emitSec, reject, f0, specSet, ctrlFlags, selRefl, selC, selWi,
+                          selDist, selTgt, selScale, wsum, seed);
         }
         // One shadow ray to the survivor; reweight by wsum/selTgt so E[estimate] equals
         // the per-light-clamped sum  Σ_k (refl_k + spec_k)·V_k  exactly. That holds for
         // any target that is above 0 wherever a light adds matte or highlight; f0 is never
         // 0, so sguess is above 0 wherever the lobe is on and the light reaches the surface.
+        // selScale is the survivor's own (1, or the tail's 1 / chance), as its target has it.
         if (selTgt > 0.0 && !occluded(hitP, n, selWi, selDist)) {
-            L += selRefl * (wsum / selTgt);
+            float wgt = selScale * wsum / selTgt;
+            L += selRefl * wgt;
             if (specOn(specSet, ctrlFlags))
-                spec += min(specBrdf(n, v, selWi, rough, f0) * selC, vec3(FIREFLY_MAX)) * (wsum / selTgt);
+                spec += min(specBrdf(n, v, selWi, rough, f0) * selC, vec3(FIREFLY_MAX)) * wgt;
         }
     }
     return L;

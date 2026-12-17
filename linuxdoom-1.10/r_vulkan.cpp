@@ -1340,6 +1340,7 @@ struct VulkanState
     VkBuffer       emitSecBuf    = VK_NULL_HANDLE;
     VkDeviceMemory emitSecMem    = VK_NULL_HANDLE;
     void*          emitSecMapped = nullptr;
+    uint32_t       emitSecWords  = 0;            // its size: emitCap sectors + kSprListWords (DOOM-0722)
     uint32_t       numSectors    = 0;            // REJECT matrix dimension (0 = cull off)
 
     // DOOM-0652: the rasterised view's light grid (RT-off raster). lightBuf is a
@@ -8495,6 +8496,8 @@ extern "C" void RB_Vulkan_SetWipe(const int* cols, int ncols, int rows)
 // set, and write the 14-float records into the persistently-mapped emitter buffer.
 // Sets g.emitCount. dynEmit/dynWgt may be null (static-only, e.g. the level-load
 // fill the GI bake reads). Host-coherent + the frame fence makes the write safe.
+static void WriteSpriteLists(const std::vector<float>* dynEmit, const std::vector<float>* dynWgt);
+
 void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float>* dynWgt,
                       const std::vector<uint32_t>* dynSec = nullptr)
 {
@@ -8524,6 +8527,7 @@ void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float
             const int di = i - staticN;
             es[i] = (dynSec && di < (int)dynSec->size()) ? (*dynSec)[di] : 0xFFFFFFFFu;
         }
+        WriteSpriteLists(dynEmit, dynWgt);
     }
 }
 
@@ -8566,6 +8570,82 @@ static const float    RASTER_PICKUP_LIGHT_REACH       = 96.0f;
 // floor and walls within this distance, so the light can be seen to come from it. E1M1's
 // floor lamps stand 16 units from their walls. Stored negative: see dynReach below.
 static const float    RASTER_LAMP_POOL_REACH          = 160.0f;
+
+// DOOM-0722: room for the sprite lights' lists after the sector words: the tail's table, two
+// words per cell, and the kept entries; a frame whose lists do not fit goes without them.
+static const uint32_t kSprListWords = 1u << 20;
+
+// DOOM-0722: list this frame's sprite lights by grid cell (nee_sampling.h) after the
+// emitCount sector words FinalizeEmitters just wrote, with the tail's table over them.
+// dynEmit/dynWgt are its sprite records, [omniStart, emitCount) in the merged set. Header 0
+// cells, when there is nothing to list or no room, sends the shader back to weighing every
+// sprite light.
+static void WriteSpriteLists(const std::vector<float>* dynEmit, const std::vector<float>* dynWgt)
+{
+    uint32_t*      es        = (uint32_t*)g.emitSecMapped;
+    const uint32_t n         = g.emitCount;
+    const uint32_t omniStart = (uint32_t)nee_omni_start((int)g.staticWgt.size(), (int)n);
+    const uint32_t nOmni     = n - omniStart;
+    if (n + NEE_SPR_HDR_WORDS > g.emitSecWords)
+        return;
+    es[n + NEE_SPR_HDR_CELLS]  = 0u;
+    es[n + NEE_SPR_HDR_LIGHTS] = nOmni;
+    const lgrid::Grid& gr = g.rasterGrid;
+    if (nOmni == 0u || !dynEmit || !dynWgt || dynWgt->size() < nOmni || gr.w <= 0 || gr.h <= 0)
+        return;
+
+    // Kept between frames, so a frame allocates nothing and clears only the cells it touched.
+    static std::vector<lgrid::Light2D> L;
+    static std::vector<uint32_t> cells, idx, touched, packed, table;
+    static std::vector<float> cdf, pdf;
+    static const std::vector<uint32_t> noStatic;
+    lgrid::ClearDynLists(cells, touched);
+    L.clear();
+    for (uint32_t i = 0; i < nOmni; i++)
+    {
+        const float* r  = &(*dynEmit)[(size_t)i * NEE_EMIT_STRIDE];
+        const float  cx = (r[0] + r[3] + r[6]) * (1.0f / 3.0f);
+        const float  cy = (r[1] + r[4] + r[7]) * (1.0f / 3.0f);
+        // Reached from its nearest point, not its centre: add the triangle's xy size.
+        float rxy = 0.0f;
+        for (int v = 0; v < 3; v++)
+            rxy = std::max(rxy, std::hypot(r[v * 3] - cx, r[v * 3 + 1] - cy));
+        const float e1x = r[3] - r[0], e1y = r[4] - r[1], e1z = r[5] - r[2];
+        const float e2x = r[6] - r[0], e2y = r[7] - r[1], e2z = r[8] - r[2];
+        const float nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+        const float area = 0.5f * std::sqrt(nx * nx + ny * ny + nz * nz);
+        const float R = nee_sprite_range(std::max(r[9], std::max(r[10], r[11])) * area);
+        L.push_back(lgrid::Light2D{ cx, cy, R > 0.0f ? R + rxy : 0.0f });
+    }
+    lgrid::BuildDynLists(gr, L.data(), (int)nOmni, noStatic, NEE_SPR_CELL_LIGHTS, cells, idx,
+                         touched);
+    // Only the kept entries: an overflowing cell's cut ones stay behind in idx.
+    packed.clear();
+    for (uint32_t c : touched)
+    {
+        const uint32_t first = cells[2 * c], cnt = cells[2 * c + 1];
+        cells[2 * c] = (uint32_t)packed.size();
+        packed.insert(packed.end(), idx.begin() + first, idx.begin() + first + cnt);
+    }
+    const size_t tableAt = n + NEE_SPR_HDR_WORDS, cellAt = tableAt + 2u * (size_t)nOmni;
+    const size_t end     = cellAt + cells.size() + packed.size();
+    if (end > g.emitSecWords)
+    {
+        static bool told = false;
+        if (!told)
+            printf("RB_Vulkan: DOOM-0722 sprite-light lists need %zu words of %u; such a frame "
+                   "weighs every sprite light.\n", end, g.emitSecWords);
+        fflush(stdout);
+        told = true;
+        return;
+    }
+    table.resize(2u * (size_t)nOmni);
+    nee_spr_table(dynWgt->data(), (int)nOmni, cdf, pdf, table.data());
+    std::memcpy(&es[tableAt], table.data(), table.size() * sizeof(uint32_t));
+    std::memcpy(&es[cellAt], cells.data(), cells.size() * sizeof(uint32_t));
+    std::memcpy(&es[cellAt + cells.size()], packed.data(), packed.size() * sizeof(uint32_t));
+    es[n + NEE_SPR_HDR_CELLS] = (uint32_t)(cells.size() / 2u);
+}
 
 // DOOM-0084: one sprite or model-light triangle as an omni emitter record (14 floats) and
 // its power weight. False when it is no light: not flagged emissive, a billboard whose model
@@ -8928,6 +9008,7 @@ void BuildEmitterList()
     if (g.emitSecBuf) { vkDestroyBuffer(g.device, g.emitSecBuf, nullptr); g.emitSecBuf = VK_NULL_HANDLE; }
     if (g.emitSecMem) { vkFreeMemory(g.device, g.emitSecMem, nullptr);    g.emitSecMem = VK_NULL_HANDLE; }
     g.emitSecMapped = nullptr;
+    g.emitSecWords  = 0;
     g.emitMapped = nullptr;
     g.emitCount  = 0;
     g.emitCap    = 0;
@@ -8964,7 +9045,9 @@ void BuildEmitterList()
     // DOOM-0119: parallel per-emitter sector buffer (host-visible, same record cap),
     // refilled by FinalizeEmitters each frame. One uint per emitter record. Created
     // before the static-only fill below so that fill tags the static set's sentinels.
-    CreateRtBuffer((VkDeviceSize)g.emitCap * sizeof(uint32_t),
+    // DOOM-0722: plus room for the sprite lights' cell lists (WriteSpriteLists).
+    g.emitSecWords = g.emitCap + kSprListWords;
+    CreateRtBuffer((VkDeviceSize)g.emitSecWords * sizeof(uint32_t),
                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                    &g.emitSecBuf, &g.emitSecMem);

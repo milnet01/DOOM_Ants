@@ -21,6 +21,11 @@
 // It also holds DOOM-0377: the static-light draw must be renormalised over the
 // static prefix of a merged (static + sprite) table (labels begin "DOOM-0377").
 //
+// DOOM-0722: the sprite lights' list-plus-tail estimate is unbiased: the cell's listed
+// lights counted outright, plus one tail draw (nee_pick_omni) that counts only an unlisted
+// light, over its chance, has the expected value of every sprite light summed (labels
+// begin "DOOM-0722").
+//
 // Build/run: `make test` (from linuxdoom-1.10/) runs this with the rest of the
 // suite; `make nee-test` builds and runs just this one for a fast iteration
 // loop. No WAD or GPU needed.
@@ -301,6 +306,72 @@ static void check_static_prefix(const char* name, const std::vector<float>& w, i
     check_near(psum, 1.0, 1e-4, msg);
 }
 
+// DOOM-0722. Integrates the shader's sprite estimate over a fine uniform grid of the tail's
+// u01: the listed lights' g counted outright, plus g(i)/pdfSel for the drawn light i where
+// the list lacks it. The tail draws from the sprite lights' own table (nee_spr_table, then
+// nee_spr_pick as the shader searches it). The mean must equal g summed over every sprite
+// light, whatever the list holds. Also: the draw stays among the sprite lights, every
+// light with weight can be drawn, its chances sum to 1, and the list search finds exactly
+// the listed lights.
+static void check_sprite_tail(const char* name, const std::vector<float>& w,
+                              const std::vector<double>& g, const std::vector<uint32_t>& list)
+{
+    const int n = (int)w.size();
+    std::vector<float> cdf, pdf;
+    std::vector<uint32_t> tab(2u * (size_t)n);
+    nee_spr_table(w.data(), n, cdf, pdf, tab.data());
+
+    double want = 0.0, listedSum = 0.0;
+    int searchWrong = 0;
+    for (int i = 0; i < n; i++)
+    {
+        want += g[i];
+        bool inList = false;
+        for (uint32_t l : list) inList = inList || l == (uint32_t)i;
+        if (inList) listedSum += g[i];
+        if (nee_spr_listed(list.data(), (uint32_t)list.size(), (uint32_t)i) != inList) searchWrong++;
+    }
+    char msg[256];
+    std::snprintf(msg, sizeof msg, "DOOM-0722 [%s]: the list search misjudged %d light(s)", name, searchWrong);
+    check_eq_int(searchWrong, 0, msg);
+
+    const int N = 200000;
+    double sum = 0.0;
+    int outOfRange = 0;
+    std::vector<float> selPdf(n, -1.0f);
+    for (int s = 0; s < N; s++)
+    {
+        const float u = ((float)s + 0.5f) / (float)N;
+        float ps = 0.0f;
+        const int i = nee_spr_pick(tab.data(), n, u, &ps);
+        if (i < 0 || i >= n) { outOfRange++; continue; }
+        selPdf[i] = ps;
+        double est = listedSum;
+        if (ps > 0.0f && !nee_spr_listed(list.data(), (uint32_t)list.size(), (uint32_t)i))
+            est += g[i] / (double)ps;
+        sum += est;
+    }
+    const double mean = sum / N;
+    std::snprintf(msg, sizeof msg,
+                  "DOOM-0722 [%s]: mean of the list-plus-tail estimate = %.4f, expected %.4f (every sprite light)",
+                  name, mean, want);
+    check_near(mean, want, 0.005 * want, msg);
+    std::snprintf(msg, sizeof msg, "DOOM-0722 [%s]: %d tail draws fell outside the sprite lights", name, outOfRange);
+    check_eq_int(outOfRange, 0, msg);
+
+    double psum = 0.0;
+    int unreached = 0;
+    for (int i = 0; i < n; i++)
+    {
+        psum += selPdf[i] > 0.0f ? selPdf[i] : 0.0f;
+        if (w[i] > 0.0f && !(selPdf[i] > 0.0f)) unreached++;
+    }
+    std::snprintf(msg, sizeof msg, "DOOM-0722 [%s]: the tail's chances sum to %.4f, expected 1", name, psum);
+    check_near(psum, 1.0, 1e-4, msg);
+    std::snprintf(msg, sizeof msg, "DOOM-0722 [%s]: %d light(s) with weight the tail never drew", name, unreached);
+    check_eq_int(unreached, 0, msg);
+}
+
 // DOOM-0653: a synthetic static set of 7 emitters in 3 clusters (one emitter has none)
 // plus one sprite light, on a 3x1 grid. Cell 0 cannot see cluster 2, cell 1 sees all,
 // cell 2 sees none (an empty list).
@@ -488,6 +559,19 @@ int main()
         check_static_prefix("static{1,2,3}, no omni (regression guard)", { 1.0f, 2.0f, 3.0f }, 3, g);
         // tiny static share: the over-count factor is huge here.
         check_static_prefix("static{1,1} + omni{998}", { 1.0f, 1.0f, 998.0f }, 2, { 5.0, 7.0 });
+    }
+
+    std::printf("- sprite lights: listed plus one tail draw (DOOM-0722)\n");
+    {
+        // Five sprite lights; g is uncorrelated with the power.
+        const std::vector<float>  w = { 4.0f, 1.0f, 8.0f, 2.0f, 5.0f };
+        const std::vector<double> g = { 3.0, 9.0, 1.0, 7.0, 2.0 };
+        check_sprite_tail("some listed", w, g, { 1u, 3u });
+        check_sprite_tail("none listed", w, g, {});
+        check_sprite_tail("all but one listed", w, g, { 0u, 1u, 2u, 4u });
+        // A weak light beside strong ones: in the merged table its interval could round
+        // to nothing; in the sprite lights' own it keeps a chance.
+        check_sprite_tail("one weak light", { 1000.0f, 0.01f, 1000.0f }, { 1.0, 0.5, 1.0 }, { 0u });
     }
 
     std::printf("- per-cell mixture pick (DOOM-0653)\n");

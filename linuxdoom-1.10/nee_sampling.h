@@ -23,6 +23,7 @@
 #ifndef NEE_SAMPLING_H
 #define NEE_SAMPLING_H
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -287,6 +288,90 @@ static inline int nee_omni_start(int staticN, int mergedN)
     if (mergedN < 0) mergedN = 0;
     if (staticN < 0) staticN = 0;
     return staticN < mergedN ? staticN : mergedN;
+}
+
+// ---------------------------------------------------------------------------------------
+// DOOM-0722: the traced view's sprite-light cell lists. shadeSurface's RIS weighed every
+// sprite light at every pixel. With a list for the hit's cell it weighs the cell's lights,
+// then ONE tail candidate: a sprite light drawn by power over all of them (nee_pick_omni),
+// which counts only where the cell's list lacks it, scaled by 1 / its chance. The tail's
+// expected value is the sum over the unlisted lights, so the estimate is unbiased whatever
+// a list leaves out: a light past its range, or cut from a full cell, costs noise, never
+// light. No list (the GI bake, or a frame whose lists did not fit) weighs every light.
+//
+// The lists follow the emitCount sector words in the per-emitter sector buffer (EmitSec):
+//   header   NEE_SPR_HDR_WORDS words, named below
+//   table    two per sprite light, floats bit-cast: the tail's cdf and pdf (nee_spr_table)
+//   cells    two per cell of the seep grid: first entry, count
+//   entries  sprite-light index counted from omniStart, ascending within a cell
+// The tail draws from a table over the sprite lights alone, not from the merged one: there
+// a weak sprite light's interval can round to nothing next to the static set's.
+// Each NEE_SPR_HDR_* name MUST equal pt_common.glsl's (shader_mirror_test.cpp).
+static const uint32_t NEE_SPR_HDR_CELLS  = 0;   // cell count; 0 = no lists this frame
+static const uint32_t NEE_SPR_HDR_LIGHTS = 1;   // the sprite-light count the lists index
+static const uint32_t NEE_SPR_HDR_WORDS  = 2;
+// A sprite light is listed where its brightest possible reflection, its brightest channel
+// times its area over pi d^2, is at least this, and no further than the cap.
+static const float    NEE_SPR_CUTOFF     = 0.01f;
+static const float    NEE_SPR_MAXRANGE   = 1024.0f;
+// Lights listed per cell; a fuller cell keeps the nearest and the tail reaches the rest.
+static const uint32_t NEE_SPR_CELL_LIGHTS = 64;
+
+// How far a sprite light is listed (world units), before its own size; w is its brightest
+// channel times its area, the RIS target's convention.
+static inline float nee_sprite_range(float w)
+{
+    if (!(w > 0.0f)) return 0.0f;
+    const float R = std::sqrt(w / (3.14159265f * NEE_SPR_CUTOFF));
+    return R < NEE_SPR_MAXRANGE ? R : NEE_SPR_MAXRANGE;
+}
+
+// The tail's table: the sprite lights' power weights w[0..n) as 2n words, each light's cdf
+// and pdf bit-cast (nee_build_cdf's, so pdf is the width its draw really has).
+static inline void nee_spr_table(const float* w, int n, std::vector<float>& cdf,
+                                 std::vector<float>& pdf, uint32_t* out)
+{
+    cdf.assign((size_t)n, 0.0f);
+    pdf.assign((size_t)n, 0.0f);
+    nee_build_cdf(w, n, cdf.data(), pdf.data());
+    for (int i = 0; i < n; i++)
+    {
+        std::memcpy(&out[2 * i],     &cdf[(size_t)i], sizeof(float));
+        std::memcpy(&out[2 * i + 1], &pdf[(size_t)i], sizeof(float));
+    }
+}
+
+// The tail's draw, as pt_common.glsl's neePickOmni makes it from that table: nee_pick's
+// search over the n cdf words, u01 uniform in [0,1); *pdfSel the light's chance. A light
+// under one float step of the sprite lights' total has pdf 0, and the caller skips it.
+// PRECONDITION: n >= 1.
+static inline int nee_spr_pick(const uint32_t* tab, int n, float u01, float* pdfSel)
+{
+    int lo = 0, hi = n - 1;
+    while (lo < hi)
+    {
+        const int mid = (lo + hi) >> 1;
+        float c;
+        std::memcpy(&c, &tab[2 * mid], sizeof c);
+        if (c < u01) lo = mid + 1;
+        else         hi = mid;
+    }
+    std::memcpy(pdfSel, &tab[2 * lo + 1], sizeof(float));
+    return lo;
+}
+
+// Whether a cell's ascending list l[0..count) holds sprite light i, as pt_common.glsl's
+// sprListHas searches it.
+static inline bool nee_spr_listed(const uint32_t* l, uint32_t count, uint32_t i)
+{
+    uint32_t a = 0, b = count;
+    while (a < b)
+    {
+        const uint32_t m = (a + b) >> 1;
+        if (l[m] < i) a = m + 1;
+        else          b = m;
+    }
+    return a < count && l[a] == i;
 }
 
 #endif // NEE_SAMPLING_H

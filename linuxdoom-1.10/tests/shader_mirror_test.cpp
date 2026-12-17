@@ -237,7 +237,9 @@ int main()
         check(!ns.empty() && !pc.empty(), "nee_sampling.h and pt_common.glsl are readable");
         const char* names[] = { "NEE_GLOBAL_FRAC", "NEE_HDR_CELLS", "NEE_HDR_EMITTERS",
                                 "NEE_HDR_CELL_AT", "NEE_HDR_ENTRY_AT", "NEE_HDR_CLUSTER_AT",
-                                "NEE_HDR_TRI_AT", "NEE_HDR_EMIT_AT", "NEE_ENTRY_WORDS" };
+                                "NEE_HDR_TRI_AT", "NEE_HDR_EMIT_AT", "NEE_ENTRY_WORDS",
+                                // DOOM-0722: the sprite lights' cell lists in EmitSec
+                                "NEE_SPR_HDR_CELLS", "NEE_SPR_HDR_LIGHTS", "NEE_SPR_HDR_WORDS" };
         for (const char* n : names) same(pc, n, ns, n);
     }
 
