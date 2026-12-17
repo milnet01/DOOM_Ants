@@ -13339,7 +13339,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: optimize.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
 
-- 📋 [DOOM-0716] **Fold the gamma exponent into the last full-screen pass.**
+- ✅ [DOOM-0716] **Fold the gamma exponent into the last full-screen pass.**
   Queued from DOOM-0679 (perf 20, r_vulkan.cpp:11797, related DOOM-0504).
   At gamma > 0 RecordGamma copies the swapchain image and draws one more
   full-screen pass, outside the profiler. Gamma 0 (the default) records
@@ -13347,6 +13347,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   both views; the GPU cost is not measured yet.
   DOOM-0570 listed the same gamma copy (r_vulkan.cpp, render into
   gammaImage directly); DOOM-0570 closed 2026-12-07 pointing here.
+  229f4b3: in-place compute gamma on a storage swapchain; rasterised
+  7.88 -> 7.50 ms, traced 32.39 -> 31.7 at 4270x2000 scale 50 (gamma off
+  7.37 / 31.68). Old copy path kept for devices without storage
+  swapchains.
   **Layman:** With brightness raised, every frame does an extra full-screen copy that could be avoided.
   Kind: optimize.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
