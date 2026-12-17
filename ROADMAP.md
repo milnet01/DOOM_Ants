@@ -17908,6 +17908,25 @@ against.
   below 30. Scope: both views, measured with -frameledger first (1% and
   0.1% lows beside the mean); start with the traced view below 30 fps,
   which overlaps DOOM-0279's frame floor.
+  2026-12-17, measured and worked: (1) fog-light re-bake after a
+  door/lift settles: 68-map sweep found E3M6 13.3 ms and MAP24 9.5 ms
+  against spec DOOM-0011 4.4's 6 ms gate. FIXED 0c1a6cd: lights binned
+  per cell (identical grid, 68-map hash A/B) and the settle re-bake
+  sliced over frames, 2-5 ms per frame (E3M6: longest frame 2.1 ms at 60
+  fps, 5.1 ms at 12 fps). The WC double write and printf in that bake
+  now sit inside its last frame (upload 0.3-0.7 ms): dropped. (2)
+  S_UpdateSounds every frame: 8 channels of Mix_Volume+Mix_SetPanning
+  cost 0.56 us a frame (bench, Scratchpad d0359/panbench.c): dropped.
+  (3) Pitched chunk on first play: 0.1-0.5 ms for most sounds, 2.3 ms
+  for the longest (DSBOSSIT, 5 s), once per sound per pitch bucket (3
+  reachable): dropped. (4) Already fixed in the tree: clearance march
+  printf rate-limit, clearanceDirty on re-flood, sun-clearance malloc.
+  (5) Traced view below 30 fps: real-screen ledgers (DOOM-0752) show
+  frames shown evenly, no frame over 1.5x the median in 900 demo frames;
+  the felt stutter is the low rate, which DOOM-0279 owns. Still open:
+  fog-off RecordSeepRefresh, tier-change rebuild, gamma/melt images,
+  VkPipelineCache, debug pipelines, Save/Load menu reads, PLAYPAL cache,
+  resize submits.
   **Layman:** The game's speed wobbles instead of holding steady. Even at a good average frame rate, uneven frames read as stutter -- this is about making each frame take the same time as the last.
   Kind: perf.
 
