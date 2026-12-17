@@ -13310,11 +13310,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
 
-- 📋 [DOOM-0714] **Measure whether a full world-BLAS rebuild after doors settle beats the refit.**
+- ✅ [DOOM-0714] **Measure whether a full world-BLAS rebuild after doors settle beats the refit.**
   Queued from DOOM-0679 (perf 4, r_vulkan.cpp:2747): the world BLAS is
   only refit (MODE_UPDATE) after level load. Not measured: it needs a
   scratch ceiling test (MODE_BUILD on settle) and per-frame megakernel
   medians before and after doors open, on a busy GPU.
+  Closed as measured 2026-12-17: no gain. Scratch arm B rebuilt the
+  world BLAS in full (MODE_BUILD) wherever today's code refits it, the
+  best case for trace quality. Mixmap timedemo (doom2, 1,979 frames
+  paired by tic, render scale 50 at 4270x2000, two interleaved runs an
+  arm, machine held): trace pass median 10.56 ms refit vs 10.51 rebuild;
+  per-frame median difference -0.013 ms, last third +0.021, against
+  +0.039 between the two refit runs. Refit stays. Kit
+  Scratchpad/DOOM_Ants/d0714/ (run.sh, pair.py).
   **Layman:** Check whether the ray tracer gets slower after doors have moved, and rebuild its search structure if so.
   Kind: investigate.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
