@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=753 -->
+<!-- ants-roadmap-id-high-water: DOOM=754 -->
 
 # Roadmap
 
@@ -18891,6 +18891,18 @@ against.
   **Layman:** Below 30 frames a second the ray-traced view shows frames for uneven lengths of time, which reads as stutter; showing each for the same time would look smoother.
   Kind: fix.
   Source: DOOM-0359 2026-12-15.
+
+- 📋 [DOOM-0754] **Record other programs' GPU load in each -frameledger run.**
+  frameledger FLED-0133 (its 4d6fce2) adds include/frameledger_gpu.h. Wire it in:
+  fled_gpu_start(own_root) after the level load and GI bake, behind a
+  device-idle wait; fled_gpu_tick each frame; fled_gpu_close after present,
+  never inside a timed frame; finish at run end. own_root is a pid the run
+  script exports ($$ before xwfb-run), so cage and Xwayland count as ours.
+  Writes gpu_busy_pct.peak and gpu_busiest_other.
+  **Layman:** Timing runs will note when another program was using the graphics card at the same time, so a slow result caused by someone else's work is not mistaken for a slowdown in the game.
+  Kind: implement.
+  Source: in-session-2026-12-17 (frameledger FLED-0133).
+  Lanes: tooling.
 
 ## 0.12.0 — Light and materials
 
