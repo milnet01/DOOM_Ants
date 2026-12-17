@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=796 -->
+<!-- ants-roadmap-id-high-water: DOOM=797 -->
 
 # Roadmap
 
@@ -14343,6 +14343,21 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Details in docs/private/full-review-2026-12-17/unsettled.jsonl (local only).
   **Layman:** Possible problems the review could not prove or rule out without running the game or timing it; each needs one test run to decide.
   Kind: review-fix.
+  Source: review.
+
+- 📋 [DOOM-0797] **Full review 2 batch 43: bring the vendored libraries and build headers up to date.**
+  Review type: Codebase.
+  Batch 43 of 43 (from check-dependencies). No security advisory applies to any shipped version.
+    - stb_image.h v2.30 → v2.34
+    - stb_image_write.h v1.16 → v1.19
+    - stb_truetype.h v1.26 → v1.28
+    - Vulkan-Headers in packaging/mingw-deps.sh 1.4.350.0 → 1.4.370.0
+    - The Python scripts import numpy and Pillow with no manifest; add one naming the tested versions
+    - Not checked: frameledger.h against its latest release; the Ubuntu CI package versions
+  Update hashes and notes in docs/standards/dependencies.md; make, make test and windows-smoke.sh stay green.
+  Details: docs/private/full-review-2026-12-17/check-dependencies.md (local only).
+  **Layman:** Some bundled libraries are a few versions behind; updating them picks up upstream fixes, as the dependencies rule asks.
+  Kind: audit-fix.
   Source: review.
 
 ## 0.9.0 — What a player meets is correct
