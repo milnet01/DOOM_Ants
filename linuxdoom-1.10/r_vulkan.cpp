@@ -1291,6 +1291,10 @@ struct VulkanState
     // can look at the changed triangles alone (RetexStaticEmitters).
     std::vector<int32_t> staticEmitTri;
     int                  staticEmitKinds = 0;
+    // DOOM-0713: the mesh triangles that would be static emitters but for their zero area
+    // (ascending): a lit lift side while the lift is down. RetexStaticEmitters checks them
+    // each time, since a plane move can open one up without retexturing it.
+    std::vector<int32_t> staticZeroLit;
     std::vector<int>     liquidMatIds;              // unified ids of the liquid flats
 
     // GI bake probes (DOOM-0009 build step 4, DOOM-0652 B3). The probes stand on a 3D
@@ -1368,6 +1372,10 @@ struct VulkanState
     // vertex. BuildStaticEmitterSet then raises only this flag, and the grid rewrites
     // only its lights' colours (RefreshStaticLightColours).
     bool                    staticLightLeDirty = false;
+    // DOOM-0713: a lit face on a moving floor or lift moved up or down only, so the lights'
+    // 2D picture (clusters, wall maps, cell lists) stands and only their heights move
+    // (RefreshStaticLightHeights).
+    bool                    staticLightZDirty = false;
     std::vector<float>      prevStaticEmit;      // the previous build, for that comparison
     // DOOM-0653: the traced view's NEE cell lists (lgrid::BuildNeeCellLists). A static
     // grid rebuild keeps their inputs and raises neeDirty; the next traced frame builds
@@ -8647,7 +8655,9 @@ void BuildDynamicEmitters()
 // uniform fallback fires only when EVERY weight is zero. A zero-area triangle emits
 // nothing, so dropping it is exact (as ClusterStaticFogLights already does).
 // BuildStaticEmitterSet and RetexStaticEmitters both ask here, so a retexture keeps the
-// set a full scan would build.
+// set a full scan would build. *w is written only once the material gives light, so a
+// caller that presets it can tell a lit triangle of zero area (*w == 0, DOOM-0713's
+// g.staticZeroLit) from one that is no light.
 static const float* StaticTriLe(const rb_vertex_t* tri, int kinds, float* w)
 {
     const bool isFlat   = (tri->flags & RB_MESH_FLAT) != 0;
@@ -8688,6 +8698,7 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
     g.staticEmitLiquid.clear();
     g.staticEmitSs.clear();
     g.staticEmitTri.clear();
+    g.staticZeroLit.clear();
     rb_retexN = rb_retexLost = 0;                // this scan reads every triangle
     const bool walls = allKinds || LightKindOn(LAB_WALLS);
     const bool flats = allKinds || LightKindOn(LAB_FLATS);
@@ -8708,10 +8719,14 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
     for (int t = 0; t < numtris; t++)
     {
         const rb_vertex_t* tri = &v[t * 3];
-        float              wgt;
+        float              wgt = -1.0f;           // StaticTriLe sets it once the material is lit
         const float*       le = StaticTriLe(tri, g.staticEmitKinds, &wgt);
         if (!le)
+        {
+            if (wgt == 0.0f)
+                g.staticZeroLit.push_back(t);     // lit, but flat for now (DOOM-0713)
             continue;
+        }
         const int id = (tri->flags & RB_MESH_FLAT) ? g.matNumWall + tri->texnum : tri->texnum;
 
         for (int k = 0; k < 3; k++)
@@ -8746,10 +8761,11 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
 // rescanning the whole mesh (Solid's is about 200,000 triangles: 1.6 ms, every few tics on
 // E1M1), look at the retextured triangles rb_retexFirst/rb_retexCount name and at the
 // emitters already in the set. Returns false when only a full BuildStaticEmitterSet gives
-// the right answer: a triangle joins or leaves the set, an emitter moved (a lit face on a
-// lift), the range list overflowed, or the light lab changed which kinds count. Otherwise
-// the set is what the full scan would build, Le and weights included, and only a change of
-// Le raises staticLightLeDirty: a retexture of faces that give no light dirties nothing.
+// the right answer: a triangle joins or leaves the set, an emitter moved across the map, the
+// range list overflowed, or the light lab changed which kinds count. Otherwise the set is
+// what the full scan would build, Le, weights and heights included. A change of Le raises
+// staticLightLeDirty and one of height staticLightZDirty (DOOM-0713: a lit face on a lift);
+// a retexture of faces that give no light dirties nothing.
 static bool RetexStaticEmitters(const rb_vertex_t* v)
 {
     const int kinds = (LightKindOn(LAB_WALLS) ? 1 : 0) | (LightKindOn(LAB_FLATS) ? 2 : 0);
@@ -8759,14 +8775,27 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
     const int numtris  = g.levelMesh->numverts / 3;
     // The rule BuildStaticEmitterSet applies: le is null for a triangle that is no light.
     auto light = [&](int t, float* w) -> const float* { return StaticTriLe(&v[t * 3], kinds, w); };
-    // Every emitter still where the set has it; a moved one changes the clusters.
+    // Every emitter still where the set has it across the map; one moved sideways changes
+    // the clusters. DOOM-0713: one moved up or down only (a lit face on a lift) is updated
+    // below, as long as it still gives light.
+    static std::vector<int32_t> zMoved;
+    zMoved.clear();
     for (size_t e = 0; e < g.staticEmitTri.size(); e++)
     {
         const rb_vertex_t* tri = &v[g.staticEmitTri[e] * 3];
         const float* rec = &g.staticEmit[e * NEE_EMIT_STRIDE];
+        bool zDiff = false;
         for (int k = 0; k < 3; k++)
-            if (rec[k * 3] != tri[k].x || rec[k * 3 + 1] != tri[k].y || rec[k * 3 + 2] != tri[k].z)
+        {
+            if (rec[k * 3] != tri[k].x || rec[k * 3 + 1] != tri[k].y)
                 return false;
+            zDiff |= rec[k * 3 + 2] != tri[k].z;
+        }
+        float w;
+        if (zDiff && !light(g.staticEmitTri[e], &w))
+            return false;                         // squashed flat: it leaves the set
+        if (zDiff)
+            zMoved.push_back((int32_t)e);
     }
     static std::vector<int32_t> tris;
     tris.clear();
@@ -8775,14 +8804,34 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
             if (t < numtris) tris.push_back(t);
     std::sort(tris.begin(), tris.end());
     tris.erase(std::unique(tris.begin(), tris.end()), tris.end());
-    // Membership first, so a false return leaves the set untouched.
+    // Membership first, so a false return leaves the set untouched. A retextured triangle
+    // must keep its place in the set and in the zero-area list; one of those that a plane
+    // move opened up joins the set (DOOM-0713).
     for (int32_t t : tris)
     {
-        float w;
-        const bool inSet = std::binary_search(g.staticEmitTri.begin(), g.staticEmitTri.end(), t);
-        if (inSet != (light(t, &w) != nullptr))
+        float w = -1.0f;
+        const bool lit    = light(t, &w) != nullptr;
+        const bool inSet  = std::binary_search(g.staticEmitTri.begin(), g.staticEmitTri.end(), t);
+        const bool inZero = std::binary_search(g.staticZeroLit.begin(), g.staticZeroLit.end(), t);
+        if (inSet != lit || inZero != (!lit && w == 0.0f))
             return false;
     }
+    for (int32_t t : g.staticZeroLit)
+    {
+        float w;
+        if (t >= numtris || light(t, &w))
+            return false;
+    }
+    for (int32_t e : zMoved)
+    {
+        const rb_vertex_t* tri = &v[g.staticEmitTri[e] * 3];
+        float* rec = &g.staticEmit[(size_t)e * NEE_EMIT_STRIDE];
+        for (int k = 0; k < 3; k++)
+            rec[k * 3 + 2] = tri[k].z;
+        light(g.staticEmitTri[e], &g.staticWgt[e]);   // a wall's area moves with its height
+    }
+    if (!zMoved.empty())
+        g.staticLightZDirty = true;
     bool leMoved = false;
     for (int32_t t : tris)
     {
@@ -9262,6 +9311,16 @@ static lgrid::ListStats ListStaticLights()
     return st;
 }
 
+// DOOM-0652 spec 4.1: where a cluster's raster light stands: its centre, pushed
+// RASTER_LIGHT_LIFT off its own surface.
+static void RasterLightAt(const RbLightCluster& c, float* x, float* y, float* z)
+{
+    static const float RASTER_LIGHT_LIFT = 2.0f;
+    const float nl = std::sqrt(c.nx * c.nx + c.ny * c.ny + c.nz * c.nz);
+    const float k  = nl > 0.0f ? RASTER_LIGHT_LIFT / nl : 0.0f;
+    *x = c.x + c.nx * k; *y = c.y + c.ny * k; *z = c.z + c.nz * k;
+}
+
 // DOOM-0652 spec 4.1-4.4: rebuild the static part of the raster light grid: the clustered
 // wall and flat lights, their polar wall maps, and each cell's list of every one that can
 // reach it. Runs when the static emitter set or its Le changes (g.staticLightsDirty,
@@ -9272,6 +9331,7 @@ static lgrid::ListStats ListStaticLights()
 static void RebuildStaticLightGrid(int staticN)
 {
     g.neeDirty = true;
+    g.staticLightZDirty = false;
     g.neeCx.clear();
     g.neeCy.clear();
     g.neeEmitCluster.clear();
@@ -9292,9 +9352,8 @@ static void RebuildStaticLightGrid(int staticN)
     g.rasterGrid.cell = f->cell;  g.rasterGrid.w = f->w; g.rasterGrid.h = f->h;
     BuildRasterWalls();
 
-    // The lights: one per cluster, at its centre pushed RASTER_LIGHT_LIFT off its own
-    // surface, coloured with the sum of its triangles' raster colours (spec 4.1).
-    static const float RASTER_LIGHT_LIFT = 2.0f;
+    // The lights: one per cluster, at its centre pushed off its own surface
+    // (RasterLightAt), coloured with the sum of its triangles' raster colours (spec 4.1).
     g.rasterBySector = !g.subSecSector.empty();
     std::vector<int32_t> emitCluster;
     const auto clusters = ClusterStaticLights(staticN, g.rasterBySector, RASTER_LIGHT_CLUSTER,
@@ -9309,9 +9368,8 @@ static void RebuildStaticLightGrid(int staticN)
         if (!(range > 0.0f))
             continue;
         g.rasterClusterLight[ci] = (int32_t)g.rasterStaticL2.size();
-        const float nl = std::sqrt(c.nx * c.nx + c.ny * c.ny + c.nz * c.nz);
-        const float k  = nl > 0.0f ? RASTER_LIGHT_LIFT / nl : 0.0f;
-        const float x = c.x + c.nx * k, y = c.y + c.ny * k, z = c.z + c.nz * k;
+        float x, y, z;
+        RasterLightAt(c, &x, &y, &z);
         PackRasterLight(g.rasterStatic, x, y, z, range, c.col, 0.0f);
         g.rasterStaticL2.push_back(lgrid::Light2D{ x, y, range });
     }
@@ -9518,6 +9576,52 @@ static void RefreshStaticLightColours(int staticN)
     g.rasterColourGen++;
 }
 
+// DOOM-0713: some lit faces moved up or down only (a lift, a rising floor), so the lights'
+// 2D picture stands: rewrite each light's height and colour and keep its range, wall map and
+// the cell lists, as RefreshStaticLightColours does. A full rebuild cost about 5 ms of CPU
+// (grid, then the traced view's NEE lists) every few tics while such a lift moved. The NEE
+// lists keep their ranking, which a face's new area makes stale: noise, not bias (DOOM-0653
+// spec 4.3). A face that changed cluster, or a cluster centre that slid across the map by
+// RASTER_LIGHT_DRIFT or more (a cluster mixing faces that stretch unevenly), rebuilds.
+static void RefreshStaticLightHeights(int staticN)
+{
+    static const float RASTER_LIGHT_DRIFT = 1.0f;     // map units; a grid cell is 64
+    std::vector<int32_t> emitCluster;
+    const auto clusters = ClusterStaticLights(staticN, g.rasterBySector, RASTER_LIGHT_CLUSTER,
+                                              &emitCluster);
+    if (emitCluster != g.neeEmitCluster || clusters.size() != g.rasterClusterLight.size())
+    {
+        RebuildStaticLightGrid(staticN);
+        return;
+    }
+    if (g.neeCx.size() != clusters.size())
+    {
+        RebuildStaticLightGrid(staticN);
+        return;
+    }
+    for (size_t ci = 0; ci < clusters.size(); ci++)   // every centre, listed or not
+        if (!(std::fabs(clusters[ci].x - g.neeCx[ci]) < RASTER_LIGHT_DRIFT &&
+              std::fabs(clusters[ci].y - g.neeCy[ci]) < RASTER_LIGHT_DRIFT))
+        {
+            RebuildStaticLightGrid(staticN);
+            return;
+        }
+    for (size_t ci = 0; ci < clusters.size(); ci++)
+    {
+        const int32_t li = g.rasterClusterLight[ci];
+        if (li < 0)
+            continue;
+        float x, y, z;
+        RasterLightAt(clusters[ci], &x, &y, &z);
+        uint32_t* rec = &g.rasterStatic[g.rasterLightsAt + (size_t)li * RASTER_LIGHT_FLOATS];
+        std::memcpy(&rec[2], &z, sizeof(float));
+        std::memcpy(&rec[4], clusters[ci].col, 3 * sizeof(float));
+    }
+    g.staticLightZDirty  = false;
+    g.staticLightLeDirty = false;                 // the colours were rewritten too
+    g.rasterColourGen++;                          // the slots copy the light table again
+}
+
 // DOOM-0652: make the current slot's light buffer hold `bytes`. The slot is the one the
 // CPU build is filling, which the GPU is not reading (DOOM-0074), so it can be replaced.
 static void EnsureLightSlot(VkDeviceSize bytes)
@@ -9565,8 +9669,11 @@ static void UpdateStaticLightGrid()
                             g.rasterGrid.ox != f->originX || g.rasterGrid.oy != f->originY ||
                             g.rasterGrid.cell != f->cell)
                          : g.rasterGrid.w != 0;
-    if (g.staticLightsDirty || moved || (g.staticLightLeDirty && g.rasterGrid.w <= 0))
+    if (g.staticLightsDirty || moved ||
+        ((g.staticLightLeDirty || g.staticLightZDirty) && g.rasterGrid.w <= 0))
         RebuildStaticLightGrid(staticN);
+    else if (g.staticLightZDirty)
+        RefreshStaticLightHeights(staticN);
     else if (g.staticLightLeDirty)
         RefreshStaticLightColours(staticN);
     if (g.rasterWallsDirty && g.rasterGrid.w > 0)

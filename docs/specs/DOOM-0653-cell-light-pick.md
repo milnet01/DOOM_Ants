@@ -128,7 +128,9 @@ frame, or `-rtverify`, builds and uploads them (`BuildNeeLists`), so the rasteri
 never pays for them. Both views keep the grid current each frame (`UpdateStaticLightGrid`).
 
 An Le-only change (`g.staticLightLeDirty`, an animated flat) keeps the lists. The pick reads
-the pdfs stored with them, so a stale list costs noise, not bias. A door's polar-map redraw
+the pdfs stored with them, so a stale list costs noise, not bias. So does a height-only change
+(`g.staticLightZDirty`, a lit face on a lift, DOOM-0713): its new area moves the weights, and the
+lists keep the ones they were built with. A door's polar-map redraw
 does not rebuild them (§ 10).
 
 ### 4.4 The verify path
