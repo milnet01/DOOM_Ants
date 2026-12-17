@@ -472,12 +472,12 @@ const uint  NEE_ENTRY_WORDS    = 3u;
 const uint  NEE_NO_CLUSTER     = 0xFFFFFFFFu;
 
 // The hit cell's list: its first entry and its count (nee_sampling.h's nee_cell_list).
-// neeCell < 0 (the bake), or lists built for another static set, give count 0. Read once
-// per hit, not per sample: each read is a trip to memory.
+// No lists (a null nee), neeCell < 0 (the bake), or lists built for another static set,
+// give count 0. Read once per hit, not per sample: each read is a trip to memory.
 uint neeCellList(NeeLists nee, int neeCell, uint omniStart, out uint first)
 {
     first = 0u;
-    if (neeCell < 0 || nee.w[NEE_HDR_EMITTERS] != omniStart
+    if (neeCell < 0 || all(equal(uvec2(nee), uvec2(0u))) || nee.w[NEE_HDR_EMITTERS] != omniStart
         || uint(neeCell) >= nee.w[NEE_HDR_CELLS])
         return 0u;
     uint c = nee.w[NEE_HDR_CELL_AT] + 2u * uint(neeCell);

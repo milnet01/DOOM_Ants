@@ -107,11 +107,13 @@ int fogLightCell(vec2 worldXY)
     return c.y * int(seep.dims.x) + c.x;
 }
 
-// DOOM-0653: the cell of the traced view's light lists (NeeLists) a hit at p reads, or
-// -1 when no lists are built, which makes shadeSurface's pick the global one alone.
+// DOOM-0653: the grid cell whose light lists a hit at p reads: the static NeeLists and
+// DOOM-0722's sprite lists. -1 only before the first level sets the grid. A level with no
+// static lists still gets its cell, so its sprite lights stay listed (DOOM-0753);
+// neeCellList then finds no static list there and the static pick stays global.
 int neeCellAt(vec3 p)
 {
-    return any(notEqual(seep.neeAddr, uvec2(0u))) ? fogLightCell(p.xy) : -1;
+    return seep.dims.x > 0.0 ? fogLightCell(p.xy) : -1;
 }
 
 // SVGF denoiser feed (set 2; DOOM-0009 build step 6). Mode 6 writes the G-buffer
