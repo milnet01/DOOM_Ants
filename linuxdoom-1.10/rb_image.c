@@ -11,6 +11,22 @@
 #include <unistd.h>      /* close */
 #endif
 
+/* DOOM-0755: stb_image checks no size before it inflates. Its output buffer doubles
+   until the data ends, so a PNG with a 16x16 header and a 64 KB IDAT asks for 64 MiB,
+   and a larger one for up to 2 GiB. rb_image_load_capped sets a per-thread budget from
+   the header's size; any one allocation over it fails, and stb returns NULL. 0 means no
+   budget (rb_image_load). No edit to the vendored header. */
+static __thread size_t rb_stbi_budget;
+static void* rb_stbi_malloc(size_t n) {
+    return (rb_stbi_budget && n > rb_stbi_budget) ? NULL : malloc(n);
+}
+static void* rb_stbi_realloc(void* p, size_t n) {
+    return (rb_stbi_budget && n > rb_stbi_budget) ? NULL : realloc(p, n);
+}
+#define STBI_MALLOC(n)     rb_stbi_malloc(n)
+#define STBI_REALLOC(p, n) rb_stbi_realloc(p, n)
+#define STBI_FREE(p)       free(p)
+
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG            /* v1 ships PNG heroes/derived only */
 /* Do NOT define STBI_NO_STDIO, not even to 0: stb_image tests it with #ifndef,
@@ -83,9 +99,16 @@ int rb_image_load_capped(const char* path, int max_edge, rb_image_t* out, int* w
     if (stbi_info_from_file(f, w, h, &comp)) {          /* restores the file position */
         if (*w > max_edge || *h > max_edge)
             rc = RB_IMG_TOO_BIG;
-        else if ((p = stbi_load_from_file(f, &dw, &dh, &comp, 4)) != NULL) {
-            out->pixels = p; out->w = dw; out->h = dh;
-            rc = RB_IMG_OK;
+        else {
+            /* DOOM-0755: 8 bytes a pixel is a 16-bit RGBA row; doubled because stb grows
+               its compressed-data buffer by doubling; 1 MiB covers small images' slack. */
+            rb_stbi_budget = (size_t)*w * (size_t)*h * 16 + ((size_t)1 << 20);
+            p = stbi_load_from_file(f, &dw, &dh, &comp, 4);
+            rb_stbi_budget = 0;
+            if (p) {
+                out->pixels = p; out->w = dw; out->h = dh;
+                rc = RB_IMG_OK;
+            }
         }
     }
     fclose(f);

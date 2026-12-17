@@ -487,6 +487,6 @@ void R_DrawPlanes (void)
 			pl->bottom[x]);
 	}
 	
-	Z_ChangeTag (ds_source, PU_CACHE);
+	R_UncacheFlat (ds_source);	// DOOM-0755: not Z_ChangeTag, which I_Errors on the blank
     }
 }

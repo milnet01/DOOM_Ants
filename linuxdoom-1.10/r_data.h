@@ -58,6 +58,7 @@ int R_FlatNumForName (char* name);
 // DOOM-0665: a flat lump's 64x64 pixels, safe to read in full. Every reader
 // indexes up to 4095 bytes; a shorter lump yields a blank flat instead.
 byte* R_CacheFlat (int lump, int tag);
+void R_UncacheFlat (byte* flat);
 
 
 // Called by P_Ticker for switches and animations,

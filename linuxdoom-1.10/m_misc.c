@@ -112,6 +112,28 @@ M_WriteFile
 
 
 //
+// M_WriteNewFile
+// DOOM-0755: M_WriteFile, but only into a file that does not exist yet. The
+// screenshot name is checked first and opened later, so a symlink planted at it
+// would have had O_TRUNC write through it; this create is exclusive instead.
+//
+static boolean M_WriteNewFile (char const* name, void* source, int length)
+{
+    int		handle;
+    int		count;
+
+    handle = open (name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_BINARY,
+		   0666);
+    if (handle == -1)
+	return false;
+
+    count = write (handle, source, length);
+    close (handle);
+    return count >= length;
+}
+
+
+//
 // Writing a temp file beside the real one, then replacing the real one with it
 // in one step, so a crash or a power cut mid-write never costs the old file.
 // M_WriteFileAtomic (savegames) and M_SaveDefaults (the config) both do it.
@@ -847,7 +869,7 @@ WritePCXfile
     
     // write output file
     length = pack - (byte *)pcx;
-    ok = M_WriteFile (filename, pcx, length);
+    ok = M_WriteNewFile (filename, pcx, length);
 
     Z_Free (pcx);
     return ok;

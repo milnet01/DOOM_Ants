@@ -190,6 +190,18 @@ int main()
         check(WadDirFits(LONG_MAX / E, LONG_MAX - 4, LONG_MAX, E) == 0,
               "an offset whose sum with the directory size would wrap is refused");
         check(WadDirFits(1, 0, 1000, 0) == 0, "a zero entry size is refused, not divided by");
+        // DOOM-0755: W_ReadDirectory sizes its buffer as an int. A file of 4 GiB or
+        // more passes the file-length test with a count whose byte size wraps
+        // that int: 0x10000001 entries gave a 16-byte buffer the loop then overran.
+        if (sizeof(long) >= 8)
+        {
+            const long n = 0x10000001L;
+            check(WadDirFits(n, 12, 12 + n * E, E) == 0,
+                  "DOOM-0755: a directory whose byte size passes INT_MAX is refused, even in a file that holds it");
+            const long most = INT_MAX / E;
+            check(WadDirFits(most, 12, 12 + most * E, E) != 0,
+                  "DOOM-0755: the largest directory whose byte size fits an int is still accepted");
+        }
     }
 
     return check_summary("wad_bounds_test");

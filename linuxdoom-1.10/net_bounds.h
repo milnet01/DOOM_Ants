@@ -81,13 +81,16 @@ static inline int NetConsolePlayerFits (int consoleplayer, int numplayers)
 // request sets `resendto` from one byte, which ExpandTics can widen to a tic
 // in the future or far in the past. NetUpdate sends maketic - resendto tics,
 // and a count outside 0..backuptics ended the game with I_Error, so one
-// forged packet stopped it for everyone. Clamped to the tics still held.
+// forged packet stopped it for everyone. Clamped to the tics still held, which
+// before tic `backuptics` start at tic 0, not below it (DOOM-0755).
 static inline int NetResendStart (int resendto, int maketic, int backuptics)
 {
+    int oldest = maketic - backuptics > 0 ? maketic - backuptics : 0;
+
     if (resendto > maketic)
 	return maketic;
-    if (resendto < maketic - backuptics)
-	return maketic - backuptics;
+    if (resendto < oldest)
+	return oldest;
     return resendto;
 }
 

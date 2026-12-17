@@ -526,5 +526,30 @@ int main()
         check(tables, "DOOM-0653: cluster triangle lists, emitter clusters and in-cluster pdfs agree");
     }
 
+    // DOOM-0755: IndexWallsByCell lists each wall in every cell of its box. On a crafted
+    // map the total grew past 2^32 and wrapped the uint32 offsets, and the fill then wrote
+    // past idx. The total is now counted first and capped: over the cap nothing is
+    // indexed. 1100 walls each spanning a 256x256 grid ask for 72M entries, over the cap
+    // and far under the wrap, so the uncapped code answers this quickly instead of crashing.
+    {
+        lgrid::Grid gr;
+        gr.w = gr.h = 256; gr.cell = 1.0f;
+        std::vector<lgrid::Wall2D> walls(1100, lgrid::Wall2D{0.0f, 0.0f, 255.0f, 255.0f, lgrid::LW_ONESIDED});
+        std::vector<uint32_t> at, idx;
+        lgrid::IndexWallsByCell(gr, walls, at, idx);
+        check(at.size() == (size_t)256 * 256 + 1 && at.back() == 0 && idx.empty(),
+              "DOOM-0755: walls whose boxes total more cells than the cap leave an empty index");
+
+        // A small map still indexes each wall in the cells its box covers.
+        lgrid::Grid sm;
+        sm.w = sm.h = 4; sm.cell = 1.0f;
+        std::vector<lgrid::Wall2D> one(1, lgrid::Wall2D{0.0f, 0.0f, 2.0f, 0.0f, lgrid::LW_ONESIDED});
+        lgrid::IndexWallsByCell(sm, one, at, idx);
+        bool listed = at.size() == 17 && idx.size() == 3;
+        for (int c = 0; listed && c < 16; c++)
+            if (at[(size_t)c + 1] - at[(size_t)c] != (c < 3 ? 1u : 0u)) listed = false;
+        check(listed, "DOOM-0755: a wall along row 0 is listed in cells 0..2 and nowhere else");
+    }
+
     return check_summary("light_grid_test");
 }

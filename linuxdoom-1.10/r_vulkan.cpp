@@ -7476,8 +7476,9 @@ static const int   kHdMaxEdge   = 4096;
 // Largest HD source image edge decoded at all. The clamp above runs AFTER the decode,
 // which allocates the full image first, and stb's own limits (2^24 px per edge, an
 // int-sized total) would let one PNG ask for up to ~2 GB for a moment. 4096 per edge
-// bounds that at 64 MB (4096 x 4096 x 4 bytes) and still admits 4K source art (user
-// decision 2026-10-27).
+// bounds the decoded image at 64 MB (4096 x 4096 x 4 bytes) and still admits 4K source
+// art (user decision 2026-10-27). rb_image_load_capped also bounds each of stb's working
+// buffers by the header's size, so a small header cannot inflate to more (DOOM-0755).
 static const int   kHdSourceMaxEdge = 4096;
 static const float kHdBudgetMB  = 1024.0f; // per-map VRAM ceiling (DOOM-0042 spec; DOOM-0626)
 
@@ -9325,41 +9326,6 @@ static void PackRasterLight(std::vector<uint32_t>& out, float x, float y, float 
     }
 }
 
-// DOOM-0652: list, for each cell of grid gr, the walls whose box overlaps it, as offsets
-// at[cell .. cell + 1) into idx. The raster lights (B2) and the probes (B5) share it.
-static void IndexWallsByCell(const lgrid::Grid& gr, const std::vector<lgrid::Wall2D>& walls,
-                             std::vector<uint32_t>& at, std::vector<uint32_t>& idx)
-{
-    const int n = (int)walls.size();
-    const size_t cells = (size_t)gr.w * gr.h;
-    auto cellOf = [&](float v, float o, int hi) {
-        return std::min(std::max((int)std::floor((v - o) / gr.cell + 0.5f), 0), hi);
-    };
-    at.assign(cells + 1, 0u);
-    for (int pass = 0; pass < 2; pass++)
-    {
-        if (pass == 1)
-        {
-            for (size_t c = 0; c < cells; c++) at[c + 1] += at[c];
-            idx.assign(at[cells], 0u);
-        }
-        std::vector<uint32_t> fill(pass == 1 ? cells : 0, 0u);
-        for (int i = 0; i < n; i++)
-        {
-            const lgrid::Wall2D& w = walls[(size_t)i];
-            const int x0 = cellOf(std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = cellOf(std::max(w.x1, w.x2), gr.ox, gr.w - 1);
-            const int y0 = cellOf(std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = cellOf(std::max(w.y1, w.y2), gr.oy, gr.h - 1);
-            for (int iy = y0; iy <= y1; iy++)
-            for (int ix = x0; ix <= x1; ix++)
-            {
-                const size_t c = (size_t)iy * gr.w + ix;
-                if (pass == 0) at[c + 1]++;
-                else           idx[at[c] + fill[c]++] = (uint32_t)i;
-            }
-        }
-    }
-}
-
 // DOOM-0652 B2: read the map's linedefs as light blockers (RB_LightWalls) and list, for
 // each grid cell, the lines whose box overlaps it, so a light gathers only the lines near
 // it. Lines never move in DOOM; only whether a two-sided one is shut changes.
@@ -9376,7 +9342,8 @@ static void BuildRasterWalls()
     g.rasterWallStamp.assign((size_t)n, 0u);
     g.rasterWallTick = 0;
 
-    IndexWallsByCell(g.rasterGrid, g.rasterWalls, g.rasterWallAt, g.rasterWallIdx);
+    if (!lgrid::IndexWallsByCell(g.rasterGrid, g.rasterWalls, g.rasterWallAt, g.rasterWallIdx))
+        printf("DOOM-0755: this map's %d lines cover too many light-grid cells; lights ignore walls.\n", n);
 }
 
 // DOOM-0652: put in cand, once each, the walls listed in the cells that the square of
@@ -10959,7 +10926,8 @@ static void BuildProbeRecords(std::vector<float>& rec)
     lgrid::Grid gr;
     gr.ox = f->originX; gr.oy = f->originY; gr.cell = f->cell; gr.w = f->w; gr.h = f->h;
     std::vector<uint32_t> wallAt, wallIdx;
-    IndexWallsByCell(gr, walls, wallAt, wallIdx);
+    if (!lgrid::IndexWallsByCell(gr, walls, wallAt, wallIdx))
+        printf("DOOM-0755: this map's %d lines cover too many probe-grid cells; probes ignore walls.\n", nl);
     std::vector<uint32_t> cand, stamp((size_t)nl, 0u);
     uint32_t tick = 0;
 

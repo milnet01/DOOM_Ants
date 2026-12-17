@@ -13,6 +13,9 @@
 #include "check_util.h"
 
 #include <cstdio>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include "../rb_image.c"   // single-TU: pulls in the stb impl + wrappers.
                            // (rb_image.h self-guards its decls with extern "C".)
 
@@ -21,9 +24,45 @@
 #endif
 static const char* SOLID = DOOM_TESTS_ROOT "/tests/fixtures/rb_image_solid.png";
 
+// DOOM-0755: a 16x16 PNG whose IDAT inflates to 64 MiB of zeros (65 KB on disk). Made by
+// tests/fixtures/png_inflate_bomb.png's recipe: zlib.compress(b"\0" * (64 << 20), 9) as
+// the only IDAT of an RGBA8 16x16 image. The header passes any edge cap, so only a bound
+// on what the decoder may allocate stops stb's output buffer doubling to 64 MiB.
+static const char* BOMB = DOOM_TESTS_ROOT "/tests/fixtures/png_inflate_bomb.png";
+
+// Peak resident memory, in KiB, of a child process that runs one capped load of path.
+// A child, so the parent's own earlier allocations do not count.
+static long capped_load_peak_kib(const char* path, int* rc_out)
+{
+    const pid_t pid = fork();
+    if (pid == 0)
+    {
+        rb_image_t im;
+        int w = 0, h = 0;
+        const int rc = rb_image_load_capped(path, 4096, &im, &w, &h);
+        if (rc == RB_IMG_OK) rb_image_free(&im);
+        _exit(rc);
+    }
+    int st = 0;
+    if (pid < 0 || waitpid(pid, &st, 0) != pid || !WIFEXITED(st)) { *rc_out = -1; return -1; }
+    *rc_out = WEXITSTATUS(st);
+    struct rusage ru;
+    getrusage(RUSAGE_CHILDREN, &ru);
+    return ru.ru_maxrss;
+}
+
 int main()
 {
     rb_image_t img;
+
+    {
+        int rc = 0;
+        const long kib = capped_load_peak_kib(BOMB, &rc);
+        check(rc == RB_IMG_FAIL, "DOOM-0755: the inflate bomb is refused, not decoded");
+        check(kib > 0 && kib < 32 * 1024,
+              "DOOM-0755: refusing the inflate bomb never holds 32 MiB (stb's buffer stops at the budget)");
+        if (!(kib > 0 && kib < 32 * 1024)) std::printf("  (child peak was %ld KiB)\n", kib);
+    }
 
     int missing = rb_image_load("/does/not/exist.png", &img);
     check(missing == 0, "loading a missing file fails cleanly (never crashes)");

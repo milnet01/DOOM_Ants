@@ -19,6 +19,7 @@
 #ifndef WAD_BOUNDS_H
 #define WAD_BOUNDS_H
 
+#include <limits.h>
 #include <stdint.h>
 
 // Does a lump at `pos` of `size` bytes lie inside a file of `filelen` bytes?
@@ -54,6 +55,10 @@ static inline int WadDirFits (long numlumps, long infotableofs,
     if (numlumps < 0 || infotableofs < 0 || filelen < 0 || entrybytes <= 0)
 	return 0;
     if (numlumps > filelen / entrybytes)
+	return 0;
+    // DOOM-0755: W_ReadDirectory holds the directory's byte size in an int; a
+    // file of 4 GiB or more could pass the test above with a size that wraps it.
+    if (numlumps > INT_MAX / entrybytes)
 	return 0;
     return infotableofs <= filelen - numlumps * entrybytes;
 }

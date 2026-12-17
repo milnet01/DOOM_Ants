@@ -1265,6 +1265,10 @@ int EV_DoDonut(line_t*	line)
 	s1 = &sectors[secnum];
 			
 	rtn = 1;
+	// DOOM-0755: a sector with no lines has no lines[0]; P_GroupLines points
+	// it at the next sector's lines, or past the end of the buffer.
+	if (!s1->linecount)
+	    continue;
 	s2 = getNextSector(s1->lines[0],s1);
 	// DOOM-0093: a malformed WAD can make lines[0] one-sided, so getNextSector
 	// returns NULL here -- skip rather than deref (every other caller guards this).

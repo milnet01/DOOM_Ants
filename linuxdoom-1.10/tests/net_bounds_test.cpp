@@ -135,6 +135,21 @@ int main()
             break;
         }
     }
+    // DOOM-0755: before tic BACKUPTICS the oldest tic held is tic 0, not maketic -
+    // BACKUPTICS. ExpandTics(253) at maketic 5 gives -3, and localcmds[(-3 + j) % 12]
+    // then read in front of the array and sent those bytes to the peer.
+    check_eq_int(NetResendStart(-3, 5, 12), 0,
+          "a request before tic 0 early in the game is clamped to tic 0");
+    {
+        bool ok = true;
+        for (int mt = 0; mt <= 12; mt++)
+            for (int r = mt - 300; r <= mt + 300; r++)
+            {
+                const int s = NetResendStart(r, mt, 12);
+                if (s < 0 || mt - s < 0 || mt - s > 12) ok = false;
+            }
+        check(ok, "for every maketic 0..12 the start is a held tic: never negative, 0..BACKUPTICS sent");
+    }
 
     // --- DOOM-0665: a node speaks only for the player it first named. ---
     {

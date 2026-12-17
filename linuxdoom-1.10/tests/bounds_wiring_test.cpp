@@ -1572,8 +1572,8 @@ int main()
                  "DOOM-0675: the screenshot copies PLAYPAL before WritePCXfile allocates");
         body_has("m_misc.c", "M_ScreenShot", "if(WritePCXfile(", false,
                  "DOOM-0675: the screenshot message follows the write's result");
-        body_has("m_misc.c", "WritePCXfile", "ok=M_WriteFile(", false,
-                 "DOOM-0675: WritePCXfile keeps M_WriteFile's result");
+        body_has("m_misc.c", "WritePCXfile", "ok=M_WriteNewFile(", false,
+                 "DOOM-0675: WritePCXfile keeps the write's result (M_WriteNewFile since DOOM-0755)");
 
         for (const char* t : { "mobj_t", "player_t", "ceiling_t", "vldoor_t", "floormove_t",
                                "plat_t", "lightflash_t", "strobe_t", "glow_t" })

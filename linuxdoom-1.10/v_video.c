@@ -369,14 +369,11 @@ V_BlitPatch
 	|| y+SHORT(patch->height)*scale > ORIGHEIGHT
 	|| (unsigned)scrn>4)
     {
-	if (flipped)
-	{
-	    fprintf( stderr, "Patch origin %d,%d exceeds LFB\n", x,y );
-	    I_Error ("Bad V_DrawPatch in V_DrawPatchFlipped");
-	}
 	// RANGECHECK rejects a patch drawn outside the logical screen; rate-limit
 	// the messages so they do not flood the log. A message here is a defect
-	// at the CALLER, not a harmless rejection.
+	// at the CALLER, not a harmless rejection. A flipped patch is skipped the
+	// same way: it ended the game, and the finale's cast draws PWAD sprites
+	// flipped with whatever offsets they carry (DOOM-0755).
 	static int nbadpatch = 0;
 	if (nbadpatch < 3)
 	{

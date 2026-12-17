@@ -329,7 +329,7 @@ P_CheckSight
 {
     int		s1;
     int		s2;
-    int		pnum;
+    long long	pnum;	// DOOM-0755: s1*numsectors overflows int past 46340 sectors
     int		bytenum;
     int		bitnum;
     
@@ -338,8 +338,8 @@ P_CheckSight
     // Determine subsector entries in REJECT table.
     s1 = (t1->subsector->sector - sectors);
     s2 = (t2->subsector->sector - sectors);
-    pnum = s1*numsectors + s2;
-    bytenum = pnum>>3;
+    pnum = (long long)s1*numsectors + s2;
+    bytenum = (int)(pnum>>3);
     bitnum = 1 << (pnum&7);
 
     // Check in REJECT table.

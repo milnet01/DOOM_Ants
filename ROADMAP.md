@@ -13391,7 +13391,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
 
 ## Full-review fixes (2026-12-17)
 
-- 📋 [DOOM-0755] **Full review 2 batch 1: security holes from crafted files and packets.**
+- ✅ [DOOM-0755] **Full review 2 batch 1: security holes from crafted files and packets.**
   Review type: Codebase.
   Batch 1 of 42. 16 findings. Security first.
     - r_vulkan.cpp — crafted-input hole (HIGH)
@@ -13411,6 +13411,22 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (2): f_finale.c:610, stage_hero.py:51
   Hole details stay in the local ledger, not here: the repo is public. Each fix gets a regression test (write-test, proven red).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 1, local only).
+  Resolved (2026-12-17): 15 fixed, 1 dismissed. Fixed: the light-wall
+  cell index is capped (IndexWallsByCell, moved to light_grid.h); an HD
+  PNG's decode is bounded per allocation by its header size
+  (rb_image.c); the short-flat release, the texture header check order,
+  the seg-angle type, the WAD directory size, the saved floor texture,
+  the screenshot's exclusive create, the resend window's floor, the
+  reject index width, the donut's empty sector, the menu art size, the
+  bunny-scroll post bound and the flipped cast sprite; stage_hero.py
+  pins the image decoder by extension. Dismissed: the d_net.c setup
+  packet. G_InitNew already bounds skill, episode and map, and a map the
+  WAD lacks ends with the same named error as a local -warp. Tests:
+  crafted_input_test (new), net_bounds_test, wad_bounds_test,
+  light_grid_test, rb_image_test, each seen red first; stage_hero.py by
+  a scratch run (a PPM named .png decoded before, refused after). make
+  test green; Classic boot sweep of every doom and doom2 map passes;
+  Windows syntax check passes.
   **Layman:** A specially made map, demo, save, HD pack or network packet could crash the game or make it read or write memory it should not; these batches close those holes.
   Kind: security.
   Source: review.

@@ -52,6 +52,15 @@ def magick(args):
     subprocess.run(["magick"] + args, check=True)
 
 
+# DOOM-0755: ImageMagick picks a decoder by the file's content, not its name, so a zip
+# member named .png could reach any of its coders. The prefix pins the one the name says.
+CODERS = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".exr": "exr"}
+
+
+def coded(path):
+    return CODERS[os.path.splitext(path)[1].lower()] + ":" + path
+
+
 def tint_to_doom(alb_path, wad_path, doom_name, chroma_keep=0.12):
     """Palette-lock: recolor the HD albedo to the DOOM texture's average COLOUR while keeping the
     HD luminance detail. tinted = HD_luma * (doom_mean / doom_luma), so the result carries DOOM's
@@ -81,7 +90,7 @@ def convert_map(src, dst, srgb, gray, flip_green=False):
     """Downscale to <=MAXPX and write 8-bit PNG. Non-sRGB maps (normal/ao/height) are
     passed through with NO colorspace transform so their raw values survive quantization.
     flip_green converts a DirectX normal map to the OpenGL convention the engine reads."""
-    a = [src]
+    a = [coded(src)]
     if not srgb:
         a += ["-set", "colorspace", "RGB", "-colorspace", "RGB"]   # treat values as data, not colour
     if flip_green:

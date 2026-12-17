@@ -699,6 +699,16 @@ R_ParseTexture
     
     mtexture = (maptexture_t *) ( (byte *)maptex + offset);
 
+    // patchcount is WAD-supplied and sizes the allocation below ((patchcount-1)
+    // underflows at 0, and -1 gives a block too small for the header written
+    // into it), so it is checked first (DOOM-0755); the width/height feed the
+    // column allocations in R_InitTextures.
+    if (SHORT(mtexture->patchcount) <= 0 || SHORT(mtexture->width) <= 0
+	|| SHORT(mtexture->height) <= 0)
+	I_Error ("R_InitTextures: bad texture header (%dx%d, %d patches)",
+		 SHORT(mtexture->width), SHORT(mtexture->height),
+		 SHORT(mtexture->patchcount));
+
     texture =
 	Z_Malloc (sizeof(texture_t)
 		  + sizeof(texpatch_t)*(SHORT(mtexture->patchcount)-1),
@@ -707,14 +717,6 @@ R_ParseTexture
     texture->width = SHORT(mtexture->width);
     texture->height = SHORT(mtexture->height);
     texture->patchcount = SHORT(mtexture->patchcount);
-
-    // patchcount is WAD-supplied and was used above to size this very
-    // allocation ((patchcount-1) underflows at 0); the width/height feed
-    // the column allocations in R_InitTextures.
-    if (texture->patchcount <= 0 || texture->width <= 0
-	|| texture->height <= 0)
-	I_Error ("R_InitTextures: bad texture header (%dx%d, %d patches)",
-		 texture->width, texture->height, texture->patchcount);
 
     // DOOM-0402: the offset check above only proved the fixed header fits.
     // The patch loop below walks patchcount records past it, so the record
@@ -926,13 +928,24 @@ void R_InitFlats (void)
 // background each read all 4096 bytes of a flat, and none checked the lump
 // held them. A short PWAD flat is drawn as palette index 0 instead.
 //
+static byte blankflat[64*64];	// never written: readers only read flats
+
 byte* R_CacheFlat (int lump, int tag)
 {
-    static byte blank[64*64];	// never written: readers only read flats
-
     if (!FlatFits (W_LumpLength (lump), 64, 64))
-	return blank;
+	return blankflat;
     return W_CacheLumpNum (lump, tag);
+}
+
+//
+// R_UncacheFlat
+// DOOM-0755: makes a flat R_CacheFlat returned purgeable. The blank is not a
+// zone block, and Z_ChangeTag on it ends the game with I_Error.
+//
+void R_UncacheFlat (byte* flat)
+{
+    if (flat != blankflat)
+	Z_ChangeTag (flat, PU_CACHE);
 }
 
 

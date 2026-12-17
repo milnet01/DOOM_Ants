@@ -779,6 +779,11 @@ void P_UnArchiveSpecials (void)
 	  case tc_floor:
 	    floor = P_UnArchiveSpecial (sizeof(*floor), "floor");
 	    floor->sector = P_SectorFromSave (floor->sector);
+	    // DOOM-0755: T_MoveFloor copies texture into floorpic for these two
+	    // types; the others never set it, so it is checked only for them.
+	    if (floor->type == donutRaise || floor->type == lowerAndChange)
+		floor->texture = P_SaveIndex (floor->texture, numflats,
+					      "floor texture");
 	    floor->sector->specialdata = floor;
 	    floor->thinker.function.acp1 = (actionf_p1)T_MoveFloor;
 	    P_AddThinker (&floor->thinker);

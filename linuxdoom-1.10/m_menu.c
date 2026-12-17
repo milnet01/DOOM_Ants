@@ -478,6 +478,8 @@ static const char* M_MessagesName(void)
 // brightening every colour by brightPct/100 (clamped). brightPct=100 = no brighten
 // (the lump keeps its own colours). Caller owns the returned malloc'd buffer.
 // Returns NULL on failure. Column walk mirrors V_DrawPatch (v_video.c).
+// Menu art is drawn on a 320x200 screen; larger is refused (DOOM-0755).
+enum { MENU_ART_MAX_EDGE = 1024 };
 static unsigned char* M_DecodePatchRGBA(const char* lump, int brightPct, int* out_w, int* out_h)
 {
     // DOOM-0432: the patch's offsets are its own; ask before following them.
@@ -493,7 +495,8 @@ static unsigned char* M_DecodePatchRGBA(const char* lump, int brightPct, int* ou
     patch_t* p = (patch_t*)W_CacheLumpNum(lumpnum, PU_CACHE);
     if (!p) return NULL;
     int w = SHORT(p->width), h = SHORT(p->height);
-    if (w <= 0 || h <= 0) return NULL;
+    // DOOM-0755: nothing else bounds a PWAD patch's height, and this buffer is kept.
+    if (w <= 0 || h <= 0 || w > MENU_ART_MAX_EDGE || h > MENU_ART_MAX_EDGE) return NULL;
     unsigned char* rgba = (unsigned char*)calloc((size_t)w * h, 4);   // transparent
     if (!rgba) return NULL;
     for (int x = 0; x < w; x++)

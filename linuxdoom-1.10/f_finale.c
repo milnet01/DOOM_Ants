@@ -645,9 +645,10 @@ F_DrawPatchCol
     // step through the posts in a column
     while (column->topdelta != 0xff )
     {
-	// A post that overruns the patch's own height would write past the
-	// end of bunnyscreen[].
-	if (!V_PostInBounds (column, SHORT(patch->height)))
+	// A post past the patch's own height, or past bunnyscreen's (a PWAD
+	// PFUB can be taller than 200, DOOM-0755), would write past its end.
+	if (!V_PostInBounds (column, SHORT(patch->height) < ORIGHEIGHT
+				     ? SHORT(patch->height) : ORIGHEIGHT))
 	    break;
 
 	source = (byte *)column + 3;

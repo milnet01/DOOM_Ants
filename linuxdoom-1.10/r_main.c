@@ -437,8 +437,10 @@ void R_InitPointToAngle (void)
 fixed_t R_ScaleFromGlobalAngle (angle_t visangle)
 {
     fixed_t		scale;
-    int			anglea;
-    int			angleb;
+    // DOOM-0755: angle_t, not int: angleb comes from a WAD seg angle, and an int
+    // past ANG180 shifted to a negative finesine index.
+    angle_t		anglea;
+    angle_t		angleb;
     int			sinea;
     int			sineb;
     fixed_t		num;

@@ -847,6 +847,59 @@ inline ListStats BuildNeeCellLists(const Grid& g, const float* cx, const float* 
     return st;
 }
 
+// The most cell entries IndexWallsByCell builds (256 MiB of idx). Real maps need a few
+// million at most; a crafted map with long lines can ask for more than uint32 holds.
+static const size_t kMaxWallCellEntries = (size_t)1 << 26;
+
+// DOOM-0652: list, for each cell of grid gr, the walls whose box overlaps it, as offsets
+// at[cell .. cell + 1) into idx. The raster lights (B2) and the probes (B5) share it.
+// DOOM-0755: the total is counted first; over kMaxWallCellEntries nothing is indexed (every
+// cell's list is empty, so walls block no light) and the result is false.
+inline bool IndexWallsByCell(const Grid& gr, const std::vector<Wall2D>& walls,
+                             std::vector<uint32_t>& at, std::vector<uint32_t>& idx)
+{
+    const int n = (int)walls.size();
+    const size_t cells = (size_t)gr.w * gr.h;
+    auto cellOf = [&](float v, float o, int hi) {
+        return std::min(std::max((int)std::floor((v - o) / gr.cell + 0.5f), 0), hi);
+    };
+    at.assign(cells + 1, 0u);
+    idx.clear();
+    if (cells == 0) return true;   // no grid: cellOf's bound would be -1
+    size_t total = 0;
+    for (int i = 0; i < n; i++)
+    {
+        const Wall2D& w = walls[(size_t)i];
+        const int x0 = cellOf(std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = cellOf(std::max(w.x1, w.x2), gr.ox, gr.w - 1);
+        const int y0 = cellOf(std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = cellOf(std::max(w.y1, w.y2), gr.oy, gr.h - 1);
+        total += (size_t)(x1 - x0 + 1) * (size_t)(y1 - y0 + 1);
+        if (total > kMaxWallCellEntries) return false;
+    }
+    for (int pass = 0; pass < 2; pass++)
+    {
+        if (pass == 1)
+        {
+            for (size_t c = 0; c < cells; c++) at[c + 1] += at[c];
+            idx.assign(at[cells], 0u);
+        }
+        std::vector<uint32_t> fill(pass == 1 ? cells : 0, 0u);
+        for (int i = 0; i < n; i++)
+        {
+            const Wall2D& w = walls[(size_t)i];
+            const int x0 = cellOf(std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = cellOf(std::max(w.x1, w.x2), gr.ox, gr.w - 1);
+            const int y0 = cellOf(std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = cellOf(std::max(w.y1, w.y2), gr.oy, gr.h - 1);
+            for (int iy = y0; iy <= y1; iy++)
+            for (int ix = x0; ix <= x1; ix++)
+            {
+                const size_t c = (size_t)iy * gr.w + ix;
+                if (pass == 0) at[c + 1]++;
+                else           idx[at[c] + fill[c]++] = (uint32_t)i;
+            }
+        }
+    }
+    return true;
+}
+
 }  // namespace lgrid
 
 #endif
