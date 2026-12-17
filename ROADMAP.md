@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=752 -->
+<!-- ants-roadmap-id-high-water: DOOM=753 -->
 
 # Roadmap
 
@@ -13355,7 +13355,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: optimize.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
 
-- 📋 [DOOM-0722] **The traced view weighs every sprite light in the map at every pixel.**
+- ✅ [DOOM-0722] **The traced view weighs every sprite light in the map at every pixel.**
   shadeSurface's omni loop (pt_common.glsl) runs
   emitterContribUnshadowed for each sprite emitter in [omniStart,
   emitCount); only the REJECT cull skips any. Measured 2026-12-11,
@@ -13364,9 +13364,26 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2.14 ms (two runs each, within 0.01). A pickup's light is small and
   local, so a range cull per emitter (or a per-cell list like the
   raster grid's) should bound it. Measure on MAP17 (61 armour bonuses).
+  bac5159: per-cell sprite-light lists plus one unbiased tail draw.
+  Trace 12.8-14.7 -> 7.1-7.3 ms on E1M1, 31.4-34.5 -> 9.7-9.9 ms on
+  MAP17 (4270x2000, scale 50, Solid traced); denoised brightness
+  unchanged.
   **Layman:** Each glowing pickup anywhere on the map adds a little work to every pixel of the ray-traced view, even when it is far away, so maps full of pickups get slower.
   Kind: perf.
   Source: in-session 2026-12-11 (found while closing DOOM-0323).
+  Lanes: renderer, shaders.
+
+- 📋 [DOOM-0753] **A level with no static NEE cell lists weighs every sprite light at every traced pixel.**
+  DOOM-0722 reads the sprite lights' cell lists at neeCell, which
+  neeCellAt (pathtrace.comp) gives as -1 whenever seep.neeAddr is 0:
+  no static emitter clusters, or no raster light grid. Such a level
+  keeps the old full sprite loop, the cost DOOM-0722 removed (MAP17:
+  31 ms against 10 ms of trace). Fix: give the sprite lists a cell
+  whenever the seep grid exists, and guard neeCellList against a null
+  NeeLists. Found by the DOOM-0722 review lane.
+  **Layman:** On a map with no glowing walls or floors, the ray-traced view still checks every glowing object at every pixel, so it misses this speed-up.
+  Kind: perf.
+  Source: in-session 2026-12-17 (DOOM-0722 review).
   Lanes: renderer, shaders.
 
 ## 0.9.0 — What a player meets is correct
