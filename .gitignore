@@ -31,6 +31,7 @@ cmake-build-*/
 /linuxdoom-1.10/shaders/*.spv
 /linuxdoom-1.10/shaders/*.spv.h
 /linuxdoom-1.10/shaders/*.spv.h.d
+/linuxdoom-1.10/shaders/glslc.version
 
 # Generated embedded-asset artifacts (DOOM-0206): bundled .ttf -> C byte array
 /linuxdoom-1.10/assets/*.ttf.h

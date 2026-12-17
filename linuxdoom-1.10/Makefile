@@ -252,7 +252,7 @@ print-%:
 clean:
 	rm -f *.o *~ *.flc
 	rm -f linux/* mingw/* linux/.dev-* mingw/.dev-*
-	rm -f $(SHADER_DIR)/*.spv $(SHADER_DIR)/*.spv.h $(SHADER_DIR)/*.spv.h.d
+	rm -f $(SHADER_DIR)/*.spv $(SHADER_DIR)/*.spv.h $(SHADER_DIR)/*.spv.h.d $(SHADER_DIR)/glslc.version
 	rm -f $(ASSET_DIR)/*.ttf.h
 
 # ---- compile_commands.json (for the static analysers) ----
@@ -393,6 +393,14 @@ $(O)/build_stamp.h:	FORCE | $(O)
 	cmp -s $@.new $@ || cp $@.new $@; rm -f $@.new
 $(O)/d_ledger.o:	$(O)/build_stamp.h
 $(O)/d_ledger.o:	CFLAGS += -I$(O)
+
+# DOOM-0750: the glslc that builds the shaders, rewritten only when its version changes,
+# so a compiler upgrade rebuilds every shader header and r_vulkan.o's DOOM_GLSLC_VERSION.
+GLSLC_STAMP=$(SHADER_DIR)/glslc.version
+$(GLSLC_STAMP):	FORCE
+	@glslc --version 2>/dev/null | head -n1 > $@.new; \
+	cmp -s $@.new $@ || cp $@.new $@; rm -f $@.new
+$(SHADER_HDRS) $(O)/r_vulkan.o:	$(GLSLC_STAMP)
 
 # Create the object output dir on demand. Order-only prerequisite (| $(O)) so its
 # mtime never forces a rebuild; needed on a fresh clone where linux/ doesn't exist
