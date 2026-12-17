@@ -13373,7 +13373,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Source: in-session 2026-12-11 (found while closing DOOM-0323).
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0753] **A level with no static NEE cell lists weighs every sprite light at every traced pixel.**
+- ✅ [DOOM-0753] **A level with no static NEE cell lists weighs every sprite light at every traced pixel.**
   DOOM-0722 reads the sprite lights' cell lists at neeCell, which
   neeCellAt (pathtrace.comp) gives as -1 whenever seep.neeAddr is 0:
   no static emitter clusters, or no raster light grid. Such a level
@@ -13381,6 +13381,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   31 ms against 10 ms of trace). Fix: give the sprite lists a cell
   whenever the seep grid exists, and guard neeCellList against a null
   NeeLists. Found by the DOOM-0722 review lane.
+  348a058: the cell comes from the seep grid alone; neeCellList treats a
+  null list buffer as no list. MAP17 with a no-lists probe: trace
+  34.0/40.7 -> 9.5/10.3 ms (4270x2000, scale 50, Solid traced).
   **Layman:** On a map with no glowing walls or floors, the ray-traced view still checks every glowing object at every pixel, so it misses this speed-up.
   Kind: perf.
   Source: in-session 2026-12-17 (DOOM-0722 review).
