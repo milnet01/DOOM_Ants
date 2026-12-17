@@ -13309,11 +13309,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: investigate.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
 
-- 📋 [DOOM-0715] **Free the traced view's full-size images while the rasterised view is shown.**
+- 🚫 [DOOM-0715] **Free the traced view's full-size images while the rasterised view is shown.**
   Queued from DOOM-0679 (perf 5, r_vulkan.cpp:3476). SVGF, TAAU and trace
   images are display-sized and held in raster view. Freeing them saves
   memory, not frame time, and turns the ~ toggle into a re-allocation
   hitch: a trade the user should choose.
+  Dropped 2026-12-17, the user's choice: keep the traced images
+  allocated in the rasterised view so the ~ switch stays instant. The
+  RX 6600 has 8 GB and nothing is short of memory today.
   **Layman:** The ray-traced view keeps about 1.4 GB of video memory even when you play without ray tracing.
   Kind: optimize.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
