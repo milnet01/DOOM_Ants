@@ -8,7 +8,8 @@
 //   INV-2  Every light kind's falloff is zero at and beyond its range, with zero slope.
 //   INV-3  A cell lists every light whose range reaches it, unless it overflowed, and
 //          each overflow is counted. Holds for the static lists and for the moving
-//          lights added on top of them each frame.
+//          lights added on top of them each frame, and after a door re-lists a few
+//          lights (RelistCellLights gives what a full BuildCellLists gives, DOOM-0713).
 //   INV-4  A wall blocks a lamp's light along the wall's own line (the polar wall map),
 //          and the cell cull built on the map never drops a light that reaches the cell.
 //   INV-6  A probe on the far side of a wall adds nothing to a point (the lattice blend).
@@ -148,6 +149,46 @@ int main()
         }
     }
     check(dynMatch, "every cell lists the moving lights that reach it, the full cell none");
+
+    // DOOM-0713: a door redraws a few lights' wall maps, so their keep() answers change.
+    // Re-listing only those lights gives the lists, stats and layout a full build gives,
+    // over many random vetoes, overflowing cells included.
+    {
+        uint32_t seed = 12345u;
+        auto rnd = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+        std::vector<Light2D> R;
+        for (int i = 0; i < 40; i++)
+            R.push_back(Light2D{ (float)(rnd() % 768), (float)(rnd() % 640), 30.0f + (float)(rnd() % 200) });
+        const size_t nCells = (size_t)g.w * g.h;
+        std::vector<uint8_t> veto(nCells * R.size());
+        for (auto& v : veto) v = (rnd() % 4) == 0;
+        auto keep = [&veto, &R](size_t c, uint32_t i) { return !veto[c * R.size() + i]; };
+        FullLists full;
+        std::vector<uint32_t> rc, ri, wc, wi;
+        BuildCellLists(g, R.data(), (int)R.size(), 4, rc, ri, keep, &full);
+        bool same = true, anyOverflow = false;
+        for (int round = 0; round < 20; round++)
+        {
+            std::vector<uint32_t> changed;
+            for (uint32_t i = 0; i < R.size(); i++)
+                if (rnd() % 8 == 0)
+                {
+                    changed.push_back(i);
+                    for (size_t c = 0; c < nCells; c++)
+                        if (rnd() % 3 == 0) veto[c * R.size() + i] ^= 1;
+                }
+            const ListStats a = RelistCellLights(g, R.data(), (int)R.size(), 4, full,
+                                                 changed.data(), (int)changed.size(), rc, ri, keep);
+            FullLists wf;
+            const ListStats b = BuildCellLists(g, R.data(), (int)R.size(), 4, wc, wi, keep, &wf);
+            // The kept lists too: the next re-list starts from them.
+            same = same && rc == wc && ri == wi && full == wf && a.worst == b.worst
+                && a.overflow == b.overflow && a.worstCell == b.worstCell;
+            anyOverflow = anyOverflow || b.overflow > 0;
+        }
+        check(anyOverflow, "the re-list test reaches overflowing cells");
+        check(same, "re-listing the changed lights gives what a full build gives");
+    }
     check(ds.overflow == 1, "the full cell's refused moving light is counted");
     ClearDynLists(cells, touched);
     bool clear = true;

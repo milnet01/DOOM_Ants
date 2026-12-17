@@ -147,39 +147,89 @@ inline void KeepLargestWindows(const Grid& g, const Light2D* L, int ix, int iy, 
 // the cap keeps the cap lights whose window is largest at the cell's nearest point and
 // is counted in the overflow (spec INV-3). keep(cell, light) may veto a light the cell's
 // rooms provably cannot see (the REJECT cull); the shader would skip it anyway.
-template <class Keep = KeepAll>
-inline ListStats BuildCellLists(const Grid& g, const Light2D* L, int n, uint32_t cap,
-                                std::vector<uint32_t>& cellsOut, std::vector<uint32_t>& idx,
-                                const Keep& keep = Keep())
+// Each cell's lists before the cap: every light in reach that keep() allows, in light order.
+// BuildCellLists can hand them back so RelistCellLights can change a few lights' answers.
+using FullLists = std::vector<std::vector<uint32_t>>;
+
+// The cap and the layout BuildCellLists describes, from each cell's full list.
+inline ListStats PackCellLists(const Grid& g, const Light2D* L, uint32_t cap, const FullLists& full,
+                               std::vector<uint32_t>& cellsOut, std::vector<uint32_t>& idx)
 {
     ListStats st;
-    const size_t cells  = (size_t)std::max(g.w, 0) * (size_t)std::max(g.h, 0);
+    const size_t cells = full.size();
     cellsOut.assign(cells * 2u, 0u);
     idx.clear();
-    if (cells == 0 || !(g.cell > 0.0f))
-        return st;
-
-    std::vector<std::vector<uint32_t>> lists(cells);
-    for (int i = 0; i < n; i++)
-        ForCellsInRange(g, L, i, keep, [&](size_t c, int, int) { lists[c].push_back((uint32_t)i); });
-
     std::vector<std::pair<float, uint32_t>> rank;
+    std::vector<uint32_t> cut;
     for (size_t c = 0; c < cells; c++)
     {
-        std::vector<uint32_t>& l = lists[c];
-        if (l.size() > st.worst) { st.worst = (uint32_t)l.size(); st.worstCell = c; }
-        if (l.size() > cap)
+        const std::vector<uint32_t>* l = &full[c];
+        if (l->size() > st.worst) { st.worst = (uint32_t)l->size(); st.worstCell = c; }
+        if (l->size() > cap)
         {
             st.overflow++;
             const int ix = (int)(c % (size_t)g.w), iy = (int)(c / (size_t)g.w);
-            KeepLargestWindows(g, L, ix, iy, l.data(), (uint32_t)l.size(), cap, rank);
-            l.resize(cap);
+            cut = *l;
+            KeepLargestWindows(g, L, ix, iy, cut.data(), (uint32_t)cut.size(), cap, rank);
+            cut.resize(cap);
+            l = &cut;
         }
         cellsOut[2 * c]     = (uint32_t)idx.size();
-        cellsOut[2 * c + 1] = (uint32_t)l.size();
-        idx.insert(idx.end(), l.begin(), l.end());
+        cellsOut[2 * c + 1] = (uint32_t)l->size();
+        idx.insert(idx.end(), l->begin(), l->end());
     }
     return st;
+}
+
+template <class Keep = KeepAll>
+inline ListStats BuildCellLists(const Grid& g, const Light2D* L, int n, uint32_t cap,
+                                std::vector<uint32_t>& cellsOut, std::vector<uint32_t>& idx,
+                                const Keep& keep = Keep(), FullLists* keepFull = nullptr)
+{
+    const size_t cells  = (size_t)std::max(g.w, 0) * (size_t)std::max(g.h, 0);
+    FullLists lists(cells);                       // no cell size: every cell empty, as before
+    if (g.cell > 0.0f)
+    {
+        for (int i = 0; i < n; i++)
+            ForCellsInRange(g, L, i, keep, [&](size_t c, int, int) { lists[c].push_back((uint32_t)i); });
+    }
+    const ListStats st = PackCellLists(g, L, cap, lists, cellsOut, idx);
+    if (keepFull)
+        keepFull->swap(lists);
+    return st;
+}
+
+// DOOM-0713: lights changed[0..nch) may now have a different keep() answer (a door redrew
+// their polar maps); every other light's answers, and every light's position and range,
+// are as when `full` was built. List only the changed lights again, in the cells their
+// range reaches, then pack: the same lists and stats BuildCellLists gives, without walking
+// every light. A `full` of the wrong size is built whole.
+template <class Keep = KeepAll>
+inline ListStats RelistCellLights(const Grid& g, const Light2D* L, int n, uint32_t cap,
+                                  FullLists& full, const uint32_t* changed, int nch,
+                                  std::vector<uint32_t>& cellsOut, std::vector<uint32_t>& idx,
+                                  const Keep& keep = Keep())
+{
+    const size_t cells = (size_t)std::max(g.w, 0) * (size_t)std::max(g.h, 0);
+    if (full.size() != cells || cells == 0 || !(g.cell > 0.0f))
+        return BuildCellLists(g, L, n, cap, cellsOut, idx, keep, &full);
+    for (int k = 0; k < nch; k++)
+    {
+        const int i = (int)changed[k];
+        if (i < 0 || i >= n)
+            continue;
+        const uint32_t u = (uint32_t)i;
+        ForCellsInRange(g, L, i, KeepAll(), [&](size_t c, int, int) {
+            std::vector<uint32_t>& l = full[c];
+            const auto it = std::lower_bound(l.begin(), l.end(), u);
+            if (it != l.end() && *it == u) l.erase(it);
+        });
+        ForCellsInRange(g, L, i, keep, [&](size_t c, int, int) {
+            std::vector<uint32_t>& l = full[c];
+            l.insert(std::lower_bound(l.begin(), l.end(), u), u);
+        });
+    }
+    return PackCellLists(g, L, cap, full, cellsOut, idx);
 }
 
 // A cell's static count, from BuildCellLists' `cells`.

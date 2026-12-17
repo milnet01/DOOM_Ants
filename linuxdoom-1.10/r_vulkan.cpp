@@ -1345,6 +1345,7 @@ struct VulkanState
     lgrid::Grid             rasterGrid;          // the seep grid's shape, w 0 = no grid
     std::vector<uint32_t>   rasterStatic;        // static lights, polar maps, cells, indices
     std::vector<uint32_t>   rasterCells;         // the static (first, count) pairs, for the dynamic cap
+    lgrid::FullLists        rasterFullLists;     // each cell's static lights before the cap (DOOM-0713)
     uint32_t                rasterLightsAt = 0, rasterPolarAt = 0, rasterCellsAt = 0, rasterIdxAt = 0;
     uint32_t                rasterStaticLights = 0;
     uint32_t                rasterGridGen = 0;
@@ -9294,15 +9295,21 @@ static bool RasterCellMaySee(size_t c, const float* map, const lgrid::Light2D& l
 
 // DOOM-0652: list the static lights per cell, each left out of the cells its polar map
 // shows it cannot reach, and lay the lists after the polar maps in g.rasterStatic.
-static lgrid::ListStats ListStaticLights()
+// DOOM-0713: given the lights whose maps were just redrawn (a door), list only those again;
+// a door in E1M1's or a busy map's hall otherwise re-walked every light, about 0.7 ms.
+static lgrid::ListStats ListStaticLights(const std::vector<uint32_t>* redrawn = nullptr)
 {
     const uint32_t B = lgrid::RASTER_POLAR_BINS;
     std::vector<uint32_t> cells, idx;
-    const lgrid::ListStats st = lgrid::BuildCellLists(g.rasterGrid, g.rasterStaticL2.data(),
-        (int)g.rasterStaticL2.size(), lgrid::RASTER_CELL_LIGHTS, cells, idx,
-        [](size_t c, uint32_t i) {
-            return RasterCellMaySee(c, &g.rasterStaticPolar[(size_t)i * B], g.rasterStaticL2[i]);
-        });
+    const auto see = [](size_t c, uint32_t i) {
+        return RasterCellMaySee(c, &g.rasterStaticPolar[(size_t)i * B], g.rasterStaticL2[i]);
+    };
+    const int n = (int)g.rasterStaticL2.size();
+    const lgrid::ListStats st = redrawn
+        ? lgrid::RelistCellLights(g.rasterGrid, g.rasterStaticL2.data(), n, lgrid::RASTER_CELL_LIGHTS,
+                                  g.rasterFullLists, redrawn->data(), (int)redrawn->size(), cells, idx, see)
+        : lgrid::BuildCellLists(g.rasterGrid, g.rasterStaticL2.data(), n, lgrid::RASTER_CELL_LIGHTS,
+                                cells, idx, see, &g.rasterFullLists);
     g.rasterStatic.resize(g.rasterCellsAt);
     g.rasterStatic.insert(g.rasterStatic.end(), cells.begin(), cells.end());
     g.rasterIdxAt = (uint32_t)g.rasterStatic.size();
@@ -9507,7 +9514,8 @@ static void RefreshRasterWalls()
     g.rasterWallsGen++;                           // the moving lights' wall maps are stale too
     const double t0 = CpuNowMs();
     const size_t B = lgrid::RASTER_POLAR_BINS;
-    uint32_t redrawn = 0;
+    static std::vector<uint32_t> redrawn;
+    redrawn.clear();
     for (uint32_t i = 0; i < g.rasterStaticLights; i++)
     {
         const lgrid::Light2D& l = g.rasterStaticL2[i];
@@ -9522,18 +9530,18 @@ static void RefreshRasterWalls()
         float* map = &g.rasterStaticPolar[(size_t)i * B];
         DrawRasterPolar(l.x, l.y, l.range, map);
         std::memcpy(&g.rasterStatic[g.rasterPolarAt + (size_t)i * B], map, B * sizeof(float));
-        redrawn++;
+        redrawn.push_back(i);
     }
     lgrid::ListStats st{};
-    if (redrawn)
+    if (!redrawn.empty())
     {
-        st = ListStaticLights();
+        st = ListStaticLights(&redrawn);   // only the redrawn lights' cells change (DOOM-0713)
         g.rasterGridGen++;
     }
     // DOOM-0652 INV-3: a re-list can overflow cells the load did not, so it is counted too.
     printf("RB_Vulkan: DOOM-0652 %zu line(s) shut or opened, %u light wall maps redrawn, "
            "%u cells over the cap (%.2f ms).\n",
-           flipped.size(), redrawn, st.overflow, CpuNowMs() - t0);
+           flipped.size(), (uint32_t)redrawn.size(), st.overflow, CpuNowMs() - t0);
     fflush(stdout);
 }
 
