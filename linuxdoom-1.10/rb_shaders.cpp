@@ -35,6 +35,7 @@
 #include "shaders/tint.frag.spv.h"          // DOOM-0379: palette flash blend
 #include "shaders/wipe.frag.spv.h"          // DOOM-0379: screen melt
 #include "shaders/gamma.frag.spv.h"         // DOOM-0491: the gamma setting
+#include "shaders/gamma_inplace.comp.spv.h" // DOOM-0716: the gamma setting, in place
 #include "shaders/composite.vert.spv.h"
 #include "shaders/composite.frag.spv.h"
 #include "shaders/text.vert.spv.h"          // DOOM-0206 L1b: display-res menu glyph text

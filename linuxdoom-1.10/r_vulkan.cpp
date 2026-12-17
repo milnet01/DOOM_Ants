@@ -143,6 +143,7 @@ RB_SHADER(overlay_frag)
 RB_SHADER(tint_frag)
 RB_SHADER(wipe_frag)
 RB_SHADER(gamma_frag)
+RB_SHADER(gamma_inplace_comp)
 RB_SHADER(composite_vert)
 RB_SHADER(composite_frag)
 RB_SHADER(text_vert)
@@ -645,6 +646,18 @@ struct VulkanState
     VkDescriptorPool gammaDsPool    = VK_NULL_HANDLE;
     VkDescriptorSet  gammaDs        = VK_NULL_HANDLE;
     VkPipelineLayout gammaPipeLayout = VK_NULL_HANDLE;
+    // DOOM-0716: where the swapchain can be a storage image, one compute dispatch rewrites
+    // the finished frame in place, and the copy into gammaImage is skipped. A set per
+    // swapchain image, written when that image's view changes.
+    static const uint32_t kGammaSets = 8;
+    bool             storageNoFormat = false;   // the device can read and write a BGRA storage image
+    bool             swapStorage     = false;   // the swapchain images are storage images
+    VkPipeline       gammaInPlacePipe   = VK_NULL_HANDLE;
+    VkPipelineLayout gammaInPlaceLayout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout gammaInPlaceDsLayout = VK_NULL_HANDLE;
+    VkDescriptorPool gammaInPlacePool = VK_NULL_HANDLE;
+    VkDescriptorSet  gammaInPlaceDs[kGammaSets]   = {};
+    VkImageView      gammaInPlaceView[kGammaSets] = {};
     VkPipeline       gammaPipeline  = VK_NULL_HANDLE;
     bool             wipeWanted     = false;   // a melt began: capture at the next present
     bool             wipeHave       = false;   // wipeImage holds the melt's old world
@@ -2002,6 +2015,14 @@ void PickPhysicalAndDevice()
     // load from their PNGs, and the HD load says how many did.
     g.bcSupported = have2.features.textureCompressionBC;
     enableBase.textureCompressionBC = g.bcSupported ? VK_TRUE : VK_FALSE;
+    // DOOM-0716: the in-place gamma pass reads and writes the BGRA swapchain, which GLSL has
+    // no format qualifier for. Optional: without both, the gamma setting copies the frame.
+    // These two features are the whole rule at API 1.2 without VK_KHR_format_feature_flags2;
+    // asking for 1.3 would add per-format "without format" bits to check.
+    g.storageNoFormat = have2.features.shaderStorageImageReadWithoutFormat
+                     && have2.features.shaderStorageImageWriteWithoutFormat;
+    enableBase.shaderStorageImageReadWithoutFormat  = g.storageNoFormat ? VK_TRUE : VK_FALSE;
+    enableBase.shaderStorageImageWriteWithoutFormat = g.storageNoFormat ? VK_TRUE : VK_FALSE;
 
     // DOOM-0277: present id + wait go in front of the 1.2 features, so the chain's
     // tail (the RT structs) is left as it is.
@@ -2126,12 +2147,22 @@ void CreateSwapchain()
     // DOOM-0491's gamma pass and DOOM-0294's developer screenshot read the finished
     // swapchain image back, which needs TRANSFER_SRC. The spec does not guarantee a surface
     // offers it, so ask only when it does -- requesting an unsupported usage fails swapchain
-    // creation outright, i.e. it would cost the whole renderer. Without it the gamma setting
-    // does nothing here and the capture refuses with a message.
+    // creation outright, i.e. it would cost the whole renderer. Without it the capture refuses
+    // with a message, and so does the gamma setting unless STORAGE (below) is there instead.
+    // DOOM-0716: STORAGE lets the gamma pass rewrite the frame in place, with no read-back.
+    // Asked only where the surface offers it and the format can be a storage image, for the
+    // reason above.
+    VkFormatProperties swapFp = {};
+    vkGetPhysicalDeviceFormatProperties(g.phys, fmt.format, &swapFp);
+    g.swapStorage = g.storageNoFormat
+                 && (caps.supportedUsageFlags & VK_IMAGE_USAGE_STORAGE_BIT)
+                 && (swapFp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT);
+    if (g.swapStorage)
+        sci.imageUsage |= VK_IMAGE_USAGE_STORAGE_BIT;
     g.swapTransferSrc = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
     if (g.swapTransferSrc)
         sci.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    else
+    else if (!g.swapStorage)
     {
         // DOOM-0553: say so once, so a gamma setting that does nothing is not a mystery.
         static bool told = false;
@@ -6154,6 +6185,23 @@ void CreatePipeline()
                                         &g.gammaPipeline), "vkCreateGraphicsPipelines(gamma)");
         vkDestroyShaderModule(g.device, gFrag, nullptr);
     }
+    // DOOM-0716: the in-place gamma pass. Push: the exponent.
+    if (g.storageNoFormat)
+    {
+        VkDescriptorSetLayoutBinding gb = {};
+        gb.binding         = 0;
+        gb.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        gb.descriptorCount = 1;
+        gb.stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
+        VkDescriptorSet* s = g.gammaInPlaceDs;
+        static_assert(VulkanState::kGammaSets == 8, "one set per entry below");
+        CreatePassDescriptorSets(&gb, 1, "gammaInPlace", &g.gammaInPlaceDsLayout, &g.gammaInPlacePool,
+                                 { &s[0], &s[1], &s[2], &s[3], &s[4], &s[5], &s[6], &s[7] });
+        CreateComputeLayout(&g.gammaInPlaceDsLayout, 1, sizeof(float), "gammaInPlace",
+                            &g.gammaInPlaceLayout);
+        CreateComputePipe(gamma_inplace_comp_spv, gamma_inplace_comp_spv_len, g.gammaInPlaceLayout,
+                          "gammaInPlace", &g.gammaInPlacePipe);
+    }
     vkDestroyShaderModule(g.device, ovVert, nullptr);
     vkDestroyShaderModule(g.device, ovFrag, nullptr);
 
@@ -6213,6 +6261,9 @@ void DestroyFramebufferResources()
     for (VkImageView v : g.imageViews)
         vkDestroyImageView(g.device, v, nullptr);
     g.imageViews.clear();
+    // DOOM-0716: a new view can reuse a destroyed one's handle, so forget them all and let
+    // RecordGammaInPlace write each set again.
+    std::fill(std::begin(g.gammaInPlaceView), std::end(g.gammaInPlaceView), VkImageView(VK_NULL_HANDLE));
 
     DestroySceneTarget();   // DOOM-0170 L2a off-screen colour + its framebuffer
 
@@ -12882,13 +12933,69 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
     if (cprof) g.cpuMs[1] += CpuNowMs() - tBuild0;
 }
 
+// DOOM-0716: the gamma curve applied to swapchain image idx in place, by one compute dispatch,
+// where the swapchain is a storage image; false leaves it to RecordGamma's copy and draw. At
+// the user's 4270x2000 the copy was 0.30 ms of that path's 0.50 (rasterised view, gamma 1).
+static bool RecordGammaInPlace(uint32_t idx, float exponent)
+{
+    if (!g.swapStorage || !g.gammaInPlacePipe || idx >= VulkanState::kGammaSets
+        || idx >= g.imageViews.size())
+        return false;
+    if (g.gammaInPlaceView[idx] != g.imageViews[idx])
+    {
+        // Written only when the swapchain was made again, and that waits for the device.
+        VkDescriptorImageInfo ii = {};
+        ii.imageView   = g.imageViews[idx];
+        ii.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        VkWriteDescriptorSet w = {};
+        w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet          = g.gammaInPlaceDs[idx];
+        w.descriptorCount = 1;
+        w.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        w.pImageInfo      = &ii;
+        vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
+        g.gammaInPlaceView[idx] = g.imageViews[idx];
+    }
+
+    VkImageMemoryBarrier b = {};
+    b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image               = g.images[idx];
+    b.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    b.oldLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;   // both branches leave it here
+    b.newLayout           = VK_IMAGE_LAYOUT_GENERAL;
+    b.srcAccessMask       = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    b.dstAccessMask       = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(g.cmd,
+                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.gammaInPlacePipe);
+    vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.gammaInPlaceLayout, 0, 1,
+                            &g.gammaInPlaceDs[idx], 0, nullptr);
+    vkCmdPushConstants(g.cmd, g.gammaInPlaceLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                       sizeof exponent, &exponent);
+    vkCmdDispatch(g.cmd, (g.extent.width + 7) / 8, (g.extent.height + 7) / 8, 1);
+    b.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
+    b.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;      // what RecordDevShot and present expect
+    b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &b);
+    return true;
+}
+
 // DOOM-0491: the gamma setting, over the finished frame with its HUD and menu. Both recording
 // branches leave the swapchain image in PRESENT_SRC by the time this runs. Level 0 records
 // nothing. A surface that will not let the frame be read back keeps the plain picture.
 static void RecordGamma(uint32_t idx)
 {
     const float exponent = RB_GammaExponent(usegamma);
-    if (exponent == 0.0f || !g.gammaPipeline || !g.swapTransferSrc)
+    if (exponent == 0.0f)
+        return;
+    if (RecordGammaInPlace(idx, exponent))
+        return;
+    if (!g.gammaPipeline || !g.swapTransferSrc)
         return;
 
     if (!g.gammaImage)
@@ -14492,6 +14599,10 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.gammaPipeLayout) vkDestroyPipelineLayout(g.device, g.gammaPipeLayout, nullptr);
     if (g.gammaDsPool)    vkDestroyDescriptorPool(g.device, g.gammaDsPool, nullptr);
     if (g.gammaDsLayout)  vkDestroyDescriptorSetLayout(g.device, g.gammaDsLayout, nullptr);
+    if (g.gammaInPlacePipe)     vkDestroyPipeline(g.device, g.gammaInPlacePipe, nullptr);
+    if (g.gammaInPlaceLayout)   vkDestroyPipelineLayout(g.device, g.gammaInPlaceLayout, nullptr);
+    if (g.gammaInPlacePool)     vkDestroyDescriptorPool(g.device, g.gammaInPlacePool, nullptr);
+    if (g.gammaInPlaceDsLayout) vkDestroyDescriptorSetLayout(g.device, g.gammaInPlaceDsLayout, nullptr);
     if (g.wipePipeline)   vkDestroyPipeline(g.device, g.wipePipeline, nullptr);
     if (g.wipePipeLayout) vkDestroyPipelineLayout(g.device, g.wipePipeLayout, nullptr);
     if (g.wipeDsPool)     vkDestroyDescriptorPool(g.device, g.wipeDsPool, nullptr);

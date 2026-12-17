@@ -1,0 +1,23 @@
+#version 450
+#extension GL_EXT_shader_image_load_formatted : require
+//
+// DOOM-0716 — the gamma setting rewritten in place: the same curve as gamma.frag, read from
+// and written to the finished swapchain image itself, so the frame is not copied first. Used
+// where the swapchain can be a storage image (RecordGamma); gamma.frag stays the fallback.
+// The swapchain is BGRA, which GLSL has no format qualifier for, so the image is read and
+// written without one (shaderStorageImageRead/WriteWithoutFormat). The curve treats every
+// channel alike, so the channel order does not matter.
+//
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform image2D frame;
+layout(push_constant) uniform Gamma { float exponent; } pc;
+
+void main()
+{
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(frame))))
+        return;
+    const vec3 c = imageLoad(frame, p).rgb;
+    imageStore(frame, p, vec4(pow(c, vec3(pc.exponent)), 1.0));
+}
