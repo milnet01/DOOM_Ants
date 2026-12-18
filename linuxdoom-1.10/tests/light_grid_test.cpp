@@ -157,6 +157,7 @@ int main()
         uint32_t seed = 12345u;
         auto rnd = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
         std::vector<Light2D> R;
+        R.reserve(40);
         for (int i = 0; i < 40; i++)
             R.push_back(Light2D{ (float)(rnd() % 768), (float)(rnd() % 640), 30.0f + (float)(rnd() % 200) });
         const size_t nCells = (size_t)g.w * g.h;
@@ -484,6 +485,7 @@ int main()
             });
             if (want.size() > cap) want.resize(cap);
             std::vector<uint32_t> ids;
+            ids.reserve(want.size());
             for (const auto& wv : want) ids.push_back(wv.second);
             std::sort(ids.begin(), ids.end());
 
