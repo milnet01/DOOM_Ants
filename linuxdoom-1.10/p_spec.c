@@ -1289,7 +1289,7 @@ int EV_DoDonut(line_t*	line)
 	    s3 = s2->lines[i]->backsector;
 	    
 	    //	Spawn rising slime
-	    floor = P_SpawnSectorThinker (sizeof(*floor), s2, (actionf_p1) T_MoveFloor);
+	    floor = (floormove_t*) P_SpawnSectorThinker (sizeof(*floor), s2, (actionf_p1) T_MoveFloor);
 	    floor->type = donutRaise;
 	    floor->crush = false;
 	    floor->direction = 1;
@@ -1300,7 +1300,7 @@ int EV_DoDonut(line_t*	line)
 	    floor->floordestheight = s3->floorheight;
 	    
 	    //	Spawn lowering donut-hole
-	    floor = P_SpawnSectorThinker (sizeof(*floor), s1, (actionf_p1) T_MoveFloor);
+	    floor = (floormove_t*) P_SpawnSectorThinker (sizeof(*floor), s1, (actionf_p1) T_MoveFloor);
 	    floor->type = lowerFloor;
 	    floor->crush = false;
 	    floor->direction = -1;
