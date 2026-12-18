@@ -13,13 +13,23 @@
 //
 // m_misc.c cannot be unit tested -- M_LoadDefaults wants a config file and the
 // whole globals table -- so the decisions it makes live in config_bounds.h and
-// are tested here, exactly as the other five *_bounds.h headers are.
+// are tested here, exactly as the other five *_bounds.h headers are. The
+// ranges M_LoadDefaults hands ConfigClamp are read from its own source.
+#include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <regex>
+#include <string>
 
 #include "../config_bounds.h"
 #include "../gfx_settings.h"
 #include "check_util.h"
+#include "scrape_util.h"
+
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
 
 int main()
 {
@@ -93,6 +103,48 @@ int main()
                  "one below the offset falls back");
     check_eq_int(ConfigClamp(3, -1, 3, 0), 3,
                  "the joystick array is one longer, so 3 is legal there");
+
+    // ---- The ranges m_misc.c passes ----
+    //
+    // The cases above hold ConfigClamp on typed-in ranges. These hold that
+    // M_LoadDefaults passes those same ranges, read from its M_ClampSetting calls,
+    // and that kMaxKey is NUMKEYS-1.
+    {
+        const std::string root = DOOM_TESTS_ROOT;
+        std::smatch m;
+        const std::string doomdef = scrape_strip_code(scrape_read(root + "/doomdef.h"));
+        check(std::regex_search(doomdef, m, std::regex("#define\\s+NUMKEYS\\s+(\\d+)"))
+                  && std::stoi(m[1].str()) - 1 == kMaxKey,
+              "kMaxKey is NUMKEYS-1 from doomdef.h");
+
+        std::string body;
+        check(scrape_body_of(scrape_strip_code(scrape_read(root + "/m_misc.c")), "M_LoadDefaults", &body),
+              "m_misc.c defines M_LoadDefaults");
+        std::map<std::string, std::string> range;   // setting -> "lo,hi", spaces removed
+        const std::regex call("M_ClampSetting\\s*\\(\\s*&\\s*(\\w+)\\s*,([^;]*)\\)\\s*;");
+        for (std::sregex_iterator it(body.begin(), body.end(), call), end; it != end; ++it)
+        {
+            std::string r;
+            for (char ch : (*it)[2].str()) if (!std::isspace((unsigned char)ch)) r += ch;
+            range[(*it)[1].str()] = r;
+        }
+        const struct { const char* setting; const char* lohi; } want[] = {
+            { "snd_SfxVolume", "0,15" }, { "snd_MusicVolume", "0,15" },
+            { "key_right", "0,NUMKEYS-1" }, { "key_left", "0,NUMKEYS-1" },
+            { "key_up", "0,NUMKEYS-1" }, { "key_down", "0,NUMKEYS-1" },
+            { "key_strafeleft", "0,NUMKEYS-1" }, { "key_straferight", "0,NUMKEYS-1" },
+            { "key_fire", "0,NUMKEYS-1" }, { "key_use", "0,NUMKEYS-1" },
+            { "key_strafe", "0,NUMKEYS-1" }, { "key_speed", "0,NUMKEYS-1" },
+            { "mousebfire", "-1,2" }, { "mousebstrafe", "-1,2" }, { "mousebforward", "-1,2" },
+            { "joybfire", "-1,3" }, { "joybstrafe", "-1,3" }, { "joybuse", "-1,3" }, { "joybspeed", "-1,3" },
+        };
+        for (const auto& w : want)
+        {
+            const auto it = range.find(w.setting);
+            const std::string what = std::string("M_LoadDefaults clamps ") + w.setting + " to " + w.lohi;
+            check(it != range.end() && it->second == w.lohi, what.c_str());
+        }
+    }
 
     // A range of exactly one value still works -- guards against a > vs >=
     // slip in either bound.
