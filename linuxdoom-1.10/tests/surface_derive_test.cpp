@@ -32,6 +32,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
+#include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -173,7 +175,26 @@ int main()
     {
         check(!is_flat_map(derive("STARTAN3", nullptr)),
               "INV-3 control: an opaque wall with relief does NOT get a flat map");
-        check(is_flat_map(derive("NUKAGE1", nullptr)), "INV-3: NUKAGE1 (a liquid) gets a flat map");
+        // DOOM-0183 INV-2's liquids, typed here rather than read from kLiquidFlats, so a
+        // misspelt or missing entry there fails. r_vulkan.cpp flags liquids by that list.
+        const struct { const char* name; unsigned int bit; } liquids[] = {
+            { "NUKAGE1", RB_FLAG_LIQUID_NUKAGE }, { "NUKAGE2", RB_FLAG_LIQUID_NUKAGE },
+            { "NUKAGE3", RB_FLAG_LIQUID_NUKAGE },
+            { "LAVA1", RB_FLAG_LIQUID_LAVA }, { "LAVA2", RB_FLAG_LIQUID_LAVA },
+            { "LAVA3", RB_FLAG_LIQUID_LAVA }, { "LAVA4", RB_FLAG_LIQUID_LAVA },
+        };
+        check_eq_int((int)std::size(surf::kLiquidFlats), (int)std::size(liquids),
+                     "INV-3: kLiquidFlats lists exactly the seven liquid flats");
+        for (const auto& l : liquids) {
+            char what[80];
+            std::snprintf(what, sizeof what, "INV-3: the liquid %s gets a flat map", l.name);
+            check(is_flat_map(derive(l.name, nullptr)), what);
+            bool listed = false;
+            for (const surf::LiquidFlat& f : surf::kLiquidFlats)
+                listed = listed || (std::strcmp(f.name, l.name) == 0 && f.bit == l.bit);
+            std::snprintf(what, sizeof what, "INV-3: kLiquidFlats lists %s with its liquid's flag", l.name);
+            check(listed, what);
+        }
         check(is_flat_map(derive("F_SKY1", nullptr)), "INV-3: the sky flat F_SKY1 gets a flat map");
         // DOOM-0527: light textures are flat, by exact name; a LITE prefix is not enough.
         for (const char* n : { "TLITE6_5", "LITE3", "FLAT2", "FLOOR1_7", "CEIL3_6", "TEKLITE" }) {
