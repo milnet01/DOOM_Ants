@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=797 -->
+<!-- ants-roadmap-id-high-water: DOOM=798 -->
 
 # Roadmap
 
@@ -13452,7 +13452,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0757] **Full review 2 batch 3: tests that miss what they claim, and missing tests (part 1/3).**
+- ✅ [DOOM-0757] **Full review 2 batch 3: tests that miss what they claim, and missing tests (part 1/3).**
   Review type: Test.
   Batch 3 of 42. 31 findings. Fix the tests before code changes lean on them.
     - demo_bounds_test.cpp:57 — The only out-of-range console byte tested is 200. If DemoConsolePlayer's clamp slipp… (MEDIUM)
@@ -13472,6 +13472,27 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (17): rb_text_test.cpp:92, sprite_cap_test.cpp:117, r_main.c:437, p_spec.c:415, hdpack.cpp:55, bot_play.c:174, p_maputl.c:540, bloom_threshold_test.cpp:95, shader_guards_test.cpp:66, tests/ (none), g_game.c:239, menu_text.c:51, bounds_wiring_test.cpp:1385, bounds_wiring_test.cpp:1461, scrape_util.h:36, bounds_wiring_test.cpp:32, scrape_util.h:36
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 3, local only).
+  Resolved (2026-12-18): 30 of 31 findings fixed, 1 queued (T12 as
+  DOOM-0798), none dismissed. Each new or strengthened check was seen
+  failing against the break the finding describes, then passing once the
+  break was reverted. Scrape helper: scrape_util.h blanks #if 0
+  branches, has its own test (scrape_util_test), and nine shader and
+  source tests now strip comments through it. Wiring tests now pin the
+  packet, demo-header and colormap bounds calls, require each bounds
+  verdict to reach a refusal, and require each fix, not only the absence
+  of the old bug. New behaviour tests run the code itself: fixed-point
+  maths, wall scale, sector tag chains, bot line crossing, the intercept
+  list, the menu vertex lists, weapon-cycle slots, the config-line
+  dispatch, the demo tic reader, the lump and texture name hashes, the
+  baker's format table, BC4 against hand-built blocks, and the image
+  loaders on malformed files. hd_pack_test runs under AddressSanitizer.
+  To make that code testable without the engine around it, some moved
+  into headers with the same behaviour: weapon_slot.h, name_hash.h,
+  ConfigSetDefault in config_bounds.h, DemoReadTic in demo_bounds.h,
+  RB_HdPackFormatFor in rb_hdpack.h. Found on the way:
+  R_ScaleFromGlobalAngle's den guard never changes the result (FixedDiv
+  saturates and the 64.0 clamp follows); left as is. make, make test (84
+  of 84) and the Windows syntax check pass.
   **Layman:** Some automatic tests pass without really checking what they claim, and some shipped behaviour has no test; fixing the tests first means later fixes are really checked.
   Kind: fix.
   Source: review.
@@ -14384,6 +14405,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Details: docs/private/full-review-2026-12-17/check-dependencies.md (local only).
   **Layman:** Some bundled libraries are a few versions behind; updating them picks up upstream fixes, as the dependencies rule asks.
   Kind: audit-fix.
+  Source: review.
+
+- 📋 [DOOM-0798] **Run the shipped GLSL light pick in nee_sampling_test, not a C++ copy**
+  From DOOM-0757 (full review 2026-12-17, finding T12). nee_sampling_test grades nee_sampling.h's C++ copies (nee_pick_static, nee_cell_list, nee_spr_pick); nothing in the engine calls them, so a one-sided edit to pt_common.glsl's neePickStatic, neeCellList or the sprite-tail pick stays green. Not fixed in batch 3: the fix moves those functions out of pt_common.glsl into an include a C++ shim can compile (as specular_test does), with stand-ins for the NeeLists, Emitters and EmitSec buffers. That edits a shader the engine compiles, so it is its own item. A text comparison of the GLSL against the C copies was rejected as fragile.
+  **Layman:** A test meant to check how the ray-traced view picks which light to sample checks a copy of that code instead of the real one, so a change to the real one would go unnoticed.
+  Kind: test.
   Source: review.
 
 ## 0.9.0 — What a player meets is correct
@@ -17976,6 +18003,9 @@ defect visible before a player finds it.
   the file. Check the premise first: if a reader cannot find a special's
   handler from its number, split by the line-trigger kind (walk, use,
   shoot) and prove it with the per-tic playsim A/B.
+  2026-12-18: tests/tag_lists_test.cpp now includes p_spec.c to test the
+  sector tag chains (DOOM-0757); a split must move that include with the
+  code.
   **Layman:** Possibly break one large file about map triggers into smaller ones, if that really helps.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
