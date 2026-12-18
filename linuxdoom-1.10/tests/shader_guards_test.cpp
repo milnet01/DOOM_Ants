@@ -46,9 +46,9 @@ int main()
           "pt_common.glsl's rnd takes the top 24 bits");
     check(has(body(hs, "hash3"), ">> 8u) * (1.0 / 16777216.0)"),
           "hd_surface.glsl's hash3 takes the top 24 bits");
-    check((float)(0xFFFFFFFFu >> 8) * (1.0f / 16777216.0f) < 1.0f &&
-          (float)0xFFFFFFFFu * (1.0f / 4294967296.0f) == 1.0f,
-          "the 24-bit form stays below 1.0 where the 32-bit form reaches it");
+    static_assert((float)(0xFFFFFFFFu >> 8) * (1.0f / 16777216.0f) < 1.0f &&
+                  (float)0xFFFFFFFFu * (1.0f / 4294967296.0f) == 1.0f,
+                  "the 24-bit form stays below 1.0 where the 32-bit form reaches it");
 
     // DOOM-0663: every shadow ray lifts by rayLift, and the muzzle flash and flashlight
     // cast occluded()'s ray, so their tMax is clamped too (readability-a 290).
