@@ -1,4 +1,5 @@
-// demo_bounds_test.cpp — a demo header must put its own player in the game.
+// demo_bounds_test.cpp — a demo header must put its own player in the game,
+// and its tic stream must end at the marker or the end of the lump.
 //
 // D_DoAdvanceDemo plays demo1..demo4 from whatever WAD is loaded, with no user
 // action. A header whose console player's in-game byte is 0 gave that player no
@@ -7,8 +8,11 @@
 // is tested here, exactly as the other *_bounds.h headers are.
 #include <cstring>
 
+#include <string>
+
 #include "../demo_bounds.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 // MAXPLAYERS and VERSION, named here rather than included, so a change to
 // either is a deliberate edit to this test.
@@ -109,6 +113,59 @@ int main()
 	  "only 1.9 is let in, not any older version");
     check(DemoVersionAccepted(h, 0, kVersion, 1) == kVersion,
 	  "an empty lump is not read for its version");
+
+    // --- DemoReadTic: the tic stream after the header (DOOM-0371). ---
+    {
+	// Two tics, the marker, then a byte past the end a broken bound would read.
+	unsigned char s[] = { 0xFE, 0x80, 0xFF, 0x03,  0x19, 0x00, 0x01, 0x00,
+			      DEMOMARKER,  0x11 };
+	unsigned char* p = s;
+	ticcmd_t cmd;
+
+	std::memset(&cmd, 0, sizeof cmd);
+	check(DemoReadTic(&p, s + 9, &cmd) == 1 && p == s + 4,
+	      "a tic is read and the cursor steps four bytes");
+	check(cmd.forwardmove == -2 && cmd.sidemove == -128 &&
+	      cmd.angleturn == (short)(0xFF << 8) && cmd.buttons == 3,
+	      "a tic's bytes land in forward, side, angle<<8 and buttons; "
+	      "a 0x80 past the tic's first byte is data, not the marker");
+	check(DemoReadTic(&p, s + 9, &cmd) == 1 && p == s + 8 &&
+	      cmd.forwardmove == 0x19 && cmd.angleturn == 0x100,
+	      "the second tic is read");
+	check(DemoReadTic(&p, s + 9, &cmd) == 0 && p == s + 8,
+	      "the marker ends the stream and the cursor stays on it");
+
+	// The marker truncated away: the lump ends after a tic, or mid-tic.
+	p = s;
+	check(DemoReadTic(&p, s + 4, &cmd) == 1 && p == s + 4,
+	      "a tic ending exactly at the end of the lump is read");
+	check(DemoReadTic(&p, s + 4, &cmd) == 0 && p == s + 4,
+	      "nothing is read at the end of a lump with no marker");
+	p = s + 4;
+	std::memset(&cmd, 0x5A, sizeof cmd);
+	check(DemoReadTic(&p, s + 7, &cmd) == 0 && p == s + 4 &&
+	      cmd.forwardmove == 0x5A,
+	      "a tic cut off by the end of the lump is not read");
+	p = s + 9;
+	check(DemoReadTic(&p, s + 9, &cmd) == 0 && p == s + 9,
+	      "an empty stream reads nothing, whatever follows it");
+    }
+
+    // G_ReadDemoTiccmd must read through DemoReadTic and end the demo when it
+    // refuses, or the checks above guard nothing the engine runs.
+    {
+	const std::string src = scrape_strip_code(
+	    scrape_read(std::string(DOOM_TESTS_ROOT) + "/g_game.c"));
+	std::string body;
+	check(scrape_body_of(src, "G_ReadDemoTiccmd", &body),
+	      "g_game.c defines G_ReadDemoTiccmd");
+	const size_t at = scrape_call_pos(body, "DemoReadTic");
+	check(at != std::string::npos &&
+	      scrape_call_pos(body, "G_CheckDemoStatus", at) != std::string::npos,
+	      "G_ReadDemoTiccmd reads through DemoReadTic, then ends the demo");
+	check(body.find("demo_p++") == std::string::npos,
+	      "G_ReadDemoTiccmd reads no demo byte of its own");
+    }
 
     return check_summary("demo_bounds");
 }

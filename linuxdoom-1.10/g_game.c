@@ -1942,25 +1942,15 @@ G_InitNew
 //
 // DEMO RECORDING 
 // 
-#define DEMOMARKER		0x80
-
-
 void G_ReadDemoTiccmd (ticcmd_t* cmd) 
 { 
-    // DOOM-0371: stop at the end of the buffer as well as at the marker.
-    // Playback set no end bound at all, so a demo whose DEMOMARKER was
-    // truncated away was read four bytes per tic off the end of its lump.
-    // The bound is tested first, so *demo_p is never read past the end.
-    if (demo_p + 4 > demoend || *demo_p == DEMOMARKER) 
+    // demo_bounds.h stops at the marker or the end of the buffer.
+    if (!DemoReadTic (&demo_p, demoend, cmd))
     {
 	// end of demo data stream 
 	G_CheckDemoStatus (); 
 	return; 
     } 
-    cmd->forwardmove = ((signed char)*demo_p++); 
-    cmd->sidemove = ((signed char)*demo_p++); 
-    cmd->angleturn = ((unsigned char)*demo_p++)<<8; 
-    cmd->buttons = (unsigned char)*demo_p++; 
 } 
 
 

@@ -1,4 +1,5 @@
-// demo_bounds.h — which demo headers G_DoPlayDemo may start playing.
+// demo_bounds.h — which demo headers G_DoPlayDemo may start playing, and
+// where G_ReadDemoTiccmd's tic stream ends.
 //
 // A demo lump is untrusted input (docs/standards/security.md names a WAD a trust
 // boundary), and D_DoAdvanceDemo plays demo1..demo4 from whatever WAD is loaded
@@ -17,6 +18,8 @@
 // and no level -- the same reason the other *_bounds.h headers exist.
 #ifndef DEMO_BOUNDS_H
 #define DEMO_BOUNDS_H
+
+#include "d_ticcmd.h"
 
 // The header G_BeginRecording writes: version, skill, episode, map, deathmatch,
 // respawn, fast, nomonsters, consoleplayer, then one in-game byte per player.
@@ -61,6 +64,30 @@ static inline int DemoVersionAccepted (const unsigned char* header, int length,
     if (asked && header && length > 0 && header[0] == DEMO_VERSION_19)
 	return DEMO_VERSION_19;
     return version;
+}
+
+// The byte that ends a demo's tic stream.
+#define DEMOMARKER		0x80
+
+// Read the recorded tic at *p into cmd's movement fields and step *p past it.
+// Returns 0, reading nothing, at the marker or when fewer than a tic's four
+// bytes are left before `end` (DOOM-0371): a demo whose marker was truncated
+// away was read four bytes per tic off the end of its lump. The length is
+// tested first, so *p is never read at or past `end`.
+static inline int DemoReadTic (unsigned char** p, const unsigned char* end,
+			       ticcmd_t* cmd)
+{
+    unsigned char*	q = *p;
+
+    if (end - q < 4 || *q == DEMOMARKER)
+	return 0;
+
+    cmd->forwardmove = ((signed char)*q++);
+    cmd->sidemove = ((signed char)*q++);
+    cmd->angleturn = ((unsigned char)*q++)<<8;
+    cmd->buttons = (unsigned char)*q++;
+    *p = q;
+    return 1;
 }
 
 #endif // DEMO_BOUNDS_H
