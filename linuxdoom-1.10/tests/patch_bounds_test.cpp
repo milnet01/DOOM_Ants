@@ -127,7 +127,7 @@ int main()
 
     // ---- PatchHasHeader ----
     //
-    // Why this exists: r_mesh.c tile_size(), r_mesh.c ensure_sprite_heights()
+    // Why this exists: r_mesh.c tile_size(), r_mesh.c ensure_sprite_sizes()
     // and r_data.c R_InitSpriteLumps() read a sprite patch's four-short header
     // with no check the lump held 8 bytes (security review, F-B). A truncated or
     // empty sprite lump was read past its end.

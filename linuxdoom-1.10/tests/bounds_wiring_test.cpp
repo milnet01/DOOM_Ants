@@ -17,7 +17,7 @@
 // INV-2's R_InitSpriteLumps clause is superseded by DOOM-0432 INV-3: that reader
 // now asks W_PatchLumpOk (whose rule refuses a lump under 8 bytes) ahead of its
 // first ->width, instead of calling PatchHasHeader. tile_size and
-// ensure_sprite_heights still call PatchHasHeader.
+// ensure_sprite_sizes still call PatchHasHeader.
 //
 // A call whose result is discarded is caught too: verdict_refuses holds that
 // each reader's bounds call is the negated test of an if whose branch refuses
@@ -192,9 +192,9 @@ int main()
     if (get_body("r_mesh.c", mesh, "tile_size", &b))
         require_call_before(b, "tile_size", "PatchHasHeader", "->width",
                             "INV-2: the sprite branch checks the lump holds a header");
-    if (get_body("r_mesh.c", mesh, "ensure_sprite_heights", &b))
+    if (get_body("r_mesh.c", mesh, "ensure_sprite_sizes", &b))
         // It reads the height through tile_size (the atlas clamp, checked above).
-        require_call_before(b, "ensure_sprite_heights", "PatchHasHeader", "tile_size",
+        require_call_before(b, "ensure_sprite_sizes", "PatchHasHeader", "tile_size",
                             "INV-2: the sprite-height cache checks the lump holds a header");
     // R_InitSpriteLumps's header-length test moved into W_PatchLumpOk (DOOM-0432
     // spec 4.4); its ordering clause is DOOM-0432 INV-3 (header reader) below.

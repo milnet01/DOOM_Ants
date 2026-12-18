@@ -2622,19 +2622,21 @@ void RB_FreeAtlas(rb_atlas_t* atlas)
 // alpha-test resolves occlusion. Rebuilt every frame because things move.
 //
 
-// Sprite-lump pixel heights, cached on first use. Widths/offsets already live in
-// r_data.c's spritewidth/spriteoffset/spritetopoffset (fixed-point); only the
-// height has no table, so we read it from each patch header once, clamped as the atlas is.
+// Sprite-lump pixel sizes, cached on first use and clamped as the atlas is. r_data.c's
+// spritewidth holds the header's raw width, which a crafted WAD can make wider than the
+// atlas tile, so the quad reads its width here too (DOOM-0760). Offsets stay r_data.c's.
+static short* sprite_w = NULL;
 static short* sprite_h = NULL;
 
-static void ensure_sprite_heights(void)
+static void ensure_sprite_sizes(void)
 {
     int i;
     if (sprite_h)
         return;
+    sprite_w = malloc((size_t)numspritelumps * sizeof(short));
     sprite_h = malloc((size_t)numspritelumps * sizeof(short));
-    if (!sprite_h)
-        I_Error("RB_BuildSprites: out of memory for %d sprite heights",
+    if (!sprite_w || !sprite_h)
+        I_Error("RB_BuildSprites: out of memory for %d sprite sizes",
                 numspritelumps);
     for (i = 0; i < numspritelumps; i++)
     {
@@ -2642,12 +2644,14 @@ static void ensure_sprite_heights(void)
         // DOOM-0221: a lump shorter than a patch header has no height to read.
         if (!PatchHasHeader(W_LumpLength(firstspritelump + i)))
         {
-            sprite_h[i] = 0;
+            sprite_w[i] = sprite_h[i] = 0;
             continue;
         }
-        // The atlas tile's own height, clamped as tile_size clamps it, so the quad
+        // The atlas tile's own size, clamped as tile_size clamps it, so the quad
         // and the art it samples are the same size.
         tile_size(numtextures + numflats + i, &w, &h);
+        // The width is the header's, cut to the tile: a lump r_data.c refused keeps its 0.
+        sprite_w[i] = (short)((spritewidth[i] >> FRACBITS) < w ? (spritewidth[i] >> FRACBITS) : w);
         sprite_h[i] = (short)h;
     }
 }
@@ -2874,7 +2878,7 @@ typedef struct { float w, h, loff, toff, u0, u1, v0, v1; } sprite_patch_t;
 static sprite_patch_t sprite_patch(int lump, boolean flip)
 {
     sprite_patch_t p;
-    p.w    = spritewidth[lump]     / (float)FRACUNIT;
+    p.w    = (float)sprite_w[lump];
     p.h    = (float)sprite_h[lump];
     p.loff = spriteoffset[lump]    / (float)FRACUNIT;
     p.toff = spritetopoffset[lump] / (float)FRACUNIT;
@@ -3119,7 +3123,7 @@ static void model_verts(const mobj_t* thing, const rb_model_t* m, rb_vertex_t* o
                         int extraFlags)
 {
     const model_place_t p = model_place(thing);
-    const float         w = spritewidth[p.lump] / (float)FRACUNIT;
+    const float         w = (float)sprite_w[p.lump];
     const float         h = (float)sprite_h[p.lump];
     const float         c = p.cosA, s = p.sinA;
     uint32_t            i;
@@ -3347,7 +3351,7 @@ int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int m
     rb_spritesFull = 0;
     if (numspritelumps <= 0)
         return 0;
-    ensure_sprite_heights();
+    ensure_sprite_sizes();
     if (models)
         set_model_cutoff(view);
 
@@ -3384,7 +3388,7 @@ int RB_BuildBakeLights(rb_vertex_t* out, int maxverts)
 
     if (numspritelumps <= 0)
         return 0;
-    ensure_sprite_heights();
+    ensure_sprite_sizes();
     for (s = 0; s < numsectors; s++)
     {
         for (thing = sectors[s].thinglist; thing; thing = thing->snext)
@@ -3524,7 +3528,7 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
 
     if (numspritelumps <= 0)
         return 0;
-    ensure_sprite_heights();
+    ensure_sprite_sizes();
 
     player = &players[consoleplayer];
     if (!player->mo)
