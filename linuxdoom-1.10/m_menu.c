@@ -1791,9 +1791,9 @@ void M_Drawer (void)
     // currentMenu->routine() -- routine is the CLASSIC bitmap draw (M_DrawOptions/M_DrawMainMenu/
     // ...) which would paint the red banners. rb_text_begin() MUST run first: it clears the
     // host quad vector so each frame starts empty (else it appends onto every prior frame's quads
-    // forever -- FlushMenuText's GPU buffer has a fixed cap). rb_menu_text_active is reset to 0 by
-    // FlushMenuText after it draws, so the frame after the menu closes (M_Drawer doesn't run) sees
-    // the gate off and skips the draw -- the overlay disappears the instant the menu closes.
+    // forever -- FlushMenuText's GPU buffer has a fixed cap). rb_menu_text_active is cleared at the
+    // top of this function, so the frame after the menu closes sees the gate off and skips the
+    // draw -- the overlay disappears the instant the menu closes.
     if (M_MenuIsCrisp())
     {
 	rb_text_begin();

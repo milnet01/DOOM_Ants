@@ -7495,11 +7495,10 @@ static void FlushMenuText()
         }
     }
 
-    // DOOM-0206: the gate is reset here, where it drew, so a closed menu stops drawing on the
-    // next frame. rb_menu_text_active is a per-frame gate m_menu.c sets to 1 only on a frame
-    // it queued a dim/text draw. The frame after the menu closes -- where M_Drawer does not run
-    // at all -- sees the gate already 0, the early return above skips the draw, and the dim
-    // disappears at once instead of sticking.
+    // DOOM-0206: rb_menu_text_active is a per-frame gate. M_Drawer clears it at the top of
+    // every call and sets it to 1 only on a frame that queues a dim/text draw, so a frame
+    // whose early return above skips this reset cannot leave it armed: the next M_Drawer
+    // clears it, and a closed menu's dim disappears at once instead of sticking.
     rb_menu_text_active = 0;
 }
 
