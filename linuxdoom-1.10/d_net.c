@@ -27,7 +27,6 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_net.c,v 1.3 1997/02/03
 
 
 #include <stddef.h>		// offsetof
-#include <stdint.h>
 #include "m_menu.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -119,14 +118,10 @@ unsigned NetbufferChecksum (void)
     // of different endianness still disagree. Every platform this project ships
     // is little-endian, and the alternative was no check at all.
     //
-    // The span starts at retransmitfrom, deliberately: the checksum field
-    // itself sits before it and cannot be part of its own sum. HGetPacket has
-    // already established that datalength equals NetbufferSize(), so every
-    // byte read here is one the datagram actually carried.
-    return NetPacketChecksum (
-	&netbuffer->retransmitfrom,
-	NetbufferSize ()
-	    - (int)(intptr_t)&(((doomdata_t *)0)->retransmitfrom));
+    // HGetPacket has already established that datalength equals
+    // NetbufferSize(), so every byte read here is one the datagram actually
+    // carried.
+    return NetDoomdataChecksum (netbuffer, NetbufferSize ());
 }
 
 //

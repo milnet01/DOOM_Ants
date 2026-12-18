@@ -44,6 +44,10 @@
 #ifndef NET_CHECKSUM_H
 #define NET_CHECKSUM_H
 
+#include <stddef.h>	// offsetof
+
+#include "d_net.h"
+
 // The low 28 bits of doomdata_t.checksum. The top four carry NCMD_EXIT,
 // NCMD_RETRANSMIT, NCMD_SETUP and NCMD_KILL, so the sum must not reach them.
 #define NET_CHECKSUM_MASK	0x0fffffff
@@ -64,6 +68,17 @@ static unsigned NetPacketChecksum (const void* data, int length)
 	c += (unsigned) p[i] * (unsigned) (i + 1);
 
     return c & NET_CHECKSUM_MASK;
+}
+
+// The checksum of a doomdata_t packet of `size` bytes. The span starts at
+// retransmitfrom, deliberately: the checksum field itself sits before it and
+// cannot be part of its own sum. Here rather than in d_net.c so the tests sum
+// the same span the game does.
+static unsigned NetDoomdataChecksum (const doomdata_t* packet, int size)
+{
+    const int start = (int) offsetof (doomdata_t, retransmitfrom);
+
+    return NetPacketChecksum (&packet->retransmitfrom, size - start);
 }
 
 #endif // NET_CHECKSUM_H

@@ -86,7 +86,6 @@ int main()
         doomdata_t  sw;
         doomdata_t  got;
         int         c;
-        const int   kSpan = (int) offsetof(doomdata_t, retransmitfrom);
 
         std::memset(&sent, 0, sizeof(sent));
         std::memset(&sw,   0xAA, sizeof(sw));     // poison: nothing may survive uncopied
@@ -109,15 +108,13 @@ int main()
         const int size = (int) offsetof(doomdata_t, cmds)
                        + sent.numtics * (int) sizeof(sent.cmds[0]);
 
-        const unsigned before =
-            NetPacketChecksum(&sent.retransmitfrom, size - kSpan);
+        const unsigned before = NetDoomdataChecksum(&sent, size);
 
         NetPacketToWire (&sent, &sw);      // PacketSend
         NetHeaderFromWire (&sw, &got);     // PacketGet, before its numtics checks
         NetCmdsFromWire (&sw, &got);       // PacketGet, after them
 
-        const unsigned after =
-            NetPacketChecksum(&got.retransmitfrom, size - kSpan);
+        const unsigned after = NetDoomdataChecksum(&got, size);
 
         check_eq_int(before, after,
               "the send swap and receive un-swap preserve every checksummed "
@@ -125,9 +122,9 @@ int main()
 
         // The poison proves the round trip actually wrote the span rather than
         // the two ends happening to start equal.
-        unsigned char poison[sizeof(doomdata_t)];
-        std::memset(poison, 0x55, sizeof(poison));
-        check(before != NetPacketChecksum(poison, size - kSpan),
+        doomdata_t poison;
+        std::memset(&poison, 0x55, sizeof(poison));
+        check(before != NetDoomdataChecksum(&poison, size),
               "the receive buffer was really overwritten, not left poisoned");
 
         // doomdata_t must have no padding inside the checksummed span, or the
