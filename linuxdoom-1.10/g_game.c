@@ -78,6 +78,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 
 #include "save_signature.h"
 #include "demo_bounds.h"
+#include "fast_monsters.h"
 
 
 // 512 KiB: the save buffer's STARTING size. id's 0x2c000 (176 KiB) was sized
@@ -1821,6 +1822,8 @@ G_InitNew
   int		map ) 
 { 
     int             i; 
+    int             step;
+    static int      fast_applied;	// DOOM-0756: Demon tics halved now
 	 
     if (paused) 
     { 
@@ -1871,7 +1874,10 @@ G_InitNew
     else
 	respawnmonsters = false;
 		
-    if (fastparm || (skill == sk_nightmare && gameskill != sk_nightmare) )
+    // DOOM-0756: keyed on what states[] holds, not on a skill change, so a
+    // load or a demo cannot halve the tics twice (fast_monsters.h).
+    step = FastMonstersStep (fastparm || skill == sk_nightmare, &fast_applied);
+    if (step > 0)
     { 
 	for (i=S_SARG_RUN1 ; i<=S_SARG_PAIN2 ; i++) 
 	    states[i].tics >>= 1; 
@@ -1879,7 +1885,7 @@ G_InitNew
 	mobjinfo[MT_HEADSHOT].speed = 20*FRACUNIT; 
 	mobjinfo[MT_TROOPSHOT].speed = 20*FRACUNIT; 
     } 
-    else if (skill != sk_nightmare && gameskill == sk_nightmare) 
+    else if (step < 0)
     { 
 	for (i=S_SARG_RUN1 ; i<=S_SARG_PAIN2 ; i++) 
 	    states[i].tics <<= 1; 
