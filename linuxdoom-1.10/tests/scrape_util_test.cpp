@@ -36,6 +36,19 @@ int main()
     check_eq_str(scrape_strip_comments("c = '\"'; // x"), "c = '\"';     ",
                  "a quote in a character literal does not open a string");
 
+    // The dead branch of an #if 0 is blanked, counting nested #if; its #if lines stay,
+    // a #define in it does not.
+    check_eq_str(scrape_strip_comments("a;\n#if 0 // off\nb;\n#if X\n#define C 1\n#endif\n#endif\nd;"),
+                 "a;\n#if 0       \n  \n#if X\n           \n#endif\n#endif\nd;",
+                 "an #if 0 block is blanked, nested #if included");
+    // An #else after #if 0 is the live branch and stays.
+    check_eq_str(scrape_strip_comments("#if 0\nold();\n#else\nnew();\n#endif"),
+                 "#if 0\n      \n#else\nnew();\n#endif",
+                 "the #else branch of an #if 0 stays");
+    // #if 01 or #if 0x1 is not #if 0, and an #if 0 inside a string is not a directive.
+    check_eq_str(scrape_strip_comments("#if 0x1\nb;\n#endif"), "#if 0x1\nb;\n#endif", "#if 0x1 is not #if 0");
+    check_eq_str(scrape_strip_comments("s = \"#if 0\";\nb;"), "s = \"#if 0\";\nb;", "#if 0 in a string is not a directive");
+
     // Length is kept, so an offset in the blanked text is the same offset in the source.
     const std::string src = "int a; /* x */ int b; // y\nint c;";
     check_eq_int((long)scrape_strip_code(src).size(), (long)src.size(), "blanking keeps the length");

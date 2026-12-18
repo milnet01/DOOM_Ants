@@ -31,15 +31,59 @@
     return s;
 }
 
-// Blank // and /* */ comments; with `literals`, string and character literals too.
-// A // inside a string is not a comment. Length and newlines are kept.
+// The directive word on the line that starts at `ls` ("if", "endif", ...), or "" when the
+// line is not a preprocessor directive.
+static std::string scrape_directive(const std::string& s, size_t ls)
+{
+    size_t i = ls;
+    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) i++;
+    if (i >= s.size() || s[i] != '#') return std::string();
+    i++;
+    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) i++;
+    const size_t w = i;
+    while (i < s.size() && std::isalpha((unsigned char)s[i])) i++;
+    return s.substr(w, i - w);
+}
+
+// At `i`, the '#' of an `#if 0` line: blank the dead branch up to its #else, #elif or
+// #endif, counting nested #if. The conditional directive lines stay, so a scrape that
+// walks them still sees them balanced; a #define inside is blanked like code. Returns where scanning goes on.
+static size_t scrape_blank_if0(const std::string& s, std::string& o, size_t i)
+{
+    size_t ls = i;
+    while (ls > 0 && (s[ls - 1] == ' ' || s[ls - 1] == '\t')) ls--;
+    if ((ls > 0 && s[ls - 1] != '\n') || scrape_directive(s, i) != "if") return i + 1;
+    size_t z = s.find("if", i) + 2;
+    while (z < s.size() && (s[z] == ' ' || s[z] == '\t')) z++;
+    if (z >= s.size() || s[z] != '0' || (z + 1 < s.size() && (std::isalnum((unsigned char)s[z + 1]) || s[z + 1] == '_' || s[z + 1] == '.')))
+        return i + 1;
+    for (i = z + 1; i < s.size() && s[i] != '\n'; i++) o[i] = ' ';   // a comment after the 0
+    int depth = 1;
+    while (i < s.size())
+    {
+        ls = i + 1;                                     // the next line
+        const std::string d = scrape_directive(s, ls);
+        if (d == "if" || d == "ifdef" || d == "ifndef") depth++;
+        else if (d == "endif" && --depth == 0) return ls;
+        else if ((d == "else" || d == "elif") && depth == 1) return ls;
+        const bool cond = d == "if" || d == "ifdef" || d == "ifndef" || d == "else" || d == "elif" || d == "endif";
+        for (i = ls; i < s.size() && s[i] != '\n'; i++) if (!cond) o[i] = ' ';
+    }
+    return i;
+}
+
+// Blank // and /* */ comments and the dead branch of an `#if 0`; with `literals`, string
+// and character literals too. A // inside a string is not a comment. Length and newlines
+// are kept.
 static std::string scrape_blank(const std::string& s, bool literals)
 {
     std::string o = s;
     size_t i = 0;
     while (i < s.size())
     {
-        if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '/')
+        if (s[i] == '#')
+            i = scrape_blank_if0(s, o, i);
+        else if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '/')
             while (i < s.size() && s[i] != '\n') o[i++] = ' ';
         else if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '*')
         {
