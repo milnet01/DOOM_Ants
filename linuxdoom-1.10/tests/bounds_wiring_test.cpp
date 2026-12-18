@@ -1231,6 +1231,38 @@ int main()
             const size_t copy = q.find("NetCmdsFromWire(");
             check(guard != std::string::npos && copy != std::string::npos && guard < copy,
                   "DOOM-0093: PacketGet drops a packet declaring more than BACKUPTICS tics before copying them");
+            require_call_before(b, "PacketGet", "NetPacketHoldsTics", "NetCmdsFromWire",
+                                "DOOM-0093: PacketGet asks NetPacketHoldsTics before copying the tics");
+            check(verdict_refuses(b, scrape_call_pos(b, "NetPacketHoldsTics")),
+                  "DOOM-0093: PacketGet drops a packet NetPacketHoldsTics refuses");
+            check(q.find("NetPacketHoldsTics(received,netbuffer->numtics,(int)offsetof(doomdata_t,cmds),"
+                         "(int)sizeof(sw.cmds[0]))") != std::string::npos,
+                  "DOOM-0093: NetPacketHoldsTics measures the bytes received against the wire layout");
+        }
+
+        // DOOM-0254 / DOOM-0371: the demo header is checked before it is read, and
+        // its console-player byte is clamped.
+        if (get_body("g_game.c", scrape_strip_code(slurp("g_game.c")), "G_DoPlayDemo", &b))
+        {
+            require_call_before(b, "G_DoPlayDemo", "DemoHeaderPlayable", "*demo_p++",
+                                "DOOM-0254: G_DoPlayDemo checks the demo header before reading it");
+            check(verdict_refuses(b, scrape_call_pos(b, "DemoHeaderPlayable")),
+                  "DOOM-0254: a demo header DemoHeaderPlayable refuses is not played");
+            check(nows(b).find("consoleplayer=DemoConsolePlayer(demobuffer,MAXPLAYERS);") != std::string::npos,
+                  "DOOM-0371: the demo's console player comes through DemoConsolePlayer");
+        }
+
+        // A PWAD's COLORMAP: the block is sized by ColormapAllocBytes and cleared
+        // before the lump is read into it, so a short lump's padding reads as black.
+        if (get_body("r_data.c", data, "R_InitColormaps", &b))
+        {
+            const std::string q = nows(b);
+            const size_t size = q.find("length=ColormapAllocBytes(W_LumpLength(lump));"),
+                         alloc = q.find("Z_Malloc(length+255,"), clear = q.find("memset(colormaps,0,length);"),
+                         read = q.find("W_ReadLump(lump,colormaps);");
+            check(size != std::string::npos && alloc != std::string::npos && clear != std::string::npos &&
+                      read != std::string::npos && size < alloc && alloc < clear && clear < read,
+                  "R_InitColormaps sizes the block by ColormapAllocBytes and clears it before reading COLORMAP");
         }
 
         const std::string dnet = scrape_strip_code(slurp("d_net.c"));
