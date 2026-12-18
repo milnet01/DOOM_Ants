@@ -50,30 +50,6 @@ template <typename Fn> void forRows(int rows, Fn fn)
     for (std::thread& t : pool) t.join();
 }
 
-// The picture's kind, from its name: the map suffix kHdMaps uses, or one of the two overlays.
-// Returns 0 for a name that says nothing; that picture is left to the PNG path.
-unsigned formatFor(const std::string& name, bool plain)
-{
-    static const struct { const char* tail; unsigned packed, unpacked; } kinds[] = {
-        { "_alb.png",  RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
-        { "_emis.png", RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
-        { "_nrm.png",  RB_HDPACK_BC7_UNORM, RB_HDPACK_RGBA8_UNORM },
-        { "_rgh.png",  RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
-        { "_met.png",  RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
-        { "_ao.png",   RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
-        { "_hgt.png",  RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
-        { "overlays/dirt.png",   RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
-        { "overlays/grunge.png", RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
-    };
-    for (const auto& k : kinds)
-    {
-        const size_t n = std::strlen(k.tail);
-        if (name.size() >= n && name.compare(name.size() - n, n, k.tail) == 0)
-            return plain ? k.unpacked : k.packed;
-    }
-    return 0;
-}
-
 float srgbToLinear(int v)
 {
     const float c = (float)v / 255.0f;
@@ -315,7 +291,7 @@ int main(int argc, char** argv)
     {
         Picture p;
         p.name   = name;
-        p.format = formatFor(name, plain.count(name) != 0);
+        p.format = RB_HdPackFormatFor(name.c_str(), plain.count(name) != 0);
         if (name.size() > RB_HDPACK_MAX_NAME || p.format == 0
             || !stamp(root + "/" + name, &p.srcBytes, &p.srcMtime))
         {

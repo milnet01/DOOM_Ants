@@ -255,6 +255,34 @@ refuse:
     return 0;
 }
 
+// The format the baker gives a picture, from its name: the map suffix r_vulkan.cpp's kHdMaps
+// uses, or one of the two overlays. `plain` picks the uncompressed form (a `path,plain` row of
+// hdpack_overrides.csv). Returns 0 for a name that says nothing; that picture is left to the
+// PNG path.
+static inline unsigned RB_HdPackFormatFor(const char* name, int plain)
+{
+    static const struct { const char* tail; unsigned packed, unpacked; } kinds[] = {
+        { "_alb.png",  RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
+        { "_emis.png", RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
+        { "_nrm.png",  RB_HDPACK_BC7_UNORM, RB_HDPACK_RGBA8_UNORM },
+        { "_rgh.png",  RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+        { "_met.png",  RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+        { "_ao.png",   RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+        { "_hgt.png",  RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+        { "overlays/dirt.png",   RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
+        { "overlays/grunge.png", RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+    };
+    const size_t len = strlen(name);
+    size_t       k;
+    for (k = 0; k < sizeof kinds / sizeof kinds[0]; k++)
+    {
+        const size_t n = strlen(kinds[k].tail);
+        if (len >= n && memcmp(name + len - n, kinds[k].tail, n) == 0)
+            return plain ? kinds[k].unpacked : kinds[k].packed;
+    }
+    return 0;
+}
+
 // One row of hdpack_overrides.csv (spec § 4.2), edited in place: 1 = a `path,plain` row,
 // *path set; 0 = a blank line; -1 = a row the baker does not understand, for it to report.
 // A trailing CR is dropped, so a file saved with Windows line ends reads the same (DOOM-0669).

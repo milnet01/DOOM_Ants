@@ -23,6 +23,8 @@
 //   6. An LZ4 level reads back as the bytes that were compressed. One whose stream unpacks
 //      longer than the level's computed size, or shorter, is refused, and the bytes past the
 //      level's size are never written.
+//   7. The baker's file-name-to-format table (RB_HdPackFormatFor) gives each map suffix and
+//      overlay its packed and plain format, and 0 for any other name.
 //
 // The Makefile builds this test with AddressSanitizer: a bound deleted from RB_HdPackParse lets
 // a mutation read past a table, which the sanitizer stops even when garbage past the table
@@ -400,6 +402,33 @@ void longName()
     check(bytesOf(ps).empty(), "the writer refuses a name over the length limit");
 }
 
+// The baker's suffix-to-format table: the colour maps are sRGB, the data maps linear, and a
+// plain override picks the uncompressed form of the same colour space.
+void formatFor()
+{
+    static const struct { const char* name; unsigned packed, plain; } rows[] = {
+        { "heroes/x_alb.png",    RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
+        { "heroes/x_emis.png",   RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
+        { "heroes/x_nrm.png",    RB_HDPACK_BC7_UNORM, RB_HDPACK_RGBA8_UNORM },
+        { "heroes/x_rgh.png",    RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+        { "heroes/x_met.png",    RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+        { "heroes/x_ao.png",     RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+        { "heroes/x_hgt.png",    RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+        { "overlays/dirt.png",   RB_HDPACK_BC7_SRGB,  RB_HDPACK_RGBA8_SRGB },
+        { "overlays/grunge.png", RB_HDPACK_BC4_UNORM, RB_HDPACK_R8_UNORM },
+    };
+    for (const auto& r : rows)
+    {
+        check_eq_int(RB_HdPackFormatFor(r.name, 0), r.packed, r.name);
+        check_eq_int(RB_HdPackFormatFor(r.name, 1), r.plain, r.name);
+    }
+    check_eq_int(RB_HdPackFormatFor("heroes/x.png", 0), 0, "a name with no map suffix has no format");
+    check_eq_int(RB_HdPackFormatFor("heroes/x_ALB.png", 0), 0, "a suffix in another case has no format");
+    check_eq_int(RB_HdPackFormatFor("o.png", 0), 0, "a name shorter than every suffix has no format");
+    check_eq_int(RB_HdPackFormatFor("", 1), 0, "an empty name has no format");
+    check_eq_int(RB_HdPackFormatFor("walls/dirt.png", 0), 0, "an overlay's name outside overlays/ has no format");
+}
+
 void writer()
 {
     std::vector<Pic> ps = pics();
@@ -441,6 +470,7 @@ int main()
     refusals();
     decision();
     longName();
+    formatFor();
     writer();
     lz4Level(16 * 8 * 4, true, "an LZ4 level of the computed size reads");
     lz4Level(16 * 8 * 4 + 64, false, "an LZ4 level that unpacks long is refused");
