@@ -30,6 +30,43 @@ static const char* SOLID = DOOM_TESTS_ROOT "/tests/fixtures/rb_image_solid.png";
 // on what the decoder may allocate stops stb's output buffer doubling to 64 MiB.
 static const char* BOMB = DOOM_TESTS_ROOT "/tests/fixtures/png_inflate_bomb.png";
 
+// DOOM-0757: files a user's asset folder may hold that are not a usable PNG. Each loader
+// must refuse them cleanly. Made by a few lines of Python:
+//   png_empty.png       -- zero bytes.
+//   png_not_a_png.png   -- one line of text.
+//   png_truncated.png   -- the first 60 bytes of rb_image_solid.png: the signature and a
+//                          whole 64x128 IHDR, then the image data cut short.
+//   png_huge_header.png -- a valid 1000000x1000000 RGBA8 IHDR (correct CRC), one IDAT of
+//                          64 zero bytes, and IEND: stb_image's own size limit refuses it.
+static const char* const MALFORMED[] = {
+    DOOM_TESTS_ROOT "/tests/fixtures/png_empty.png",
+    DOOM_TESTS_ROOT "/tests/fixtures/png_not_a_png.png",
+    DOOM_TESTS_ROOT "/tests/fixtures/png_truncated.png",
+    DOOM_TESTS_ROOT "/tests/fixtures/png_huge_header.png",
+};
+static const char* const TRUNCATED = MALFORMED[2];
+
+static void malformed_files_fail_cleanly()
+{
+    for (const char* path : MALFORMED)
+    {
+        rb_image_t im = {};
+        int w = 0, h = 0;
+        const bool loadRefused = rb_image_load(path, &im) == 0 && im.pixels == nullptr;
+        const bool cappedRefused = rb_image_load_capped(path, 4096, &im, &w, &h) == RB_IMG_FAIL
+                                   && im.pixels == nullptr;
+        check(loadRefused, "rb_image_load refuses a malformed file and leaves the image empty");
+        check(cappedRefused, "rb_image_load_capped refuses a malformed file and leaves the image empty");
+        if (!loadRefused || !cappedRefused) std::printf("  (file was %s)\n", path);
+        if (path != TRUNCATED)
+            check(rb_image_info(path, &w, &h) == 0, "rb_image_info refuses a file with no readable header");
+    }
+    // The truncated file's header is whole, so its size reads; only the decode must fail.
+    int w = 0, h = 0;
+    check(rb_image_info(TRUNCATED, &w, &h) == 1 && w == 64 && h == 128,
+          "rb_image_info reads the size of a file whose header is whole and data cut short");
+}
+
 // Peak resident memory, in KiB, of a child process that runs one capped load of path.
 // A child, so the parent's own earlier allocations do not count.
 static long capped_load_peak_kib(const char* path, int* rc_out)
@@ -66,6 +103,7 @@ int main()
 
     int missing = rb_image_load("/does/not/exist.png", &img);
     check(missing == 0, "loading a missing file fails cleanly (never crashes)");
+    malformed_files_fail_cleanly();
 
     int loaded = rb_image_load(SOLID, &img);
     check(loaded == 1, "the solid-grey fixture PNG loads");
