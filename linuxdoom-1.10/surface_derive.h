@@ -12,6 +12,7 @@
 
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -57,11 +58,14 @@ namespace surf {
         return n;
     }
 
-    inline float family_roughness(const char* name)
+    // The roughness `table` gives `name`; kFamilies is the engine's table, and a test
+    // passes its own to reach overlapping prefixes, which kFamilies lacks.
+    template <size_t N>
+    inline float family_roughness(const char* name, const Family (&table)[N])
     {
         int best = 0;
         float rough = kDefaultRoughness;
-        for (const Family& f : kFamilies) {
+        for (const Family& f : table) {
             for (const char* p = f.prefixes; *p; ) {
                 const int n = (int)std::strcspn(p, " ");
                 const int got = prefix_len(name, p, n);
@@ -71,6 +75,8 @@ namespace surf {
         }
         return rough;
     }
+
+    inline float family_roughness(const char* name) { return family_roughness(name, kFamilies); }
 
     // Case-blind, at most 8 characters: a WAD lump name.
     inline bool same_name(const char* a, const char* b)

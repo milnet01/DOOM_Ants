@@ -156,6 +156,17 @@ int main()
             std::snprintf(what, sizeof what, "INV-2: %s gets roughness %.2f", c.name, c.want);
             check_near(got, c.want, 1e-6f, what);
         }
+
+        // Longest prefix wins, whichever row comes first. kFamilies has no prefix that
+        // starts another, so these tables supply the overlap.
+        const surf::Family shortFirst[] = { { "MET", 0.10f }, { "METAL", 0.20f } };
+        const surf::Family longFirst[]  = { { "METAL", 0.20f }, { "MET", 0.10f } };
+        check_near(surf::family_roughness("METAL1", shortFirst), 0.20f, 1e-6f,
+                   "INV-2: METAL beats MET when the shorter prefix's row comes first");
+        check_near(surf::family_roughness("METAL1", longFirst), 0.20f, 1e-6f,
+                   "INV-2: METAL beats MET when the longer prefix's row comes first");
+        check_near(surf::family_roughness("METX", shortFirst), 0.10f, 1e-6f,
+                   "INV-2 control: METX matches only MET");
     }
 
     // --- INV-3: flat maps --------------------------------------------------------
