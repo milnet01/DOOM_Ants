@@ -1,9 +1,8 @@
-// enemy_rules_test.cpp — DOOM-0763 (full-review batch 9, lane A): monster and
-// sight fixes in p_enemy.c, p_sight.c and p_mobj.c. Each fix changes the
-// game, so a demo keeps id's 1997 rule (DEMO_KEEPS_1997_RULES, doomstat.h) and
-// normal play gets the fix. The playsim needs a whole level to run, so each
-// clause reads the source and requires both branches, whitespace ignored.
-// Method as review_wiring_test.cpp.
+// enemy_rules_test.cpp — DOOM-0763 (full-review batch 9, lane A): the parts of
+// lane A's fixes no test runs. A_Chase's unsigned shifts change no result gcc
+// gives, so only the source can show them; P_SpawnPuff's wrapper is in
+// p_mobj.c. The gated fixes run in enemy_actions_test and sight_divline_test.
+// Each clause reads the source, whitespace ignored, as review_wiring_test.cpp.
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU.
 #include "wiring_util.h"
@@ -45,63 +44,14 @@ int main()
                  { "actor->angle&=(7u<<29);", "delta=actor->angle-((angle_t)actor->movedir<<29);" },
                  "R59: A_Chase's 45-degree turn shifts unsigned values");
 
-    // R56: a cube whose flight count comes out 0 or less arrives at its next
-    // count in normal play; a demo keeps id's count.
-    has_in_order(body_of("p_enemy.c", "A_BrainSpit"),
-                 { "newmobj->reactiontime=((targ->y-mo->y)/newmobj->momy)/newmobj->state->tics;",
-                   "if(!DEMO_KEEPS_1997_RULES&&newmobj->reactiontime<1)newmobj->reactiontime=1;" },
-                 "R56: A_BrainSpit gives a cube at least one tic count of flight");
-
-    // R57: the revenant tracer's smoke puff always shows its spark in normal
-    // play, not only when the last line attack was not a punch.
-    has_in_order(body_of("p_enemy.c", "A_Tracer"),
-                 { "if(DEMO_KEEPS_1997_RULES)P_SpawnPuff(actor->x,actor->y,actor->z);",
-                   "elseP_SpawnPuffWithSpark(actor->x,actor->y,actor->z,true);" },
-                 "R57: A_Tracer's puff does not read the last line attack's range");
+    // R57: P_SpawnPuff (p_mobj.c, not linked here) passes its punch test on;
+    // enemy_actions_test runs A_Tracer's call.
     has_in_order(body_of("p_mobj.c", "P_SpawnPuff"),
                  { "P_SpawnPuffWithSpark(x,y,z,attackrange!=MELEERANGE);" },
                  "R57: P_SpawnPuff still skips the spark after a punch");
     has_in_order(body_of("p_mobj.c", "P_SpawnPuffWithSpark"),
                  { "if(!spark)P_SetMobjState(th,S_PUFF3);" },
                  "R57: P_SpawnPuffWithSpark skips the spark only when told to");
-
-    // R108: A_BrainScream's base height is 128 map units, as A_BrainExplode's.
-    has_in_order(body_of("p_enemy.c", "A_BrainScream"),
-                 { "if(DEMO_KEEPS_1997_RULES)z=128+P_Random()*2*FRACUNIT;",
-                   "elsez=128*FRACUNIT+P_Random()*2*FRACUNIT;" },
-                 "R108: A_BrainScream's base height is 128 map units in normal play");
-
-    // C141: the DOOM-0672 fixes to id's slips keep id's code in a demo.
-    has_in_order(body_of("p_sight.c", "P_DivlineSide"),
-                 { "if(DEMO_KEEPS_1997_RULES){if(x==node->y)return2;}elseif(y==node->y)return2;" },
-                 "C141: P_DivlineSide keeps id's x==node->y in a demo");
-    has_in_order(body_of("p_enemy.c", "A_VileTarget"),
-                 { "if(DEMO_KEEPS_1997_RULES)fog=P_SpawnMobj(actor->target->x,actor->target->x,",
-                   "elsefog=P_SpawnMobj(actor->target->x,actor->target->y," },
-                 "C141: A_VileTarget keeps id's x-for-y spawn in a demo");
-    has_in_order(body_of("p_enemy.c", "A_BrainExplode"),
-                 { "if(DEMO_KEEPS_1997_RULES)z=128+P_Random()*2*FRACUNIT;",
-                   "elsez=128*FRACUNIT+P_Random()*2*FRACUNIT;" },
-                 "C141: A_BrainExplode keeps id's raw 128 in a demo");
-
-    // C142: an arch-vile raises a crushed corpse (height and radius 0) at its
-    // full size in normal play, and tests the fit at that size.
-    has_in_order(body_of("p_enemy.c", "PIT_VileCheck"),
-                 { "if(DEMO_KEEPS_1997_RULES){corpsehit->height<<=2;",
-                   "corpsehit->height=thing->info->height;corpsehit->radius=thing->info->radius;check=P_CheckPosition(corpsehit,corpsehit->x,corpsehit->y);" },
-                 "C142: PIT_VileCheck tests the fit at the raised size");
-    has_in_order(body_of("p_enemy.c", "A_VileChase"),
-                 { "if(DEMO_KEEPS_1997_RULES)corpsehit->height<<=2;else{corpsehit->height=info->height;corpsehit->radius=info->radius;}" },
-                 "C142: A_VileChase raises a corpse at its full size");
-
-    // C144: a pain elemental spawns no lost soul past a wall in normal play.
-    has_in_order(body_of("p_enemy.c", "A_PainShootSkull"),
-                 { "if(!DEMO_KEEPS_1997_RULES&&!P_SkullPathClear(actor,x,y,z))return;",
-                   "newmobj=P_SpawnMobj(x,y,z,MT_SKULL);" },
-                 "C144: A_PainShootSkull checks the path before it spawns the soul");
-    has_in_order(body_of("p_enemy.c", "PIT_SkullPathClear"),
-                 { "ML_TWOSIDED", "ML_BLOCKING|ML_BLOCKMONSTERS", "P_LineOpening(ld);" },
-                 "C144: a one-sided, blocking or too-small line stops the soul");
 
     return check_summary("enemy_rules");
 }
