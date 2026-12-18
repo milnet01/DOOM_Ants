@@ -1706,12 +1706,17 @@ void main()
             SpecIn sp = primarySpecIn(h, dir, n);
             vec3 spec;
             vec3 L = shadeSurface(s.shadeP, s.shadeN, h.albedo * sp.diffW, h.id, pc.misc2.x, pc.misc4.y,
-                                  pc.emit, pc.matEmis, NEE_SAMPLES, h.addEmis,
-                                  h.emisW,
+                                  pc.emit, pc.matEmis, NEE_SAMPLES, false,
+                                  1.0,   // emission is added below, from the undimmed albedo
                                   s.hitSec, pc.misc4.z, pc.emitSec, pc.reject,
                                   NeeLists(seep.neeAddr), neeCellAt(s.shadeP), sp.v, sp.rough, sp.f0, sp.setting, sp.ctrlFlags, spec, seed);
             L = primaryHitAddTerms(L, h, s, n, vb.v[i0 + VERT_LIGHT], h.albedo, sp, true, spec);   // display: keeps albedo
             L += spec;   // DOOM-0103: not multiplied by albedo, as the composite adds hspec
+            // The glow shows the undimmed albedo, as mode 6's composite does: diffW dims
+            // only the matte light (DOOM-0439, DOOM-0517).
+            if (h.addEmis)
+                L += shownEmission(vec3(pc.matEmis.m[h.id * 3u + 0u], pc.matEmis.m[h.id * 3u + 1u],
+                                        pc.matEmis.m[h.id * 3u + 2u]), h.albedo, h.emisW);
 
             // DOOM-0042 (Task 13): HD self-radiance on the primary hit. Added after the lit
             // terms so an emissive panel glows regardless of scene light. vec3(0) for materials

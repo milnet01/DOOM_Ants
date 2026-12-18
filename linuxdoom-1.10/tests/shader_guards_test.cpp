@@ -201,5 +201,12 @@ int main()
         check(same, "the ordered stain form equals the reversed one over g in [0, 1]");
     }
 
+    // DOOM-0761 C49: mode 4 shows a surface's glow from the undimmed albedo, as mode 6's
+    // composite does; diffW dims only its matte light.
+    check(!has(pt, "NEE_SAMPLES, h.addEmis"),
+          "mode 4's shadeSurface adds no emission from the diffW-dimmed albedo");
+    check(has(pt, "pc.matEmis.m[h.id * 3u + 2u]), h.albedo, h.emisW);"),
+          "mode 4 adds shownEmission from the undimmed albedo");
+
     return check_summary("shader_guards_test");
 }
