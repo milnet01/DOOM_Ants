@@ -13,6 +13,7 @@ int main()
     const std::string vkRaw = slurp("r_vulkan.cpp");
     const std::string vk = scrape_strip_code(vkRaw);
     const std::string vkLit = scrape_strip_comments(vkRaw);
+    const std::string be = scrape_strip_code(slurp("r_backend.c"));
     std::string b;
 
     // ---- R2: when devices exist but none can run the 3D renderer, the probe says
@@ -47,6 +48,29 @@ int main()
     if (get_body("r_vulkan.cpp", vk, "RB_Vulkan_Present", &b))
         check(nows(b).find("if(!RecreateSwapchain())") != std::string::npos,
               "C2: RB_Vulkan_Present skips the frame when the rebuild is refused");
+
+    // ---- C3: a picked device that cannot run the 3D renderer falls back to Classic
+    // instead of ending the game (which, with the config still naming a 3D tier,
+    // ended every later start too).
+    if (get_body("r_vulkan.cpp", vk, "PickPhysicalAndDevice", &b))
+        check(scrape_call_pos(b, "I_Error") == std::string::npos,
+              "C3: PickPhysicalAndDevice reports an unusable device instead of I_Error");
+    if (get_body("r_vulkan.cpp", vk, "RB_Vulkan_Init", &b))
+    {
+        const size_t pick = scrape_call_pos(b, "PickPhysicalAndDevice");
+        const size_t shut = scrape_call_pos(b, "RB_Vulkan_Shutdown");
+        check(pick != std::string::npos && shut != std::string::npos && pick < shut
+                  && nows(b).find("if(!PickPhysicalAndDevice())") != std::string::npos,
+              "C3: RB_Vulkan_Init tears Vulkan down when no device can run 3D");
+    }
+    if (get_body("r_vulkan.cpp", vk, "RB_Vulkan_Available", &b))
+        check(whole_tok(b, "vkInitFailed") != std::string::npos,
+              "C3: RB_Vulkan_Available stops offering 3D after an init fell back");
+    if (get_body("r_backend.c", be, "Vulkan_Init", &b))
+        check(nows(b).find("if(RB_Vulkan_Init())") != std::string::npos
+                  && scrape_call_pos(b, "Classic_Init") != std::string::npos
+                  && nows(b).find("rendermode=RB_CLASSIC") != std::string::npos,
+              "C3: Vulkan_Init switches to Classic when RB_Vulkan_Init fails");
 
     return check_summary("vk_setup");
 }

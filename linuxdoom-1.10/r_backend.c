@@ -98,7 +98,7 @@ extern void R_MarkAutomapLines(player_t* player);
 
 static boolean Vulkan_RT_Available(void)     { return RB_Vulkan_Available(1); }
 static boolean Vulkan_Raster_Available(void) { return RB_Vulkan_Available(0); }
-static void    Vulkan_Init(void)                   { RB_Vulkan_Init(); }
+static void    Vulkan_Init(void);
 static void    Vulkan_SetResolution(int w, int h)  { RB_Vulkan_SetResolution(w, h); }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +316,18 @@ static const rendermode_t cycleOrder[RB_NUMMODES] =
 };
 
 static renderer_backend_t* active = &backends[RB_CLASSIC];
+
+// The probe judged the 3D tier without a window, so the device pick can still find
+// no GPU that presents and runs 3D. Start Classic then (INV-3: never an error), as
+// the clamp in RB_Init would have, instead of ending the game on every start.
+static void Vulkan_Init(void)
+{
+    if (RB_Vulkan_Init())
+        return;
+    rendermode = RB_CLASSIC;
+    active = &backends[RB_CLASSIC];
+    Classic_Init();
+}
 
 boolean RB_ModeAvailable(rendermode_t mode)
 {

@@ -174,7 +174,7 @@ RB_SHADER(bloom_extract_rt_comp)
 // (DOOM-0486); and geometryShader, because mesh.frag reads gl_PrimitiveID (DOOM-0170).
 // RB_VulkanProbe and PickPhysicalAndDevice both ask this, so the menu offers Solid
 // only on a device that device creation accepts. Returns what the device lacks, worded
-// to follow "GPU lacks " in PickPhysicalAndDevice's error, or nullptr when it has it all.
+// to follow "GPU lacks " in PickPhysicalAndDevice's message, or nullptr when it has it all.
 // PickPhysicalAndDevice's enable12 list switches on the same features.
 static const char* Missing3DFeature(VkPhysicalDevice d)
 {
@@ -389,6 +389,8 @@ extern "C" int RB_VulkanProbe(void)
 // Once Available() has reported a tier usable, a later failure is a genuine bug
 // (not a capability gap), so these abort loudly via I_Error rather than
 // silently degrading to Classic — by then the Classic window is already gone.
+// The one exception is the device pick: the probe cannot ask which device can
+// present, so RB_Vulkan_Init returns 0 there and the caller starts Classic.
 //
 //=============================================================================
 
@@ -1886,7 +1888,12 @@ int FindGraphicsPresentFamily(VkPhysicalDevice d)
     return -1;
 }
 
-void PickPhysicalAndDevice()
+// Opens the device the 3D renderer runs on, or returns false, having said why, when
+// no device can present to the window and run it. RB_VulkanProbe cannot ask about
+// presenting (it runs before any window), so it can offer a 3D tier on a machine where
+// the only capable GPU does not drive the window; RB_Vulkan_Init then falls back to
+// Classic rather than end the game on every start.
+bool PickPhysicalAndDevice()
 {
     uint32_t n = 0;
     // DOOM-0073: device selection depends on this list; surface a failure precisely
@@ -1912,7 +1919,10 @@ void PickPhysicalAndDevice()
     }
     const int pick = RB_PickDevice(caps.data(), (int)caps.size());
     if (pick < 0)
-        I_Error("R_Vulkan: no Vulkan device can present to the window.");
+    {
+        printf("R_Vulkan: no Vulkan device can present to the window.\n");
+        return false;
+    }
     VkPhysicalDevice chosen = devs[(size_t)pick];
     int chosenFamily = families[(size_t)pick];
 
@@ -1937,16 +1947,17 @@ void PickPhysicalAndDevice()
     // already target, so we enable it through VkPhysicalDeviceVulkan12Features
     // rather than the legacy VK_EXT_descriptor_indexing string. The materials
     // path is now bindless-only (no atlas fallback), so a device that lacks these
-    // four features cannot run the 3D renderer — fail init clearly, the same way
-    // a non-presenting device does above. This is effectively unreachable on real
-    // hardware: any GPU whose driver exposes Vulkan 1.2 supports all four.
-    // RB_VulkanProbe gates the tier on the same test (DeviceCanRun3D, DOOM-0059,
-    // DOOM-0669), so the menu never offers Solid/Ultra on such a GPU and this
-    // I_Error is a backstop rather than the primary guard. DOOM-0486 / DOOM-0170 L1a:
-    // mesh.vert / mesh.frag declare GL_EXT_buffer_reference on every tier, and
-    // mesh.frag reads gl_PrimitiveID (SPIR-V's Geometry capability).
+    // four features cannot run the 3D renderer, the same as a non-presenting device
+    // above. RB_VulkanProbe gates the tier on the same test (DeviceCanRun3D,
+    // DOOM-0059, DOOM-0669), but on every device, presenting or not, so this is
+    // reached when the GPU that drives the window lacks them and another does not.
+    // DOOM-0486 / DOOM-0170 L1a: mesh.vert / mesh.frag declare GL_EXT_buffer_reference
+    // on every tier, and mesh.frag reads gl_PrimitiveID (SPIR-V's Geometry capability).
     if (const char* missing = Missing3DFeature(g.phys))
-        I_Error("R_Vulkan: GPU lacks %s", missing);
+    {
+        printf("R_Vulkan: GPU lacks %s\n", missing);
+        return false;
+    }
     // The optional features read below (wireframe, anisotropy, BC textures, ...).
     VkPhysicalDeviceVulkan12Features have12 = {};
     have12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -2056,7 +2067,7 @@ void PickPhysicalAndDevice()
 
     VkDeviceCreateInfo dci = {};
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    dci.pNext = g.presentWait ? (void*)&enableId : (void*)&enable12;   // enable12 is required (we I_Error above if unsupported)
+    dci.pNext = g.presentWait ? (void*)&enableId : (void*)&enable12;   // enable12 is required (we return false above if unsupported)
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = (uint32_t)devExts.size();
@@ -2072,6 +2083,7 @@ void PickPhysicalAndDevice()
         g.presentWait = g.pfnWaitForPresent != nullptr;
     }
     g.presentWaitDevice = g.presentWait;
+    return true;
 }
 
 void CreateSwapchain()
@@ -8337,15 +8349,23 @@ extern "C" int RB_Vulkan_HdArtFound(void)
     return found;
 }
 
+// Set when RB_Vulkan_Init found no device that can present and run 3D, so the menu
+// stops offering a tier the probe judged without a window.
+static bool vkInitFailed = false;
+
 extern "C" int RB_Vulkan_Available(int want_rt)
 {
+    if (vkInitFailed)
+        return 0;
     int tier = RB_VulkanProbe();
     if (want_rt)
         return tier == TIER_RT3D;
     return tier == TIER_RT3D || tier == TIER_RASTER3D;
 }
 
-extern "C" void RB_Vulkan_Init(void)
+// Returns 0, with Vulkan torn down, when no device can present and run the 3D
+// renderer; the caller then starts Classic.
+extern "C" int RB_Vulkan_Init(void)
 {
     // Recreate the SDL window as a Vulkan window (tears down the 2D renderer).
     I_ShutdownGraphicsForVulkan();
@@ -8355,7 +8375,13 @@ extern "C" void RB_Vulkan_Init(void)
     if (!SDL_Vulkan_CreateSurface((SDL_Window*)I_GetWindow(), g.instance, &g.surface))
         I_Error("R_Vulkan: SDL_Vulkan_CreateSurface: %s", SDL_GetError());
 
-    PickPhysicalAndDevice();
+    if (!PickPhysicalAndDevice())
+    {
+        RB_Vulkan_Shutdown();
+        vkInitFailed = true;
+        printf("RB_Vulkan_Init: no device can run the 3D renderer - falling back to Classic.\n");
+        return 0;
+    }
     LoadRtEntryPoints();   // resolve the AS entry points + scratch align (RT only)
     CreateSwapchain();
     CreateImageViews();
@@ -8405,6 +8431,7 @@ extern "C" void RB_Vulkan_Init(void)
 
     printf("RB_Vulkan_Init: swapchain up (%ux%u, %u images).\n",
            g.extent.width, g.extent.height, (unsigned)g.images.size());
+    return 1;
 }
 
 extern "C" void RB_Vulkan_SetResolution(int w, int h)

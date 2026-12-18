@@ -60,7 +60,9 @@ int  RB_VulkanProbe(void);
 // can run the back-end on those terms.
 int  RB_Vulkan_Available(int want_rt);
 
-void RB_Vulkan_Init(void);
+// 0 when no device can present and run the 3D renderer: Vulkan is torn down, the
+// window is left for Classic to recreate, and Available() reports no 3D tier after.
+int  RB_Vulkan_Init(void);
 void RB_Vulkan_SetResolution(int w, int h);
 void RB_Vulkan_RenderView(const rb_view_t* view);
 void RB_Vulkan_SetOverlay(const unsigned char* pixels, int w, int h);
