@@ -29,6 +29,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -172,18 +173,69 @@ static std::vector<std::string> callArgs(const std::string& src, size_t open)
 // A guard test: does this statement or block-header text hold the guard, the right way up?
 typedef bool (*GuardFn)(const std::string& text);
 
-// specOn( called and not negated: `!specOn(` turns the guard into its opposite.
+static bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
+
+// Whether t[lo, hi) is the whole condition of an if or while, or an && part of it, at
+// every level of parentheses out to that header. A '!', '||', '?' or anything else around
+// any level means the code can run with the piece false.
+static bool conditionPart(const std::string& t, size_t lo, size_t hi)
+{
+    for (;;) {
+        size_t l = lo, r = hi;
+        while (l > 0 && std::isspace((unsigned char)t[l - 1])) --l;
+        while (r < t.size() && std::isspace((unsigned char)t[r])) ++r;
+        const bool andLeft = l >= 2 && t.compare(l - 2, 2, "&&") == 0;
+        const bool andRight = t.compare(r, 2, "&&") == 0;
+        if (!andLeft && !(l > 0 && t[l - 1] == '(')) return false;
+        if (!andRight && !(r < t.size() && t[r] == ')')) return false;
+        // The parentheses around the piece.
+        size_t open = lo, close = hi;
+        int depth = 0;
+        while (open-- > 0) {
+            if (t[open] == ')') ++depth;
+            else if (t[open] == '(' && depth-- == 0) break;
+        }
+        if (open == std::string::npos) return false;
+        for (depth = 0; close < t.size(); ++close) {
+            if (t[close] == '(') ++depth;
+            else if (t[close] == ')' && depth-- == 0) break;
+        }
+        if (close >= t.size()) return false;
+        // && binds tighter than ||, so an || anywhere at this level lets the code run
+        // without the piece; so does a ?: choice.
+        int d = 0;
+        for (size_t i = open + 1; i < close; ++i) {
+            if (t[i] == '(') ++d;
+            else if (t[i] == ')') --d;
+            else if (d == 0 && (t[i] == '?' || t.compare(i, 2, "||") == 0)) return false;
+        }
+        size_t k = open;
+        while (k > 0 && std::isspace((unsigned char)t[k - 1])) --k;
+        for (const char* kw : { "if", "while" }) {
+            const size_t n = std::strlen(kw);
+            if (k >= n && t.compare(k - n, n, kw) == 0 && (k == n || !isIdent(t[k - n - 1])))
+                return true;
+        }
+        lo = open;
+        hi = close + 1;
+    }
+}
+
+// specOn( as an if's whole condition or an && part of it, never negated: `!specOn(`,
+// `!(specOn(` or `specOn( || x` turns the guard into its opposite or none.
 static bool specOnGuard(const std::string& t)
 {
     for (size_t at = t.find("specOn"); at != std::string::npos; at = t.find("specOn", at + 1)) {
-        if (at > 0 && (std::isalnum((unsigned char)t[at - 1]) || t[at - 1] == '_')) continue;
+        if (at > 0 && isIdent(t[at - 1])) continue;
         size_t e = at + 6;
         while (e < t.size() && std::isspace((unsigned char)t[e])) ++e;
         if (e >= t.size() || t[e] != '(') continue;
-        size_t b = at;
-        while (b > 0 && std::isspace((unsigned char)t[b - 1])) --b;
-        if (b > 0 && t[b - 1] == '!') continue;
-        return true;
+        size_t c = e;
+        for (int depth = 0; c < t.size(); ++c) {
+            if (t[c] == '(') ++depth;
+            else if (t[c] == ')' && --depth == 0) break;
+        }
+        if (c < t.size() && conditionPart(t, at, c + 1)) return true;
     }
     return false;
 }
@@ -247,6 +299,20 @@ int main()
         check(guardedBy(on, on.find("specBrdf"), specOnGuard), "self-test: specOn( guards");
         check(!guardedBy(off, off.find("specBrdf"), specOnGuard), "self-test: !specOn( does not guard");
         check(!guardedBy(off2, off2.find("specBrdf"), specOnGuard), "self-test: ! specOn( does not guard");
+        const std::string and1 = "if (x && specOn(s, f) && y) { r += specBrdf(n); }";
+        const std::string nest = "if ((specOn(s, f)) && (x && specOn(s, f))) { r += specBrdf(n); }";
+        check(guardedBy(and1, and1.find("specBrdf"), specOnGuard), "self-test: an && part guards");
+        check(guardedBy(nest, nest.find("specBrdf"), specOnGuard), "self-test: specOn( in parentheses guards");
+        for (const char* bad : { "if (!(specOn(s, f))) { r += specBrdf(n); }",
+                                 "if (!(x && specOn(s, f))) { r += specBrdf(n); }",
+                                 "if (specOn(s, f) || x) { r += specBrdf(n); }",
+                                 "if (x || y && specOn(s, f)) { r += specBrdf(n); }",
+                                 "if (specOn(s, f) == false) { r += specBrdf(n); }",
+                                 "if (notOn(specOn(s, f))) { r += specBrdf(n); }" }) {
+            const std::string b = bad;
+            std::snprintf(what, sizeof what, "self-test: does not guard: %s", bad);
+            check(!guardedBy(b, b.find("specBrdf"), specOnGuard), what);
+        }
         const std::string skip = "if ((vFlags & FLAG_PSPRITE) == 0) { d += pow(ndh, specN); }";
         const std::string only = "if ((vFlags & FLAG_PSPRITE) != 0) { d += pow(ndh, specN); }";
         check(guardedBy(skip, skip.find("pow("), notPspriteGuard), "self-test: == 0 skips the weapon");
