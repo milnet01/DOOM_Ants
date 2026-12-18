@@ -221,7 +221,7 @@ void P_XYMovement (mobj_t* mo)
 	// so a fast move west or south went in one step (DOOM-0726). Play
 	// tests both signs; a demo keeps the 1997 rule, so recordings, the
 	// title-screen ones included, play out as they were made.
-	const boolean bothSigns = !demoplayback && !demorecording;
+	const boolean bothSigns = !DEMO_KEEPS_1997_RULES;
 	if (xmove > MAXMOVE/2 || ymove > MAXMOVE/2
 	    || (bothSigns && (xmove < -MAXMOVE/2 || ymove < -MAXMOVE/2)))
 	{
