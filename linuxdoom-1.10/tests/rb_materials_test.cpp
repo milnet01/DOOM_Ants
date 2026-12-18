@@ -365,7 +365,12 @@ static void test_asset_path() {
         // mkdtemp: a private folder, so two make test runs at once do not delete each
         // other's tree.
         std::string tmpl = (fs::temp_directory_path() / "doom_rb_materials_test.XXXXXX").string();
-        check(mkdtemp(&tmpl[0]) != nullptr, "asset root: a private temp folder can be made");
+        // With no folder, the template's literal XXXXXX path would be created and
+        // deleted below, so stop here.
+        const bool made = mkdtemp(&tmpl[0]) != nullptr;
+        check(made, "asset root: a private temp folder can be made");
+        if (!made)
+            return;
         const fs::path top = tmpl;
         const fs::path exe = top / "a" / "b";
         fs::create_directories(exe / "assets" / "ultra");
