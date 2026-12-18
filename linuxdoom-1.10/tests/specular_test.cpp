@@ -365,7 +365,7 @@ int main()
     double we[3] = {grey.x, grey.y, grey.z}, gotc[3] = {lobe.x, lobe.y, lobe.z}, mworst = 0.0;
     for (int c = 0; c < 3; ++c) {
         double want = refSpec(n, v, l, 0.9, we[c]);
-        mworst = std::fmax(mworst, std::fabs(gotc[c] - want) / want);
+        mworst = std::fmax(mworst, std::fabs(gotc[c] - want) / std::fmax(want, 1e-6));
     }
     std::printf("  [0517] metal lobe worst relative error per channel: %.2e\n", mworst);
     check(mworst < 1e-4, "a metal's lobe matches Schlick with its albedo as f0, channel by channel");
