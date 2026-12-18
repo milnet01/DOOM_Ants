@@ -94,12 +94,25 @@ std::string hash_of(const std::string& content)
     return ok && bytes == (long long)content.size() ? out : "";
 }
 
+// tmpfile() returns null when no temp file can be made. Stop the run with a
+// FAIL line rather than hand a null stream to the code under test.
+std::FILE* temp_file()
+{
+    std::FILE* t = std::tmpfile();
+    if (!t)
+    {
+        check(false, "a temp file can be made");
+        std::exit(check_summary("run_ledger_test"));
+    }
+    return t;
+}
+
 }  // namespace
 
 int main()
 {
     // Three recorded frames, then the extra one.
-    FILE* f = tmpfile();
+    FILE* f = temp_file();
     rl_facts_t r = facts();
     check(RL_Open(f, &r, 1 << 16, 3) == 1, "a run opens");
     check(RL_Active() == 1, "the run is active");
@@ -183,7 +196,7 @@ int main()
     check(has(text, "\nrun_id,segment,"), "the column line follows the header line");
 
     // A quit, with no limit: the frame being drawn gets no wall.
-    f = tmpfile();
+    f = temp_file();
     r = facts();
     check(RL_Open(f, &r, 1 << 16, 0) == 1, "a run with no limit opens");
     RL_FrameBegin(0.0);
@@ -201,7 +214,7 @@ int main()
 
     // 8. A full buffer. RL_Flush runs at every frame boundary, and only there,
     // so one frame's rows can still outrun a small buffer.
-    f = tmpfile();
+    f = temp_file();
     r = facts();
     check(RL_Open(f, &r, 2048, 0) == 1, "a small buffer opens");
     RL_FrameBegin(0.0);
@@ -216,7 +229,7 @@ int main()
     fclose(f);
 
     // A failed open leaves nothing active.
-    f = tmpfile();
+    f = temp_file();
     r = facts();
     check(RL_Open(f, &r, 16, 0) == 0, "a buffer too small is refused");
     check(RL_Active() == 0, "a refused run is not active");
@@ -241,7 +254,7 @@ int main()
     // 10. Each frame's rows reach the file when the next frame begins, however
     // roomy the buffer. A write saved up until the buffer is half full is one
     // large fwrite inside a recorded frame: a spike the ledger made itself.
-    f = tmpfile();
+    f = temp_file();
     r = facts();
     check(RL_Open(f, &r, 1 << 20, 0) == 1, "a roomy buffer opens");
     RL_FrameBegin(0.0);
@@ -257,7 +270,7 @@ int main()
     // 11. FLED-0132: the shown frames. The header names the source, the mode and the
     // refresh; a shown interval lands on the frame it times, in that frame's segment,
     // and none lands on the extra frame. Left unset, the header leaves all three out.
-    f = tmpfile();
+    f = temp_file();
     r = facts();
     r.shown_clock = "present_wait";
     r.present_mode = "fifo";
@@ -284,7 +297,7 @@ int main()
         check(!has(shown, "99.000"), "the extra frame gets no interval");
     }
     fclose(f);
-    f = tmpfile();
+    f = temp_file();
     r = facts();
     check(RL_Open(f, &r, 1 << 16, 0) == 1, "a run with no shown source opens");
     RL_Finish(0.0, -1, -1);
