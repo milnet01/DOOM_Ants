@@ -171,7 +171,7 @@ int main()
     for (const auto& e : fs::directory_iterator(DOOM_TESTS_ROOT, ec))
     {
         if (!e.is_regular_file()) continue;
-        const fs::path p = e.path();
+        const fs::path& p = e.path();
         if (p.extension() == ".c" || p.extension() == ".h" || p.extension() == ".cpp")
             sources.push_back(p);
     }
