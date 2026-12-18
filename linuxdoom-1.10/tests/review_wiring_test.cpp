@@ -44,7 +44,7 @@ int main()
                  "DOOM-0672: P_SubRandom takes the left draw first");
         body_has("p_spec.c", "P_SpawnSpecials", "i<myargc-1", false,
                  "DOOM-0672: -timer reads its operand only when one follows");
-        body_has("p_ceilng.c", "EV_DoCeiling", "if(!P_AddActiveCeiling(ceiling))rtn=0;", false,
+        body_has("p_ceilng.c", "EV_DoCeiling", "if(P_AddActiveCeiling(ceiling))rtn=1;", false,
                  "DOOM-0672: a declined ceiling does not count as activated");
         body_has("p_switch.c", "P_ChangeSwitchTexture", "buttonlist->soundorg", true,
                  "DOOM-0672: a switch sound plays from its own line, not buttonlist[0]");
