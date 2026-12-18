@@ -13672,7 +13672,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0762] **Full review 2 batch 8: bugs in the software renderer.**
+- ✅ [DOOM-0762] **Full review 2 batch 8: bugs in the software renderer.**
   Review type: Codebase.
   Batch 8 of 42. 7 findings. Bugs, by subsystem.
     - r_draw.c:578 — R_DrawSpanLow takes count after doubling x: overruns 2x and mutates globals; R_DrawC… (MEDIUM)
@@ -13684,6 +13684,21 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - r_segs.c:648 — `rw_toptexturemid += sidedef->rowoffset` and the bottom equivalent run even when no …
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 8, local only).
+  Batch 8 closed 2026-12-18: 5 fixed, 2 dismissed. Fixed: C94
+  R_DrawSpanLow wrote twice the span width (1b5bd3e); R27 low-detail
+  range checks bound by SCREENWIDTH/2 (22f2864); R26 V_BlitPatch checks
+  scrn before the bufferwidth[] read (65a86b8); R24 R_StoreWallRange
+  marks ML_MAPPED before the drawsegs-full return (0b82214); C95
+  MAXVISPLANES 384 and a spare plane instead of I_Error (7d312c3).
+  Dismissed: R25, the stale rw_toptexturemid is never read when the tier
+  has no texture. C96 (R_DrawColumnInCache does not skip a top-clipped
+  post's rows) is real, but fixing it changes stock textures in Classic
+  (TEKWALL1, STEP2 and others), and Classic is the game exactly as
+  released; the fix is kept on branch b8-C96-composite-clip-fix. Checks:
+  make + make test green, windows-smoke syntax PASS, 68-map Classic
+  sweep 0 failures, demos 30/30/30/70/350, framebuffer hash A/B
+  identical on all 68 maps and 5 demos in high detail; low detail
+  differs on 65 maps (the C94 fix).
   **Layman:** Bugs found in the software renderer: wrong behaviour, crashes in rare cases, or leaks.
   Kind: review-fix.
   Source: review.
