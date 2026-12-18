@@ -80,6 +80,35 @@ static const int kRefNy[64] = {
     14, 28, 198, 217, 234, 97, 204, 191, 191, 118, 180, 201, 86, 4, 127, 239,
     108, 44, 35, 27, 119, 249, 153, 70, 230, 237, 248, 164, 164, 231, 36, 107 };
 
+// FNV-1a, 64-bit: a fingerprint of the Python INV-1's tables were generated from.
+static uint64_t fnv1a(const std::string& s)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+    return h;
+}
+
+// The source of a top-level Python definition starting at `head` ("def derive_normal(",
+// "_LUM ="): up to the next line that starts in column 0. Empty when it is missing.
+static std::string py_top_level(const std::string& py, const std::string& head)
+{
+    const size_t at = py.find("\n" + head);
+    if (at == std::string::npos) return std::string();
+    size_t end = at + 1;
+    for (;;) {
+        end = py.find('\n', end);
+        if (end == std::string::npos || end + 1 >= py.size()) return py.substr(at + 1);
+        const char c = py[end + 1];
+        if (c != ' ' && c != '\t' && c != '\n') return py.substr(at + 1, end + 1 - (at + 1));
+        ++end;
+    }
+}
+
+// pbr_derive.py's height and normal code, as INV-1's tables were generated from. When it
+// changes on purpose, re-run the generator command above, paste its three tables, and
+// set this to the hash the test prints.
+static const uint64_t kRefSourceHash = 0x5288f26ad216bb47ull;
+
 // The text of the block that opens at the first '{' at or after `from`, braces included.
 static std::string block_at(const std::string& s, size_t from)
 {
@@ -143,6 +172,25 @@ int main()
         std::printf("  [INV-1] worst channel difference from pbr_derive.py: %d\n", worst);
         check(worst <= 1, "INV-1: normal x, y and height equal pbr_derive.py's within one 8-bit step");
         check_eq_int(out[3], 179, "INV-1: alpha carries STARTAN3's roughness, 0.70 -> 179");
+
+        // The tables above are a printout, so an edit to the Python would go unseen:
+        // fingerprint the code that made them.
+        const std::string py = scrape_read(DOOM_TESTS_ROOT "/../scripts/pbr_derive.py");
+        std::string code;
+        for (const char* head : { "_LUM =", "def _height_field(", "def _wrap(", "def derive_height(",
+                                  "def derive_normal(" }) {
+            const std::string part = py_top_level(py, head);
+            char what[96];
+            std::snprintf(what, sizeof what, "INV-1: pbr_derive.py defines %s", head);
+            check(!part.empty(), what);
+            code += part;
+        }
+        const uint64_t hash = fnv1a(code);
+        std::printf("  [INV-1] pbr_derive.py height/normal code hash: 0x%016llx\n",
+                    (unsigned long long)hash);
+        check(hash == kRefSourceHash,
+              "INV-1: pbr_derive.py's height and normal code is what the tables were generated from "
+              "(changed on purpose: regenerate the tables and kRefSourceHash)");
     }
 
     // --- INV-2: family roughness -------------------------------------------------
@@ -158,6 +206,31 @@ int main()
             std::snprintf(what, sizeof what, "INV-2: %s gets roughness %.2f", c.name, c.want);
             check_near(got, c.want, 1e-6f, what);
         }
+
+        // The table itself against pbr_derive.py's _FAMILY, row by row, and its default.
+        const std::string py = scrape_read(DOOM_TESTS_ROOT "/../scripts/pbr_derive.py");
+        const size_t tab = py.find("\n_FAMILY = [");
+        const size_t tabEnd = tab == std::string::npos ? tab : py.find("\n]", tab);
+        check(tabEnd != std::string::npos, "INV-2: pbr_derive.py defines _FAMILY");
+        int rows = 0, wrong = 0;
+        for (size_t q = tab == std::string::npos ? tab : py.find("(\"", tab);
+             q != std::string::npos && q < tabEnd; q = py.find("(\"", q + 1)) {
+            const size_t close = py.find('"', q + 2);
+            const std::string prefixes = py.substr(q + 2, close - (q + 2));
+            const float rough = std::strtof(py.c_str() + py.find(',', close) + 1, nullptr);
+            const int i = rows++;
+            if (i >= (int)std::size(surf::kFamilies) || prefixes != surf::kFamilies[i].prefixes
+                || std::fabs(rough - surf::kFamilies[i].roughness) > 1e-6f) {
+                wrong++;
+                std::printf("  [INV-2] _FAMILY row %d differs: \"%s\" %.2f\n", i, prefixes.c_str(), rough);
+            }
+        }
+        check_eq_int(rows, (int)std::size(surf::kFamilies), "INV-2: _FAMILY has kFamilies' row count");
+        check_eq_int(wrong, 0, "INV-2: every _FAMILY row has kFamilies' prefixes and roughness");
+        const size_t dflt = py.find("best = (0, ");
+        check(dflt != std::string::npos
+                  && std::fabs(std::strtof(py.c_str() + dflt + 11, nullptr) - surf::kDefaultRoughness) < 1e-6f,
+              "INV-2: pbr_derive.py's no-match roughness is kDefaultRoughness");
 
         // Longest prefix wins, whichever row comes first. kFamilies has no prefix that
         // starts another, so these tables supply the overlap.
