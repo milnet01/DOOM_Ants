@@ -244,6 +244,10 @@ int main()
                       "BASE_SECTOR_DIM (%.3f vs %.3f)", (double)sectorMax, (double)baseDim);
         check(sectorMax == baseDim, what);
     }
+    // Equal constants prove nothing if the sector term gains a factor: the true ceiling
+    // would rise past the printed bound. So pin the term to the one factor the mirror copies.
+    check(has(squeeze(ms), "float sect = horrorSectorShade(vLight) * distLight * BASE_SECTOR_DIM;"),
+          "mesh.frag's sector term scales by BASE_SECTOR_DIM and no other constant");
 
     // ---- 4b. ...and its bounce half carries mesh.frag's dial (DOOM-0408). ----
     // mesh.frag scales the bounce by GI_BOUNCE_STRENGTH and calls it the tuning dial.
