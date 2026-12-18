@@ -37,5 +37,10 @@ int main()
     body_has("UploadSurfaceMaps", "if(noMemory){printf(", false,
              "C14: a refused derive takes the logged no-memory way out");
 
+    // C15: a new seep field clears the NEE list address, so a level whose lists are not
+    // rebuilt does not trace the previous level's lists.
+    body_has("UploadSeepField", "x[6]=0.0f;x[7]=0.0f;", false,
+             "C15: UploadSeepField zeroes SeepXform.neeAddr");
+
     return check_summary("vk_resources_wiring");
 }

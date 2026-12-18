@@ -4332,6 +4332,10 @@ void UploadSeepField(rb_seep_t* f)
         x[3] = haveField ? 1.0f / f->cell : 1.0f;
         x[4] = (float)w;
         x[5] = (float)h;
+        // neeAddr 0 until UploadNeeLists lists this field's cells: the previous level's
+        // lists index another grid, and a level whose lists are never rebuilt keeps none.
+        x[6] = 0.0f;
+        x[7] = 0.0f;
     }
 
     if (g.rtDs == VK_NULL_HANDLE)
