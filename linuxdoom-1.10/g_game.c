@@ -78,6 +78,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 
 #include "save_signature.h"
 #include "demo_bounds.h"
+#include "weapon_slot.h"
 #include "fast_monsters.h"
 
 
@@ -230,47 +231,6 @@ int		bodyqueslot;
  
  
  
-//
-// DOOM-0153: weapon-cycling helpers (mouse wheel + gamepad D-pad).
-// A weapon maps to its number-key slot (0-6); the chainsaw shares the fist slot
-// (0) and the super shotgun shares the shotgun slot (2). Cycling walks to the next
-// slot the player owns and emits it through the normal BT_CHANGE weapon bits, so
-// it behaves exactly like tapping a number key (demo/net safe).
-//
-static int G_WeaponSlot (weapontype_t w)
-{
-    if (w == wp_chainsaw)		return 0;	// shares fist
-    if (w == wp_supershotgun)		return 2;	// shares shotgun
-    if (w >= wp_fist && w <= wp_bfg)	return (int)w;	// fist0 .. bfg6 map 1:1
-    return 0;
-}
-
-static boolean G_SlotOwned (player_t* p, int slot)
-{
-    if (slot == 0)	return true;			// fist always owned
-    if (slot == 2)	return p->weaponowned[wp_shotgun]
-			    || p->weaponowned[wp_supershotgun];
-    return p->weaponowned[slot];	// slots 1,3,4,5,6 == pistol,chaingun,missile,plasma,bfg
-}
-
-// Step one weapon in `dir` (+1 next / -1 previous) from slot `from` to the next
-// owned slot, wrapping the seven number-key slots. Fist (slot 0) is always owned,
-// so this always terminates.
-static int G_CycleWeaponSlot (player_t* p, int from, int dir)
-{
-    int	slot = from;
-    int	i;
-
-    for (i=0 ; i<7 ; i++)
-    {
-	slot = (slot + dir + 7) % 7;
-	if (G_SlotOwned(p, slot))
-	    break;
-    }
-    return slot;
-}
-
-
 //
 // G_DoubleClicked
 // One double-click detector: true on the second press of `down` when each
@@ -434,7 +394,8 @@ void G_BuildTiccmd (ticcmd_t* cmd)
     {
 	player_t*	p = &players[consoleplayer];
 	int		dir = (weaponcycle > 0) ? 1 : -1;
-	int		slot = G_CycleWeaponSlot(p, G_WeaponSlot(p->readyweapon), dir);
+	int		slot = WeaponCycleSlot (p->weaponowned,
+						WeaponSlot (p->readyweapon), dir);
 
 	cmd->buttons |= BT_CHANGE;
 	cmd->buttons |= (slot << BT_WEAPONSHIFT) & BT_WEAPONMASK;
