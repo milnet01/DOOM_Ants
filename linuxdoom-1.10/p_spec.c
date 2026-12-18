@@ -326,9 +326,11 @@ fixed_t	P_FindHighestFloorSurrounding(sector_t *sec)
 //
 // P_FindNextHighestFloor
 // FIND NEXT HIGHEST FLOOR IN SURROUNDING SECTORS
-// Note: this should be doable w/o a fixed array.
+// The lowest neighbour floor above currentheight, or currentheight when
+// there is none.
 
-// 20 adjoining sectors max!
+// id kept the higher floors in a 20-entry array and stopped once it was
+// full, ignoring later neighbours. Demos keep that limit.
 #define MAX_ADJOINING_SECTORS    	20
 
 fixed_t
@@ -337,47 +339,23 @@ P_FindNextHighestFloor
   int		currentheight )
 {
     int			i;
-    int			h;
-    int			min;
-    line_t*		check;
+    int			found;
+    fixed_t		min = currentheight;
     sector_t*		other;
-    fixed_t		height = currentheight;
 
-    
-    fixed_t		heightlist[MAX_ADJOINING_SECTORS];		
-
-    for (i=0, h=0 ;i < sec->linecount ; i++)
+    for (i=0, found=0 ;i < sec->linecount ; i++)
     {
-	check = sec->lines[i];
-	other = getNextSector(check,sec);
+	other = getNextSector(sec->lines[i],sec);
 
-	if (!other)
+	if (!other || other->floorheight <= currentheight)
 	    continue;
-	
-	if (other->floorheight > height)
-	    heightlist[h++] = other->floorheight;
 
-	// Check for overflow. Exit.
-	if ( h >= MAX_ADJOINING_SECTORS )
-	{
-	    fprintf( stderr,
-		     "P_FindNextHighestFloor: %d higher neighbour floors found; ignoring the rest\n",
-		     MAX_ADJOINING_SECTORS );
+	if (!found || other->floorheight < min)
+	    min = other->floorheight;
+
+	if (++found >= MAX_ADJOINING_SECTORS && DEMO_KEEPS_1997_RULES)
 	    break;
-	}
     }
-    
-    // Find lowest height in list
-    if (!h)
-	return currentheight;
-		
-    min = heightlist[0];
-    
-    // Range checking? 
-    for (i = 1;i < h;i++)
-	if (heightlist[i] < min)
-	    min = heightlist[i];
-			
     return min;
 }
 

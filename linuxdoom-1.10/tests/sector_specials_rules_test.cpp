@@ -205,6 +205,47 @@ static void test_donut ()
     }
 }
 
+// ---- P_FindNextHighestFloor ----
+// Sector 0 has 25 higher neighbours; the lowest of them is the 23rd.
+static void test_next_highest_floor ()
+{
+    const int n = 25;
+
+    new_map (n + 1, n);
+    for (int i = 0; i < n; i++)
+    {
+	join (i, 0, i + 1, true);
+	sectors[i + 1].floorheight = (i == 22 ? 8 : 100 + i) * FRACUNIT;
+    }
+    finish_map ();
+    for (int demo = 0; demo < 2; demo++)
+    {
+	set_mode (demo);
+	fixed_t h = P_FindNextHighestFloor (&sectors[0], 0);
+	if (demo)
+	    check_eq_int (h, 100 * FRACUNIT,
+			  "a demo looks at only the first 20 higher floors, as in 1997");
+	else
+	    check_eq_int (h, 8 * FRACUNIT,
+			  "normal play finds the next floor up among every neighbour");
+    }
+
+    // Exactly 20 higher neighbours: both modes see them all.
+    new_map (21, 20);
+    for (int i = 0; i < 20; i++)
+    {
+	join (i, 0, i + 1, true);
+	sectors[i + 1].floorheight = (200 - i) * FRACUNIT;
+    }
+    finish_map ();
+    for (int demo = 0; demo < 2; demo++)
+    {
+	set_mode (demo);
+	check_eq_int (P_FindNextHighestFloor (&sectors[0], 0), 181 * FRACUNIT,
+		      "the 20th higher floor still counts");
+    }
+}
+
 // ---- EV_DoFloor: raiseToTexture with no two-sided line ----
 static void test_raise_to_texture ()
 {
@@ -354,6 +395,7 @@ int main ()
 {
     textureheight = (fixed_t*) std::calloc (1, sizeof (fixed_t));
     test_donut ();
+    test_next_highest_floor ();
     test_raise_to_texture ();
     test_lower_and_change ();
     test_busy_door ();
