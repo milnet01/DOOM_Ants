@@ -63,7 +63,11 @@ int main()
 
     // DOOM-0663: the frame is hashed apart from the pixel.
     check(!has(pt, "2654435761u"), "no seed adds pixel and frame * K");
-    check(scrape_call_pos(pt, "pixelSeed") != std::string::npos, "the play path seeds with pixelSeed");
+    // Searched in the callers' bodies: in the whole file, pixelSeed's own definition matches.
+    check(scrape_call_pos(body(pt, "main"), "pixelSeed") != std::string::npos,
+          "the play path (main) seeds with pixelSeed");
+    check(scrape_call_pos(body(pt, "verifyAccumulate"), "pixelSeed") != std::string::npos,
+          "the verify path (verifyAccumulate) seeds with pixelSeed");
 
     // bugs 22: with no sprite lights, directNEEVerify never reaches the sprite search.
     check(has(body(pc, "directNEEVerify"), "u < cdfMax || omniStart >= emitCount"),
