@@ -75,5 +75,17 @@ int main()
     check_eq_dbl(RB_ExposureEV(-5), RB_ExposureEV(RB_EXPOSURE_MIN), "below the range is the left end");
     check_eq_dbl(RB_ExposureEV(99), RB_ExposureEV(RB_EXPOSURE_MAX), "above the range is the right end");
 
+    // The slider reaches the picture: r_vulkan.cpp hands its EV to the traced composite
+    // in misc3.x, which is the EV the composite tonemaps by.
+    {
+        const std::string vk = nows(scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp"));
+        check(vk.find("floatev=RB_ExposureEV(rb_exposure);std::memcpy(&spc.misc3[0],&ev,sizeof(float));")
+                  != std::string::npos,
+              "the renderer puts RB_ExposureEV(rb_exposure) in the composite's misc3.x");
+        const std::string sc = nows(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/svgf_composite.comp"));
+        check(sc.find("toneExposeEncode(L,uintBitsToFloat(pc.misc3.x))") != std::string::npos,
+              "svgf_composite.comp tonemaps by the EV in misc3.x");
+    }
+
     return check_summary("exposure_slider_test");
 }

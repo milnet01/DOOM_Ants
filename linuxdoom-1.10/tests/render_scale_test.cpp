@@ -3,8 +3,24 @@
 //
 // The menu and the renderer both reach these decisions through render_scale.h,
 // which needs no GPU, so they are held here.
+#include <cctype>
+#include <string>
+
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
+
 #include "../render_scale.h"
 #include "check_util.h"
+#include "scrape_util.h"
+
+// `s` with all whitespace removed, so a re-wrapped call still matches.
+static std::string nows(const std::string& s)
+{
+    std::string o;
+    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
+    return o;
+}
 
 static int Width(int dispW, int dispH, int pct)
 {
@@ -248,6 +264,18 @@ int main()
         check_eq_int(DrsStep(&d, 99.0f, 0.0f), 70, "a zero budget is ignored");
         d.pct = 7;
         check(DrsStep(&d, 1.0f, 16.7f) >= RS_MIN_PCT, "a scale under the floor is brought up");
+    }
+
+    // ---- The renderer feeds DrsStep the measured GPU time --------------------
+    // The frame's GPU span, first timestamp to its view's last, in ms: the time the
+    // controller above is tested against.
+    {
+        const std::string vk = nows(scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp"));
+        check(vk.find("constdoublek=(double)g.timestampPeriod/1.0e6;") != std::string::npos,
+              "the renderer converts timestamp ticks to ms");
+        check(vk.find("DrsStep(&g.drs,(float)((double)(ts[g.profRasterFrame?(uint32_t)TS_HUD_END"
+                      ":(uint32_t)TS_BLIT_END]-ts[0])*k),") != std::string::npos,
+              "the renderer steps the Dynamic scale by the frame's GPU span in ms");
     }
 
     return check_summary("render_scale_test");

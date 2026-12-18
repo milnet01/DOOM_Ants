@@ -128,5 +128,14 @@ int main()
                      "without ray tracing, Ultra's rows are not a preset");
     }
 
+    // ---- The config load clamps with ray tracing allowed (INV-9) ----
+    // Whether the GPU can trace is not known yet, so rt_mode keeps Full until RB_Init.
+    {
+        const std::string mm = nows(scrape_read_stripped(DOOM_TESTS_ROOT "/m_misc.c"));
+        check(mm.find("GfxClampSettings(&gfx_preset,&s,1);rt_mode=s.rtMode;rt_shadows=s.rtShadows;"
+                      "rt_ao=s.rtAo;rt_quality=s.rtQuality;") != std::string::npos,
+              "m_misc.c clamps the loaded settings with hasRt 1 and keeps the result");
+    }
+
     return check_summary("gfx_settings");
 }
