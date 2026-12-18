@@ -15,10 +15,17 @@
 //      in none.
 //   3  Runs shorter than minlen are left out; the count pass (out NULL) and
 //      the fill pass agree.
+#include <cctype>
 #include <cstdio>
+#include <string>
+
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
 
 #include "../static_runs.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
@@ -30,6 +37,14 @@ rb_vertex_t wallv(int side, int slot, int tex)
     v.texnum   = tex;
     v.vplane   = RB_PLANE_NONE;
     return v;
+}
+
+// `s` with all whitespace removed, so a re-wrapped call still matches.
+static std::string nows(const std::string& s)
+{
+    std::string o;
+    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
+    return o;
 }
 
 } // namespace
@@ -84,6 +99,16 @@ int main()
         check_eq_int(RB_FindStaticRuns(v, 6, 1, runs), 3, "3: minlen 1 keeps every run");
         check_eq_int(runs[2].first, 4, "3: fill pass places the last run after the lone vertex");
         check_eq_int(RB_FindStaticRuns(v, 0, 2, NULL), 0, "3: an empty mesh has no runs");
+    }
+
+    // ---- The mesh build finds its runs here (source scrape) ----------------
+    // Both passes, with the same minlen, so the count sizes the array the fill writes.
+    {
+        const std::string src = nows(scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c"));
+        check(src.find(nows("mesh->numruns = RB_FindStaticRuns(bld.v, bld.count, 2, NULL);")) != std::string::npos,
+              "RB_BuildLevelMesh counts its static runs with RB_FindStaticRuns");
+        check(src.find(nows("RB_FindStaticRuns(bld.v, bld.count, 2, mesh->runs);")) != std::string::npos,
+              "RB_BuildLevelMesh fills mesh->runs with RB_FindStaticRuns, same minlen");
     }
 
     return check_summary("static_runs_test");

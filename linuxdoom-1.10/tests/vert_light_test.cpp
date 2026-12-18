@@ -85,6 +85,11 @@ int main()
               "3: the per-vertex walk refreshes light (RB_UpdateMeshHeights)");
         check(src.find("update_static_run(v, i, end, dst, shadow)") != std::string::npos,
               "3: RB_UpdateMeshHeights sends the static wall runs through update_static_run");
+        // ...and vert_live_light takes its sector from vert_light.h, the part tested above.
+        std::string live;
+        check(scrape_body_of(src, "vert_live_light", &live)
+                  && live.find("switch (RB_VertLightSource(v, &idx))") != std::string::npos,
+              "3: vert_live_light picks each vertex's sector with RB_VertLightSource");
     }
 
     return check_summary("vert_light_test");

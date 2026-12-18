@@ -34,6 +34,16 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
+#include <cctype>
+
+// `s` with all whitespace removed, so a re-wrapped call still matches.
+static std::string nows(const std::string& s)
+{
+    std::string o;
+    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
+    return o;
+}
+
 namespace {
 
 int fx(int mapUnits) { return mapUnits << 16; }
@@ -92,6 +102,22 @@ int main()
               "INV-1: r_mesh.c emits the sky ceiling cap at bld->skyLid");
         check(src.find("emit_sky_cap(bld, &clipped, sec->ceilingheight, 0)") == std::string::npos,
               "INV-1: r_mesh.c still emits a sky ceiling cap at its own sector's ceilingheight");
+    }
+
+    // ---- INV-2 and INV-3: r_mesh.c asks the header (source scrape) -----------
+    // The cases below test sky_seal.h alone; these keep the mesh builder calling it.
+    {
+        const std::string src = nows(scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c"));
+        check(src.find(nows("if (RB_SkySeal(front->ceilingpic == skyflatnum, front->ceilingheight,"
+                            " back != NULL, back && back->ceilingpic == skyflatnum,"
+                            " back ? back->ceilingheight : 0, bld->skyLid, &zb, &zt, &backSide))"
+                            " emit_sky_wall(bld, seg, zb, zt, backSide ? RB_SKY_SEAL_OFFSET : 0.0f);"))
+                  != std::string::npos,
+              "INV-2: r_mesh.c builds the sky seal wall from RB_SkySeal's answer");
+        check(src.find(nows("switch (RB_UpperStepKind(front->ceilingpic == skyflatnum,"
+                            " back->ceilingpic == skyflatnum, side->toptexture > 0))"))
+                  != std::string::npos,
+              "INV-3: r_mesh.c picks the upper step's fill with RB_UpperStepKind");
     }
 
     // ---- INV-2: the seal ----------------------------------------------------
