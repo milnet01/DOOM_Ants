@@ -451,13 +451,12 @@ int main()
                   "DOOM-0432 INV-4: z_zone.c defines Z_BlockUser");
         }
 
-        // ---- INV-6: the three texture readers use one helper and no words of their own.
+        // ---- INV-6: the three texture readers use no words of their own (that each
+        // asks through R_TexPatchOk is INV-3's reader_asks above).
         for (const char* fn : { "R_GenerateLookup", "R_GenerateComposite", "R_RenderTextureToAtlas" })
         {
             std::string fb;
             const bool ok = scrape_body_of(data, fn, &fb);
-            check(ok && scrape_call_pos(fb, "R_TexPatchOk") != std::string::npos,
-                  (std::string("DOOM-0432 INV-6: ") + fn + " asks through R_TexPatchOk").c_str());
             check(ok && whole_tok(fb, "W_PatchLumpOk") == std::string::npos &&
                   whole_tok(fb, "W_PatchOk") == std::string::npos,
                   (std::string("DOOM-0432 INV-6: ") + fn + " does not ask the verdict in its own words").c_str());
