@@ -16,9 +16,11 @@ static const int kPlayers = 4;
 static const int kVersion = 110;
 
 // A header as G_BeginRecording writes it: single player, slot 0, in game.
-static void header(unsigned char h[13])
+// The array is a byte wider than the header, so a broken clamp that reads one
+// slot past MAXPLAYERS fails a check instead of reading past the array.
+static void header(unsigned char h[14])
 {
-    std::memset(h, 0, 13);
+    std::memset(h, 0, 14);
     h[0] = kVersion;
     h[1] = 2;		// skill
     h[2] = 1;		// episode
@@ -28,7 +30,7 @@ static void header(unsigned char h[13])
 
 int main()
 {
-    unsigned char h[13];
+    unsigned char h[14];
 
     // --- What every recorder writes plays. ---
     header(h);
@@ -63,6 +65,29 @@ int main()
     h[10] = 1;
     check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
 	  "a clamped console player is refused when slot 0 is absent");
+
+    // The clamp's edge: 3 is the last slot and kept, 4 is the first byte past
+    // it and clamped. A '>' for '>=' would play a demo as players[4].
+    header(h);
+    h[DEMO_HEADER_CONSOLE] = 3;
+    h[DEMO_HEADER_INGAME + 3] = 1;
+    check_eq_int(DemoConsolePlayer(h, kPlayers), 3,
+	  "console byte 3, the last slot, is played as slot 3");
+    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
+	  "a demo recorded as player 4, with player 4 in the game, plays");
+    h[DEMO_HEADER_INGAME + 3] = 0;
+    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
+	  "a demo recorded as player 4, with player 4 absent, is refused");
+    header(h);
+    h[DEMO_HEADER_CONSOLE] = 4;
+    check_eq_int(DemoConsolePlayer(h, kPlayers), 0,
+	  "console byte 4, one past the last slot, is clamped to slot 0");
+    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
+	  "console byte 4 with slot 0 in the game plays as slot 0");
+    h[DEMO_HEADER_INGAME] = 0;
+    h[DEMO_HEADER_INGAME + 4] = 1;	// the byte past the header a '>' would read
+    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
+	  "console byte 4 is refused when slot 0 is absent");
 
     // --- The checks that were already there keep their meaning. ---
     header(h);
