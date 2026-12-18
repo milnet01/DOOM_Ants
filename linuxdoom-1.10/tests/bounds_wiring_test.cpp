@@ -1548,7 +1548,7 @@ int main()
         };
         auto in_order = [&](const char* file, const char* fn, const char* first,
                             const char* second, const char* what) {
-            if (!get_body(file, scrape_strip_comments(slurp(file)), fn, &b)) return;
+            if (!get_body(file, scrape_strip_code(slurp(file)), fn, &b)) return;
             const std::string n = nows(b);
             const size_t a = n.find(first), z = n.find(second);
             check(a != std::string::npos && z != std::string::npos && a < z, what);
