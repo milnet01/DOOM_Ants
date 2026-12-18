@@ -367,8 +367,11 @@ extern "C" int RB_VulkanProbe(void)
         printf("RB_VulkanProbe: hardware ray tracing on \"%s\" - RT3D (path-traced) tier.\n", bestName);
     else if (best == TIER_RASTER3D)
         printf("RB_VulkanProbe: Vulkan device \"%s\" without hardware ray tracing - raster-3D tier.\n", bestName);
-    else
+    else if (devs.empty())
         printf("RB_VulkanProbe: no Vulkan device - software (Classic) only.\n");
+    else
+        printf("RB_VulkanProbe: %zu Vulkan device(s), none can run the 3D renderer - "
+               "software (Classic) only.\n", devs.size());
 
     vkDestroyInstance(inst, nullptr);
     return cached = best;
