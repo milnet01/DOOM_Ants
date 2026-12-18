@@ -80,6 +80,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "demo_bounds.h"
 #include "weapon_slot.h"
 #include "fast_monsters.h"
+#include "save_name.h"
 
 
 // 512 KiB: the save buffer's STARTING size. id's 0x2c000 (176 KiB) was sized
@@ -1639,10 +1640,7 @@ void G_DoLoadGame (void)
 //
 void G_SaveGameName (char* name, size_t size, char slot)
 {
-    if (M_CheckParm("-cdrom"))
-	snprintf (name, size, "c:\\doomdata\\"SAVEGAMENAME"%c.dsg", slot);
-    else
-	snprintf (name, size, SAVEGAMENAME"%c.dsg", slot);
+    G_FormatSaveGameName (name, size, slot, M_CheckParm("-cdrom") != 0);
 }
 
 //
