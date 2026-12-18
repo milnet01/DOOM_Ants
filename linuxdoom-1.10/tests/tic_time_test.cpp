@@ -18,13 +18,13 @@
 // defect was a width assumption, not a formula error.
 #include <cstdint>
 
+#include "../doomdef.h"	// TICRATE, the rate i_system.c passes to I_TicsFrom
 #include "../tic_time.h"
 #include "check_util.h"
 #include "scrape_util.h"
 
 namespace {
 
-const int TICRATE = 35;
 const int64_t NS = 1000000000LL;
 
 // The exact input captured from the hung Windows run:
