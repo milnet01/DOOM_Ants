@@ -382,16 +382,9 @@ EV_VerticalDoor
 
     sec = sides[ line->sidenum[side^1]] .sector;
 
-    // DOOM-0665: the sector is busy, so this press starts nothing. id read any
-    // thinker here as a door, though a lift or crusher may own the sector, and
-    // wrote its direction through the wrong fields. And the open specials fell
-    // through to spawn a second door thinker, orphaning the first.
+    // The sector is busy. A raise special turns its door around.
     if (sec->specialdata)
     {
-	if (((thinker_t*)sec->specialdata)->function.acp1
-	    != (actionf_p1) T_VerticalDoor)
-	    return;
-	door = sec->specialdata;
 	switch(line->special)
 	{
 	  case	1: // ONLY FOR "RAISE" DOORS, NOT "OPEN"s
@@ -399,6 +392,12 @@ EV_VerticalDoor
 	  case	27:
 	  case	28:
 	  case	117:
+	    // DOOM-0665: a lift or crusher may own the sector; id read it as a
+	    // door and wrote its direction through the wrong fields.
+	    if (((thinker_t*)sec->specialdata)->function.acp1
+		!= (actionf_p1) T_VerticalDoor)
+		return;
+	    door = (vldoor_t*) sec->specialdata;
 	    if (door->direction == -1)
 		door->direction = 1;	// go back up
 	    else
@@ -406,11 +405,19 @@ EV_VerticalDoor
 		if (!thing->player)
 		    return;		// JDC: bad guys never close doors
 		
+		// A door waiting to rise in 5 minutes (direction 2) has no
+		// thinker case to finish a close, so id's press left it shut
+		// for good. Normal play leaves it waiting.
+		if (door->direction == 2 && !DEMO_KEEPS_1997_RULES)
+		    return;
 		door->direction = -1;	// start going down immediately
 	    }
 	    return;
 	}
-	return;
+	// An open special on a busy sector: id fell through and spawned a
+	// second door thinker, orphaning the first. Normal play starts nothing.
+	if (!DEMO_KEEPS_1997_RULES)
+	    return;
     }
 	
     // for proper sound

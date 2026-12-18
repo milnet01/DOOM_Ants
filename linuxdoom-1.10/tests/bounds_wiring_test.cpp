@@ -671,14 +671,15 @@ int main()
             if (get_body("p_doors.c", dr, "EV_VerticalDoor", &b))
             {
                 const std::string c = nows(b);
-                before(c, "!=(actionf_p1)T_VerticalDoor)return;", "door=sec->specialdata",
+                before(c, "!=(actionf_p1)T_VerticalDoor)return;", "door=(vldoor_t*)sec->specialdata",
                        "DOOM-0665: EV_VerticalDoor returns on a sector thinker that is not a door, before casting it");
                 const size_t sd = c.find("if(sec->specialdata)");
                 const size_t spawn = c.find("P_SpawnSectorThinker");
-                // The switch's last return, its brace, then the block's own return.
+                // The switch's last return, its brace, then the block's own
+                // return, which demos skip to keep id's second door.
                 check(sd != std::string::npos && spawn != std::string::npos &&
-                      c.find("return;}return;}", sd) < spawn,
-                      "DOOM-0665: EV_VerticalDoor returns on a busy sector instead of spawning a second door");
+                      c.find("return;}if(!DEMO_KEEPS_1997_RULES)return;}", sd) < spawn,
+                      "DOOM-0665: EV_VerticalDoor returns on a busy sector in normal play instead of spawning a second door");
             }
         }
 

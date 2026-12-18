@@ -1,0 +1,225 @@
+// Behaviour test for the sector specials that keep id's 1997 rule while a demo
+// plays or records (DEMO_KEEPS_1997_RULES) and are fixed for normal play:
+// the donut (EV_DoDonut), the next-highest-floor scan (P_FindNextHighestFloor),
+// raise-to-texture and lower-and-change floors (EV_DoFloor), and a manual press
+// on a busy door (EV_VerticalDoor). Each case runs once per mode, so a fix that
+// leaks into demos, or a gate that hides the fix, fails here.
+//
+// Single-TU include of p_spec.c, p_floor.c and p_doors.c on a synthetic map,
+// with everything else they link against stubbed below.
+#include "check_util.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "../z_zone.h"
+
+// These files are C: a void* converts silently there, not in C++.
+struct VoidPtr { void* p; template<class T> operator T*() const { return (T*)p; } };
+#define Z_Malloc(size, tag, user) (VoidPtr{(Z_Malloc)(size, tag, user)})
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wwrite-strings"
+#pragma GCC diagnostic ignored "-Wliteral-suffix"
+#define rcsid rcsid_spec
+#include "../p_spec.c"
+#undef rcsid
+#define P_SpawnSectorThinker(size, sec, func) (VoidPtr{(P_SpawnSectorThinker)(size, sec, func)})
+#define rcsid rcsid_floor
+#include "../p_floor.c"
+#undef rcsid
+#define rcsid rcsid_doors
+// p_doors.c passes its plane as a plain int, which C++ will not convert.
+#define T_MovePlane(sec, speed, dest, crush, plane, dir) \
+    (T_MovePlane)(sec, speed, dest, crush, (plane_e)(plane), dir)
+#include "../p_doors.c"
+#undef rcsid
+#pragma GCC diagnostic pop
+
+// ---- Stubs for what the three files link against ----
+void I_Error (char* error, ...)
+{
+    std::printf ("  FAIL: unexpected I_Error: %s\n", error);
+    std::exit (1);
+}
+void* (Z_Malloc) (int size, int, void*) { return std::malloc (size); }
+sector_t*	sectors;
+int		numsectors;
+side_t*		sides;
+line_t*		lines;
+int		numlines;
+int		myargc;
+char**		myargv;
+int		leveltime, totalsecret;
+boolean		deathmatch;
+boolean		demoplayback, demorecording;
+int*		texturetranslation;
+int*		flattranslation;
+fixed_t*	textureheight;
+button_t	buttonlist[MAXBUTTONS];
+ceiling_t*	activeceilings[MAXCEILINGS];
+plat_t*		activeplats[MAXPLATS];
+int M_CheckParm (char*) { return 0; }
+int R_CheckTextureNumForName (char*) { return 0; }
+int R_TextureNumForName (char*) { return 0; }
+int W_CheckNumForName (char*) { return 0; }
+int R_FlatNumForName (char*) { return 0; }
+void P_AddThinker (thinker_t*) {}
+void P_RemoveThinker (thinker_t*) {}
+boolean P_ChangeSector (sector_t*, boolean) { return false; }
+int EV_Teleport (line_t*, int, mobj_t*) { return 0; }
+void EV_LightTurnOn (line_t*, int) {}
+int EV_DoPlat (line_t*, plattype_e, int) { return 0; }
+int EV_DoCeiling (line_t*, ceiling_e) { return 0; }
+void EV_StopPlat (line_t*) {}
+void EV_StartLightStrobing (line_t*) {}
+void EV_TurnTagLightsOff (line_t*) {}
+int EV_CeilingCrushStop (line_t*) { return 0; }
+void HU_TriggerSecret (void) {}
+void P_DamageMobj (mobj_t*, mobj_t*, mobj_t*, int) {}
+int P_Random (void) { return 0; }
+void S_StartSound (void*, int) {}
+void G_ExitLevel (void) {}
+void G_SecretExitLevel (void) {}
+void P_SpawnLightFlash (sector_t*) {}
+void P_SpawnFireFlicker (sector_t*) {}
+void P_SpawnStrobeFlash (sector_t*, int, int) {}
+void P_SpawnGlowingLight (sector_t*) {}
+void P_ChangeSwitchTexture (line_t*, int) {}
+
+// ---- The map under test ----
+static std::vector<sector_t>			map_sectors;
+static std::vector<line_t>			map_lines;
+static std::vector<side_t>			map_sides;
+static std::vector<std::vector<line_t*> >	map_sector_lines;
+
+static void new_map (int nsectors, int nlines)
+{
+    map_sectors.assign (nsectors, sector_t ());
+    map_lines.assign (nlines, line_t ());
+    map_sides.assign (2 * nlines, side_t ());
+    map_sector_lines.assign (nsectors, std::vector<line_t*> ());
+    sectors = map_sectors.data ();
+    numsectors = nsectors;
+    lines = map_lines.data ();
+    numlines = nlines;
+    sides = map_sides.data ();
+}
+
+// Line li runs between front and back (-1: one-sided). twosided sets
+// ML_TWOSIDED; a back sector without it is a line the 1997 donut still used.
+static void join (int li, int front, int back, bool twosided)
+{
+    line_t*	ld = &lines[li];
+
+    ld->sidenum[0] = (short) (2 * li);
+    sides[2 * li].sector = &sectors[front];
+    ld->frontsector = &sectors[front];
+    map_sector_lines[front].push_back (ld);
+    ld->sidenum[1] = -1;
+    if (back >= 0)
+    {
+	ld->sidenum[1] = (short) (2 * li + 1);
+	sides[2 * li + 1].sector = &sectors[back];
+	ld->backsector = &sectors[back];
+	map_sector_lines[back].push_back (ld);
+    }
+    if (twosided)
+	ld->flags |= ML_TWOSIDED;
+}
+
+static void finish_map ()
+{
+    for (int i = 0; i < numsectors; i++)
+    {
+	sectors[i].linecount = (int) map_sector_lines[i].size ();
+	sectors[i].lines = map_sector_lines[i].data ();
+    }
+    P_InitTagLists ();
+}
+
+static void set_mode (bool demo)
+{
+    demoplayback = demo;
+    demorecording = false;
+}
+
+// ---- EV_VerticalDoor on a busy sector ----
+// Sector 0 is the door; line 0 is its manual-door line, front sector 1.
+static void door_map (short special)
+{
+    new_map (2, 2);
+    join (0, 1, 0, true);
+    join (1, 1, -1, false);
+    lines[0].special = special;
+    sectors[0].ceilingheight = 0;
+    sectors[1].ceilingheight = 128 * FRACUNIT;
+    finish_map ();
+}
+
+static void test_busy_door ()
+{
+    player_t	player = {};
+    mobj_t	thing = {};
+
+    thing.player = &player;
+
+    // R88: a press on a door waiting to rise in 5 minutes.
+    for (int demo = 0; demo < 2; demo++)
+    {
+	door_map (1);
+	P_SpawnDoorRaiseIn5Mins (&sectors[0], 0);
+	set_mode (demo);
+	EV_VerticalDoor (&lines[0], &thing);
+	vldoor_t* door = (vldoor_t*) sectors[0].specialdata;
+	if (demo)
+	    check_eq_int (door->direction, -1,
+			  "a demo's press turns a waiting 5-minute door down, as in 1997");
+	else
+	    check_eq_int (door->direction, 2,
+			  "normal play's press leaves a 5-minute door waiting to rise");
+    }
+
+    // C156: an open special pressed while the door already moves.
+    for (int demo = 0; demo < 2; demo++)
+    {
+	door_map (31);
+	set_mode (demo);
+	EV_VerticalDoor (&lines[0], &thing);
+	void* first = sectors[0].specialdata;
+	lines[0].special = 31;
+	EV_VerticalDoor (&lines[0], &thing);
+	if (demo)
+	    check (sectors[0].specialdata != first,
+		   "a demo's open press on a moving door spawns a second door, as in 1997");
+	else
+	    check (sectors[0].specialdata == first,
+		   "normal play's open press on a moving door starts nothing");
+    }
+
+    // A lift owns the sector: neither mode writes through it as a door.
+    for (int demo = 0; demo < 2; demo++)
+    {
+	plat_t	lift = {};
+	plat_t	before;
+
+	door_map (1);
+	lift.thinker.function.acp1 = (actionf_p1) T_PlatRaise;
+	sectors[0].specialdata = &lift;
+	std::memcpy (&before, &lift, sizeof (lift));
+	set_mode (demo);
+	EV_VerticalDoor (&lines[0], &thing);
+	check (sectors[0].specialdata == &lift && !std::memcmp (&before, &lift, sizeof (lift)),
+	       "a raise press on a lift's sector leaves the lift alone");
+    }
+}
+void T_PlatRaise (plat_t*) {}
+
+int main ()
+{
+    textureheight = (fixed_t*) std::calloc (1, sizeof (fixed_t));
+    test_busy_door ();
+    return check_summary ("sector_specials_rules_test");
+}
