@@ -1474,6 +1474,8 @@ int main()
                  "DOOM-0672: a declined ceiling does not count as activated");
         body_has("p_switch.c", "P_ChangeSwitchTexture", "buttonlist->soundorg", true,
                  "DOOM-0672: a switch sound plays from its own line, not buttonlist[0]");
+        body_has("p_switch.c", "P_ChangeSwitchTexture", "soundorg=(mobj_t*)&line->frontsector->soundorg;", false,
+                 "DOOM-0672: the switch sound origin is the line's own front sector");
         body_has("p_switch.c", "P_InitSwitchList", "gamemode==retail", false,
                  "DOOM-0672: The Ultimate DOOM loads the episode 2 switches");
         body_has("p_lights.c", "EV_LightTurnOn", "if(!level)", false,
@@ -1713,6 +1715,8 @@ int main()
                  "DOOM-0675: I_WaitVBL does not hand usleep a second or more");
         body_has("i_system.c", "I_Sleep", "usleep(ms*1000)", true,
                  "DOOM-0675: I_Sleep does not hand usleep a second or more");
+        body_has("i_system.c", "I_Sleep", "if(ms>=1000)sleep(ms/1000);usleep((ms%1000)*1000);", false,
+                 "DOOM-0675: I_Sleep sleeps whole seconds and hands usleep only the rest");
     }
 
     // DOOM-0676 (full-review batch 13): menu, HUD, automap and intermission fixes.
@@ -1754,6 +1758,8 @@ int main()
                  "DOOM-0676: WI_unloadData records that nothing is loaded");
         body_has("r_draw.c", "R_DrawColumnLow", "dc_x<<=1", true,
                  "DOOM-0727: the low-detail drawer doubles a local x, not the shared dc_x");
+        body_has("r_draw.c", "R_DrawColumnLow", "constintx=dc_x<<1;", false,
+                 "DOOM-0727: the low-detail drawer's x is a local copy of dc_x doubled");
         body_has("wi_stuff.c", "WI_Drawer", "if(!lnames)return;", false,
                  "DOOM-0740: the intermission is not drawn after WI_End unloaded its pictures");
         body_has("r_backend.c", "RB_Init", "if(rendermode==RB_CLASSIC&&(M_CheckParm(", false,
@@ -1812,6 +1818,10 @@ int main()
 
         body_has("m_cheat.c", "cht_GetParam", "while(*(p++)!=1);", true,
                  "DOOM-0676: the parameter-marker walk is bounded by the end marker");
+        body_has("m_cheat.c", "cht_GetParam", "while(*p!=1&&*p!=0xff)p++;", false,
+                 "DOOM-0676: the marker walk stops at the 0xff end");
+        body_has("m_cheat.c", "cht_GetParam", "while(*p!=0xff&&*p&&n<size-1)", false,
+                 "DOOM-0676: the parameter copy stops at the end marker and the buffer size");
         body_has("st_stuff.c", "ST_Responder", "cht_GetParam(&cheat_mus,buf,sizeofbuf)", false,
                  "DOOM-0676: idmus hands cht_GetParam its buffer size");
         body_has("st_stuff.c", "ST_Responder", "cht_GetParam(&cheat_clev,buf,sizeofbuf)", false,
