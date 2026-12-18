@@ -125,6 +125,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "rb_sharpness.h"
 #include "render_scale.h"   // DOOM-0596 / DOOM-0622: RsRenderSize, DrsStep
 #include "frame_pace.h"     // DOOM-0277: the traced view's even frame rate
+#include "effects_clock.h"  // EffectsClockWrap: the effects clock's hourly wrap
 
 // The compiled shaders, embedded as byte arrays (Makefile: GLSL -> SPIR-V -> xxd -i).
 // rb_shaders.cpp #includes the generated headers that define them, so a shader edit
@@ -4834,9 +4835,11 @@ void DestroySceneTarget()
 static float EffectsSeconds()
 {
     // steady_clock is frame-rate-independent so kRippleSpeed has a fixed meaning, and immune
-    // to NTP jumps; zeroed at first use so the seconds stay small (float precision).
+    // to NTP jumps; zeroed at first use and wrapped hourly so the seconds stay small (float
+    // precision; effects_clock.h).
     static const auto rippleT0 = std::chrono::steady_clock::now();
-    float rippleSec = std::chrono::duration<float>(std::chrono::steady_clock::now() - rippleT0).count();
+    float rippleSec = EffectsClockWrap(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - rippleT0).count());
     // DOOM-0011 L1c: the shot modes must be time-INDEPENDENT. L1c's wisps ride this same
     // clock and modulate the density of EVERY fog pixel, so a wall-clock reading would make
     // each capture a different image and -shotcompare's MAE gate meaningless -- the same
