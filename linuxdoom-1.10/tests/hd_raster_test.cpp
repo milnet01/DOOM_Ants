@@ -47,6 +47,19 @@ int main()
     const std::string vk = slurp(DOOM_TESTS_ROOT "/r_vulkan.cpp");
     check(!pt.empty() && !hs.empty() && !mf.empty() && !vk.empty(), "the sources are readable");
 
+    // The zero-read counts below key on the name hdTex, so they go blind if it is renamed.
+    // Hold the name where it is declared and in both shaders' sampling macros.
+    const std::string set = slurp(DOOM_TESTS_ROOT "/shaders/formulas/hd_set.glsl");
+    check(scrape_count(set, std::regex("\\bsampler2D\\s+hdTex\\s*\\[\\s*\\]")) == 1,
+          "hd_set.glsl declares the HD map array as hdTex[]");
+    check(pt.find("#define HD_TEX(i, uv)           textureGrad(hdTex[") != std::string::npos
+              && pt.find("#define HD_TEX_W(i, w, k, off)  textureLod(hdTex[") != std::string::npos,
+          "pathtrace.comp's HD_TEX macros sample hdTex");
+    check(mf.find("#define HD_TEX(i, uv)           textureGrad(hdTex[") != std::string::npos
+              && mf.find("#define HD_TEX_W(i, w, k, off)  textureGrad(hdTex[") != std::string::npos,
+          "mesh.frag's HD_TEX macros sample hdTex");
+    check(count(hs, "HD_TEX(") > 0, "hd_surface.glsl still samples through HD_TEX");
+
     check_eq_int(reads(pt, "texture"), 0, "pathtrace.comp has no implicit-LOD read of an HD map");
     // DOOM-0600: explicit gradients (the anisotropic ray cone) are an explicit level too.
     check(pt.find("#define HD_TEX(i, uv)           textureGrad(") != std::string::npos,
