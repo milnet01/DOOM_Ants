@@ -96,6 +96,20 @@ static inline void RsRenderSize (int dispW, int dispH, int pct, int* w, int* h)
     if (*h < 1) *h = 1;
 }
 
+// The size the traced view draws at when the temporal upscaler (TAAU) is on:
+// RsRenderSize with each side rounded up to even and held to 2..the output's.
+// The Render Scale row reads it too, so it names the size actually traced.
+static inline void RsTaauRenderSize (int dispW, int dispH, int pct, int* w, int* h)
+{
+    RsRenderSize (dispW, dispH, pct, w, h);
+    *w = (*w + 1) & ~1;
+    *h = (*h + 1) & ~1;
+    if (*w < 2)     *w = 2;
+    if (*w > dispW) *w = dispW;
+    if (*h < 2)     *h = 2;
+    if (*h > dispH) *h = dispH;
+}
+
 // The row's next choice: Dynamic, then each fixed size from the largest down,
 // then Dynamic again. A percentage the list does not hold (a hand-edited 60)
 // moves to the next size below it. Dynamic leaves the percentage alone.

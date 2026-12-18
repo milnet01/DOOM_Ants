@@ -266,6 +266,29 @@ int main()
         check(DrsStep(&d, 1.0f, 16.7f) >= RS_MIN_PCT, "a scale under the floor is brought up");
     }
 
+    // ---- TAAU: the traced size is even, and the row names it (R13) ----
+    {
+        int w, h;
+        RsTaauRenderSize(1366, 768, RsPctOfHeight(720, 768), &w, &h);
+        check_eq_int(w, 1282, "TAAU rounds 1366x768's 720 row's odd 1281 up to 1282");
+        check_eq_int(h, 720, "and keeps its even 720");
+        RsTaauRenderSize(1365, 767, 100, &w, &h);
+        check_eq_int(w, 1365, "an odd output's own width is not rounded past it");
+        check_eq_int(h, 767, "nor its height");
+        RsTaauRenderSize(3, 3, 25, &w, &h);
+        check(w == 2 && h == 2, "a tiny output still traces at least 2x2");
+
+        const std::string vk = scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp");
+        std::string trace, row;
+        check(scrape_body_of(vk, "RecordRtTrace", &trace), "RecordRtTrace is found");
+        check(scrape_body_of(vk, "RB_Vulkan_RenderSize", &row), "RB_Vulkan_RenderSize is found");
+        check(scrape_call_pos(trace, "RsTaauRenderSize") != std::string::npos,
+              "the traced frame sizes TAAU through RsTaauRenderSize");
+        check(scrape_call_pos(row, "RsTaauRenderSize") != std::string::npos
+              && scrape_call_pos(row, "TaauActive") != std::string::npos,
+              "the Render Scale row names the TAAU size when TAAU is on");
+    }
+
     // ---- The renderer feeds DrsStep the measured GPU time --------------------
     // The frame's GPU span, first timestamp to its view's last, in ms: the time the
     // controller above is tested against.

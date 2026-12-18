@@ -12342,6 +12342,13 @@ static void RecordFinalBlit(uint32_t idx, VkImage finalImage, const TraceFrame& 
                          VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &toPresent);
 }
 
+// The traced view runs through the temporal upscaler: denoised mode 6 with the
+// Upscaler set to TAAU, and its pipeline built.
+static bool TaauActive()
+{
+    return rb_rtdebug == 6 && rb_upscaler == 1 && g.taauPipeline != VK_NULL_HANDLE;
+}
+
 // The ray-traced frame, recorded in the profiler's phases: sprite BLAS/TLAS, the
 // megakernel trace, the denoiser chain with the traced bloom and TAAU (mode 6), then the
 // label and the blit. It leaves the swapchain image in PRESENT_SRC; RecordRtOverlay draws
@@ -12355,19 +12362,14 @@ void RecordRtTrace(uint32_t idx)
     // render-scale sub-rectangle of the (display-sized) storage images and TAAU
     // reconstructs the full display image; otherwise everything runs at display
     // resolution and the present path blits rtImage as before (no behaviour change).
-    const bool taauActive = (rb_rtdebug == 6) && (rb_upscaler == 1)
-                          && g.taauPipeline != VK_NULL_HANDLE;
+    const bool taauActive = TaauActive();
     uint32_t renderW = dispW, renderH = dispH;
     float jitterX = 0.0f, jitterY = 0.0f;
     if (taauActive) {
         int rw, rh;
-        RsRenderSize((int)dispW, (int)dispH, RenderScalePct(), &rw, &rh);
-        renderW = ((uint32_t)rw + 1u) & ~1u;   // round to even
-        renderH = ((uint32_t)rh + 1u) & ~1u;
-        if (renderW < 2u)    renderW = 2u;
-        if (renderW > dispW) renderW = dispW;
-        if (renderH < 2u)    renderH = 2u;
-        if (renderH > dispH) renderH = dispH;
+        RsTaauRenderSize((int)dispW, (int)dispH, RenderScalePct(), &rw, &rh);
+        renderW = (uint32_t)rw;
+        renderH = (uint32_t)rh;
         // Halton(2,3) sub-pixel offset in render pixels, centred ([-0.5, 0.5)).
         uint32_t j = (g.svgfFrame % 16u) + 1u;
         jitterX = RadicalInverse(j, 2u) - 0.5f;
@@ -14623,7 +14625,10 @@ extern "C" void RB_Vulkan_RenderSize(int* outW, int* outH, int* drawW, int* draw
 {
     *outW = (int)g.extent.width;
     *outH = (int)g.extent.height;
-    RsRenderSize(*outW, *outH, RenderScalePct(), drawW, drawH);
+    if (TaauActive())
+        RsTaauRenderSize(*outW, *outH, RenderScalePct(), drawW, drawH);
+    else
+        RsRenderSize(*outW, *outH, RenderScalePct(), drawW, drawH);
 }
 
 extern "C" void RB_Vulkan_LedgerFacts(rl_facts_t* f)
