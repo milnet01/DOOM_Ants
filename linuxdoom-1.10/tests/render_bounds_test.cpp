@@ -14,9 +14,17 @@
 // It also holds DOOM-0364's RenderEyeZ cases (labels begin "DOOM-0364").
 #include <cstdio>
 #include <climits>
+#include <filesystem>
+#include <regex>
+#include <string>
 
 #include "../render_bounds.h"
 #include "check_util.h"
+#include "scrape_util.h"
+
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
 
 int main()
 {
@@ -66,6 +74,27 @@ int main()
     // returns early once ds_p reaches &drawsegs[MAXDRAWSEGS].
     check_eq_int(RENDER_OPENINGS_SPANS_PER_SEG, 3,
           "three spans per seg: masked-texture column, sprite top, sprite bottom");
+
+    // The constant is only as good as the count it states: R_StoreWallRange must
+    // advance lastopening at most that many times, and no other engine source may.
+    {
+        const std::regex advance("\\blastopening\\s*(\\+=|\\+\\+|=\\s*lastopening\\b)|\\+\\+\\s*lastopening\\b");
+        std::string body;
+        const bool found = scrape_body_of(scrape_strip_code(scrape_read(std::string(DOOM_TESTS_ROOT) + "/r_segs.c")),
+                                          "R_StoreWallRange", &body);
+        check(found, "r_segs.c defines R_StoreWallRange");
+        const int claims = scrape_count(body, advance);
+        check(claims >= 1 && claims <= RENDER_OPENINGS_SPANS_PER_SEG,
+              "R_StoreWallRange advances lastopening at most RENDER_OPENINGS_SPANS_PER_SEG times");
+        int everywhere = 0;
+        for (const auto& e : std::filesystem::directory_iterator(DOOM_TESTS_ROOT))
+        {
+            const std::string ext = e.path().extension().string();
+            if (ext == ".c" || ext == ".cpp" || ext == ".h")
+                everywhere += scrape_count(scrape_strip_code(scrape_read(e.path().string())), advance);
+        }
+        check_eq_int(everywhere, claims, "R_StoreWallRange is the only code that advances lastopening");
+    }
 
     check_eq_int(RENDER_OPENINGS_NEEDED(256, 320), 245760,
                  "vanilla's own 320-wide worst case");
