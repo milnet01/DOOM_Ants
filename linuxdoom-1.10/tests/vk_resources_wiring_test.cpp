@@ -28,5 +28,14 @@ int main()
     body_has("RB_Vulkan_BuildLevel", "VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|(g.rtEnabled?rtUsage:0)",
              false, "D1: the BLAS usage bits are asked for only on an RT device");
 
+    // C14: refused memory while deriving surface maps, on any thread, turns surface
+    // detail off instead of ending the game through an uncaught bad_alloc.
+    body_has("UploadSurfaceMaps", "try{derived.resize(at0[n]);}catch(conststd::bad_alloc&){noMemory=true;}",
+             false, "C14: the derived-maps buffer's allocation is caught");
+    body_has("UploadSurfaceMaps", "}catch(conststd::bad_alloc&){noMemory=true;next=n;}}",
+             false, "C14: each derive worker catches bad_alloc and stops the others");
+    body_has("UploadSurfaceMaps", "if(noMemory){printf(", false,
+             "C14: a refused derive takes the logged no-memory way out");
+
     return check_summary("vk_resources_wiring");
 }

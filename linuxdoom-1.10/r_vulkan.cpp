@@ -6942,11 +6942,16 @@ static void UploadSurfaceMaps(const rb_atlas_t* a)
     std::vector<size_t> at0(n + 1, 0);
     for (int i = 0; i < n; i++)
         at0[i + 1] = at0[i] + (size_t)imgs[i].w * imgs[i].h * 4;
-    std::vector<uint8_t> derived(at0[n]);
+    // Memory refused here, on this thread or a worker, takes the same no-memory way out as a
+    // refused upload below: a bad_alloc escaping a std::thread would end the game instead.
+    std::vector<uint8_t> derived;
     std::vector<char> holed(n, 0);   // walls with an uncovered texel: kept flat (§4.1)
+    std::atomic<bool> noMemory{ false };
+    try { derived.resize(at0[n]); } catch (const std::bad_alloc&) { noMemory = true; }
+    if (!noMemory)
     {
         std::atomic<int> next{ 0 };
-        auto work = [&]() {
+        auto work = [&]() { try {
             std::vector<uint8_t> rgb(maxTexels * 3);
             std::unique_ptr<bool[]> transparent(new bool[maxTexels]);
             for (int i; (i = next++) < n;)
@@ -6967,12 +6972,20 @@ static void UploadSurfaceMaps(const rb_atlas_t* a)
                 surf::derive(rgb.data(), i < a->numwall ? transparent.get() : nullptr,
                              w, h, a->names[i], &derived[at0[i]]);
             }
-        };
+        } catch (const std::bad_alloc&) {
+            noMemory = true;
+            next = n;   // the other workers stop at their next tile
+        } };
         const unsigned extra = std::min(3u, std::max(1u, std::thread::hardware_concurrency()) - 1);
         std::vector<std::thread> pool;
         for (unsigned t = 0; t < extra; t++) pool.emplace_back(work);
         work();
         for (std::thread& t : pool) t.join();
+    }
+    if (noMemory)
+    {
+        printf("DOOM-0273: no memory to derive %d surface maps - surface detail is off.\n", n);
+        return;
     }
     const int seeThrough = (int)std::count(holed.begin(), holed.end(), 1);
     const bool ok = UploadImageBatch(imgs, [&](int i, uint32_t, unsigned char* dst) {
