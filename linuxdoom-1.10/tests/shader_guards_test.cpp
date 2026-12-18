@@ -121,8 +121,11 @@ int main()
     {
         const size_t s = vk.find("&g.spectrePipeline");
         const size_t open = vk.rfind("VkPipelineColorBlendAttachmentState cbaMask", s);
+        // alphaBlendOp itself, alone or chained (a.colorBlendOp = a.alphaBlendOp = MAX):
+        // the mask writes alpha only, so a MAX on colorBlendOp alone does nothing.
         check(s != std::string::npos && open != std::string::npos
-              && has(vk.substr(open, s - open), "VK_BLEND_OP_MAX"),
+              && std::regex_search(vk.substr(open, s - open),
+                     std::regex("\\balphaBlendOp\\s*=\\s*(?:[\\w.]+\\s*=\\s*)*VK_BLEND_OP_MAX\\b")),
               "the Spectre mask pipeline blends alpha by MAX");
     }
 
