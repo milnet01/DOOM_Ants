@@ -115,8 +115,8 @@ int main()
               "4: two models at one distance that do not both fit both draw as sprites");
         check(RB_ModelCutoff(nullptr, 0, 12000, maxD2) == maxD2, "4: no models leaves the cap");
         const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
-        check(src.find("RB_ModelFadeLevel(thing_d2(view, thing), model_cut_d2") != std::string::npos,
-              "4: r_mesh.c draws a model only nearer than the cutoff");
+        check(src.find("model_cut_d2 = RB_ModelCutoff(cand, count, RB_MODEL_TRI_BUDGET, maxD2);") != std::string::npos,
+              "4: r_mesh.c takes the model cutoff from RB_ModelCutoff under the triangle budget");
     }
 
     // ---- 5: the model fades into its sprite before the cutoff (DOOM-0631) ----
@@ -136,6 +136,9 @@ int main()
         check(falls, "5: the model's share never grows with distance");
         check(level(140.0f, 200.0f) == 16 && level(190.0f, 200.0f) < 16,
               "5: a cutoff pulled in to 200 units fades over its last quarter, not over 160 units");
+        const std::string src  = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        check(src.find("RB_ModelFadeLevel(thing_d2(view, thing), model_cut_d2") != std::string::npos,
+              "5: r_mesh.c fades a model against the cutoff");
         const std::string hdr  = slurp(DOOM_TESTS_ROOT "/r_mesh.h");
         const std::string glsl = slurp(DOOM_TESTS_ROOT "/shaders/formulas/model_fade.glsl");
         const std::string shd  = slurp(DOOM_TESTS_ROOT "/shaders/shadow.frag");
