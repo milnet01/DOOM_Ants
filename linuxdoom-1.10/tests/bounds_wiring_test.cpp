@@ -1086,7 +1086,7 @@ int main()
             {
                 bool found = false, distinct = false;
                 const std::string key = std::string("#define ") + nm;
-                for (size_t at = 0; (at = mh.find("#", at)) != std::string::npos; at += 1)
+                for (size_t at = 0; (at = mh.find('#', at)) != std::string::npos; at += 1)
                 {
                     size_t i = scrape_skipws(mh, at + 1);
                     if (mh.compare(i, 6, "define") != 0) continue;
