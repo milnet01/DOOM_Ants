@@ -480,13 +480,19 @@ P_TouchSpecialThing
 	break;
 	
       case SPR_MEDI:
-	if (!P_GiveBody (player, 25))
-	    return;
+	{
+	    // "Really need" is for a player under 25 health before the heal.
+	    // Tested after it, the message could never show.
+	    int	healthBefore = player->health;
 
-	if (player->health < 25)
-	    player->message = GOTMEDINEED;
-	else
-	    player->message = GOTMEDIKIT;
+	    if (!P_GiveBody (player, 25))
+		return;
+
+	    if (healthBefore < 25)
+		player->message = GOTMEDINEED;
+	    else
+		player->message = GOTMEDIKIT;
+	}
 	break;
 
 	
