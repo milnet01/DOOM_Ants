@@ -182,8 +182,10 @@ static boolean BOT_Crossable (int lnum, const sector_t* from, const sector_t* to
 	return false;
     if (BOT_LineExits (ln) || BOT_FloorHurts (to))
 	return false;
-    if (BOT_TooLow (from, to))
-	return BOT_DoorOpens (ln, pl);
+    // A door that opens leaves the floors where they are, so the step up
+    // still has to be climbable.
+    if (BOT_TooLow (from, to) && !BOT_DoorOpens (ln, pl))
+	return false;
     return to->floorheight - from->floorheight <= BOT_STEP_UP;
 }
 

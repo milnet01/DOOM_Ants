@@ -171,6 +171,12 @@ int main ()
 	}
 	close_door (0);
 	check (!crossable (), "a closed gap with no door special is a wall");
+	close_door (1);
+	to_sec.floorheight = to_sec.ceilingheight = 25*FRACUNIT;
+	check (!crossable (), "a door whose floor is over a step higher is not crossable, open or not");
+	close_door (1);
+	to_sec.floorheight = to_sec.ceilingheight = 24*FRACUNIT;
+	check (crossable (), "a door one 24-unit step up opens and is climbed");
 	close_door (11);
 	check (!crossable (), "a closed exit switch is still an exit");
     }
