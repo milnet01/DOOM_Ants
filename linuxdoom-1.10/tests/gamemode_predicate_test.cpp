@@ -51,8 +51,11 @@
 // The GameMode_t enumerators, from doomdef.h. `indetermined` is included even
 // though it is the falsy one: `if (indetermined)` is dead rather than always
 // live, which is the same defect pointing the other way and just as silent.
+// kGameModeCommercial is r_vulkan.cpp's copy of `commercial` (that file does not include
+// doomdef.h); bare, it is the same always-true constant.
 static const char* const kGameModes[] = {
     "shareware", "registered", "commercial", "retail", "indetermined",
+    "kGameModeCommercial",
 };
 
 // The Language_t enumerators, from doomdef.h (DOOM-0464). `english` is the
@@ -169,7 +172,8 @@ int main()
     {
         if (!e.is_regular_file()) continue;
         const fs::path p = e.path();
-        if (p.extension() == ".c" || p.extension() == ".h") sources.push_back(p);
+        if (p.extension() == ".c" || p.extension() == ".h" || p.extension() == ".cpp")
+            sources.push_back(p);
     }
     check(!ec, "the engine source directory can be listed");
 
