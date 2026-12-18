@@ -1264,7 +1264,11 @@ int EV_DoDonut(line_t*	line)
     {
 	s1 = &sectors[secnum];
 			
-	rtn = 1;
+	// id counted the donut as started before it knew anything could move,
+	// so a switch that moved nothing still flipped. Normal play counts it
+	// once both floors move, below.
+	if (DEMO_KEEPS_1997_RULES)
+	    rtn = 1;
 	// DOOM-0755: a sector with no lines has no lines[0]; P_GroupLines points
 	// it at the next sector's lines, or past the end of the buffer.
 	if (!s1->linecount)
@@ -1277,13 +1281,12 @@ int EV_DoDonut(line_t*	line)
 	for (i = 0;i < s2->linecount;i++)
 	{
 	    // DOOM-0138: skip lines that aren't two-sided, or whose back sector is s1.
-	    // Vanilla wrote `!flags & ML_TWOSIDED`; ! binds tighter than &, so the term
-	    // was (0 or 1) & 4 == always 0 -- a no-op that let one-sided lines through.
-	    // Fixed to the intended !(flags & ML_TWOSIDED), so the donut now skips
-	    // non-two-sided lines as designed. This can change which line a donut
-	    // picks, so a vanilla demo may desync; the user ruled (2026-11-28) that
-	    // id's bugs are fixed anyway.
-	    if (!P_LineTwoSided(s2->lines[i]) ||
+	    // id wrote `!flags & ML_TWOSIDED`; ! binds tighter than &, so the term
+	    // was always 0 and any line with a back sector was used, flagged
+	    // two-sided or not. Demos keep that; a line with no back sector, which
+	    // crashed id's code, is skipped in both.
+	    if ((DEMO_KEEPS_1997_RULES ? !s2->lines[i]->backsector
+				       : !P_LineTwoSided(s2->lines[i])) ||
 		(s2->lines[i]->backsector == s1))
 		continue;
 	    s3 = s2->lines[i]->backsector;
@@ -1307,6 +1310,7 @@ int EV_DoDonut(line_t*	line)
 	    floor->sector = s1;
 	    floor->speed = FLOORSPEED / 2;
 	    floor->floordestheight = s3->floorheight;
+	    rtn = 1;
 	    break;
 	}
     }

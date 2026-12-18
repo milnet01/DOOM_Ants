@@ -42,6 +42,7 @@ int		myargc;
 char**		myargv;
 int		leveltime, totalsecret;
 boolean		deathmatch;
+boolean		demoplayback, demorecording;
 int*		texturetranslation;
 int*		flattranslation;
 button_t	buttonlist[MAXBUTTONS];

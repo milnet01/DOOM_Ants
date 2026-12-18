@@ -146,6 +146,65 @@ static void set_mode (bool demo)
     demorecording = false;
 }
 
+// ---- EV_DoDonut ----
+// s0 the hole (tag 1), s1 the ring around it. s1's lines: the hole's edge
+// (back sector s0, skipped), then whatever 'extra' adds.
+static int donut (bool demo, bool flagless_back, bool twosided_outer)
+{
+    line_t	trigger = {};
+
+    new_map (4, 4);
+    join (0, 1, 0, true);			// ring to hole
+    sectors[0].tag = 1;
+    sectors[2].floorheight = 16 * FRACUNIT;
+    sectors[3].floorheight = 32 * FRACUNIT;
+    if (flagless_back)
+	join (1, 1, 2, false);			// a back sector, no ML_TWOSIDED
+    else
+	join (1, 1, -1, false);			// a plain wall
+    if (twosided_outer)
+	join (2, 1, 3, true);			// ring to the outer sector
+    finish_map ();
+    set_mode (demo);
+    trigger.tag = 1;
+    return EV_DoDonut (&trigger);
+}
+
+static void test_donut ()
+{
+    // R86: nothing to raise the ring to, so nothing moves.
+    for (int demo = 0; demo < 2; demo++)
+    {
+	int rtn = donut (demo, false, false);
+	check (!sectors[0].specialdata && !sectors[1].specialdata,
+	       "a donut with no outer sector moves nothing");
+	if (demo)
+	    check_eq_int (rtn, 1, "a demo flips a donut switch that moved nothing, as in 1997");
+	else
+	    check_eq_int (rtn, 0, "normal play leaves a donut switch that moved nothing unflipped");
+    }
+
+    // C156: the first outer line has a back sector but no ML_TWOSIDED flag.
+    for (int demo = 0; demo < 2; demo++)
+    {
+	int rtn = donut (demo, true, true);
+	floormove_t* ring = (floormove_t*) sectors[1].specialdata;
+
+	check_eq_int (rtn, 1, "a donut with an outer sector starts");
+	if (!ring)
+	{
+	    check (false, "the donut ring got a floor mover");
+	    continue;
+	}
+	if (demo)
+	    check_eq_int (ring->floordestheight, 16 * FRACUNIT,
+			  "a demo's donut takes a flagless line's back sector, as in 1997");
+	else
+	    check_eq_int (ring->floordestheight, 32 * FRACUNIT,
+			  "normal play's donut skips a line not flagged two-sided");
+    }
+}
+
 // ---- EV_VerticalDoor on a busy sector ----
 // Sector 0 is the door; line 0 is its manual-door line, front sector 1.
 static void door_map (short special)
@@ -220,6 +279,7 @@ void T_PlatRaise (plat_t*) {}
 int main ()
 {
     textureheight = (fixed_t*) std::calloc (1, sizeof (fixed_t));
+    test_donut ();
     test_busy_door ();
     return check_summary ("sector_specials_rules_test");
 }
