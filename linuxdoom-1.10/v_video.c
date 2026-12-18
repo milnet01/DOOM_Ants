@@ -337,6 +337,14 @@ V_BlitPatch
     byte*	source;
     int		w;
 
+    // The screen index first, so the bufferwidth[] read below is in bounds,
+    // as V_CopyRect does. A bad one is a caller's defect: say so and skip.
+    if ((unsigned)scrn > 4)
+    {
+	fprintf (stderr, "V_BlitPatch: no screen %d\n", scrn);
+	return;
+    }
+
     int		dsw = bufferwidth[scrn];	// dest stride
     // DOOM-0147: HIRES for full-screen buffers, 1 for the ORIGWIDTH-wide scratch.
     int		f = (dsw == ORIGWIDTH) ? 1 : HIRES;
@@ -366,8 +374,7 @@ V_BlitPatch
     if (x<0
 	|| x+SHORT(patch->width)*scale > maxw
 	|| y<0
-	|| y+SHORT(patch->height)*scale > ORIGHEIGHT
-	|| (unsigned)scrn>4)
+	|| y+SHORT(patch->height)*scale > ORIGHEIGHT)
     {
 	// RANGECHECK rejects a patch drawn outside the logical screen; rate-limit
 	// the messages so they do not flood the log. A message here is a defect
