@@ -11,6 +11,7 @@
 int main()
 {
     const std::string vkRaw = slurp("r_vulkan.cpp");
+    const std::string vk = scrape_strip_code(vkRaw);
     const std::string vkLit = scrape_strip_comments(vkRaw);
     std::string b;
 
@@ -19,6 +20,16 @@ int main()
     if (get_body("r_vulkan.cpp", vkLit, "RB_VulkanProbe", &b))
         check(b.find("none can run the 3D renderer") != std::string::npos,
               "R2: RB_VulkanProbe names devices that exist but cannot run 3D");
+
+    // ---- C5: a failed surface-support query is not read as "cannot present", and a
+    // lost surface is named rather than reported as no presenting device.
+    if (get_body("r_vulkan.cpp", vk, "FindGraphicsPresentFamily", &b))
+    {
+        check(whole_tok(b, "VK_ERROR_SURFACE_LOST_KHR") != std::string::npos,
+              "C5: FindGraphicsPresentFamily names a lost surface");
+        check(nows(b).find("=vkGetPhysicalDeviceSurfaceSupportKHR(") != std::string::npos,
+              "C5: FindGraphicsPresentFamily keeps the surface-support query's result");
+    }
 
     return check_summary("vk_setup");
 }

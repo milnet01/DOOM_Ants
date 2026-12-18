@@ -1871,8 +1871,15 @@ int FindGraphicsPresentFamily(VkPhysicalDevice d)
         vkGetPhysicalDeviceQueueFamilyProperties(d, &n, fams.data());
     for (uint32_t i = 0; i < n; ++i)
     {
+        // A failed query leaves present undefined, so it counts as "cannot present";
+        // a lost surface fails every device alike, so it is named here instead of
+        // surfacing as "no Vulkan device can present".
         VkBool32 present = VK_FALSE;
-        vkGetPhysicalDeviceSurfaceSupportKHR(d, i, g.surface, &present);
+        const VkResult r = vkGetPhysicalDeviceSurfaceSupportKHR(d, i, g.surface, &present);
+        if (r == VK_ERROR_SURFACE_LOST_KHR)
+            I_Error("R_Vulkan: the window's Vulkan surface was lost while choosing a GPU.");
+        if (r != VK_SUCCESS)
+            present = VK_FALSE;
         if ((fams[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present)
             return (int)i;
     }
