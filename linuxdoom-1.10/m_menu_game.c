@@ -36,6 +36,7 @@
 
 #include "m_menu.h"
 #include "m_menu_local.h"
+#include "quit_msg.h"
 
 char	endstring[160];
 
@@ -393,11 +394,7 @@ void M_About(int choice)
 
 void M_QuitDOOM(int choice)
 {
-  // We pick index 0 which is language sensitive,
-  //  or one at random, between 1 and maximum number.
-  char* msg = (language != english)
-      ? endmsg[0]
-      : endmsg[ (gametic%(NUM_QUITMESSAGES-2))+1 ];
+  char* msg = endmsg[M_QuitMessageIndex(language == english, gametic)];
 
   // DOOM-0161: when a gamepad is connected, add a second prompt line naming its
   // confirm button (A on Xbox, CROSS on PlayStation, ...), so a controller
