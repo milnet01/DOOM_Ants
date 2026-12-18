@@ -1386,7 +1386,7 @@ h=int(a.shape[0]*0.805);print(numpy.abs(a[h:]-b[h:]).max())" on.png off.png
   (`composite.frag` only *reads* that target; its header comment describing the
   contents as "flashlight + point lights + sprite/sky colour" is a description,
   not the write.) What bounds the sky is `mesh.frag`'s sky branch, which writes
-  `outDirect = vec4(skyOut, 100000.0)` and `outAmbient = vec4(0.0)`: the sky's
+  `outDirect = vec4(skyOut, VIEWZ_SKY)` and `outAmbient = vec4(0.0)`: the sky's
   AMBIENT term is exactly zero, and its DIRECT term is a palette colour written
   once and never multiplied by a light term. The far depth makes SSAO skip the
   sky, so `aoDirect` is 1 there and the thresholded value is `skyOut` itself —
