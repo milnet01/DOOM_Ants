@@ -553,6 +553,40 @@ static void check_mixture()
 // in, exactly, or 1/pdf weights a pick by a chance it does not have. A weight under
 // one float step of 1 rounds to an empty interval: w/total is 1e-9 there, the real
 // chance 0.
+// DOOM-0722: a sprite light's reach. r_vulkan.cpp lists a light in the cells within
+// nee_sprite_range(brightest channel * area) of it: the distance where its brightest
+// possible reflection, w / (pi d^2), falls to NEE_SPR_CUTOFF, capped at NEE_SPR_MAXRANGE.
+static void check_sprite_range()
+{
+    for (float w : { 0.0f, -1.0f, std::nanf("") })
+    {
+        char msg[96];
+        std::snprintf(msg, sizeof msg, "DOOM-0722: a light of weight %g reaches nowhere", w);
+        check_eq_dbl(nee_sprite_range(w), 0.0, msg);
+    }
+    check_near(nee_sprite_range(3.14159265f * NEE_SPR_CUTOFF * 100.0f * 100.0f), 100.0, 1e-3,
+               "DOOM-0722: weight pi * cutoff * 100^2 reaches 100 units");
+    float prev = 0.0f;
+    int short_or_long = 0, backwards = 0;
+    for (float w = 1e-3f; w < 1e5f; w *= 1.7f)
+    {
+        const float R = nee_sprite_range(w);
+        const double atEdge = w / (3.14159265 * (double)R * R);
+        if (R < NEE_SPR_MAXRANGE && std::fabs(atEdge - NEE_SPR_CUTOFF) > 1e-5 * NEE_SPR_CUTOFF)
+            short_or_long++;
+        if (R < prev) backwards++;
+        prev = R;
+    }
+    check_eq_int(short_or_long, 0, "DOOM-0722: below the cap, a light's reflection at its range is the cutoff");
+    check_eq_int(backwards, 0, "DOOM-0722: a brighter light never reaches less far");
+    for (float w : { 1e5f, 1e9f, INFINITY })
+    {
+        char msg[96];
+        std::snprintf(msg, sizeof msg, "DOOM-0722: a light of weight %g stops at NEE_SPR_MAXRANGE", w);
+        check_eq_dbl(nee_sprite_range(w), NEE_SPR_MAXRANGE, msg);
+    }
+}
+
 static void check_rounded_widths()
 {
     const std::vector<std::vector<float>> sets = {
@@ -624,6 +658,9 @@ int main()
         // to nothing; in the sprite lights' own it keeps a chance.
         check_sprite_tail("one weak light", { 1000.0f, 0.01f, 1000.0f }, { 1.0, 0.5, 1.0 }, { 0u });
     }
+
+    std::printf("- sprite light range (DOOM-0722)\n");
+    check_sprite_range();
 
     std::printf("- per-cell mixture pick (DOOM-0653)\n");
     check_mixture();
