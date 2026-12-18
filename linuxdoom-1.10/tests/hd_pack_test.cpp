@@ -23,6 +23,10 @@
 //   6. An LZ4 level reads back as the bytes that were compressed. One whose stream unpacks
 //      longer than the level's computed size, or shorter, is refused, and the bytes past the
 //      level's size are never written.
+//
+// The Makefile builds this test with AddressSanitizer: a bound deleted from RB_HdPackParse lets
+// a mutation read past a table, which the sanitizer stops even when garbage past the table
+// happens to trip another rule.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -368,22 +372,31 @@ void decision()
 }
 
 // A name one byte over the limit, in a pack that is otherwise well formed: the writer would
-// refuse it, so the limit is raised by hand in a pack written with a shorter name.
+// refuse it, so the limit is raised by hand in a pack written with a shorter name. A short
+// first name leaves the name block under the header's cap of two longest names, so only the
+// entry's own length rule can refuse it.
 void longName()
 {
-    std::vector<Pic> ps = { pic(std::string(RB_HDPACK_MAX_NAME, 'n').c_str(), RB_HDPACK_R8_UNORM, 1, 1, 7) };
+    std::vector<Pic> ps = { pic("a", RB_HDPACK_R8_UNORM, 1, 1, 6),
+                            pic(std::string(RB_HDPACK_MAX_NAME, 'n').c_str(), RB_HDPACK_R8_UNORM, 1, 1, 7) };
     std::vector<unsigned char> f = bytesOf(ps);
     check(!f.empty() && accepted(f), "a name at the length limit is accepted");
     if (f.empty()) return;
-    // Grow the name block by one byte, in place: every later offset moves up by one.
-    const size_t names = 32 + 32 + 16;
-    f.insert(f.begin() + names, 'n');
-    put<uint32_t>(f, 16, RB_HDPACK_MAX_NAME + 1);
+    // Grow the last name by one byte at the end of the name block: the data, and so every
+    // level's offset, moves up by one.
+    const uint32_t ne = get<uint32_t>(f, 8), nm = get<uint32_t>(f, 12), nb = get<uint32_t>(f, 16);
+    const size_t   mip = 32 + (size_t)ne * 32, names = mip + (size_t)nm * 16;
+    f.insert(f.begin() + names + nb, 'n');
+    put<uint32_t>(f, 16, nb + 1);
     put<uint64_t>(f, 24, f.size());
-    put<uint16_t>(f, 32 + 4, RB_HDPACK_MAX_NAME + 1);
-    put<uint64_t>(f, 32 + 32, get<uint64_t>(f, 32 + 32) + 1);
+    put<uint16_t>(f, 32 + 32 + 4, RB_HDPACK_MAX_NAME + 1);
+    for (uint32_t i = 0; i < nm; i++)
+        put<uint64_t>(f, mip + (size_t)i * 16, get<uint64_t>(f, mip + (size_t)i * 16) + 1);
+    uint32_t a, b, c;
+    check(RB_HdPackHeader(f.data(), f.size(), f.size(), &a, &b, &c) != 0,
+          "the header passes a pack whose one long name is over the limit");
     check(!accepted(f), "a name over the length limit is refused");
-    ps[0].name += 'n';
+    ps[1].name += 'n';
     check(bytesOf(ps).empty(), "the writer refuses a name over the length limit");
 }
 

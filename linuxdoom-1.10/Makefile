@@ -299,6 +299,10 @@ TEST_CXXFLAGS=$(CXXFLAGS) -O2 -MMD -MP -DDOOM_TESTS_ROOT='"$(CURDIR)"'
 $(O)/%_test:	tests/%_test.cpp | $(O) $(ASSET_HDRS)
 	$(CXX) $(TEST_CXXFLAGS) $< -o $@
 
+# The pack parser reads untrusted bytes, so its test runs under AddressSanitizer: a bound
+# deleted from RB_HdPackParse reads past a table, which a plain build may not notice.
+$(O)/hd_pack_test:	TEST_CXXFLAGS += -fsanitize=address,undefined -fno-sanitize-recover=all
+
 # Build all tests (parallel-friendly: the binaries are prerequisites, so -j builds
 # them concurrently) then run every one, even after a failure, and list each failing
 # binary at the end; any failure fails the target. Each run is capped at TEST_TIMEOUT
