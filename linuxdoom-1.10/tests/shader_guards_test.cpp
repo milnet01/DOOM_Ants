@@ -208,5 +208,10 @@ int main()
     check(has(pt, "pc.matEmis.m[h.id * 3u + 2u]), h.albedo, h.emisW);"),
           "mode 4 adds shownEmission from the undimmed albedo");
 
+    // DOOM-0761 C50: the shading point's lift scales with rayLift (2e-3 near the origin).
+    check(!has(pt, "n * 2e-3"), "pathtrace.comp lifts the shading point by no fixed 2e-3");
+    check(has(body(pt, "primaryHitLighting"), "h.hitP + n * (2.0 * rayLift(h.hitP))"),
+          "primaryHitLighting lifts the shading point by two ray lifts");
+
     return check_summary("shader_guards_test");
 }

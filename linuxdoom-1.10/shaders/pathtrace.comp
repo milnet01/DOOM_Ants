@@ -1417,8 +1417,9 @@ PrimaryLight primaryHitLighting(PrimaryHit h, bool isSprite, int prim, vec3 n)
     // shadeSurface/*Delta offset their shadow-ray origin along the normal they're
     // handed; a tilted bump normal shrinks the clearance off the true triangle
     // plane, so for a normal-mapped surface lift the shading point along the
-    // GEOMETRIC normal first (paletted is byte-identical: guard is false there).
-    s.shadeP = ((h.mc.usePBR != 0u && h.mc.maps[1] >= 0) || h.surf) ? h.hitP + n * 2e-3 : h.hitP;
+    // GEOMETRIC normal first (paletted is byte-identical: guard is false there). Two ray
+    // lifts: 2e-3 near the origin, and still clear of the plane on a big map (DOOM-0663).
+    s.shadeP = ((h.mc.usePBR != 0u && h.mc.maps[1] >= 0) || h.surf) ? h.hitP + n * (2.0 * rayLift(h.hitP)) : h.hitP;
     // DOOM-0183 L4: nukage ripples the LIGHTING normal so the diffuse shade AND the
     // sheen shimmer coherently (INV-4: nukage only — lava + non-liquid keep n unperturbed).
     s.nukage = isNukage(h.mc);
