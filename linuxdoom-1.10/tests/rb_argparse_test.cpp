@@ -110,7 +110,7 @@ void case_int_well_formed_accepted()
 // keeps rb_rtdebug at its default.
 void case_int_malformed_refused()
 {
-    const char* bad[] = { "", "   ", "banana", "3abc", "12.5", "--5", "5-5",
+    const char* bad[] = { nullptr, "", "   ", "banana", "3abc", "12.5", "--5", "5-5",
                           "9999999999", "-9999999999",
                           "99999999999999999999999999",
                           // Between INT_MAX and LONG_MAX. This is the input that
@@ -166,7 +166,7 @@ void case_float_well_formed_accepted()
 // 0.0, which the r_vulkan.cpp guard (>= 0.0f) would then happily accept.
 void case_float_malformed_refused()
 {
-    const char* bad[] = { "", "   ", "banana", "3.5xyz", "1.2.3", "-", "xyz",
+    const char* bad[] = { nullptr, "", "   ", "banana", "3.5xyz", "1.2.3", "-", "xyz",
                           "inf", "-inf", "infinity", "nan", "-nan",
                           "1e999", "-1e999", "1e300", "-1e300" };
     for (const char* s : bad)
