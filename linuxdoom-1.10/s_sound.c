@@ -33,6 +33,7 @@ rcsid[] __attribute__((used)) = "$Id: s_sound.c,v 1.6 1997/02/03 22:45:12 b1 Exp
 #include "i_sound.h"
 #include "sounds.h"
 #include "s_sound.h"
+#include "s_link_volume.h"
 
 #include "z_zone.h"
 #include "m_random.h"
@@ -268,12 +269,7 @@ void S_Start(void)
 //
 static boolean S_LinkVolume (sfxinfo_t* sfx, int* volume)
 {
-    *volume += sfx->volume;
-    if (*volume < 1)
-	return false;
-    if (*volume > snd_SfxVolume)
-	*volume = snd_SfxVolume;
-    return true;
+    return S_LinkedVolume (sfx->volume, volume, snd_SfxVolume);
 }
 
 
