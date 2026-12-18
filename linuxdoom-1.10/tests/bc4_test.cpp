@@ -11,6 +11,9 @@
 //   3. Each pixel's choice lands at that pixel: a block with one odd pixel decodes with the
 //      odd value at the same place, for every place.
 //   4. Over pseudo-random blocks the encoder's error never exceeds the plain min-max fit's.
+//   5. Blocks built by hand from the BC4 layout decode to the values the format defines, and
+//      the encoder writes those same bytes for those values: so an error the encoder and
+//      decoder share (the 0/255 order, the 3-bit order) still fails.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -35,11 +38,49 @@ void roundTrip(const uint8_t px[16], uint8_t out[16])
     RB_Bc4Decode(block, out);
 }
 
+// One hand-built block: its bytes and what the format says they decode to. Texel p picks
+// choice p % 8; the choices sit 3 bits each from bit 0 of byte 2, texel 0 lowest.
+struct SpecBlock { const char* decodes; const char* encodes; uint8_t bytes[8]; uint8_t px[16]; };
+
+// First form (240 > 16): the endpoints, then six steps of 224 / 7 = 32 from 240 down.
+// Second form (20 <= 220): the endpoints, four steps of 200 / 5 = 40 from 20 up, then 0, 255.
+const SpecBlock kSpec[] = {
+    { "a first-form block decodes to the values the format defines",
+      "the first-form values encode to the hand-built bytes",
+      { 0xF0, 0x10, 0x88, 0xC6, 0xFA, 0x88, 0xC6, 0xFA },
+      { 240, 16, 208, 176, 144, 112, 80, 48, 240, 16, 208, 176, 144, 112, 80, 48 } },
+    { "a second-form block decodes to the values the format defines, 0 and 255 last",
+      "the second-form values encode to the hand-built bytes",
+      { 0x14, 0xDC, 0x88, 0xC6, 0xFA, 0x88, 0xC6, 0xFA },
+      { 20, 220, 60, 100, 140, 180, 0, 255, 20, 220, 60, 100, 140, 180, 0, 255 } },
+};
+
+void specBlocks()
+{
+    for (const SpecBlock& b : kSpec)
+    {
+        uint8_t got[16], enc[8];
+        RB_Bc4Decode(b.bytes, got);
+        check(std::equal(got, got + 16, b.px), b.decodes);
+        RB_Bc4Encode(b.px, enc);
+        check(std::equal(enc, enc + 8, b.bytes), b.encodes);
+    }
+    // A flat block: the first legal pair the search meets with no error, every choice 0.
+    const uint8_t flat[16] = { 127, 127, 127, 127, 127, 127, 127, 127,
+                               127, 127, 127, 127, 127, 127, 127, 127 };
+    const uint8_t want[8] = { 127, 125, 0, 0, 0, 0, 0, 0 };
+    uint8_t enc[8];
+    RB_Bc4Encode(flat, enc);
+    check(std::equal(enc, enc + 8, want), "a flat block encodes to its fixed bytes");
+}
+
 }  // namespace
 
 int main()
 {
     uint8_t px[16], got[16];
+
+    specBlocks();
 
     for (int v : { 0, 1, 127, 254, 255 })
     {
