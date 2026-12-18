@@ -266,8 +266,11 @@ R_DrawColumnInCache
 	count = patch->length;
 	position = originy + patch->topdelta;
 
+	// A post starting above the column loses its first -position rows:
+	// skip them in the source too, so the rows below the clip land in place.
 	if (position < 0)
 	{
+	    source -= position;
 	    count += position;
 	    position = 0;
 	}
