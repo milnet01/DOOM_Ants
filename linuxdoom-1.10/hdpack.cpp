@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 
 #include "bc7enc.h"
+#include "hdpack_mip.h"
 #include "lz4hc.h"
 #include "rb_bc4.h"
 #include "rb_hdpack.h"
@@ -48,47 +49,6 @@ template <typename Fn> void forRows(int rows, Fn fn)
     for (int i = 1; i < g_jobs; i++) pool.emplace_back(work);
     work();
     for (std::thread& t : pool) t.join();
-}
-
-float srgbToLinear(int v)
-{
-    const float c = (float)v / 255.0f;
-    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
-}
-
-unsigned char linearToSrgb(float c)
-{
-    c = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
-    return (unsigned char)std::lround(std::clamp(c, 0.0f, 1.0f) * 255.0f);
-}
-
-struct Rgba { int w, h; std::vector<unsigned char> px; };
-
-// The next mip level: each texel the mean of the 2x2 above it (an odd edge repeats its last
-// row or column). sRGB colour is averaged in linear light. Alpha is not used and stays 255.
-Rgba halve(const Rgba& s, bool srgb)
-{
-    static float toLin[256];
-    static bool  ready = false;
-    if (!ready) { for (int i = 0; i < 256; i++) toLin[i] = srgbToLinear(i); ready = true; }
-
-    Rgba d{ std::max(s.w / 2, 1), std::max(s.h / 2, 1), {} };
-    d.px.resize((size_t)d.w * d.h * 4);
-    forRows(d.h, [&](int y) {
-        const int y0 = std::min(y * 2, s.h - 1), y1 = std::min(y * 2 + 1, s.h - 1);
-        for (int x = 0; x < d.w; x++)
-        {
-            const int x0 = std::min(x * 2, s.w - 1), x1 = std::min(x * 2 + 1, s.w - 1);
-            const unsigned char* t[4] = { &s.px[((size_t)y0 * s.w + x0) * 4], &s.px[((size_t)y0 * s.w + x1) * 4],
-                                          &s.px[((size_t)y1 * s.w + x0) * 4], &s.px[((size_t)y1 * s.w + x1) * 4] };
-            unsigned char* o = &d.px[((size_t)y * d.w + x) * 4];
-            for (int c = 0; c < 3; c++)
-                o[c] = srgb ? linearToSrgb((toLin[t[0][c]] + toLin[t[1][c]] + toLin[t[2][c]] + toLin[t[3][c]]) * 0.25f)
-                            : (unsigned char)((t[0][c] + t[1][c] + t[2][c] + t[3][c] + 2) / 4);
-            o[3] = 255;
-        }
-    });
-    return d;
 }
 
 // One level's bytes as they go on disk. A block at the right or bottom edge of a level that is
@@ -171,7 +131,8 @@ bool bake(const std::string& root, Picture& p)
     const uint32_t count = RB_HdPackLevels((uint32_t)p.w, (uint32_t)p.h);
     for (uint32_t l = 0; l < count; l++)
     {
-        if (l > 0) level = halve(level, RB_HdPackFormatSrgb(p.format));
+        if (l > 0) level = halve(level, RB_HdPackFormatSrgb(p.format),
+                                 [](int rows, auto fn) { forRows(rows, fn); });
         p.levels.push_back(encode(level, p.format));
     }
     return true;
