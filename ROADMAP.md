@@ -13638,7 +13638,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0761] **Full review 2 batch 7: bugs in the shaders (traced and rasterised views).**
+- ✅ [DOOM-0761] **Full review 2 batch 7: bugs in the shaders (traced and rasterised views).**
   Review type: Codebase.
   Batch 7 of 42. 7 findings. Bugs, by subsystem.
     - hd_surface.glsl:292 — smoothstep with edge0 > edge1 is undefined in GLSL
@@ -13650,6 +13650,24 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - r_vulkan.cpp:4812 — float-seconds animation clock never wraps; stutters on long sessions
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 7, local only).
+  Resolved (2026-12-18): all 7 findings fixed, none queued or dismissed.
+  Traced view: the grime stain's smoothstep takes its edges in order
+  (applyGrime, hd_surface.glsl; same values); mode 4 adds the glow from
+  the undimmed albedo after the lit terms, matching mode 6's composite
+  (DOOM-0439); a bump-mapped shading point lifts by 2 x rayLift, so 2e-3
+  near the origin and still clear on big maps (DOOM-0663);
+  emitterContribUnshadowed returns no light for a zero pdfSel instead of
+  NaN; the effects clock wraps hourly (effects_clock.h), since the
+  effects share no period. Raster view: composite.frag reads the viewZ
+  tag from one texel (texelFetch) and keeps filtered colour; VIEWZ_SKY
+  is 60000 so DIRECT's fp16 alpha stores it, and mesh.frag caps world
+  depth at VIEWZ_WORLD_MAX 49152, so surfaces 50000+ units away no
+  longer read as sky. DOOM-0331 INV-9 now names VIEWZ_SKY. Checks: make
+  clean of warnings, make test all passed, 68-map Classic sweep, demo
+  fixtures 30/30/30/70/350, Solid boot under lavapipe (swapchain up),
+  windows-smoke --syntax-only PASS. The traced view was not run
+  (lavapipe has no ray tracing); its fixes are proved by CPU mirrors and
+  source checks.
   **Layman:** Bugs found in the shaders (traced and rasterised views): wrong behaviour, crashes in rare cases, or leaks.
   Kind: review-fix.
   Source: review.
