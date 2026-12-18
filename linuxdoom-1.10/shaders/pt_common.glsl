@@ -610,6 +610,9 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
                               Emitters emit, out vec3 wiOut, out float distOut, inout uint seed)
 {
     wiOut = vec3(0.0); distOut = 0.0;
+    // A zero-weight record can still be picked (the lower bound lands on k = 0 at u = 0);
+    // it gives no light, where area / pdfSel would be inf or NaN and blank the pixel.
+    if (!(pdfSel > 0.0)) return vec3(0.0);
 
     uint b = k * 14u;
     vec3 v0 = vec3(emit.e[b+0u],  emit.e[b+1u],  emit.e[b+2u]);

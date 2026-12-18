@@ -213,5 +213,9 @@ int main()
     check(has(body(pt, "primaryHitLighting"), "h.hitP + n * (2.0 * rayLift(h.hitP))"),
           "primaryHitLighting lifts the shading point by two ray lifts");
 
+    // DOOM-0761 C51: a picked record with no chance gives no light, not area / 0.
+    check(has(body(pc, "emitterContribUnshadowed"), "if (!(pdfSel > 0.0)) return vec3(0.0);"),
+          "emitterContribUnshadowed returns no light for a zero pdfSel");
+
     return check_summary("shader_guards_test");
 }
