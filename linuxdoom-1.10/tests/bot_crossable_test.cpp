@@ -1,0 +1,209 @@
+// Behaviour test for the test bot's walkability predicate, BOT_Crossable in
+// bot_play.c, and the helpers it decides with: BOT_DoorOpens (which doors a
+// player opens with the keys held), BOT_LineExits (lines that end the level),
+// BOT_FloorHurts (damaging floors) and BOT_TooLow (headroom). The bot routes
+// over every line this returns true for, so a wrong row sends a -botplay run
+// into an exit, onto slime, or at a locked door it cannot open.
+//
+// Single-TU include of bot_play.c. The bot exists only in Developer builds
+// (DOOM_DEV), so the test turns that on for its own copy. Everything else
+// bot_play.c links against is stubbed; BOT_Crossable reaches none of it.
+#include "check_util.h"
+
+#include <cstdio>
+#include <cstring>
+
+#ifndef DOOM_DEV
+#define DOOM_DEV 1
+#endif
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wwrite-strings"
+#include "../bot_play.c"
+#pragma GCC diagnostic pop
+
+// ---- Stubs for what bot_play.c links against ----
+line_t*		lines;
+int		numlines;
+sector_t*	sectors;
+int		numsectors;
+int		myargc;
+char**		myargv;
+boolean		singletics, nodrawers;
+int		consoleplayer;
+player_t	players[MAXPLAYERS];
+int		prndindex;
+int		totalkills;
+gamestate_t	gamestate;
+thinker_t	thinkercap;
+int		skyflatnum;
+fixed_t		forwardmove[2], sidemove[2];
+fixed_t		finesine[5*FINEANGLES/4];
+fixed_t*	finecosine = &finesine[FINEANGLES/4];
+fixed_t FixedMul (fixed_t, fixed_t) { return 0; }
+subsector_t* R_PointInSubsector (fixed_t, fixed_t) { return NULL; }
+int M_CheckParm (char*) { return 0; }
+angle_t R_PointToAngle2 (fixed_t, fixed_t, fixed_t, fixed_t) { return 0; }
+fixed_t P_AproxDistance (fixed_t, fixed_t) { return 0; }
+boolean P_CheckSight (mobj_t*, mobj_t*) { return false; }
+boolean G_CheckDemoStatus (void) { return false; }
+
+// ---- The map under test: one line between two sectors ----
+static line_t		the_line;
+static sector_t		from_sec, to_sec;
+static player_t		pl;
+
+// Both sectors open, floors level, 128 units of headroom, no specials, no
+// keys: the line a player walks straight over.
+static void reset ()
+{
+    std::memset (&the_line, 0, sizeof (the_line));
+    std::memset (&from_sec, 0, sizeof (from_sec));
+    std::memset (&to_sec, 0, sizeof (to_sec));
+    std::memset (&pl, 0, sizeof (pl));
+    from_sec.ceilingheight = to_sec.ceilingheight = 128*FRACUNIT;
+    lines = &the_line;
+    numlines = 1;
+    tics_run = 0;
+    blocked_until[0] = 0;
+}
+
+static bool crossable ()
+{
+    return BOT_Crossable (0, &from_sec, &to_sec, &pl);
+}
+
+// A closed door: no gap at all on the far side.
+static void close_door (int special)
+{
+    reset ();
+    to_sec.ceilingheight = to_sec.floorheight;
+    the_line.special = special;
+}
+
+int main ()
+{
+    char	what[128];
+
+    reset ();
+    check (crossable (), "an open line between level floors is crossable");
+
+    reset ();
+    the_line.flags = ML_BLOCKING;
+    check (!crossable (), "a blocking line is not crossable");
+
+    reset ();
+    blocked_until[0] = 10;
+    tics_run = 9;
+    check (!crossable (), "a line the bot was stuck at is closed until its time runs out");
+    tics_run = 10;
+    check (crossable (), "the line opens again once tics_run reaches blocked_until");
+
+    // Exits, walked over or pressed, are never crossed.
+    {
+	static const int exits[] = { 11, 51, 52, 124, 197, 198 };
+	for (int special : exits)
+	{
+	    reset ();
+	    the_line.special = special;
+	    std::snprintf (what, sizeof (what), "exit line special %d is not crossable", special);
+	    check (!crossable (), what);
+	}
+	reset ();
+	the_line.special = 12;	// a light change, walked over: harmless
+	check (crossable (), "a non-exit line special is crossable");
+    }
+
+    // Damaging floors on the far side are never entered; one underfoot does
+    // not stop the bot leaving it.
+    {
+	static const int hurts[] = { 4, 5, 7, 11, 16 };
+	for (int special : hurts)
+	{
+	    reset ();
+	    to_sec.special = special;
+	    std::snprintf (what, sizeof (what), "a sector of special %d is not entered", special);
+	    check (!crossable (), what);
+	    reset ();
+	    from_sec.special = special;
+	    std::snprintf (what, sizeof (what), "a sector of special %d is left", special);
+	    check (crossable (), what);
+	}
+	static const int harmless[] = { 1, 8, 9, 10, 12, 13, 14, 17 };
+	for (int special : harmless)
+	{
+	    reset ();
+	    to_sec.special = special;
+	    std::snprintf (what, sizeof (what), "a sector of special %d (no damage) is entered", special);
+	    check (crossable (), what);
+	}
+    }
+
+    // Steps: up to 24 units is climbed, more is a wall; any drop is walked off.
+    reset ();
+    to_sec.floorheight = 24*FRACUNIT;
+    check (crossable (), "a 24-unit step up is crossable");
+    to_sec.floorheight = 24*FRACUNIT + 1;
+    check (!crossable (), "a step up of 24 units and one raw unit is not");
+    reset ();
+    to_sec.floorheight = -200*FRACUNIT;
+    check (crossable (), "a 200-unit drop is crossable");
+
+    // Headroom: the gap is the lower ceiling minus the higher floor.
+    reset ();
+    to_sec.ceilingheight = 56*FRACUNIT;
+    check (crossable (), "a 56-unit gap (a player's height) is crossable");
+    to_sec.ceilingheight = 56*FRACUNIT - 1;
+    check (!crossable (), "a gap one raw unit under 56 is a closed door or wall");
+    reset ();
+    from_sec.ceilingheight = 70*FRACUNIT;
+    to_sec.floorheight = 15*FRACUNIT;
+    check (!crossable (), "the gap counts from the higher floor to the lower ceiling");
+
+    // Doors anyone opens.
+    {
+	static const int open_doors[] = { 1, 31, 117, 118 };
+	for (int special : open_doors)
+	{
+	    close_door (special);
+	    std::snprintf (what, sizeof (what), "a closed door of special %d opens without a key", special);
+	    check (crossable (), what);
+	}
+	close_door (0);
+	check (!crossable (), "a closed gap with no door special is a wall");
+	close_door (11);
+	check (!crossable (), "a closed exit switch is still an exit");
+    }
+
+    // Locked doors: the card or the skull of the right colour opens each;
+    // nothing, or the wrong colour, does not.
+    {
+	struct lock { int special; card_t card; card_t skull; card_t wrong; };
+	static const lock locks[] = {
+	    { 26, it_bluecard,   it_blueskull,   it_redcard },
+	    { 32, it_bluecard,   it_blueskull,   it_yellowskull },
+	    { 27, it_yellowcard, it_yellowskull, it_bluecard },
+	    { 34, it_yellowcard, it_yellowskull, it_redskull },
+	    { 28, it_redcard,    it_redskull,    it_yellowcard },
+	    { 33, it_redcard,    it_redskull,    it_blueskull },
+	};
+	for (const lock& k : locks)
+	{
+	    close_door (k.special);
+	    std::snprintf (what, sizeof (what), "locked door %d stays shut with no key", k.special);
+	    check (!crossable (), what);
+	    pl.cards[k.wrong] = true;
+	    std::snprintf (what, sizeof (what), "locked door %d stays shut with the wrong colour", k.special);
+	    check (!crossable (), what);
+	    pl.cards[k.card] = true;
+	    std::snprintf (what, sizeof (what), "locked door %d opens with its card", k.special);
+	    check (crossable (), what);
+	    close_door (k.special);
+	    pl.cards[k.skull] = true;
+	    std::snprintf (what, sizeof (what), "locked door %d opens with its skull", k.special);
+	    check (crossable (), what);
+	}
+    }
+
+    return check_summary ("bot_crossable_test");
+}
