@@ -92,6 +92,16 @@ int main()
     check(rb_text_measure(NULL, "AB") == 0.0f, "measure with a NULL font returns 0");
     check(rb_text_measure(&font, NULL) == 0.0f, "measure with a NULL string returns 0");
 
+    // Bytes outside the baked range index no glyph: below 32 the index is negative,
+    // from 0x80 up it runs past glyphs[]. Each must add nothing. 0x7F (DEL) is the
+    // last baked glyph, so it counts.
+    check(rb_text_measure(&font, "\x01\x1F\x80\xFF") == 0.0f,
+          "bytes below 32 and from 0x80 up measure 0");
+    check(rb_text_measure(&font, "A\x01\x80\xFF" "B") == expect,
+          "out-of-range bytes between glyphs add nothing");
+    check(rb_text_measure(&font, "\x7F") == font.glyphs[RB_TEXT_GLYPHS - 1].xadvance,
+          "0x7F, the last baked glyph, adds its advance");
+
     std::printf("  [48px]  atlas=%dx%d ascent=%d descent=%d line_gap=%d\n",
                 font.w, font.h, font.ascent, font.descent, font.line_gap);
     rb_text_free_font(&font);
