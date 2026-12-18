@@ -37,7 +37,7 @@ rcsid[] __attribute__((used)) = "$Id: w_wad.c,v 1.5 1997/02/03 16:47:57 b1 Exp $
 #endif
 
 #ifdef _WIN32
-#include <io.h>		// mingw's filelength(); strupr() is in <string.h>
+#include <io.h>		// mingw's filelength()
 #endif
 
 #include "doomtype.h"
@@ -52,6 +52,7 @@ rcsid[] __attribute__((used)) = "$Id: w_wad.c,v 1.5 1997/02/03 16:47:57 b1 Exp $
 #include "patch_bounds.h"
 #include "level_bounds.h"
 #include "w_wad.h"
+#include "name_hash.h"
 
 
 
@@ -78,26 +79,18 @@ static byte*		lumppatchok;
 // the first match on a chain is the highest index -- the lump the original
 // backwards scan returned, which is what lets a later file override an earlier
 // one. W_Reload rewrites positions and sizes but never names, so the table
-// outlives it.
-static int*		lumphash;	// head of each chain; -1 when empty
-static int*		lumpnext;	// next lower lump on the same chain; -1 ends it
-static unsigned		lumphashmask;
+// outlives it. name_hash.h holds the chains.
+static name_hash_t	lumphash;
 
-static void W_NameKey (char* name, char key[9]);
 static int W_ScanForKey (const char* key);
 static int W_HashForKey (const char* key);
 
 
 #define strcmpi	strcasecmp
 
-// mingw already provides strupr() and filelength() (the latter via <io.h>),
-// so define our own only off-Windows to avoid the clash (DOOM-0006).
+// mingw already provides filelength() via <io.h>, so define our own only
+// off-Windows to avoid the clash (DOOM-0006).
 #ifndef _WIN32
-void strupr (char* s)
-{
-    while (*s) { *s = D_ToUpper(*s); s++; }
-}
-
 // DOOM-0384: st_size is 64-bit and the int return truncated it, so a file over
 // 2 GiB reported a length two orders of magnitude wrong and every bound computed
 // from it was wrong with it. long matches the type mingw's own filelength()
@@ -438,47 +431,20 @@ void W_Reload (void)
 
 
 
-// Hashes all eight bytes, exactly the bytes a lookup compares.
-static unsigned W_HashName (const char* name)
+// Entry i of the lump directory, as a lookup compares it.
+static void W_LumpKey (const void* table, int i, char key[8])
 {
-    unsigned	h = 2166136261u;	// FNV-1a
-    int		i;
-
-    for (i=0 ; i<8 ; i++)
-	h = (h ^ (unsigned char)name[i]) * 16777619u;
-    return h;
+    memcpy (key, ((const lumpinfo_t*) table)[i].name, 8);
 }
 
 static void W_InitLumpHash (void)
 {
-    unsigned	size = 1;
-    int		i;
-
-    while (size < (unsigned)numlumps)
-	size <<= 1;
-
-    free (lumphash);
-    free (lumpnext);
-    lumphash = malloc (size * sizeof(*lumphash));
-    lumpnext = malloc (numlumps * sizeof(*lumpnext));
-    if (!lumphash || !lumpnext)
+    if (!NameHashBuild (&lumphash, lumpinfo, numlumps, W_LumpKey, 1))
 	I_Error ("W_InitLumpHash: couldn't allocate the lump hash");
-    lumphashmask = size - 1;
-
-    for (i=0 ; i<(int)size ; i++)
-	lumphash[i] = -1;
-
-    // Forwards, pushing each lump on the front of its chain, so every chain
-    // runs from the highest index down.
-    for (i=0 ; i<numlumps ; i++)
-    {
-	unsigned h = W_HashName (lumpinfo[i].name) & lumphashmask;
-
-	lumpnext[i] = lumphash[h];
-	lumphash[h] = i;
-    }
 
 #ifdef DOOM_DEV
+    int		i;
+
     // The override order is what a wrong table breaks, and it breaks silently
     // as wrong art with a PWAD loaded. Every name in the directory must
     // resolve to the lump the original scan chose.
@@ -561,48 +527,15 @@ void W_InitMultipleFiles (char** filenames)
 // Returns -1 if name not found.
 //
 
-// Makes a lump name into the form the directory is compared in: the first
-// eight characters, upper-cased, zero-padded.
-static void W_NameKey (char* name, char key[9])
-{
-    int	i;
-
-    // strncpy's meaning -- up to eight characters, zero-padded -- plus the
-    // ninth byte for a name that fills all eight.
-    for (i=0 ; i<8 && name[i] ; i++)
-	key[i] = name[i];
-    for ( ; i<9 ; i++)
-	key[i] = 0;
-
-    // case insensitive
-    strupr (key);
-}
-
 // The original lookup: scan backwards so patch lump files take precedence.
 static int W_ScanForKey (const char* key)
 {
-    lumpinfo_t*	lump_p = lumpinfo + numlumps;
-
-    while (lump_p-- != lumpinfo)
-    {
-	if (!memcmp (lump_p->name, key, 8))
-	    return lump_p - lumpinfo;
-    }
-
-    // TFB. Not found.
-    return -1;
+    return NameScan (lumpinfo, numlumps, W_LumpKey, key, 1);
 }
 
 static int W_HashForKey (const char* key)
 {
-    int	i;
-
-    for (i = lumphash[W_HashName (key) & lumphashmask] ; i != -1 ; i = lumpnext[i])
-    {
-	if (!memcmp (lumpinfo[i].name, key, 8))
-	    return i;
-    }
-    return -1;
+    return NameHashFind (&lumphash, lumpinfo, W_LumpKey, key);
 }
 
 int W_CheckNumForName (char* name)
@@ -613,7 +546,7 @@ int W_CheckNumForName (char* name)
 
     // Only W_AddFile can run before the table exists, and it looks nothing up;
     // the scan stays as the fallback so the lookup never depends on that.
-    return lumphash ? W_HashForKey (key) : W_ScanForKey (key);
+    return lumphash.head ? W_HashForKey (key) : W_ScanForKey (key);
 }
 
 
