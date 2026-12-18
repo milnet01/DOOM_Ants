@@ -271,7 +271,8 @@ def main(argv):
     if len(argv) not in (3, 4):
         raise SystemExit("usage: %s {%s} <out.wad> [<iwad>]" % (argv[0], "|".join(MODES)))
     data = build(argv[1], argv[3] if len(argv) == 4 else None)
-    open(argv[2], "wb").write(data)
+    with open(argv[2], "wb") as f:
+        f.write(data)
     print("%s: %s (%d bytes)" % (argv[2], argv[1], len(data)))
 
 

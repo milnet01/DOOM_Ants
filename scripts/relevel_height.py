@@ -64,7 +64,8 @@ def main():
     args = sys.argv[1:]
     dry = "--dry" in args
     names = {a.upper() for a in args if not a.startswith("--")}
-    lines = open(CSV).read().splitlines()
+    with open(CSV) as f:
+        lines = f.read().splitlines()
     staged = []
     for i, line in enumerate(lines):
         col = line.split(",")

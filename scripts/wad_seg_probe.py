@@ -167,7 +167,7 @@ def survey(m, cam=None):
 
 
 def dump_line(m, ld):
-    (ax, ay), (dx, dy), ln = m.line_frame(ld)
+    _, (dx, dy), ln = m.line_frame(ld)
     v1, v2 = m.lines[ld][0], m.lines[ld][1]
     kind = "diagonal" if dx and dy else "AXIS-ALIGNED"
     print(f"linedef {ld}: v{v1}{m.verts[v1]} -> v{v2}{m.verts[v2]}  "

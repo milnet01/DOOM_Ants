@@ -424,8 +424,8 @@ def mutate_stackedtrees(group):
     if start is None:
         raise SystemExit("that map has no player-1 start to stand trees before")
     x, y, angle = struct.unpack_from("<hhh", things, start * THING_SIZE)
-    tx = x + int(round(TREE_DISTANCE * math.cos(math.radians(angle))))
-    ty = y + int(round(TREE_DISTANCE * math.sin(math.radians(angle))))
+    tx = x + round(TREE_DISTANCE * math.cos(math.radians(angle)))
+    ty = y + round(TREE_DISTANCE * math.sin(math.radians(angle)))
     extra = struct.pack("<hhhhh", tx, ty, 0, BIG_TREE, ALL_SKILLS) * STACKED_TREES
     return replace(group, "THINGS", things + extra)
 
