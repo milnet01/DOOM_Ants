@@ -13542,7 +13542,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: review.
 
-- 📋 [DOOM-0759] **Full review 2 batch 5: tests that miss what they claim, and missing tests (part 3/3).**
+- ✅ [DOOM-0759] **Full review 2 batch 5: tests that miss what they claim, and missing tests (part 3/3).**
   Review type: Codebase, Test.
   Batch 5 of 42. 31 findings. Fix the tests before code changes lean on them.
     - net_checksum_test.cpp:112 — the test recomputes the checksum span by hand (`retransmitfrom` to `size`). If `d_ne…
@@ -13562,6 +13562,26 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (17): save_bounds_test.cpp:127, specular_test.cpp:87, specular_test.cpp:87, specular_test.cpp:88, specular_test.cpp:109, specular_test.cpp:109, specular_test.cpp:109, specular_test.cpp:120, specular_test.cpp:120, specular_test.cpp:120, specular_test.cpp:126, specular_test.cpp:126, specular_test.cpp:126, bounds_wiring_test.cpp:1032, gamemode_predicate_test.cpp:171, light_grid_test.cpp:161, light_grid_test.cpp:487
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 5, local only).
+  Resolved (2026-12-18): 29 of 31 findings fixed, 2 dismissed, none
+  queued. bounds_wiring_test is split along its own banners into
+  bounds_wiring_test, fix_wiring_test and review_wiring_test, with
+  shared helpers in wiring_util.h and the same check count; its
+  duplicate INV-6 R_TexPatchOk check is dropped. scrape_body_of now
+  fails on a second definition of a name (seen red). The
+  graphics-settings clamp checks moved from config_bounds_test to
+  gfx_settings_test. The netplay checksum span now lives once, in
+  NetDoomdataChecksum in net_checksum.h, called by d_net.c and the test,
+  so the test cannot drift from the game (seen red; same bytes summed).
+  bloom_threshold_test runs every section when one source is missing.
+  Smaller tidy-ups: null checks on tmpfile and malloc in four tests,
+  GrowingWriter made uncopyable, a float bound made a static_assert, a
+  divide guarded, const references, reserve calls and a one-character
+  find. R102 was already fixed by DOOM-0757 (shader_mirror_test now
+  reads through scrape_read_stripped). Dismissed: T66, merging test
+  pairs that share nothing, which would make a failure point less
+  precisely; T68, splitting specular_test, whose checks share about 150
+  lines of helpers. The other three T67 splits are dismissed: each check already sits in the test of the header that defines its function. make, make test (94 of 94) and the Windows syntax check
+  pass.
   **Layman:** Some automatic tests pass without really checking what they claim, and some shipped behaviour has no test; fixing the tests first means later fixes are really checked.
   Kind: fix.
   Source: review.
