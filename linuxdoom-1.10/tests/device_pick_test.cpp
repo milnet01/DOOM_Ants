@@ -3,7 +3,7 @@
 // Why this exists: on a machine with two GPUs the renderer could open a
 // present-capable device that lacks the bindless (descriptor-indexing) features
 // and then abort, while another present-capable device had them. RB_PickDevice is
-// the pure rule; PickPhysicalAndDevice must consult it (bounds_wiring_test).
+// the pure rule; PickPhysicalAndDevice must consult it (fix_wiring_test).
 //
 // The rule, in order of preference:
 //   1. the first device with present AND bindless AND rt
