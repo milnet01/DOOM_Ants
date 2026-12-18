@@ -65,5 +65,11 @@ int main()
                  { "if(!spark)P_SetMobjState(th,S_PUFF3);" },
                  "R57: P_SpawnPuffWithSpark skips the spark only when told to");
 
+    // R108: A_BrainScream's base height is 128 map units, as A_BrainExplode's.
+    has_in_order(body_of("p_enemy.c", "A_BrainScream"),
+                 { "if(DEMO_KEEPS_1997_RULES)z=128+P_Random()*2*FRACUNIT;",
+                   "elsez=128*FRACUNIT+P_Random()*2*FRACUNIT;" },
+                 "R108: A_BrainScream's base height is 128 map units in normal play");
+
     return check_summary("enemy_rules");
 }

@@ -2042,7 +2042,12 @@ void A_BrainScream (mobj_t*	mo)
     for (x=mo->x - 196*FRACUNIT ; x< mo->x + 320*FRACUNIT ; x+= FRACUNIT*8)
     {
 	y = mo->y - 320*FRACUNIT;
-	z = 128 + P_Random()*2*FRACUNIT;
+	// id added a raw 128 (1/512 of a unit), as in A_BrainExplode; a demo
+	// keeps it.
+	if (DEMO_KEEPS_1997_RULES)
+	    z = 128 + P_Random()*2*FRACUNIT;
+	else
+	    z = 128*FRACUNIT + P_Random()*2*FRACUNIT;
 	P_SpawnBrainRocket (x, y, z);
     }
 	
