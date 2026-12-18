@@ -354,11 +354,20 @@ void P_ZMovement (mobj_t* mo)
     if (mo->z + mo->height > mo->ceilingz)
     {
 	// hit the ceiling
+
+	// A charging skull bounces off, as at the floor, so its speed is
+	// reversed before the clamp below. The 1997 code reversed it after,
+	// so a skull flying up reversed the 0 the clamp left and slid along
+	// the ceiling; a demo keeps that order.
+	const boolean bounceFirst = !DEMO_KEEPS_1997_RULES;
+	if (bounceFirst && (mo->flags & MF_SKULLFLY))
+	    mo->momz = -mo->momz;
+
 	if (mo->momz > 0)
 	    mo->momz = 0;
 	mo->z = mo->ceilingz - mo->height;
 
-	if (mo->flags & MF_SKULLFLY)
+	if (!bounceFirst && (mo->flags & MF_SKULLFLY))
 	{	// the skull slammed into something
 	    mo->momz = -mo->momz;
 	}
