@@ -85,8 +85,8 @@ static float cos(float x) { return std::cos(x); }
 
 // --- The published reference, in double. ---
 struct D3 { double x, y, z; };
-static double dot3(D3 a, D3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-static D3 unit(D3 a) { double s = 1.0 / std::sqrt(dot3(a, a)); return {a.x * s, a.y * s, a.z * s}; }
+static double dot3(const D3& a, const D3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static D3 unit(const D3& a) { double s = 1.0 / std::sqrt(dot3(a, a)); return {a.x * s, a.y * s, a.z * s}; }
 static double tan2(double c) { return (1.0 - c * c) / (c * c); }
 
 // GGX NDF, Walter et al. 2007 eq. 33: 1 / (pi a^2 cos^4 (1 + tan^2 / a^2)^2), a = rough^2.
@@ -107,7 +107,7 @@ static double refV(double NdotV, double NdotL, double a)
 // Schlick 1994.
 static double refF(double VdotH, double f0) { return f0 + (1.0 - f0) * std::pow(1.0 - VdotH, 5.0); }
 
-static double refSpec(D3 n, D3 v, D3 l, double rough, double f0 = 0.04)
+static double refSpec(const D3& n, const D3& v, const D3& l, double rough, double f0 = 0.04)
 {
     double NdotV = dot3(n, v), NdotL = dot3(n, l);
     if (NdotV <= 0.0 || NdotL <= 0.0) return 0.0;
@@ -118,13 +118,13 @@ static double refSpec(D3 n, D3 v, D3 l, double rough, double f0 = 0.04)
 }
 
 // The shader's lobe; f0 defaults to the dielectric 0.04 written out, not kSpecF0.
-static glsl::vec3 shader3(D3 n, D3 v, D3 l, float rough, glsl::vec3 f0)
+static glsl::vec3 shader3(const D3& n, const D3& v, const D3& l, float rough, glsl::vec3 f0)
 {
     return glsl::specBrdf(glsl::vec3(float(n.x), float(n.y), float(n.z)),
                           glsl::vec3(float(v.x), float(v.y), float(v.z)),
                           glsl::vec3(float(l.x), float(l.y), float(l.z)), rough, f0);
 }
-static float shader(D3 n, D3 v, D3 l, float rough)
+static float shader(const D3& n, const D3& v, const D3& l, float rough)
 {
     return shader3(n, v, l, rough, glsl::vec3(0.04f)).x;
 }
