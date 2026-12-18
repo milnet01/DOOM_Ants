@@ -137,6 +137,17 @@ void T_PlatRaise(plat_t* plat)
 // Do Platforms
 //  "amount" is only used for SOME platforms.
 //
+// Is there room in activeplats for one more moving plat?
+static boolean P_PlatSlotFree (void)
+{
+    int		i;
+
+    for (i = 0;i < MAXPLATS;i++)
+	if (activeplats[i] == NULL)
+	    return true;
+    return false;
+}
+
 int
 EV_DoPlat
 ( line_t*	line,
@@ -166,6 +177,13 @@ EV_DoPlat
     while ((secnum = P_FindIdleSectorFromLineTag(line,secnum)) >= 0)
     {
 	sec = &sectors[secnum];
+
+	// How many sectors one tag starts is WAD data, and P_AddActivePlat
+	// quits the game when activeplats is full. Leave the rest of the
+	// sectors still instead, checked before anything about the sector or
+	// the random number sequence changes.
+	if (!P_PlatSlotFree ())
+	    break;
 	
 	// Find lowest & highest floors around sector
 	rtn = 1;
