@@ -137,5 +137,32 @@ int main()
               "m_misc.c clamps the loaded settings with hasRt 1 and keeps the result");
     }
 
+    // ---- DOOM-0617 INV-9: the graphics preset and ray-tracing keys ----
+    //
+    // Text where a number belongs is ConfigParseInt's, held in config_bounds_test.
+    // These are the ranges: each value outside its key's range takes that key's default.
+    {
+        int preset = -1;
+        gfx_settings_t s = { -1, -1, -1, -1, 50 };
+        GfxClampSettings(&preset, &s, 1);
+        check(preset == GFX_LOW && s.rtMode == RTM_OFF && s.rtShadows == 1
+              && s.rtAo == 1 && s.rtQuality == RTQ_HALF,
+              "negative gfx/rt values each take their key's default");
+
+        preset = GFX_CUSTOM + 1;
+        s = { RTM_FULL + 1, 2, 2, RTQ_FULL + 1, 50 };
+        GfxClampSettings(&preset, &s, 1);
+        check(preset == GFX_LOW && s.rtMode == RTM_OFF && s.rtShadows == 1
+              && s.rtAo == 1 && s.rtQuality == RTQ_HALF,
+              "gfx/rt values one past the top each take their key's default");
+
+        preset = GFX_CUSTOM;
+        s = { RTM_FULL, 0, 0, RTQ_FULL, 50 };
+        GfxClampSettings(&preset, &s, 1);
+        check(preset == GFX_CUSTOM && s.rtMode == RTM_FULL && s.rtShadows == 0
+              && s.rtAo == 0 && s.rtQuality == RTQ_FULL,
+              "the top of each gfx/rt range is kept");
+    }
+
     return check_summary("gfx_settings");
 }
