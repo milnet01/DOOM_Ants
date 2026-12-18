@@ -14,12 +14,9 @@ the building. After this, the 3D views show it the way Classic does.
 - **DOOM-0141** — the sky surfaces in the 3D mesh (`emit_sky_cap`,
   `emit_sky_wall`, the sky list `rb_mesh_t::sky`). This spec moves the caps and
   replaces one of the wall calls.
-- **DOOM-0162** — the raster view draws the same sky list as an occluder, on a
-  device with hardware ray tracing only: `g.skyMeshBuf` is built only when
-  `g.rtEnabled`, a device capability. There every change here reaches Solid as
-  well as Ultra. Without it Solid draws no sky list before or after, and this
-  change does nothing there. Every Solid capture in this spec runs on such a
-  device; this machine's RX 6600 is one.
+- **DOOM-0162** — the raster view draws the same sky list as an occluder, on
+  every device: `g.skyMeshBuf` is built whenever a level has a sky list, so
+  every change here reaches Solid as well as Ultra.
 - **DOOM-0142** — fills an untextured wall step, with sky where the neighbouring
   ceiling is sky. Its branches are kept unchanged (§4.3).
 - **DOOM-0267** — both views skip the back of a wall face. §4.4 leans on it.
