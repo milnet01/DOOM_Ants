@@ -33,6 +33,7 @@
 #include "../light_grid.h"
 #include "check_util.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <climits>
 #include <cstdint>
@@ -252,6 +253,35 @@ static void check_omni_start()
 // last cdf value clamped to the last static emitter and that emitter was counted
 // extra: the estimate was biased high on any frame with a glowing sprite.
 //
+// The grid integrations' tighter check. A light whose u01 interval is pdfSel wide holds
+// N * pdfSel of the N grid midpoints, give or take one (a float step moves an edge by a
+// small part of a cell; 0.1 covers it). So each light's realised share is checked
+// against its pdfSel, light by light: a pdfSel off by more than one midpoint shows.
+// dev[k] is the estimate's value when light k is drawn, less its value for a drawn
+// light it does not depend on. Returns the bound the grid then puts on the mean's error:
+// each light's count, off by at most one, moves the mean by at most |dev[k]| / N.
+static double check_grid_shares(const char* label, const std::vector<int>& hits,
+                                const std::vector<float>& selPdf, const std::vector<double>& dev,
+                                int N)
+{
+    double bound = 0.0, worst = 0.0;
+    int off = 0;
+    for (size_t k = 0; k < hits.size(); k++)
+    {
+        if (!(selPdf[k] > 0.0f)) continue;
+        const double miss = std::fabs((double)hits[k] - (double)N * selPdf[k]);
+        worst = miss > worst ? miss : worst;
+        if (miss > 1.1) off++;
+        bound += std::fabs(dev[k]) * 1.1 / N;
+    }
+    char msg[256];
+    std::snprintf(msg, sizeof msg,
+                  "%s: %d light(s) drawn more than one grid point away from N * pdfSel (worst %.2f)",
+                  label, off, worst);
+    check_eq_int(off, 0, msg);
+    return bound;
+}
+
 // Integrates g(k)/pdfSel over a fine uniform grid of u01. The mean must equal
 // sum_{k<omniStart} g(k). Also: indices stay in the prefix, and the selection
 // probabilities over the prefix form a normalised distribution.
@@ -269,6 +299,7 @@ static void check_static_prefix(const char* name, const std::vector<float>& w, i
     double sum = 0.0;
     int outOfRange = 0;
     std::vector<float> selPdf(omniStart, -1.0f);
+    std::vector<int> hits(omniStart, 0);
     for (int i = 0; i < N; i++)
     {
         const float u = ((float)i + 0.5f) / (float)N;
@@ -276,14 +307,22 @@ static void check_static_prefix(const char* name, const std::vector<float>& w, i
         const int k = nee_pick_static(cdf.data(), pdf.data(), omniStart, u, &ps);
         if (k < 0 || k >= omniStart) { outOfRange++; continue; }
         selPdf[k] = ps;
+        hits[k]++;
         sum += g[k] / (double)ps;
     }
     const double mean = sum / N;
     char msg[256];
+    std::snprintf(msg, sizeof msg, "DOOM-0377 [%s]", name);
+    std::vector<double> dev(omniStart, 0.0);
+    for (int k = 0; k < omniStart; k++) dev[k] = selPdf[k] > 0.0f ? g[k] / selPdf[k] : 0.0;
+    // The grid's own bound, never looser than the 0.5% this check held before it.
+    const double tol = std::min(check_grid_shares(msg, hits, selPdf, dev, N) + 1e-6 * want,
+                                0.005 * want);
     std::snprintf(msg, sizeof msg,
-                  "DOOM-0377 [%s]: mean of g(k)/pdfSel = %.4f, expected %.4f (sum of g over the static set)",
+                  "DOOM-0377 [%s]: mean of g(k)/pdfSel = %.6f, expected %.6f (sum of g over the static set)",
                   name, mean, want);
-    check_near(mean, want, 0.005 * want, msg);
+    std::printf("  [%s] mean off by %.2e, allowed %.2e\n", name, std::fabs(mean - want), tol);
+    check_near(mean, want, tol, msg);
 
     // Indices for u near both ends, including the largest float below 1.
     const float edges[] = { 0.0f, 1e-9f, 0.5f, 0.99999f, std::nextafter(1.0f, 0.0f) };
@@ -339,6 +378,7 @@ static void check_sprite_tail(const char* name, const std::vector<float>& w,
     double sum = 0.0;
     int outOfRange = 0;
     std::vector<float> selPdf(n, -1.0f);
+    std::vector<int> hits(n, 0);
     for (int s = 0; s < N; s++)
     {
         const float u = ((float)s + 0.5f) / (float)N;
@@ -346,16 +386,27 @@ static void check_sprite_tail(const char* name, const std::vector<float>& w,
         const int i = nee_spr_pick(tab.data(), n, u, &ps);
         if (i < 0 || i >= n) { outOfRange++; continue; }
         selPdf[i] = ps;
+        hits[i]++;
         double est = listedSum;
         if (ps > 0.0f && !nee_spr_listed(list.data(), (uint32_t)list.size(), (uint32_t)i))
             est += g[i] / (double)ps;
         sum += est;
     }
     const double mean = sum / N;
+    // A listed light adds nothing beyond listedSum, which every draw counts.
+    std::vector<double> dev(n, 0.0);
+    for (int i = 0; i < n; i++)
+        if (selPdf[i] > 0.0f && !nee_spr_listed(list.data(), (uint32_t)list.size(), (uint32_t)i))
+            dev[i] = g[i] / selPdf[i];
+    std::snprintf(msg, sizeof msg, "DOOM-0722 [%s]", name);
+    // The grid's own bound, never looser than the 0.5% this check held before it.
+    const double tol = std::min(check_grid_shares(msg, hits, selPdf, dev, N) + 1e-6 * want,
+                                0.005 * want);
     std::snprintf(msg, sizeof msg,
-                  "DOOM-0722 [%s]: mean of the list-plus-tail estimate = %.4f, expected %.4f (every sprite light)",
+                  "DOOM-0722 [%s]: mean of the list-plus-tail estimate = %.6f, expected %.6f (every sprite light)",
                   name, mean, want);
-    check_near(mean, want, 0.005 * want, msg);
+    std::printf("  [%s] mean off by %.2e, allowed %.2e\n", name, std::fabs(mean - want), tol);
+    check_near(mean, want, tol, msg);
     std::snprintf(msg, sizeof msg, "DOOM-0722 [%s]: %d tail draws fell outside the sprite lights", name, outOfRange);
     check_eq_int(outOfRange, 0, msg);
 
