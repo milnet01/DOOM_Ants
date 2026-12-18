@@ -1643,9 +1643,9 @@ int main()
             check(a != std::string::npos && z != std::string::npos && a < z, what);
         };
 
-        body_has("m_misc.c", "M_SetDefault", "ConfigUnquote(strparm)", false,
+        body_has("config_bounds.h", "ConfigSetDefault", "ConfigUnquote(strparm)", false,
                  "DOOM-0675: a string default strips a closing quote only when it has one");
-        body_has("m_misc.c", "M_SetDefault", "strparm[len-1]=0", true,
+        body_has("config_bounds.h", "ConfigSetDefault", "strparm[len-1]=0", true,
                  "DOOM-0675: a string default no longer drops its last character blind");
         body_has("m_misc.c", "M_LoadDefaults", "M_SetDefault(def,strparm)", false,
                  "DOOM-0675: each config line goes through M_SetDefault");

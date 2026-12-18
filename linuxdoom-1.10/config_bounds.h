@@ -17,7 +17,8 @@
 //      start the game -- which is unrecoverable from a text file, because the
 //      menu is how you would have fixed it.
 //
-// ConfigUnquote (DOOM-0675) reads a string value's text out of its quotes.
+// ConfigUnquote (DOOM-0675) reads a string value's text out of its quotes, and
+// ConfigSetDefault applies one line of the file to the defaults table.
 //
 // The decisions live here, rather than inline in m_misc.c, so
 // tests/config_bounds_test.cpp can hold the boundary cases against them with no
@@ -26,7 +27,9 @@
 #ifndef CONFIG_BOUNDS_H
 #define CONFIG_BOUNDS_H
 
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Parse one config value. Returns 1 and writes *out on success, 0 on a
@@ -87,6 +90,93 @@ static inline char* ConfigUnquote (char* text)
 	text[len - 1] = 0;
 
     return text + 1;
+}
+
+// One row of m_misc.c's defaults[] table: a setting's name in the file, the
+// global it sets, and its built-in value.
+typedef struct
+{
+    char*	name;
+    int*	location;
+    intptr_t	defaultvalue;		// holds an int, or a char* for string defaults
+    int		scantranslate;		// PC scan code hack
+    int		untranslated;		// lousy hack
+} default_t;
+
+// DOOM-0384: is this setting a string? A setting's KIND is fixed by the table,
+// never by the file. defaultvalue holds a char* for a string default, which
+// never falls inside the small-int range, so the magnitude decides it. Both the
+// seeding loop and the file parser ask here, so the two cannot come to
+// different conclusions about the same entry.
+static inline int ConfigDefaultIsString (const default_t* d)
+{
+    return !(d->defaultvalue > -0xfff && d->defaultvalue < 0xfff);
+}
+
+// Apply one "name value" line of the config file to `defaults`. A value of the
+// wrong kind, a malformed number or an unknown name keeps the setting as it
+// was. Returns 1 when a setting was set, 0 when the line was ignored, and -1
+// when a string value could not be copied for want of memory (the caller ends
+// the game). Writes into strparm.
+static inline int ConfigSetDefault (default_t* defaults, int numdefaults,
+				    const char* def, char* strparm)
+{
+    int		i;
+    char*	newstring = NULL;
+    int		parm = 0;
+    int		isstring = 0;
+
+    if (strparm[0] == '"')
+    {
+	// get a string default
+	char*	text = ConfigUnquote (strparm);
+
+	isstring = 1;
+	newstring = (char *) malloc(strlen(text) + 1);
+	if (!newstring)
+	    return -1;
+	strcpy(newstring, text);
+    }
+    // A malformed number is refused, never read as whatever parm held before.
+    else if (!ConfigParseInt (strparm, &parm))
+    {
+	printf ("M_LoadDefaults: ignoring %s -- \"%s\" is not a "
+		"number, keeping the default\n", def, strparm);
+	return 0;
+    }
+    for (i=0 ; i<numdefaults ; i++)
+	if (!strcmp(def, defaults[i].name))
+	{
+	    // A pointer written through an int*, or an int through a char*,
+	    // corrupts memory, so a value of the wrong kind is refused.
+	    if (isstring != ConfigDefaultIsString (&defaults[i]))
+	    {
+		printf ("M_LoadDefaults: ignoring %s -- expected "
+			"%s, keeping the default\n", def,
+			ConfigDefaultIsString (&defaults[i])
+			    ? "a quoted string" : "a number");
+		if (isstring)
+		    free (newstring);
+		return 0;
+	    }
+	    if (!isstring)
+		*defaults[i].location = parm;
+	    else
+	    {
+		// A key given twice replaces the string an earlier
+		// line malloc'd; the built-in default is a literal
+		// and is never freed.
+		char **slot = (char **)defaults[i].location;
+
+		if (*slot != (char *)defaults[i].defaultvalue)
+		    free (*slot);
+		*slot = newstring;
+	    }
+	    return 1;
+	}
+    // No entry has this name: nothing else owns newstring.
+    free (newstring);
+    return 0;
 }
 
 #endif // CONFIG_BOUNDS_H

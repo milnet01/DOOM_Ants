@@ -350,29 +350,6 @@ extern char*	chat_macros[];
 
 
 
-typedef struct
-{
-    char*	name;
-    int*	location;
-    intptr_t	defaultvalue;		// holds an int, or a char* for string defaults
-    int		scantranslate;		// PC scan code hack
-    int		untranslated;		// lousy hack
-} default_t;
-
-
-//
-// M_DefaultIsString — DOOM-0384.
-//
-// A setting's KIND is fixed by this table, never by the file. defaultvalue holds
-// a char* for a string default, which never falls inside the small-int range, so
-// the magnitude decides it. Both the seeding loop and the file parser ask here,
-// so the two cannot come to different conclusions about the same entry.
-//
-static boolean M_DefaultIsString (const default_t* d)
-{
-    return !(d->defaultvalue > -0xfff && d->defaultvalue < 0xfff);
-}
-
 default_t	defaults[] =
 {
     {"mouse_sensitivity",&mouseSensitivity, 5},
@@ -482,7 +459,7 @@ void M_WriteDefaults (FILE* f)
 
     for (i=0 ; i<numdefaults ; i++)
     {
-	if (!M_DefaultIsString (&defaults[i]))
+	if (!ConfigDefaultIsString (&defaults[i]))
 	{
 	    fprintf (f,"%s\t\t%i\n",defaults[i].name,*defaults[i].location);
 	} else {
@@ -568,72 +545,15 @@ void M_SaveDefaults (void)
 //
 // M_SetDefault
 //
-// Applies one "name value" line of the config file. The table, not the file,
-// decides each setting's kind (M_DefaultIsString): a value of the wrong kind, a
-// malformed number or an unknown name keeps the setting as it was and the game
+// Applies one "name value" line of the config file; config_bounds.h owns the
+// rules and their test. A bad line keeps the setting as it was and the game
 // starts anyway, since the file is one the game writes itself and a bad line
 // means it was corrupted or hand-edited.
 //
 static void M_SetDefault (const char* def, char* strparm)
 {
-    int		i;
-    char*	newstring = NULL;
-    int		parm = 0;
-    boolean	isstring = false;
-
-    if (strparm[0] == '"')
-    {
-	// get a string default
-	char*	text = ConfigUnquote (strparm);
-
-	isstring = true;
-	newstring = (char *) malloc(strlen(text) + 1);
-	if (!newstring)
-	    I_Error ("M_LoadDefaults: out of memory for string default");
-	strcpy(newstring, text);
-    }
-    // config_bounds.h owns the parse and its own tests: a malformed number is
-    // refused, never read as whatever parm held before.
-    else if (!ConfigParseInt (strparm, &parm))
-    {
-	printf ("M_LoadDefaults: ignoring %s -- \"%s\" is not a "
-		"number, keeping the default\n", def, strparm);
-	return;
-    }
-    for (i=0 ; i<numdefaults ; i++)
-	if (!strcmp(def, defaults[i].name))
-	{
-	    // A pointer written through an int*, or an int through a char*,
-	    // corrupts memory, so a value of the wrong kind is refused.
-	    if (isstring != M_DefaultIsString (&defaults[i]))
-	    {
-		printf ("M_LoadDefaults: ignoring %s -- expected "
-			"%s, keeping the default\n", def,
-			M_DefaultIsString (&defaults[i])
-			    ? "a quoted string" : "a number");
-		if (isstring)
-		    free (newstring);
-		break;
-	    }
-	    if (!isstring)
-		*defaults[i].location = parm;
-	    else
-	    {
-		// A key given twice replaces the string an earlier
-		// line malloc'd; the built-in default is a literal
-		// and is never freed.
-		char **slot = (char **)defaults[i].location;
-
-		if (*slot != (char *)defaults[i].defaultvalue)
-		    free (*slot);
-		*slot = newstring;
-	    }
-	    break;
-	}
-    // No entry has this name: nothing else owns newstring. Both paths inside
-    // the loop break with i below numdefaults.
-    if (isstring && i == numdefaults)
-	free (newstring);
+    if (ConfigSetDefault (defaults, numdefaults, def, strparm) < 0)
+	I_Error ("M_LoadDefaults: out of memory for string default");
 }
 
 
@@ -678,7 +598,7 @@ void M_LoadDefaults (void)
 	// String defaults carry a char* in defaultvalue (it falls outside
 	// the small-int range); write it full-width so the pointer survives
 	// on 64-bit. Numeric defaults write through the int* as before.
-	if (!M_DefaultIsString (&defaults[i]))
+	if (!ConfigDefaultIsString (&defaults[i]))
 	    *defaults[i].location = defaults[i].defaultvalue;
 	else
 	    *(char **)defaults[i].location = (char *)defaults[i].defaultvalue;
