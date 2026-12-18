@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=798 -->
+<!-- ants-roadmap-id-high-water: DOOM=799 -->
 
 # Roadmap
 
@@ -13703,7 +13703,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0763] **Full review 2 batch 9: bugs in the gameplay code.**
+- ✅ [DOOM-0763] **Full review 2 batch 9: bugs in the gameplay code.**
   Review type: Codebase, Debt.
   Batch 9 of 42. 23 findings. Bugs, by subsystem.
     - p_sight.c:83 — P_DivlineSide y==node->y fix is ungated (also A_VileTarget p_enemy.c:1458, A_BrainEx… (MEDIUM)
@@ -13723,6 +13723,35 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (9): p_enemy.c:2040, p_inter.c:486, p_enemy.c:1660, p_maputl.c:465, p_switch.c:201, p_ceilng.c:245, p_floor.c:365, p_pspr.c:718, p_saveg.c:456
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 9, local only).
+  Batch 9 closed 2026-12-18: 20 fixed, 3 dismissed. Every change to how
+  the game plays is gated on DEMO_KEEPS_1997_RULES (doomstat.h,
+  b1b4d33), so demos keep id's 1997 rules and normal play gets the fix.
+  Fixed: C141 P_DivlineSide, A_VileTarget and A_BrainExplode keep id's
+  code in a demo (0c2f530); C142 a crushed corpse rises at full size
+  (2211d3b); C144 a pain elemental spits no soul through a wall
+  (6574392); R56 a boss cube level with its target still arrives
+  (35a9b35); R57 the tracer's smoke always sparks (9da7ed9); R59
+  unsigned shifts in A_Chase (4df1390); R108 A_BrainScream's height
+  (2dc0511); R58 a charging skull bounces off the ceiling (8e91310);
+  C143 the medikit "really need" message shows (770bc28); R63 no
+  chaingun sound with no ammo (589a030); R80 the test bot checks the
+  step up through a door (035897b); C145 BLOCKMAP read unsigned
+  (987260f); C155 extra lifts stay still instead of quitting (422e235);
+  C157 a ceiling line counts as acted when any sector moved (7b73a28,
+  e50661b); C154 busy switch timers no longer quit (49ccf50); R88 a
+  5-minute door stays waiting (50262f5); C156 the busy-door, donut and
+  lowerAndChange fixes keep id's rule in demos (50262f5, df65211,
+  dd89e25); R86 a donut switch flips only when it moves (df65211); C159
+  raiseToTexture with no texture stays put (5d928e8); R87 the next floor
+  up is found among every neighbour (afcbce0). Dismissed: R62,
+  bonuscount = BONUSADD only sets the pickup flash length, id's choice;
+  R64, the suggested I_Error would stop every save, since specials and
+  removed thinkers are in the list too; R90, -timer 0 already means no
+  timer. Checks: make (no warnings) + make test green, windows-smoke
+  syntax PASS, 68-map sweep 0 failures, demos 30/30/30/70/350 on both
+  IWADs, per-tic state-hash A/B identical on 15 crafted demos against
+  b1b4d33 (the harness was shown to catch a one-step friction change on
+  14 of 15).
   **Layman:** Bugs found in the gameplay code: wrong behaviour, crashes in rare cases, or leaks.
   Kind: review-fix.
   Source: review.
@@ -14513,6 +14542,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   From DOOM-0757 (full review 2026-12-17, finding T12). nee_sampling_test grades nee_sampling.h's C++ copies (nee_pick_static, nee_cell_list, nee_spr_pick); nothing in the engine calls them, so a one-sided edit to pt_common.glsl's neePickStatic, neeCellList or the sprite-tail pick stays green. Not fixed in batch 3: the fix moves those functions out of pt_common.glsl into an include a C++ shim can compile (as specular_test does), with stand-ins for the NeeLists, Emitters and EmitSec buffers. That edits a shader the engine compiles, so it is its own item. A text comparison of the GLSL against the C copies was rejected as fragile.
   **Layman:** A test meant to check how the ray-traced view picks which light to sample checks a copy of that code instead of the real one, so a change to the real one would go unnoticed.
   Kind: test.
+  Source: review.
+
+- 📋 [DOOM-0799] **Keep id's rule in demos for the older ungated gameplay fixes (DOOM-0398's ceiling overflow and kin)**
+  Found closing DOOM-0763 (lane C). DOOM-0398 made P_AddActiveCeiling decline a 31st ceiling, where id left it moving untracked; it is not gated on DEMO_KEEPS_1997_RULES, so a demo with more than 30 active ceilings can play differently. Check the other DOOM-0398 and DOOM-0672 playsim fixes for the same. Memory-safety parts (the plat low/wait fields id left uninitialised) stay unconditional. Gate each, with a both-modes test and a per-tic A/B.
+  **Layman:** Some older gameplay fixes still change how recorded demos play back; make demos keep the original rules there too.
+  Kind: review-fix.
   Source: review.
 
 ## 0.9.0 — What a player meets is correct
