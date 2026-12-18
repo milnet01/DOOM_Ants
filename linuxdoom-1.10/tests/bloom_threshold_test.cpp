@@ -90,7 +90,6 @@ int main()
     const std::string ex  = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/bloom_extract_raster.comp");
     check(!vk.empty(), "r_vulkan.cpp is readable");
     check(!ex.empty(), "bloom_extract_raster.comp is readable");
-    if (vk.empty() || ex.empty()) return check_summary("bloom_threshold_test");
 
     // ---- 1. Every preset's ramp start clears the floor (INV-4's own clause). ----
     size_t tp = vk.find("kBloomPresets[4]");
