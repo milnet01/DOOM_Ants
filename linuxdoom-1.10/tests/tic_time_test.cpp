@@ -20,6 +20,7 @@
 
 #include "../tic_time.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
@@ -111,10 +112,27 @@ void case_no_negative_delta_reaches_the_melt ()
 	   "no negative tic delta around the 32-bit overflow point");
 }
 
+// I_GetTime (i_system.c) reads the monotonic clock and returns I_TicsFrom's answer,
+// so the cases above are the game's clock.
+void case_i_gettime_uses_tics_from ()
+{
+    std::string body;
+    const std::string src = scrape_read_stripped (DOOM_TESTS_ROOT "/i_system.c");
+    check (scrape_body_of (src, "I_GetTime", &body), "i_system.c defines I_GetTime");
+    std::string b;
+    for (char c : body) if (!std::isspace ((unsigned char)c)) b += c;
+    check (b.find ("clock_gettime(CLOCK_MONOTONIC,&tp)") != std::string::npos,
+	   "I_GetTime reads CLOCK_MONOTONIC");
+    check (b.find ("newtics=I_TicsFrom(tp.tv_sec-ticbasetime,tp.tv_nsec,TICRATE);returnnewtics;")
+	       != std::string::npos,
+	   "I_GetTime returns I_TicsFrom of the time since its base");
+}
+
 }  // namespace
 
 int main ()
 {
+    case_i_gettime_uses_tics_from ();
     case_boundary_value ();
     case_range ();
     case_monotonic_within_a_second ();

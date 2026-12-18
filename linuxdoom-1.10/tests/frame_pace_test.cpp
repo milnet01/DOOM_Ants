@@ -1,6 +1,10 @@
 // frame_pace_test.cpp -- DOOM-0277: the traced view's even frame rate.
+#include <cctype>
+#include <string>
+
 #include "../frame_pace.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 int main()
 {
@@ -56,6 +60,24 @@ int main()
     check_near(FpTracedBudgetMs(1, 60.0), 1000.0f / 30.0f, 1e-3, "paced at 60 Hz: still 33.3 ms");
     check_near(FpTracedBudgetMs(1, 144.0), 4000.0f / 144.0f, 1e-3, "paced at 144 Hz: the 27.8 ms period");
     check_near(FpTracedBudgetMs(1, 50.0), 1000.0f / 30.0f, 1e-4, "paced at 50 Hz: the floor, not 20 ms");
+
+    // The renderer waits for FpPresentAt's moment before a paced present, and records
+    // the hand-over the next frame's moment is counted from.
+    {
+        std::string body, b;
+        const std::string vk = scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp");
+        check(scrape_body_of(vk, "PaceBeforePresent", &body), "r_vulkan.cpp defines PaceBeforePresent");
+        for (char c : body) if (!std::isspace((unsigned char)c)) b += c;
+        check(b.find("constdoubleat=FpPresentAt(g.paceShownAt,g.paceLastPresent,g.refreshHz);") != std::string::npos
+                  && b.find("while(now<at)") != std::string::npos,
+              "PaceBeforePresent holds the frame until FpPresentAt's moment");
+        check(b.find("g.paceLastPresent=now;") != std::string::npos,
+              "PaceBeforePresent records the hand-over time");
+        std::string all;
+        for (char c : vk) if (!std::isspace((unsigned char)c)) all += c;
+        check(all.find("paced?PaceBeforePresent():0.0") != std::string::npos,
+              "a paced present waits in PaceBeforePresent");
+    }
 
     return check_summary("frame_pace_test");
 }

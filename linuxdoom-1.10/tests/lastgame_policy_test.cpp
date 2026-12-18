@@ -92,5 +92,12 @@ int main()
     check(calls >= 1, "d_main.c calls D_WriteLastGame");
     check_eq_int(guarded, calls, "d_main.c skips every D_WriteLastGame call on a test run");
 
+    // 6. What is written: the resolved absolute path alone, the line D_ReadLastGame reads.
+    std::string body;
+    check(scrape_body_of(dmain, "D_WriteLastGame", &body)
+              && std::regex_search(body, std::regex("fprintf\\s*\\(\\s*f\\s*,\\s*\"%s\\\\n\"\\s*,\\s*abspath\\s*\\)"))
+              && body.find("iwadpath)") == std::string::npos,
+          "D_WriteLastGame writes the absolute path and nothing else");
+
     return check_summary("lastgame_policy_test");
 }
