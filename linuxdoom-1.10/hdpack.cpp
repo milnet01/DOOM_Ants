@@ -191,13 +191,16 @@ int main(int argc, char** argv)
     const std::string root = argv[1];
     std::string out = root + "/" + RB_HDPACK_NAME, files;
     g_jobs = std::max(1u, std::thread::hardware_concurrency() / 2);   // leave the machine usable
-    for (int i = 2; i + 1 < argc; i += 2)
+    rb_hdpack_args_t args;
+    int              bad = 0;
+    switch (RB_HdPackArgs(argc, argv, 2, &args, &bad))
     {
-        if      (!std::strcmp(argv[i], "--files")) files = argv[i + 1];
-        else if (!std::strcmp(argv[i], "--out"))   out = argv[i + 1];
-        else if (!std::strcmp(argv[i], "--jobs"))  g_jobs = std::max(1, std::atoi(argv[i + 1]));
-        else { std::fprintf(stderr, "hdpack: unknown option %s\n", argv[i]); return 2; }
+      case RB_HDPACK_ARGS_UNKNOWN:  std::fprintf(stderr, "hdpack: unknown option %s\n", argv[bad]); return 2;
+      case RB_HDPACK_ARGS_NO_VALUE: std::fprintf(stderr, "hdpack: %s needs a value\n", argv[bad]); return 2;
     }
+    if (args.files) files = args.files;
+    if (args.out)   out = args.out;
+    if (args.jobs)  g_jobs = std::max(1, std::atoi(args.jobs));
 
     // 1. Which pictures.
     std::vector<std::string> names;
@@ -206,7 +209,7 @@ int main(int argc, char** argv)
         std::ifstream in(files);
         if (!in) { std::fprintf(stderr, "hdpack: cannot read %s\n", files.c_str()); return 1; }
         for (std::string line; std::getline(in, line);)
-            if (!line.empty()) names.push_back(line);
+            if (RB_HdPackListLine(&line[0])) names.push_back(line.c_str());
     }
     else
     {

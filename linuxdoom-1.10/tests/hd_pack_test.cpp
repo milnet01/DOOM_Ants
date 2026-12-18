@@ -25,6 +25,11 @@
 //      level's size are never written.
 //   7. The baker's file-name-to-format table (RB_HdPackFormatFor) gives each map suffix and
 //      overlay its packed and plain format, and 0 for any other name.
+//   8. DOOM-0760: a --files list line saved with Windows line ends names the same picture, and
+//      the baker reads its list through RB_HdPackListLine (source scrape).
+//   9. DOOM-0760: an option given as the last word, with no value, is reported rather than
+//      ignored, as is an unknown option; the baker reads its options through RB_HdPackArgs
+//      (source scrape).
 //
 // The Makefile builds this test with AddressSanitizer: a bound deleted from RB_HdPackParse lets
 // a mutation read past a table, which the sanitizer stops even when garbage past the table
@@ -38,6 +43,11 @@
 #include "../lz4.c"   // single-TU: the vendored unpacker rb_hdpack.h calls.
 #include "../rb_hdpack.h"
 #include "check_util.h"
+#include "scrape_util.h"
+
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
 
 namespace {
 
@@ -461,11 +471,63 @@ void overrides()
     check_eq_int(row("walls/a.png", &path), -1, "a row with no comma is reported");
 }
 
+// 8: a --files line.
+void listLines()
+{
+    auto name = [](const char* text, std::string* out) {
+        std::string buf = text;
+        const int rc = RB_HdPackListLine(&buf[0]);
+        *out = buf.c_str();
+        return rc;
+    };
+    std::string n;
+    check(name("walls/a.png", &n) == 1 && n == "walls/a.png", "a list line names its picture");
+    check(name("walls/a.png\r", &n) == 1 && n == "walls/a.png",
+          "a list line saved with Windows line ends names the same picture");
+    check_eq_int(name("", &n), 0, "a blank list line is skipped");
+    check_eq_int(name("\r", &n), 0, "a blank Windows list line is skipped");
+}
+
+// 9: the baker's options.
+void options()
+{
+    auto parse = [](std::vector<std::string> words, rb_hdpack_args_t* a, int* bad) {
+        std::vector<char*> argv;
+        for (std::string& w : words) argv.push_back(&w[0]);
+        return RB_HdPackArgs((int)argv.size(), argv.data(), 2, a, bad);
+    };
+    rb_hdpack_args_t a;
+    int              bad = -1;
+    check(parse({"hdpack", "root", "--files", "l.txt", "--out", "o.pack", "--jobs", "3"}, &a, &bad)
+              == RB_HDPACK_ARGS_OK && a.files && std::string(a.files) == "l.txt" && a.out
+              && std::string(a.out) == "o.pack" && a.jobs && std::string(a.jobs) == "3",
+          "each option reads its value");
+    check(parse({"hdpack", "root"}, &a, &bad) == RB_HDPACK_ARGS_OK && !a.files && !a.out && !a.jobs,
+          "no options leaves each unset");
+    check(parse({"hdpack", "root", "--files", "l.txt", "--out"}, &a, &bad) == RB_HDPACK_ARGS_NO_VALUE
+              && bad == 4,
+          "a trailing --out with no value is reported");
+    check(parse({"hdpack", "root", "--jobs"}, &a, &bad) == RB_HDPACK_ARGS_NO_VALUE && bad == 2,
+          "a lone trailing --jobs is reported");
+    check(parse({"hdpack", "root", "--fast", "1"}, &a, &bad) == RB_HDPACK_ARGS_UNKNOWN && bad == 2,
+          "an unknown option is reported");
+
+    const std::string src = scrape_strip_comments(scrape_read(DOOM_TESTS_ROOT "/hdpack.cpp"));
+    std::string body;
+    check(scrape_body_of(src, "main", &body), "hdpack.cpp defines main");
+    check(scrape_call_pos(body, "RB_HdPackArgs") != std::string::npos,
+          "the baker reads its options through RB_HdPackArgs");
+    check(scrape_call_pos(body, "RB_HdPackListLine") != std::string::npos,
+          "the baker reads its --files list through RB_HdPackListLine");
+}
+
 }  // namespace
 
 int main()
 {
     overrides();
+    listLines();
+    options();
     roundTrip();
     refusals();
     decision();

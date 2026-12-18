@@ -283,14 +283,52 @@ static inline unsigned RB_HdPackFormatFor(const char* name, int plain)
     return 0;
 }
 
-// One row of hdpack_overrides.csv (spec § 4.2), edited in place: 1 = a `path,plain` row,
-// *path set; 0 = a blank line; -1 = a row the baker does not understand, for it to report.
-// A trailing CR is dropped, so a file saved with Windows line ends reads the same (DOOM-0669).
-static inline int RB_HdPackOverrideLine(char* line, const char** path)
+// Drops a line's trailing CR and LF in place and returns its new length, so a file saved with
+// Windows line ends reads the same (DOOM-0669).
+static inline size_t RB_HdPackTrimLineEnd(char* line)
 {
     size_t n = strlen(line);
-    char*  comma;
     while (n > 0 && (line[n - 1] == '\r' || line[n - 1] == '\n')) line[--n] = '\0';
+    return n;
+}
+
+// One line of a --files list, edited in place: 1 = it names a picture, 0 = it is blank.
+static inline int RB_HdPackListLine(char* line)
+{
+    return RB_HdPackTrimLineEnd(line) > 0;
+}
+
+// The baker's options after the asset root; an option not given stays NULL.
+typedef struct { const char* files; const char* out; const char* jobs; } rb_hdpack_args_t;
+enum { RB_HDPACK_ARGS_OK, RB_HDPACK_ARGS_UNKNOWN, RB_HDPACK_ARGS_NO_VALUE };
+
+// Reads argv[first .. argc) as `--files <list>`, `--out <pack>` and `--jobs <n>` pairs into *a.
+// On an unknown option, or one that is the last word and so has no value, *bad is its index.
+static inline int RB_HdPackArgs(int argc, char** argv, int first, rb_hdpack_args_t* a, int* bad)
+{
+    int i;
+    memset(a, 0, sizeof *a);
+    for (i = first; i < argc; i += 2)
+    {
+        const char** slot = !strcmp(argv[i], "--files") ? &a->files
+                          : !strcmp(argv[i], "--out")   ? &a->out
+                          : !strcmp(argv[i], "--jobs")  ? &a->jobs : NULL;
+        *bad = i;
+        if (!slot)
+            return RB_HDPACK_ARGS_UNKNOWN;
+        if (i + 1 >= argc)
+            return RB_HDPACK_ARGS_NO_VALUE;
+        *slot = argv[i + 1];
+    }
+    return RB_HDPACK_ARGS_OK;
+}
+
+// One row of hdpack_overrides.csv (spec § 4.2), edited in place: 1 = a `path,plain` row,
+// *path set; 0 = a blank line; -1 = a row the baker does not understand, for it to report.
+static inline int RB_HdPackOverrideLine(char* line, const char** path)
+{
+    const size_t n = RB_HdPackTrimLineEnd(line);
+    char*        comma;
     *path = NULL;
     if (n == 0) return 0;
     comma = strchr(line, ',');
