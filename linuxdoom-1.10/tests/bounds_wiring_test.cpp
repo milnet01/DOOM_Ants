@@ -1764,7 +1764,8 @@ int main()
         {
             const std::string c = nows(b);
             const size_t exit11 = c.find("line->special==11?sfx_swtchx");
-            check(exit11 != std::string::npos && exit11 < c.find("line->special=0;"),
+            const size_t clear = c.find("line->special=0;");
+            check(exit11 != std::string::npos && clear != std::string::npos && exit11 < clear,
                   "DOOM-0730: the exit switch is recognised before its special is cleared");
         }
         body_has("p_setup.c", "P_LoadThings", "if(spawn==false)continue;", false,
