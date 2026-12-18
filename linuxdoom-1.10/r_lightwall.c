@@ -54,7 +54,9 @@ int RB_LightWalls(rb_lwall_t* out, int max)
         if (!(ld->flags & ML_TWOSIDED) || !ld->backsector)
             w->kind = RB_LW_ONESIDED;
         else if (ld->frontsector == ld->backsector)
-            w->kind = RB_LW_OPEN;       // a self-referencing line is a see-through map trick
+            // A self-referencing line is open, as every gap behind a masked midtexture is.
+            // The seep flood closes it on purpose, so fog stops at a fake wall (RB_SeepLineOpen).
+            w->kind = RB_LW_OPEN;
         else
         {
             // Shut when no gap is left between the lower ceiling and the higher floor, as a

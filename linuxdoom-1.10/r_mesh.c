@@ -2045,8 +2045,10 @@ static int RB_SeepLineOpen(line_t* ld)
     if (!(ld->flags & ML_TWOSIDED) || !ld->backsector)
         return 0;
     // A self-referencing sector (the vanilla deep-water / fake-wall trick) is
-    // two-sided with a full-height opening but is DRAWN solid. Without this the
-    // flood walks straight through what the player sees as a wall.
+    // two-sided with a full-height opening, but its fake-wall form shows the player a
+    // wall, and fog must not leak through it (DOOM-0310 INV-12). Light walls treat the
+    // same line as open (RB_LightWalls), as they treat every masked midtexture: they
+    // follow the geometric opening, not the art.
     if (ld->frontsector == ld->backsector)
         return 0;
     // A shut DOOM door is still a two-sided linedef, so one-sidedness is the
