@@ -36,6 +36,12 @@ int main()
     const unsigned kMobj = 224, kPlayer = 320, kCeiling = 128, kPtr = 8;
 
     // ---- SaveLayoutId ----
+    // A known answer. Every other check compares one computed id with another, so
+    // a changed FNV constant would move them all together and stay green -- while
+    // refusing every .dsg already on disk. This pins the number itself.
+    check(id({kMobj, kPlayer, kCeiling, kPtr}) == 0x15b84a72u,
+          "the worked-example layout hashes to its known FNV-1a id");
+
     check(id({kMobj, kPlayer, kCeiling, kPtr})
               == id({kMobj, kPlayer, kCeiling, kPtr}),
           "the same layout always gives the same id");
@@ -92,6 +98,8 @@ int main()
 
         check(std::strncmp(sig, "layout ", 7) == 0,
               "the field is tagged, so a human reading a .dsg can see what it is");
+        check(std::strcmp(sig, "layout 15b84a72") == 0,
+              "the worked-example layout formats to its known field text");
 
         // It must fit the fixed-width field with room for its terminator, or it
         // would run into the byte after it in the header.
