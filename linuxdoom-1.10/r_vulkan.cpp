@@ -11655,6 +11655,27 @@ static bool SvgfDumpWanted()
     return svgfDump.on && svgfDump.done < svgfDump.want;
 }
 
+// Makes -svgfdump's output folder, or stops with I_Error: the throwing overload
+// would end the run through std::terminate, with no message.
+static void SvgfDumpMakeDir(const std::string& dir)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec)
+        I_Error("-svgfdump: cannot make %s: %s", dir.c_str(), ec.message().c_str());
+}
+
+// Frees the capture's readback buffer, so a renderer re-init starts with none.
+static void SvgfDumpFree()
+{
+    if (svgfDump.buf) vkDestroyBuffer(g.device, svgfDump.buf, nullptr);
+    if (svgfDump.mem) vkFreeMemory(g.device, svgfDump.mem, nullptr);   // unmaps it too
+    svgfDump.buf = VK_NULL_HANDLE;
+    svgfDump.mem = VK_NULL_HANDLE;
+    svgfDump.map = nullptr;
+    svgfDump.cap = 0;
+}
+
 // Called at the top of a denoised frame. After the warm-up it clears the history, so
 // the first captured frame starts a fresh one, as the lab's passes do.
 static void SvgfDumpBeginFrame(uint32_t w, uint32_t h)
@@ -11671,7 +11692,7 @@ static void SvgfDumpBeginFrame(uint32_t w, uint32_t h)
         g.svgfPrevW = g.svgfPrevH = 0;
         svgfDump.live = true;
         svgfDump.w = w; svgfDump.h = h;
-        std::filesystem::create_directories(svgfDump.dir);
+        SvgfDumpMakeDir(svgfDump.dir);
         fprintf(stderr, "-svgfdump: capturing %d frames at %ux%u into %s\n",
                 svgfDump.want, w, h, svgfDump.dir.c_str());
     }
@@ -11692,10 +11713,7 @@ static void SvgfDumpRecordCopies(VkCommandBuffer cmd, uint32_t parity, uint32_t 
     const VkDeviceSize px = (VkDeviceSize)svgfDump.w * svgfDump.h;
     const VkDeviceSize need = px * 16u + px * 8u * 5u;
     if (svgfDump.cap < need) {
-        if (svgfDump.buf) {
-            vkDestroyBuffer(g.device, svgfDump.buf, nullptr);
-            vkFreeMemory(g.device, svgfDump.mem, nullptr);
-        }
+        SvgfDumpFree();
         CreateRtBuffer(need, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        &svgfDump.buf, &svgfDump.mem, "svgfdump");
@@ -11738,7 +11756,7 @@ static void SvgfDumpCollect()
     char sub[32];
     std::snprintf(sub, sizeof sub, "/frame-%02d", svgfDump.done);
     const std::string fdir = svgfDump.dir + sub;
-    std::filesystem::create_directories(fdir);
+    SvgfDumpMakeDir(fdir);
     const size_t px = (size_t)svgfDump.w * svgfDump.h;
     const unsigned char* src = (const unsigned char*)svgfDump.map;
     std::vector<float> out(px * 4);
@@ -14683,6 +14701,7 @@ extern "C" void RB_Vulkan_Shutdown(void)
         // Unchecked on purpose (DOOM-0412): I_Error runs I_ShutdownGraphics, which reaches
         // here, so a Check() failing on a lost device would re-enter I_Error forever.
         vkDeviceWaitIdle(g.device);
+    if (g.device) SvgfDumpFree();   // the -svgfdump readback buffer
 
 #ifdef DOOM_DEV
     // DOOM-0294 dev screenshot readback. Outside the rtEnabled block below (DOOM-0390):
