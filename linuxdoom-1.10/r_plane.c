@@ -49,9 +49,26 @@ rcsid[] __attribute__((used)) = "$Id: r_plane.c,v 1.4 1997/02/03 16:47:55 b1 Exp
 //
 
 // Here comes the obnoxious "visplane".
-#define MAXVISPLANES	128
+// Vanilla held 128 and quit the game on the 129th, which large PWAD maps reach.
+// At MAXWIDTH 1280 one visplane_t is about 10 KB, so 384 cost about 3.9 MB.
+#define MAXVISPLANES	384
 visplane_t		visplanes[MAXVISPLANES];
 visplane_t*		lastvisplane;
+
+// Handed out once visplanes[] is full. It lies outside visplanes..lastvisplane,
+// so R_DrawPlanes never draws it: the extra floor or ceiling is dropped for the
+// frame, as drawsegs and vissprites drop theirs, and its writers stay in bounds.
+static visplane_t	overflowplane;
+
+// The next free visplane, or overflowplane when none is left.
+static visplane_t* R_NewPlane (void)
+{
+    if (lastvisplane - visplanes == MAXVISPLANES)
+	return &overflowplane;
+
+    return lastvisplane++;
+}
+
 visplane_t*		floorplane;
 visplane_t*		ceilingplane;
 
@@ -257,12 +274,8 @@ R_FindPlane
 			
     if (check < lastvisplane)
 	return check;
-		
-    if (lastvisplane - visplanes == MAXVISPLANES)
-	I_Error ("R_FindPlane: no more visplanes");
-		
-    lastvisplane++;
 
+    check = R_NewPlane ();
     check->height = height;
     check->picnum = picnum;
     check->lightlevel = lightlevel;
@@ -292,6 +305,7 @@ R_CheckPlane
     int		unionl;
     int		unionh;
     int		x;
+    visplane_t*	newpl;
 	
     if (start < pl->minx)
     {
@@ -328,18 +342,13 @@ R_CheckPlane
 	return pl;		
     }
 	
-    // make a new visplane
-    //
-    // The same guard R_FindPlane carries above: without it one plane too many
-    // writes past visplanes[] (DOOM-0382).
-    if (lastvisplane - visplanes == MAXVISPLANES)
-	I_Error ("R_CheckPlane: no more visplanes");
+    // make a new visplane (pl itself when pl is overflowplane)
+    newpl = R_NewPlane ();
+    newpl->height = pl->height;
+    newpl->picnum = pl->picnum;
+    newpl->lightlevel = pl->lightlevel;
 
-    lastvisplane->height = pl->height;
-    lastvisplane->picnum = pl->picnum;
-    lastvisplane->lightlevel = pl->lightlevel;
-    
-    pl = lastvisplane++;
+    pl = newpl;
     pl->minx = start;
     pl->maxx = stop;
 
