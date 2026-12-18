@@ -11,9 +11,7 @@
 //   4. sprite_quad() takes its flags from RB_SpriteFlags, passing the real mobj bits,
 //      and RB_BuildBlobs() skips an MF_SHADOW Thing (source scrape: both need the engine).
 //   5. The shaders that draw a sprite agree on the bit's value (source scrape).
-#include <fstream>
 #include <regex>
-#include <sstream>
 #include <string>
 
 #ifndef DOOM_TESTS_ROOT
@@ -22,18 +20,11 @@
 
 #include "../sprite_flags.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
 const unsigned kSpecial = 0x1, kShadow = 0x40000, kSolid = 0x2;
-
-std::string slurp(const std::string& path)
-{
-    std::ifstream f(DOOM_TESTS_ROOT + std::string("/") + path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
 
 int flags_of(unsigned mobj_flags, int glows)
 {
@@ -63,7 +54,7 @@ int main()
         check((other & RB_MESH_SHADOW) == 0, "the bit is its own");
 
     // 4.
-    const std::string mesh = slurp("r_mesh.c");
+    const std::string mesh = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
     check(!mesh.empty(), "r_mesh.c was read");
     check(std::regex_search(mesh, std::regex(
               "sflags *= *RB_SpriteFlags *\\(thing->flags,[^;]*MF_SPECIAL, *MF_SHADOW\\)")),
@@ -78,7 +69,7 @@ int main()
     char want[32];
     snprintf(want, sizeof want, "FLAG_SHADOW *= *0x%x\\b", RB_MESH_SHADOW);
     for (const char* shader : {"shaders/formulas/mesh_flags.glsl", "shaders/pt_common.glsl"})
-        check(std::regex_search(slurp(shader), std::regex(want)),
+        check(std::regex_search(scrape_read_stripped(DOOM_TESTS_ROOT + std::string("/") + shader), std::regex(want)),
               (std::string("the shader agrees on the bit: ") + shader).c_str());
 
     return check_summary("sprite_flags_test");

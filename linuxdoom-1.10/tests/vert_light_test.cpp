@@ -15,22 +15,13 @@
 //   3  RB_UpdateMeshHeights refreshes light on both of its paths: the per-vertex
 //      walk and the static wall runs (source scrape).
 #include <cstdio>
-#include <fstream>
-#include <sstream>
 #include <string>
 
 #include "../vert_light.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
-
-std::string slurp(const char* path)
-{
-    std::ifstream f(path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
 
 rb_vertex_t vert(int flags, int side, int sector)
 {
@@ -78,7 +69,7 @@ int main()
     // The static wall runs go through update_static_run; the per-vertex walk is
     // RB_UpdateMeshHeights' own loop. Each must call vert_live_light.
     {
-        const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
         auto calls_in = [&src](const char* head) {
             const size_t fn  = src.find(head);
             const size_t end = src.find("\n}\n", fn);

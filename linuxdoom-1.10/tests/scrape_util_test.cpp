@@ -70,5 +70,10 @@ int main()
     g_failures = before;
     check(counted, "scrape_read counts a missing file as a failure");
 
+    // scrape_read_stripped is scrape_read then scrape_strip_comments: this file opens with a comment.
+    const std::string self = scrape_read_stripped(DOOM_TESTS_ROOT "/tests/scrape_util_test.cpp");
+    check(self.compare(0, 3, "   ") == 0 && self.find("int main()") != std::string::npos,
+          "scrape_read_stripped reads the file with its comments blanked");
+
     return check_summary("scrape_util_test");
 }

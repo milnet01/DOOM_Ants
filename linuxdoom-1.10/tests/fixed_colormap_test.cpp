@@ -27,35 +27,17 @@
 
 #include "../fixed_colormap.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
-// Whole file as text. A missing file is a failure.
-std::string slurp(const char* path)
-{
-    std::FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); g_failures++; return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
-
-// The text of main() onward, with // comments blanked, so a name in prose is
-// never read as a call.
+// The text of main() onward. The caller passes comment-stripped source, so a name in
+// prose is never read as a call.
 std::string mainCode(const std::string& src)
 {
     const size_t m = src.find("void main()");
     if (m == std::string::npos) return std::string();
-    std::string s = src.substr(m);
-    for (size_t p = s.find("//"); p != std::string::npos; p = s.find("//", p))
-    {
-        const size_t e = s.find('\n', p);
-        s.replace(p, (e == std::string::npos ? s.size() : e) - p, "");
-    }
-    return s;
+    return src.substr(m);
 }
 
 bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
@@ -65,7 +47,7 @@ bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
 void inv5(const char* file, const char* tone, const char* bloomAdd)
 {
     char what[200];
-    const std::string body = mainCode(slurp((std::string(DOOM_TESTS_ROOT "/shaders/") + file).c_str()));
+    const std::string body = mainCode(scrape_read_stripped(std::string(DOOM_TESTS_ROOT "/shaders/") + file));
     std::snprintf(what, sizeof what, "INV-5: %s has a main()", file);
     check(!body.empty(), what);
     if (body.empty()) return;
@@ -162,7 +144,7 @@ int main()
 
     // ---- INV-7: the raster visor is DIRECT, capped by the headroom ------
     {
-        const std::string block = ifBlock(mainCode(slurp(DOOM_TESTS_ROOT "/shaders/mesh.frag")),
+        const std::string block = ifBlock(mainCode(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/mesh.frag")),
                                           "pc.fixedMode == RB_FIXED_VISOR");
         check(!block.empty(), "INV-7: mesh.frag has a visor block in main");
         check(block.find("direct += VISOR_TINT * albedo * min(v, room)") != std::string::npos,

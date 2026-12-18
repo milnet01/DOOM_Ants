@@ -41,6 +41,7 @@
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU, no display.
 #include "check_util.h"
+#include "scrape_util.h"
 
 #include <cctype>
 #include <cstdio>
@@ -51,18 +52,6 @@
 #ifndef DOOM_TESTS_ROOT
 #error "DOOM_TESTS_ROOT must be defined (the Makefile passes it)"
 #endif
-
-static std::string slurp(const char* path)
-{
-    FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
 
 static bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
 
@@ -124,7 +113,7 @@ static void same(const std::string& a, const char* aName,
 }
 
 // The member names of the first block opened after `opener`, in order: each
-// statement's last identifier, with an array's [N] dropped. Comments are skipped.
+// statement's last identifier, with an array's [N] dropped. Read stripped source.
 static std::vector<std::string> members(const std::string& src, const char* opener)
 {
     std::vector<std::string> out;
@@ -135,7 +124,6 @@ static std::vector<std::string> members(const std::string& src, const char* open
     std::string stmt;
     for (++p; p < src.size() && src[p] != '}'; ++p)
     {
-        if (src.compare(p, 2, "//") == 0) { p = src.find('\n', p); if (p == std::string::npos) break; continue; }
         if (src[p] != ';') { stmt += src[p]; continue; }
         const size_t br = stmt.find('[');
         if (br != std::string::npos) stmt.resize(br);
@@ -158,8 +146,8 @@ static std::string tail(const std::vector<std::string>& m, size_t n)
 
 int main()
 {
-    const std::string vk = slurp(DOOM_TESTS_ROOT "/r_vulkan.cpp");
-    const std::string ms = slurp(DOOM_TESTS_ROOT "/shaders/mesh.frag");
+    const std::string vk = scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp");
+    const std::string ms = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/mesh.frag");
     check(!vk.empty() && !ms.empty(), "both sources are readable");
 
     // The PCF step is written `texel = 1.0 / <size>`, so the size is the divisor.
@@ -181,13 +169,13 @@ int main()
     same(ms, "FLASH_OFF_UP",    vk, "kFlashOffUp");
     // DOOM-0642 B5: the light grid's read side moved to raster_lights.glsl, which both
     // mesh.frag and mesh.vert include.
-    const std::string rl = slurp(DOOM_TESTS_ROOT "/shaders/formulas/raster_lights.glsl");
+    const std::string rl = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/raster_lights.glsl");
     check(!rl.empty(), "raster_lights.glsl is readable");
     same(rl, "RASTER_LIGHT_FLOATS", vk, "RASTER_LIGHT_FLOATS");
 
     // DOOM-0652: the grid header. The C side is an enum counting from 0, so its order
     // gives each word; raster_lights.glsl assigns each name its word.
-    const std::string lg = slurp(DOOM_TESTS_ROOT "/light_grid.h");
+    const std::string lg = scrape_read_stripped(DOOM_TESTS_ROOT "/light_grid.h");
     check(!lg.empty(), "light_grid.h is readable");
     same(rl, "RASTER_LIGHT_RADIUS", lg, "RASTER_LIGHT_RADIUS");
     // DOOM-0652 B2: the polar wall map's bins and its two distances.
@@ -197,7 +185,7 @@ int main()
     // DOOM-0652 B3: the probe lattice's buffer layout and its two distances, which
     // light_grid.h's ProbeBlendSH and gi_probe.glsl's giIrradianceAt both use.
     {
-        const std::string gp = slurp(DOOM_TESTS_ROOT "/shaders/formulas/gi_probe.glsl");
+        const std::string gp = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/gi_probe.glsl");
         check(!gp.empty(), "gi_probe.glsl is readable");
         same(gp, "GI_PROBE_HDR",   lg, "PROBE_HDR");
         same(gp, "GI_PROBE_REC",   lg, "PROBE_REC");
@@ -232,8 +220,8 @@ int main()
     // DOOM-0653: the NEE cell lists' global share and buffer layout, which
     // nee_sampling.h's nee_pick_mixture and pt_common.glsl's neePickStatic both read.
     {
-        const std::string ns = slurp(DOOM_TESTS_ROOT "/nee_sampling.h");
-        const std::string pc = slurp(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
+        const std::string ns = scrape_read_stripped(DOOM_TESTS_ROOT "/nee_sampling.h");
+        const std::string pc = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
         check(!ns.empty() && !pc.empty(), "nee_sampling.h and pt_common.glsl are readable");
         const char* names[] = { "NEE_GLOBAL_FRAC", "NEE_HDR_CELLS", "NEE_HDR_EMITTERS",
                                 "NEE_HDR_CELL_AT", "NEE_HDR_ENTRY_AT", "NEE_HDR_CLUSTER_AT",
@@ -244,9 +232,9 @@ int main()
     }
 
     // DOOM-0455 INV-2: the powerup mode codes, C header against GLSL include.
-    const std::string fh = slurp(DOOM_TESTS_ROOT "/fixed_colormap.h");
-    const std::string fg = slurp(DOOM_TESTS_ROOT "/shaders/formulas/fixed_colormap.glsl");
-    const std::string pu = slurp(DOOM_TESTS_ROOT "/p_user.c");
+    const std::string fh = scrape_read_stripped(DOOM_TESTS_ROOT "/fixed_colormap.h");
+    const std::string fg = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/fixed_colormap.glsl");
+    const std::string pu = scrape_read_stripped(DOOM_TESTS_ROOT "/p_user.c");
     check(!fh.empty() && !fg.empty() && !pu.empty(), "the fixed-colormap sources are readable");
     same(fh, "RB_FIXED_NONE",   fg, "RB_FIXED_NONE");
     same(fh, "RB_FIXED_VISOR",  fg, "RB_FIXED_VISOR");
@@ -260,18 +248,15 @@ int main()
     check(inv == rbInv && inv != 0.0, what);
 
     // DOOM-0273 INV-10: the misc7 lane and the ShadowUbo flags, by member order.
-    const std::string pt = slurp(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
+    const std::string pt = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
     check(!pt.empty(), "pathtrace.comp is readable");
     // DOOM-0642 B6: the rasterised muzzle flash stands where the traced one does.
     same(pt, "MUZZLE_FORWARD", vk, "MUZZLE_FORWARD");
     same(pt, "MUZZLE_DROP",    vk, "MUZZLE_DROP");
     // DOOM-0693: the fog torch softening radius.
     {
-        // From the declaration on: a comment above it also writes "kTorchSoftR2 =".
-        const std::string ptc = slurp(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
-        const size_t decl = ptc.find("const float kTorchSoftR2");
-        check(decl != std::string::npos, "pt_common.glsl still declares kTorchSoftR2");
-        same(decl == std::string::npos ? std::string() : ptc.substr(decl), "kTorchSoftR2", vk, "kSoftR2");
+        const std::string ptc = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
+        same(ptc, "kTorchSoftR2", vk, "kSoftR2");
     }
     const auto glslPc = members(pt, "layout(push_constant) uniform PC");
     const auto cPc    = members(vk, "struct RtPushConstants");
@@ -283,7 +268,7 @@ int main()
     const auto cUbo    = members(vk, "struct ShadowUboData");
     check_eq_str(tail(glslUbo, 9), "lightVP flags hd misc ", "mesh.frag's ShadowUbo is lightVP, flags, hd, misc");
     check_eq_str(tail(cUbo, 9), "lightVP flags hd misc ", "r_vulkan.cpp's ShadowUboData is lightVP, flags, hd, misc");
-    const std::string sd = slurp(DOOM_TESTS_ROOT "/shaders/formulas/surface_detail.glsl");
+    const std::string sd = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/surface_detail.glsl");
     check(!sd.empty(), "surface_detail.glsl is readable");
     same(sd, "SURF_DETAIL_ON", vk, "kSurfaceDetailOn");
 

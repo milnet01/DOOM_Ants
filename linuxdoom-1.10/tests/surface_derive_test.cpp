@@ -24,6 +24,7 @@
 // Build/run: `make test` (from linuxdoom-1.10/).
 #include "../surface_derive.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 #include <algorithm>
 #include <cctype>
@@ -76,26 +77,6 @@ static const int kRefNy[64] = {
     100, 73, 93, 235, 224, 157, 125, 142, 97, 54, 34, 30, 57, 99, 112, 92,
     14, 28, 198, 217, 234, 97, 204, 191, 191, 118, 180, 201, 86, 4, 127, 239,
     108, 44, 35, 27, 119, 249, 153, 70, 230, 237, 248, 164, 164, 231, 36, 107 };
-
-static std::string slurp(const char* path)
-{
-    FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
-
-// The source with every // comment blanked out (same length, so offsets hold).
-static std::string strip_comments(std::string s)
-{
-    for (size_t p = s.find("//"); p != std::string::npos; p = s.find("//", p))
-        while (p < s.size() && s[p] != '\n') s[p++] = ' ';
-    return s;
-}
 
 // The text of the block that opens at the first '{' at or after `from`, braces included.
 static std::string block_at(const std::string& s, size_t from)
@@ -205,7 +186,7 @@ int main()
 
     // --- INV-4 / INV-6: pathtrace.comp, scraped ----------------------------------
     {
-        const std::string pt = strip_comments(slurp(DOOM_TESTS_ROOT "/shaders/pathtrace.comp"));
+        const std::string pt = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
         check(!pt.empty(), "pathtrace.comp is readable");
 
         // INV-4: the albedo in the surf branch of primaryHitSurface is read at h.sUV,
@@ -243,7 +224,7 @@ int main()
 
     // --- INV-4 (raster) / INV-7: mesh.frag, scraped ---------------------------------
     {
-        const std::string mf = strip_comments(slurp(DOOM_TESTS_ROOT "/shaders/mesh.frag"));
+        const std::string mf = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/mesh.frag");
         check(!mf.empty(), "mesh.frag is readable");
 
         check(mf.find("uv01 = surfOffsetUV(") != std::string::npos,
@@ -255,7 +236,7 @@ int main()
         // The raster offset must not divide by viewTS.z: at grazing views that grew the
         // shift to tiles and the texture slid as the player walked (DOOM-0527).
         const std::string sd =
-            strip_comments(slurp(DOOM_TESTS_ROOT "/shaders/formulas/surface_detail.glsl"));
+            scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/surface_detail.glsl");
         const size_t fo = sd.find("vec2 surfOffsetUV(");
         const size_t fe = fo == std::string::npos ? fo : sd.find("\n}", fo);
         check(fe != std::string::npos, "surface_detail.glsl defines surfOffsetUV");

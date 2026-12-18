@@ -32,6 +32,7 @@
 
 #include "../sky_seal.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
@@ -39,19 +40,6 @@ int fx(int mapUnits) { return mapUnits << 16; }
 
 // Seal result for one seg, so each case reads as one line.
 struct Seal { int r, zb, zt, off; };
-
-// Whole file as text, for the r_mesh.c scrape. A missing file is a failure.
-std::string slurp(const char* path)
-{
-    std::FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); g_failures++; return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
 
 Seal seal(int fSky, int fCeil, int hasBack, int bSky, int bCeil, int lid)
 {
@@ -99,7 +87,7 @@ int main()
 
     // ---- INV-1: the cap call in r_mesh.c (source scrape) ---------------------
     {
-        const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
         check(src.find("emit_sky_cap(bld, &clipped, bld->skyLid, 0)") != std::string::npos,
               "INV-1: r_mesh.c emits the sky ceiling cap at bld->skyLid");
         check(src.find("emit_sky_cap(bld, &clipped, sec->ceilingheight, 0)") == std::string::npos,

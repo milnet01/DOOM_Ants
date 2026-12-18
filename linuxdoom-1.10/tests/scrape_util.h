@@ -120,6 +120,12 @@ static std::string scrape_blank(const std::string& s, bool literals)
     return scrape_blank(s, true);
 }
 
+// The file with comments blanked: the text a scrape test searches.
+[[maybe_unused]] static std::string scrape_read_stripped(const std::string& path)
+{
+    return scrape_strip_comments(scrape_read(path));
+}
+
 [[maybe_unused]] static bool scrape_is_ident(char c)
 {
     return std::isalnum((unsigned char)c) || c == '_';

@@ -13,8 +13,6 @@
 //      developer screenshot, so a shot shows what the player sees (source scrape).
 #include <algorithm>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <regex>
 #include <string>
 #include <vector>
@@ -25,14 +23,9 @@
 
 #include "../gamma_curve.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
-
-std::string slurp(const std::string& path)
-{
-    std::ifstream f(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-}
 
 }  // namespace
 
@@ -44,7 +37,7 @@ int main()
     check_eq_dbl(RB_GammaExponent(RB_GAMMA_LEVELS), 0.0f, "a level past the table records no pass");
 
     // 2.
-    const std::string src = slurp(std::string(DOOM_TESTS_ROOT) + "/v_video.c");
+    const std::string src = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/v_video.c");
     const size_t start = src.find("gammatable[5][256]");
     check(start != std::string::npos, "v_video.c holds gammatable");
     const size_t open = src.find('=', start), close = src.find("};", start);
@@ -76,7 +69,7 @@ int main()
         check(RB_GammaExponent(level) < RB_GammaExponent(level - 1), "each level is brighter");
 
     // 4.
-    const std::string vk = slurp(std::string(DOOM_TESTS_ROOT) + "/r_vulkan.cpp");
+    const std::string vk = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/r_vulkan.cpp");
     const size_t present = vk.find("extern \"C\" void RB_Vulkan_Present(void)");
     const size_t call = vk.find("RecordGamma(idx);", present);
     const size_t shot = vk.find("RecordDevShot(idx)", present);

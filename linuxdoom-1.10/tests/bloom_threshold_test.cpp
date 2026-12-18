@@ -50,13 +50,6 @@
 // there on purpose ("on the floor", kBloomPresets) — so the comparison is >=.
 static const float kRampFloor = 1.0f;
 
-// scrape_read counts a file it cannot open as a failure; this test's own
-// reader printed FAIL and still passed.
-static std::string slurp(const char* path)
-{
-    return scrape_read(path);
-}
-
 // Collapse every run of whitespace to one space, so an assertion about WHAT multiplies
 // WHAT survives a reflow of the line it lives on.
 static std::string squeeze(const std::string& in)
@@ -92,8 +85,8 @@ static bool scalar(const std::string& src, const char* name, float* out)
 
 int main()
 {
-    const std::string vk  = slurp(DOOM_TESTS_ROOT "/r_vulkan.cpp");
-    const std::string ex  = slurp(DOOM_TESTS_ROOT "/shaders/bloom_extract_raster.comp");
+    const std::string vk  = scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp");
+    const std::string ex  = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/bloom_extract_raster.comp");
     check(!vk.empty(), "r_vulkan.cpp is readable");
     check(!ex.empty(), "bloom_extract_raster.comp is readable");
     if (vk.empty() || ex.empty()) return check_summary("bloom_threshold_test");
@@ -138,7 +131,7 @@ int main()
     check(haveScale, "kBloomRasterScale is still a named constant in r_vulkan.cpp");
     check(chainScale > 0.0f, "kBloomRasterScale is positive");
 
-    const std::string exq = squeeze(scrape_strip_comments(ex));
+    const std::string exq = squeeze(ex);
 
     // The operand pairing IS the invariant: chainScale multiplies the DIRECT term,
     // and that is its only use. Any second use -- on the recombined colour, the
@@ -167,7 +160,7 @@ int main()
     // DOOM-0408 moved the guard into sceneRecombineParts, so composite.frag's tone
     // map inherits it too. The extract is covered only while it still takes its
     // terms from that function, so both halves are checked.
-    const std::string rcq = squeeze(slurp(DOOM_TESTS_ROOT "/shaders/formulas/scene_recombine.glsl"));
+    const std::string rcq = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/scene_recombine.glsl"));
     check(has(rcq, "any(isnan(dOut)) || any(isinf(dOut)) || any(isnan(aOut)) || any(isinf(aOut))"),
           "the non-finite guard tests both recombination terms");
     check(has(rcq, "dOut = vec3(0.0); aOut = vec3(0.0);"),
@@ -185,7 +178,7 @@ int main()
     // per-chain scale on that term reaches at 1.5, so the invariant rode on whatever
     // chainScale happened to be. Generation only: INV-9 keeps the COMBINE free of any
     // sky test, so a lamp beside a sky edge still bleeds its halo onto the backdrop.
-    const std::string vdq = squeeze(slurp(DOOM_TESTS_ROOT "/shaders/formulas/view_depth.glsl"));
+    const std::string vdq = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/view_depth.glsl"));
     check(has(vdq, "const float VIEWZ_SKY = 100000.0;") && has(vdq, "const float VIEWZ_SKY_MIN = 50000.0;"),
           "the sky's tag is past the readers' far guard");
     check(has(exq, "sp.viewZ >= VIEWZ_SKY_MIN"),
@@ -202,7 +195,7 @@ int main()
           "sceneIsWeapon matches mesh.frag's -0.5 weapon tag and no world sprite");
     check(has(exq, "if (sceneIsWeapon(sp.viewZ)) w = 0.0;"),
           "a weapon texel contributes exactly zero weight to the extract");
-    const std::string cq = squeeze(slurp(DOOM_TESTS_ROOT "/shaders/composite.frag"));
+    const std::string cq = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/composite.frag"));
     check(has(cq, "if (pc.bloomIntensity > 0.0 && !sceneIsWeapon(sp.viewZ)) hdr += texture(bloomTex"),
           "the raster combine adds no bloom over the weapon");
 
@@ -212,7 +205,7 @@ int main()
     // BASE_SECTOR_DIM, because C++ cannot read a GLSL constant. Q2's breach was a factor
     // applied in one place invalidating a check that read another, so the mirror gets a
     // check of its own rather than a comment asking the next reader to keep them in step.
-    const std::string ms = slurp(DOOM_TESTS_ROOT "/shaders/mesh.frag");
+    const std::string ms = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/mesh.frag");
     check(!ms.empty(), "mesh.frag is readable");
     float sectorMax = 0.0f, baseDim = 0.0f;
     const bool haveMirror = scalar(vk, "kAmbientSectorMax", &sectorMax);

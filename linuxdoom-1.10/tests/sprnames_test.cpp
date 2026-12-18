@@ -18,22 +18,11 @@
 #include <string>
 
 #include "check_util.h"
+#include "scrape_util.h"
 
 #ifndef DOOM_TESTS_ROOT
 #define DOOM_TESTS_ROOT "."
 #endif
-
-static std::string slurp(const char* path)
-{
-    std::FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
 
 // The sprite enum runs from SPR_TROO to the NUMSPRITES that closes it. Counting
 // its members is what gives the name table something to be measured against.
@@ -51,8 +40,8 @@ static int count_sprite_enumerators(const std::string& h)
 
 int main()
 {
-    const std::string h = slurp(DOOM_TESTS_ROOT "/info.h");
-    const std::string c = slurp(DOOM_TESTS_ROOT "/info.c");
+    const std::string h = scrape_read_stripped(DOOM_TESTS_ROOT "/info.h");
+    const std::string c = scrape_read_stripped(DOOM_TESTS_ROOT "/info.c");
     check(!h.empty(), "info.h is readable");
     check(!c.empty(), "info.c is readable");
     if (h.empty() || c.empty()) return check_summary("sprnames_test");
