@@ -31,5 +31,22 @@ int main()
               "C5: FindGraphicsPresentFamily keeps the surface-support query's result");
     }
 
+    // ---- C2: the area check runs after the device-idle wait, before anything is
+    // destroyed, and a refused rebuild leaves needRecreate set.
+    if (get_body("r_vulkan.cpp", vk, "RecreateSwapchain", &b))
+    {
+        const size_t wait = scrape_call_pos(b, "vkDeviceWaitIdle");
+        const size_t area = scrape_call_pos(b, "SurfaceHasArea");
+        const size_t dest = scrape_call_pos(b, "DestroyFramebufferResources");
+        check(wait != std::string::npos && area != std::string::npos && dest != std::string::npos
+                  && wait < area && area < dest,
+              "C2: RecreateSwapchain checks SurfaceHasArea after vkDeviceWaitIdle, before destroying");
+    }
+    check(nows(vk).find("boolRecreateSwapchain()") != std::string::npos,
+          "C2: RecreateSwapchain reports whether it rebuilt");
+    if (get_body("r_vulkan.cpp", vk, "RB_Vulkan_Present", &b))
+        check(nows(b).find("if(!RecreateSwapchain())") != std::string::npos,
+              "C2: RB_Vulkan_Present skips the frame when the rebuild is refused");
+
     return check_summary("vk_setup");
 }

@@ -6315,9 +6315,14 @@ static bool SurfaceHasArea()
     return w > 0 && h > 0;
 }
 
-void RecreateSwapchain()
+// Rebuilds the swapchain and everything sized from it, or returns false and touches
+// nothing while the window has no area (DOOM-0390). The area is checked after the idle
+// wait, which can be long, so a window minimised during it is still caught.
+bool RecreateSwapchain()
 {
     Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(recreate swapchain)");
+    if (!SurfaceHasArea())
+        return false;
     DestroyFramebufferResources();
     if (g.rtEnabled) DestroyRtTargets();   // swapchain-sized; rebuilt below
     CreateSwapchain();   // reuses g.swapchain as oldSwapchain, then replaces it
@@ -6328,6 +6333,7 @@ void RecreateSwapchain()
     RepointSceneTargetDescriptors();        // re-point the composite sampler at the new scene view
     CreateRenderFinishedSemaphores();   // image count may have changed; resize set
     if (g.rtEnabled) CreateRtTargets();    // re-point the compute descriptor too
+    return true;
 }
 
 // The largest width or height this device accepts for a 2D image. An image whose size
@@ -14252,12 +14258,11 @@ extern "C" void RB_Vulkan_Present(void)
         // Skip the frame and leave needRecreate set, so the swapchain is rebuilt on
         // the first frame after the window comes back. The short sleep keeps the
         // skipped frames from spinning a core.
-        if (!SurfaceHasArea())
+        if (!RecreateSwapchain())
         {
             SDL_Delay(10);
             return;
         }
-        RecreateSwapchain();
         g.needRecreate = false;
     }
 
