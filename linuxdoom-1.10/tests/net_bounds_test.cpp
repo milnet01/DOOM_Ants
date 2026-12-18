@@ -124,7 +124,7 @@ int main()
           "the furthest future tic ExpandTics yields is clamped");
     check_eq_int(NetResendStart(87, 100, 12), 88,
           "a request older than the window is clamped to the window");
-    check_eq_int(NetResendStart(100 - 192, 100, 12), 88,
+    check_eq_int(NetResendStart(100 - 191, 100, 12), 88,
           "the furthest past tic ExpandTics yields is clamped");
     for (int r = 100 - 300; r <= 100 + 300; r++)
     {
