@@ -17,6 +17,7 @@
 //   6. A models.csv line gives a row, nothing, or malformed, and never cuts a path short.
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -72,6 +73,19 @@ bool refused(const std::vector<unsigned char>& f)
 void poison(std::vector<unsigned char>& f, size_t floatIndex, float v)
 {
     std::memcpy(f.data() + 16 + floatIndex * sizeof(float), &v, sizeof v);
+}
+
+// tmpfile() returns null when no temp file can be made. Stop the run with a
+// FAIL line rather than hand a null stream to the code under test.
+std::FILE* temp_file()
+{
+    std::FILE* t = std::tmpfile();
+    if (!t)
+    {
+        check(false, "a temp file can be made");
+        std::exit(check_summary("rb_model_test"));
+    }
+    return t;
 }
 
 }  // namespace
@@ -199,7 +213,7 @@ int main()
     // 5.
     {
         const auto f = good();
-        std::FILE* t = std::tmpfile();
+        std::FILE* t = temp_file();
         std::fwrite(f.data(), 1, f.size(), t);
         std::rewind(t);
         rb_model_t m;
@@ -212,7 +226,7 @@ int main()
         // bytes as the buffer holds must not turn it back into a file that fits.
         auto f = good(900, 4);
         f.resize(RB_MODEL_MAX_FILE + 4096, 0);
-        std::FILE* t = std::tmpfile();
+        std::FILE* t = temp_file();
         std::fwrite(f.data(), 1, f.size(), t);
         std::rewind(t);
         rb_model_t m;
