@@ -13586,7 +13586,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: review.
 
-- 📋 [DOOM-0760] **Full review 2 batch 6: bugs in the Vulkan renderer and mesh builder.**
+- ✅ [DOOM-0760] **Full review 2 batch 6: bugs in the Vulkan renderer and mesh builder.**
   Review type: Codebase, Debt.
   Batch 6 of 42. 20 findings. Bugs, by subsystem.
     - r_vulkan.cpp:11385 — The sky occluder that stops distant geometry floating in the rasterised view (DOOM-0… (MEDIUM)
@@ -13606,6 +13606,34 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (6): r_mesh.c:2902, r_mesh.c:548, r_vulkan.cpp:7393, r_vulkan.cpp:1872, r_vulkan.cpp:4293, r_vulkan.cpp:7003
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 6, local only).
+  Resolved (2026-12-18): 17 of 20 findings fixed, 3 closed with no
+  code change, none queued. Fixed: the raster sky occluder is now built
+  on GPUs without ray tracing (RB_Vulkan_BuildLevel); a picked GPU that
+  cannot present or lacks a 3D feature now falls back to Classic instead
+  of I_Error (DOOM-0026 INV-3; Vulkan_Init in r_backend.c), and the probe
+  says when devices exist but none can run 3D; the surface-support query
+  is checked; RecreateSwapchain checks the window area after its idle
+  wait; UploadSurfaceMaps catches bad_alloc and turns surface detail off;
+  UploadSeepField zeroes the NEE list address; refused BC pack entries
+  are logged; the Render Scale row names the TAAU size actually traced
+  (RsTaauRenderSize); the swapchain pass has its own clears; -svgfdump
+  stops through I_Error and frees its buffer at shutdown; hdpack reports
+  an option with no value and reads --files lines with CRLF ends; the
+  seep flood caps openings per sector at 4096 (stock maximum 275, DOOM II
+  MAP24; seep_index.h); sprite quad width comes from the clamped atlas
+  tile. Comment-only: the menu-text gate (FlushMenuText, M_Drawer) and
+  the self-referencing line rule (RB_SeepLineOpen, RB_LightWalls), both
+  deliberate. Dismissed: UploadAtlas ignoring UploadImageBatch's return
+  cannot fail (mayFail=false is fatal first; the fill always returns
+  true). C84 (relief on animated textures): no relief.csv row names an
+  animated or switch texture; relief_static_tex_test now guards it.
+  Collateral: DOOM-0322's Depends-on DOOM-0162 bullet amended. Not
+  fixed here: DOOM-0310 and DOOM-0011 still say a self-referencing line
+  is drawn solid, where the mesh draws only its masked midtexture.
+  Checks: make and make test green, windows-smoke --syntax-only pass,
+  68-map Classic boot sweep, demo fixtures 30/30/30/70/350, Solid boots
+  on lavapipe (MAP01, MAP24, E1M1, E3M7). The non-RT sky path was not
+  run: no non-RT GPU here.
   **Layman:** Bugs found in the Vulkan renderer and mesh builder: wrong behaviour, crashes in rare cases, or leaks.
   Kind: review-fix.
   Source: review.
