@@ -838,8 +838,8 @@ void A_Chase (mobj_t*	actor)
     // multiple of 45 degrees. delta is signed, so it turns the short way.
     if (actor->movedir < 8)
     {
-	actor->angle &= (7<<29);
-	delta = actor->angle - (actor->movedir << 29);
+	actor->angle &= (7u<<29);
+	delta = actor->angle - ((angle_t)actor->movedir << 29);
 	
 	if (delta > 0)
 	    actor->angle -= ANG90/2;
