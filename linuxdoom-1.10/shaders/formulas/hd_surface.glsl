@@ -289,7 +289,7 @@ vec3 applyGrime(vec3 albedo, vec3 hitP, vec3 n, float ao, out float gooWet)
     if (gid != 0xFFFFFFFFu) {                             // DOOM-0179 grunge overlay present
         g = grungeFbm(gid, wUV);                         // UNORM 0..1, mixed-size marks
         m = 1.0 + (g - 0.5) * 2.0 * kGrimeStrength;       // subtle large-scale grounding
-        stain = smoothstep(kStainThresh, kStainThresh - kStainEdge, g);  // distinct hard-edged mark
+        stain = 1.0 - smoothstep(kStainThresh - kStainEdge, kStainThresh, g);  // distinct hard-edged mark
     }
     m -= (1.0 - ao) * kGrimeCrevice;                     // dirt darkens genuine crevices (INV-7)
     vec3 c = albedo * clamp(m, 0.35, 1.65);              // INV-6 clamp preserved

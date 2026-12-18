@@ -7,6 +7,7 @@
 
 #include "scrape_util.h"
 
+#include <cmath>
 #include <string>
 
 static std::string code(const char* rel)
@@ -176,6 +177,28 @@ int main()
         check(has(body(fx, "doomFlashlightCone"), "0.81999999") &&
               has(body(fx, "doomFlashlightCone"), "0.92000002"),
               "the exported doomFlashlightCone runs 0.82 to 0.92");
+    }
+
+    // DOOM-0761 C47: hd_surface's stain fades with ordered smoothstep edges (edge0 > edge1 is
+    // undefined in GLSL), and the ordered form gives the same values as the reversed one did
+    // on common drivers, so the look does not change.
+    check(!has(hs, "smoothstep(kStainThresh, kStainThresh - kStainEdge"),
+          "hd_surface's stain passes smoothstep no reversed edges");
+    check(has(hs, "1.0 - smoothstep(kStainThresh - kStainEdge, kStainThresh, g)"),
+          "hd_surface's stain is one minus the ordered smoothstep");
+    {
+        // GLSL's smoothstep formula, as common drivers evaluate it for any edge order.
+        auto smooth = [](double e0, double e1, double x) {
+            double t = std::fmin(std::fmax((x - e0) / (e1 - e0), 0.0), 1.0);
+            return t * t * (3.0 - 2.0 * t);
+        };
+        const double th = 0.44, edge = 0.07;   // kStainThresh, kStainEdge
+        bool same = true;
+        for (int i = 0; i <= 1000; i++) {
+            const double g = i / 1000.0;
+            same = same && std::fabs(smooth(th, th - edge, g) - (1.0 - smooth(th - edge, th, g))) < 1e-12;
+        }
+        check(same, "the ordered stain form equals the reversed one over g in [0, 1]");
     }
 
     return check_summary("shader_guards_test");
