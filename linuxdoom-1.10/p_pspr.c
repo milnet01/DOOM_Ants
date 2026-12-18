@@ -713,11 +713,11 @@ A_FireCGun
 ( player_t*	player,
   pspdef_t*	psp ) 
 {
-    S_StartSound (player->mo, sfx_pistol);
-
+    // Out of ammo on the second frame of a burst: no shot, so no sound.
     if (!player->ammo[weaponinfo[player->readyweapon].ammo])
 	return;
-		
+
+    S_StartSound (player->mo, sfx_pistol);
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     player->ammo[weaponinfo[player->readyweapon].ammo]--;
 
