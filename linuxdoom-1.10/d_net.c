@@ -134,19 +134,7 @@ unsigned NetbufferChecksum (void)
 //
 int ExpandTics (int low)
 {
-    int	delta;
-	
-    delta = low - (maketic&0xff);
-	
-    if (delta >= -64 && delta <= 64)
-	return (maketic&~0xff) + low;
-    if (delta > 64)
-	return (maketic&~0xff) - 256 + low;
-    if (delta < -64)
-	return (maketic&~0xff) + 256 + low;
-		
-    I_Error ("ExpandTics: strange value %i at maketic %i",low,maketic);
-    return 0;
+    return NetExpandTics (low, maketic);
 }
 
 

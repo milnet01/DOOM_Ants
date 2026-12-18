@@ -112,4 +112,20 @@ static inline int NetNodeSpeaksFor (int* playerfornode, int* nodeforplayer,
     return 1;
 }
 
+// ExpandTics: a packet carries only the low byte of a tic number, and this
+// widens it to a full tic near `maketic`. A byte within 64 of maketic's low
+// byte stays in maketic's block of 256; one further above it is taken from the
+// block before, and one further below from the block after. The three cases
+// cover every value, so the result is always within 191 tics of maketic.
+static inline int NetExpandTics (int low, int maketic)
+{
+    int delta = low - (maketic&0xff);
+
+    if (delta >= -64 && delta <= 64)
+	return (maketic&~0xff) + low;
+    if (delta > 64)
+	return (maketic&~0xff) - 256 + low;
+    return (maketic&~0xff) + 256 + low;
+}
+
 #endif

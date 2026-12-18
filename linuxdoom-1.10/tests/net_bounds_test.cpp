@@ -166,5 +166,38 @@ int main()
         check(nfp[2] == 3 && pfn[0] == 1, "a new binding leaves the old one alone");
     }
 
+    // --- ExpandTics: a tic's low byte widened to the tic nearest maketic. ---
+    // maketic 0: a byte up to 64 is ahead in this block, one past 64 is behind.
+    check_eq_int(NetExpandTics(0, 0), 0, "low 0 at maketic 0 is tic 0");
+    check_eq_int(NetExpandTics(64, 0), 64, "64 ahead stays in maketic's block");
+    check_eq_int(NetExpandTics(65, 0), -191, "65 ahead is taken from the block before");
+    check_eq_int(NetExpandTics(255, 0), -1, "low 255 at maketic 0 is the tic just before");
+    check_eq_int(NetExpandTics(253, 5), -3, "ExpandTics(253) at maketic 5 is tic -3");
+    // maketic 255: the end of block 0.
+    check_eq_int(NetExpandTics(255, 255), 255, "low 255 at maketic 255 is tic 255");
+    check_eq_int(NetExpandTics(191, 255), 191, "64 behind stays in maketic's block");
+    check_eq_int(NetExpandTics(190, 255), 446, "65 behind is taken from the block after");
+    check_eq_int(NetExpandTics(0, 255), 256, "low 0 at maketic 255 is the next tic, 256");
+    // maketic 256: the start of block 1.
+    check_eq_int(NetExpandTics(0, 256), 256, "low 0 at maketic 256 is tic 256");
+    check_eq_int(NetExpandTics(255, 256), 255, "low 255 at maketic 256 is the tic before, 255");
+    check_eq_int(NetExpandTics(64, 256), 320, "64 ahead of maketic 256 is tic 320");
+    check_eq_int(NetExpandTics(65, 256), 65, "65 ahead of maketic 256 is taken from block 0");
+    {
+        bool sameLow = true, near = true;
+        int furthest = 0;
+        for (int mt = 0; mt <= 1024; mt++)
+            for (int low = 0; low <= 255; low++)
+            {
+                const int t = NetExpandTics(low, mt);
+                if ((t & 0xff) != low) sameLow = false;
+                if (t - mt < -191 || t - mt > 191) near = false;
+                if (t - mt > furthest) furthest = t - mt;
+            }
+        check(sameLow, "every expanded tic keeps the low byte it was given");
+        check(near, "every expanded tic is within 191 tics of maketic");
+        check_eq_int(furthest, 191, "the furthest ahead an expanded tic reaches is 191");
+    }
+
     return check_summary("net_bounds_test");
 }
