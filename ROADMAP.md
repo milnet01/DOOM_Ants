@@ -13497,7 +13497,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: review.
 
-- 📋 [DOOM-0758] **Full review 2 batch 4: tests that miss what they claim, and missing tests (part 2/3).**
+- ✅ [DOOM-0758] **Full review 2 batch 4: tests that miss what they claim, and missing tests (part 2/3).**
   Review type: Test, Codebase.
   Batch 4 of 42. 31 findings. Fix the tests before code changes lean on them.
     - palette_bounds_test.cpp:43 — PaletteIndexFits has no caller in the engine, so ten checks cover dead code. palette…
@@ -13517,6 +13517,27 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (17): rb_materials_test.cpp:367, rb_argparse_test.cpp:113, gfx_settings_test.cpp:79, quit_msg_test.cpp:21, tic_time_test.cpp:26, hdpack.cpp:93, g_game.c:1678, m_bbox.c:36, s_sound.c:269, hu_stuff.c:408, m_argv.c:41, p_maputl.c:275, m_random.c:60, d_net.c:135, linuxdoom-1.10/tests/exposure_slider_te…, lastgame_policy_test.cpp:90, rb_materials_test.cpp:349
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 4, local only).
+  Resolved (2026-12-18): all 31 findings fixed, none queued or
+  dismissed. Each new or strengthened check was seen failing against the
+  break the finding describes, then passing once the break was reverted.
+  Tightened checks: the NEE grid integrations (per-light share,
+  tolerance from the grid), the specular guard (a negated or or-ed
+  specOn is refused), surface_derive against pbr_derive.py itself,
+  overlapping roughness prefixes, every liquid flat, the Spectre mask's
+  alpha MAX, mesh.frag's sector term, the bare gamemode scan over .cpp
+  files, the hdTex name, the Full view's number, and a known-answer save
+  layout id. New wiring scrapes: the r_mesh.c sky seal, step, static run
+  and vertex light calls; exposure, sharpness and dynamic scale reaching
+  the GPU; config-load clamping; I_GetTime; frame pacing; the last-game
+  file's contents. New behaviour tests: sprite light range, the HD
+  baker's mip colours, save file names, M_ClearBox and M_AddToBox,
+  linked sound volume, the French key map, M_CheckParm, P_LineOpening,
+  the random indices, and ExpandTics. To make that code testable, some
+  moved into headers with the same behaviour: s_link_volume.h,
+  hu_french.h, quit_msg.h, save_name.h, hdpack_mip.h, NetExpandTics in
+  net_bounds.h. Removed: PaletteIndexFits (no caller) and ExpandTics'
+  unreachable I_Error. make, make test (92 of 92) and the Windows syntax
+  check pass.
   **Layman:** Some automatic tests pass without really checking what they claim, and some shipped behaviour has no test; fixing the tests first means later fixes are really checked.
   Kind: fix.
   Source: review.
