@@ -13978,8 +13978,15 @@ static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
     // was skipped anyway (no camera, no atlas, no blur pipeline).
     if (rprof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_BLOOM_END);  // after bloom extract+blur
 
+    // The swapchain pass has two attachments, colour and depth, so it takes its own
+    // clears: the scene pass's second clear is DIRECT's colour, which read as depth is 0.
+    VkClearValue swapClears[2] = {};
+    swapClears[0].color = clears[0].color;
+    swapClears[1].depthStencil = { 1.0f, 0 };
     rp.renderPass = g.renderPass;
     rp.framebuffer = g.framebuffers[idx];
+    rp.clearValueCount = 2;
+    rp.pClearValues = swapClears;
     vkCmdBeginRenderPass(g.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
     {
         SetFullViewport(g.cmd, g.extent);
