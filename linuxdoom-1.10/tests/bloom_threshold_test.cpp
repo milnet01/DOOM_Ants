@@ -30,8 +30,9 @@
 // Source-scraping, deliberately: the arithmetic under test is GLSL and no C++ test can
 // execute it. Every claim below is anchored on a token that carries meaning (a
 // constant's name, an operand pairing), never on a line's position or its whitespace,
-// which is normalised away first — so reformatting the shader cannot redden this and
-// changing what multiplies what cannot leave it green.
+// which is normalised away first — so reformatting the shader cannot redden this, and a
+// factor added anywhere from the preset to the knee (the push site, the peak, the knee
+// call, on either chain) turns it red.
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU, no display.
 #include "check_util.h"
@@ -143,6 +144,29 @@ int main()
     for (size_t at = 0; (at = exq.find("pc.chainScale", at)) != std::string::npos; at += 13)
         if (at + 13 >= exq.size() || !scrape_is_ident(exq[at + 13])) uses++;
     check_eq_int(uses, 1, "the raster extract uses pc.chainScale once, on the DIRECT term");
+
+    // The rest of the path from preset to knee, whole, so a factor on AMBIENT, on the
+    // peak, on the threshold in the knee call or at the push site cannot slip in.
+    check(has(exq, "vec3 pk = (sprite ? sp.direct : sp.direct * pc.chainScale) + sp.ambient;"),
+          "the raster peak sums DIRECT (scaled) and AMBIENT (unscaled), nothing more");
+    check(has(exq, "float peak = max(pk.r, max(pk.g, pk.b));"),
+          "the raster peak is max(r, g, b) of that sum, unscaled");
+    check(has(exq, "float w = bloomKneeQuadratic(peak, pc.threshold, pc.knee);"),
+          "the raster knee reads the pushed threshold and knee as they are");
+    const std::string vkq = squeeze(vk);
+    check(has(vkq, "float bpush[6] = { uvScale[0], uvScale[1], rb_ssao ? 1.0f : 0.0f, bp.threshold, bp.knee, kBloomRasterScale };"),
+          "the raster extract is pushed the preset's threshold and knee unscaled");
+
+    // The traced extract thresholds the same preset: no chain factor, the same knee.
+    const std::string rtq = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/bloom_extract_rt.comp"));
+    check(!rtq.empty(), "bloom_extract_rt.comp is readable");
+    check(has(vkq, "epush = { { w, h }, bp.threshold, bp.knee };"),
+          "the traced extract is pushed the preset's threshold and knee unscaled");
+    check(has(rtq, "vec3 c = s.rgb * (s.a >= 0.5 ? s.a : 0.0);")
+              && has(rtq, "float peak = max(c.r, max(c.g, c.b));"),
+          "the traced peak is max(r, g, b) of the radiance, sky zeroed, unscaled");
+    check(has(rtq, "float w = bloomKneeQuadratic(peak, pc.threshold, pc.knee);"),
+          "the traced knee reads the pushed threshold and knee as they are");
 
     // Report the counterfactual, so a failure above explains itself rather than
     // merely firing: this is the number the 2026-08-21 breach actually ran at.
