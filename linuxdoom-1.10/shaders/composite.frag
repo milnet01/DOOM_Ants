@@ -67,8 +67,13 @@ void main()
     }
     // DOOM-0455: the parts rather than the sum, for the sky's far depth (viewZ) that
     // invulnerability's invert below must skip. sceneRecombine is this same call, summed.
+    // DIRECT's colour is filtered; its alpha, the viewZ tag, is a sentinel (sky, sprite,
+    // weapon) and comes from one texel, as in ssao.frag: a blend of two tags is neither.
+    vec4 directS = textureLod(directTex, suv, 0.0);
+    directS.a = texelFetch(directTex, min(ivec2(suv * srcSz),
+                           max(ivec2(pc.uvScale * srcSz) - 1, ivec2(0))), 0).a;
     SceneParts sp  = sceneRecombineParts(textureLod(ambientTex, suv, 0.0).rgb,
-                                         textureLod(directTex, suv, 0.0), aoTex, vUV, pc.aoEnable);
+                                         directS, aoTex, vUV, pc.aoEnable);
     vec3 hdr = (sp.direct + sp.ambient) * spectreTint;
 
     // DOOM-0331 L3 (§4.4) — one additive term, BEFORE the tone-map so the halo rolls off with
