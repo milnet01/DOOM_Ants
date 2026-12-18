@@ -11328,8 +11328,8 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     g.vbufShadow = nullptr;
     g.vertexCount = 0;
 
-    // DOOM-0141: (re)create the RT-only sky backdrop vertex buffer for this level (the
-    // sky BLAS built from it is torn down in DestroyAccelerationStructures).
+    // DOOM-0141: (re)create the sky backdrop vertex buffer for this level (the sky BLAS
+    // built from it, on an RT device, is torn down in DestroyAccelerationStructures).
     if (g.skyMeshBuf) { vkDestroyBuffer(g.device, g.skyMeshBuf, nullptr); g.skyMeshBuf = VK_NULL_HANDLE; }
     if (g.skyMeshMem) { vkFreeMemory(g.device, g.skyMeshMem, nullptr); g.skyMeshMem = VK_NULL_HANDLE; }
     g.skyMeshVerts = 0;
@@ -11393,16 +11393,17 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     // buffer the static sky BLAS builds from (in BuildAccelerationStructures, below).
     // skyTexnum is read off the verts (all carry texnum == skytexture) so the trace
     // can sample the sky panorama without reaching across the C/C++ seam.
-    if (g.rtEnabled && g.levelMesh->numsky >= 3 && g.levelMesh->sky)
+    // DOOM-0162: the raster pass draws the same mesh as a depth-tested occluder, so
+    // distant geometry stops floating in front of the sky. That needs only the
+    // vertex-buffer bit and is built on every device; the BLAS bits need RT.
+    if (g.levelMesh->numsky >= 3 && g.levelMesh->sky)
     {
         VkDeviceSize ssz = (VkDeviceSize)g.levelMesh->numsky * sizeof(rb_vertex_t);
+        const VkBufferUsageFlags rtUsage =
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
+            | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
         CreateRtBuffer(ssz,
-                       VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
-                       | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
-                       // DOOM-0162: also draw this occluder mesh in the raster pass
-                       // (depth-tested sky) so distant geometry stops floating there,
-                       // matching the RT view -- needs the vertex-buffer usage bit.
-                       | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | (g.rtEnabled ? rtUsage : 0),
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        &g.skyMeshBuf, &g.skyMeshMem);
         void* skyMapped = nullptr;

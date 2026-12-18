@@ -1,0 +1,32 @@
+// vk_resources_wiring_test.cpp — the full-review fixes to r_vulkan.cpp's level and
+// texture resources (DOOM-0760, lane B). Each sits inline in Vulkan code no test can
+// link or run without a GPU, so each clause reads the fixed source and requires the
+// corrected text, whitespace ignored. Method as review_wiring_test.cpp.
+//
+// Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU.
+#include "wiring_util.h"
+
+#include <string>
+
+int main()
+{
+    std::string b;
+    // `fn` in r_vulkan.cpp contains `want` (whitespace ignored) -- or, when `absent`,
+    // does not.
+    const std::string vk = scrape_strip_code(slurp("r_vulkan.cpp"));
+    auto body_has = [&](const char* fn, const char* want, bool absent, const char* what) {
+        if (get_body("r_vulkan.cpp", vk, fn, &b))
+            check((nows(b).find(want) == std::string::npos) == absent, what);
+    };
+
+    // D1: the raster sky occluder (DOOM-0162) is built on a device without ray tracing
+    // too; only the BLAS build-input bits wait on g.rtEnabled.
+    body_has("RB_Vulkan_BuildLevel", "if(g.levelMesh->numsky>=3&&g.levelMesh->sky)", false,
+             "D1: the sky mesh buffer is built whenever the level has sky tris");
+    body_has("RB_Vulkan_BuildLevel", "if(g.rtEnabled&&g.levelMesh->numsky>=3", true,
+             "D1: the sky mesh buffer is not gated on ray tracing");
+    body_has("RB_Vulkan_BuildLevel", "VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|(g.rtEnabled?rtUsage:0)",
+             false, "D1: the BLAS usage bits are asked for only on an RT device");
+
+    return check_summary("vk_resources_wiring");
+}
