@@ -19,6 +19,10 @@
 #include <cstdio>
 #include "../rb_materials.h"   // header-only inline funcs; C++ TU, no extern "C"
 
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
+
 static void test_hero_row() {
     rb_matrow_t r;
     int rc = rb_parse_material_line(
