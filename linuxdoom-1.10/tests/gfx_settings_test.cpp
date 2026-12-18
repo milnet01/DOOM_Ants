@@ -5,8 +5,25 @@
 // gfx_settings.h, which needs no GPU, so they are held here. B1 covers the
 // preset table, the Ray Tracing row and INV-6's settings half; B5 adds the
 // hardware test's decision.
+#include <cctype>
+#include <regex>
+#include <string>
+
+#ifndef DOOM_TESTS_ROOT
+#define DOOM_TESTS_ROOT "."
+#endif
+
 #include "../gfx_settings.h"
 #include "check_util.h"
+#include "scrape_util.h"
+
+// `s` with all whitespace removed, so a re-wrapped call still matches.
+static std::string nows(const std::string& s)
+{
+    std::string o;
+    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
+    return o;
+}
 
 static gfx_settings_t Settings(int mode, int shadows, int ao, int quality, int scale)
 {
@@ -77,6 +94,16 @@ int main()
     check_eq_int(GfxRtView(RTM_OFF), 0, "Off draws the rasterised frame");
     check_eq_int(GfxRtView(RTM_EFFECTS), 0, "Effects draws the rasterised frame");
     check_eq_int(GfxRtView(RTM_FULL), 6, "Full draws the traced frame");
+    // The renderer has no name for its views, only numbers: hold Full's number to the
+    // one the renderer labels DENOISED and runs the denoiser for.
+    {
+        const std::string vk = scrape_strip_comments(scrape_read(DOOM_TESTS_ROOT "/r_vulkan.cpp"));
+        const std::string full = std::to_string(GfxRtView(RTM_FULL));
+        check(std::regex_search(vk, std::regex("case\\s+" + full + "\\s*:\\s*return\\s+LabelGlyphs\\(\"DENOISED\"")),
+              "the renderer labels Full's view DENOISED");
+        check(std::regex_search(vk, std::regex("\\bdenoise\\s*=\\s*\\(\\s*rb_rtdebug\\s*==\\s*" + full + "\\s*\\)")),
+              "the renderer runs the denoiser in Full's view");
+    }
 
     // ---- INV-6: a GPU without ray tracing never reaches a traced frame ----
     for (int p = GFX_LOW ; p <= GFX_CUSTOM ; p++)
