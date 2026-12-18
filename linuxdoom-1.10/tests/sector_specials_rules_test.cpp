@@ -205,6 +205,49 @@ static void test_donut ()
     }
 }
 
+// ---- EV_DoFloor: lowerAndChange's loop bound ----
+// Sector 0's first neighbour (sector 1) has one line; the neighbour at the
+// destination height (sector 2) is reached through sector 0's second line.
+static void test_lower_and_change ()
+{
+    for (int demo = 0; demo < 2; demo++)
+    {
+	line_t	trigger = {};
+
+	new_map (3, 3);
+	join (0, 0, 1, true);
+	join (1, 0, 2, true);
+	join (2, 2, -1, false);
+	sectors[0].tag = 1;
+	sectors[0].floorheight = 64 * FRACUNIT;
+	sectors[0].floorpic = 5;
+	sectors[0].special = 0;
+	sectors[1].floorheight = 128 * FRACUNIT;
+	sectors[2].floorheight = 0;
+	sectors[2].floorpic = 7;
+	sectors[2].special = 9;
+	finish_map ();
+	set_mode (demo);
+	trigger.tag = 1;
+	EV_DoFloor (&trigger, lowerAndChange);
+	floormove_t* f = (floormove_t*) sectors[0].specialdata;
+	if (!f)
+	{
+	    check (false, "lowerAndChange spawned a floor mover");
+	    continue;
+	}
+	check_eq_int (f->floordestheight, 0, "lowerAndChange lowers to the lowest neighbour");
+	if (demo)
+	    check_eq_int (f->texture, 5,
+			  "a demo's lowerAndChange stops at the first neighbour's line count, as in 1997");
+	else
+	{
+	    check_eq_int (f->texture, 7, "normal play's lowerAndChange takes the matching neighbour's floor");
+	    check_eq_int (f->newspecial, 9, "normal play's lowerAndChange takes the matching neighbour's special");
+	}
+    }
+}
+
 // ---- EV_VerticalDoor on a busy sector ----
 // Sector 0 is the door; line 0 is its manual-door line, front sector 1.
 static void door_map (short special)
@@ -280,6 +323,7 @@ int main ()
 {
     textureheight = (fixed_t*) std::calloc (1, sizeof (fixed_t));
     test_donut ();
+    test_lower_and_change ();
     test_busy_door ();
     return check_summary ("sector_specials_rules_test");
 }

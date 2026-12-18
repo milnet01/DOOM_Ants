@@ -262,6 +262,7 @@ EV_DoFloor
     int			i;
     sector_t*		sec;
     sector_t*		other;	// DOOM-0665: lowerAndChange's neighbour
+    int			linebound;	// lowerAndChange's loop bound
     floormove_t*	floor;
 
     secnum = -1;
@@ -410,7 +411,9 @@ EV_DoFloor
 	    // bound became the neighbour's line count while twoSided and getSide
 	    // still walked this sector's lines -- past their end when the
 	    // neighbour had more. The neighbour is `other`; `sec` stays put.
-	    for (i = 0; i < sec->linecount; i++)
+	    // Demos keep id's bound, capped at this sector's own lines.
+	    linebound = sec->linecount;
+	    for (i = 0; i < linebound; i++)
 	    {
 		if ( twoSided(secnum, i) )
 		{
@@ -418,6 +421,10 @@ EV_DoFloor
 			other = getSector(secnum,i,1);
 		    else
 			other = getSector(secnum,i,0);
+
+		    if (DEMO_KEEPS_1997_RULES)
+			linebound = other->linecount < sec->linecount
+				    ? other->linecount : sec->linecount;
 
 		    if (other->floorheight == floor->floordestheight)
 		    {
