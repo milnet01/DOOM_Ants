@@ -52,5 +52,18 @@ int main()
                    "if(!DEMO_KEEPS_1997_RULES&&newmobj->reactiontime<1)newmobj->reactiontime=1;" },
                  "R56: A_BrainSpit gives a cube at least one tic count of flight");
 
+    // R57: the revenant tracer's smoke puff always shows its spark in normal
+    // play, not only when the last line attack was not a punch.
+    has_in_order(body_of("p_enemy.c", "A_Tracer"),
+                 { "if(DEMO_KEEPS_1997_RULES)P_SpawnPuff(actor->x,actor->y,actor->z);",
+                   "elseP_SpawnPuffWithSpark(actor->x,actor->y,actor->z,true);" },
+                 "R57: A_Tracer's puff does not read the last line attack's range");
+    has_in_order(body_of("p_mobj.c", "P_SpawnPuff"),
+                 { "P_SpawnPuffWithSpark(x,y,z,attackrange!=MELEERANGE);" },
+                 "R57: P_SpawnPuff still skips the spark after a punch");
+    has_in_order(body_of("p_mobj.c", "P_SpawnPuffWithSpark"),
+                 { "if(!spark)P_SetMobjState(th,S_PUFF3);" },
+                 "R57: P_SpawnPuffWithSpark skips the spark only when told to");
+
     return check_summary("enemy_rules");
 }

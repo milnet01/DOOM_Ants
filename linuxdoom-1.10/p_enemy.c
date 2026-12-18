@@ -1193,8 +1193,12 @@ void A_Tracer (mobj_t* actor)
     if (gametic & 3)
 	return;
     
-    // spawn a puff of smoke behind the rocket		
-    P_SpawnPuff (actor->x, actor->y, actor->z);
+    // spawn a puff of smoke behind the rocket. P_SpawnPuff drops the spark
+    // when the last line attack was a punch; a demo keeps that.
+    if (DEMO_KEEPS_1997_RULES)
+	P_SpawnPuff (actor->x, actor->y, actor->z);
+    else
+	P_SpawnPuffWithSpark (actor->x, actor->y, actor->z, true);
 	
     th = P_SpawnMobj (actor->x-actor->momx,
 		      actor->y-actor->momy,

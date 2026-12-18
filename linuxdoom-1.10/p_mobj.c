@@ -865,15 +865,15 @@ void P_SpawnMapThing (mapthing_t* mthing)
 
 
 //
-// P_SpawnPuff
+// P_SpawnPuffWithSpark
+// A puff of smoke; without the spark it starts at its last, dark frame.
 //
-extern fixed_t attackrange;
-
 void
-P_SpawnPuff
+P_SpawnPuffWithSpark
 ( fixed_t	x,
   fixed_t	y,
-  fixed_t	z )
+  fixed_t	z,
+  boolean	spark )
 {
     mobj_t*	th;
 	
@@ -883,9 +883,24 @@ P_SpawnPuff
     th->momz = FRACUNIT;
     P_JitterTics (th, 3);
 	
-    // don't make punches spark on the wall
-    if (attackrange == MELEERANGE)
+    if (!spark)
 	P_SetMobjState (th, S_PUFF3);
+}
+
+
+//
+// P_SpawnPuff
+// The puff where a line attack hit. Punches don't spark on the wall.
+//
+extern fixed_t attackrange;
+
+void
+P_SpawnPuff
+( fixed_t	x,
+  fixed_t	y,
+  fixed_t	z )
+{
+    P_SpawnPuffWithSpark (x, y, z, attackrange != MELEERANGE);
 }
 
 
