@@ -32,6 +32,7 @@ rcsid[] __attribute__((used)) = "$Id: p_sight.c,v 1.3 1997/01/28 22:08:28 b1 Exp
 
 // State.
 #include "r_state.h"
+#include "doomstat.h"
 
 //
 // P_CheckSight
@@ -78,9 +79,14 @@ P_DivlineSide
     {
 	// DOOM-0672: id wrote x==node->y here, so a point on a horizontal
 	// divline was "on" it only by coincidence. Fixed per the user's
-	// 2026-11-28 ruling; it can change a sight check, so old demos may
-	// desync.
-	if (y==node->y)
+	// 2026-11-28 ruling; it can change a sight check, so a demo keeps
+	// id's test.
+	if (DEMO_KEEPS_1997_RULES)
+	{
+	    if (x==node->y)
+		return 2;
+	}
+	else if (y==node->y)
 	    return 2;
 
 	if (y <= node->y)

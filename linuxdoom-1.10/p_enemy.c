@@ -1457,11 +1457,16 @@ void A_VileTarget (mobj_t*	actor)
 
     // DOOM-0672: id passed target->x as y too. A_Fire moves the flame onto
     // the target at once when the vile can see it, so mostly this changes
-    // where it spawns. Fixed per the user's 2026-11-28 ruling; old demos may
-    // desync.
-    fog = P_SpawnMobj (actor->target->x,
-		       actor->target->y,
-		       actor->target->z, MT_FIRE);
+    // where it spawns. Fixed per the user's 2026-11-28 ruling; a demo keeps
+    // id's spot.
+    if (DEMO_KEEPS_1997_RULES)
+	fog = P_SpawnMobj (actor->target->x,
+			   actor->target->x,
+			   actor->target->z, MT_FIRE);
+    else
+	fog = P_SpawnMobj (actor->target->x,
+			   actor->target->y,
+			   actor->target->z, MT_FIRE);
     
     actor->tracer = fog;
     fog->target = actor;
@@ -2064,7 +2069,11 @@ void A_BrainExplode (mobj_t* mo)
 	
     x = mo->x + P_SubRandom()*2048;
     y = mo->y;
-    z = 128*FRACUNIT + P_Random()*2*FRACUNIT;	// DOOM-0672: id added a raw 128
+    // DOOM-0672: id added a raw 128; a demo keeps it.
+    if (DEMO_KEEPS_1997_RULES)
+	z = 128 + P_Random()*2*FRACUNIT;
+    else
+	z = 128*FRACUNIT + P_Random()*2*FRACUNIT;
     P_SpawnBrainRocket (x, y, z);
 }
 

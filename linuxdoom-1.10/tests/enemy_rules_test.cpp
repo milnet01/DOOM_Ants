@@ -71,5 +71,18 @@ int main()
                    "elsez=128*FRACUNIT+P_Random()*2*FRACUNIT;" },
                  "R108: A_BrainScream's base height is 128 map units in normal play");
 
+    // C141: the DOOM-0672 fixes to id's slips keep id's code in a demo.
+    has_in_order(body_of("p_sight.c", "P_DivlineSide"),
+                 { "if(DEMO_KEEPS_1997_RULES){if(x==node->y)return2;}elseif(y==node->y)return2;" },
+                 "C141: P_DivlineSide keeps id's x==node->y in a demo");
+    has_in_order(body_of("p_enemy.c", "A_VileTarget"),
+                 { "if(DEMO_KEEPS_1997_RULES)fog=P_SpawnMobj(actor->target->x,actor->target->x,",
+                   "elsefog=P_SpawnMobj(actor->target->x,actor->target->y," },
+                 "C141: A_VileTarget keeps id's x-for-y spawn in a demo");
+    has_in_order(body_of("p_enemy.c", "A_BrainExplode"),
+                 { "if(DEMO_KEEPS_1997_RULES)z=128+P_Random()*2*FRACUNIT;",
+                   "elsez=128*FRACUNIT+P_Random()*2*FRACUNIT;" },
+                 "C141: A_BrainExplode keeps id's raw 128 in a demo");
+
     return check_summary("enemy_rules");
 }
