@@ -84,5 +84,15 @@ int main()
                    "elsez=128*FRACUNIT+P_Random()*2*FRACUNIT;" },
                  "C141: A_BrainExplode keeps id's raw 128 in a demo");
 
+    // C142: an arch-vile raises a crushed corpse (height and radius 0) at its
+    // full size in normal play, and tests the fit at that size.
+    has_in_order(body_of("p_enemy.c", "PIT_VileCheck"),
+                 { "if(DEMO_KEEPS_1997_RULES){corpsehit->height<<=2;",
+                   "corpsehit->height=thing->info->height;corpsehit->radius=thing->info->radius;check=P_CheckPosition(corpsehit,corpsehit->x,corpsehit->y);" },
+                 "C142: PIT_VileCheck tests the fit at the raised size");
+    has_in_order(body_of("p_enemy.c", "A_VileChase"),
+                 { "if(DEMO_KEEPS_1997_RULES)corpsehit->height<<=2;else{corpsehit->height=info->height;corpsehit->radius=info->radius;}" },
+                 "C142: A_VileChase raises a corpse at its full size");
+
     return check_summary("enemy_rules");
 }

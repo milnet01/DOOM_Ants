@@ -1311,11 +1311,28 @@ boolean PIT_VileCheck (mobj_t*	thing)
 		
     corpsehit = thing;
     corpsehit->momx = corpsehit->momy = 0;
-    // A corpse's height was cut to a quarter when it died (P_KillMobj):
-    // test the fit at full height, as it will stand once raised.
-    corpsehit->height <<= 2;
-    check = P_CheckPosition (corpsehit, corpsehit->x, corpsehit->y);
-    corpsehit->height >>= 2;
+    if (DEMO_KEEPS_1997_RULES)
+    {
+	// A corpse's height was cut to a quarter when it died (P_KillMobj):
+	// test the fit at full height, as it will stand once raised.
+	corpsehit->height <<= 2;
+	check = P_CheckPosition (corpsehit, corpsehit->x, corpsehit->y);
+	corpsehit->height >>= 2;
+    }
+    else
+    {
+	// Test the fit at the size it will stand at once raised. A corpse
+	// crushed to gibs has height and radius 0 (PIT_ChangeSector), so its
+	// height times four is not that size.
+	fixed_t	height = corpsehit->height;
+	fixed_t	radius = corpsehit->radius;
+
+	corpsehit->height = thing->info->height;
+	corpsehit->radius = thing->info->radius;
+	check = P_CheckPosition (corpsehit, corpsehit->x, corpsehit->y);
+	corpsehit->height = height;
+	corpsehit->radius = radius;
+    }
 
     if (!check)
 	return true;		// doesn't fit here
@@ -1375,7 +1392,16 @@ void A_VileChase (mobj_t* actor)
 		    info = corpsehit->info;
 		    
 		    P_SetMobjState (corpsehit,info->raisestate);
-		    corpsehit->height <<= 2;
+		    // A crushed corpse has height and radius 0, and four
+		    // times 0 raised a ghost nothing could hit or block; a
+		    // demo keeps that.
+		    if (DEMO_KEEPS_1997_RULES)
+			corpsehit->height <<= 2;
+		    else
+		    {
+			corpsehit->height = info->height;
+			corpsehit->radius = info->radius;
+		    }
 		    corpsehit->flags = info->flags;
 		    corpsehit->health = info->spawnhealth;
 		    corpsehit->target = NULL;
