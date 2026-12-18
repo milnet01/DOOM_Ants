@@ -94,5 +94,14 @@ int main()
                  { "if(DEMO_KEEPS_1997_RULES)corpsehit->height<<=2;else{corpsehit->height=info->height;corpsehit->radius=info->radius;}" },
                  "C142: A_VileChase raises a corpse at its full size");
 
+    // C144: a pain elemental spawns no lost soul past a wall in normal play.
+    has_in_order(body_of("p_enemy.c", "A_PainShootSkull"),
+                 { "if(!DEMO_KEEPS_1997_RULES&&!P_SkullPathClear(actor,x,y,z))return;",
+                   "newmobj=P_SpawnMobj(x,y,z,MT_SKULL);" },
+                 "C144: A_PainShootSkull checks the path before it spawns the soul");
+    has_in_order(body_of("p_enemy.c", "PIT_SkullPathClear"),
+                 { "ML_TWOSIDED", "ML_BLOCKING|ML_BLOCKMONSTERS", "P_LineOpening(ld);" },
+                 "C144: a one-sided, blocking or too-small line stops the soul");
+
     return check_summary("enemy_rules");
 }

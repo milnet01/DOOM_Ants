@@ -29,6 +29,7 @@ rcsid[] __attribute__((used)) = "$Id: p_enemy.c,v 1.5 1997/02/03 22:45:11 b1 Exp
 #include <stdlib.h>
 
 #include "m_random.h"
+#include "m_bbox.h"
 #include "i_system.h"
 
 #include "doomdef.h"
@@ -1640,6 +1641,90 @@ void A_SkullAttack (mobj_t* actor)
 
 
 //
+// P_SkullPathClear
+// True when no wall stands between a pain elemental and the spot (x,y,z) it
+// spawns a lost soul at. A line blocks when it is one-sided, blocks monsters,
+// or its opening cannot take the soul at that height as P_TryMove judges a
+// step.
+//
+static fixed_t	skullfromx;
+static fixed_t	skullfromy;
+static fixed_t	skulltox;
+static fixed_t	skulltoy;
+static fixed_t	skullz;
+static fixed_t	skullbox[4];
+
+static boolean PIT_SkullPathClear (line_t* ld)
+{
+    divline_t	path;
+
+    if (skullbox[BOXRIGHT] < ld->bbox[BOXLEFT]
+	|| skullbox[BOXLEFT] > ld->bbox[BOXRIGHT]
+	|| skullbox[BOXTOP] < ld->bbox[BOXBOTTOM]
+	|| skullbox[BOXBOTTOM] > ld->bbox[BOXTOP])
+	return true;	// the path's box misses the line
+
+    if (P_PointOnLineSide (skullfromx, skullfromy, ld)
+	== P_PointOnLineSide (skulltox, skulltoy, ld))
+	return true;	// both ends of the path on one side
+
+    path.x = skullfromx;
+    path.y = skullfromy;
+    path.dx = skulltox - skullfromx;
+    path.dy = skulltoy - skullfromy;
+    if (P_PointOnDivlineSide (ld->v1->x, ld->v1->y, &path)
+	== P_PointOnDivlineSide (ld->v2->x, ld->v2->y, &path))
+	return true;	// the line ends short of the path
+
+    if (!(ld->flags & ML_TWOSIDED)
+	|| (ld->flags & (ML_BLOCKING|ML_BLOCKMONSTERS)))
+	return false;
+
+    P_LineOpening (ld);
+    return opentop - skullz >= mobjinfo[MT_SKULL].height
+	&& openbottom - skullz <= 24*FRACUNIT;
+}
+
+static boolean
+P_SkullPathClear
+( mobj_t*	actor,
+  fixed_t	x,
+  fixed_t	y,
+  fixed_t	z )
+{
+    int		xl;
+    int		xh;
+    int		yl;
+    int		yh;
+    int		bx;
+    int		by;
+
+    skullfromx = actor->x;
+    skullfromy = actor->y;
+    skulltox = x;
+    skulltoy = y;
+    skullz = z;
+    skullbox[BOXLEFT] = x < actor->x ? x : actor->x;
+    skullbox[BOXRIGHT] = x < actor->x ? actor->x : x;
+    skullbox[BOXBOTTOM] = y < actor->y ? y : actor->y;
+    skullbox[BOXTOP] = y < actor->y ? actor->y : y;
+
+    xl = (skullbox[BOXLEFT] - bmaporgx)>>MAPBLOCKSHIFT;
+    xh = (skullbox[BOXRIGHT] - bmaporgx)>>MAPBLOCKSHIFT;
+    yl = (skullbox[BOXBOTTOM] - bmaporgy)>>MAPBLOCKSHIFT;
+    yh = (skullbox[BOXTOP] - bmaporgy)>>MAPBLOCKSHIFT;
+
+    validcount++;
+    for (bx=xl ; bx<=xh ; bx++)
+	for (by=yl ; by<=yh ; by++)
+	    if (!P_BlockLinesIterator (bx, by, PIT_SkullPathClear))
+		return false;
+
+    return true;
+}
+
+
+//
 // A_PainShootSkull
 // Spawn a lost soul and launch it at the target
 //
@@ -1691,7 +1776,12 @@ A_PainShootSkull
     x = actor->x + FixedMul (prestep, finecosine[an]);
     y = actor->y + FixedMul (prestep, finesine[an]);
     z = actor->z + 8*FRACUNIT;
-		
+
+    // P_TryMove below tests only the spot, so a wall thinner than prestep
+    // let the soul spawn on its far side; a demo keeps that.
+    if (!DEMO_KEEPS_1997_RULES && !P_SkullPathClear (actor, x, y, z))
+	return;
+
     newmobj = P_SpawnMobj (x , y, z, MT_SKULL);
 
     // Check for movements.
