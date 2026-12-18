@@ -2095,6 +2095,12 @@ void A_BrainSpit (mobj_t*	mo)
     newmobj->reactiontime =
 	((targ->y - mo->y)/newmobj->momy) / newmobj->state->tics;
 
+    // A target close to the spitter in y gives 0 or less here; A_SpawnFly's
+    // countdown then steps past 0 and the cube never arrives. It arrives at
+    // its next count instead; a demo keeps id's count.
+    if (!DEMO_KEEPS_1997_RULES && newmobj->reactiontime < 1)
+	newmobj->reactiontime = 1;
+
     S_StartSound(NULL, sfx_bospit);
 }
 

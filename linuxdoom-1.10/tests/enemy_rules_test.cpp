@@ -45,5 +45,12 @@ int main()
                  { "actor->angle&=(7u<<29);", "delta=actor->angle-((angle_t)actor->movedir<<29);" },
                  "R59: A_Chase's 45-degree turn shifts unsigned values");
 
+    // R56: a cube whose flight count comes out 0 or less arrives at its next
+    // count in normal play; a demo keeps id's count.
+    has_in_order(body_of("p_enemy.c", "A_BrainSpit"),
+                 { "newmobj->reactiontime=((targ->y-mo->y)/newmobj->momy)/newmobj->state->tics;",
+                   "if(!DEMO_KEEPS_1997_RULES&&newmobj->reactiontime<1)newmobj->reactiontime=1;" },
+                 "R56: A_BrainSpit gives a cube at least one tic count of flight");
+
     return check_summary("enemy_rules");
 }
