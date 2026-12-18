@@ -28,7 +28,8 @@ harness relies on:
   and the last line lists each one that failed. A test that runs past
   `TEST_TIMEOUT` seconds (Makefile) is stopped and counted as failed.
 - **A test that reads engine or shader source uses `tests/scrape_util.h`.** It
-  blanks comments before the search, so a commented-out call is not a use. It
+  blanks comments and `#if 0` branches before the search, so a commented-out
+  call is not a use. It
   also counts a file that will not open as a failure. Anchor each check on the
   use itself, such as the assignment or the call inside the named function, not
   on the name anywhere in the file. Nothing checks that a new scrape test
