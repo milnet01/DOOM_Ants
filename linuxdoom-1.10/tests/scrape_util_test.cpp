@@ -62,6 +62,16 @@ int main()
     // scrape_call_pos matches the whole token only.
     check(scrape_call_pos("xf(1); f (2);", "f") == 7, "scrape_call_pos skips a longer name that ends in it");
 
+    // A function defined once per #ifdef branch: checking only the first body would
+    // pass a scrape the second branch fails, so a second definition is a failure.
+    std::printf("  (the next line, a FAIL for two definitions of f, is expected)\n");
+    const int beforeTwo = g_failures;
+    const std::string twoDefs = scrape_strip_comments("#ifdef A\nvoid f() { a(); }\n#else\nvoid f() { b(); }\n#endif\n");
+    const bool foundFirst = scrape_body_of(twoDefs, "f", &body) && body == " a(); ";
+    const bool flagged = g_failures == beforeTwo + 1;
+    g_failures = beforeTwo;
+    check(foundFirst && flagged, "scrape_body_of counts a second definition of the name as a failure");
+
     // A file that cannot be opened is a failure, never an empty pass.
     std::printf("  (the next line, a FAIL for no_such_file.c, is expected)\n");
     const int before = g_failures;

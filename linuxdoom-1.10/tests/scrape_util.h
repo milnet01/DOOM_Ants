@@ -137,13 +137,14 @@ static std::string scrape_blank(const std::string& s, bool literals)
     return i;
 }
 
-// Body (between the braces) of the DEFINITION of `name`: the occurrence whose next
-// token is '(' and whose parameter list is followed by '{'. A call or a prototype does
-// not match. Search stripped text.
-[[maybe_unused]] static bool scrape_body_of(const std::string& src, const char* name, std::string* body)
+// Braces of the first DEFINITION of `name` at or after `from`: the occurrence whose
+// next token is '(' and whose parameter list is followed by '{'. A call or a prototype
+// does not match. *open and *close are the two braces.
+static bool scrape_def_braces(const std::string& src, const char* name, size_t from,
+                              size_t* open, size_t* close)
 {
     const std::string key(name);
-    size_t at = 0;
+    size_t at = from;
     while ((at = src.find(key, at)) != std::string::npos)
     {
         const size_t end = at + key.size();
@@ -161,16 +162,32 @@ static std::string scrape_blank(const std::string& s, bool literals)
         }
         i = scrape_skipws(src, i);
         if (i >= src.size() || src[i] != '{') continue;
-        const size_t open = i;
+        *open = i;
         depth = 0;
         for (; i < src.size(); i++)
         {
             if (src[i] == '{') depth++;
-            else if (src[i] == '}' && --depth == 0)
-            { *body = src.substr(open + 1, i - open - 1); return true; }
+            else if (src[i] == '}' && --depth == 0) { *close = i; return true; }
         }
     }
     return false;
+}
+
+// Body (between the braces) of the DEFINITION of `name`; search stripped text. A
+// second definition (one per #ifdef branch, say) is a failure: only the first body
+// would be checked, so a scrape could pass while the other branch breaks it.
+[[maybe_unused]] static bool scrape_body_of(const std::string& src, const char* name, std::string* body)
+{
+    size_t open, close;
+    if (!scrape_def_braces(src, name, 0, &open, &close)) return false;
+    *body = src.substr(open + 1, close - open - 1);
+    size_t open2, close2;
+    if (scrape_def_braces(src, name, close + 1, &open2, &close2))
+    {
+        std::printf("  FAIL: %s is defined more than once; a scrape reads only the first body\n", name);
+        g_failures++;
+    }
+    return true;
 }
 
 // Position of `name` followed by '(' as a whole token at or after `from`, or npos.
