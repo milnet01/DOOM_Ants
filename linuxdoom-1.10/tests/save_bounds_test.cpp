@@ -121,10 +121,13 @@ struct GrowingWriter {
 
     explicit GrowingWriter(size_t capacity)
     {
-        base = p = (unsigned char*)malloc(capacity);
-        max = base + capacity;
+        base = p = max = (unsigned char*)malloc(capacity);
+        if (base) max = base + capacity;
+        else ok = false;
     }
     ~GrowingWriter() { free(base); }
+    GrowingWriter(const GrowingWriter&) = delete;
+    GrowingWriter& operator=(const GrowingWriter&) = delete;
 
     void room_padded(size_t pad, size_t count)
     {
