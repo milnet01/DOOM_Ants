@@ -466,10 +466,6 @@ R_StoreWallRange
     angle_t		distangle, offsetangle;
     fixed_t		vtop;
 
-    // don't overflow and crash
-    if (ds_p == &drawsegs[MAXDRAWSEGS])
-	return;		
-		
 #ifdef RANGECHECK
     if (start >=viewwidth || start > stop)
 	I_Error ("Bad R_RenderWallRange: %i to %i", start , stop);
@@ -485,6 +481,10 @@ R_StoreWallRange
     // visible linedef is now flagged; skip all drawing. ds_p has not advanced
     // yet, so no drawseg leaks (DOOM-0064).
     if (rb_mapmarkonly)
+	return;
+
+    // don't overflow and crash; the wall is already on the automap
+    if (ds_p == &drawsegs[MAXDRAWSEGS])
 	return;
 
     // calculate rw_distance for scale calculation
