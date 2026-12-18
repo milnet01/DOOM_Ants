@@ -202,7 +202,6 @@ EV_DoCeiling
 	sec = &sectors[secnum];
 	
 	// new ceiling thinker
-	rtn = 1;
 	ceiling = P_SpawnSectorThinker (sizeof(*ceiling), sec, (actionf_p1) T_MoveCeiling);
 	ceiling->sector = sec;
 	ceiling->crush = false;
@@ -241,9 +240,10 @@ EV_DoCeiling
 	ceiling->tag = sec->tag;
 	ceiling->type = type;
 	// DOOM-0672: a declined ceiling moves nothing, so it must not count as
-	// activated, or the switch flips with no effect.
-	if (!P_AddActiveCeiling(ceiling))
-	    rtn = 0;
+	// activated, or the switch flips with no effect. One that moved still
+	// counts when a later sector is declined.
+	if (P_AddActiveCeiling(ceiling))
+	    rtn = 1;
     }
     return rtn;
 }
