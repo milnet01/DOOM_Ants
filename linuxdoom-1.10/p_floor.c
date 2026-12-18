@@ -387,6 +387,11 @@ EV_DoFloor
 				  textureheight[side->bottomtexture];
 		  }
 	      }
+	      // No two-sided line leaves minsize at MAXINT, and the sum wraps:
+	      // id's floor jumped to a far height, which demos keep. Normal
+	      // play leaves the floor where it is.
+	      if (minsize == MAXINT && !DEMO_KEEPS_1997_RULES)
+		  minsize = 0;
 	      floor->floordestheight =
 		  floor->sector->floorheight + minsize;
 	  }

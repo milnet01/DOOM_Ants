@@ -205,6 +205,37 @@ static void test_donut ()
     }
 }
 
+// ---- EV_DoFloor: raiseToTexture with no two-sided line ----
+static void test_raise_to_texture ()
+{
+    for (int demo = 0; demo < 2; demo++)
+    {
+	line_t	trigger = {};
+
+	new_map (1, 1);
+	join (0, 0, -1, false);
+	sectors[0].tag = 1;
+	sectors[0].floorheight = 64 * FRACUNIT;
+	finish_map ();
+	set_mode (demo);
+	trigger.tag = 1;
+	EV_DoFloor (&trigger, raiseToTexture);
+	floormove_t* f = (floormove_t*) sectors[0].specialdata;
+	if (!f)
+	{
+	    check (false, "raiseToTexture spawned a floor mover");
+	    continue;
+	}
+	if (demo)
+	    check_eq_int (f->floordestheight,
+			  (fixed_t) ((unsigned) (64 * FRACUNIT) + (unsigned) MAXINT),
+			  "a demo's raiseToTexture with no lower texture wraps, as in 1997");
+	else
+	    check_eq_int (f->floordestheight, 64 * FRACUNIT,
+			  "normal play's raiseToTexture with no lower texture stays put");
+    }
+}
+
 // ---- EV_DoFloor: lowerAndChange's loop bound ----
 // Sector 0's first neighbour (sector 1) has one line; the neighbour at the
 // destination height (sector 2) is reached through sector 0's second line.
@@ -323,6 +354,7 @@ int main ()
 {
     textureheight = (fixed_t*) std::calloc (1, sizeof (fixed_t));
     test_donut ();
+    test_raise_to_texture ();
     test_lower_and_change ();
     test_busy_door ();
     return check_summary ("sector_specials_rules_test");
