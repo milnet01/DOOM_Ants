@@ -42,5 +42,11 @@ int main()
     body_has("UploadSeepField", "x[6]=0.0f;x[7]=0.0f;", false,
              "C15: UploadSeepField zeroes SeepXform.neeAddr");
 
+    // C25: packed art refused for want of BC support is logged (DOOM-0632 spec § 3).
+    body_has("LoadHdMaterials", "if(RB_HdPackFormatBlock(e->format)&&!g.bcSupported)needBc++;",
+             false, "C25: a block-compressed entry on a card without BC is counted");
+    body_has("LoadHdMaterials", "if(needBc)printf(", false,
+             "C25: the count of BC-refused pictures is logged");
+
     return check_summary("vk_resources_wiring");
 }

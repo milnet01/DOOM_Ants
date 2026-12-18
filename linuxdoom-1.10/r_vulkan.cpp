@@ -7958,7 +7958,7 @@ static bool LoadHdMaterials(bool usePack)
     // The pack's entry for a picture when the loader may use it (spec § 4.4 Probe), else
     // null and the picture takes its PNG. An entry whose PNG is present with another length
     // or date is stale: the edited PNG wins (INV-4).
-    int stale = 0;
+    int stale = 0, needBc = 0;
     auto packEntry = [&](const char* rel, const char* full, bool srgb) -> const rb_hdpack_entry_t* {
         const rb_hdpack_entry_t* e = pack.f ? RB_HdPackFind(&pack.index, rel) : nullptr;
         if (!e) return nullptr;
@@ -7967,6 +7967,7 @@ static bool LoadHdMaterials(bool usePack)
         const uint64_t bytes = png ? (uint64_t)st.st_size : 0;
         const int64_t  mtime = png ? (int64_t)st.st_mtime : 0;
         if (png && (bytes != e->srcBytes || mtime != e->srcMtime)) stale++;
+        if (RB_HdPackFormatBlock(e->format) && !g.bcSupported) needBc++;
         return RB_HdPackUsable(&pack.index, e, srgb, g.bcSupported, RB_HDPACK_CODECS,
                                png, bytes, mtime) ? e : nullptr;
     };
@@ -8136,6 +8137,10 @@ static bool LoadHdMaterials(bool usePack)
     if (stale)
         printf("DOOM-0632: %d picture(s) changed since %s was baked - those load from PNGs.\n",
                stale, RB_HDPACK_NAME);
+    // Spec § 3: a card without block compression is logged, not silent.
+    if (needBc)
+        printf("DOOM-0632: this GPU cannot sample block-compressed textures - %d packed "
+               "picture(s) load from PNGs, or paletted art where there is no PNG.\n", needBc);
 
     // 5. Budget: drop lowest-traffic over the ceiling; returns kept ids in upload order.
     int wanted = 0;
