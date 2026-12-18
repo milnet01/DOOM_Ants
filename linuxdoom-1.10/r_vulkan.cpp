@@ -13943,7 +13943,7 @@ static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
     // DOOM-0378: DIRECT's alpha is the packed view depth (mesh.frag), so the clear
     // writes the far/sky tag. 1.0 read as a surface one unit from the eye and ringed
     // real geometry with occlusion wherever nothing had drawn.
-    clears[1].color = { { 0.0f, 0.0f, 0.0f, 100000.0f } }; // DIRECT (additive) starts at black
+    clears[1].color = { { 0.0f, 0.0f, 0.0f, 60000.0f } }; // DIRECT (additive) starts at black
     clears[2].depthStencil = { 1.0f, 0 };
 
     VkRenderPassBeginInfo rp = {};

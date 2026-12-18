@@ -98,7 +98,7 @@ void main()
         float peak = max(pk.r, max(pk.g, pk.b));
         float w    = bloomKneeQuadratic(peak, pc.threshold, pc.knee);
         // DOOM-0331 INV-9: the sky never generates bloom. mesh.frag writes it at depth
-        // 100000 with no ambient (ssao.frag skips it the same way); without this test
+        // VIEWZ_SKY with no ambient (ssao.frag skips it the same way); without this test
         // chainScale could lift its palette colour past a ramp start. Generation only: the
         // combine has no sky test, so a lamp's halo still bleeds onto the backdrop.
         if (sp.viewZ >= VIEWZ_SKY_MIN)

@@ -545,10 +545,10 @@ int main()
                         parts.push_back(flat.substr(st, c - st));
                         st = c + 1;
                     }
-                    ok = parts.size() == 4 && parts[3] == "100000.0f";
+                    ok = parts.size() == 4 && parts[3] == "60000.0f";
                 }
                 check(found, "DOOM-0378: found the `clears[1].color = { ... }` initialiser in r_vulkan.cpp");
-                check(found && ok, "DOOM-0378: the DIRECT target clears to alpha 100000.0f (far/sky tag), not 1.0f");
+                check(found && ok, "DOOM-0378: the DIRECT target clears to alpha 60000.0f (far/sky tag), not 1.0f");
             }
         }
 

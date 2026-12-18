@@ -202,7 +202,7 @@ int main()
     // chainScale happened to be. Generation only: INV-9 keeps the COMBINE free of any
     // sky test, so a lamp beside a sky edge still bleeds its halo onto the backdrop.
     const std::string vdq = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/view_depth.glsl"));
-    check(has(vdq, "const float VIEWZ_SKY = 100000.0;") && has(vdq, "const float VIEWZ_SKY_MIN = 50000.0;"),
+    check(has(vdq, "const float VIEWZ_SKY = 60000.0;") && has(vdq, "const float VIEWZ_SKY_MIN = 50000.0;"),
           "the sky's tag is past the readers' far guard");
     check(has(exq, "sp.viewZ >= VIEWZ_SKY_MIN"),
           "the raster extract tests the sky's far depth before generating");

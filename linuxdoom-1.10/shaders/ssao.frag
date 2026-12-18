@@ -44,7 +44,7 @@ const vec3 KERN[KERNEL] = vec3[KERNEL](
 // Forward-distance linear depth at a frame uv (uv in [0,1] over the whole frame; the world
 // only filled the [0,uvScale] corner of the target, so scale into it).
 // An exact texel read, never a filtered one (DOOM-0408): the channel carries sentinels
-// -- sky +100000, sprites negative -- and a bilinear blend of a sentinel with a real
+// -- sky VIEWZ_SKY, sprites negative -- and a bilinear blend of a sentinel with a real
 // depth is neither. A sprite edge blended with the wall behind it reads as a small
 // positive depth, i.e. a near occluder: the very black halo the negative tag prevents.
 float sampleZ(vec2 uv)

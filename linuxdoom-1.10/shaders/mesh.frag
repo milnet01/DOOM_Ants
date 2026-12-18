@@ -416,7 +416,7 @@ void main()
             discard;
         // The pipeline writes alpha alone, blended by MAX (r_vulkan.cpp), so the mark
         // (2 + phase) beats any alpha behind it, and the -1.0 leaves the depth tag behind
-        // it in place: the sky keeps 100000, so invulnerability does not invert it.
+        // it in place: the sky keeps VIEWZ_SKY, so invulnerability does not invert it.
         outAmbient = vec4(0.0, 0.0, 0.0, 2.0 + float(shadow.flags.w % 64u) / 64.0);
         outDirect  = vec4(0.0, 0.0, 0.0, -1.0);
         return;
@@ -664,13 +664,13 @@ void main()
     // are grounded by blob shadows (L2d) instead, so they must not take part in SSAO at all.
     // Mark them by NEGATING the packed depth: ssao.frag treats a negative sample as "skip"
     // (neither receiver nor occluder). The tags are formulas/view_depth.glsl's: sky VIEWZ_SKY,
-    // world [1, ∞), world sprites (-∞, VIEWZ_SPRITE_MAX], the weapon VIEWZ_WEAPON.
+    // world [1, VIEWZ_WORLD_MAX], world sprites [-VIEWZ_WORLD_MAX, VIEWZ_SPRITE_MAX], the weapon VIEWZ_WEAPON.
     vec3  vfwd  = vec3(cos(pc.yaw), sin(pc.yaw), 0.0);
     float viewZ;
     if ((vFlags & FLAG_PSPRITE) != 0)
         viewZ = VIEWZ_WEAPON;
     else {
-        float d = max(dot(vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ), vfwd), 1.0);
+        float d = clamp(dot(vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ), vfwd), 1.0, VIEWZ_WORLD_MAX);
         viewZ = ((vFlags & FLAG_SPRITE) != 0) ? -d : d;   // sprites: negative = SSAO ignores
     }
     outAmbient = vec4(ambient, 1.0);
