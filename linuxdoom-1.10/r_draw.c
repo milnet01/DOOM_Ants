@@ -185,7 +185,8 @@ void R_DrawColumnLow (void)
 	return; 
 				 
 #ifdef RANGECHECK 
-    if ((unsigned)dc_x >= SCREENWIDTH
+    // dc_x is in half-width columns: its pair is 2*dc_x and 2*dc_x+1.
+    if ((unsigned)dc_x >= SCREENWIDTH/2
 	|| dc_yl < 0
 	|| dc_yh >= SCREENHEIGHT)
     {
@@ -560,9 +561,10 @@ void R_DrawSpanLow (void)
     int			spot; 
 	 
 #ifdef RANGECHECK 
+    // ds_x1 and ds_x2 are in half-width columns, as in R_DrawColumnLow.
     if (ds_x2 < ds_x1
 	|| ds_x1<0
-	|| ds_x2>=SCREENWIDTH  
+	|| ds_x2>=SCREENWIDTH/2
 	|| (unsigned)ds_y>=SCREENHEIGHT)
     {
 	I_Error( "R_DrawSpanLow: %i to %i at %i",

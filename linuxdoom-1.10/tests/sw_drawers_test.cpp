@@ -2,10 +2,13 @@
 //
 // Single-TU include of r_draw.c: the real R_DrawSpanLow and R_DrawColumnLow
 // draw into a small frame with guard bytes around it.
-//   R_DrawSpanLow writes exactly two pixels per span column, from 2*ds_x1
+//   1. R_DrawSpanLow writes exactly two pixels per span column, from 2*ds_x1
 //      to 2*ds_x2+1, and leaves the globals ds_x1 and ds_x2 as it found them.
 //      It took its count after doubling them, so it wrote 4(x2-x1)+2 bytes
 //      where 2(x2-x1)+2 was right, running past the span's end.
+//   2. The range checks of both low-detail drawers refuse a column whose
+//      doubled pair would be at or past SCREENWIDTH: they tested the halved
+//      coordinate against the full width.
 #include "check_util.h"
 
 #include <cstdio>
@@ -106,6 +109,22 @@ long long pixels (int from, int to)
     return m;
 }
 
+bool span_refused (int x1, int x2)
+{
+    reset_frame ();
+    ds_y = 1; ds_x1 = x1; ds_x2 = x2;
+    try { R_DrawSpanLow (); } catch (const range_error&) { return true; }
+    return false;
+}
+
+bool column_refused (int x)
+{
+    reset_frame ();
+    dc_x = x; dc_yl = 0; dc_yh = 1;
+    try { R_DrawColumnLow (); } catch (const range_error&) { return true; }
+    return false;
+}
+
 } // namespace
 
 int main ()
@@ -120,6 +139,7 @@ int main ()
     dc_iscale = FRACUNIT;
     dc_texturemid = 0;
 
+    // ---- 1. R_DrawSpanLow's width ----
     ds_y = 1; ds_x1 = 3; ds_x2 = 6;
     R_DrawSpanLow ();
     check (drawn_in_row (1) == pixels (6, 13),
@@ -136,6 +156,12 @@ int main ()
     ds_y = 3; ds_x1 = 0; ds_x2 = kW / 2 - 1;
     R_DrawSpanLow ();
     check (drawn_in_row (3) == pixels (0, kW - 1), "the widest low-detail span fills the row exactly");
+
+    // ---- 2. The range checks bound the doubled pair ----
+    check (!span_refused (0, kW / 2 - 1), "R_DrawSpanLow admits a span ending at the last pair");
+    check (span_refused (0, kW / 2), "R_DrawSpanLow refuses a span whose pair is past SCREENWIDTH");
+    check (!column_refused (kW / 2 - 1), "R_DrawColumnLow admits the last pair's column");
+    check (column_refused (kW / 2), "R_DrawColumnLow refuses a column whose pair is past SCREENWIDTH");
 
     return check_summary ("sw_drawers_test");
 }
