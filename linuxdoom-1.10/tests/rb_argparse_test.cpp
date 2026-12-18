@@ -103,6 +103,12 @@ void case_int_well_formed_accepted()
     out = kIntSentinel;
     check(RB_ParseIntArg("2147483647", &out) == 1, "INV-1: INT_MAX is accepted");
     check_eq_int(out, 2147483647, "INV-1: \"2147483647\" parses to INT_MAX");
+
+    // Surrounding space, as a shell passes a quoted " 3 ": strtol skips the
+    // leading space and the parser skips the trailing one.
+    out = kIntSentinel;
+    check(RB_ParseIntArg(" 3 ", &out) == 1, "INV-1: \" 3 \" is accepted");
+    check_eq_int(out, 3, "INV-1: \" 3 \" parses to 3");
 }
 
 // The headline case: exactly the failure mode the bug report names. A typo'd
@@ -160,6 +166,11 @@ void case_float_well_formed_accepted()
     out = kFloatSentinel;
     check(RB_ParseFloatArg("1e-999", &out) == 1, "INV-3: underflowing \"1e-999\" is accepted");
     check_eq_float(out, 0.0f, "INV-3: \"1e-999\" parses to 0.0");
+
+    // Surrounding space, as a shell passes a quoted " 3 ".
+    out = kFloatSentinel;
+    check(RB_ParseFloatArg(" 3 ", &out) == 1, "INV-3: \" 3 \" is accepted");
+    check_eq_float(out, 3.0f, "INV-3: \" 3 \" parses to 3.0");
 }
 
 // The other headline case: a typo'd -rippletime value must not silently become
