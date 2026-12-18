@@ -13431,13 +13431,23 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: security.
   Source: review.
 
-- 📋 [DOOM-0756] **Full review 2 batch 2: high-severity bugs.**
+- ✅ [DOOM-0756] **Full review 2 batch 2: high-severity bugs.**
   Review type: Codebase.
   Batch 2 of 42. 2 findings. HIGH bugs next.
     - g_game.c:1635 — fast-monster tic halving is transition-keyed; load/-fast/demos stack it to 0 tics an… (HIGH)
     - i_net.c:30 — On Windows the i_net.c EWOULDBLOCK test misses WSAEWOULDBLOCK (mingw errno.h defines… (HIGH)
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 2, local only).
+  Resolved (2026-12-18): both fixed. G_InitNew now halves the Demon's
+  tics only when they are not already halved (FastMonstersStep in
+  fast_monsters.h), so -fast loads, Nightmare reloads and fast demos
+  cannot stack the halving to 0 tics. PacketGet asks net_errno.h which
+  recvfrom failures mean "no packet": WSAEWOULDBLOCK, WSAEMSGSIZE and
+  WSAECONNRESET on Windows (a compile-time check holds them to
+  winsock2.h), EAGAIN and EWOULDBLOCK elsewhere. Tests: fast_monsters_test
+  and net_errno_test (both new), seen red, then green; each part of each
+  fix removed in turn turns a test red. make test green; Windows syntax
+  check passes.
   **Layman:** Two serious bugs a player can hit; fixing them first.
   Kind: review-fix.
   Source: review.

@@ -198,6 +198,16 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Loading a game with -fast no longer freezes it** (DOOM-0756)
+  With -fast, every load sped the Demons up again, until their walk
+  took no time at all and the game locked up. Nightmare saves now load
+  with fast monsters, and a game after a fast demo is back to normal speed.
+
+- **Network games run on Windows** (DOOM-0756)
+  On Windows a network game quit with an error the first time no
+  packet was waiting. A too-large packet from any computer, or a player
+  not yet listening, no longer ends the game either.
+
 - **The armour bonus's green eyes light the floor around it** (DOOM-0323, DOOM-0114)
   In Solid's ray-traced and rasterised views, each armour bonus now
   casts a small green pool while its eyes pulse bright, and none while

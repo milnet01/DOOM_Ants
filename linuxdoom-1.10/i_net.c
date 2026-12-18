@@ -41,9 +41,14 @@ rcsid[] __attribute__((used)) = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp 
 #include <ws2tcpip.h>
 #undef boolean
 #define socket_errno        WSAGetLastError()
-#ifndef EWOULDBLOCK
-#define EWOULDBLOCK         WSAEWOULDBLOCK
-#endif
+// DOOM-0756: not EWOULDBLOCK -- mingw's errno.h defines it as the CRT's 140,
+// while Winsock reports WSAEWOULDBLOCK (10035). net_errno.h says why.
+#define NET_RECV_NO_PACKET(err)	NetRecvNoPacketWinsock (err)
+#include "net_errno.h"
+_Static_assert (NET_WSAEWOULDBLOCK == WSAEWOULDBLOCK
+		&& NET_WSAEMSGSIZE == WSAEMSGSIZE
+		&& NET_WSAECONNRESET == WSAECONNRESET,
+		"net_errno.h's Winsock codes match winsock2.h");
 #ifndef IPPORT_USERRESERVED         // BSD netinet/in.h has this; Winsock doesn't
 #define IPPORT_USERRESERVED 5000
 #endif
@@ -55,13 +60,15 @@ rcsid[] __attribute__((used)) = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp 
 #include <netdb.h>
 #include <sys/ioctl.h>
 #define socket_errno        errno
+#define NET_RECV_NO_PACKET(err)	NetRecvNoPacketPosix (err)
+#include "net_errno.h"
 #endif
 
 #include <stddef.h>		// offsetof, for the packet-length check
 
 // DOOM-0404: describe the error the SOCKET call reported, not errno.
 //
-// The EWOULDBLOCK test in PacketGet was already Winsock-aware (socket_errno),
+// The no-packet test in PacketGet was already Winsock-aware (socket_errno),
 // but every message beside it read strerror(errno). Winsock does not set errno,
 // so on Windows those printed whatever unrelated value the CRT happened to hold
 // -- a network failure reporting itself as "No such file or directory", or as
@@ -217,7 +224,7 @@ void PacketGet (void)
 			 , (struct sockaddr *)&fromaddress, &fromlen );
     if (received == -1 )
     {
-	if (socket_errno != EWOULDBLOCK)
+	if (!NET_RECV_NO_PACKET (socket_errno))
 	    I_Error ("GetPacket: %s", socket_strerror(socket_errno));
 	doomcom->remotenode = -1;		// no packet
 	return;
