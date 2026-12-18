@@ -573,14 +573,9 @@ void R_DrawSpanLow (void)
     xfrac = ds_xfrac; 
     yfrac = ds_yfrac; 
 
-    // Blocky mode, need to multiply by 2. This doubles the GLOBALS ds_x1 and
-    // ds_x2; harmless today, as R_MapPlane sets both before every call.
-    ds_x1 <<= 1;
-    ds_x2 <<= 1;
-    
-    dest = ylookup[ds_y] + columnofs[ds_x1];
-  
-    
+    // Blocky mode: each span column is two pixels wide. Start at the doubled
+    // x, but count the span's own columns: each pass below writes a pair.
+    dest = ylookup[ds_y] + columnofs[ds_x1<<1];
     count = ds_x2 - ds_x1; 
     do 
     { 
