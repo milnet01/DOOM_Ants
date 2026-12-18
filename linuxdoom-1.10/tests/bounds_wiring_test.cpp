@@ -29,10 +29,10 @@
 // DOOM-0389: pathtrace.comp's primaryHitSurface takes the emission weight before
 // applyGrime darkens the albedo, and nowhere else.
 //
-// Not caught: a call that exists in the right place but whose result is
-// discarded (INV-1 checks only that AtlasRowsFit precedes the calloc; INV-3 does
-// hold that LevelBspIsTree's false verdict is the one that reaches I_Error). The unit tests hold the decision;
-// this holds that the decision is consulted.
+// A call whose result is discarded is caught too: verdict_refuses holds that
+// each reader's bounds call is the negated test of an if whose branch refuses
+// (INV-3 holds the same for LevelBspIsTree's I_Error). The unit tests hold the
+// decision; this holds that the decision is consulted and obeyed.
 //
 // It also holds DOOM-0432's wiring clauses (INV-3, INV-4's wiring half, INV-6
 // to INV-10): every patch reader asks W_PatchOk / W_PatchLumpOk before it
@@ -170,9 +170,60 @@ static size_t whole_tok(const std::string& s, const char* name)
     return std::string::npos;
 }
 
+// The call at `c` must be the negated test of an if whose branch refuses:
+// `if (... !CALL (...) ...) return;`, or continue, break, goto or I_Error, or a
+// braced branch holding one. A verdict that is stored, discarded or joined to
+// another test with && does not count.
+static bool verdict_refuses(const std::string& body, size_t c)
+{
+    if (c == std::string::npos) return false;
+    size_t i = c;
+    while (i > 0 && std::isspace((unsigned char)body[i - 1])) i--;
+    if (i == 0 || body[i - 1] != '!') return false;
+    size_t open = std::string::npos;
+    int depth = 0;
+    for (size_t k = i - 1; k-- > 0;)
+    {
+        const char ch = body[k];
+        if (ch == ';' || ch == '{' || ch == '}') return false;
+        if (ch == ')') depth++;
+        else if (ch == '(' && depth-- == 0) { open = k; break; }
+    }
+    if (open == std::string::npos) return false;
+    size_t kw = open;
+    while (kw > 0 && std::isspace((unsigned char)body[kw - 1])) kw--;
+    if (kw < 2 || body.compare(kw - 2, 2, "if") != 0 || (kw > 2 && scrape_is_ident(body[kw - 3])))
+        return false;
+    size_t close = std::string::npos;
+    depth = 0;
+    for (size_t k = open; k < body.size(); k++)
+    {
+        if (body[k] == '(') depth++;
+        else if (body[k] == ')' && --depth == 0) { close = k; break; }
+    }
+    if (close == std::string::npos || body.substr(open, close - open).find("&&") != std::string::npos)
+        return false;
+    const size_t s = scrape_skipws(body, close + 1);
+    size_t e = body.find(';', s);
+    if (s < body.size() && body[s] == '{')
+    {
+        depth = 0;
+        for (e = s; e < body.size(); e++)
+        {
+            if (body[e] == '{') depth++;
+            else if (body[e] == '}' && --depth == 0) break;
+        }
+    }
+    const std::string branch = body.substr(s, e == std::string::npos ? std::string::npos : e - s);
+    for (const char* r : { "return", "continue", "break", "goto", "I_Error" })
+        if (whole_tok(branch, r) != std::string::npos) return true;
+    return false;
+}
+
 // DOOM-0432: `fn` in `src` must call `c1` (or `c2`, when given) before the first
-// `guard` in its body. A missing body, a missing call, a missing guard or a call
-// after the guard each FAIL, so an unwritten function reports rather than passes.
+// `guard` in its body, and a no from it must refuse. A missing body, a missing
+// call, a missing guard, a call after the guard or an ignored verdict each FAIL,
+// so an unwritten function reports rather than passes.
 static void reader_asks(const char* file, const std::string& src, const char* fn,
                         const char* c1, const char* c2, const char* guard, const char* what)
 {
@@ -197,6 +248,11 @@ static void reader_asks(const char* file, const std::string& src, const char* fn
         std::printf("  FAIL: %s: %s() reads \"%s\" before it asks %s\n", what, fn, guard, c1);
         g_failures++;
     }
+    if (!verdict_refuses(b, c))
+    {
+        std::printf("  FAIL: %s: %s() does not refuse when %s says no\n", what, fn, c1);
+        g_failures++;
+    }
 }
 
 int main()
@@ -218,6 +274,8 @@ int main()
     {
         require_call_before(b, "RB_BuildAtlas", "AtlasRowsFit", "calloc",
                             "INV-1: the running row total is checked before the atlas is allocated");
+        check(verdict_refuses(b, scrape_call_pos(b, "AtlasRowsFit")),
+              "INV-1: a row total AtlasRowsFit refuses stops the build");
     }
 
     // ---- INV-2 (F-B): every sprite header read is preceded by PatchHasHeader.
