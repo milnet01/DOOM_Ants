@@ -54,6 +54,7 @@
 #include "r_mesh.h"
 #include "sprite_flags.h"
 #include "seep_dist.h"   // DOOM-0536 a cell's distance to an opening
+#include "seep_index.h"  // DOOM-0760 openings grouped by sector, capped per sector
 #include "patch_bounds.h"
 #include "atlas_bounds.h"
 #include "wall_relief.h"   // DOOM-0541 real depth in a wall
@@ -1321,14 +1322,6 @@ int RB_SectorAtPoint(float x, float y)
 #define RB_SEEP_MAXDIM   256      // texture side cap; the cell size doubles until it fits
 #define RB_SEEP_CELL0    64.0f    // starting cell size (a DOOM flat's own 64x64 period)
 
-typedef struct
-{
-    float x, y;       // world midpoint of the opening
-    float x1, y1, x2, y2; // its ends, for a cell's distance to it (seep_dist.h)
-    int   secA, secB; // the two sectors it joins
-    float d;          // distance to outdoor air, filled by the search
-} rb_portal_t;
-
 // Lazy-deletion binary min-heap over portal indices. Lazy because a portal can be
 // pushed more than once as shorter routes to it turn up; the pop checks the entry
 // against the node's settled distance and drops it if it has been beaten.
@@ -1770,35 +1763,17 @@ static rb_portal_t* seep_collect_portals(int* np)
 static void seep_index_sectors(const rb_portal_t* portals, int np, int** secFirstOut,
                                int** secListOut)
 {
-    int* secFirst = (int*)calloc((size_t)numsectors + 1, sizeof(int));
+    int* secFirst = (int*)malloc(((size_t)numsectors + 1) * sizeof(int));
     int* secList  = (int*)malloc((size_t)(np * 2 > 0 ? np * 2 : 1) * sizeof(int));
-    int  i, j;
-    if (!secFirst || !secList)
+    int* fill     = (int*)malloc((size_t)(numsectors > 0 ? numsectors : 1) * sizeof(int));
+    int  dropped;
+    if (!secFirst || !secList || !fill)
         I_Error("RB_BuildSeepField: out of memory for the sector index");
-    for (i = 0; i < np; i++)
-    {
-        secFirst[portals[i].secA]++;
-        secFirst[portals[i].secB]++;
-    }
-    for (i = 0, j = 0; i < numsectors; i++)   // counts -> start offsets
-    {
-        int c = secFirst[i];
-        secFirst[i] = j;
-        j += c;
-    }
-    secFirst[numsectors] = j;
-    {
-        int* fill = (int*)malloc((size_t)(numsectors > 0 ? numsectors : 1) * sizeof(int));
-        if (!fill)
-            I_Error("RB_BuildSeepField: out of memory for the sector index");
-        memcpy(fill, secFirst, (size_t)numsectors * sizeof(int));
-        for (i = 0; i < np; i++)
-        {
-            secList[fill[portals[i].secA]++] = i;
-            secList[fill[portals[i].secB]++] = i;
-        }
-        free(fill);
-    }
+    dropped = RB_SeepIndexSectors(portals, np, numsectors, secFirst, secList, fill);
+    if (dropped)
+        printf("RB_BuildSeepField: %d openings past %d in one sector are left out of the seep.\n",
+               dropped, RB_SEEP_MAX_SECTOR_PORTALS);
+    free(fill);
     *secFirstOut = secFirst;
     *secListOut  = secList;
 }
