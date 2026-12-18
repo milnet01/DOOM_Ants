@@ -197,8 +197,10 @@ P_StartButton
 	    return;
 	}
     }
-    
-    I_Error("P_StartButton: no button slots left!");
+
+    // Every slot is timing another switch. How many are pressed at once is
+    // up to the map and the players, so do not quit the game over it: this
+    // switch keeps its flipped texture and is not timed back.
 }
 
 
