@@ -40,31 +40,6 @@ int main()
     check(PlayPalFits(0) == 0, "an empty PLAYPAL is refused");
     check(PlayPalFits(-1) == 0, "a negative length is refused");
 
-    // --- Per-selection form: the indices ST_doPaletteStuff actually picks. ---
-    // Palette 0 is the normal view; 1..8 are the pain reds; 9..12 the pickup
-    // golds; 13 the radiation suit. All must be reachable in a real lump.
-    check(PaletteIndexFits(0, kReal) != 0, "palette 0 (normal) is reachable");
-    check(PaletteIndexFits(8, kReal) != 0, "the last pain red is reachable");
-    check(PaletteIndexFits(12, kReal) != 0, "the last pickup gold is reachable");
-    check(PaletteIndexFits(13, kReal) != 0, "RADIATIONPAL is reachable");
-
-    // The index is bounded above independently of the lump, so a long lump does
-    // not make an out-of-range index legal.
-    check(PaletteIndexFits(PALETTE_COUNT, kReal * 4) == 0,
-	  "an index past the last palette is refused even in an oversized lump");
-    check(PaletteIndexFits(-1, kReal) == 0, "a negative palette index is refused");
-
-    // And within range, the lump still has to be long enough to hold it. This is
-    // the case the load-time gate exists to make impossible.
-    check(PaletteIndexFits(13, 768) == 0,
-	  "RADIATIONPAL is refused when the lump holds only palette 0");
-    check(PaletteIndexFits(0, 768) != 0,
-	  "palette 0 is still reachable in a single-palette lump");
-    check(PaletteIndexFits(1, 1536) != 0,
-	  "a palette ending exactly at the last byte is reachable");
-    check(PaletteIndexFits(1, 1535) == 0,
-	  "a palette one byte short of complete is refused");
-
     // --- COLORMAP: the light tables every reader indexes as 256-byte maps. ---
     // Both shipped IWADs carry 34 maps; the readers reach map 32 (INVERSECOLORMAP).
     const int kRealColormap = 34 * 256;

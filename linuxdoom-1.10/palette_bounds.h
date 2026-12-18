@@ -46,22 +46,6 @@ static inline int PlayPalFits (int lumplen)
     return lumplen >= PLAYPAL_MIN_BYTES;
 }
 
-// Is `palette` an index a caller may select, given a lump of `lumplen` bytes?
-//
-// PlayPalFits is the load-time gate and this is the per-selection form of the
-// same question. Kept together because the pair is what ties ST_doPaletteStuff's
-// index arithmetic to the length that was checked at load.
-static inline int PaletteIndexFits (int palette, int lumplen)
-{
-    if (palette < 0 || palette >= PALETTE_COUNT)
-	return 0;
-
-    // Guard the multiply's operand, not its product: palette is already bounded
-    // above, so this cannot overflow, and the comparison never forms a product
-    // larger than the lump.
-    return lumplen >= (palette + 1) * PALETTE_BYTES;
-}
-
 // COLORMAP, the light tables, has the same shape of problem: R_InitColormaps
 // read the lump into a block sized by the lump's own length, and every reader
 // indexes it as fixed-size 256-byte maps. R_InitLightTables hands out maps 0
