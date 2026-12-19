@@ -133,10 +133,6 @@ void main()
     vec2 scale = vec2(rdim) / vec2(ddim);
     vec2 rf    = (vec2(d) + 0.5) * scale - 0.5;
 
-    // Current sample: un-jitter (the primary ray was offset by pc.jitter render px,
-    // so the scene content of render pixel rf actually sits at rf - jitter).
-    vec3 cur_c = sampleColor(rf - pc.jitter.xy, rdim);
-
     // 3x3 neighbourhood colour AABB around the nearest render pixel — the clamp box
     // that keeps reprojected history from ghosting across edges / disocclusions.
     ivec2 ri = clamp(ivec2(floor(rf + 0.5)), ivec2(0), rdim - 1);
@@ -156,7 +152,6 @@ void main()
     // rounding cannot read as instability.
     float lumaNow = round(lsum / 9.0 * 255.0) / 255.0;
     float lumaStd = sqrt(max(lsq / 9.0 - (lsum / 9.0) * (lsum / 9.0), 0.0));
-    cur_c = clamp(cur_c, cmin, cmax);       // Catmull-Rom overshoot
 
     // Motion: where the surface under this DISPLAY pixel sat last frame, in display px.
     // The nearest render pixel's vector is applied at d itself, not at that render
@@ -170,16 +165,22 @@ void main()
     // A failed reprojection is written as exactly zero, which was never measured from
     // the jittered ray: it keeps history at d itself.
     vec2 mv    = imageLoad(inMotion, ri).xy;
-    if (mv.x > 0.5 * TAAU_SKY_MOTION) {
+    bool isSky = mv.x > 0.5 * TAAU_SKY_MOTION;
+
+    // Current sample, its Catmull-Rom overshoot clamped to the box. The primary ray was
+    // offset by pc.jitter render px, so the scene content of render pixel rf sits at
+    // rf - jitter; sky is drawn without the jitter, so it is read at rf. Read after mv,
+    // so a sky pixel loads only the sample it uses.
+    vec3 cur_c = clamp(sampleColor(isSky ? rf : rf - pc.jitter.xy, rdim), cmin, cmax);
+    if (isSky) {
         // DOOM-0609: sky. It has no surface to follow, and the tracer draws it by pixel,
         // without the jitter, so it is read where it is. History only softens the
         // crawl of a wall's jittered edge against it: always clamped, and half replaced
         // each frame, so a wall the edge has just uncovered is gone in a few frames.
         // With zero motion it took the still-pixel path below, which kept that wall.
-        vec3 sky = clamp(sampleColor(rf, rdim), cmin, cmax);
         vec3 h   = clamp(imageLoad(hist[prev], d).rgb, cmin, cmax);
-        vec3 o   = mix(h, sky, 0.5);
-        if (any(isnan(o)) || any(isinf(o))) o = sky;
+        vec3 o   = mix(h, cur_c, 0.5);
+        if (any(isnan(o)) || any(isinf(o))) o = cur_c;
         imageStore(hist[cur], d, vec4(o, lumaNow));
         if (pc.misc.w == 0u) imageStore(outColor, d, vec4(o, 1.0));
         return;
