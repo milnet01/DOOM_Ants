@@ -99,6 +99,8 @@ class Wad:
     def _load_pnames_textures(self):
         pn = self._lump("PNAMES")
         (npatches,) = struct.unpack_from("<i", pn, 0)
+        if not 0 <= npatches <= (len(pn) - 4) // 8:
+            raise ValueError("PNAMES declares %d patches in %d bytes" % (npatches, len(pn)))
         self.pnames = []
         for i in range(npatches):
             nm = pn[4 + i * 8:4 + i * 8 + 8].split(b"\0")[0].decode("ascii", "replace").upper()
@@ -109,11 +111,19 @@ class Wad:
                 continue
             t = self._lump(tlump)
             (numtex,) = struct.unpack_from("<i", t, 0)
+            if not 0 <= numtex <= (len(t) - 4) // 4:
+                raise ValueError("%s declares %d textures in %d bytes" % (tlump, numtex, len(t)))
             offsets = struct.unpack_from("<%di" % numtex, t, 4)
             for o in offsets:
+                # Negative would index from the lump's end in Python.
+                if not 0 <= o <= len(t) - 22:
+                    raise ValueError("%s has a texture at %d, outside its %d bytes" % (tlump, o, len(t)))
                 name = t[o:o + 8].split(b"\0")[0].decode("ascii", "replace").upper()
                 width, height = struct.unpack_from("<hh", t, o + 12)   # skip masked(int) at o+8
                 (patchcount,) = struct.unpack_from("<h", t, o + 20)    # skip columndirectory(int) at o+16
+                if not 0 <= patchcount <= (len(t) - o - 22) // 10:
+                    raise ValueError("%s texture %s declares %d patches past the lump's end"
+                                     % (tlump, name, patchcount))
                 patches = []
                 po = o + 22
                 for _ in range(patchcount):
@@ -405,7 +415,10 @@ def main():
     ap.add_argument("--dump", help="write <NAME>_dump.png of one texture/flat and exit (Stage-1 check)")
     args = ap.parse_args()
 
-    wad = Wad(args.wad)
+    try:
+        wad = Wad(args.wad)
+    except (OSError, KeyError, IndexError, ValueError, struct.error) as e:
+        sys.exit("pbr_derive: %s is not a usable IWAD: %s" % (args.wad, e))
 
     if args.dump:
         # Into --out (gitignored), not the working directory -- usually the repo
