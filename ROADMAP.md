@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=802 -->
+<!-- ants-roadmap-id-high-water: DOOM=804 -->
 
 # Roadmap
 
@@ -13816,7 +13816,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0766] **Full review 2 batch 12: bugs in the menus, HUD, automap and intermission.**
+- ✅ [DOOM-0766] **Full review 2 batch 12: bugs in the menus, HUD, automap and intermission.**
   Review type: Codebase.
   Batch 12 of 42. 11 findings. Bugs, by subsystem.
     - m_menu_save.c:401 — the savestring width cap `(SAVESTRINGSIZE-2)*8` checks the string's width before add…
@@ -13832,6 +13832,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - d_french.h:48 — d_french.h is incomplete (no E4/PHUSTR/THUSTR/P*TEXT/T*TEXT) and has a missing backs…
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 12, local only).
+  Done 2026-12-19 (17820b5..6247770): 11 fixed, 0 queued, 0 dismissed.
+  Fixed: R54, C164, C165, C166, R65, C172, C173, R91, C174, C175, C177. C166: rb_exposure, rb_sharpness, fpsCorner and rb_upscaler are clamped on load; mouse_sensitivity is not (players raise it past the slider's 9 in the config), so the slider now holds its value to 0..den before the multiply instead. C174 keeps id's loop during demo playback and recording (DEMO_KEEPS_1997_RULES). C177: the NIGHTMARE backslash was already fixed by DOOM-0764; dstrings.h now says a -DFRENCH build does not compile, and nothing was translated.
+  Gate: make 0 warnings, make test all passed, windows-smoke syntax, 68-map sweep, 10 demos; no per-tic A/B, as no playsim file changed.
   **Layman:** Bugs found in the menus, HUD, automap and intermission: wrong behaviour, crashes in rare cases, or leaks.
   Kind: review-fix.
   Source: review.
@@ -26489,6 +26492,32 @@ controls they expect to rebind.
   **Layman:** Today the game picks fullscreen or windowed only when it starts. This would add a key (and a menu row) to switch while playing.
   Kind: feature.
   Source: full review 2026-12-17, finding D15 (DOOM-0765).
+
+- 📋 [DOOM-0803] **Let the player redefine the keyboard keys and remap the controller buttons.**
+  A Controls menu listing each game action (move, turn, strafe, fire,
+  use, weapons, automap, flashlight, RT toggle, menu) with its key and
+  its controller button. Selecting a row waits for the next key or
+  button press and binds it; a reset-to-defaults row restores today's
+  layout. Bindings save to the config. DOOM-0038 shipped the gamepad
+  with a fixed layout and left in-menu rebinding for later. Taken after
+  the 2026-12-17 review fix batches (DOOM-0755..0796), per the user.
+  **Layman:** Add a Controls menu where you choose which key or controller button does each action, saved between games.
+  Kind: feature.
+  Source: user-request-2026-12-19.
+
+- 📋 [DOOM-0804] **Add a weapon wheel for the controller.**
+  Keyboard players pick any weapon at once with the number keys; on a
+  controller the D-pad only steps one weapon at a time (i_video.c, the
+  DOOM-0153 D-pad block feeding weaponcycle). While a button is held,
+  show the owned weapons in a ring; the stick picks one, releasing the
+  button selects it. The pick must reach the game the way a number key
+  does, through the ticcmd, so demos and netgames stay in step. Draw it
+  in every tier, HUD-safe like the menus. Which button opens it should
+  follow DOOM-0803's rebinding. Taken after the 2026-12-17 review fix
+  batches, per the user.
+  **Layman:** Hold a controller button to bring up a ring of your weapons, point the stick at one and let go to switch to it.
+  Kind: feature.
+  Source: user-request-2026-12-19.
 
 ## 1.0.0 — Other people can run it
 
