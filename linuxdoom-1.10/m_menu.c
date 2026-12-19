@@ -67,6 +67,7 @@ rcsid[] __attribute__((used)) = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp 
 #include "st_stuff.h"    // ST_Y: 320x200 status-bar top, the classic HUD-safe bound (DOOM-0206 L6)
 #include "ui_map.h"      // UI x to display x through the widescreen offset (DOOM-0676)
 #include "menu_text.h"   // the crisp menu's draw queue (rb_text_*, rb_menu_*, rb_display_*)
+#include "menu_slider.h" // MenuSliderFill: a slider's filled width
 
 
 
@@ -870,15 +871,13 @@ void M_DrawCrispMenu(menu_t* menu)
 	    int barW = dispW / 5;
 	    int barX = valRightX - barW;
 	    int barH = rowH / 3;
-	    int barY, fillW, den = (cv.den < 1) ? 1 : cv.den;
+	    int barY, fillW;
 	    if (barH < 2) barH = 2;
 	    barY = y + (rowH - barH) / 2;
 	    if (barY + barH > bottom) barY = bottom - barH;   // INV-2 clamp
 	    rb_text_draw(label, colX, y, scale, lc);
 	    rb_menu_fill(barX, barY, barW, barH, 0x303030FFu);            // track
-	    fillW = barW * cv.num / den;
-	    if (fillW < 0)    fillW = 0;
-	    if (fillW > barW) fillW = barW;
+	    fillW = MenuSliderFill(barW, cv.num, cv.den);
 	    if (fillW > 0)
 		rb_menu_fill(barX, barY, fillW, barH, sel ? selCol : 0xC0C0C0FFu);
 	}
