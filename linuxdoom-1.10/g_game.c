@@ -1323,6 +1323,9 @@ void G_DoCompleted (void)
 	    {
 	      case 15: wminfo.next = 30; break;
 	      case 31: wminfo.next = 31; break;
+	      // A secret exit on any other map goes to the next one. id's code
+	      // left wminfo.next as the last level set it, so demos keep that.
+	      default: if (!DEMO_KEEPS_1997_RULES) wminfo.next = gamemap;
 	    }
 	else
 	    switch(gamemap)
