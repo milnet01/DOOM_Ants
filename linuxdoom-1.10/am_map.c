@@ -46,6 +46,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: am_map.c,v 1.4 1997/02/0
 #include "dstrings.h"
 
 #include "am_map.h"
+#include "am_geom.h"
 
 
 // For use if I do walls with outsides/insides
@@ -829,8 +830,6 @@ AM_clipMline
     register int outside;
     
     fpoint_t	tmp;
-    int		dx;
-    int		dy;
 
     
 #define DOOUTCODE(oc, mx, my) \
@@ -892,30 +891,22 @@ AM_clipMline
 	// clip to each side
 	if (outside & TOP)
 	{
-	    dy = fl->a.y - fl->b.y;
-	    dx = fl->b.x - fl->a.x;
-	    tmp.x = fl->a.x + (dx*(fl->a.y))/dy;
+	    tmp.x = AM_ClipIntercept(fl->a.x, fl->a.y, fl->b.x, fl->b.y, 0);
 	    tmp.y = 0;
 	}
 	else if (outside & BOTTOM)
 	{
-	    dy = fl->a.y - fl->b.y;
-	    dx = fl->b.x - fl->a.x;
-	    tmp.x = fl->a.x + (dx*(fl->a.y-f_h))/dy;
+	    tmp.x = AM_ClipIntercept(fl->a.x, fl->a.y, fl->b.x, fl->b.y, f_h);
 	    tmp.y = f_h-1;
 	}
 	else if (outside & RIGHT)
 	{
-	    dy = fl->b.y - fl->a.y;
-	    dx = fl->b.x - fl->a.x;
-	    tmp.y = fl->a.y + (dy*(f_w-1 - fl->a.x))/dx;
+	    tmp.y = AM_ClipIntercept(fl->a.y, fl->a.x, fl->b.y, fl->b.x, f_w-1);
 	    tmp.x = f_w-1;
 	}
 	else if (outside & LEFT)
 	{
-	    dy = fl->b.y - fl->a.y;
-	    dx = fl->b.x - fl->a.x;
-	    tmp.y = fl->a.y + (dy*(-fl->a.x))/dx;
+	    tmp.y = AM_ClipIntercept(fl->a.y, fl->a.x, fl->b.y, fl->b.x, 0);
 	    tmp.x = 0;
 	}
 
