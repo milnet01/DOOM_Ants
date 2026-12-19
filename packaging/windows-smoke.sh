@@ -105,8 +105,11 @@ check_tu() {
     *.c) cc=x86_64-w64-mingw32-gcc; std=$CSTD ;;
     *)   cc=x86_64-w64-mingw32-g++; std=$CXXSTD ;;
   esac
-  out=$($cc -fsyntax-only -Wall $std $DEFS $SW_INC "$1" 2>&1) \
-    || { printf -- '--- %s\n%s\n' "${1##*/}" "$(echo "$out" | grep error | head -5)"; return 1; }
+  out=$($cc -fsyntax-only -Wall $std $DEFS $SW_INC "$1" 2>&1) && return 0
+  # Output with no "error" line (a missing compiler, a crash) shows its last lines.
+  errs=$(grep error <<<"$out" | head -5)
+  printf -- '--- %s\n%s\n' "${1##*/}" "${errs:-$(tail -5 <<<"$out")}"
+  return 1
 }
 export -f check_tu
 export CSTD CXXSTD DEFS SW_INC="${INC[*]}"   # the include paths hold no spaces
