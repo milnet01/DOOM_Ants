@@ -94,9 +94,9 @@ def map_group(data, directory, marker):
         raise SystemExit("no %s lump in that WAD" % marker)
     group = [(marker, b"")]
     for name, off, size in directory[start + 1:start + 1 + len(MAP_LUMPS)]:
-        if name not in MAP_LUMPS:
+        if name.upper() not in MAP_LUMPS:
             break
-        group.append((name, data[off:off + size]))
+        group.append((name.upper(), data[off:off + size]))
     missing = [n for n in MAP_LUMPS if n not in dict(group)]
     if missing:
         raise SystemExit("%s is missing %s" % (marker, ", ".join(missing)))
