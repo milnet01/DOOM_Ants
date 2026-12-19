@@ -584,6 +584,45 @@ static boolean I_HotkeyLive(const SDL_KeyboardEvent* key)
     return !key->repeat && !menuactive && !chat_on;
 }
 
+// DOOM-0650: the light-lab digit a key gives, 0 to 9, or -1 for any other key. The
+// number pad works too, read by scancode so Num Lock does not matter; SDL numbers
+// KP_1..KP_9 in a row and puts KP_0 after them.
+static int I_LightLabDigit(const SDL_Keysym* keysym)
+{
+    if (keysym->sym >= SDLK_0 && keysym->sym <= SDLK_9)
+	return keysym->sym - SDLK_0;
+    if (keysym->scancode >= SDL_SCANCODE_KP_1 && keysym->scancode <= SDL_SCANCODE_KP_9)
+	return keysym->scancode - SDL_SCANCODE_KP_1 + 1;
+    if (keysym->scancode == SDL_SCANCODE_KP_0)
+	return 0;
+    return -1;
+}
+
+// True when I_HandleDebugKey would act on a fresh press of this key, so a repeat of
+// it is eaten instead of reaching the game. Keep in step with I_HandleDebugKey.
+static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
+{
+    static const SDL_Keycode hotkeys[] = {
+	SDLK_f, SDLK_BACKQUOTE, SDLK_BACKSLASH, SDLK_RIGHTBRACKET,
+	SDLK_LEFTBRACKET, SDLK_QUOTE, SDLK_SEMICOLON, SDLK_SLASH
+    };
+    extern boolean chat_on;             // hu_stuff.c
+    int i;
+
+#ifdef DOOM_DEV
+    if (key->keysym.sym == SDLK_F12)	// not gated on the menu or chat
+	return true;
+#endif
+    if (menuactive || chat_on)
+	return false;
+    if (lightlab && I_LightLabDigit(&key->keysym) >= 0)
+	return true;
+    for (i = 0; i < (int)(sizeof hotkeys / sizeof hotkeys[0]); i++)
+	if (key->keysym.sym == hotkeys[i])
+	    return true;
+    return false;
+}
+
 //
 // I_HandleDebugKey
 // The developer and debug hotkeys. Returns true when the key press was one of
@@ -592,6 +631,11 @@ static boolean I_HotkeyLive(const SDL_KeyboardEvent* key)
 static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 {
     extern int rb_flashlight;           // r_vulkan.cpp: DOOM-0044 headlamp toggle
+
+    // A held debug key's auto-repeats are eaten: they neither fire it again nor reach
+    // the game as a DOOM key (F is automap follow there, digits switch weapons).
+    if (sdlevent->key.repeat)
+	return I_IsDebugKey(&sdlevent->key);
 
     // F toggles the player flashlight (DOOM-0044) on its press edge, like the
     // `~` debug cycle below. Not a DOOM key, so flip the renderer flag directly.
@@ -602,20 +646,10 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 	return true;
     }
     // DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
-    // The number pad works too, read by scancode so Num Lock does not matter; SDL
-    // numbers KP_1..KP_9 in a row and puts KP_0 after them.
     if (lightlab && I_HotkeyLive(&sdlevent->key))
     {
-	SDL_Keycode   sym  = sdlevent->key.keysym.sym;
-	SDL_Scancode  scan = sdlevent->key.keysym.scancode;
-	int           digit = -1;
+	int digit = I_LightLabDigit(&sdlevent->key.keysym);
 
-	if (sym >= SDLK_0 && sym <= SDLK_9)
-	    digit = sym - SDLK_0;
-	else if (scan >= SDL_SCANCODE_KP_1 && scan <= SDL_SCANCODE_KP_9)
-	    digit = scan - SDL_SCANCODE_KP_1 + 1;
-	else if (scan == SDL_SCANCODE_KP_0)
-	    digit = 0;
 	if (digit >= 0)
 	{
 	    I_LightLabKey(digit);
