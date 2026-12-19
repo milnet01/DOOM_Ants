@@ -223,7 +223,7 @@ void I_SetMusicVolume(int volume)
 int I_GetSfxLumpNum(sfxinfo_t* sfx)
 {
     char namebuf[9];
-    sprintf(namebuf, "ds%s", sfx->name);
+    snprintf(namebuf, sizeof(namebuf), "ds%s", sfx->name);
     return W_GetNumForName(namebuf);
 }
 
