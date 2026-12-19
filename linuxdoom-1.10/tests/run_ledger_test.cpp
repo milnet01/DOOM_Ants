@@ -22,6 +22,9 @@
 //  11. A shown interval (FLED-0132) counts against the frame it times, in that
 //      frame's segment, never the extra frame; the header names its source only
 //      when the engine has one.
+//  12. DOOM-0765 R47: when line 1 cannot be rewritten (the end readings outgrew
+//      the room left for them), RL_Finish says so in one line, and line 1 keeps
+//      the opening readings.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -307,6 +310,51 @@ int main()
               "unset, the three header fields are left out");
     }
     fclose(f);
+
+    // 12. A header with no room left to grow. A long inputs list fills the header
+    // to within the slack of its buffer, so RL_Open pads nothing; a longer load
+    // end then cannot be written back into line 1.
+    {
+        size_t base = 0;
+        f = temp_file();
+        r = facts();
+        check(RL_Open(f, &r, 1 << 16, 0) == 1, "a run to measure the header opens");
+        RL_Finish(0.0, -1, -1);
+        {
+            const std::string t = slurp(f);
+            const size_t start = strlen("# frameledger ");
+            const size_t eol = t.find('\n');
+            base = t.find_last_not_of(' ', eol - 1) + 1 - start;
+        }
+        fclose(f);
+
+        // "[]" is in base; the quoted name adds four characters of its own.
+        const size_t target = RL_HEADER_MAX - 12;
+        const std::string inputs = "[\"" + std::string(target - base - 2, 'a') + "\"]";
+        f = temp_file();
+        r = facts();
+        r.inputs_json = inputs.c_str();
+        check(RL_Open(f, &r, 1 << 16, 0) == 1, "a run with a full header opens");
+
+        // Catch what RL_Finish prints.
+        std::FILE* out = temp_file();
+        std::fflush(stdout);
+        const int saved = dup(1);
+        dup2(fileno(out), 1);
+        RL_Finish(0.0, 123456.789, -1);
+        std::fflush(stdout);
+        dup2(saved, 1);
+        close(saved);
+        const std::string said = slurp(out);
+        fclose(out);
+
+        const std::string full = slurp(f);
+        check(has(full, "\"load\":{\"start\":0.250,\"end\":0.250}"),
+              "DOOM-0765 R47: line 1 keeps the opening load reading");
+        check(has(said, "-frameledger:") && said.find('\n') == said.size() - 1,
+              "DOOM-0765 R47: RL_Finish says in one line that line 1 was not updated");
+        fclose(f);
+    }
 
     return check_summary("run_ledger_test");
 }

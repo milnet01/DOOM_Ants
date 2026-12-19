@@ -355,6 +355,9 @@ void RL_Finish (double now_ms, double load_end, double gpu_busy_end)
     if (RL_PadHeader (rl.header_len)
 	&& fseek (rl.file, (long)strlen ("# frameledger "), SEEK_SET) == 0)
 	fwrite (rl.header, 1, strlen (rl.header), rl.file);
+    else
+	printf ("-frameledger: line 1 could not be rewritten, so its end "
+		"readings keep their opening values.\n");
     fflush (rl.file);
     fseek (rl.file, 0, SEEK_END);
 
