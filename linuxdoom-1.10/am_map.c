@@ -702,17 +702,19 @@ AM_Responder
 	rc = false;
 	switch (ev->data1)
 	{
+	  // A released pan key stops the pan even when follow mode came on while it
+	  // was held; a pan left running would turn follow off again next tic.
 	  case AM_PANRIGHTKEY:
-	    if (!followplayer) m_paninc.x = 0;
+	    m_paninc.x = 0;
 	    break;
 	  case AM_PANLEFTKEY:
-	    if (!followplayer) m_paninc.x = 0;
+	    m_paninc.x = 0;
 	    break;
 	  case AM_PANUPKEY:
-	    if (!followplayer) m_paninc.y = 0;
+	    m_paninc.y = 0;
 	    break;
 	  case AM_PANDOWNKEY:
-	    if (!followplayer) m_paninc.y = 0;
+	    m_paninc.y = 0;
 	    break;
 	  case AM_ZOOMOUTKEY:
 	  case AM_ZOOMINKEY:
