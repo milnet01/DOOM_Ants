@@ -12291,7 +12291,15 @@ static void RecordModeLabel(const TraceFrame& tf)
                             g.labelPipeLayout, 0, 1, &labelSet, 0, nullptr);
     vkCmdPushConstants(g.cmd, g.labelPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
                        0, sizeof(lpc), &lpc);
-    vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
+    // label.comp places its box itself, so the grid covers only the box: min(count, 12)
+    // glyphs of 6*sc px (5-px glyph + 1-px gap) by 7*sc rows, plus a 2*sc pad each side.
+    // Keep these sizes in step with label.comp.
+    const auto dispatchLabelBox = [&lpc]() {
+        const uint32_t sc = (lpc.scale & 0xFFu) ? (lpc.scale & 0xFFu) : 1u;   // high byte = line
+        const uint32_t n  = lpc.count < 12u ? lpc.count : 12u;
+        vkCmdDispatch(g.cmd, (n * 6u * sc + 4u * sc + 7u) / 8u, (11u * sc + 7u) / 8u, 1);
+    };
+    dispatchLabelBox();
 
     // DOOM-0090: when the GPU profiler (`\`) is on, stamp "PROFILER" as a second
     // line below the mode title, so it's clear on-screen the profiler is active
@@ -12307,7 +12315,7 @@ static void RecordModeLabel(const TraceFrame& tf)
         lpc.scale |= (1u << 8);   // line 1 (below the mode title)
         vkCmdPushConstants(g.cmd, g.labelPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
                            0, sizeof(lpc), &lpc);
-        vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
+        dispatchLabelBox();
     }
 }
 

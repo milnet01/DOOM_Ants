@@ -4,8 +4,8 @@
 //
 // Stamps a short uppercase title top-centre into the traced image (rtImage) just
 // before the present blit, so it is obvious which `~` path-tracer mode is active
-// (the trace path skips the normal HUD). Runs for every RT display frame; only the
-// label box pixels are written, the rest of the image is left untouched. The host
+// (the trace path skips the normal HUD). The host dispatches only the label box, which
+// this shader places; the rest of the image is left untouched. The host
 // passes pre-mapped glyph indices (no per-char logic here). Embedded 5x7 font.
 //
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -44,9 +44,6 @@ const uint FONT[126] = uint[126](
 
 void main()
 {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    if (p.x >= int(pc.w) || p.y >= int(pc.h)) return;
-
     // DOOM-0090: scale low byte = font scale; high byte = line index (0 = the mode
     // title, 1 = the PROFILER status line stacked below it).
     uint sc   = max(pc.scale & 0xFFu, 1u);
@@ -59,7 +56,10 @@ void main()
     int  gh = int(7u * sc);
     int  pad = int(2u * sc);
 
-    // Only touch the label box; leave the rest of the traced frame alone.
+    // Invocation (0,0) is the box's top-left corner (RecordModeLabel sizes the grid to the
+    // box); the grid's rounding up to whole groups and a box wider than the image are cut.
+    ivec2 p = ivec2(x0 - pad, y0 - pad) + ivec2(gl_GlobalInvocationID.xy);
+    if (p.x < 0 || p.y < 0 || p.x >= int(pc.w) || p.y >= int(pc.h)) return;
     if (p.x < x0 - pad || p.x >= x0 + labelW + pad ||
         p.y < y0 - pad || p.y >= y0 + gh + pad)
         return;
