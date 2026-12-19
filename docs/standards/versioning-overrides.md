@@ -22,7 +22,7 @@ stop working. In DOOM_Ants that is, most often, a change to one of these:
 - **The settings file.** A `.doomrc` key is removed or renamed, or a value
   means something different, so a player's setting is lost or misread; or the
   file moves from where it is read today (`.doomrc` in `$HOME`, or
-  `%USERPROFILE%` on Windows; `c:/doomdata/default.cfg` under `-cdrom`), so
+  `%USERPROFILE%` on Windows; `c:/doomdata/default.cfg` under `-cdrom` on Windows), so
   every setting seems lost.
 - **Command-line options.** An option is removed or renamed, or its meaning
   changes. Out of scope: options that only a developer build (`make DEV=1`)
