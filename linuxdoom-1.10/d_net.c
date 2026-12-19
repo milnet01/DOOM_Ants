@@ -319,7 +319,7 @@ void GetPackets (void)
 		fprintf (debugfile,"retransmit from %i\n", resendto[netnode]);
 	    resendcount[netnode] = RESENDCOUNT;
 	}
-	else
+	else if (resendcount[netnode] > 0)	// at 0 it would count down forever
 	    resendcount[netnode]--;
 	
 	// check for out of order / duplicated packet		
