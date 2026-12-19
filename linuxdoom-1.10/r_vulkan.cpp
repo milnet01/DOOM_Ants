@@ -11670,11 +11670,11 @@ static void SvgfDumpPCJson(std::string& out, const SvgfDumpPC& p)
         std::snprintf(b, sizeof b, "\"%s\": [%u, %u, %u, %u]%s", k, v[0], v[1], v[2], v[3], sep);
         out += b;
     };
-    out += "{";
+    out += '{';
     f4("prevPos", p.prevPos, ", ");  f4("prevDir", p.prevDir, ", ");
     f4("prevRight", p.prevRight, ", "); f4("prevUp", p.prevUp, ", ");
     u4("misc", p.misc, ", "); u4("misc2", p.misc2, ", "); u4("misc3", p.misc3, "");
-    out += "}";
+    out += '}';
 }
 
 static std::string SvgfDumpJsonString(const char* s)
