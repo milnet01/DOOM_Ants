@@ -4511,7 +4511,7 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     {
         g.seepDirty = false;
         const double t0 = CpuNowMs();
-        rb_seep_t* sf = RB_BuildSeepField();
+        rb_seep_t* sf = RB_BuildSeepField(g.seepField);
         // The grid is sized from the map's vertices, which do not move within a
         // level, so the dimensions always match; if they somehow do not, keeping the
         // old field is the safe answer -- a stale seep beats a mis-indexed one.
@@ -11355,7 +11355,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     if (g.rtEnabled)
     {
         double     t0 = CpuNowMs();
-        rb_seep_t* sf = RB_BuildSeepField();
+        rb_seep_t* sf = RB_BuildSeepField(nullptr);
         double     ms = CpuNowMs() - t0;
         // The cell split is the cheap proof the fill did what it claims: some cells
         // outdoors, some graded, some unreachable. All-outdoor or all-unreachable

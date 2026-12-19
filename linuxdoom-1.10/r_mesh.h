@@ -294,8 +294,10 @@ typedef struct
 // Flood-fill the seep field for the current level. Returns a heap-owned field;
 // call RB_FreeSeepField on it. Never returns NULL -- a level with no open sky at
 // all (most hell maps) yields an all-RB_SEEP_DMAX field, which is exactly the
-// pre-seep look rather than a failure. Must run after P_SetupLevel.
-rb_seep_t* RB_BuildSeepField(void);
+// pre-seep look rather than a failure. Must run after P_SetupLevel. `prev`, the field
+// being replaced mid-play (NULL at level load), lends each cell's sector and void verdict
+// when its grid matches: walls do not move, so a re-flood need not re-descend the BSP.
+rb_seep_t* RB_BuildSeepField(const rb_seep_t* prev);
 void       RB_FreeSeepField(rb_seep_t* field);
 
 // DOOM-0011 L3: one cell's air column, in world units. Returns 0 (leaving *fz/*cz

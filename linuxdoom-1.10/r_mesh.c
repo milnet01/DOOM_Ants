@@ -1441,6 +1441,23 @@ static int RB_CellGeomAtPoint(float x, float y, fixed_t nudgeX, fixed_t nudgeY,
     return (int)(sc - sectors);
 }
 
+// A cell RB_CellGeomAtPoint already resolved, brought up to date: its sector and void
+// verdict are geometry, which does not move in DOOM, so they are kept rather than found
+// again by a BSP descent; the heights and sky come from the live sector.
+static int RB_CellGeomRefresh(const rb_cellgeom_t* prev, rb_cellgeom_t* out)
+{
+    const sector_t* sc;
+    *out = *prev;
+    if (prev->sec < 0)
+        return -1;                          // no leaf: nothing here moves
+    sc = &sectors[prev->sec];
+    out->fz    = sc->floorheight   / (float)FRACUNIT;
+    out->cz    = sc->ceilingheight / (float)FRACUNIT;
+    out->sky   = (unsigned char)(sc->ceilingpic == skyflatnum);
+    out->solid = (unsigned char)(out->isvoid || out->cz <= out->fz);
+    return prev->sec;
+}
+
 // DOOM-0545: whether a relief wall's recesses stay inside it. Nothing else checks how
 // much room is behind a wall, and DOOM walls are often thinner than a recess is deep, so
 // the faces would show in the next room. Probe behind the wall, one unit past the
@@ -1633,16 +1650,10 @@ int RB_RefreshSunClearance(rb_seep_t* field)
     // re-descending the BSP once per cell.
     for (i = 0; i < w * h; i++)
     {
-        sector_t*     sc;
         rb_cellgeom_t c;
         if (geom[i].sec < 0)
             continue;                        // the void ring: written once, never moves
-        sc = &sectors[geom[i].sec];
-        c       = geom[i];
-        c.fz    = sc->floorheight   / (float)FRACUNIT;
-        c.cz    = sc->ceilingheight / (float)FRACUNIT;
-        c.sky   = (unsigned char)(sc->ceilingpic == skyflatnum);
-        c.solid = (unsigned char)(c.isvoid || c.cz <= c.fz);
+        RB_CellGeomRefresh(&geom[i], &c);
         if (c.fz == geom[i].fz && c.cz == geom[i].cz && c.sky == geom[i].sky && c.solid == geom[i].solid)
             continue;
         geom[i] = c;
@@ -1929,9 +1940,10 @@ static void seep_ring_cell(rb_seep_t* field, int c)
 }
 
 // RB_BuildSeepField step 4b: resolve d PER CELL, not per node -- each cell's distance
-// through the nearest opening of its own sector -- and fill the geometry cache.
-static void seep_rasterise(rb_seep_t* field, const rb_portal_t* portals,
-                           const int* secFirst, const int* secList)
+// through the nearest opening of its own sector -- and fill the geometry cache, from
+// `prevGeom` (a same-grid field's cache) when given, else by descending the BSP.
+static void seep_rasterise(rb_seep_t* field, const rb_cellgeom_t* prevGeom,
+                           const rb_portal_t* portals, const int* secFirst, const int* secList)
 {
     rb_cellgeom_t* geom = (rb_cellgeom_t*)field->geom;   // DOOM-0289, retained on the field
     const int      gw = field->w, gh = field->h;
@@ -1963,7 +1975,8 @@ static void seep_rasterise(rb_seep_t* field, const rb_portal_t* portals,
                 continue;
             }
 
-            sec = RB_CellGeomAtPoint(cx, cy, nudgeX, nudgeY, &geom[iy * gw + ix]);
+            sec = prevGeom ? RB_CellGeomRefresh(&prevGeom[iy * gw + ix], &geom[iy * gw + ix])
+                           : RB_CellGeomAtPoint(cx, cy, nudgeX, nudgeY, &geom[iy * gw + ix]);
             if (sec >= 0)
             {
                 if (sectors[sec].ceilingpic == skyflatnum)
@@ -1976,8 +1989,13 @@ static void seep_rasterise(rb_seep_t* field, const rb_portal_t* portals,
                     for (k = secFirst[sec]; k < secFirst[sec + 1]; k++)
                     {
                         const rb_portal_t* pt = &portals[secList[k]];
-                        float nd = pt->d + RB_SeepPointSegDist(cx, cy, pt->x1, pt->y1,
-                                                               pt->x2, pt->y2);
+                        float nd;
+                        // The distance added is never negative, so an opening already as
+                        // far as the best cannot beat it: most of a sealed map's openings.
+                        if (pt->d >= best)
+                            continue;
+                        nd = pt->d + RB_SeepPointSegDist(cx, cy, pt->x1, pt->y1,
+                                                         pt->x2, pt->y2);
                         if (nd < best)
                             best = nd;
                     }
@@ -1989,7 +2007,7 @@ static void seep_rasterise(rb_seep_t* field, const rb_portal_t* portals,
     }
 }
 
-rb_seep_t* RB_BuildSeepField(void)
+rb_seep_t* RB_BuildSeepField(const rb_seep_t* prev)
 {
     rb_seep_t*   field;
     rb_portal_t* portals;
@@ -2002,7 +2020,14 @@ rb_seep_t* RB_BuildSeepField(void)
     seep_flood(portals, np, secFirst, secList);
 
     field = seep_alloc_field();
-    seep_rasterise(field, portals, secFirst, secList);
+    // The grid is sized from the map's vertices, so a mid-play `prev` always matches;
+    // the check keeps a mismatched cache from being read at the wrong cells.
+    if (prev && !(prev->geom && prev->w == field->w && prev->h == field->h &&
+                  prev->cell == field->cell && prev->originX == field->originX &&
+                  prev->originY == field->originY))
+        prev = NULL;
+    seep_rasterise(field, prev ? (const rb_cellgeom_t*)prev->geom : NULL,
+                   portals, secFirst, secList);
 
     // DOOM-0289: the clearance interval, from the geometry cache the loop above just
     // filled. A SECOND double loop, run after the rasterise has finished -- not fused

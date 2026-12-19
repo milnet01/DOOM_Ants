@@ -1651,7 +1651,7 @@ trigger**, two decisions, and one **pre-existing defect**:
     if (g.seepDirty)
     {
         g.seepDirty = false;
-        rb_seep_t* sf = RB_BuildSeepField();
+        rb_seep_t* sf = RB_BuildSeepField(g.seepField);
         if (sf && sf->w == (int)g.seepW && sf->h == (int)g.seepH)
         {
             g.seepTarget.assign(sf->d, sf->d + g.seepTarget.size());
@@ -1718,7 +1718,7 @@ clause outright.
   **This needs the field kept, and the ownership change has three sites — name all three
   or it is a leak or a double-free depending on which the implementer guesses.**
   Today `UploadSeepField` copies `f->d`/`f->sky` into vectors and the **caller** frees the
-  `rb_seep_t` (`RB_Vulkan_BuildLevel`: `rb_seep_t* sf = RB_BuildSeepField(); …
+  `rb_seep_t` (`RB_Vulkan_BuildLevel`: `rb_seep_t* sf = RB_BuildSeepField(nullptr); …
   UploadSeepField(sf); … RB_FreeSeepField(sf);`). So:
   1. **`UploadSeepField` takes ownership** — it stores the pointer as `g.seepField`
      (freeing any previous one first) instead of the caller freeing it. The
