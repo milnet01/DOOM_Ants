@@ -4,6 +4,8 @@
 // links against from the rest of the engine is stubbed below.
 //
 //   C125: a file RL_Open refuses is closed and removed, not left empty and open.
+//   C119: a finished -timedemo writes the close line before its result's I_Error,
+//         which skips the quit teardown; G_CheckDemoStatus is read for it.
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -73,6 +75,18 @@ int main()
     check (ledger_file == nullptr, "a refused open closes the file it opened");
     check (!exists (path), "a refused open leaves no empty file behind");
     std::remove (path.c_str());
+
+    // --- C119: the timedemo's end finishes the ledger before I_Error. ---
+    std::string b;
+    if (get_body ("g_game.c", scrape_strip_code (slurp ("g_game.c")), "G_CheckDemoStatus", &b))
+    {
+	const std::string nb = nows (b);
+	const size_t branch = nb.find ("if(timingdemo)");
+	const size_t finish = nb.find ("D_LedgerFinish();", branch);
+	const size_t error = nb.find ("I_Error(", branch);
+	check (branch != std::string::npos && finish != std::string::npos && finish < error,
+	       "a finished -timedemo closes the frame ledger before it exits through I_Error");
+    }
 
     return check_summary ("ledger_finish");
 }

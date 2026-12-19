@@ -47,6 +47,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "p_tick.h"
 
 #include "d_main.h"
+#include "d_ledger.h"
 
 #include "wi_stuff.h"
 #include "hu_stuff.h"
@@ -2109,6 +2110,9 @@ boolean G_CheckDemoStatus (void)
 	BOT_Report ("replay");	// DOOM-0529: must match the recording's state
 #endif
 	endtime = I_GetTime (); 
+	// A finished run, not a crash: write the frame ledger's close line, which
+	// I_Error's shutdown would skip.
+	D_LedgerFinish ();
 	I_Error ("timed %i gametics in %i realtics",gametic 
 		 , endtime-starttime); 
     } 
