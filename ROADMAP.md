@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=800 -->
+<!-- ants-roadmap-id-high-water: DOOM=802 -->
 
 # Roadmap
 
@@ -13790,7 +13790,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0765] **Full review 2 batch 11: bugs in the files, config, saves, sound and input.**
+- ✅ [DOOM-0765] **Full review 2 batch 11: bugs in the files, config, saves, sound and input.**
   Review type: Codebase, Debt.
   Batch 11 of 42. 18 findings. Bugs, by subsystem.
     - g_game.c:1762 — save write failure still shows 'game saved' (MEDIUM)
@@ -13810,6 +13810,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (4): i_net.c:247, s_sound.c:633, m_misc.c:461, m_misc.c:349
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 11, local only).
+  Done 2026-12-19 (48716e4..6d3e663): 12 fixed, 2 queued, 4 dismissed.
+  Fixed: D3, C136, C137, C109, R34, R187, R45, C111, R47, C106, C107, C108. Queued: D15 as DOOM-0801 (a fullscreen toggle while playing is new behaviour, not a bug); C110 as DOOM-0802 (the review's remedy was wrong; the fix lies in p_setup.c and p_mobj.c). Dismissed: R32, because the send socket is unbound, so a packet's source port is never DOOMPORT and comparing ports would reject every real packet; R33, because every caller clamps volume to 0..15; R46, because every writer of the defaults runs after M_LoadDefaults; R48, because no real string address is below 0xfff. Gate: make 0 warnings, make test all passed, windows-smoke syntax, 68-map sweep, 10 demos, per-tic A/B over p_saveg.c ALL-IDENTICAL (abw.sh cannot probe g_game.c; its two changes are a message and a demo-gated map choice).
   **Layman:** Bugs found in the files, config, saves, sound and input: wrong behaviour, crashes in rare cases, or leaks.
   Kind: review-fix.
   Source: review.
@@ -14559,6 +14561,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** Some older gameplay fixes still change how recorded demos play back; make demos keep the original rules there too.
   Kind: review-fix.
   Source: review.
+
+- 📋 [DOOM-0802] **Respawn only at player starts the current map has**
+  g_game.c `G_DoReborn` tries every `playerstarts[i]`, including entries this map never set (left over from the last map, or zero). The review's remedy, skipping `!playeringame[i]`, is wrong: an absent player's start on a co-op map is a real, safe spot, and id allows it. Fix: mark which starts the map placed (p_setup.c / p_mobj.c `P_SpawnMapThing`) and skip the rest. Also guard `P_SpawnPlayer` reading `playeringame[type-1]` for an unset start (type 0, out of bounds). Changes net-demo playback, so gate on DEMO_KEEPS_1997_RULES. Queued from batch 11 because the fix lies outside its files.
+  **Layman:** When a co-op player respawns and their own start is blocked, the game can try start spots left over from the previous map, or the map corner. This makes it try only real starts on the current map.
+  Kind: fix.
+  Source: full review 2026-12-17, finding C110 (DOOM-0765).
 
 ## 0.9.0 — What a player meets is correct
 
@@ -26475,6 +26483,12 @@ controls they expect to rebind.
   Kind: feature.
   Source: user-request-2026-12-19.
   Lanes: menu, engine.
+
+- 💭 [DOOM-0801] **Switch between fullscreen and a window while playing**
+  DOOM-0014 promised a resizable, fullscreen-capable window; it holds only as two launch-time modes (i_video.c, `I_WantFullscreen() ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_RESIZABLE`), and nothing calls SDL_SetWindowFullscreen. Queued, not fixed in batch 11: it is new behaviour, not a bug. Likely shape: Alt+Enter plus a Video menu row, saved to the config; the Vulkan swapchain must be rebuilt on the switch.
+  **Layman:** Today the game picks fullscreen or windowed only when it starts. This would add a key (and a menu row) to switch while playing.
+  Kind: feature.
+  Source: full review 2026-12-17, finding D15 (DOOM-0765).
 
 ## 1.0.0 — Other people can run it
 
