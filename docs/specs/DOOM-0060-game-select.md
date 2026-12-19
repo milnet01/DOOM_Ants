@@ -403,12 +403,6 @@ added under `tests/`):
 - **Real `TITLEPIC` thumbnails of each game** in the picker (needs dual-WAD load).
 - **In-process IWAD hot-swap** (the whole reason for the relauncher).
 - **Forwarding one-shot launch flags** across a switch (`-warp`, `-file`, …).
-- **French `doom2f.wad` localisation across a switch.** A relaunch always uses the
-  `-iwad` path, and `IdentifyVersion`'s `-iwad` branch sets `gamemode = commercial`
-  but not `language = french` (French is only set on the auto-detect `doom2f` branch,
-  d_main.c:767–773). So switching *into* `doom2f.wad` via the picker loses the French
-  language selection until the next cold (no-`-iwad`) boot. Accepted v1 limitation;
-  fixable later by having the relaunch also infer/pass language.
 
 ## Cold-eyes loop log
 
@@ -443,3 +437,4 @@ a list of prior findings; entries are count-summaries so a re-read stays indepen
   every code citation independently re-verified line-for-line across passes.
 - **impl (2026-10-22, DOOM-0494)** — not a review; no reviewer dispatched. Recorded the Freedoom names added to each family's preference order, built and verified in the same commit (game_select_test, boots of both Freedoom WADs). No gate: the amendment only records existing code.
 - **impl (2026-12-03, DOOM-0674)** — not a review; no reviewer dispatched. The POSIX relaunch now also closes the frame ledger and leaves the net game before `execv`, and i_net.c opens its sockets close-on-exec; Step 3 and the flow sketch say so. Checked by bounds_wiring_test's DOOM-0674 block, seen red before the fix.
+- **impl (2026-12-19, DOOM-0764)** — not a review; no reviewer dispatched. Dropped the out-of-scope bullet on French `doom2f.wad` across a switch: `D_SetLanguageFromIwad` now sets the language on the `-iwad`, remembered-game and auto-detect paths alike. Checked by iwad_language_test, seen red before the fix.
