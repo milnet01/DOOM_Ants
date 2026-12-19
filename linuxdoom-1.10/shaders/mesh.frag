@@ -71,8 +71,10 @@ layout(set = 0, binding = 2) uniform sampler2D materialTex[];
 // from the torch's viewpoint (Pass A, shadow.vert/frag); lightVP transforms a world
 // fragment into that light's clip space for a 3x3 PCF compare. Only the flashlight's
 // additive term is shadowed (the base sector light is untouched), and only when the torch
-// is on — when it is off the shadow pass is skipped and this is never sampled.
-layout(set = 1, binding = 0) uniform sampler2D shadowMap;
+// is on — when it is off the shadow pass is skipped and this is never sampled. Its sampler
+// compares (r_vulkan.cpp, LESS_OR_EQUAL), so a read returns 1.0 where the depth passed in
+// is at or before the map's.
+layout(set = 1, binding = 0) uniform sampler2DShadow shadowMap;
 // DOOM-0273: flags.x = surface detail (1 on; 0 off or no maps made), flags.y = DOOM-0103's
 // specular setting (1 on), flags.z = the surface-map base in materialTex[], flags.w = a 35 Hz count
 // for the Spectre's fuzz (DOOM-0508). Written
@@ -177,13 +179,19 @@ float flashlightShadow(vec3 worldPos)
         return 1.0;
     float cur = ndc.z - 0.0015;              // small depth bias vs. surface acne
     const float texel = 1.0 / 2048.0;        // matches kShadowDim (shader_mirror_test)
-    float sum = 0.0;
-    for (int y = -1; y <= 1; ++y)
-    for (int x = -1; x <= 1; ++x)
-        // textureLod: the caller branches per pixel, where implicit LOD is undefined.
-        // The map has one mip, so level 0 is what texture() picked anyway.
-        sum += (cur <= textureLod(shadowMap, uv + vec2(x, y) * texel, 0.0).r) ? 1.0 : 0.0;
-    return sum / 9.0;
+    // The 3x3 texels round uv's own, compared in four gathers rather than nine fetches. A
+    // gather compares the 2x2 texels round its point: x = (low u, high v), y = (high, high),
+    // z = (high, low), w = (low, low). Each point sits on a corner of uv's texel, so the four
+    // cover the 3x3 and each texel counts once. Points on exact corners pick the same texels
+    // as nearest taps at uv + (-1..1) texels; points half a texel off uv round differently
+    // at a few shadow-edge pixels. A gather reads level 0 with no implicit LOD, which this
+    // per-pixel branch needs.
+    const vec2 c  = floor(uv / texel) * texel;   // the low corner of uv's own texel
+    const vec4 lo = textureGather(shadowMap, c, cur);                       // all four
+    const vec4 hu = textureGather(shadowMap, c + vec2(texel, 0.0), cur);    // high u
+    const vec4 hv = textureGather(shadowMap, c + vec2(0.0, texel), cur);    // high v
+    const vec4 hi = textureGather(shadowMap, c + vec2(texel), cur);         // both high
+    return (dot(lo, vec4(1.0)) + hu.y + hu.z + hv.x + hv.y + hi.y) / 9.0;
 }
 
 #ifndef SINGLE_TARGET

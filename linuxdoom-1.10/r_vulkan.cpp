@@ -4982,8 +4982,10 @@ void CreateShadowResources()
                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                 VK_IMAGE_ASPECT_DEPTH_BIT, "shadow", &g.shadowImage, &g.shadowMemory, &g.shadowView);
 
-    // Depth sampler: point-sampled (we do our own 3x3 PCF), clamped to a white border so
-    // samples outside the light frustum read depth 1.0 (far) = "not shadowed" = lit.
+    // Depth sampler: a comparison sampler for mesh.frag's 3x3 PCF gathers, which pass the
+    // fragment's depth as the reference: LESS_OR_EQUAL lights it where that is at or before
+    // the map's depth. Clamped to a white border so samples outside the light frustum read
+    // depth 1.0 (far) = "not shadowed" = lit.
     VkSamplerCreateInfo sci = {};
     sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     sci.magFilter = VK_FILTER_NEAREST;
@@ -4993,6 +4995,8 @@ void CreateShadowResources()
     sci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
     sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
     sci.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+    sci.compareEnable = VK_TRUE;
+    sci.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
     Check(vkCreateSampler(g.device, &sci, nullptr, &g.shadowSampler), "vkCreateSampler(shadow)");
 
     // Depth-only render pass: one attachment, cleared to far, left in SHADER_READ_ONLY so
