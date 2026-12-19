@@ -23,6 +23,7 @@ per-channel means are what catch a coloured cast that a scalar delta hides
 
 Built for DOOM-0330; nothing in it is specific to that.
 """
+import os
 import sys
 import numpy as np
 from PIL import Image
@@ -40,15 +41,28 @@ def fail(msg):
 
 
 def load(path):
-    a = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
+    try:
+        a = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
+    except OSError as err:
+        fail(f"cannot read frame {path}: {err.strerror or err}")
     return a[:int(a.shape[0] * STATUS_BAR)]
+
+
+def parse_region(spec):
+    """(x0, y0, x1, y1, label), or None when spec is not x0,y0,x1,y1,label."""
+    try:
+        x0, y0, x1, y1, label = spec.split(",", 4)
+        return int(x0), int(y0), int(x1), int(y1), label
+    except ValueError:
+        return None
 
 
 args = sys.argv[1:]
 if len(args) < 3:
     fail("need three frames\n" + USAGE)
 frames = args[:3]
-if len(args) > 3 and "," not in args[3]:
+# A fourth argument is a frame unless it reads as a region; a file of that name wins.
+if len(args) > 3 and (parse_region(args[3]) is None or os.path.exists(args[3])):
     frames.append(args[3])
 regions = args[len(frames):]
 imgs = [load(p) for p in frames]
@@ -92,11 +106,10 @@ for name, d in (("SIGNAL", sig), ("NOISE", noise)):
 if regions:
     print("\nregion                          signal  noise   meanRGB(on)         meanRGB(off)")
     for spec in regions:
-        try:
-            x0, y0, x1, y1, label = spec.split(",", 4)
-            x0, y0, x1, y1 = (int(v) for v in (x0, y0, x1, y1))
-        except ValueError:
+        region = parse_region(spec)
+        if region is None:
             fail(f"region {spec!r} is not x0,y0,x1,y1,label")
+        x0, y0, x1, y1, label = region
         if not (0 <= x0 < x1 <= W and 0 <= y0 < y1 <= H):
             fail(f"region {label} {x0},{y0},{x1},{y1} is not inside the cropped {W}x{H} frame")
         a = on[y0:y1, x0:x1].reshape(-1, 3).mean(axis=0)
