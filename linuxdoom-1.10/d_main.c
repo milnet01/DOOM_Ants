@@ -822,6 +822,18 @@ static GameMode_t D_InferGamemode (const char* iwadpath)
     return registered;
 }
 
+// French DOOM II sets the language, whichever way IdentifyVersion found it:
+// -iwad, the remembered last game or the DOOMWADDIR search.
+static void D_SetLanguageFromIwad (const char* iwadpath)
+{
+    if (!D_IwadIsFrench(iwadpath))
+	return;
+    // C'est ridicule!
+    // Let's handle languages in config files, okay?
+    language = french;
+    printf("French version\n");
+}
+
 // DOOM-0463: Plutonia and TNT are DOOM 2 to the engine; only gamemission tells
 // them apart, for their level names, story text and window title. Like the
 // gamemode, it comes from the IWAD's filename. Only called for a commercial IWAD.
@@ -929,8 +941,8 @@ static void D_WriteLastGame (const char* iwadpath)
 // IdentifyVersion
 // Picks the IWAD, adds it with D_AddFile and sets gamemode. The first match wins:
 // -iwad <file>; a -shdev / -regdev / -comdev developer setup; the game last
-// loaded (D_ReadLastGame); then the first known IWAD name found in DOOMWADDIR
-// (French DOOM II also sets language). Also sets basedefault, the config path:
+// loaded (D_ReadLastGame); then the first known IWAD name found in DOOMWADDIR.
+// French DOOM II, found any of these ways, also sets language. Also sets basedefault, the config path:
 // ~/.doomrc from $HOME, or the developer setups' default.cfg.
 //
 void IdentifyVersion (void)
@@ -943,19 +955,18 @@ void IdentifyVersion (void)
     {
 	const char*	name;
 	GameMode_t	mode;
-	boolean		isfrench;	// French DOOM II also sets language
     } iwads[] =
     {
-	{ "doom2f.wad",		commercial,	true },
-	{ "doom2.wad",		commercial,	false },
-	{ "plutonia.wad",	commercial,	false },
-	{ "tnt.wad",		commercial,	false },
-	{ "doomu.wad",		retail,		false },
-	{ "doom.wad",		registered,	false },
-	{ "doom1.wad",		shareware,	false },
+	{ "doom2f.wad",		commercial },
+	{ "doom2.wad",		commercial },
+	{ "plutonia.wad",	commercial },
+	{ "tnt.wad",		commercial },
+	{ "doomu.wad",		retail },
+	{ "doom.wad",		registered },
+	{ "doom1.wad",		shareware },
 	// DOOM-0494: Freedoom, the free stand-in data, tried after id's own.
-	{ "freedoom2.wad",	commercial,	false },
-	{ "freedoom1.wad",	registered,	false },	// promoted to retail after load
+	{ "freedoom2.wad",	commercial },
+	{ "freedoom1.wad",	registered },	// promoted to retail after load
     };
 
     // A path that would not fit in PATH_MAX can't name a real file anyway, so
@@ -991,6 +1002,7 @@ void IdentifyVersion (void)
 	{
 	    char* iwad = myargv[iwadparm+1];
 	    gamemode = D_InferGamemode(iwad);
+	    D_SetLanguageFromIwad (iwad);
 	    D_AddFile (iwad);
 	    return;
 	}
@@ -1045,6 +1057,7 @@ void IdentifyVersion (void)
 	if (D_ReadLastGame(last, sizeof(last)) && !access(last, R_OK))
 	{
 	    gamemode = D_InferGamemode(last);
+	    D_SetLanguageFromIwad (last);
 	    D_AddFile (last);
 	    return;
 	}
@@ -1056,13 +1069,7 @@ void IdentifyVersion (void)
 	if (access (iwadpath, R_OK))
 	    continue;
 	gamemode = iwads[i].mode;
-	if (iwads[i].isfrench)
-	{
-	    // C'est ridicule!
-	    // Let's handle languages in config files, okay?
-	    language = french;
-	    printf("French version\n");
-	}
+	D_SetLanguageFromIwad (iwadpath);
 	D_AddFile (iwadpath);
 	return;
     }

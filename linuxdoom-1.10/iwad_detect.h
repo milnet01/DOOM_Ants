@@ -21,6 +21,18 @@ static inline int iwad_streqi(const char* a, const char* b)
     return *a == '\0' && *b == '\0';
 }
 
+// The filename part of an IWAD path; either separator ends the directory part.
+static inline const char* iwad_base(const char* path)
+{
+    const char* base = path;
+    const char* p;
+
+    for (p = path; *p; p++)
+        if (*p == '/' || *p == '\\')
+            base = p + 1;
+    return base;
+}
+
 // Classify an IWAD path or bare filename into DOOM 1 / DOOM 2 / none by exact
 // (case-insensitive) basename match against the names IdentifyVersion recognises.
 // DOOM 2 family: doom2, doom2f (French), plutonia, tnt, freedoom2. DOOM 1 family:
@@ -32,14 +44,10 @@ static inline int iwad_streqi(const char* a, const char* b)
 static inline int D_IwadFamily(const char* path)
 {
     const char* base;
-    const char* p;
 
     if (!path)
         return IWAD_NONE;
-    base = path;
-    for (p = path; *p; p++)
-        if (*p == '/' || *p == '\\')
-            base = p + 1;
+    base = iwad_base(path);
 
     if (iwad_streqi(base, "doom2.wad") || iwad_streqi(base, "doom2f.wad")
         || iwad_streqi(base, "plutonia.wad") || iwad_streqi(base, "tnt.wad")
@@ -49,6 +57,12 @@ static inline int D_IwadFamily(const char* path)
         || iwad_streqi(base, "doom1.wad") || iwad_streqi(base, "freedoom1.wad"))
         return IWAD_DOOM1;
     return IWAD_NONE;
+}
+
+// French DOOM II (doom2f.wad) is the one IWAD that also sets the language.
+static inline int D_IwadIsFrench(const char* path)
+{
+    return path && iwad_streqi(iwad_base(path), "doom2f.wad");
 }
 
 // Preference-ordered IWAD candidate basenames — within each family id's own data
