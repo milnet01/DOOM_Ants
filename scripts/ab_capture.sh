@@ -42,6 +42,9 @@ cd "$OUT"
 # exit. Copy it and override there. Fog off by default so a surface-lighting A/B
 # is not contaminated by the fog term.
 CFG="${DOOMCFG:-}"
+if [ -n "$CFG" ] && [ "$CFG" = "$(realpath -m -- ~/.doomrc)" ]; then
+    echo "FAIL $NAME — DOOMCFG is ~/.doomrc, which the engine rewrites on exit; point it at a copy"; exit 1
+fi
 if [ -z "$CFG" ]; then
     CFG="$OUT/doomrc-ab"
     # Drop any rt_fog line and append one, rather than rewrite it in place: a
