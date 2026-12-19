@@ -242,6 +242,15 @@ static filelump_t* W_ReadDirectory (int handle, const wadinfo_t* header,
 }
 
 
+// One ~ file at most: a second would take over reloadname, and the first
+// file's lumps (handle -1) would then be read out of the second.
+static void W_RefuseSecondReload (const char* filename)
+{
+    if (reloadname)
+	I_Error ("W_AddFile: only one ~ file can be reloaded, but %s and %s "
+		 "both ask to be", reloadname, filename);
+}
+
 void W_AddFile (char *filename)
 {
     wadinfo_t		header;
@@ -318,6 +327,7 @@ void W_AddFile (char *filename)
 	}
 	if (reload)
 	{
+	    W_RefuseSecondReload (filename);
 	    reloadname = filename;
 	    reloadlump = startlump;
 	    reloadcount = 0;		// set below, once the count is known

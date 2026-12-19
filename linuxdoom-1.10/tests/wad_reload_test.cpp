@@ -3,6 +3,8 @@
 //
 //   R45: W_Reload checks the file still carries an IWAD or PWAD id, as
 //        W_AddFile does, and fails with the same message when it does not.
+//   C111: a second ~ file is refused. It would take over reloadname, and the
+//        first file's lumps (handle -1) would be read out of the second.
 //
 // W_AddFile and W_Reload need the zone, the system layer and the real lump
 // table, so this reads w_wad.c, whitespace ignored. Method as
@@ -27,6 +29,17 @@ int main()
         check(id == std::string::npos || id < n.find("W_ReadDirectory("),
               "DOOM-0765 R45: the id is checked before the directory is read");
     }
+
+    if (get_body("w_wad.c", wad, "W_AddFile", &b))
+    {
+        const std::string n = nows(b);
+        const size_t refuse = n.find("W_RefuseSecondReload(filename);");
+        check(refuse != std::string::npos && refuse < n.find("reloadname=filename;"),
+              "DOOM-0765 C111: W_AddFile refuses a second ~ file before registering it");
+    }
+    if (get_body("w_wad.c", wad, "W_RefuseSecondReload", &b))
+        check(nows(b).find("if(reloadname)I_Error(") != std::string::npos,
+              "DOOM-0765 C111: a ~ file when one is already registered is an I_Error");
 
     return check_summary("wad_reload_test");
 }
