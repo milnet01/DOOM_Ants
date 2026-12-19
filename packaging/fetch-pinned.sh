@@ -14,11 +14,15 @@
 # to matter (one turned a whole Windows CI job red on 2026-08-12, run
 # 31622988836), and it also covers a connection reset, which a bare --retry does
 # not. --max-time makes a stalled download fail instead of hanging the build.
+#
+# curl writes to <dest>.part and the file is renamed only once curl succeeds, so an
+# interrupted download never leaves a partial <dest> for the next run to refuse.
 fetch_pinned() {
   local dest="$1" url="$2" want="$3" got
   if [ ! -f "$dest" ]; then
     curl -fsSL --connect-timeout 20 --max-time 600 --retry 5 --retry-delay 3 --retry-all-errors \
-      -o "$dest" "$url" || { rm -f "$dest"; exit 1; }
+      -o "$dest.part" "$url" || { rm -f "$dest.part"; exit 1; }
+    mv -f "$dest.part" "$dest" || exit 1
   fi
   got="$(sha256sum < "$dest" | cut -d' ' -f1)"
   if [ "$got" != "$want" ]; then
