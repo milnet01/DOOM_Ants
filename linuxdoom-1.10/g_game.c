@@ -141,7 +141,7 @@ int             gametic;
 int             levelstarttic;          // gametic at level start 
 int             totalkills, totalitems, totalsecret;    // for intermission 
  
-char            demoname[32]; 
+char            demoname[1024]; 
 boolean         demorecording; 
 boolean         demoplayback; 
 boolean		netdemo; 
@@ -1943,10 +1943,11 @@ void G_RecordDemo (char* name)
     int				maxsize;
 	
     usergame = false;
-    // -record takes an unbounded command-line name; snprintf bounds it to
-    // demoname[32] (and always NUL-terminates) so a long name can't overflow
-    // the buffer the way strcpy+strcat did.
-    snprintf (demoname, sizeof(demoname), "%s.lmp", name);
+    // -record takes an unbounded command-line name. One that does not fit is
+    // refused: cut short, the demo would be written to some other file.
+    if (!DemoFileName (demoname, sizeof demoname, name))
+	I_Error ("-record: the demo name %s is too long; it must be under %d characters",
+		 name, (int)sizeof demoname - 4);
     maxsize = 0x20000;
     i = M_CheckParm ("-maxdemo");
     if (i && i<myargc-1)

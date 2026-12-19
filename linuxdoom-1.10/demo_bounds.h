@@ -19,7 +19,20 @@
 #ifndef DEMO_BOUNDS_H
 #define DEMO_BOUNDS_H
 
+#include <stddef.h>
+#include <stdio.h>
+
 #include "d_ticcmd.h"
+
+// The file -record writes: `name` with ".lmp" added, in out[n]. Returns 0 when
+// that does not fit. A name cut short there would write the demo to some other
+// file, and could overwrite one, so the caller refuses it.
+static inline int DemoFileName (char* out, size_t n, const char* name)
+{
+    int	len = snprintf (out, n, "%s.lmp", name);
+
+    return len >= 0 && (size_t)len < n;
+}
 
 // The header G_BeginRecording writes: version, skill, episode, map, deathmatch,
 // respawn, fast, nomonsters, consoleplayer, then one in-game byte per player.
