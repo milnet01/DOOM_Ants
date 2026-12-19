@@ -86,10 +86,26 @@ class Map:
         self.segs = unpack_all(L["SEGS"], "<HHhHhh")
         self.sides = unpack_all(L["SIDEDEFS"], "<hh8s8s8sh")
         self.sectors = unpack_all(L["SECTORS"], "<hh8s8shhh")
+        self._refuse_bad_indices(path)
         # segs grouped by linedef, then by side (0 = front/right, 1 = back).
         self.by_line = defaultdict(lambda: defaultdict(list))
         for i, (v1, v2, _ang, ld, side, _ofs) in enumerate(self.segs):
             self.by_line[ld][side].append((i, v1, v2))
+
+    def _refuse_bad_indices(self, path):
+        """Exit naming the first record that points past the lump it indexes,
+        so a broken map gets a message rather than a traceback or a wrapped index."""
+        where = f"{path}: map {self.name}"
+        nv, ns = len(self.verts), len(self.sides)
+        for i, (v1, v2, _fl, _sp, _tag, s0, s1) in enumerate(self.lines):
+            if v1 >= nv or v2 >= nv or s0 >= ns or s1 >= ns:
+                sys.exit(f"{where}: linedef {i} names a vertex or sidedef that does not exist")
+        for i, side in enumerate(self.sides):
+            if not 0 <= side[5] < len(self.sectors):
+                sys.exit(f"{where}: sidedef {i} names sector {side[5]}, which does not exist")
+        for i, (v1, v2, _ang, ld, _side, _ofs) in enumerate(self.segs):
+            if v1 >= nv or v2 >= nv or ld >= len(self.lines):
+                sys.exit(f"{where}: seg {i} names a vertex or linedef that does not exist")
 
     def line_frame(self, ld):
         """(origin, direction, length) of a linedef's exact line."""
@@ -172,6 +188,9 @@ def dump_line(m, ld):
     kind = "diagonal" if dx and dy else "AXIS-ALIGNED"
     print(f"linedef {ld}: v{v1}{m.verts[v1]} -> v{v2}{m.verts[v2]}  "
           f"len {ln:.2f}  {kind}")
+    if ln == 0:
+        print("  zero length: there is no line to project its segs onto.")
+        return
     print("  perp is signed: + is LEFT of v1->v2. A split vertex with a non-zero")
     print("  perp is one the node builder rounded OFF the linedef's true line.")
     for side in sorted(m.by_line[ld]):
@@ -194,7 +213,10 @@ def main():
     m = Map(wad, mapname)
 
     if len(argv) > 2:
-        dump_line(m, int(argv[2]))
+        ld = int(argv[2]) if argv[2].isdigit() else -1
+        if not 0 <= ld < len(m.lines):
+            sys.exit(f"usage: the linedef is a number from 0 to {len(m.lines) - 1}, not {argv[2]}")
+        dump_line(m, ld)
         return
 
     n_axis = sum(1 for ln in m.lines
