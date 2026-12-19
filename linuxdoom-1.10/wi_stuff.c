@@ -49,6 +49,7 @@ rcsid[] __attribute__((used)) = "$Id: wi_stuff.c,v 1.7 1997/02/03 22:45:13 b1 Ex
 #include "v_video.h"
 
 #include "wi_stuff.h"
+#include "wi_tally.h"
 
 //
 // Data needed to add patches to full screen intermission pics.
@@ -907,21 +908,9 @@ void WI_updateDeathmatchStats(void)
 		for (j=0 ; j<MAXPLAYERS ; j++)
 		{
 		    if (playeringame[j]
-			&& dm_frags[i][j] != plrs[i].frags[j])
-		    {
-			if (plrs[i].frags[j] < 0)
-			    dm_frags[i][j]--;
-			else
-			    dm_frags[i][j]++;
-
-			if (dm_frags[i][j] > 99)
-			    dm_frags[i][j] = 99;
-
-			if (dm_frags[i][j] < -99)
-			    dm_frags[i][j] = -99;
-			
+			&& WI_stepFragTally (&dm_frags[i][j], plrs[i].frags[j],
+					     DEMO_KEEPS_1997_RULES))
 			stillticking = true;
-		    }
 		}
 		dm_totals[i] = WI_fragSum(i);
 
