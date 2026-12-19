@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=805 -->
+<!-- ants-roadmap-id-high-water: DOOM=814 -->
 
 # Roadmap
 
@@ -13895,7 +13895,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: review.
 
-- 📋 [DOOM-0769] **Full review 2 batch 15: speed and memory in the Vulkan renderer and mesh builder, software renderer.**
+- ✅ [DOOM-0769] **Full review 2 batch 15: speed and memory in the Vulkan renderer and mesh builder, software renderer.**
   Review type: Codebase.
   Batch 15 of 42. 35 findings. Speed work, ray-traced view first.
     - r_vulkan.cpp:2951 — whole-world BLAS refit for any moving plane in traced view (MEDIUM)
@@ -13915,6 +13915,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (21): r_vulkan.cpp:3029, r_vulkan.cpp:3801, r_vulkan.cpp:1486, surface_derive.h:164, r_vulkan.cpp:5831, r_vulkan.cpp:7673, rb_hdpack.h:368, r_vulkan.cpp:8276, r_vulkan.cpp:8302, r_vulkan.cpp:13150, r_mesh.c:115, r_mesh.c:3384, r_mesh.c:3301, r_mesh.c:1669, r_vulkan.cpp:3175, r_vulkan.cpp:14474, r_vulkan.cpp:11586, r_main.c:988, r_main.c:567, v_video.c:235, r_plane.c:247
   Time before and after at the same render scale; keep a fix that measures a real gain.
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 15, local only).
+  2026-12-19, batch 15 closed. Fixed 9: C20, C33, C21 (load time:
+  derive 16.4->15.9 ms, pack read 42.9->41.0 ms, pipelines on 4 threads
+  122->54 ms warm / 772->276 ms cold); C18+C86 (seep re-flood reuses
+  cell geometry: MAP24 5.7->0.9 ms); C45 (last GPU timestamp after
+  overlay and gamma, so Dynamic render scale counts them); K169; C40
+  (raster frames keep emitters in RAM only: 0.112->0.0025 ms E1M1); C42
+  (Spectre mask pass only with a Spectre drawn: scene 3.30->2.98 ms with
+  80 imps). Queued 10 as DOOM-0806 (C17), DOOM-0807 (C85), DOOM-0808
+  (C7), DOOM-0809 (C11), DOOM-0810 (C32, C34, C35), DOOM-0811 (C41),
+  DOOM-0812 (C43), DOOM-0813 (C87). Dismissed 16 on measured cost too
+  small: C8, C9, C12, C13, C19, C29, C30, C31, C44, C88, C89, C90, C98,
+  C99, C101, C102. Found: DOOM-0814 (-rtverify fails after raster frames
+  with sprite lights). Gate: make 0 warnings, make test green, 68-map
+  sweep, 10 demos, 4 3D views boot clean.
   **Layman:** Places in the Vulkan renderer and mesh builder, software renderer where the game does more work than it needs to; each change is timed before and after and kept only if it helps.
   Kind: perf.
   Source: review.
@@ -14585,6 +14599,60 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** The ray-traced view could run about a fifth faster by tracing fewer shadow rays for shine on three of every four pixels, but highlights may shimmer more. This is a look decision for you.
   Kind: perf.
   Source: full review 2026-12-17, finding C56 (DOOM-0768).
+
+- 💭 [DOOM-0806] **Spread the cap-path fog-light bake over several frames while a crusher runs.**
+  When a mover never settles (a crusher), the cap path re-runs the whole fog-light bake in one call every 4 s: measured 6.5-6.6 ms on MAP24 (Ultra traced, scale 50); the spec figure for E3M6 is 9.5 ms. A bake sliced across frames would hold each frame to about 2-5 ms. DOOM-0011 spec 4.4 (the DOOM-0359 note) says level load and the cap path bake in one call, so this needs a spec amendment before any build.
+  **Layman:** A slight stutter every few seconds near crushers could be smoothed out, but the design document has to change first.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C17 (DOOM-0769).
+
+- 💭 [DOOM-0807] **Decide whether the per-tic moved-surface scan may skip static floors and ceilings.**
+  r_mesh.c: the per-tic scan checks each cap-fan vertex separately; static runs today cover walls only, per the 2026-11-14 ruling. Upper bound of the gain, the whole scan: Solid E1M1 0.069 ms, MAP24 0.20 ms; Ultra mixmap 0.059 ms per tic. Extending the runs to flats needs the user's agreement first.
+  **Layman:** A tiny speed-up for maps with many floors; it changes an earlier decision of yours, so it waits for your say.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C85 (DOOM-0769).
+
+- 📋 [DOOM-0808] **Refit only the moving surfaces' acceleration structure in the traced view, not the whole world.**
+  Any moving door or lift refits the whole world BLAS (201,829 triangles on E1M1): 0.63 ms per refit, on about 11% of timedemo frames (about 0.07 ms averaged). A split into a static BLAS plus a small mover BLAS is a design change: pathtrace.comp looks up world triangles by primitive index and uses the instance custom index as a type tag (0 world, 1 sprite, 2 sky), so the mesh vertex order, pathtrace.comp, bake.comp and the AS build all move.
+  **Layman:** Frames where a door or lift moves could be about half a millisecond faster in the ray-traced view.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C7 (DOOM-0769).
+
+- 💭 [DOOM-0809] **Size the denoiser's images to the render size instead of the display size.**
+  SVGF images are allocated at display size: 174 bytes per pixel, so about 1,443 MB at 3840x2160; render-size images at scale 50 would take about 361 MB, saving about 1 GB of video memory. Conflicts with DOOM-0596: Dynamic render scale relies on the traced passes drawing into a sub-rectangle of full-size images so a scale change needs no reallocation. Needs a design that keeps that, or a decision to reallocate.
+  **Layman:** The ray-traced view could use about 1 GB less graphics memory on a 4K screen, but it clashes with how dynamic render scale works.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C11 (DOOM-0769).
+
+- 📋 [DOOM-0810] **Load the HD art in the background on a tier switch and when a level starts.**
+  Three stalls the player sees: switching to Ultra mid-level runs the whole HD load in Present (EnsureHdMaterials 60 ms with the pack cached, after a 140 ms mesh rebuild; about 1 s from a cold disk); a tier change with relief art rebuilds the whole level after a device wait (39 ms to Solid, 140 ms to Ultra; skipping the rebuild helps only 5 of 68 maps); and the pack read, LZ4 decode and staging copy run one after another (read-ahead would hide about 10 ms cached, up to about 33 ms cold). Each needs a load thread or a rebuild that keeps the bakes: design work.
+  **Layman:** Switching between Solid and Ultra in the middle of a level could stop freezing the picture for a fraction of a second.
+  Kind: perf.
+  Source: full review 2026-12-17, findings C32, C34, C35 (DOOM-0769).
+
+- 📋 [DOOM-0811] **Add a depth pre-pass, or a partial mesh draw, to the rasterised view.**
+  The scene and shadow passes draw the whole map with no cull. Measured overdraw in Solid: 1.61x on E1M1, 1.9-2.0x on MAP24, so a depth pre-pass could save at most about 0.9 ms (E1M1) and 1.5 ms (MAP24) of the scene pass before its own cost. A CPU mesh cull matters only in Ultra raster (605k vertices on E1M1; 11% of triangles reach the clipper), capped at about 0.7-0.9 ms. Torch shadow pass: 0.44 ms Ultra, 0.10-0.16 ms Solid. Lane D advises the pre-pass first. Check docs/specs/DOOM-0170-raster-performance-mode.md before designing.
+  **Layman:** The non-ray-traced view could gain up to about a millisecond and a half per frame on big maps.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C41 (DOOM-0769).
+
+- 📋 [DOOM-0812] **Build the traced view's sprite and emitter lists before the fence wait.**
+  The traced sprite and emitter build runs after the fence, serial with the GPU. Overlapping it needs one copy per in-flight frame of the sprite and emitter buffers, which do not exist yet. Upper bound: 0.17 ms median (p90 0.25) per frame, Ultra traced E1M1 timedemo, against a 22-23 ms fence wait.
+  **Layman:** A small speed-up in the ray-traced view by doing some preparation work while the graphics card is still busy.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C43 (DOOM-0769).
+
+- 📋 [DOOM-0813] **Share vertices between triangles in the level mesh to cut its memory.**
+  The level mesh is non-indexed 72-byte vertices. Ultra E1M1: 605,487 vertices, about 43.6 MB per copy, five copies (the mesh, two RAM twins, two GPU-visible), about 131 MB in RAM; at the 4M-vertex relief cap one copy would be 288 MB. Sharing quad corners would save at least a third of the vertex bytes. Indexed vertices change how the path tracer reads the mesh: a design change.
+  **Layman:** The game could use noticeably less memory on detailed maps.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C87 (DOOM-0769).
+
+- 📋 [DOOM-0814] **Make -rtverify pass after rasterised frames when sprite lights are in the emitter set.**
+  Run with -rtview 0 so rasterised frames come first, -rtverify fails on both 39b0361 and the batch 15 binary: rel-MSE 13.65% with 59 sprite emitters. Traced first, it passes at 0.0097% with no sprite emitters. So the check fails whenever sprite lights are in its emitter set. Not caused by batch 15; RB_RtVerify now builds the emitter list itself (DOOM-0769 C40).
+  **Layman:** A developer self-check of the ray tracer gives a false failure in one start-up order; it does not affect play.
+  Kind: fix.
+  Source: found during batch 15 (DOOM-0769), lane D, 2026-12-19.
 
 ## 0.9.0 — What a player meets is correct
 
