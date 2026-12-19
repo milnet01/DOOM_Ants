@@ -190,6 +190,8 @@ def badpatch_lumps(mode, iwad):
     # badpatch-sprite
     start, end = names.index("S_START"), names.index("S_END")
     target = last("PISGA0")
+    if not start < target < end:
+        raise SystemExit("PISGA0 is not between S_START and S_END in that WAD")
     lumps = [("S_START", b"")]
     for i in range(start + 1, end):
         name, off, size = directory[i]
