@@ -229,9 +229,11 @@ void F_Ticker (void)
 {
     int		i;
     
-    // check for skipping
+    // check for skipping; once the cast call is up (finalestage 2) a held
+    // button would restart it every tic, so the check stops there
     if ( (gamemode == commercial)
-      && ( finalecount > 50) )
+      && ( finalecount > 50)
+      && finalestage != 2 )
     {
       // go on to the next level
       for (i=0 ; i<MAXPLAYERS ; i++)
