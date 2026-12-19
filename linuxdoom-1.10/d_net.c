@@ -37,6 +37,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_net.c,v 1.3 1997/02/03
 
 #include "net_checksum.h"
 #include "net_bounds.h"
+#include "net_setup.h"
 
 #define	NCMD_EXIT		0x80000000
 #define	NCMD_RETRANSMIT		0x40000000
@@ -515,8 +516,8 @@ void D_ArbitrateNetStart (void)
 		deathmatch = (netbuffer->retransmitfrom & 0xc0) >> 6;
 		nomonsters = (netbuffer->retransmitfrom & 0x20) > 0;
 		respawnparm = (netbuffer->retransmitfrom & 0x10) > 0;
-		startmap = netbuffer->starttic & 0x3f;
-		startepisode = netbuffer->starttic >> 6;
+		startmap = NetStartMap (netbuffer->starttic);
+		startepisode = NetStartEpisode (netbuffer->starttic);
 		return;
 	    }
 	}
@@ -530,7 +531,8 @@ void D_ArbitrateNetStart (void)
 	    CheckAbort ();
 	    // A setup packet carries no tics, so its fields carry the game:
 	    // retransmitfrom = skill (bits 0-3), respawn (0x10), nomonsters
-	    // (0x20) and deathmatch (bits 6-7); starttic = episode*64 + map;
+	    // (0x20) and deathmatch (bits 6-7); starttic = net_setup.h's
+	    // episode and map;
 	    // player = VERSION, so different builds refuse each other.
 	    for (i=0 ; i<doomcom->numnodes ; i++)
 	    {
@@ -541,7 +543,7 @@ void D_ArbitrateNetStart (void)
 		    netbuffer->retransmitfrom |= 0x20;
 		if (respawnparm)
 		    netbuffer->retransmitfrom |= 0x10;
-		netbuffer->starttic = startepisode * 64 + startmap;
+		netbuffer->starttic = NetStartPack (startepisode, startmap);
 		netbuffer->player = VERSION;
 		netbuffer->numtics = 0;
 		HSendPacket (i, NCMD_SETUP);

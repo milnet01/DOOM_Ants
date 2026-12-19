@@ -1,0 +1,40 @@
+// net_setup_test.cpp -- the episode and map round-trip through a net start's
+// setup packet (net_setup.h). The starttic byte used to carry episode*64 + map,
+// so episode 4 wrapped to 0 and the other players started episode 0.
+#include "check_util.h"
+#include "../net_setup.h"
+
+int main ()
+{
+    for (int episode = 1; episode <= 4; episode++)
+	for (int map = 1; map <= 9; map++)
+	{
+	    const unsigned char b = NetStartPack (episode, map);
+	    check (NetStartEpisode (b) == episode && NetStartMap (b) == map,
+		   "every episode 1-4 and map 1-9 round-trips");
+	}
+    // DOOM II plays episode 1, maps 1-32.
+    for (int map = 1; map <= 32; map++)
+    {
+	const unsigned char b = NetStartPack (1, map);
+	check (NetStartEpisode (b) == 1 && NetStartMap (b) == map,
+	       "episode 1 with every map 1-32 round-trips");
+    }
+    check_eq_int (NetStartEpisode (NetStartPack (4, 3)), 4, "E4M3 arrives as episode 4");
+    check_eq_int (NetStartMap (NetStartPack (4, 3)), 3, "E4M3 arrives as map 3");
+
+    // The bytes id's code sent, so an older build still reads episodes 1-3.
+    check_eq_int (NetStartPack (1, 1), 1*64 + 1, "E1M1 is the byte id sent");
+    check_eq_int (NetStartPack (3, 9), 3*64 + 9, "E3M9 is the byte id sent");
+    check_eq_int (NetStartPack (4, 2), (4*64 + 2) & 0xff, "E4M2 is id's wrapped byte");
+    check_eq_int (NetStartEpisode ((4*64 + 5) & 0xff), 4,
+		  "a wrapped E4 byte from an older sender decodes as episode 4");
+
+    // Out-of-range episodes clamp as G_InitNew clamps them; maps stay in their bits.
+    check_eq_int (NetStartEpisode (NetStartPack (0, 1)), 1, "episode 0 is sent as episode 1");
+    check_eq_int (NetStartEpisode (NetStartPack (9, 1)), 4, "episode 9 is sent as episode 4");
+    check_eq_int (NetStartEpisode (NetStartPack (2, 99)), 2, "a map past 63 does not change the episode");
+    check_eq_int (NetStartMap (NetStartPack (2, 99)), 63, "a map past 63 is sent as 63");
+
+    return check_summary ("net_setup_test");
+}
