@@ -89,6 +89,6 @@ FixedDiv2
     c = ((double)a) / ((double)b) * FRACUNIT;
 
     if (c >= 2147483648.0 || c < -2147483648.0)
-	I_Error("FixedDiv: divide by zero");
+	I_Error("FixedDiv: quotient out of range");
     return (fixed_t) c;
 }

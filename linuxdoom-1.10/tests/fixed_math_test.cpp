@@ -10,6 +10,7 @@
 #include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wwrite-strings"
@@ -19,10 +20,12 @@
 static std::jmp_buf	error_jump;
 static bool		error_armed;	// set only inside div2_errors
 static int		errors_raised;
+static const char*	last_error;	// the format I_Error was last called with
 
 void I_Error (char* error, ...)
 {
     errors_raised++;
+    last_error = error;
     if (!error_armed)
     {
 	std::printf ("  FAIL: unexpected I_Error: %s\n", error);
@@ -86,6 +89,9 @@ int main ()
     check_eq_int (FixedDiv2 (-32768, 1), MININT, "FixedDiv2 -32768 / 1 raw unit is MININT");
     check (div2_errors (32768, 1), "FixedDiv2 +32768 / 1 raw unit (2^31) is out of range and calls I_Error");
     check (div2_errors (MININT, 1), "FixedDiv2 MININT / 1 raw unit is out of range and calls I_Error");
+    // FixedDiv has already saturated b = 0, so FixedDiv2's error is a range error.
+    check (last_error && std::strstr (last_error, "out of range"),
+	   "FixedDiv2's error says the quotient is out of range");
     check (!div2_errors (32767, 1), "FixedDiv2 32767 / 1 raw unit is in range");
 
     return check_summary ("fixed_math_test");
