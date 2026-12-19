@@ -399,6 +399,11 @@ void W_Reload (void)
 
     if (read (handle, &header, sizeof(header)) != (int)sizeof(header))
 	I_Error ("W_Reload: %s is too short to hold a WAD header", reloadname);
+    // W_AddFile's test, repeated: the file may have changed since startup.
+    if (strncmp(header.identification,"IWAD",4)
+	&& strncmp(header.identification,"PWAD",4))
+	I_Error ("Wad file %s doesn't have IWAD "
+		 "or PWAD id\n", reloadname);
     lumpcount = header.numlumps = LONG(header.numlumps);
     header.infotableofs = LONG(header.infotableofs);
     filelen = filelength(handle);
