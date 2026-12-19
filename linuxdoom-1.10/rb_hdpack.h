@@ -405,41 +405,89 @@ static inline int RB_HdPackUsable(const rb_hdpack_t* p, const rb_hdpack_entry_t*
     return 1;
 }
 
+// What a run of RB_HdPackReadLevelWith calls on one file keeps between levels: the packed and
+// unpacked buffers, grown to the largest level so far rather than allocated per level, and
+// where the last whole read left the file, so a level stored right after it needs no seek.
+// Zero it before the first call; free it with RB_HdPackReaderFree.
+typedef struct
+{
+    unsigned char* packed;
+    unsigned char* plain;
+    uint32_t       packedRoom, plainRoom;
+    int            posKnown;   // the file stands at pos
+    uint64_t       pos;
+} rb_hdpack_reader_t;
+
+static inline void RB_HdPackReaderFree(rb_hdpack_reader_t* r)
+{
+    free(r->packed);
+    free(r->plain);
+    memset(r, 0, sizeof *r);
+}
+
+// Makes *buf hold at least `need` bytes. What it held is not kept.
+static inline int RB_HdPackRoom(unsigned char** buf, uint32_t* room, uint32_t need)
+{
+    if (*room >= need)
+        return 1;
+    free(*buf);
+    *buf  = (unsigned char*)malloc(need);
+    *room = *buf ? need : 0;
+    return *buf != NULL;
+}
+
 // Reads one level into dst, which must hold RB_HdPackLevelBytes of it. A stored level is read
 // straight into dst. An LZ4 level is unpacked in ordinary memory and then copied: the unpacker
 // reads back what it has written, and dst may be write-combined memory. The unpacker is given
 // room for exactly the computed size and must fill it (INV-3). Returns 1, or 0 on a short
 // read, a level that unpacks to another length, no memory, or a codec outside
 // RB_HDPACK_CODECS.
-static inline int RB_HdPackReadLevel(FILE* f, const rb_hdpack_t* p, const rb_hdpack_entry_t* e,
-                                     uint32_t level, unsigned char* dst)
+static inline int RB_HdPackReadLevelWith(FILE* f, const rb_hdpack_t* p, const rb_hdpack_entry_t* e,
+                                         uint32_t level, unsigned char* dst, rb_hdpack_reader_t* r)
 {
     const rb_hdpack_mip_t* m;
-    unsigned char* packed;
-    unsigned char* plain;
     uint32_t want;
     int ok;
 
     if (level >= e->mipLevels)
         return 0;
     m = &p->mips[e->firstMip + level];
-    if (fseek(f, (long)m->offset, SEEK_SET) != 0)
+    if (!(r->posKnown && r->pos == m->offset) && fseek(f, (long)m->offset, SEEK_SET) != 0)
+    {
+        r->posKnown = 0;
         return 0;
+    }
+    r->posKnown = 0;   // until this level has read whole
     if (m->codec == RB_HDPACK_STORED)   // RB_HdPackParse checked storedBytes is the level's size
-        return fread(dst, 1, m->storedBytes, f) == m->storedBytes;
-    if (m->codec != RB_HDPACK_LZ4)
+        ok = fread(dst, 1, m->storedBytes, f) == m->storedBytes;
+    else if (m->codec == RB_HDPACK_LZ4)
+    {
+        want = RB_HdPackLevelBytes(e->format, e->width, e->height, level);
+        ok = RB_HdPackRoom(&r->packed, &r->packedRoom, m->storedBytes)
+             && RB_HdPackRoom(&r->plain, &r->plainRoom, want)
+             && fread(r->packed, 1, m->storedBytes, f) == m->storedBytes
+             && LZ4_decompress_safe((const char*)r->packed, (char*)r->plain, (int)m->storedBytes,
+                                    (int)want) == (int)want;
+        if (ok)
+            memcpy(dst, r->plain, want);
+    }
+    else
         return 0;
+    r->posKnown = ok;
+    r->pos      = m->offset + m->storedBytes;
+    return ok;
+}
 
-    want   = RB_HdPackLevelBytes(e->format, e->width, e->height, level);
-    packed = (unsigned char*)malloc(m->storedBytes);
-    plain  = (unsigned char*)malloc(want);
-    ok = packed && plain && fread(packed, 1, m->storedBytes, f) == m->storedBytes
-         && LZ4_decompress_safe((const char*)packed, (char*)plain, (int)m->storedBytes, (int)want)
-                == (int)want;
-    if (ok)
-        memcpy(dst, plain, want);
-    free(packed);
-    free(plain);
+// RB_HdPackReadLevelWith for a single level, keeping nothing.
+static inline int RB_HdPackReadLevel(FILE* f, const rb_hdpack_t* p, const rb_hdpack_entry_t* e,
+                                     uint32_t level, unsigned char* dst)
+{
+    rb_hdpack_reader_t r;
+    int ok;
+
+    memset(&r, 0, sizeof r);
+    ok = RB_HdPackReadLevelWith(f, p, e, level, dst, &r);
+    RB_HdPackReaderFree(&r);
     return ok;
 }
 

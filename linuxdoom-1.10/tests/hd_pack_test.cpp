@@ -30,10 +30,14 @@
 //   9. DOOM-0760: an option given as the last word, with no value, is reported rather than
 //      ignored, as is an unknown option; the baker reads its options through RB_HdPackArgs
 //      (source scrape).
+//  10. DOOM-0769: one reader kept across many levels, as the loader keeps it, reads every
+//      level back with LZ4 and stored levels mixed, in file order (where it skips the seek)
+//      and in reverse (where it must seek).
 //
 // The Makefile builds this test with AddressSanitizer: a bound deleted from RB_HdPackParse lets
 // a mutation read past a table, which the sanitizer stops even when garbage past the table
 // happens to trip another rule.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -523,6 +527,58 @@ void options()
 
 }  // namespace
 
+// Contract 10. Every other picture's levels are LZ4, so the reader's buffers grow and are
+// reused, and stored levels sit between them.
+void oneReader()
+{
+    std::vector<Pic> ps = pics();
+    std::vector<std::vector<std::vector<unsigned char>>> plain;
+    for (size_t k = 0; k < ps.size(); k++)
+    {
+        plain.push_back(ps[k].levels);
+        if (k % 2) continue;
+        for (size_t l = 0; l < ps[k].levels.size(); l++)
+        {
+            const std::vector<unsigned char>& d = plain[k][l];
+            std::vector<unsigned char> z(LZ4_compressBound((int)d.size()));
+            z.resize(LZ4_compress_default((const char*)d.data(), (char*)z.data(), (int)d.size(), (int)z.size()));
+            ps[k].levels[l] = z;
+            ps[k].stored[l] = (uint32_t)z.size();
+            ps[k].codec[l]  = RB_HDPACK_LZ4;
+        }
+    }
+    std::vector<rb_hdpack_src_t> s = srcsOf(ps);
+    FILE* f = std::tmpfile();
+    rb_hdpack_t p;
+    const bool opened = f && RB_HdPackWrite(f, s.data(), (uint32_t)s.size()) && RB_HdPackOpen(f, &p);
+    check(opened, "a pack of mixed LZ4 and stored levels opens");
+    if (!opened) { if (f) std::fclose(f); return; }
+
+    struct Level { size_t k; uint32_t l; };
+    std::vector<Level> order;   // entries are in name order, as pics() is, and so is the file
+    for (size_t k = 0; k < ps.size(); k++)
+        for (uint32_t l = 0; l < plain[k].size(); l++) order.push_back({ k, l });
+    rb_hdpack_reader_t r;
+    std::memset(&r, 0, sizeof r);
+    for (int pass = 0; pass < 2; pass++)
+    {
+        bool same = true;
+        for (const Level& v : order)
+        {
+            const rb_hdpack_entry_t* e = RB_HdPackFind(&p, ps[v.k].name.c_str());
+            std::vector<unsigned char> got(plain[v.k][v.l].size(), 0xEE);
+            same = same && e && RB_HdPackReadLevelWith(f, &p, e, v.l, got.data(), &r)
+                   && got == plain[v.k][v.l];
+        }
+        check(same, pass ? "one reader reads every level back in reverse order, growing its buffers"
+                         : "one reader reads every level back in file order");
+        RB_HdPackReaderFree(&r);   // the reverse pass starts empty, so its buffers must grow
+        std::reverse(order.begin(), order.end());
+    }
+    RB_HdPackFree(&p);
+    std::fclose(f);
+}
+
 int main()
 {
     overrides();
@@ -537,5 +593,6 @@ int main()
     lz4Level(16 * 8 * 4, true, "an LZ4 level of the computed size reads");
     lz4Level(16 * 8 * 4 + 64, false, "an LZ4 level that unpacks long is refused");
     lz4Level(16 * 8 * 4 - 12, false, "an LZ4 level that unpacks short is refused");
+    oneReader();
     return check_summary("hd_pack_test");
 }

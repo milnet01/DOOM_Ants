@@ -7583,7 +7583,8 @@ struct HdPackFile
     FILE*       f = nullptr;
     rb_hdpack_t index = {};
     bool        readFailed = false, failRead = false;
-    ~HdPackFile() { if (f) fclose(f); RB_HdPackFree(&index); }
+    rb_hdpack_reader_t reader = {};   // one load's unpack buffers and file position (DOOM-0769)
+    ~HdPackFile() { if (f) fclose(f); RB_HdPackFree(&index); RB_HdPackReaderFree(&reader); }
 };
 
 static_assert(RB_HDPACK_MAX_EDGE == kHdMaxEdge, "the pack reader's size cap is the loader's clamp");
@@ -7752,7 +7753,8 @@ static bool BuildHdSet(const std::vector<HdSrc>& srcsIn, const rb_matctrl_t* tab
             // Into staging, which is write-combined memory (the DOOM-0170 trap): the
             // reader only ever writes it, unpacking a compressed level elsewhere first.
             if (pack->failRead
-                || !RB_HdPackReadLevel(pack->f, &pack->index, srcs[i].packed, level, dst))
+                || !RB_HdPackReadLevelWith(pack->f, &pack->index, srcs[i].packed, level, dst,
+                                           &pack->reader))
             {
                 pack->readFailed = true;
                 return false;
