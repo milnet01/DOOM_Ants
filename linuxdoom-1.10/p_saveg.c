@@ -592,8 +592,12 @@ enum
     tc_flash,
     tc_strobe,
     tc_glow,
-    tc_endspecials
-
+    tc_endspecials,	// the end-of-list marker, not a special
+    // New tags go after the marker, so its value and every older save's tags
+    // keep their meaning. An older build stops on a save holding one of these
+    // with its "Unknown tclass" error.
+    tc_fireflicker,
+    tc_numspecials
 };
 
 
@@ -610,7 +614,9 @@ typedef struct
     const char*	what;		// for the out-of-room error
 } specialtype_t;
 
-static const specialtype_t specialtypes[tc_endspecials] =
+// The marker's slot is empty: its NULL func never matches, because a NULL
+// thinker is handled before the table is searched.
+static const specialtype_t specialtypes[tc_numspecials] =
 {
     [tc_ceiling] = { (actionf_p1)T_MoveCeiling, sizeof(ceiling_t),
 		     offsetof(ceiling_t, sector), "ceiling" },
@@ -626,6 +632,9 @@ static const specialtype_t specialtypes[tc_endspecials] =
 		     offsetof(strobe_t, sector), "strobe" },
     [tc_glow]    = { (actionf_p1)T_Glow, sizeof(glow_t),
 		     offsetof(glow_t, sector), "glow" },
+    [tc_endspecials] = { NULL, 0, 0, NULL },
+    [tc_fireflicker] = { (actionf_p1)T_FireFlicker, sizeof(fireflicker_t),
+		     offsetof(fireflicker_t, sector), "fire flicker" },
 };
 
 static void P_ArchiveSpecial (thinker_t* th, int tclass)
@@ -677,7 +686,7 @@ void P_ArchiveSpecials (void)
 	    continue;
 	}
 
-	for (i = 0; i < tc_endspecials; i++)
+	for (i = 0; i < tc_numspecials; i++)
 	    if (th->function.acp1 == specialtypes[i].func)
 	    {
 		P_ArchiveSpecial (th, i);
@@ -741,6 +750,7 @@ void P_UnArchiveSpecials (void)
     lightflash_t*	flash;
     strobe_t*		strobe;
     glow_t*		glow;
+    fireflicker_t*	flick;
 	
 	
     // read in saved thinkers
@@ -820,6 +830,13 @@ void P_UnArchiveSpecials (void)
 	    glow->sector = P_SectorFromSave (glow->sector);
 	    glow->thinker.function.acp1 = (actionf_p1)T_Glow;
 	    P_AddThinker (&glow->thinker);
+	    break;
+
+	  case tc_fireflicker:
+	    flick = P_UnArchiveSpecial (sizeof(*flick), "fire flicker");
+	    flick->sector = P_SectorFromSave (flick->sector);
+	    flick->thinker.function.acp1 = (actionf_p1)T_FireFlicker;
+	    P_AddThinker (&flick->thinker);
 	    break;
 				
 	  default:
