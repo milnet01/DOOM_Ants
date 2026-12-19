@@ -1212,7 +1212,7 @@ struct VulkanState
     VkPipelineLayout      svgfPipeLayout = VK_NULL_HANDLE;
     VkPipeline            svgfTemporal   = VK_NULL_HANDLE;
     VkPipeline            svgfAtrous     = VK_NULL_HANDLE;
-    VkPipeline            svgfAtrousTile = VK_NULL_HANDLE;   // DOOM-0678: hole steps 1 and 2
+    VkPipeline            svgfAtrousTile = VK_NULL_HANDLE;   // DOOM-0678: hole steps 1, 2 and 4
     VkPipeline            svgfComposite  = VK_NULL_HANDLE;
     // On-screen path-tracer mode label (debug). Re-uses svgfDsLayout (binding 7 =
     // rtImage) with its own push range; stamps the mode title before the blit.
@@ -12021,11 +12021,11 @@ static uint32_t RecordSvgfFilter(SvgfPC& spc, uint32_t svgfParity, const TraceFr
     // DOOM-0090: N = 4, so the hole steps are 1, 2, 4 and 8. A coarser step would
     // smooth only very-low-frequency residual noise, the least visible level, for
     // the cost of a whole extra pass.
-    // DOOM-0678: steps up to kAtrousTileMaxStep run the shared-memory tile build in
-    // 16x16 groups (svgf_atrous.comp's kTileMaxStep). misc3.y, set above, tells the pass
+    // DOOM-0678: steps up to kAtrousTileMaxStep run svgf_atrous.comp's shared-memory tile
+    // build in 16x16 groups. misc3.y, set above, tells the pass
     // whether the specular channel is on; the composite overwrites it with its own lane.
     const int N = 4;
-    const uint32_t kAtrousTileMaxStep = 2;
+    const uint32_t kAtrousTileMaxStep = 4;   // DOOM-0768: the tile build ran step 8 slower
     uint32_t ping = 0;
     for (int i = 0; i < N; i++) {
         SvgfBarrier();
@@ -12038,7 +12038,10 @@ static uint32_t RecordSvgfFilter(SvgfPC& spc, uint32_t svgfParity, const TraceFr
         spc.misc2[1] = (uint32_t)i;          // iter (0 -> writes history)
         vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
         if (SvgfDumpCapturing()) std::memcpy(&svgfDump.atrous[i], &spc, sizeof(SvgfDumpPC));
-        if (tiled) vkCmdDispatch(g.cmd, (w + 15) / 16, (h + 15) / 16, 1);
+        // DOOM-0768: a tile group's pixels sit one step apart, so each block of 16 steps
+        // square takes step x step groups (svgf_atrous.comp).
+        const uint32_t span = 16u * step;
+        if (tiled) vkCmdDispatch(g.cmd, (w + span - 1) / span * step, (h + span - 1) / span * step, 1);
         else       vkCmdDispatch(g.cmd, gx, gy, 1);
         ping ^= 1u;                           // last written buffer = final result
     }

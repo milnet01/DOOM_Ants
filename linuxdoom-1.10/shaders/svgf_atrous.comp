@@ -16,10 +16,12 @@
 // iteration's luminance edge-stop. Iteration 0 also writes its result to the
 // colour history (hcol[cur]) — the temporal pass reprojects that next frame.
 //
-// DOOM-0678: built twice. The ATROUS_TILE build runs the hole steps up to
-// kTileMaxStep: a 16x16 group first copies every texel its taps reach into shared
-// memory, so each tap is a shared read rather than four image loads. Wider steps
-// leave gaps between the taps, so they keep the plain build and its image loads.
+// DOOM-0678: built twice. The ATROUS_TILE build runs the hole steps up to r_vulkan.cpp's
+// kAtrousTileMaxStep: a 16x16 group first copies every texel its taps reach into shared
+// memory, so each tap is a shared read rather than four image loads. DOOM-0768: the
+// group's pixels sit one hole step apart, so their taps fall on that same lattice and
+// one 20x20 tile holds them at any step. Step 8 keeps the plain build and its image
+// loads, which measured faster there than the tile.
 // Both compute the same sums from the same values.
 #ifdef ATROUS_TILE
 layout(local_size_x = 16, local_size_y = 16) in;
@@ -51,19 +53,19 @@ layout(push_constant) uniform PC {
 vec2 tiltOf(float t) { t -= 1.0; return vec2(floor(t / 32.0), t - 32.0 * floor(t / 32.0)) / 31.0; }
 
 #ifdef ATROUS_TILE
-const int kTileGroup   = 16;
-const int kTileMaxStep = 2;                               // r_vulkan.cpp kAtrousTileMaxStep
-const int kTileDim     = kTileGroup + 4 * kTileMaxStep;   // the group and two taps a side
+const int kTileGroup = 16;
+const int kTileDim   = kTileGroup + 4;   // the group's lattice and two taps a side
 // The rgba16f images are kept as packed halves, which hold their values exactly.
 shared vec4  tPos[kTileDim * kTileDim];
 shared uvec2 tCol[kTileDim * kTileDim];
 shared uvec2 tSpc[kTileDim * kTileDim];
 shared uvec2 tNrm[kTileDim * kTileDim];
-ivec2 tileOrg;                                            // image texel at tile index 0
+ivec2 tileOrg;     // image texel at tile index 0
+int   tileShift;   // log2 of the hole step: neighbouring tile entries sit that far apart
 
 uvec2 packH(vec4 v)   { return uvec2(packHalf2x16(v.xy), packHalf2x16(v.zw)); }
 vec4  unpackH(uvec2 u) { return vec4(unpackHalf2x16(u.x), unpackHalf2x16(u.y)); }
-int   tileAt(ivec2 q) { ivec2 l = q - tileOrg; return l.y * kTileDim + l.x; }
+int   tileAt(ivec2 q) { ivec2 l = (q - tileOrg) >> tileShift; return l.y * kTileDim + l.x; }
 
 vec4 posAt(ivec2 q)  { return tPos[tileAt(q)]; }
 vec4 colAt(ivec2 q)  { return unpackH(tCol[tileAt(q)]); }
@@ -78,7 +80,6 @@ vec4 nrmAt(ivec2 q)  { return imageLoad(gnorm[pc.misc.x], q); }
 
 void main()
 {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     int   w = int(pc.misc.y), h = int(pc.misc.z);
     uint cur  = pc.misc.x;
     int  holeStep = int(pc.misc.w);
@@ -88,10 +89,15 @@ void main()
     bool specOn = pc.misc3.y != 0u;
 
 #ifdef ATROUS_TILE
-    tileOrg = ivec2(gl_WorkGroupID.xy) * kTileGroup - 2 * holeStep;
-    int dim = kTileGroup + 4 * holeStep;
-    for (int i = int(gl_LocalInvocationIndex); i < dim * dim; i += kTileGroup * kTileGroup) {
-        ivec2 q = tileOrg + ivec2(i % dim, i / dim);
+    // DOOM-0768: each block of 16 x holeStep pixels square takes holeStep x holeStep
+    // groups, one per offset inside a step (r_vulkan.cpp RecordSvgfFilter).
+    tileShift = findLSB(holeStep);
+    ivec2 grp   = ivec2(gl_WorkGroupID.xy);
+    ivec2 first = ((grp >> tileShift) * kTileGroup << tileShift) + (grp & (holeStep - 1));
+    ivec2 p     = first + (ivec2(gl_LocalInvocationID.xy) << tileShift);
+    tileOrg = first - 2 * holeStep;
+    for (int i = int(gl_LocalInvocationIndex); i < kTileDim * kTileDim; i += kTileGroup * kTileGroup) {
+        ivec2 q = tileOrg + (ivec2(i % kTileDim, i / kTileDim) << tileShift);
         if (q.x < 0 || q.y < 0 || q.x >= w || q.y >= h) continue;   // never read
         int t = tileAt(q);
         tPos[t] = imageLoad(gpos[cur], q);
@@ -100,6 +106,8 @@ void main()
         if (specOn) tSpc[t] = packH(imageLoad(satrous[ping], q));
     }
     barrier();
+#else
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 #endif
     if (p.x >= w || p.y >= h) return;
 
