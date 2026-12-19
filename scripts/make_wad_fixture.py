@@ -75,7 +75,10 @@ def read_iwad(mode, iwad, why):
     if not iwad:
         raise SystemExit("%s needs the IWAD %s" % (mode, why))
     from wad import read_directory
-    return read_directory(iwad)
+    try:
+        return read_directory(iwad)
+    except ValueError as err:
+        raise SystemExit(str(err))
 
 
 def plain_lumps(mode, iwad):
