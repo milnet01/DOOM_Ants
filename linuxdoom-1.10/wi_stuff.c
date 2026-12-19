@@ -882,9 +882,9 @@ void WI_updateDeathmatchStats(void)
 	    {
 		for (j=0 ; j<MAXPLAYERS ; j++)
 		    if (playeringame[j])
-			dm_frags[i][j] = plrs[i].frags[j];
+			dm_frags[i][j] = WI_clampFrags (plrs[i].frags[j]);
 
-		dm_totals[i] = WI_fragSum(i);
+		dm_totals[i] = WI_clampFrags (WI_fragSum(i));
 	    }
 	}
 	
