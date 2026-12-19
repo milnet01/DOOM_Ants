@@ -229,6 +229,13 @@ static void D_LedgerOpen (void)
     ledger_file = fopen (ledger_path, "wb");
     if (!ledger_file || !RL_Open (ledger_file, &f, LEDGER_BUFFER, ledger_frames))
     {
+	// The file RL_Open refused holds nothing: close it and leave none behind.
+	if (ledger_file)
+	{
+	    fclose (ledger_file);
+	    ledger_file = NULL;
+	    remove (ledger_path);
+	}
 	printf ("-frameledger: could not start writing %s; this run writes no file.\n",
 		ledger_path);
 	ledger_failed = true;
