@@ -47,6 +47,9 @@
 #include <filesystem>  // DOOM-0712: -svgfdump's output folders
 #include <atomic>      // DOOM-0681: the surface-map derive's work counter
 #include <thread>      // DOOM-0681: the surface-map derive's threads
+#ifdef __GLIBC__
+#include <malloc.h>    // malloc_trim() after DOOM-0769's pipeline builder threads
+#endif
 
 // POD-only, DOOM-header-free seam: the C geometry builder (r_mesh.c) and the
 // per-frame camera (rb_view_t).
@@ -5882,75 +5885,75 @@ void CreatePipeline()
     // for the RT weapon overlay.
     pci.renderPass = g.scenePass;
     pci.subpass = 0;
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
-                                    &g.pipeline), "vkCreateGraphicsPipelines");
+
+    // DOOM-0769: the world pipeline, its variants and the weapon's twin each compile
+    // mesh.frag, about 100 ms apiece with no shader cache and 15 ms from the driver's. Each
+    // is queued here with a copy of pci and built on a worker thread below. Everything a
+    // queued copy points at must keep its value until those threads have joined.
+    struct QueuedPipeline { VkGraphicsPipelineCreateInfo info; VkPipeline* out; const char* what; VkResult result; };
+    std::vector<QueuedPipeline> queued;
+    auto queue = [&](VkPipeline* out, const char* what) {
+        queued.push_back({ pci, out, what, VK_ERROR_UNKNOWN });
+    };
+    queue(&g.pipeline, "vkCreateGraphicsPipelines");
 
     // DOOM-0182: the same, with mesh.frag's kHdPipeline on. Sky, weapon and sprites never
     // read an HD map, so only the world gets a twin.
-    {
-        const VkBool32 hdOn = VK_TRUE;
-        const VkSpecializationMapEntry entry = { 0, 0, sizeof hdOn };
-        const VkSpecializationInfo si = { 1, &entry, sizeof hdOn, &hdOn };
-        VkPipelineShaderStageCreateInfo hdStages[2] = { stages[0], stages[1] };
-        hdStages[1].pSpecializationInfo = &si;
-        pci.pStages = hdStages;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
-                                        &g.hdPipeline), "vkCreateGraphicsPipelines(hd)");
-        pci.pStages = stages;
-    }
+    const VkBool32 hdOn = VK_TRUE;
+    const VkSpecializationMapEntry hdEntry = { 0, 0, sizeof hdOn };
+    const VkSpecializationInfo hdSi = { 1, &hdEntry, sizeof hdOn, &hdOn };
+    VkPipelineShaderStageCreateInfo hdStages[2] = { stages[0], stages[1] };
+    hdStages[1].pSpecializationInfo = &hdSi;
+    pci.pStages = hdStages;
+    queue(&g.hdPipeline, "vkCreateGraphicsPipelines(hd)");
 
     // DOOM-0680: both again with mesh.frag's kNoSpecular on, drawn while the Specular
     // setting is off. The setting is uniform for the frame, so the shader would skip the
     // highlight anyway, but compiled out the light loop runs about 8% faster.
-    {
-        const VkBool32 on[2] = { VK_TRUE, VK_TRUE };   // kHdPipeline, kNoSpecular
-        const VkSpecializationMapEntry entries[2] = { { 2, 4, sizeof on[1] }, { 0, 0, sizeof on[0] } };
-        VkPipelineShaderStageCreateInfo nsStages[2] = { stages[0], stages[1] };
-        pci.pStages = nsStages;
-        const VkSpecializationInfo plain = { 1, &entries[0], sizeof on, on };
-        nsStages[1].pSpecializationInfo = &plain;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
-                                        &g.noSpecPipeline), "vkCreateGraphicsPipelines(no spec)");
-        const VkSpecializationInfo hd = { 2, entries, sizeof on, on };
-        nsStages[1].pSpecializationInfo = &hd;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
-                                        &g.hdNoSpecPipeline), "vkCreateGraphicsPipelines(hd, no spec)");
-        pci.pStages = stages;
-    }
+    const VkBool32 nsOn[2] = { VK_TRUE, VK_TRUE };   // kHdPipeline, kNoSpecular
+    const VkSpecializationMapEntry nsEntries[2] = { { 2, 4, sizeof nsOn[1] }, { 0, 0, sizeof nsOn[0] } };
+    const VkSpecializationInfo nsPlain = { 1, &nsEntries[0], sizeof nsOn, nsOn };
+    const VkSpecializationInfo nsHd = { 2, nsEntries, sizeof nsOn, nsOn };
+    VkPipelineShaderStageCreateInfo nsStages[2] = { stages[0], stages[1] };
+    VkPipelineShaderStageCreateInfo hdNsStages[2] = { stages[0], stages[1] };
+    nsStages[1].pSpecializationInfo = &nsPlain;
+    hdNsStages[1].pSpecializationInfo = &nsHd;
+    pci.pStages = nsStages;
+    queue(&g.noSpecPipeline, "vkCreateGraphicsPipelines(no spec)");
+    pci.pStages = hdNsStages;
+    queue(&g.hdNoSpecPipeline, "vkCreateGraphicsPipelines(hd, no spec)");
+    pci.pStages = stages;
 
     // DOOM-0508: mesh.frag's kSpectreMask on, writing alpha and nothing else. Both targets
     // take the same mask because differing ones need the independentBlend feature. No depth
     // write, so what stands behind a Spectre was drawn and stays bendable. Alpha blends by
     // MAX: AMBIENT's mark (2 + phase) beats every alpha behind it, and DIRECT's -1.0 loses
     // to every depth tag but a world sprite's, so the sky keeps its far tag (DOOM-0550).
+    const VkBool32 maskOn = VK_TRUE;
+    const VkSpecializationMapEntry maskEntry = { 1, 0, sizeof maskOn };
+    const VkSpecializationInfo maskSi = { 1, &maskEntry, sizeof maskOn, &maskOn };
+    VkPipelineShaderStageCreateInfo maskStages[2] = { stages[0], stages[1] };
+    maskStages[1].pSpecializationInfo = &maskSi;
+    VkPipelineColorBlendAttachmentState cbaMask[2] = { cba, cba };
+    for (VkPipelineColorBlendAttachmentState& a : cbaMask)
     {
-        const VkBool32 maskOn = VK_TRUE;
-        const VkSpecializationMapEntry entry = { 1, 0, sizeof maskOn };
-        const VkSpecializationInfo si = { 1, &entry, sizeof maskOn, &maskOn };
-        VkPipelineShaderStageCreateInfo maskStages[2] = { stages[0], stages[1] };
-        maskStages[1].pSpecializationInfo = &si;
-        VkPipelineColorBlendAttachmentState cbaMask[2] = { cba, cba };
-        for (VkPipelineColorBlendAttachmentState& a : cbaMask)
-        {
-            a.colorWriteMask      = VK_COLOR_COMPONENT_A_BIT;
-            a.blendEnable         = VK_TRUE;
-            a.srcColorBlendFactor = a.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-            a.dstColorBlendFactor = a.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-            a.colorBlendOp        = a.alphaBlendOp        = VK_BLEND_OP_MAX;
-        }
-        VkPipelineColorBlendStateCreateInfo cbMask = cbScene;
-        cbMask.pAttachments = cbaMask;
-        VkPipelineDepthStencilStateCreateInfo dsMask = ds;
-        dsMask.depthWriteEnable = VK_FALSE;
-        pci.pStages = maskStages;
-        pci.pColorBlendState = &cbMask;
-        pci.pDepthStencilState = &dsMask;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
-                                        &g.spectrePipeline), "vkCreateGraphicsPipelines(spectre)");
-        pci.pStages = stages;
-        pci.pColorBlendState = &cbScene;
-        pci.pDepthStencilState = &ds;
+        a.colorWriteMask      = VK_COLOR_COMPONENT_A_BIT;
+        a.blendEnable         = VK_TRUE;
+        a.srcColorBlendFactor = a.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        a.dstColorBlendFactor = a.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        a.colorBlendOp        = a.alphaBlendOp        = VK_BLEND_OP_MAX;
     }
+    VkPipelineColorBlendStateCreateInfo cbMask = cbScene;
+    cbMask.pAttachments = cbaMask;
+    VkPipelineDepthStencilStateCreateInfo dsMask = ds;
+    dsMask.depthWriteEnable = VK_FALSE;
+    pci.pStages = maskStages;
+    pci.pColorBlendState = &cbMask;
+    pci.pDepthStencilState = &dsMask;
+    queue(&g.spectrePipeline, "vkCreateGraphicsPipelines(spectre)");
+    pci.pStages = stages;
+    pci.pColorBlendState = &cbScene;
+    pci.pDepthStencilState = &ds;
 
     // Sky variant: identical, but with depth test + write off so the full-screen
     // backdrop always paints and never occludes the world drawn over it.
@@ -5958,28 +5961,26 @@ void CreatePipeline()
     skyDs.depthTestEnable  = VK_FALSE;
     skyDs.depthWriteEnable = VK_FALSE;
     pci.pDepthStencilState = &skyDs;
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
-                                    &g.skyPipeline), "vkCreateGraphicsPipelines(sky)");
+    queue(&g.skyPipeline, "vkCreateGraphicsPipelines(sky)");
 
     // Wireframe variant of the world pipeline (debug view). Same mesh shaders and
-    // depth-tested state, only polygonMode flipped to LINE; built last so the FILL
-    // mode is restored for any pipeline created after. Skipped without the feature.
+    // depth-tested state, only polygonMode LINE, in its own copy of rs. Skipped without
+    // the feature.
+    VkPipelineRasterizationStateCreateInfo wireRs = rs;
+    wireRs.polygonMode = VK_POLYGON_MODE_LINE;
     if (g.wireSupported)
     {
-        rs.polygonMode = VK_POLYGON_MODE_LINE;
+        pci.pRasterizationState = &wireRs;
         pci.pDepthStencilState = &ds;   // depth-tested like the world it mirrors
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
-                                        &g.wirePipeline), "vkCreateGraphicsPipelines(wire)");
-        rs.polygonMode = VK_POLYGON_MODE_FILL;
+        queue(&g.wirePipeline, "vkCreateGraphicsPipelines(wire)");
+        pci.pRasterizationState = &rs;
     }
 
     // DOOM-0170 L2a step 3: 8-bit twin of the world pipeline for the RT weapon overlay.
     // The scene pipelines above target the float g.scenePass, so they cannot draw onto the
     // 8-bit swapchain; RecordRtOverlay draws the weapon over the traced blit and needs a
     // renderPass-compatible pipeline. Identical state (FILL, depth-on) — only the pass
-    // differs. (rs is FILL and pDepthStencilState is left at &ds by the blocks above, but
-    // set both explicitly so this stays correct regardless of the wire branch.)
-    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    // differs.
     pci.pDepthStencilState = &ds;
     pci.pColorBlendState = &cb;   // DOOM-0170 L2b: back to 1 attachment for the swapchain renderPass
     pci.renderPass = g.renderPass;
@@ -5989,9 +5990,32 @@ void CreatePipeline()
     VkPipelineShaderStageCreateInfo rwStages[2] = { stages[0], stages[1] };
     rwStages[1].module = fragOverlay;
     pci.pStages = rwStages;
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
-                                    &g.rtWeaponPipeline), "vkCreateGraphicsPipelines(rtWeapon)");
+    queue(&g.rtWeaponPipeline, "vkCreateGraphicsPipelines(rtWeapon)");
     pci.pStages = stages;
+
+    {
+        // Up to four at once, as the surface-map derive runs (DOOM-0681).
+        std::atomic<int> next{ 0 };
+        auto build = [&]() {
+            for (int i; (i = next++) < (int)queued.size();)
+                queued[i].result = vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &queued[i].info,
+                                                             nullptr, queued[i].out);
+        };
+        const unsigned extra = std::min(3u, std::max(1u, std::thread::hardware_concurrency()) - 1);
+        std::vector<std::thread> builders;
+        for (unsigned t = 0; t < extra; t++)
+            builders.emplace_back(build);
+        build();
+        for (std::thread& t : builders)
+            t.join();
+#ifdef __GLIBC__
+        // What the driver's compiler allocated on each builder thread stays in that thread's
+        // malloc arena after the thread ends; hand it back, or the game holds it all session.
+        malloc_trim(0);
+#endif
+        for (const QueuedPipeline& q : queued)
+            Check(q.result, q.what);
+    }
 
     // DOOM-0170 L2c: flashlight cast-shadow map depth pass (Pass A). Same mesh vertex
     // layout (reuses `vin`), but shadow shaders, no colour attachment (depth-only), a
