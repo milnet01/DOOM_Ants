@@ -56,6 +56,8 @@ int main()
         check(is_test({"doom", upper.c_str()}) == 1,
               (std::string("a test flag in capitals marks a test run: ") + upper).c_str());
     }
+    check(is_test({"doom", "-rtverify"}) == 1,
+          "DOOM-0765 C109: a -rtverify self-test run is a test run");
     check(is_test({"doom", "-timedemo", "demo1", "-warp", "1", "1"}) == 1,
           "a test flag before other arguments still counts");
 
@@ -72,7 +74,8 @@ int main()
 
     // 4. No dead names.
     std::string engine;
-    for (const char* f : {"/d_main.c", "/d_ledger.c", "/bot_play.c", "/g_game.c", "/i_video.c"})
+    for (const char* f : {"/d_main.c", "/d_ledger.c", "/bot_play.c", "/g_game.c", "/i_video.c",
+                          "/r_backend.c"})
         engine += slurp((std::string(DOOM_TESTS_ROOT) + f).c_str());
     check(!engine.empty(), "the engine sources were read");
     for (const char* flag : D_TEST_RUN_FLAGS)
