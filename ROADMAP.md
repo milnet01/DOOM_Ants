@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=799 -->
+<!-- ants-roadmap-id-high-water: DOOM=800 -->
 
 # Roadmap
 
@@ -13756,7 +13756,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0764] **Full review 2 batch 10: bugs in the game loop, netgame and startup.**
+- ✅ [DOOM-0764] **Full review 2 batch 10: bugs in the game loop, netgame and startup.**
   Review type: Codebase, Debt.
   Batch 10 of 42. 19 findings. Bugs, by subsystem.
     - g_game.c:141 — `-record NAME` silently truncates NAME+".lmp" to 31 characters, so a demo recorded t… (MEDIUM)
@@ -13776,6 +13776,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (5): w_wad.c:270, d_main.c:1185, d_ledger.c:230, d_main.c:1439, d_net.c:339
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 10, local only).
+  Done 2026-12-19 (7510d7c..aa57461): 17 fixed, 1 queued, 1 dismissed.
+  Fixed: D2, D4, D7, R37, R38+C122, R39, R82, R83, R201, R567, C119 (and
+  the same gap in -record), C121, C123, C124, C125, C127. Queued: D5
+  (carry launch options across a game switch) into DOOM-0800, since
+  docs/specs/DOOM-0060-game-select.md fixes the relaunch argv.
+  Dismissed: R35, because full screen (setblocks 11) cannot be reached:
+  M_Init clamps screenblocks to 10, so the viewheight == 200 test
+  changes nothing on screen. Gate: make 0 warnings, make test all
+  passed, windows-smoke syntax, 68-map sweep, 10 demos, per-tic A/B over
+  m_fixed.c and d_net.c ALL-IDENTICAL.
   **Layman:** Bugs found in the game loop, netgame and startup: wrong behaviour, crashes in rare cases, or leaks.
   Kind: review-fix.
   Source: review.
@@ -17933,7 +17943,7 @@ defect visible before a player finds it.
   Source: DOOM-0388 remainder, 2026-11-29.
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0711] **A net game waiting for its players ignores a normal stop signal.**
+- ✅ [DOOM-0711] **A net game waiting for its players ignores a normal stop signal.**
   Found in DOOM-0674's testing: `-net 1 .127.0.0.1` with no peer sits in
   D_ArbitrateNetStart, and `timeout 8` (SIGTERM) did not stop it; only
   SIGKILL did. Likely cause, not yet checked: SDL turns SIGTERM into an
@@ -17941,6 +17951,12 @@ defect visible before a player finds it.
   reads no events. Vanilla behaviour, not caused by the batch. Fix: let
   the wait loop see a quit request, or restore SIGTERM's default before
   SDL starts.
+  Fixed 2026-12-19 as the 2026-12-17 review's C121 (DOOM-0764, d_net.c
+  CheckAbort): the net-start wait now stops on a quit request (SIGTERM,
+  Ctrl-C) through I_QuitRequested, and gives up after 5 minutes. Escape
+  still aborts. Checked by a headless -net 1 .127.0.0.1 run under
+  timeout 8: exit 137 before, "Network game synchronization aborted:
+  quit requested." after.
   **Layman:** A multiplayer game waiting for the other players cannot be closed the normal way, only forced shut.
   Kind: fix.
   Source: found-2026-12-03.
@@ -26386,6 +26402,8 @@ controls they expect to rebind.
   yes/no and notice prompt (quick save, quick load, net-game notices),
   so converting it covers those too. Survey the remaining menu and text
   screens as part of the work and list any left on the old style.
+  User 2026-12-19, again: the Game Select screen and all the other menus
+  still need the new menu style.
   **Layman:** Some screens, such as choosing DOOM 1 or DOOM 2 and the "are you sure you want to quit" box, still look like the old menus; they should match the new ones.
   Kind: ux.
   Source: user-request-2026-10-26.
@@ -26447,6 +26465,16 @@ controls they expect to rebind.
   **Layman:** Windows music uses Windows' own basic synth today; this would make it sound like the Linux version.
   Kind: enhancement.
   Source: full-review-2026-11-28 DOOM-0666 (user choice 2026-11-28).
+
+- 📋 [DOOM-0800] **Game Select lists every game and add-on WAD present, not just DOOM and DOOM II.**
+  User request 2026-12-19: from the Game Select screen, offer every game and add-on WAD present, "if it is allowed": Freedoom and any other WADs.
+  Today Game Select shows two rows, DOOM and DOOM II; each picks one IWAD by a fixed preference (iwad_detect.h IWAD_CANDIDATES), so Plutonia, TNT, French DOOM II and Freedoom appear only when id's own file is missing.
+  Plan: (1) list every recognised IWAD found in the WAD folder (DOOMWADDIR, wads/ beside the game) as its own row; (2) list add-on PWADs from a wads/addons/ folder, each launched on top of the IWAD it needs (relaunch with -iwad and -file). The player supplies every WAD; nothing is bundled (assets.md).
+  This amends docs/specs/DOOM-0060-game-select.md, whose relaunch argv is fixed at {exe, -iwad, path}; the same amendment should carry the player's other launch options across a switch (2026-12-17 review D5, queued from DOOM-0764).
+  **Layman:** Pick Freedoom, Plutonia, TNT or a downloaded add-on map pack straight from the Game Select screen, as long as the file is in the WAD folder.
+  Kind: feature.
+  Source: user-request-2026-12-19.
+  Lanes: menu, engine.
 
 ## 1.0.0 — Other people can run it
 
