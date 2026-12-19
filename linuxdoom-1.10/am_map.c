@@ -1027,41 +1027,30 @@ AM_drawMline
 //
 void AM_drawGrid(int color)
 {
-    fixed_t x, y;
-    fixed_t start, end;
+    const int step = MAPBLOCKUNITS<<FRACBITS;
+    int64_t first;
+    int i, n;
     mline_t ml;
 
-    // Figure out start of vertical gridlines
-    start = m_x;
-    if ((start-bmaporgx)%(MAPBLOCKUNITS<<FRACBITS))
-	start += (MAPBLOCKUNITS<<FRACBITS)
-	    - ((start-bmaporgx)%(MAPBLOCKUNITS<<FRACBITS));
-    end = m_x + m_w;
-
     // draw vertical gridlines
+    n = AM_GridLines(m_x, m_w, bmaporgx, step, &first);
     ml.a.y = m_y;
     ml.b.y = m_y+m_h;
-    for (x=start; x<end; x+=(MAPBLOCKUNITS<<FRACBITS))
+    for (i = 0; i < n; i++)
     {
-	ml.a.x = x;
-	ml.b.x = x;
+	ml.a.x = (fixed_t)(first + (int64_t)i*step);
+	ml.b.x = ml.a.x;
 	AM_drawMline(&ml, color);
     }
 
-    // Figure out start of horizontal gridlines
-    start = m_y;
-    if ((start-bmaporgy)%(MAPBLOCKUNITS<<FRACBITS))
-	start += (MAPBLOCKUNITS<<FRACBITS)
-	    - ((start-bmaporgy)%(MAPBLOCKUNITS<<FRACBITS));
-    end = m_y + m_h;
-
     // draw horizontal gridlines
+    n = AM_GridLines(m_y, m_h, bmaporgy, step, &first);
     ml.a.x = m_x;
     ml.b.x = m_x + m_w;
-    for (y=start; y<end; y+=(MAPBLOCKUNITS<<FRACBITS))
+    for (i = 0; i < n; i++)
     {
-	ml.a.y = y;
-	ml.b.y = y;
+	ml.a.y = (fixed_t)(first + (int64_t)i*step);
+	ml.b.y = ml.a.y;
 	AM_drawMline(&ml, color);
     }
 

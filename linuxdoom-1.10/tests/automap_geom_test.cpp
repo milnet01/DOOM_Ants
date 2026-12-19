@@ -1,9 +1,13 @@
-// automap_geom_test.cpp — DOOM-0766: the automap's line-clip arithmetic
+// automap_geom_test.cpp — DOOM-0766: the automap's line-clip and grid arithmetic
 // (am_geom.h) give id's answers on ordinary input and do not overflow on extreme input.
 //
 // C173: AM_clipMline's intercept multiplied two frame-buffer distances in 32 bits. At
 // high zoom a line far off screen is hundreds of thousands of pixels long, so the
 // product overflowed and the clipped end landed in the wrong place.
+//
+// C172: AM_drawGrid walked a fixed_t from the window's edge to its far edge. When
+// the far edge passed INT_MAX the end wrapped negative, or the walk wrapped past it,
+// and the loop drew nothing or never ended.
 #include <climits>
 #include <cstdint>
 
@@ -53,9 +57,60 @@ static void clip_does_not_overflow()
                  "a line spanning the whole int range clips through its middle");
 }
 
+static const int GRID_STEP = 128 << 16;    // MAPBLOCKUNITS<<FRACBITS
+
+// id's grid walk, word for word, for inputs where it does not overflow.
+static int id_grid(int lo, int len, int origin, int64_t* first)
+{
+    int start = lo, n = 0;
+    if ((start-origin)%GRID_STEP)
+        start += GRID_STEP - ((start-origin)%GRID_STEP);
+    *first = start;
+    for (int x = start; x < lo + len; x += GRID_STEP)
+        n++;
+    return n;
+}
+
+static void grid_matches_id()
+{
+    // A window over E1M1-sized coordinates, below, on and above the blockmap origin.
+    const int cases[][3] = {
+        { -50 << 16, 900 << 16, -776 << 16 }, { -776 << 16, 640 << 16, -776 << 16 },
+        { -1400 << 16, 2000 << 16, -776 << 16 }, { 3000 << 16, 300 << 16, -4864 << 16 },
+        { 0, 100 << 16, 0 },
+    };
+    for (const auto& c : cases)
+    {
+        int64_t want_first, got_first;
+        const int want = id_grid(c[0], c[1], c[2], &want_first);
+        const int got = AM_GridLines(c[0], c[1], c[2], GRID_STEP, &got_first);
+        check_eq_int(got, want, "grid line count matches id");
+        if (want)
+            check_eq_int((long)got_first, (long)want_first, "first grid line matches id");
+    }
+}
+
+static void grid_does_not_wrap()
+{
+    int64_t first;
+
+    // The far edge passes INT_MAX: the one line below INT_MAX is drawn, the rest are left out.
+    const int lo = INT_MAX - GRID_STEP;
+    check_eq_int(AM_GridLines(lo, 2 * GRID_STEP, 0, GRID_STEP, &first), 1,
+                 "a window past INT_MAX draws the grid line below INT_MAX");
+    check_eq_int((long)first, (long)INT_MAX + 1 - GRID_STEP, "that line is on the grid");
+
+    // Window edge and grid origin at opposite ends of int: their difference does not fit an int.
+    check_eq_int(AM_GridLines(INT_MIN + 5, 3 * GRID_STEP, INT_MAX - 3, GRID_STEP, &first), 2,
+                 "a far grid origin still gives one line per step");
+    check_eq_int((long)first, -2130706436L, "the first line is aligned with the far origin");
+}
+
 int main()
 {
     clip_matches_id();
     clip_does_not_overflow();
+    grid_matches_id();
+    grid_does_not_wrap();
     return check_summary("automap_geom");
 }
