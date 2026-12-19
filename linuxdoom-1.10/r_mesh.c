@@ -3305,6 +3305,8 @@ static int thing_verts(const rb_view_t* view, mobj_t* thing, int models,
 
     for (k = 0; k < n; k++)
         out[k].vsector = ss;
+    if (n > 0 && (thing->flags & MF_SHADOW))
+        rb_spritesSpectre = 1;
     return n;
 }
 
@@ -3367,6 +3369,7 @@ static int build_nearest_sprites(const rb_view_t* view, rb_vertex_t* out, int ma
 }
 
 int rb_spritesFull;
+int rb_spritesSpectre;
 
 int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int models,
                     int* capWarned)
@@ -3376,6 +3379,7 @@ int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int m
     boolean     full = false;
 
     rb_spritesFull = 0;
+    rb_spritesSpectre = 0;
     if (numspritelumps <= 0)
         return 0;
     ensure_sprite_sizes();
@@ -3396,7 +3400,10 @@ int RB_BuildSprites(const rb_view_t* view, rb_vertex_t* out, int maxverts, int m
     }
     rb_spritesFull = full;
     if (full)
+    {
+        rb_spritesSpectre = 0;                  // the walk starts again from nothing
         n = build_nearest_sprites(view, out, maxverts, models, &dropped);
+    }
 
     // DOOM-0411: things past the cap used to vanish with no word. Say so once, when the
     // cap is first hit, rather than every frame.

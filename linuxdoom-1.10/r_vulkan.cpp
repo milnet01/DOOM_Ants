@@ -823,6 +823,7 @@ struct VulkanState
     int            spriteCapWarned  = 0;   // DOOM-0573: RB_BuildSprites' latch for this buffer
     uint32_t       spriteVertCount  = 0;
     uint32_t       thingVertCount   = 0;   // the world sprites at the front of spriteVertCount
+    bool           thingSpectre     = false;   // a Spectre is among them (DOOM-0508)
     uint32_t       skyVertCount     = 0;   // sky verts at the front of spriteVbuf
     uint32_t       blobVertCount    = 0;   // DOOM-0170 L2d: blob-shadow verts...
     uint32_t       blobVertOffset   = 0;   // ...at this offset in spriteVbuf (after sprites)
@@ -13226,6 +13227,7 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         else
             n = RB_BuildSprites(&g.lastView, buf + sky, thingRoom, 1, &g.spriteCapWarned);
         g.thingVertCount = (uint32_t)n;
+        g.thingSpectre   = rb_spritesSpectre != 0;   // from whichever build filled buf
         // Weapon overlay shares the buffer/draw; appended last so it sits on top.
         // Pass the swapchain aspect so the gun keeps DOOM's 4:3 proportions.
         float aspect = g.extent.height ? (float)g.extent.width / (float)g.extent.height
@@ -13875,7 +13877,8 @@ static void RecordRasterWorld(uint32_t sceneW, uint32_t sceneH)
             vkCmdDraw(g.cmd, g.thingVertCount, 1, g.skyVertCount, 0);
             // DOOM-0508: the world pipeline dropped the Spectres; this marks their shape.
             // Before the weapon, whose own alpha then clears the mark so it never bends.
-            if (!rb_wireframe)
+            // With no Spectre drawn the pass discards every fragment, so it is skipped.
+            if (!rb_wireframe && g.thingSpectre)
             {
                 vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.spectrePipeline);
                 vkCmdDraw(g.cmd, g.thingVertCount, 1, g.skyVertCount, 0);
