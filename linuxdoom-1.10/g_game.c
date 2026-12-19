@@ -1720,13 +1720,16 @@ void G_DoSaveGame (void)
     // DOOM-0399: atomically, so a crash mid-write cannot destroy the save this
     // one is replacing -- which is the save the player would want back.
     if (!M_WriteFileAtomic (name, savebuffer, length))
+    {
 	fprintf (stderr, "G_DoSaveGame: could not write %s\n", name);
+	players[consoleplayer].message = GGSAVEFAILED;
+    }
+    else
+	players[consoleplayer].message = GGSAVED;
     free (savebuffer);
     savebuffer = NULL;
     gameaction = ga_nothing;
     savedescription[0] = 0;		 
-	 
-    players[consoleplayer].message = GGSAVED; 
 
     // draw the pattern into the back screen
     R_FillBackScreen ();	

@@ -138,6 +138,7 @@
 //	G_game.C
 //
 #define GGSAVED	"game saved."
+#define GGSAVEFAILED	"could not save the game."
 // DOOM-0399: a save from another build is rejected; without this the load
 // was a silent no-op and the menu simply closed.
 #define GGLOADFAIL	"that save is from a different version."
