@@ -56,6 +56,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_main.c,v 1.8 1997/02/0
 
 #include "doomdef.h"
 #include "doomstat.h"
+#include "d_event_ring.h"	// DOOM-0765: D_PostEvent's full check
 #include "iwad_detect.h"	// DOOM-0060 game-select: pure IWAD-family classifier
 #include "lastgame_policy.h"	// DOOM-0483: test runs do not change the remembered game
 
@@ -165,12 +166,12 @@ int 		eventtail;
 
 //
 // D_PostEvent
-// Called by the I/O functions when input is detected
+// Called by the I/O functions when input is detected. A full ring drops the
+// new event rather than overwrite one not yet read.
 //
 void D_PostEvent (event_t* ev)
 {
-    events[eventhead] = *ev;
-    eventhead = (eventhead + 1)&(MAXEVENTS-1);
+    D_EventRingPush (events, &eventhead, eventtail, ev);
 }
 
 

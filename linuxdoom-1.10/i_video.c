@@ -797,6 +797,26 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     return false;
 }
 
+// The mouse motion of the current I_StartTic drain, not yet posted.
+static int mouse_dx, mouse_dy;
+
+// Post the summed motion as one ev_mouse, with the buttons as they are now.
+static void I_PostMouseMotion(void)
+{
+    event_t event;
+
+    if (!mouse_dx && !mouse_dy)
+	return;
+    event.type = ev_mouse;
+    event.data1 = mousebuttons(SDL_GetMouseState(NULL, NULL));
+    // x4 as the X11 layer scaled it; a multiply, because << on the negative
+    // half of every motion is undefined in C.
+    event.data2 = mouse_dx * 4;
+    event.data3 = -mouse_dy * 4;
+    mouse_dx = mouse_dy = 0;
+    D_PostEvent(&event);
+}
+
 static void I_GetEvent(SDL_Event* sdlevent)
 {
     event_t event;
@@ -846,14 +866,10 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	break;
 
       case SDL_MOUSEMOTION:
-	event.type = ev_mouse;
-	event.data1 = mousebuttons(sdlevent->motion.state);
-	// x4 as the X11 layer scaled it; a multiply, because << on the negative
-	// half of every motion is undefined in C.
-	event.data2 = sdlevent->motion.xrel * 4;
-	event.data3 = -sdlevent->motion.yrel * 4;
-	if (event.data2 || event.data3)
-	    D_PostEvent(&event);
+	// Summed, and posted once per drain by I_PostMouseMotion: one event per SDL
+	// motion could overrun the event ring on a fast mouse.
+	mouse_dx += sdlevent->motion.xrel;
+	mouse_dy += sdlevent->motion.yrel;
 	break;
 
       case SDL_MOUSEWHEEL:
@@ -930,6 +946,7 @@ void I_StartTic (void)
 
     while (SDL_PollEvent(&sdlevent))
 	I_GetEvent(&sdlevent);
+    I_PostMouseMotion();
 
     I_PollGamepad();
 }
