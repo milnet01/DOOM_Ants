@@ -86,6 +86,8 @@ artifact_is_fresh() {
   [ "$TREE_DIRTY" = 0 ]  || return 1
   [ -f "$1" ] && [ -f "$1.commit" ] && [ "$(cat "$1.commit")" = "$HEAD_SHA" ]
 }
+# A resume after a failed push stands on the release commit, so it rebuilds both
+# artifacts: a cost, kept because the stamp must name the commit the binary embeds.
 stamp_artifact() {
   if [ "$TREE_DIRTY" = 1 ]; then rm -f "$1.commit"
   else printf '%s\n' "$HEAD_SHA" > "$1.commit"; fi
