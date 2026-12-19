@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=804 -->
+<!-- ants-roadmap-id-high-water: DOOM=805 -->
 
 # Roadmap
 
@@ -13867,7 +13867,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0768] **Full review 2 batch 14: speed and memory in the shaders (traced and rasterised views).**
+- ✅ [DOOM-0768] **Full review 2 batch 14: speed and memory in the shaders (traced and rasterised views).**
   Review type: Codebase.
   Batch 14 of 42. 14 findings. Speed work, ray-traced view first.
     - pathtrace.comp:1822 — 3 of 4 pixels trace full NEE (4+1 shadow rays) only for the highlight; matte discard… (MEDIUM)
@@ -13886,6 +13886,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - r_vulkan.cpp:12208 — label dispatched over the whole display for one small box
   Time before and after at the same render scale; keep a fix that measures a real gain.
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 14, local only).
+  Done 2026-12-19 (5b5f9ca..40331f0): 8 fixed, 1 queued, 5 dismissed. Each fix timed before and after at render scale 50 (2135x1000 traced, 4270x2000 window), render_scale_dynamic 0, rt_pace 0, per-frame medians, runs interleaved.
+  Fixed: C71 (Specular off: temporal 1.56 -> 1.17 ms, composite 0.61 -> 0.52); C69 + C73 (a-trous tile on a strided lattice for steps 1, 2 and 4, LDS 23,552 -> 16,384 B, 8 -> 16 waves: a-trous 6.31 -> 5.81 ms, step 8 stays untiled because tiling it measured slower); C75 (mesh.vert drops wall triangles seen from behind; the finding's hardware culling does not fit a pipeline that also draws flats, skies and sprites: scene Solid raster 2.84 -> 2.68 ms, Ultra raster 5.44 -> 4.75); C76 (3x3 PCF in four comparison gathers: scene 1.43 -> 1.41 ms, torch on); C77 (label dispatched over its box: 0.40 -> 0.23 ms with the label shown); C70 (TAAU sky samples once: about 0.005 ms, 732 -> 570 instructions); C59 (POM height march at one level in the traced view: about 0.02 ms; pixels move only on far grazing texel edges, mean 0.10/255). Output identical for every other fix (byte compare against the old passes in-frame, or captures).
+  Queued: C56 as DOOM-0805 (skipping shadow rays off the 2x2 grid would save about 2.8 ms of trace but changes the look and DOOM-0103's spec; the user's call).
+  Dismissed, measured no gain: C57 (fog march moved: 96 VGPRs and 10 waves unchanged), C58 (metal fetch gate: 10.787 vs 10.789 ms), C61 (cells hashed once: 6% fewer instructions, no time change), C74 (reusing the 4x4 loads made TAAU slower both ways tried; a sampled history cannot stay identical), C72 (a no-specular a-trous build saves about 0.03 ms, Specular off only, waves unchanged: not worth twin pipelines).
+  Spec lines kept in step: DOOM-0103 (the denoiser with Specular off), DOOM-0455 (SvgfPC lanes), DOOM-0042 (the POM height read). Gate: make 0 warnings, make test all passed, windows-smoke syntax, 68-map sweep, 10 demos, both 3D views of Solid and Ultra booted on the GPU with no errors; no per-tic A/B, as no playsim file changed. Evidence: Scratchpad/DOOM_Ants/b14 (local only).
   **Layman:** Places in the shaders (traced and rasterised views) where the game does more work than it needs to; each change is timed before and after and kept only if it helps.
   Kind: perf.
   Source: review.
@@ -14574,6 +14579,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** When a co-op player respawns and their own start is blocked, the game can try start spots left over from the previous map, or the map corner. This makes it try only real starts on the current map.
   Kind: fix.
   Source: full review 2026-12-17, finding C110 (DOOM-0765).
+
+- 💭 [DOOM-0805] **Decide whether non-grid pixels in the traced view may skip shadow-ray lighting**
+  pathtrace.comp: with Specular on, the three non-grid pixels of each 2x2 block run full `shadeSurface` NEE (shadow rays) only for their own highlight; the matte result is thrown away. Measured upper bound with NEE skipped on those pixels (scratch build, batch 14): trace 13.60 -> 10.84 ms median, about -2.8 ms (-20%), render scale 50 (2135x1000), E1M1 start, Ultra traced. Both remedies (skip NEE where a pixel has no per-texel tilt and upsample its highlight, or fewer samples off the grid) change the look, and DOOM-0103's spec says every pixel traces NEE for its own highlight because a shared highlight shimmered (DOOM-0597). Needs the user's look call, then a spec amendment, before any build. Patch and captures: Scratchpad/DOOM_Ants/b14/laneA/patches (local only).
+  **Layman:** The ray-traced view could run about a fifth faster by tracing fewer shadow rays for shine on three of every four pixels, but highlights may shimmer more. This is a look decision for you.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C56 (DOOM-0768).
 
 ## 0.9.0 — What a player meets is correct
 
