@@ -25,8 +25,6 @@
 static const char
 rcsid[] __attribute__((used)) = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
 
-#include "stdlib.h"
-
 #include "doomtype.h"
 #include "i_system.h"
 
@@ -34,6 +32,14 @@ rcsid[] __attribute__((used)) = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp 
 #pragma implementation "m_fixed.h"
 #endif
 #include "m_fixed.h"
+
+
+// abs as id's compilers gave it: abs(MININT) wraps to MININT. Through
+// unsigned so it is defined; FixedDiv's guard and demo sync rely on the wrap.
+static int WrappedAbs (fixed_t x)
+{
+    return x < 0 ? (int) (0u - (unsigned) x) : x;
+}
 
 
 
@@ -60,7 +66,7 @@ FixedDiv
   fixed_t	b )
 {
     // id's overflow guard: a quotient too big for 16.16 saturates instead.
-    if ( (abs(a)>>14) >= abs(b))
+    if ( (WrappedAbs(a)>>14) >= WrappedAbs(b))
 	return (a^b)<0 ? MININT : MAXINT;
     return FixedDiv2 (a,b);
 }
