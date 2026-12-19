@@ -12632,8 +12632,7 @@ void RecordRtTrace(uint32_t idx)
     RecordFinalBlit(idx, finalImage, tf, toGeneral);
 
     if (prof) {
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_BLIT_END);
-        g.gpuTimersInUse = true;   // results ready to read at the top of next frame
+        g.gpuTimersInUse = true;   // TS_BLIT_END follows RecordGamma in RB_Vulkan_Present
         g.profRasterFrame = false; // this timed frame was the RT path -> RT readback interpretation
         g.drsScaled = taauActive;  // DOOM-0596: without the upscaler the scale changes nothing
         g.gpuTimedFrame = RL_CurrentFrame();
@@ -13530,7 +13529,7 @@ static void ReadGpuTimers()
                 g.profMs[2] += (double)(ts[TS_SSAO_END] - ts[TS_SCENE_END]) * k;   // SSAO
                 g.profMs[3] += (double)(ts[TS_BLOOM_END] - ts[TS_SSAO_END]) * k;   // bloom extract + blur (DOOM-0331)
                 g.profMs[4] += (double)(ts[TS_COMPOSITE_END] - ts[TS_BLOOM_END]) * k;   // composite / tone-map
-                g.profMs[5] += (double)(ts[TS_HUD_END] - ts[TS_COMPOSITE_END]) * k;   // HUD overlay + present
+                g.profMs[5] += (double)(ts[TS_HUD_END] - ts[TS_COMPOSITE_END]) * k;   // HUD overlay + gamma
             }
             else
             {
@@ -13540,7 +13539,7 @@ static void ReadGpuTimers()
                 // so its printed word changed with it — leave it saying "denoise+taau" and
                 // the two new buckets below read as double-counted.
                 g.profMs[2] += (double)(ts[TS_POST_END] - ts[TS_TRACE_END]) * k;   // denoise + bloom + tonemap + TAAU
-                g.profMs[3] += (double)(ts[TS_BLIT_END] - ts[TS_POST_END]) * k;   // label + blit + present
+                g.profMs[3] += (double)(ts[TS_BLIT_END] - ts[TS_POST_END]) * k;   // label + blit + overlay + gamma
                 // DOOM-0144 sub-breakdown of that bucket, DOOM-0345 R3 extending it:
                 g.profMs[4] += (double)(ts[TS_TEMPORAL_END] - ts[TS_TRACE_END]) * k;   // temporal accumulation
                 g.profMs[5] += (double)(ts[TS_ATROUS_END] - ts[TS_TEMPORAL_END]) * k;   // a-trous, every pass
@@ -14114,8 +14113,7 @@ static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
         SetFullViewport(g.cmd, g.extent);
     RecordOverlayTail(drawOverlay);
     if (rprof) {
-        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_HUD_END);  // after HUD/present
-        g.gpuTimersInUse  = true;   // results ready to read at the top of next frame
+        g.gpuTimersInUse  = true;   // TS_HUD_END follows RecordGamma in RB_Vulkan_Present
         g.profRasterFrame = true;   // this timed frame was the raster path -> raster readback
         g.drsScaled = true;
         g.gpuTimedFrame = RL_CurrentFrame();
@@ -14609,6 +14607,11 @@ extern "C" void RB_Vulkan_Present(void)
         RecordRasterFrame(idx, drawOverlay);
 
     RecordGamma(idx);
+    // The frame's last stamp follows the overlay and gamma, so the last profiler bucket
+    // and the Dynamic render scale's GPU span (DrsStep) count them (DOOM-0504).
+    if (g.gpuTimersInUse)
+        vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool,
+                            g.profRasterFrame ? (uint32_t)TS_HUD_END : (uint32_t)TS_BLIT_END);
 
 #ifdef DOOM_DEV
     const bool devShotThisFrame = RecordDevShot(idx);   // DOOM-0294
