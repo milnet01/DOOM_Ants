@@ -40,6 +40,12 @@ rcsid[] __attribute__((used)) = "$Id: w_wad.c,v 1.5 1997/02/03 16:47:57 b1 Exp $
 #include <io.h>		// mingw's filelength()
 #endif
 
+// A WAD stays open for the whole run. Close-on-exec keeps it out of the engine
+// that D_RelaunchWithIwad execs into; Windows has no exec and no O_CLOEXEC.
+#ifndef O_CLOEXEC
+#define O_CLOEXEC	0
+#endif
+
 #include "doomtype.h"
 #include "m_swap.h"
 #include "i_system.h"
@@ -260,7 +266,7 @@ void W_AddFile (char *filename)
     if (reload)
 	filename++;
 		
-    if ( (handle = open (filename,O_RDONLY | O_BINARY)) == -1)
+    if ( (handle = open (filename,O_RDONLY | O_BINARY | O_CLOEXEC)) == -1)
     {
 	printf (" couldn't open %s\n",filename);
 	return;
@@ -388,7 +394,7 @@ void W_Reload (void)
     if (!reloadname)
 	return;
 		
-    if ( (handle = open (reloadname,O_RDONLY | O_BINARY)) == -1)
+    if ( (handle = open (reloadname,O_RDONLY | O_BINARY | O_CLOEXEC)) == -1)
 	I_Error ("W_Reload: couldn't open %s",reloadname);
 
     if (read (handle, &header, sizeof(header)) != (int)sizeof(header))
@@ -616,7 +622,7 @@ W_ReadLump
     if (l->handle == -1)
     {
 	// reloadable file, so use open / read / close
-	if ( (handle = open (reloadname,O_RDONLY | O_BINARY)) == -1)
+	if ( (handle = open (reloadname,O_RDONLY | O_BINARY | O_CLOEXEC)) == -1)
 	    I_Error ("W_ReadLump: couldn't open %s",reloadname);
     }
     else
