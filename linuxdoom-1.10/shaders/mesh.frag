@@ -361,7 +361,9 @@ void main()
     // RB_BuildLevelMesh emits a wall face once, from whichever SIDEDEF carries the
     // texture, with its normal pointing into that sidedef's own sector. This
     // pipeline runs VK_CULL_MODE_NONE (winding is not guaranteed -- DOOM-0068), so
-    // without this test the same quad is drawn from behind as well.
+    // without this test the same quad is drawn from behind as well. mesh.vert drops a face
+    // seen from more than a unit behind before it is rasterised (DOOM-0768); this test
+    // settles the rest.
     //
     // This includes MASKED mid-walls, which is the case that actually bit: E1M1's
     // line 458 is the secret room's doorway, and only sidedef 628 (the outside,
@@ -373,10 +375,9 @@ void main()
     // one per side, each facing its own sector -- and stays visible both ways.
     //
     // Tested against the stored normal rather than gl_FrontFacing so it remains
-    // winding-agnostic. Flats, sprites, the psprite, both sky kinds and blob decals
-    // are excluded; none of them is a sidedef face.
-    if ((vFlags & (FLAG_FLAT | FLAG_SPRITE | FLAG_PSPRITE
-                 | FLAG_SKY | FLAG_SKYDOME | FLAG_BLOB)) == 0
+    // winding-agnostic. meshSidedefFace leaves out the flats, sprites, psprite, skies and
+    // blob decals.
+    if (meshSidedefFace(vFlags)
         && dot(vNormal, vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ)) > 0.0)
         discard;
 

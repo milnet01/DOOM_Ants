@@ -78,6 +78,14 @@ void main()
               ? vec4(inPos, 1.0)
               : pc.mvp * vec4(inPos, 1.0);
     gl_Position = clip;
+    // DOOM-0768: a sidedef face seen from behind is dropped here, before it is rasterised,
+    // not pixel by pixel in mesh.frag's one-sided test. Each sidedef triangle lies in one
+    // plane with one normal (a relief wall's too: wall_relief.h builds every quad that way),
+    // so its three vertices agree and the whole triangle collapses to a point outside the
+    // view. The one-unit margin covers rounding near edge-on: should a triangle's vertices
+    // still disagree, all of them are behind it, so mesh.frag discards every pixel it draws.
+    if (meshSidedefFace(inFlags) && dot(inNormal, inPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ)) > 1.0)
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vNormal = inNormal;
     vUV     = inUV;
     // Muzzle flash brightens the whole view; fullbright surfaces stay clamped at 1.

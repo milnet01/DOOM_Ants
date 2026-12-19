@@ -18,6 +18,14 @@ const int FLAG_MODEL    = 0x400; // matches RB_MESH_MODEL: a triangle of a picku
 // DOOM-0539: a light inside a pickup's model feeds the emitter list; it is never a surface.
 bool meshModelLight(int flags) { return (flags & (FLAG_MODEL | FLAG_SPRITE)) == FLAG_MODEL; }
 
+// DOOM-0267: a sidedef's face, drawn from its front only. Its normal points into its own
+// sidedef's sector. Flats, sprites, the psprite, both sky kinds and blob decals are not
+// sidedef faces. A model's light triangles pass too; mesh.frag drops them whole.
+bool meshSidedefFace(int flags)
+{
+    return (flags & (FLAG_FLAT | FLAG_SPRITE | FLAG_PSPRITE | FLAG_SKY | FLAG_SKYDOME | FLAG_BLOB)) == 0;
+}
+
 // Sprites and two-sided masked mid-walls store transparency as palette index 0, so their
 // texels are alpha-tested. A model is not: its UVs run across its HD atlas, not this art.
 bool meshAlphaTested(int flags)
