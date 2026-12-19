@@ -55,6 +55,10 @@ if [ -z "$CFG" ]; then
     grep -v '^rt_fog[[:space:]]' ~/.doomrc > "$CFG" || [ $? -eq 1 ]
     printf 'rt_fog\t\t0\n' >> "$CFG"
 fi
+# The tier check below reads $CFG; a missing file would read as "not Ultra".
+if [ ! -f "$CFG" ] || [ ! -r "$CFG" ]; then
+    echo "FAIL $NAME — config $CFG is not a readable file"; exit 1
+fi
 
 rm -rf dev-shots
 # Ultra silently renders PALETTED art without this; the log line below is the check.
@@ -85,7 +89,7 @@ mv dev-shots/shot-0001.png "$OUT/$NAME.png"
 # is conditional. The tier comes from the config the caller chose (DOOMCFG), never from a
 # flag: without an explicit DOOMCFG a capture inherits whatever tier was last played in,
 # which is how a "Solid" measurement silently becomes an Ultra one.
-if grep -qE '^renderer[[:space:]]+1$' "$CFG"; then
+if grep -qE '^renderer[[:space:]]+1[[:space:]]*$' "$CFG"; then
     grep -m1 'HD load done' "$OUT/$NAME.log" \
         || { echo "!! $NAME: no HD load line — Ultra rendered PALETTED art"; exit 1; }
 fi

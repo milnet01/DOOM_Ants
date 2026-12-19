@@ -1131,7 +1131,7 @@ hand:
 
 ```sh
 # only Ultra (renderer 1) loads HD art, so only Ultra owes the log line
-if grep -qE '^renderer[[:space:]]+1$' "$CFG"; then
+if grep -qE '^renderer[[:space:]]+1[[:space:]]*$' "$CFG"; then
     grep -m1 'HD load done' "$OUT/$NAME.log" || { echo "!! $NAME: PALETTED"; exit 1; }
 fi
 ```
