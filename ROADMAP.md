@@ -18792,6 +18792,19 @@ against.
   E1M1 frame, GPU ms: trace 18.65; denoise+post 11.2 (a-trous 6.65, temporal 1.6, TAAU 1.47, composite 0.78, bloom 0.24, tonemap 0.18); sprites 0.33; blit 0.34. About 2.8 ms of slack under 33.3.
   Per effect, saving when off (trace / denoise+post): specular 3.2 / 3.4, frame -6.5; fog 3 1.4 / 0.3, frame -2; bloom 2 0 / 0.6; detile 2 0.3 / 0; filth 0.15 / 0; wet none measured. rt_shadows, rt_ao, rt_quality change nothing here: they drive DOOM-0617's Effects mode, not this view.
   Biggest levers in this frame: the specular lobe (~20%) and the a-trous denoiser (6.65 ms at this size). Kit: Scratchpad/DOOM_Ants/d0279/ (run.sh, med.py, tail.py).
+  2026-12-19 at 9688abf, the user's settings (render scale 50 fixed,
+  Ultra traced, 4270x2000 window), MOVING via -timedemo, pacing off.
+  Median frame 23-25 ms on all three demos, but E1M5 (demo1) and E2M2
+  (demo2) have 12% and 19% of frames over 33.3 ms (p90 52 / 78 ms, p99
+  ~170 ms), in clusters of 2-6 frames. E3M5 (demo3) had none. Modelled
+  at 60 Hz with pacing on: 22.9 / 21.9 / 30.0 FPS, which matches the
+  user's ~23 FPS in play. In the slow frames trace roughly doubles
+  (10-12 -> 19-22 ms) and the fence wait (82-102 ms) is far longer than
+  the GPU span (36-42 ms), so about half of each slow frame is spent
+  waiting on the GPU outside every profiled pass. Cause not settled:
+  another process sharing the GPU (desktop 0-84% busy before the runs)
+  or engine GPU work outside the timers (e.g. the RefitAS one-time
+  submit). Kit: Scratchpad/DOOM_Ants/rtperf-2026-12-19/motion.sh.
   **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
   Kind: perf.
   Lanes: renderer, shaders.
