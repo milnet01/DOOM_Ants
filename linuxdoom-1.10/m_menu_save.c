@@ -40,6 +40,7 @@
 
 #include "m_menu.h"
 #include "m_menu_local.h"
+#include "save_entry.h"
 
 #define SAVESTRINGSIZE 	24
 
@@ -398,14 +399,11 @@ void M_SaveStringKey(int ch)
 	if (ch != 32)
 	    if (ch-HU_FONTSTART < 0 || ch-HU_FONTSTART >= HU_FONTSIZE)
 		break;
-	if (ch >= 32 && ch <= 127 &&
-	    saveCharIndex < SAVESTRINGSIZE-1 &&
-	    M_StringWidth(savegamestrings[saveSlot]) <
-	    (SAVESTRINGSIZE-2)*8)
-	{
-	    savegamestrings[saveSlot][saveCharIndex++] = ch;
-	    savegamestrings[saveSlot][saveCharIndex] = 0;
-	}
+	// The width cap is checked with the new glyph in place, so a wide
+	// last character cannot run past the slot's border.
+	if (ch >= 32 && ch <= 127)
+	    SaveNameAppend(savegamestrings[saveSlot], &saveCharIndex,
+			   SAVESTRINGSIZE, ch, (SAVESTRINGSIZE-2)*8, M_StringWidth);
 	break;
     }
 }
