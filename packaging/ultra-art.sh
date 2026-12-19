@@ -25,6 +25,8 @@ ultra_art_files() {
 stage_ultra_art() {
   local files missing
   files="$(ultra_art_files)"
+  # An empty list would leave `git archive HEAD --` with no paths: the whole repo.
+  [ -n "$files" ] || { echo "ultra-art.sh: no committed files under assets/ultra" >&2; return 1; }
   missing="$(grep '\.png$' <<<"$files" | grep -v -x -F -f <(awk '{print $1}' "$REPO/assets/ultra/LICENSES") || true)"
   if [ -n "$missing" ]; then
     echo "ultra-art.sh: not listed in assets/ultra/LICENSES:" >&2
