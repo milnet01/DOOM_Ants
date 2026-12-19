@@ -51,6 +51,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_main.c,v 1.8 1997/02/0
 				// `typedef enum {false,true} boolean`
 #include <windows.h>		// GetModuleFileNameA (DOOM-0060 relaunch)
 #include <process.h>		// _spawnv / _P_NOWAIT
+#include "win_argv_quote.h"	// WinQuoteArg, for the _spawnv command line
 #endif
 
 #include "doomdef.h"
@@ -1176,13 +1177,27 @@ void D_RelaunchWithIwad (const char* iwadpath)
     newargv[3] = NULL;
 
 #ifdef _WIN32
+    // _spawnv joins the arguments into one command line that the child splits
+    // again, so each goes quoted: an IWAD under "Program Files" stays one
+    // argument. Quoted before the teardown, so a refusal still has a window.
+    static char	quoted[3][2*PATH_MAX+3];
+    const char*	spawnargv[4];
+    int		i;
+
+    for (i = 0; i < 3; i++)
+    {
+	if (!WinQuoteArg(newargv[i], quoted[i], sizeof(quoted[i])))
+	    I_Error("game-select: relaunch argument too long: %s", newargv[i]);
+	spawnargv[i] = quoted[i];
+    }
+    spawnargv[3] = NULL;
+
     // The parent lingers after _spawnv, so release the window + audio device
     // first (the I_Quit teardown, which also saves config), then hand off. A
     // failed spawn must NOT fall through to exit(0) -- that would silently quit
     // the running game reporting success.
     I_QuitTeardown();
-    // _spawnv takes a const char* const* argv; newargv is a plain char*[].
-    if (_spawnv(_P_NOWAIT, exe, (const char* const*)newargv) < 0)
+    if (_spawnv(_P_NOWAIT, exe, spawnargv) < 0)
 	I_Error("game-select: could not relaunch %s: %s", exe, strerror(errno));
     exit(0);
 #else
