@@ -224,7 +224,7 @@ int I_GetSfxLumpNum(sfxinfo_t* sfx)
 {
     char namebuf[9];
     snprintf(namebuf, sizeof(namebuf), "ds%s", sfx->name);
-    return W_GetNumForName(namebuf);
+    return W_CheckNumForName(namebuf);	// -1 when absent: the sound is skipped
 }
 
 
