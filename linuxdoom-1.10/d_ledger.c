@@ -300,9 +300,17 @@ double D_LedgerClockMs (void)
 
 void D_LedgerFinish (void)
 {
-    if (!RL_Active ())
+    if (!ledger_path)
 	return;
-    RL_Finish (D_LedgerNowMs (), D_ReadLoad (), D_ReadGpuBusy ());
-    fclose (ledger_file);
-    ledger_file = NULL;
+    if (RL_Active ())
+    {
+	RL_Finish (D_LedgerNowMs (), D_ReadLoad (), D_ReadGpuBusy ());
+	fclose (ledger_file);
+	ledger_file = NULL;
+    }
+    else if (!ledger_failed)	// a failed open already said why
+	printf ("-frameledger: run ended after %d of %d settling frames; no file written.\n",
+		settled, LEDGER_SETTLE);
+    // Finished: a later quit's teardown has nothing left to do or say.
+    ledger_path = NULL;
 }
