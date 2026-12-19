@@ -66,7 +66,7 @@ def main():
     names = {a.upper() for a in args if not a.startswith("--")}
     with open(CSV) as f:
         lines = f.read().splitlines()
-    staged = []
+    staged = {}                                        # path -> image: rows may share a map
     matched = set()
     for i, line in enumerate(lines):
         col = line.split(",")
@@ -80,7 +80,7 @@ def main():
         path = os.path.join(ROOT, col[HEIGHT])
         new, img = relevel(path, old)
         if img is not None:
-            staged.append((path, img))
+            staged[path] = img
         if new != old:
             lines[i] = line[:m.start()] + ("depth=%g" % new) + line[m.end():]
             print("%-9s depth %g -> %g" % (col[NAME], old, new))
@@ -88,7 +88,7 @@ def main():
     if unmatched:
         sys.exit("relevel_height: no depth= row named " + ", ".join(unmatched))
     if not dry and staged:
-        commit(staged, lines)
+        commit(staged.items(), lines)
 
 
 if __name__ == "__main__":
