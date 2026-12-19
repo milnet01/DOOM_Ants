@@ -115,6 +115,10 @@ int main()
         check(std::regex_search(doomdef, m, std::regex("#define\\s+NUMKEYS\\s+(\\d+)"))
                   && std::stoi(m[1].str()) - 1 == kMaxKey,
               "kMaxKey is NUMKEYS-1 from doomdef.h");
+        const std::string video = scrape_strip_code(scrape_read(root + "/m_menu_video.c"));
+        check(std::regex_search(video, m, std::regex("#define\\s+NUM_FPS_CORNERS\\s+(\\d+)"))
+                  && std::stoi(m[1].str()) - 1 == 3,
+              "fpsCorner's top, 3, is NUM_FPS_CORNERS-1 from m_menu_video.c");
 
         std::string body;
         check(scrape_body_of(scrape_strip_code(scrape_read(root + "/m_misc.c")), "M_LoadDefaults", &body),
@@ -136,6 +140,12 @@ int main()
             { "key_strafe", "0,NUMKEYS-1" }, { "key_speed", "0,NUMKEYS-1" },
             { "mousebfire", "-1,2" }, { "mousebstrafe", "-1,2" }, { "mousebforward", "-1,2" },
             { "joybfire", "-1,3" }, { "joybstrafe", "-1,3" }, { "joybuse", "-1,3" }, { "joybspeed", "-1,3" },
+            // C165/C166 (2026-12-17 review): the menu-stepped settings, each to
+            // the range its menu row and its reader use.
+            { "showMessages", "0,1" },
+            { "rb_exposure", "RB_EXPOSURE_MIN,RB_EXPOSURE_MAX" },
+            { "rb_sharpness", "RB_SHARPNESS_MIN,RB_SHARPNESS_MAX" },
+            { "fpsCorner", "0,3" }, { "rb_upscaler", "0,1" },
         };
         for (const auto& w : want)
         {

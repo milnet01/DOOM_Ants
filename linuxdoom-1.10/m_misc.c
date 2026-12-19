@@ -82,6 +82,8 @@ rcsid[] __attribute__((used)) = "$Id: m_misc.c,v 1.6 1997/02/03 22:45:10 b1 Exp 
 // Renderer back-end selection (DOOM-0026) — persisted via defaults[] below.
 #include "r_backend.h"
 #include "gfx_settings.h"   // GfxClampSettings (DOOM-0617)
+#include "rb_exposure.h"    // RB_EXPOSURE_MIN/MAX, the Brightness slider's range
+#include "rb_sharpness.h"   // RB_SHARPNESS_MIN/MAX, the Sharpness slider's range
 
 //
 // M_WriteFile
@@ -683,6 +685,17 @@ void M_LoadDefaults (void)
     M_ClampSetting (&rb_bloom, 0, 3);
     M_ClampSetting (&rb_drs, 0, 1);
     M_ClampSetting (&rt_pace, 0, 1);
+
+    // The menu rows step these within the ranges below and never bring a
+    // value back from outside them: Messages toggles as 1 - v, so a 5 never
+    // reaches Off; the sliders multiply the value into a bar width; FPS Counter
+    // and Upscaler cycle with (v + 1) % n. fpsCorner's 3 is NUM_FPS_CORNERS-1
+    // (m_menu_video.c).
+    M_ClampSetting (&showMessages, 0, 1);
+    M_ClampSetting (&rb_exposure, RB_EXPOSURE_MIN, RB_EXPOSURE_MAX);
+    M_ClampSetting (&rb_sharpness, RB_SHARPNESS_MIN, RB_SHARPNESS_MAX);
+    M_ClampSetting (&fpsCorner, 0, 3);
+    M_ClampSetting (&rb_upscaler, 0, 1);
 
     // DOOM-0617 (INV-9). Range only: whether this machine can trace at all is
     // not known until RB_Init, which holds rt_mode to Off without it.
