@@ -28,8 +28,9 @@
 
 
 // All important printed strings.
-// Language selection (message strings).
-// Use -DFRENCH etc.
+// Language selection (message strings). -DFRENCH selects d_french.h, which
+// lacks the episode 4, DOOM II and Final DOOM strings, so that build does
+// not compile.
 
 #ifdef FRENCH
 #include "d_french.h"
