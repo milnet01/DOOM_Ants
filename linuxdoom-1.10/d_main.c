@@ -1456,13 +1456,16 @@ static void D_ParseCdromAndTurbo (void)
 
     if (M_CheckParm("-cdrom"))
     {
-	printf("%s", D_CDROM);
 #ifdef _WIN32
+	printf("%s", D_CDROM);
 	mkdir("c:\\doomdata");		// Windows mkdir takes no mode arg
-#else
-	mkdir("c:\\doomdata",0);
-#endif
 	strcpy (basedefault,"c:/doomdata/default.cfg");
+#else
+	// c:\doomdata is a DOS and Windows path. Elsewhere it is no directory
+	// the config could be read from or saved to, so the config stays put.
+	printf("-cdrom: c:\\doomdata is a Windows path; the config stays at %s\n",
+	       basedefault);
+#endif
     }	
     
     // turbo option
