@@ -769,6 +769,7 @@ struct VulkanState
     drs_t       drs             = DrsStart(50);   // the old default: boots playable
     bool        drsScaled       = false;
     uint32_t    svgfPrevW = 0, svgfPrevH = 0;   // the size the denoiser's history was drawn at
+    uint32_t    svgfSpecLast = 1;   // the specular setting the last denoised frame ran with (DOOM-0768)
     bool        profRasterFrame = false;  // last timed frame was raster (routes the readback: raster passes vs RT passes)
     long long   gpuTimedFrame   = -1;     // DOOM-0502: the ledger frame that wrote those timestamps
     // [0]=sprite-AS [1]=megakernel [2]=denoise+TAAU [3]=blit, then the DOOM-0144
@@ -3800,6 +3801,26 @@ static void ClearSvgfHistory(VkCommandBuffer cb)
     for (int i : clearSky)  vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &sky,  1, &range);
     for (int i : clearZero) vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
     for (int i : clearFog)  vkCmdClearColorImage(cb, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &fogNeutral, 1, &range);
+}
+
+// DOOM-0768: clear the specular history (hspec) to "nothing seen", for a frame whose
+// setting has just come back on. The passes left it alone while the setting was off.
+static void ClearSvgfSpecHistory()
+{
+    VkMemoryBarrier toClear = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+    toClear.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    toClear.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 1, &toClear, 0, nullptr, 0, nullptr);
+    VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    VkClearColorValue zero = {};
+    for (int i : { SV_HSPEC0, SV_HSPEC1 })
+        vkCmdClearColorImage(g.cmd, g.svImg[i], VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    VkMemoryBarrier toRead = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+    toRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    toRead.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         0, 1, &toRead, 0, nullptr, 0, nullptr);
 }
 
 // The frame parity and the previous camera, so the next denoised frame starts a fresh
@@ -11939,7 +11960,7 @@ static void SvgfBarrier()
 struct SvgfPC {
     float    prevPos[4], prevDir[4], prevRight[4], prevUp[4];
     uint32_t misc[4];    // x=cur parity, y=w, z=h, w=a-trous step / final src
-    uint32_t misc2[4];   // x=a-trous ping (source index), y=iter
+    uint32_t misc2[4];   // x=a-trous ping (source index), y=iter (the composite: specular setting)
     uint32_t misc3[4];
     uint64_t matEmis;
 };
@@ -11975,6 +11996,12 @@ static uint32_t RecordSvgfFilter(SvgfPC& spc, uint32_t svgfParity, const TraceFr
     const uint32_t gx = (w + 7) / 8, gy = (h + 7) / 8;
 
     // 1) temporal accumulation (feed -> atrous[0]).
+    // DOOM-0768: misc3.y carries the specular setting to the temporal and a-trous passes.
+    // With it off they leave the highlight's images alone, so when it comes back on, its
+    // history is cleared first: a highlight from before would otherwise blend back in.
+    spc.misc3[1] = SpecularLane();
+    if (spc.misc3[1] && !g.svgfSpecLast) ClearSvgfSpecHistory();
+    g.svgfSpecLast = spc.misc3[1];
     SvgfBarrier();
     vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.svgfTemporal);
     spc.misc[3] = 0; spc.misc2[0] = 0; spc.misc2[1] = 0;
@@ -11995,12 +12022,11 @@ static uint32_t RecordSvgfFilter(SvgfPC& spc, uint32_t svgfParity, const TraceFr
     // smooth only very-low-frequency residual noise, the least visible level, for
     // the cost of a whole extra pass.
     // DOOM-0678: steps up to kAtrousTileMaxStep run the shared-memory tile build in
-    // 16x16 groups (svgf_atrous.comp's kTileMaxStep); misc3.y tells the pass whether the
-    // specular channel is on. The composite below overwrites misc3.y with its own lane.
+    // 16x16 groups (svgf_atrous.comp's kTileMaxStep). misc3.y, set above, tells the pass
+    // whether the specular channel is on; the composite overwrites it with its own lane.
     const int N = 4;
     const uint32_t kAtrousTileMaxStep = 2;
     uint32_t ping = 0;
-    spc.misc3[1] = SpecularLane();
     for (int i = 0; i < N; i++) {
         SvgfBarrier();
         const uint32_t step  = 1u << i;
@@ -12046,11 +12072,14 @@ static void RecordSvgfComposite(SvgfPC& spc, const RtPushConstants& pc, uint32_t
     // SvgfPC block (which has no misc6 of its own) via the free misc3.y lane — the
     // composite's svgf_composite.comp reads it back as pc.misc3.y (INV-8).
     spc.misc3[1] = pc.misc6[2];
+    // DOOM-0768: the specular setting, in the a-trous iteration's lane, which only those
+    // passes read; with it off the composite does not read satrous.
+    spc.misc2[1] = SpecularLane();
     // DOOM-0455: the powerup mode (misc3.z) and THIS frame's camera for the visor
     // (misc2.zw, misc3.w as bit-cast floats). prevPos is the previous denoised
     // frame's camera, so it will not do. Only the composite reads these lanes:
     // the temporal and a-trous passes read misc2.xy alone, and of misc3 only the
-    // a-trous pass's y lane (DOOM-0678), set above.
+    // y lane, the specular setting, set above (DOOM-0678, DOOM-0768).
     spc.misc3[2] = (uint32_t)g.lastView.fixedMode;
     std::memcpy(&spc.misc2[2], &g.lastView.x, sizeof(float));
     std::memcpy(&spc.misc2[3], &g.lastView.y, sizeof(float));

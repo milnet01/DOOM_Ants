@@ -83,8 +83,8 @@ void main()
     uint cur  = pc.misc.x;
     int  holeStep = int(pc.misc.w);
     uint ping = pc.misc2.x, pong = ping ^ 1u;
-    // DOOM-0678: with specular off the highlight images hold nothing to filter; the
-    // composite then reads zero, which is what a filtered zero was.
+    // DOOM-0678: with specular off the highlight images hold nothing to filter, and the
+    // composite does not read them (DOOM-0768).
     bool specOn = pc.misc3.y != 0u;
 
 #ifdef ATROUS_TILE
@@ -110,7 +110,7 @@ void main()
     // Sky: passthrough (and seed the colour history on the first iteration).
     if (gp.w < 0.0) {
         imageStore(atrous[pong], p, c);
-        imageStore(satrous[pong], p, cs);
+        if (specOn) imageStore(satrous[pong], p, cs);
         if (pc.misc2.y == 0u) imageStore(hcol[cur], p, vec4(c.rgb, 0.0));
         return;
     }
@@ -188,7 +188,7 @@ void main()
     vec3  outC = sum  / max(wsum,  1e-6);
     float outV = sumV / max(wsum * wsum, 1e-6);
     imageStore(atrous[pong], p, vec4(outC, outV));
-    imageStore(satrous[pong], p, vec4(sumS  / max(wsumS, 1e-6),
-                                      sumVS / max(wsumS * wsumS, 1e-6)));
+    if (specOn) imageStore(satrous[pong], p, vec4(sumS  / max(wsumS, 1e-6),
+                                                  sumVS / max(wsumS * wsumS, 1e-6)));
     if (pc.misc2.y == 0u) imageStore(hcol[cur], p, vec4(outC, 0.0));
 }

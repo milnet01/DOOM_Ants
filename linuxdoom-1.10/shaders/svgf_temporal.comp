@@ -50,7 +50,7 @@ layout(push_constant) uniform PC {
     uvec4 misc;       // x = cur parity, y = width, z = height, w = a-trous step
     uvec4 misc2;      // x = a-trous ping, y = iter; this pass: z, w = the previous
                       // frame's width and height (DOOM-0596: the scale can move)
-    uvec4 misc3;
+    uvec4 misc3;      // y = the specular setting (0 = off; DOOM-0768)
 } pc;
 
 #include "formulas/svgf_shared.glsl"   // lum, svgfReprojectPrev (DOOM-0440)
@@ -69,12 +69,15 @@ void main()
     int   w = int(pc.misc.y), h = int(pc.misc.z);
     if (p.x >= w || p.y >= h) return;
     uint cur = pc.misc.x, prev = cur ^ 1u;
+    // DOOM-0768: with specular off this pass neither reads nor writes the highlight's
+    // images; the host clears its history when the setting comes back on.
+    bool specOn = pc.misc3.y != 0u;
 
     vec4  gp    = imageLoad(gpos[cur], p);
     vec4  gi0   = imageLoad(gillum, p);
     vec3  illum = gi0.rgb;
     float l     = lum(illum);
-    vec4  gs0   = imageLoad(gspec, p);
+    vec4  gs0   = specOn ? imageLoad(gspec, p) : vec4(0.0);
     vec3  spec  = gs0.rgb;                   // every pixel traces its own (DOOM-0597)
     float rough = gs0.a;                     // DOOM-0565: the lobe's roughness
 
@@ -85,8 +88,10 @@ void main()
     if (gp.w < 0.0) {
         imageStore(hmom[cur], p, vec4(l, l * l, 1.0, 0.0));
         imageStore(atrous[0], p, vec4(illum, 0.0));
-        imageStore(hspec[cur], p, vec4(0.0));
-        imageStore(satrous[0], p, vec4(0.0));
+        if (specOn) {
+            imageStore(hspec[cur], p, vec4(0.0));
+            imageStore(satrous[0], p, vec4(0.0));
+        }
         return;
     }
 
@@ -155,9 +160,11 @@ void main()
                 if (length(gpPrev.xyz - wpos) < max(4.0 * wpp, 2.0)
                     && dot(nPrev, n) > 0.9) {
                     histC = imageLoad(hcol[prev], pp).rgb;
-                    vec4 hs = imageLoad(hspec[prev], pp);
-                    histS = hs.rgb;
-                    m2s   = hs.a;
+                    if (specOn) {
+                        vec4 hs = imageLoad(hspec[prev], pp);
+                        histS = hs.rgb;
+                        m2s   = hs.a;
+                    }
                     vec4 hm = imageLoad(hmom[prev], pp);
                     m1 = hm.r; m2 = hm.g; hist = hm.b;
                     valid = true;
@@ -208,19 +215,23 @@ void main()
     // light's 0.03 floor; the anti-ghost reset above still clears a real change.
     // doomTemporalAlpha ramps the floor from 0.2 to 0.03 over roughness 0.4 to 0.8; the matte
     // blend above is the same curve at roughness 1.
-    float specAlpha = doomTemporalAlpha(newHist, rough);
-    vec3  outS = valid ? mix(histS, spec, specAlpha) : spec;
-    if (any(isnan(outS)) || any(isinf(outS))) outS = vec3(0.0);
-    // The highlight's own moments, for the a-trous luminance stop. The first moment is
-    // lum(outS) itself (lum is linear and so is the blend); only the second is stored,
-    // in hspec.a. Its variance is that of the highlight, never of the matte light.
-    float ls   = lum(spec);
-    float nm1s = lum(outS);
-    float nm2s = min(valid ? mix(m2s, ls * ls, specAlpha) : ls * ls, kHalfCeil);
-    float varS = valid ? max(0.0, nm2s - nm1s * nm1s) : 1.0e3;
-    if (newHist < 4.0) varS = max(varS, 4.0 - newHist);
-    if (noSample) varS = max(varS, 1.0e3);
-    varS = min(varS, kHalfCeil);
+    if (specOn) {
+        float specAlpha = doomTemporalAlpha(newHist, rough);
+        vec3  outS = valid ? mix(histS, spec, specAlpha) : spec;
+        if (any(isnan(outS)) || any(isinf(outS))) outS = vec3(0.0);
+        // The highlight's own moments, for the a-trous luminance stop. The first moment is
+        // lum(outS) itself (lum is linear and so is the blend); only the second is stored,
+        // in hspec.a. Its variance is that of the highlight, never of the matte light.
+        float ls   = lum(spec);
+        float nm1s = lum(outS);
+        float nm2s = min(valid ? mix(m2s, ls * ls, specAlpha) : ls * ls, kHalfCeil);
+        float varS = valid ? max(0.0, nm2s - nm1s * nm1s) : 1.0e3;
+        if (newHist < 4.0) varS = max(varS, 4.0 - newHist);
+        if (noSample) varS = max(varS, 1.0e3);
+        varS = min(varS, kHalfCeil);
+        imageStore(hspec[cur], p, vec4(outS, nm2s));
+        imageStore(satrous[0], p, vec4(outS, varS));
+    }
     float nm1  = valid ? mix(m1, l,     alpha) : l;
     // A carried pixel keeps its second moment too: l * l there is m1 squared, not a reading.
     float nm2  = (noSample && valid) ? m2 : valid ? mix(m2, l * l, alpha) : l * l;
@@ -235,6 +246,4 @@ void main()
 
     imageStore(hmom[cur], p, vec4(nm1, nm2, newHist, 0.0));
     imageStore(atrous[0], p, vec4(outC, var));
-    imageStore(hspec[cur], p, vec4(outS, nm2s));
-    imageStore(satrous[0], p, vec4(outS, varS));
 }

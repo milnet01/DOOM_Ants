@@ -58,7 +58,8 @@ layout(buffer_reference, scalar) readonly buffer MatEmis { float m[]; };
 layout(push_constant) uniform PC {
     vec4  prevPos; vec4 prevDir; vec4 prevRight; vec4 prevUp;
     uvec4 misc;   // x = cur parity, y = width, z = height, w = final a-trous source index
-    uvec4 misc2;  // z, w = this frame's camera x, y (bit-cast floats; DOOM-0455 visor)
+    uvec4 misc2;  // y = the specular setting (0 = off; DOOM-0768); z, w = this frame's
+                  // camera x, y (bit-cast floats; DOOM-0455 visor)
     uvec4 misc3;  // x = exposure EV (bit-cast float); y = rb_fog gate (DOOM-0011,
                   // mirrors the megakernel's pc.misc6.z — 0 = fog off, INV-8);
                   // z = DOOM-0455's RB_FIXED_* mode; w = camera z (bit-cast float)
@@ -223,7 +224,8 @@ void main()
         // be excepted from it and a nukage pool glowed only in the bright patches of its
         // own mottled texture. The decision moved to the one place that can see MatCtrl.
         // DOOM-0511: its sign marks a liquid, which shownEmission reads.
-        vec3 spec = imageLoad(satrous[fin], p).rgb;   // DOOM-0565: denoised
+        // DOOM-0565: denoised. With specular off the earlier passes leave satrous stale.
+        vec3 spec = pc.misc2.y != 0u ? imageLoad(satrous[fin], p).rgb : vec3(0.0);
         vec3 shown = shownEmission(emis, albedo, ga.a);
         emisExcess = max(emis * abs(ga.a) - shown, vec3(0.0));
         L = albedo * illum + spec + shown;
