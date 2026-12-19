@@ -610,7 +610,7 @@ void G_WarpToSpot (void)
     printf ("-warpto: player placed at (%d,%d,%d) angle=%u sector=%d "
             "floor=%d ceil=%d\n",
             mo->x >> FRACBITS, mo->y >> FRACBITS, mo->z >> FRACBITS,
-            (unsigned)(mo->angle >> 24), (int)(sec - sectors),
+            AngleToWholeDegrees (mo->angle), (int)(sec - sectors),
             sec->floorheight >> FRACBITS, sec->ceilingheight >> FRACBITS);
     fflush (stdout);
 }
@@ -648,8 +648,7 @@ void G_DevShotInfo (const char* pngpath, int w, int h)
 	return;
     }
 
-    // -warpto takes whole degrees; round the BAM angle to the nearest one.
-    deg = (unsigned)((((uint64_t)mo->angle * 360) + (1u << 31)) >> 32) % 360;
+    deg = AngleToWholeDegrees (mo->angle);
     strftime (when, sizeof when, "%Y-%m-%d %H:%M:%S", localtime (&now));
 
     fprintf (f, "# DOOM_Ants F12 capture: where it was taken and how it was drawn.\n");

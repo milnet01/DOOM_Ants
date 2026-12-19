@@ -45,6 +45,8 @@
 #endif
 
 
+#include <stdint.h>
+
 #include "m_fixed.h"
 	
 #define FINEANGLES		8192
@@ -76,6 +78,13 @@ extern fixed_t		finetangent[FINEANGLES/2];
 #define DBITS			(FRACBITS-SLOPEBITS)
 
 typedef unsigned angle_t;
+
+// A BAM angle in whole degrees, rounded to the nearest, 0 to 359: what -warpto
+// takes, so a facing printed this way can be pasted back into it.
+static inline unsigned AngleToWholeDegrees (angle_t a)
+{
+    return (unsigned)((((uint64_t)a * 360) + (1u << 31)) >> 32) % 360;
+}
 
 
 // Effective size is 2049;
