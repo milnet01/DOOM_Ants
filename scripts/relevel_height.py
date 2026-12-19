@@ -67,6 +67,7 @@ def main():
     with open(CSV) as f:
         lines = f.read().splitlines()
     staged = []
+    matched = set()
     for i, line in enumerate(lines):
         col = line.split(",")
         m = re.search(r"depth=([0-9.]+)", line)
@@ -74,6 +75,7 @@ def main():
             continue
         if names and col[NAME].upper() not in names:
             continue
+        matched.add(col[NAME].upper())
         old = float(m.group(1))
         path = os.path.join(ROOT, col[HEIGHT])
         new, img = relevel(path, old)
@@ -82,6 +84,9 @@ def main():
         if new != old:
             lines[i] = line[:m.start()] + ("depth=%g" % new) + line[m.end():]
             print("%-9s depth %g -> %g" % (col[NAME], old, new))
+    unmatched = sorted(names - matched)
+    if unmatched:
+        sys.exit("relevel_height: no depth= row named " + ", ".join(unmatched))
     if not dry and staged:
         commit(staged, lines)
 
