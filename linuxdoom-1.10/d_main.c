@@ -1319,7 +1319,9 @@ void FindResponseFile (void)
 //  - every command-line flag is read before D_InitSubsystems, whose I_Init
 //    opens the audio device and so must already know -nosound (DOOM-0327);
 //  - D_LoadSettingsAndWads loads the settings before I_InitWidescreen, so the
-//    saved `widescreen` choice is honoured (DOOM-0147 Part C).
+//    saved `widescreen` choice is honoured (DOOM-0147 Part C);
+//  - the startup banner prints after D_LoadSettingsAndWads, whose lump check
+//    can promote a registered doom.wad to The Ultimate DOOM.
 //
 
 // The IWAD, and from it gamemode and gamemission; remembers it for next launch.
@@ -1846,11 +1848,11 @@ void D_DoomMain (void)
 
     D_IdentifyGame ();
     D_ParseGameFlags ();
-    D_PrintStartupBanner ();
     D_ParseCdromAndTurbo ();
     D_AddCommandLineWads ();
     D_ParseStartParms ();
     D_LoadSettingsAndWads ();
+    D_PrintStartupBanner ();
     D_CheckModifiedGame ();
     D_InitSubsystems ();
     D_StartGameFromParms ();	// never returns
