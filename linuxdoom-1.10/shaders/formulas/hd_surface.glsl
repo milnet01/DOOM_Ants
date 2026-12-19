@@ -163,6 +163,11 @@ vec3 detileNormalTS(uint mapIdx, vec2 sUV, vec2 g) {
 // materials return baseUV unchanged (no march).
 // texSz is the paletted texture's size, one texel being one map unit, so a material's pomDepth
 // is the same depth in the world on both axes, however its art is scaled.
+// The march's height read. A shader may define HD_HEIGHT as a cheaper read than HD_TEX
+// (pathtrace.comp does); otherwise the march reads through HD_TEX.
+#ifndef HD_HEIGHT
+#define HD_HEIGHT(i, uv) HD_TEX(i, uv)
+#endif
 vec2 hdParallaxUV(MatCtrl mc, vec2 baseUV, vec3 T, vec3 B, vec3 n, vec3 dir, vec2 texSz)
 {
     if (mc.usePBR == 0u || (mc.flags & kCtrlPom) == 0u || mc.maps[6] < 0) return baseUV;
@@ -178,7 +183,7 @@ vec2 hdParallaxUV(MatCtrl mc, vec2 baseUV, vec3 T, vec3 B, vec3 n, vec3 dir, vec
     float layer = 1.0 / float(steps);
     // Seed prev/cur from the TRUE height at the march origin (curD=0), so a first-step break
     // (a sharp peak) bisects against the real surface, not a placeholder gap of 1.0.
-    float curH = HD_TEX(mc.maps[6], baseUV).r;   // white = raised
+    float curH = HD_HEIGHT(mc.maps[6], baseUV).r;   // white = raised
     float prevH = curH;
     vec2  curUV = baseUV, prevUV = baseUV;
     float curD = 0.0, prevD = 0.0;
@@ -186,7 +191,7 @@ vec2 hdParallaxUV(MatCtrl mc, vec2 baseUV, vec3 T, vec3 B, vec3 n, vec3 dir, vec
         prevUV = curUV; prevH = curH; prevD = curD;
         curD += layer;                           // marched depth 0..1
         curUV = baseUV - maxOff * curD;
-        curH = HD_TEX(mc.maps[6], curUV).r;
+        curH = HD_HEIGHT(mc.maps[6], curUV).r;
         if (curD >= (1.0 - curH)) break;         // ray dipped below the height field
     }
     return pomRefine(prevUV, curUV, prevH, curH, prevD, curD);   // surface_detail.glsl

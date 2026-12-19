@@ -185,6 +185,11 @@ vec2 hdGx = vec2(0.0), hdGy = vec2(0.0);
 #define HD_TEX(i, uv)           textureGrad(hdTex[nonuniformEXT(i)], (uv), hdGx * exp2(-hdTexBias), \
                                             hdGy * exp2(-hdTexBias))
 #define HD_TEX_W(i, w, k, off)  textureLod(hdTex[nonuniformEXT(i)], (w) * (k) + (off), 0.0)
+// The POM height march (hd_surface.glsl) reads one isotropic level, hdTexLod, at each step: an
+// anisotropic read there costs up to 16 taps a step at a grazing view, and the march only finds
+// where the ray dips under the relief. Every HD height map is its albedo's size, so the albedo's
+// level is the height map's too. The colour, normal and material reads stay anisotropic.
+#define HD_HEIGHT(i, uv)        textureLod(hdTex[nonuniformEXT(i)], (uv), hdTexLod)
 
 // The level mesh, the step-3b emitter list, and the per-material Le table are read
 // by GPU address (buffer_reference). Their buffer layouts + the shared albedo
