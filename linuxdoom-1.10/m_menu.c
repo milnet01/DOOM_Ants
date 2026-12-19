@@ -1641,6 +1641,12 @@ static int M_ClassicMenuShift(void)
 {
     int i, maxRow = 0, bottom, bound, shift;
 
+    // The help screens are fullscreen pictures drawn over the status bar, so
+    // the band holds no bar to keep clear, and their skull stays where the
+    // picture puts it.
+    if (currentMenu == &ReadDef1 || currentMenu == &ReadDef2)
+	return 0;
+
     for (i = 0 ; i < currentMenu->numitems ; i++)
     {
 	int row = i;
