@@ -98,7 +98,7 @@ class Map:
         where = f"{path}: map {self.name}"
         nv, ns = len(self.verts), len(self.sides)
         for i, (v1, v2, _fl, _sp, _tag, s0, s1) in enumerate(self.lines):
-            if v1 >= nv or v2 >= nv or s0 >= ns or s1 >= ns:
+            if v1 >= nv or v2 >= nv or not -1 <= s0 < ns or not -1 <= s1 < ns:
                 sys.exit(f"{where}: linedef {i} names a vertex or sidedef that does not exist")
         for i, side in enumerate(self.sides):
             if not 0 <= side[5] < len(self.sectors):
