@@ -6,7 +6,7 @@
 //   C125: a file RL_Open refuses is closed and removed, not left empty and open.
 //   D7:   a run that ends before the ledger opened says so, once; one that
 //         did open says nothing more after its close line.
-//   C119: a finished -timedemo writes the close line before its result's I_Error,
+//   C119: a finished -timedemo (and -record) writes the close line before its I_Error,
 //         which skips the quit teardown; G_CheckDemoStatus is read for it.
 #include <cstdarg>
 #include <cstdio>
@@ -160,6 +160,15 @@ int main()
 	const size_t error = nb.find ("I_Error(", branch);
 	check (branch != std::string::npos && finish != std::string::npos && finish < error,
 	       "a finished -timedemo closes the frame ledger before it exits through I_Error");
+
+	// The same for a finished -record: after the demo is written, before its exit.
+	const size_t written = nb.find ("M_WriteFile(demoname");
+	const size_t rfinish = nb.find ("D_LedgerFinish();", written);
+	const size_t failerr = nb.find ("I_Error(", written);
+	const size_t recerr = nb.find ("I_Error(", failerr + 1);
+	check (written != std::string::npos && rfinish != std::string::npos
+	       && failerr != std::string::npos && rfinish < recerr,
+	       "a finished -record closes the frame ledger before it exits through I_Error");
     }
 
     return check_summary ("ledger_finish");

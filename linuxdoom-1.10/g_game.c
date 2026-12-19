@@ -2146,6 +2146,7 @@ boolean G_CheckDemoStatus (void)
 	demorecording = false; 
 	if (!written)
 	    I_Error ("Demo %s could not be written", demoname);
+	D_LedgerFinish ();	// a finished recording, not a crash, as for -timedemo
 	I_Error ("Demo %s recorded",demoname); 
     } 
 	 
