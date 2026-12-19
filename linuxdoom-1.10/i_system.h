@@ -77,6 +77,10 @@ void I_StartFrame (void);
 // Can call D_PostEvent.
 void I_StartTic (void);
 
+// True once a quit request (SIGTERM, Ctrl-C, a closed window) waits in SDL's
+// queue. Works before I_InitGraphics, when I_StartTic reads nothing.
+boolean I_QuitRequested (void);
+
 // Asynchronous interrupt functions should maintain private queues
 // that are read by the synchronous functions
 // to be converted into events.

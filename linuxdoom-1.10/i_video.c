@@ -900,6 +900,13 @@ void I_StartTic (void)
     I_PollGamepad();
 }
 
+boolean I_QuitRequested (void)
+{
+    if (!SDL_WasInit(SDL_INIT_VIDEO))
+	return false;
+    return SDL_QuitRequested() ? true : false;
+}
+
 
 //
 // I_UpdateNoBlit

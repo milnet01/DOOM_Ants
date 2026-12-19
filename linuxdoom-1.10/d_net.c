@@ -463,6 +463,12 @@ void NetUpdate (void)
 
 
 
+// A net start still waiting after this long gives up. Long enough for every
+// player to start their copy; short enough that a forgotten wait ends.
+#define NETSTART_TIMEOUT_MINUTES	5
+
+static int	netstartbegan;	// I_GetTime when D_ArbitrateNetStart began
+
 //
 // CheckAbort
 //
@@ -483,6 +489,14 @@ void CheckAbort (void)
 	if (ev->type == ev_keydown && ev->data1 == KEY_ESCAPE)
 	    I_Error ("Network game synchronization aborted.");
     } 
+
+    // No window exists yet, so I_StartTic reads no events and never sees the
+    // quit SDL makes of SIGTERM or Ctrl-C (DOOM-0711).
+    if (I_QuitRequested ())
+	I_Error ("Network game synchronization aborted: quit requested.");
+    if (I_GetTime () - netstartbegan >= NETSTART_TIMEOUT_MINUTES*60*TICRATE)
+	I_Error ("Network game synchronization timed out after %d minutes.",
+		 NETSTART_TIMEOUT_MINUTES);
 }
 
 
@@ -496,6 +510,7 @@ void D_ArbitrateNetStart (void)
 	
     autostart = true;
     memset (gotinfo,0,sizeof(gotinfo));
+    netstartbegan = I_GetTime ();
 	
     if (doomcom->consoleplayer)
     {
