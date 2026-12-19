@@ -201,7 +201,8 @@ export WINEPREFIX="$SANDBOX/wineprefix"
 export DISPLAY="$DISP"
 export WINEDEBUG=-all
 echo "==> Booting the Windows build under Wine (display $DISP, throwaway prefix)..."
-WINEDEBUG=-all timeout 60 wineboot -i >/dev/null 2>&1
+WINEDEBUG=-all timeout 60 wineboot -i >/dev/null 2>&1 \
+  || { echo "FAIL: wineboot could not set up the Wine prefix $WINEPREFIX (exit $?)" >&2; exit 1; }
 
 # ---- 4b. the HD pack reader, as Windows runs it (DOOM-0632) -------------------
 # rb_hdpack.h reads ultra.hdpack through fopen, fseek and ftell, where Windows
