@@ -167,7 +167,7 @@ namespace surf {
             const float* mid = &hf[(size_t)y * w];
             const float* dn = &hf[(size_t)((y + 1) % h) * w];
             for (int x = 0; x < w; x++) {
-                const int l = (x + w - 1) % w, r = (x + 1) % w;
+                const int l = x > 0 ? x - 1 : w - 1, r = x + 1 < w ? x + 1 : 0;
                 const float gx = (up[r] + 2 * mid[r] + dn[r]) - (up[l] + 2 * mid[l] + dn[l]);
                 const float gy = (dn[l] + 2 * dn[x] + dn[r]) - (up[l] + 2 * up[x] + up[r]);
                 const float nx = -gx * kNormalStrength, ny = -gy * kNormalStrength;
