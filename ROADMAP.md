@@ -13839,7 +13839,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0767] **Full review 2 batch 13: bugs in the build, release and Python tools.**
+- ✅ [DOOM-0767] **Full review 2 batch 13: bugs in the build, release and Python tools.**
   Review type: Codebase.
   Batch 13 of 42. 16 findings. Bugs, by subsystem.
     - release.sh:190 — the release check depends on `gh release view` printing exactly `release not found`.…
@@ -13859,6 +13859,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (2): ab_diff.py:51, ultra-art.sh:37
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 13, local only).
+  Done 2026-12-19 (9cea759..a03fb94): 15 fixed, 0 queued, 1 dismissed.
+  Fixed: R72, C182, C183, C189, C191, C192, C197, R75, R78, C180, C184, C185, C186, C187, C188. C191: a resumed release still rebuilds both artifacts, because the stamp must name the commit the binary embeds; release.sh now says so at stamp_artifact. C183: the quoted renderer check in DOOM-0331's spec changed with the script. C185: the output file was already closed with "with"; only the bad-IWAD message was missing.
+  Dismissed: R71 — release.sh fails closed on any gh wording but "release not found" and prints gh's text, which DOOM-0677 chose on purpose.
+  Proof: scratch checks red on the old files and green on the new, under the b13 scratch folder (local only). Gate: make 0 warnings, make test all passed, windows-smoke syntax, 68-map sweep, 10 demos; shellcheck no new warnings; no per-tic A/B, as no playsim file changed. release.sh, fetch-pinned.sh against the network, and a full windows-smoke run were not run.
   **Layman:** Bugs found in the build, release and Python tools: wrong behaviour, crashes in rare cases, or leaks.
   Kind: review-fix.
   Source: review.
