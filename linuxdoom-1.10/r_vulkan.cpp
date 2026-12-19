@@ -8624,7 +8624,7 @@ extern "C" void RB_Vulkan_SetWipe(const int* cols, int ncols, int rows)
 static void WriteSpriteLists(const std::vector<float>* dynEmit, const std::vector<float>* dynWgt);
 
 void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float>* dynWgt,
-                      const std::vector<uint32_t>* dynSec = nullptr)
+                      const std::vector<uint32_t>* dynSec = nullptr, bool gpuCopy = true)
 {
     if (!g.emitMapped || !g.emitCap) { g.emitCount = 0; return; }
     // Static emitters [0, staticN) then this frame's sprite emitters [staticN, n) —
@@ -8632,6 +8632,14 @@ void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float
     // shared nee_merge_emitters() (nee_sampling.h), unit-tested in nee_sampling_test.
     const int dynN = (dynEmit && dynWgt) ? (int)dynWgt->size() : 0;
     if (dynN) g.frameDynEmit = *dynEmit; else g.frameDynEmit.clear();
+    // Without gpuCopy only the RAM copy above and the count are kept: the rasterised view
+    // reads those alone, and no raster pass reads g.emitBuf or g.emitSecBuf (DOOM-0769).
+    // The count is the one nee_merge_emitters returns.
+    if (!gpuCopy)
+    {
+        g.emitCount = (uint32_t)std::max(0, std::min((int)g.staticWgt.size() + dynN, (int)g.emitCap));
+        return;
+    }
     g.emitCount = (uint32_t)nee_merge_emitters(
         g.staticEmit.data(), g.staticWgt.data(), (int)g.staticWgt.size(),
         dynN ? dynEmit->data() : nullptr, dynN ? dynWgt->data() : nullptr, dynN,
@@ -8832,11 +8840,12 @@ static bool AppendSpriteEmitter(const rb_vertex_t* tri, std::vector<float>& emit
 // burning barrels qualify automatically, no hand-kept name list). Append each
 // emissive sprite's two quad triangles as NEE area emitters so it pools light +
 // casts world-occluded shadows onto its surroundings, then re-finalise the list.
-void BuildDynamicEmitters()
+// gpuCopy false keeps the list in RAM only, for the rasterised view (FinalizeEmitters).
+void BuildDynamicEmitters(bool gpuCopy = true)
 {
     if (!g.emitMapped || g.matEmissive.empty() || !g.sprWorldMapped || !LightKindOn(LAB_LAMPS))
     {
-        FinalizeEmitters(nullptr, nullptr);      // keep the static set live
+        FinalizeEmitters(nullptr, nullptr, nullptr, gpuCopy);      // keep the static set live
         g.frameDynReach.clear();
         return;
     }
@@ -8864,10 +8873,13 @@ void BuildDynamicEmitters()
         // quad is a billboard centred on the Thing, so the triangle centroid's sector
         // is the Thing's sector. No REJECT lump (numSectors 0) or no sector -> sentinel
         // so the shader leaves this light uncalled.
-        const float cxw = (tri[0].x + tri[1].x + tri[2].x) * (1.0f / 3.0f);
-        const float cyw = (tri[0].y + tri[1].y + tri[2].y) * (1.0f / 3.0f);
-        const int   sec = (g.numSectors > 0u) ? RB_SectorAtPoint(cxw, cyw) : -1;
-        dynSec.push_back(sec >= 0 ? (uint32_t)sec : 0xFFFFFFFFu);
+        if (gpuCopy)
+        {
+            const float cxw = (tri[0].x + tri[1].x + tri[2].x) * (1.0f / 3.0f);
+            const float cyw = (tri[0].y + tri[1].y + tri[2].y) * (1.0f / 3.0f);
+            const int   sec = (g.numSectors > 0u) ? RB_SectorAtPoint(cxw, cyw) : -1;
+            dynSec.push_back(sec >= 0 ? (uint32_t)sec : 0xFFFFFFFFu);
+        }
         // Above zero is a pickup's reach: a pool and nothing past it. Below zero is a room
         // light with a pool of that size on top (DOOM-0645). mesh.frag reads the sign.
         // A model light carries its reach in vtexoff (r_mesh.h).
@@ -8877,7 +8889,7 @@ void BuildDynamicEmitters()
         litSprites++;
         maxLe = std::max(maxLe, emis::value(lr, lg, lb));
     }
-    FinalizeEmitters(&emit, &wgt, &dynSec);
+    FinalizeEmitters(&emit, &wgt, &dynSec, gpuCopy);
     g.frameDynReach.swap(dynReach);
 
     // Diagnostic (DOOM-0084 bring-up): confirm sprite lights reach the NEE set.
@@ -10789,6 +10801,8 @@ bool RB_RtVerify()
 
     // DOOM-0653 spec 4.4: verify the shipped static pick, which needs the NEE cell lists.
     // This runs on the first ready present, before any traced frame has built them.
+    // A rasterised frame leaves g.emitBuf unwritten, so the emitter list is built here too.
+    BuildDynamicEmitters();
     UpdateStaticLightGrid();
     BuildNeeLists();
 
@@ -13237,7 +13251,7 @@ static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
         {
             const double tL0 = cprof ? CpuNowMs() : 0.0;
             RefreshStaticEmitters();
-            BuildDynamicEmitters();     // refill g.emitBuf (static + emissive sprites)
+            BuildDynamicEmitters(false);   // static + emissive sprites, RAM copy only
             BuildRasterPointLights(true);   // -> g.lightBuf (the light grid's cell lists)
             if (cprof) g.cpuBuildMs[1] += CpuNowMs() - tL0;   // emitter refill + point-light cull
         }
@@ -14457,16 +14471,10 @@ extern "C" void RB_Vulkan_Present(void)
         g.needRecreate = true;
 
     // Build-ahead: run the CPU build now, overlapping the previous frame's GPU. Raster
-    // runs the WHOLE build ahead. NOT because every buffer it writes is slotted -- the
-    // raster branch of BuildFrameInputs also writes g.emitBuf and g.emitSecBuf,
-    // which BuildFrameReheight's comment above correctly calls single-copy. It is safe
-    // for the narrower reason that NOTHING GPU-SIDE READS THOSE TWO IN RASTER: they
-    // feed RecordRtTrace / RunGiBake, neither of which is recorded on a
-    // raster frame, and the mode toggle below drains before the modes swap. So the
-    // safety rests on the render path, not on the allocation -- add a raster GPU read
-    // of either buffer and this becomes a live CPU/GPU race with nothing to catch it.
-    // (Raster no longer writes g.sprWorldBuf at all, DOOM-0569; a raster GPU read of
-    // it would see the last traced frame's sprites.)
+    // runs the WHOLE build ahead. The single-copy buffers BuildFrameReheight's comment
+    // above names (g.sprWorldBuf, g.emitBuf, g.emitSecBuf) are not written by the raster
+    // branch of BuildFrameInputs (DOOM-0569, DOOM-0769), and no raster pass reads them:
+    // a raster GPU read of one would see the last traced frame's contents.
     // A just-toggled frame runs none of the build, so its single-copy resources are
     // never in flight across the transition either.
     const bool buildAhead = !rtActive && !modeChanged;
