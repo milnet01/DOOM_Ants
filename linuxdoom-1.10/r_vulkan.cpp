@@ -6599,14 +6599,7 @@ static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out
     }
 }
 
-// A batch of independent sampled 2D images, uploaded in one go. Every image is
-// backed by ONE device allocation -- a minimal sub-allocator, each image bound at
-// its own aligned offset, which keeps the allocation count at 1 instead of N, well
-// clear of the driver's limit on big WADs (ADR 0001 tracks replacing it with VMA).
-// The copies ride a ring of two staging buffers, one submission per chunk (DOOM-0681): a
-// per-image submit+wait would be thousands of GPU stalls at level load. fill(i, level, dst) writes one level of
-// image i, tightly packed, and returns false if it could not. level is 0 except for an image
-// with levelBytes.
+// One image of an UploadImageBatch batch.
 // mips: blit a full chain from the top level (DOOM-0182). The format must allow blits and
 // linear filtering; RGBA8 always does.
 // levelBytes: non-empty for an image that arrives with every mip level already made
@@ -6647,6 +6640,14 @@ static bool TryCreateStagingBuffer(VkDeviceSize size, VkBuffer* buf, VkDeviceMem
     return true;
 }
 
+// A batch of independent sampled 2D images, uploaded in one go. Every image is
+// backed by ONE device allocation -- a minimal sub-allocator, each image bound at
+// its own aligned offset, which keeps the allocation count at 1 instead of N, well
+// clear of the driver's limit on big WADs (ADR 0001 tracks replacing it with VMA).
+// The copies ride a ring of two staging buffers, one submission per chunk (DOOM-0681): a
+// per-image submit+wait would be thousands of GPU stalls at level load. fill(i, level, dst) writes one level of
+// image i, tightly packed, and returns false if it could not. level is 0 except for an image
+// with levelBytes.
 // DOOM-0257: returns false only in mayFail mode, when one of the two large
 // allocations (the images' device memory, the staging buffers) is refused. It
 // has then destroyed everything it made, and `images`, `views` and `memory`
