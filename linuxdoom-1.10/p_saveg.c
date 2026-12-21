@@ -262,9 +262,9 @@ void P_UnArchivePlayers (void)
 // and P_UnArchiveWorld moves per sector, line and side. A field added to one
 // loop goes in the other and in its count here; both loops check the total.
 //
-#define WORLD_SECTOR_SHORTS	7	// heights, flats, light, special, tag
+#define WORLD_SECTOR_SHORTS	7	// floor and ceiling heights and flats, light, special, tag
 #define WORLD_LINE_SHORTS	3	// flags, special, tag
-#define WORLD_SIDE_SHORTS	5	// offsets, top, bottom, middle textures
+#define WORLD_SIDE_SHORTS	5	// texture and row offsets, top, bottom, middle textures
 
 static size_t P_WorldBytes (void)
 {
