@@ -708,6 +708,10 @@ boolean PIT_AddThingIntercepts (mobj_t* thing)
 // P_TraverseIntercepts
 // Returns true if the traverser function returns true
 // for all lines.
+// Visits the intercepts nearest first, rescanning the whole list for each,
+// so a trace costs the square of the lines and things it crosses; the list
+// has no cap (P_InterceptRoom). Equal fracs go in list order, which demo
+// playback depends on: a faster sort must keep that.
 // 
 boolean
 P_TraverseIntercepts
