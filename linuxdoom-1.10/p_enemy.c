@@ -2219,6 +2219,9 @@ void A_BrainSpit (mobj_t*	mo)
     
     static int	easy = 0;
 	
+    // On sk_baby and sk_easy the shooter spits on every other call. The
+    // toggle is static, so its phase carries across levels and is not saved.
+    // Demos depend on it, so it stays.
     easy ^= 1;
     if (gameskill <= sk_easy && (!easy))
 	return;
