@@ -4081,9 +4081,10 @@ void BuildFogNoiseVolume()
             texels[i] = (uint8_t)(s >> 24);
         }
         // White noise on the lattice becomes VALUE noise at sample time: the trilinear
-        // sampler interpolates between neighbouring texels, and kWispFreq1 stretches one
-        // texel over 512 world units -- so the 64 texels span 32768 units, wider than any
-        // DOOM map, and the REPEAT wrap never shows.
+        // sampler interpolates between neighbouring texels. Octave 1 repeats every
+        // kWispTexels / kWispFreq1 world units, which a large map can exceed; octave 2's
+        // frequency (kWispFreq2) is out of step with it there, so the summed fog does
+        // not repeat at that distance.
         CreateSampledImage(N, N, VK_FORMAT_R8_UNORM, texels.data(),
                            (VkDeviceSize)texels.size(),
                            &g.fogNoiseImage, &g.fogNoiseMemory, &g.fogNoiseView, N);
