@@ -34,8 +34,9 @@ layout(set = 0, binding = 3) uniform sampler2D bloomTex;
 layout(push_constant) uniform Push { vec2 uvScale; float aoEnable; float bloomIntensity; uint fixedMode; } pc;
 
 // DOOM-0170 L2a step 3: the SAME Khronos PBR-Neutral tone operator the RT denoiser uses
-// (svgf_composite.comp), so Solid and Ultra stay tone-matched. It is identity below its
-// ~0.76 knee, so DOOM's palette and midtones are untouched — only true highlights (muzzle
+// (svgf_composite.comp), so Solid and Ultra stay tone-matched. Below its knee
+// (startCompression) it only lowers each channel by a small offset, so DOOM's palette and
+// midtones barely change — only true highlights (muzzle
 // flash, explosions, stacked point lights) pull toward white. Unlike the RT path we do
 // NOT sRGB-encode after: the raster scene is already display-referred paletted colour and
 // the swapchain is a plain UNORM target, so the tone-mapped value is the final pixel.
