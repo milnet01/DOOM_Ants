@@ -196,6 +196,7 @@ P_SpawnStrobeFlash
     flash->maxlight = sector->lightlevel;
     flash->minlight = P_FindMinSurroundingLight(sector, sector->lightlevel);
 		
+    // No darker neighbour: strobe to black (id's rule).
     if (flash->minlight == flash->maxlight)
 	flash->minlight = 0;
 
