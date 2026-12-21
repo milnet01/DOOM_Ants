@@ -14001,7 +14001,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: review.
 
-- 📋 [DOOM-0772] **Full review 2 batch 18: false comments and docs in the Vulkan renderer and mesh builder.**
+- ✅ [DOOM-0772] **Full review 2 batch 18: false comments and docs in the Vulkan renderer and mesh builder.**
   Review type: Debt, Codebase.
   Batch 18 of 42. 34 findings. Cheap and safe; before refactors move the code.
     - r_vulkan.cpp:9008 — The BuildEmitterList comment says "Switch ON-faces are not yet emitters (DOOM-0066 l…
@@ -14021,6 +14021,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (20): r_vulkan.cpp:1281, r_vulkan.cpp:4230, r_vulkan.cpp:6551, emissive_derive.h:51, r_vulkan.cpp:5106, r_vulkan.cpp:5799, r_vulkan.cpp:3812, rb_image.h:29, r_vulkan.cpp:10655, light_grid.h:10, r_vulkan.cpp:11425, r_vulkan.cpp:12768, r_vulkan.cpp:13312, r_mesh.c:1942, render_bounds.h:1, device_pick.h:20, security.md:29, DOOM-0345-bloom-ray-traced.md:799, r_vulkan.cpp:1539, rb_image.c:120
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 18, local only).
+  Closed 2026-12-21 (batch 18): all 34 fixed, comments and docs only.
+  Misplaced doc blocks moved onto their functions (RunGiBake,
+  FinalizeEmitters, BuildFrameInputs, RecordWipeDraw, UploadImageBatch,
+  BuildCellLists, GpuTimersWanted); stale figures replaced by the
+  constants that own them (fog wisp wrap, seep falloff, half-float step,
+  emitter stride); the raster bloom history moved to
+  docs/history/bloom-raster-constants.md; security.md gains rows for the
+  HD PNGs, materials.csv, models.csv/.dmdl and relief.csv; DOOM-0345
+  INV-2 and INV-7 checks re-anchored and shown to fail on their breach.
+  Sweep fixed the same MatCtrl file name beside the rb_matctrl_t
+  static_assert. Proof: comment-stripped token streams of all 10 edited
+  code files identical to be95c51; make, make test and the Windows
+  syntax sweep green. Ledger: docs/private/full-review-2026-12-17/
+  b18-ledger.json (local only).
   **Layman:** Comments and documents in the Vulkan renderer and mesh builder that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
