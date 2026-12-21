@@ -109,6 +109,7 @@ void main()
 #else
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 #endif
+    // Under ATROUS_TILE this stays after barrier(): every thread of the group fills the tile.
     if (p.x >= w || p.y >= h) return;
 
     vec4 gp = posAt(p);
