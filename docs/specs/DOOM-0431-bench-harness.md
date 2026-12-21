@@ -1,9 +1,7 @@
 # DOOM-0431 — Repeatable benchmark harness
 
-**Status:** Reviewed — `review-contract` loops 1–2 (see §13), stopped at the
-spec cap of 2 with every verified finding fixed and no deferred tail. Ready to
-implement; §13's loop-2 row records that the cap was a violent one and what
-that means for re-gating.
+**Status:** accepted (2026-09-12). Not built, and parked: DOOM-0502's
+frameledger trace replaces its one-second CSV.
 **Kind:** implement.
 **Source:** ROADMAP DOOM-0431 (`user-request-2026-09-12`). Scope calls taken with
 the user 2026-09-12 — see §3. Reference design: the Vestige project
