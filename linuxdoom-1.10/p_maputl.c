@@ -833,6 +833,9 @@ P_PathTraverse
     {
 	mapxstep = 0;
 	partial = FRACUNIT;
+	// The trace stays in this column of blocks: put yintercept more blocks
+	// away than the walk below can take (count), so it never matches and
+	// the walk steps in y only. xstep below does the same for a row.
 	ystep = 256*FRACUNIT;
     }	
 
