@@ -38,9 +38,6 @@ static inline const char* iwad_base(const char* path)
 // DOOM 2 family: doom2, doom2f (French), plutonia, tnt, freedoom2. DOOM 1 family:
 // doomu (retail/Ultimate), doom (registered), doom1 (shareware), freedoom1.
 // Anything else -> none. Freedoom is the free stand-in data (DOOM-0494).
-// The DOOM 2 names are tested first so a "doom2.wad" (which also contains "doom")
-// is never mis-bucketed — the tests are exact-match, so ordering is not actually
-// load-bearing, but it keeps the two families visually grouped.
 static inline int D_IwadFamily(const char* path)
 {
     const char* base;
