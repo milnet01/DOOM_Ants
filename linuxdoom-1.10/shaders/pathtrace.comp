@@ -317,12 +317,11 @@ layout(push_constant) uniform PC {
     Reject   reject;   // DOOM-0119: REJECT bitmatrix words (device address; 0 if cull off)
     uint     fogFloorZ;  // DOOM-0011: outdoor fog-layer altitude, world units, BIT-CAST float
                          // (rb_mesh_t::fogFloorZ). Occupies the first of the two pad words
-                         // misc6's 16-byte alignment already required, so the push range is
-                         // still 240 bytes.
+                         // misc6's 16-byte alignment already required.
     uint     wispAngle;  // DOOM-0300: the fog wisps' drift heading for this level, radians,
                          // BIT-CAST float (rb_mesh_t::wispAngle). Occupies the SECOND of the
                          // two pad words misc6's alignment forced -- misc6 itself is full --
-                         // so the push range is still 240 bytes and misc6 stays at offset 224.
+                         // so misc6 stays at offset 224.
     uvec4    misc6;    // DOOM-0183: x = ripple time (float bits, seconds); y = bit 0 wet toggle
                        // (rb_wet: sheen/ripple/puddle only, not the glow), bit 1
                        // no unsourced light (DOOM-0642), bit 2 no surface glow (-skyonly,
