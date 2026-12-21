@@ -215,17 +215,11 @@ void main()
         vec3 emis = vec3(pc.matEmis.m[id * 3u + 0u],
                          pc.matEmis.m[id * 3u + 1u],
                          pc.matEmis.m[id * 3u + 2u]);
-        // DOOM-0302: ga.a is the emission WEIGHT, computed once in pathtrace.comp
-        // (emisWeight): the enable — 0 for a non-light sprite, pickup or monster —
-        // times DOOM-0084's per-texel value mask, which localises a lamp's glow to its
-        // lit top rather than its dark stand. This pass used to recompute that mask from
-        // the albedo, so the same smoothstep lived in two shaders that had to agree, and
-        // it sat where the material flags are invisible — which is why liquids could not
-        // be excepted from it and a nukage pool glowed only in the bright patches of its
-        // own mottled texture. The decision moved to the one place that can see MatCtrl.
-        // DOOM-0511: its sign marks a liquid, which shownEmission reads.
         // DOOM-0565: denoised. With specular off the earlier passes leave satrous stale.
         vec3 spec = pc.misc2.y != 0u ? imageLoad(satrous[fin], p).rgb : vec3(0.0);
+        // DOOM-0302: ga.a is the emission WEIGHT, computed in pathtrace.comp (emisWeight),
+        // the one place that sees the material flags (MatCtrl). Its sign marks a liquid
+        // (DOOM-0511). docs/history/svgf-passes.md says why it is not computed here.
         vec3 shown = shownEmission(emis, albedo, ga.a);
         emisExcess = max(emis * abs(ga.a) - shown, vec3(0.0));
         L = albedo * illum + spec + shown;
