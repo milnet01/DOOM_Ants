@@ -443,7 +443,7 @@ void P_LoadThings (int lump)
 	// Do not spawn cool, new monsters if !commercial
 	if ( gamemode != commercial)
 	{
-	    switch(SHORT(mt->type))	// DOOM-0672: swap before comparing
+	    switch(SHORT(mt->type))	// still in WAD byte order: the swap is below
 	    {
 	      case 68:	// Arachnotron
 	      case 64:	// Archvile

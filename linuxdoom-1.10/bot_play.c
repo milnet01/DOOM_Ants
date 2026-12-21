@@ -93,7 +93,7 @@ static int	win_wall, win_fight, win_sky, win_liquid, win_lit;
 static byte	visited[BOT_MAX_SECTORS];
 static int	sectors_seen;
 static int	blocked_until[BOT_MAX_LINES];
-static int	parent_line[BOT_MAX_SECTORS];	// DOOM-0672: int, as a map may hold over 32767 lines
+static int	parent_line[BOT_MAX_SECTORS];	// a line index, so int like numlines
 static short	bfs_queue[BOT_MAX_SECTORS];
 
 // Pickups given up on. Standing on a medikit at full health takes nothing, and the thing
