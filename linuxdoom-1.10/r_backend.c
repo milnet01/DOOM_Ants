@@ -279,6 +279,8 @@ static void    Vulkan_Present(void)
 static void    Vulkan_Shutdown(void)               { RB_Vulkan_Shutdown(); }
 static void    Vulkan_BuildLevel(void)             { RB_Vulkan_BuildLevel(); }
 
+// Solid and Ultra share Vulkan_Init on purpose: RB_ApplyPendingMode keeps the Vulkan
+// device across a mode switch only when the two modes' Init pointers are equal.
 static renderer_backend_t backends[RB_NUMMODES] =
 {
     [RB_CLASSIC] =
