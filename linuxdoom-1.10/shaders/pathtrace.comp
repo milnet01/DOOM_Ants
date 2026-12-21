@@ -994,11 +994,9 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
     // Both are hoisted OUT of the march: one is per-pixel and one is per-frame, so
     // evaluating them per sample would buy nothing and cost a branch 24 times over.
     //
-    // Densities ADD (below) but tints MULTIPLY, so a goo room on a hell level reads
-    // green-through-red rather than one or the other. Multiplication keeps one vec3 on
-    // the hot path and needs no per-profile weight, at the cost of reading darker than
-    // either tint alone; if that reads muddy on hardware the dial is kHellTint toward
-    // white, NOT the composition rule (spec Q7/Q20).
+    // Densities ADD (below), but only the hell profile tints: goo adds density alone (the
+    // DOOM-0330 note below), so a goo room on a hell level takes both densities and
+    // kHellTint's colour. The colour dial is kHellTint (spec Q7/Q20).
     float haze       = uintBitsToFloat(pc.misc6.w);   // hell profile; exactly 0 elsewhere
     vec3  mediumTint = vec3(1.0);                      // clear profile: EXACTLY 1, so the
                                                        // no-profile frame stays bit-identical
