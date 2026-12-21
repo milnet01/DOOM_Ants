@@ -11523,10 +11523,6 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     BuildProbes();
 }
 
-// Record the path-tracer debug frame into g.cmd (caller began the buffer):
-// dispatch the megakernel into rtImage, then blit it onto the acquired
-// swapchain image. Assumes rtActive was checked (RT on, TLAS + camera + pipeline
-// present). The submit that follows waits the acquire semaphore at TRANSFER.
 // Halton radical-inverse low-discrepancy value, for the build step 6-d sub-pixel
 // camera jitter. Bases 2 and 3 over a 16-frame cycle give a well-distributed sample
 // pattern the temporal upscaler integrates into reconstructed sub-pixel detail.
