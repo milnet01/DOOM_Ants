@@ -12606,7 +12606,7 @@ void RecordRtTrace(uint32_t idx)
         RecordDenoiseChain(tf, pc, svgfParity, bloomActive);
 
     // DOOM-0144: when the denoiser didn't run (non-mode-6 views), slots 5-7 were
-    // never written this frame. The readback reads all 8 in one batch, so define them
+    // never written this frame. The readback reads every slot in one batch, so define them
     // here (collapsed to the denoise-end point -> sub-segments read as ~0) to keep the
     // query batch fully available rather than VK_NOT_READY.
     if (prof && !denoise)
@@ -13455,8 +13455,6 @@ static void ResetProfSums(int now)
 // wait above guarantees that frame is complete, so this never stalls), convert
 // ticks -> ms, and print the running averages once a second. Raster or RT (routed by
 // profRasterFrame) / opt-in.
-// DOOM-0505: the sums start afresh when `\` turns the profiler on and when the timed
-// view changes between raster and RT, so no print mixes old or foreign frames.
 static void ReadGpuTimers()
 {
     if (rb_profile && !g.profWasOn)
