@@ -118,13 +118,13 @@ buffer when `rtActive` is false:
                                               + Σ nearest point lights       (§4.1)
                                               + dominant light × Pass-A shadow (§4.4)
                                    • INDIRECT (HDR): baked-probe bounce / ambient (§4.2)
-                                   • NORMAL+SHINE (packed): view normal + shine bit (§4.6)
+                                   • NORMAL+SHINE (packed): view normal + shine bit (§4.6; planned, L3)
                                  (+ the existing depth attachment)
                                  The direct/indirect split lets Pass E apply AO fully to
                                  the indirect term and partly to the direct (§4.3).
   Pass B′ Blob shadows           soft dark oval decals under things, composited into
                                  DIRECT and INDIRECT before the screen passes read it (§4.5)
-  Pass C  SSAO (half-res)        from depth + NORMAL+SHINE → AO texture              (§4.3)
+  Pass C  SSAO (half-res)        from the depth in DIRECT's alpha → AO texture       (§4.3)
   Pass D  Scoped SSR (half-res)  shine-flagged texels ray-march depth/DIRECT        (§4.6)
   Pass E  Composite → swapchain  AOd×DIRECT + AO×INDIRECT + shine·reflection, tonemap;
                                  (AOd = mix(1, AO, AO_DIRECT_WEIGHT), §4.3)
@@ -309,10 +309,12 @@ shade   += albedo * indirect
 
 ### 4.3 SSAO — contact / ambient shadows
 
-A standard screen-space ambient-occlusion pass (Pass C) reads the depth buffer and
-the Pass-B NORMAL+SHINE target at **half resolution**, samples a kernel of **16 depth
-taps** in a hemisphere around each pixel, and writes a single-channel AO factor; a
-short bilateral blur removes the noise. Pass E multiplies the **INDIRECT** target
+A screen-space ambient-occlusion pass (Pass C, `ssao.frag`) runs at **half
+resolution**. It rebuilds each pixel's view-space position from the forward depth
+Pass B packs into the DIRECT target's alpha, takes the normal from that position's
+screen-space derivatives, samples a hemisphere of `KERNEL` depth taps, and writes a
+single-channel AO factor. Pass E removes the noise with a 4-tap bilinear box blur
+as it reads the AO (`formulas/scene_recombine.glsl`). Pass E multiplies the **INDIRECT** target
 (the §4.2 ambient/bounce term) by AO, and the DIRECT target by a partial AO,
 `mix(1, AO, AO_DIRECT_WEIGHT)` with the weight 0.5 (`formulas/scene_recombine.glsl`).
 The partial term makes contact shadows read on point-lit floors, where DIRECT
@@ -375,7 +377,7 @@ back to the probe/sky colour so edges never go black. All other surfaces are mat
 existing depth attachment, the `mesh.vert`/`mesh.frag` pipeline and material atlas.
 
 **New per-frame GPU resources:** a DIRECT and an INDIRECT HDR colour target + a
-packed NORMAL+SHINE target for Pass B (RGBA16F: view-normal in rgb, shine flag in
+packed NORMAL+SHINE target for Pass B (planned, L3; RGBA16F: view-normal in rgb, shine flag in
 alpha); a 2048² depth shadow map (Pass A); half-res
 AO and SSR targets (Pass C/D). Full-res targets are sized to the render-scale
 resolution, half-res to half of it; all allocated once and resized with the
@@ -384,7 +386,7 @@ NORMAL+SHINE ≈ 16 MB, shadow map (D32) ≈ 16 MB, half-res AO (R8) ≈ 1 MB + 
 (RGBA16F) ≈ 4 MB → **≈ 69 MB**, comfortably within the reference GPU's 8 GB. Plus one new per-frame SSBO: the
 per-subsector light list (§4.1), ≈ `numSubsectors × N × 32 B` (≈ 1 MB on a large map).
 
-**New shaders:** `shadow_depth.vert/.frag` (Pass A), `ssao.comp` + a blur (Pass C),
+**New shaders:** `shadow_depth.vert/.frag` (Pass A), `ssao.frag` (Pass C; its blur runs in Pass E),
 `ssr.comp` (Pass D), `composite.comp` or `.frag` (Pass E); `mesh.frag` extended
 (§4.1/4.2/4.4 shading + the three-target output). New descriptor bindings on the
 raster set for the per-subsector light list, `probeBuf`, `subSec`, and the shadow map.
