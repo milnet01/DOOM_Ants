@@ -9137,8 +9137,8 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
 // frame can append emissive world sprites (DOOM-0084) without re-scanning the mesh;
 // FinalizeEmitters merges them and rebuilds the CDF. Rebuilt per level (the geometry
 // changes); the Le table it reads is WAD-global. Positions are the baked (static)
-// heights — emitters on a moving sector would lag, acceptable for now. Switch
-// ON-faces are not yet emitters (DOOM-0066 live swap, a DOOM-0082 follow-up).
+// heights — emitters on a moving sector would lag, acceptable for now. A live
+// texture swap (a pressed switch) refreshes the cached set through RefreshStaticEmitters.
 void BuildEmitterList()
 {
     if (g.emitBuf) { vkDestroyBuffer(g.device, g.emitBuf, nullptr); g.emitBuf = VK_NULL_HANDLE; }
