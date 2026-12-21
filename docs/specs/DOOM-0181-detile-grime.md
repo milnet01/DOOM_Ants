@@ -59,8 +59,9 @@ filth **on all non-sprite world surfaces** in the Ultra ray-traced view.
   primary shading, which it is **not** today (the tracer shades with albedo +
   normal + AO only; verified 2026-07-16). Picked up when specular lands.
 
-**Scope:** Ultra RT view only (`pathtrace.comp` modes 4 + 6). Classic and the
-raster stack (Solid, **and Ultra with RT off**) stay **byte-identical** to today.
+**Scope:** Ultra RT view (`pathtrace.comp` modes 4 + 6). Ultra's rasterised view
+runs the same code (`formulas/hd_surface.glsl`) through `mesh.frag`'s HD pipeline
+(`kHdPipeline`, DOOM-0182). Classic and Solid's rasterised view take neither.
 Within the RT view, two different gates apply (as-built): **de-tiling (§4.2) is
 HD-only** — it needs the `usePBR` maps, so paletted surfaces are unchanged by it;
 **filth (§4.3) applies to every non-sprite world surface** — paletted included —
@@ -106,12 +107,13 @@ overlay id" printf — so grepping "grime" in the source finds what this spec ca
 | Tier + RT state | Renderer | Touched by DOOM-0181? |
 |-----------------|----------|-----------------------|
 | Classic | paletted software | No |
-| Solid, or Ultra with RT **off** | raster stack (DOOM-0170) | No |
+| Solid with RT **off** | raster stack (DOOM-0170) | No |
+| Ultra with RT **off** | raster stack, `mesh.frag` `kHdPipeline` (DOOM-0182) | **Yes** — the same `hd_surface.glsl` de-tiling and filth |
 | Ultra with RT **on** (`rb_rtdebug` 4/6) | path tracer | **Yes** — de-tiling on HD `usePBR` maps; filth on all non-sprite surfaces |
 
-The gate is *RT engaged* (path-trace modes 4/6), **not** the tier label: Ultra
-with ray tracing toggled off is the DOOM-0170 raster performance mode and is left
-untouched, exactly like Solid. The de-tiling and filth apply identically in mode
+In the path tracer the gate is *RT engaged* (modes 4/6). Ultra with ray tracing
+off draws through `mesh.frag`'s HD pipeline, which runs the same de-tiling and
+filth; Solid's rasterised view does not. The de-tiling and filth apply identically in mode
 4 (the NEE display path) and mode 6 (the shipped denoised play path). Mode 6
 factors albedo into `galbedo` before the SVGF store, so any change to the sampled
 albedo/normal here rides into the denoised image exactly as the existing HD
@@ -477,9 +479,9 @@ passed the §6 gate and the look was user-accepted (2026-07-17).
   never brightens a surface beyond that ceiling (it must always read as dirt).
 - **INV-7:** Crevice coupling uses the same AO the ambient term uses; filth still
   applies at base strength where AO ≈ 1 (open surfaces).
-- **INV-8 (as-built):** Ultra RT only; modes 4 and 6 get identical treatment.
-  Classic and the raster stack (Solid, **and Ultra with RT off**) stay
-  byte-identical. Paletted RT surfaces are **not** byte-identical — they take filth
+- **INV-8 (as-built):** In the path tracer, modes 4 and 6 get identical treatment.
+  Ultra's rasterised view takes the same de-tiling and filth through `mesh.frag`'s
+  `kHdPipeline`; Classic and Solid's rasterised view take neither. Paletted RT surfaces are **not** byte-identical — they take filth
   (INV-5) — but sprites and liquids never do (INV-10).
 - **INV-9:** `-rtverify` (mode 5) is unaffected — no push-constant layout change
   (the `misc5` lanes used for the runtime dial + dirt id already exist as padding
