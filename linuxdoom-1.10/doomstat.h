@@ -104,18 +104,14 @@ extern  boolean	deathmatch;
 	
 // -------------------------
 // Internal parameters for sound rendering.
-// These have been taken from the DOS version,
-//  but are not (yet) supported with Linux
-//  (e.g. no sound volume adjustment with menu.
 
-// These are not used, but should be (menu).
-// From m_menu.c:
-//  Sound FX volume has default, 0 - 15
-//  Music volume has default, 0 - 15
-// These are multiplied by 8.
+// Sound FX and music volume, 0-15. The Sound menu (m_menu.c) sets them,
+//  m_misc.c saves them as sfx_volume and music_volume.
 extern int snd_SfxVolume;      // maximum volume for sound
 extern int snd_MusicVolume;    // maximum volume for music
 
+// These have been taken from the DOS version,
+//  but are not (yet) supported with Linux.
 // Current music/sfx card - index useless
 //  w/o a reference LUT in a sound module.
 // Ideally, this would use indices found
