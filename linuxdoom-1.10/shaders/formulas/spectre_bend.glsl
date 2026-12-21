@@ -10,7 +10,8 @@
 #define SPECTRE_BEND_GLSL
 
 const float kSpectreBendUV = 0.0035;   // screen fractions; the waves' largest single offset
-const float kSpectreTint   = 0.7;
+const float kSpectreTint   = 0.7;    // lighter than pathtrace.comp's traced one on purpose:
+                                     // each view's tint is tuned to its own look
 
 // Whether a mask texel's ambient alpha marks a Spectre.
 bool spectreMasked(float maskA) { return maskA > 1.5; }

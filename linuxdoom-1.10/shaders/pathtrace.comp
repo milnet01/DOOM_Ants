@@ -661,7 +661,8 @@ float rippleTime()         { return uintBitsToFloat(pc.misc6.x); }
 const float kSpectreWaveScale = 4.0;
 const float kSpectreWaveSpeed = 2.5;
 const float kSpectreBend      = 2.0;
-const float kSpectreTint      = 0.45;
+const float kSpectreTint      = 0.45;   // darker than spectre_bend.glsl's raster one on purpose:
+                                       // each view's tint is tuned to its own look
 
 // Perturb a floor normal with a shallow scrolling wave gradient (§4.5). Two layers at
 // different world scales + directions; the analytic gradient of sin() tilts n in world XY
