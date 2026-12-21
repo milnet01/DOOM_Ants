@@ -882,7 +882,7 @@ static boolean P_LineIsWall (const line_t* li)
 
 //
 // PTR_AimTraverse
-// Sets linetaget and aimslope when a target is aimed at.
+// Sets linetarget and aimslope when a target is aimed at.
 //
 boolean
 PTR_AimTraverse (intercept_t* in)
@@ -1145,8 +1145,8 @@ P_AimLineAttack
 //
 // P_LineAttack
 // If damage == 0, the shot hurts nothing but still
-// spawns its puffs and blood. Only P_AimLineAttack
-// sets linetarget.
+// spawns its puffs and blood. Only P_AimLineAttack,
+// through PTR_AimTraverse, sets linetarget.
 //
 void
 P_LineAttack
