@@ -415,7 +415,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 			 &dclickstate, &dclicks, &dclicktime))
 	cmd->buttons |= BT_USE;
     
-    // strafe double click
+    // strafe double click. Only the mouse and joystick buttons count: id left
+    // the keyboard strafe key out, and the code shows no reason. Adding it
+    // makes a double-tapped strafe key a use, so not without a demo check.
     bstrafe =
 	mousebuttons[mousebstrafe] 
 	|| joybuttons[joybstrafe]; 
