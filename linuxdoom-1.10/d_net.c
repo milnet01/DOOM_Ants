@@ -741,8 +741,9 @@ void TryRunTics (void)
 
     if (!demoplayback)
     {	
-	// ideally nettics[0] should be 1 - 3 tics above lowtic
-	// if we are consistantly slower, speed up time
+	// Keep pace with the key player, the first player in the game. Node 0
+	// is this machine. Level with it or behind, NetUpdate makes one tic
+	// sooner; ahead of it on four frames running, it skips one.
 	for (i=0 ; i<MAXPLAYERS ; i++)
 	    if (playeringame[i])
 		break;
@@ -765,7 +766,7 @@ void TryRunTics (void)
 		// printf ("+");
 	    }
 	}
-    }// demoplayback
+    }// !demoplayback
 	
     // wait for new tics if needed
     while (lowtic < gametic/ticdup + counts)	
