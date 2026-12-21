@@ -14075,7 +14075,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0774] **Full review 2 batch 20: false comments and docs in the software renderer.**
+- ✅ [DOOM-0774] **Full review 2 batch 20: false comments and docs in the software renderer.**
   Review type: Debt.
   Batch 20 of 42. 12 findings. Cheap and safe; before refactors move the code.
     - r_segs.c:212 — This is tied to `worldtop >>= 4` and `centeryfrac>>4` in `R_StoreWallRange` (r_segs.…
@@ -14092,6 +14092,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - r_sky.c:28 — The id string names `m_bbox.c`, a copy-paste from another file. A stranger searching…
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 20, local only).
+  Closed 2026-12-21 (batch 20): 11 fixed, 1 dismissed, comments and
+  docs only. R_RenderSegLoop's header moved onto it; HEIGHTBITS tied to
+  R_StoreWallRange's shift; the fixed-colormap walllights rule, sprite
+  rotation picker, invisibility flicker and R_ScaleFromGlobalAngle's
+  guard and clamps now commented; R_CheckBBox's clippost comment matches
+  its loop; the rotate tri-state documented on spriteframe_t; Watcom
+  blocks, the dead V_DrawPatchDirect body and a commented-out dc_source
+  line deleted; scale and span history moved to
+  docs/history/sw-renderer-scale.md. R344 dismissed: the m_bbox.c name is
+  inside id's unused rcsid string, which is code. Proof: comment-stripped
+  token streams of all 8 edited C files identical to 259d97f; make, make
+  test and the Windows syntax sweep green. Ledger:
+  docs/private/full-review-2026-12-17/b20-ledger.json (local only).
   **Layman:** Comments and documents in the software renderer that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
