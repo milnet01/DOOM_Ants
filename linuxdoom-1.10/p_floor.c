@@ -17,7 +17,8 @@
 // $Log:$
 //
 // DESCRIPTION:
-//	Floor animation: raising stairs.
+//	Floors, stairs, and T_MovePlane, the plane mover that ceilings,
+//	doors and plats also use.
 //
 //-----------------------------------------------------------------------------
 
