@@ -10750,7 +10750,6 @@ void RunGiBake()
     vkDestroyBuffer(g.device, directBuf, nullptr);
     vkFreeMemory(g.device, directMem, nullptr);
     FinalizeEmitters(nullptr, nullptr);   // the static set again, as the callers left it
-    // After an odd bounce count the final pass wrote g.probeBuf — readback below.
 
     // Verify: scan the final probes (ScanProbeReadback) and report what they hold.
     void* mapped = nullptr;
