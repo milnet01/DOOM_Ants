@@ -685,26 +685,6 @@ vec3 sampleEmitter(uint k, vec3 hitP, vec3 n, float pdfSel, uint omniStart, Emit
     return contrib;
 }
 
-// Reflected radiance leaving a hit surface toward the viewer/probe: optionally the
-// surface's own emission, plus NEE direct light (power-importance emitter pick,
-// hard ray-traced shadows, firefly-clamped per sample). Excludes any tonemapping
-// (the integrator stays in linear radiance). `albedo` is decoded once by the
-// caller and passed in; `nSamples` shadow rays are averaged. `addEmission` is true
-// for the camera frame (a lamp you look at glows) and false for the GI bake (so the
-// probes store INDIRECT-only radiance — the directly-visible emitter term is the
-// frame's NEE job, double-counted if folded into the cache too).
-// DOOM-0119: hitSec is the owning sector of the shading point (0xFFFFFFFF = unknown
-// -> no cull); numSectors is the REJECT matrix dimension (0 = cull off). emitSec +
-// reject are the cull buffers. They gate ONLY the omnidirectional sprite loop below;
-// the GI bake passes numSectors 0 (its omni loop is empty, omniStart == emitCount).
-// DOOM-0722: emitSec also carries the sprite lights' cell lists, read at neeCell.
-// DOOM-0653: nee and neeCell are the traced view's cell lists and the hit's cell, which
-// the static pick mixes in (neePickStatic); the bake passes neeCell -1, the global pick.
-// DOOM-0103: `spec` receives the specular sum, kept apart from the returned matte light
-// and never multiplied by albedo. v is the unit direction to the eye, rough the
-// surface's roughness, f0 its specF0 (DOOM-0517); specSet and ctrlFlags go to specOn.
-// The bake passes v = 0 and specSet 0, so it adds none (INV-2). A metal's caller passes
-// albedo times (1 - metal), so a metal casts no matte light.
 // DOOM-0120 RIS: sprite light k as one candidate of the reservoir (sel*, wsum), its estimate
 // scaled by `scale`: 1 for a light weighed outright, 1 / its chance for DOOM-0722's tail draw.
 // Unbiased for any scale, since a candidate's target is scaled with its estimate.
@@ -754,6 +734,26 @@ void risSprite(uint k, float scale, vec3 hitP, vec3 n, vec3 albedo, uint omniSta
     }
 }
 
+// Reflected radiance leaving a hit surface toward the viewer/probe: optionally the
+// surface's own emission, plus NEE direct light (power-importance emitter pick,
+// hard ray-traced shadows, firefly-clamped per sample). Excludes any tonemapping
+// (the integrator stays in linear radiance). `albedo` is decoded once by the
+// caller and passed in; `nSamples` shadow rays are averaged. `addEmission` is true
+// for the camera frame (a lamp you look at glows) and false for the GI bake (so the
+// probes store INDIRECT-only radiance — the directly-visible emitter term is the
+// frame's NEE job, double-counted if folded into the cache too).
+// DOOM-0119: hitSec is the owning sector of the shading point (0xFFFFFFFF = unknown
+// -> no cull); numSectors is the REJECT matrix dimension (0 = cull off). emitSec +
+// reject are the cull buffers. They gate ONLY the omnidirectional sprite loop below;
+// the GI bake passes numSectors 0, so it culls none of its sprite lights.
+// DOOM-0722: emitSec also carries the sprite lights' cell lists, read at neeCell.
+// DOOM-0653: nee and neeCell are the traced view's cell lists and the hit's cell, which
+// the static pick mixes in (neePickStatic); the bake passes neeCell -1, the global pick.
+// DOOM-0103: `spec` receives the specular sum, kept apart from the returned matte light
+// and never multiplied by albedo. v is the unit direction to the eye, rough the
+// surface's roughness, f0 its specF0 (DOOM-0517); specSet and ctrlFlags go to specOn.
+// The bake passes v = 0 and specSet 0, so it adds none (INV-2). A metal's caller passes
+// albedo times (1 - metal), so a metal casts no matte light.
 vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
                   uint omniStart, Emitters emit, MatEmis matEmis, uint nSamples,
                   bool addEmission, float emisMask, uint hitSec, uint numSectors,
