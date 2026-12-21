@@ -121,7 +121,8 @@ extern "C" {
 // doomdef.h GameMode_t: shareware=0, registered=1, commercial=2, retail=3.
 static const int kGameModeCommercial = 2;
 
-// The GPU control struct mirrors this byte-for-byte in pathtrace.comp (std430).
+// The std430 MatCtrl struct in shaders/formulas/hd_set.glsl mirrors this byte for byte;
+// this checks the size only, not the field order.
 static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430 MatCtrl)");
 
 #include "rb_exposure.h"
