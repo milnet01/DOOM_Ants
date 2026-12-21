@@ -163,7 +163,8 @@ static void P_XYFriction (mobj_t* mo, player_t* player)
 	    || (player->cmd.forwardmove== 0
 		&& player->cmd.sidemove == 0 ) ) )
     {
-	// if in a walking frame, stop moving
+	// in a run frame (S_PLAY_RUN1 to S_PLAY_RUN4: the unsigned cast tests
+	// both ends at once)? Show the standing frame.
 	if ( player&&(unsigned)((player->mo->state - states)- S_PLAY_RUN1) < 4)
 	    P_SetMobjState (player->mo, S_PLAY);
 	
