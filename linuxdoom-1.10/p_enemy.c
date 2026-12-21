@@ -282,12 +282,13 @@ boolean P_CheckMissileRange (mobj_t* actor)
 
     dist >>= 16;
 
-    // dist is now in map units, and the shot is skipped when P_Random ()
+    // dist is now the distance in map units less 64, or less 192 for a
+    // monster with no melee attack, and the shot is skipped when P_Random ()
     // (0-255) falls below it: the farther away, the rarer the shot. Halving
     // dist makes a monster keener. The cap of 200 still fires at least 56
     // times in 256 at any range (96 in 256 for the Cyberdemon, capped at 160). The
-    // Arch-vile fires only within 14*64 units; the Revenant never inside
-    // 196, where it punches instead.
+    // Arch-vile (no melee attack) fires only within 14*64 + 192 units; the
+    // Revenant never inside 196 + 64, where it closes in to punch instead.
     if (actor->type == MT_VILE)
     {
 	if (dist > 14*64)	
