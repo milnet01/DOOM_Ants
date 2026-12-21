@@ -224,8 +224,8 @@ P_ChangeSwitchTexture
     mobj_t* soundorg;
     side_t* sd;
 	
-    // DOOM-0372: a switch special on a linedef with no front sidedef would
-    // read, and then WRITE, sides[-1]. There is nothing to switch.
+    // A linedef with no front sidedef would make this read and write
+    // sides[-1]. P_LoadLineDefs refuses one, so this is defence in depth.
     if (line->sidenum[0] == -1)
 	return;
 

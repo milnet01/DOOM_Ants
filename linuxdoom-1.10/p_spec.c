@@ -1416,8 +1416,9 @@ void P_SpawnSpecials (void)
 	  case 48:
 	    // EFFECT FIRSTCOL SCROLL+
 	    // DOOM-0369: MAXLINEANIMS entries only, and large maps exceed it.
-	    // DOOM-0372: a scrolling line with no front sidedef would make the
-	    // per-tic textureoffset write below land on sides[-1].
+	    // A line with no front sidedef would make the per-tic textureoffset
+	    // write land on sides[-1]. P_LoadLineDefs refuses one, so that test
+	    // is defence in depth.
 	    if (numlinespecials < MAXLINEANIMS
 		&& lines[i].sidenum[0] != -1)
 	    {

@@ -203,7 +203,8 @@ EV_DoPlat
 	    // which moves the plane toward low -- a garbage height. The plat
 	    // starts here, so here is where a retreat belongs.
 	    plat->low = sec->floorheight;
-	    // DOOM-0372: no front sidedef means sides[-1].sector, a wild pointer.
+	    // Defence in depth: P_LoadLineDefs refuses a linedef with no front
+	    // sidedef, so frontsector is always set.
 	    if (line->frontsector)
 		sec->floorpic = line->frontsector->floorpic;
 	    if (type == raiseToNearestAndChange)
