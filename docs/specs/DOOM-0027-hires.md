@@ -456,8 +456,7 @@ scaling never reaches them. They must be handled explicitly:
        blit-then-cards, or the cards are clobbered.
   **Why a private scratch, not a registered `screens[5]`:** the `screens[]` and
   `bufferwidth[]` arrays are hard-sized at 5 (`v_video.c`), and six *live*
-  `(unsigned)scrn>4` RANGECHECK guards (in `V_CopyRect` (two), `V_DrawPatch`, `V_DrawPatchFlipped`, `V_DrawBlock` and the since-removed `V_GetBlock`; a
-  seventh is inside the dead commented-out `V_DrawPatchDirect` body)
+  `(unsigned)scrn>4` RANGECHECK guards (in `V_CopyRect` (two), `V_DrawPatch`, `V_DrawPatchFlipped`, `V_DrawBlock` and the since-removed `V_GetBlock`)
   assume that bound — growing the array to feed `V_CopyRect` would be a global
   change to satisfy one local screen. The ~8-line doubling loop duplicates
   `V_CopyRect`'s doubling but keeps the finale's entire blast radius inside
