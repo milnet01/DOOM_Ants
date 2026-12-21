@@ -10532,14 +10532,6 @@ static void RecordPriorSubmitBarrier(VkCommandBuffer cb)
                          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
 }
 
-// Run the GI bake (DOOM-0009 build step 4b-ii): dispatch bake.comp once over the
-// just-placed probe buffer, filling each probe's SH-L1 radiance, then read it back
-// to verify the bake produced finite, non-zero values. Called at the tail of
-// BuildProbes (positions uploaded, SH zeroed) and again by ApplyLightLab. Needs the per-level TLAS + the
-// materials/emitter/Le buffers, so it runs after BuildAccelerationStructures and
-// BuildEmitterList. The probe buffer lives in the card's memory; the last pass copies it
-// into a host-cached read buffer, whose host-read barrier makes the copy visible to the
-// map once that dispatch is waited on.
 // The bake's check on its own output (pf: the final probes, read back): per probe record,
 // the SH payload (floats 4..15) counted for finiteness and non-zero energy, the mean DC
 // (l=0) irradiance summed, and the INV-4 AMBIENT bound (below) taken.
@@ -10610,6 +10602,14 @@ static ProbeScan ScanProbeReadback(const float* pf)
     return out;
 }
 
+// Run the GI bake (DOOM-0009 build step 4b-ii): dispatch bake.comp once over the
+// just-placed probe buffer, filling each probe's SH-L1 radiance, then read it back
+// to verify the bake produced finite, non-zero values. Called at the tail of
+// BuildProbes (positions uploaded, SH zeroed) and again by ApplyLightLab. Needs the per-level TLAS + the
+// materials/emitter/Le buffers, so it runs after BuildAccelerationStructures and
+// BuildEmitterList. The probe buffer lives in the card's memory; the last pass copies it
+// into a host-cached read buffer, whose host-read barrier makes the copy visible to the
+// map once that dispatch is waited on.
 void RunGiBake()
 {
     if (!g.rtEnabled || g.probeBuf == VK_NULL_HANDLE || g.probeCount == 0 ||
