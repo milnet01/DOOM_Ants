@@ -109,10 +109,10 @@ void A_Fall (mobj_t *actor);
 // Flood the sound through adjacent sectors;
 // sound blocking lines cut off traversal.
 //
-// DOOM-0672: id's version recursed once per sector, so a crafted map with a
-// long chain of sectors could overflow the stack (1 MB on Windows). This walks
-// the same depth-first order with its own stack, so which monsters wake, and
-// in which order, is unchanged. A sector is entered at most twice on one path
+// The walk is depth first on its own stack, not the C stack, so a long chain
+// of sectors cannot overflow it. It visits sectors in the order id's
+// recursive walk did, so the same monsters wake in the same order; history in
+// docs/history/playsim-mobj.md. A sector is entered at most twice on one path
 // (soundtraversed goes 2, then 1, and never back), so the stack never holds
 // more than 2 * numsectors + 1 frames.
 //
@@ -699,7 +699,7 @@ void P_ForgetPlayerTargets (void)
 void A_KeenDie (mobj_t* mo)
 {
     mobj_t*	mo2;
-    line_t	junk = {0};	// DOOM-0672: only tag is set below; zero the rest
+    line_t	junk = {0};	// only tag is set below; zero the rest
 
     A_Fall (mo);
     
@@ -1494,10 +1494,10 @@ void A_VileTarget (mobj_t*	actor)
 
     A_FaceTarget (actor);
 
-    // DOOM-0672: id passed target->x as y too. A_Fire moves the flame onto
-    // the target at once when the vile can see it, so mostly this changes
-    // where it spawns. Fixed per the user's 2026-11-28 ruling; a demo keeps
-    // id's spot.
+    // A demo keeps the 1997 spawn spot, target->x for both x and y; otherwise
+    // the fire spawns on the target (history: docs/history/playsim-mobj.md).
+    // A_Fire moves it onto the target at once when the vile can see it, so
+    // mostly this changes where the fire first appears.
     if (DEMO_KEEPS_1997_RULES)
 	fog = P_SpawnMobj (actor->target->x,
 			   actor->target->x,
@@ -1960,7 +1960,7 @@ static boolean P_IsLevelBoss (mobj_t* mo)
 //
 static boolean P_BossDeathSpecial (mobj_t* mo)
 {
-    line_t	junk = {0};	// DOOM-0672: only tag is set below; zero the rest
+    line_t	junk = {0};	// only tag is set below; zero the rest
 
     if ( gamemode == commercial)
     {
@@ -2198,7 +2198,8 @@ void A_BrainExplode (mobj_t* mo)
 	
     x = mo->x + P_SubRandom()*2048;
     y = mo->y;
-    // DOOM-0672: id added a raw 128; a demo keeps it.
+    // A demo keeps the 1997 sum, which adds a raw 128 (a fraction of a unit),
+    // not 128 units.
     if (DEMO_KEEPS_1997_RULES)
 	z = 128 + P_Random()*2*FRACUNIT;
     else
