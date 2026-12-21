@@ -49,6 +49,13 @@ rcsid[] __attribute__((used)) = "$Id: p_enemy.c,v 1.5 1997/02/03 22:45:11 b1 Exp
 
 
 
+//
+// A compass direction in eighths of a circle, DI_EAST first, turning
+// anticlockwise. The order is load-bearing: opposite[], xspeed[] and
+// yspeed[] are indexed by it, A_Chase turns movedir << 29 into an angle,
+// P_NewChaseDir sweeps DI_EAST to DI_SOUTHEAST, and P_UnArchiveThinkers
+// accepts a saved movedir from DI_EAST to DI_NODIR.
+//
 typedef enum
 {
     DI_EAST,
@@ -74,6 +81,7 @@ dirtype_t opposite[] =
   DI_EAST, DI_NORTHEAST, DI_NORTH, DI_NORTHWEST, DI_NODIR
 };
 
+// indexed by (target is south) * 2 + (target is east)
 dirtype_t diags[] =
 {
     DI_NORTHWEST, DI_NORTHEAST, DI_SOUTHWEST, DI_SOUTHEAST
@@ -331,6 +339,8 @@ boolean P_CheckMissileRange (mobj_t* actor)
 // floater can rise or sink past the block or a crossed
 // special line activates.
 //
+// One step per direction; 47000 is close to FRACUNIT * cos 45 degrees, so a
+// diagonal step is about as long as a straight one.
 fixed_t	xspeed[8] = {FRACUNIT,47000,0,-47000,-FRACUNIT,-47000,0,47000};
 fixed_t yspeed[8] = {0,47000,FRACUNIT,47000,0,-47000,-FRACUNIT,-47000};
 
