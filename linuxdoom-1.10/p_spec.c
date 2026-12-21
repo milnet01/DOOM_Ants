@@ -302,6 +302,8 @@ P_ScanNeighbours
 //
 // P_FindLowestFloorSurrounding()
 // FIND LOWEST FLOOR HEIGHT IN SURROUNDING SECTORS
+// Seeded at sec's own floor: a sector whose every neighbour floor is
+// higher gets its own floor back.
 //
 fixed_t	P_FindLowestFloorSurrounding(sector_t* sec)
 {
@@ -362,6 +364,7 @@ P_FindNextHighestFloor
 
 //
 // FIND LOWEST CEILING IN THE SURROUNDING SECTORS
+// Seeded at MAXINT: a sector with no neighbour gets MAXINT, not a height.
 //
 fixed_t
 P_FindLowestCeilingSurrounding(sector_t* sec)
