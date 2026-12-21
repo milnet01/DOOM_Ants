@@ -433,6 +433,9 @@ typedef struct vissprite_s
 typedef struct
 {
     // If false use 0 for any position.
+    // While R_InitSpriteDefs builds a frame, rotate is a tri-state:
+    //  -1 no lump yet, false one rot=0 lump for all eight views,
+    //  true one lump per rotation 1-8.
     // Note: as eight entries are available,
     //  we might as well insert the same name eight times.
     boolean	rotate;

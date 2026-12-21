@@ -112,6 +112,7 @@ R_InstallSpriteLump
     if ((int)frame > maxframe)
 	maxframe = frame;
 		
+    // rotate is still the tri-state spriteframe_t describes.
     if (rotation == 0)
     {
 	// the lump should be used for all rotations
@@ -196,9 +197,7 @@ void R_InitSpriteDefs (char** namelist)
     for (i=0 ; i<numsprites ; i++)
     {
 	spritename = namelist[i];
-	// Every lump starts at -1 (none). rotate is a tri-state: -1 no lump
-	// yet, false one rot=0 lump for all eight views, true one lump per
-	// rotation 1-8.
+	// Every lump and rotate start at -1 (none); see spriteframe_t.
 	memset (sprtemp,-1, sizeof(sprtemp));
 		
 	maxframe = -1;
