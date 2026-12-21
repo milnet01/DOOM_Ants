@@ -371,7 +371,6 @@ void R_DrawMaskedColumn (column_t* column)
 	    dc_source = (byte *)column + 3;
 	    dc_texheight = 128;   // DOOM-0481: id's mask, unchanged for posts
 	    dc_texturemid = basetexturemid - (column->topdelta<<FRACBITS);
-	    // dc_source = (byte *)column + 3 - column->topdelta;
 
 	    // DOOM-0742: rounding can start the first row a hair above the
 	    // post's top. The drawer's 128 mask then reads texel 127, past a
