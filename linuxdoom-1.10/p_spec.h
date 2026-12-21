@@ -443,7 +443,8 @@ typedef struct
     fixed_t	speed;
     boolean	crush;
 
-    // 1 = up, 0 = waiting, -1 = down
+    // 1 = up, 0 = in stasis, -1 = down. In stasis the thinker is frozen
+    // and olddirection holds what P_ActivateInStasisCeiling restores.
     int		direction;
 
     // ID
