@@ -83,9 +83,10 @@ STlib_initNum
 
 
 // 
-// Draws the number right-aligned, its last digit ending at n->x, after
-// erasing its whole field from the BG buffer. It always erases and redraws:
-// oldnum is recorded but never compared, and refresh is unused.
+// Draws the number right-aligned, its last digit ending at n->x. On a diff
+// draw it first erases its whole field from the BG buffer; on a refresh the
+// whole bar was just copied from BG, so the field is already clean. It always
+// redraws: oldnum is recorded but never compared.
 // STlib_updateNum calls it whenever the number is on.
 //
 void
@@ -127,7 +128,8 @@ STlib_drawNum
     // WIDESCREENDELTA on the widescreen FG buffer), so the background-erase must
     // land at the same shifted x -- else the erased/grey rect sits left of the digit
     // and covers adjacent HUD info. Source is the 320-wide BG scratch (un-shifted).
-    V_CopyRect(x, n->y - ST_Y, BG, w*numdigits, h, x + WIDESCREENDELTA, n->y, FG);
+    if (!refresh)
+	V_CopyRect(x, n->y - ST_Y, BG, w*numdigits, h, x + WIDESCREENDELTA, n->y, FG);
 
     // if non-number, do not draw it
     if (num == NOTANUMBER)
