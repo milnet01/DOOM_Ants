@@ -144,11 +144,6 @@ inline void KeepLargestWindows(const Grid& g, const Light2D* L, int ix, int iy, 
     std::sort(l, l + keepN);
 }
 
-// Fill `cells` with two words per cell, cells in row-major order: the cell's first entry
-// in `idx` and its count; `idx` holds the lists end to end. A cell lists every light whose range reaches its box, in light order. A cell over
-// the cap keeps the cap lights whose window is largest at the cell's nearest point and
-// is counted in the overflow (spec INV-3). keep(cell, light) may veto a light the cell's
-// rooms provably cannot see (the REJECT cull); the shader would skip it anyway.
 // Each cell's lists before the cap: every light in reach that keep() allows, in light order.
 // BuildCellLists can hand them back so RelistCellLights can change a few lights' answers.
 using FullLists = std::vector<std::vector<uint32_t>>;
@@ -183,6 +178,11 @@ inline ListStats PackCellLists(const Grid& g, const Light2D* L, uint32_t cap, co
     return st;
 }
 
+// Fill `cells` with two words per cell, cells in row-major order: the cell's first entry
+// in `idx` and its count; `idx` holds the lists end to end. A cell lists every light whose range reaches its box, in light order. A cell over
+// the cap keeps the cap lights whose window is largest at the cell's nearest point and
+// is counted in the overflow (spec INV-3). keep(cell, light) may veto a light the cell's
+// rooms provably cannot see (the REJECT cull); the shader would skip it anyway.
 template <class Keep = KeepAll>
 inline ListStats BuildCellLists(const Grid& g, const Light2D* L, int n, uint32_t cap,
                                 std::vector<uint32_t>& cellsOut, std::vector<uint32_t>& idx,
