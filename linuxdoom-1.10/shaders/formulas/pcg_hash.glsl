@@ -1,4 +1,5 @@
-// Cheap integer hash (PCG) -> a float in [0,1), for stochastic sampling.
+// Cheap integer hash (PCG) of x, for stochastic sampling; callers scale it to a float.
+// No include guard: include it once per shader.
 uint pcgHash(uint x)
 {
     uint state = x * 747796405u + 2891336453u;
