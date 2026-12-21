@@ -26,7 +26,9 @@ void rb_image_free(rb_image_t* img);
    claiming the name with an empty file (DOOM-0669), which the caller writes over.
    Shared so every tier's -devshot writes to one place under one naming scheme --
    a capture harness that has to know which renderer produced the file is a
-   harness that will read a stale one. Returns 1 on success, 0 if 9999 are taken. */
+   harness that will read a stale one. Returns 0 if all 9999 names are taken, else 1
+   with the path in out. The file may be missing on 1: an error other than "already
+   there" also returns 1, so the caller's write fails and names the cause. */
 int  rb_devshot_path(char* out, int outsz);
 #ifdef __cplusplus
 }
