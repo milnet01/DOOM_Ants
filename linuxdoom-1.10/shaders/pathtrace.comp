@@ -1176,8 +1176,7 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
         // full argument: docs/history/pathtrace-measurements.md.
         if ((i & 1) == 0) {
             // The +0.5 is the pair's midpoint. On an ODD kFogSteps the final even index has no
-            // partner, and
-            // offsetting it would sample half a step PAST tMax. It evaluates at itself instead,
+            // partner, and offsetting it would sample half a step PAST tMax. It evaluates at itself instead,
             // so this stays correct for any kFogSteps rather than depending on a comment.
             float sMid = (float(i) + (i + 1 < kFogSteps ? 0.5 : 0.0) + jitter) * invN;
             torchPair  = torchInscatter(ro + rd * (tMax * sMid * sMid), rd);
