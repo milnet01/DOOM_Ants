@@ -598,6 +598,9 @@ int		iquetail;
 
 void P_RemoveMobj (mobj_t* mobj)
 {
+    // Queue a placed pickup for P_RespawnSpecials (deathmatch 2).
+    // Invulnerability and partial invisibility never come back: a rule of
+    // the 1997 game, which deathmatch demos depend on.
     if ((mobj->flags & MF_SPECIAL)
 	&& !(mobj->flags & MF_DROPPED)
 	&& (mobj->type != MT_INV)
