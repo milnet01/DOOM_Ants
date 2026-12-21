@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=814 -->
+<!-- ants-roadmap-id-high-water: DOOM=816 -->
 
 # Roadmap
 
@@ -13933,7 +13933,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: review.
 
-- 📋 [DOOM-0770] **Full review 2 batch 16: speed and memory in the gameplay code, game loop, netgame and startup.**
+- ✅ [DOOM-0770] **Full review 2 batch 16: speed and memory in the gameplay code, game loop, netgame and startup.**
   Review type: Codebase.
   Batch 16 of 42. 11 findings. Speed work, ray-traced view first.
     - p_maputl.c:726 — P_TraverseIntercepts is an O(N^2) selection sort per shot/aim trace (MEDIUM)
@@ -13949,6 +13949,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - run_ledger.c:422 — WAD hash reads 64 B per fread and memmoves state each round (only with -frameledger)
   Time before and after at the same render scale; keep a fix that measures a real gain.
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 16, local only).
+  2026-12-21, batch 16 closed. Fixed 2: C149 (P_CheckPosition makes
+  PIT_CheckThing's two cheap misses inline: cage.wad 833->749 ms user
+  CPU, crowd_MAP15 349->336 ms); C150 (-flto=auto: 1.5-3% fewer cycles,
+  cage ticker 1137->1102.5 ms; static inline tried first, no gain;
+  relink 0.3->5.3 s). Dismissed 9 on measured cost too small: C132
+  (0.026 ms/frame at most), C133 (dev-only, whole run unchanged), C148
+  (traces stop after 1-4 intercepts; sort slower), C151 (0.04% of
+  ticker), C152 (dev-only, <1 s run), C153 (Z_Malloc <=0.25%), C162
+  (4-44 ns per teleport), C163 (0.25 us per press), R81 (REJECT skip is
+  deliberate). Found: DOOM-0815, DOOM-0816. Gate: make -B 0 warnings,
+  make test green, 68-map sweep, 10 demos, per-tic A/B all identical, 4
+  3D views boot clean, Windows LTO build boots under Wine.
   **Layman:** Places in the gameplay code, game loop, netgame and startup where the game does more work than it needs to; each change is timed before and after and kept only if it helps.
   Kind: perf.
   Source: review.
@@ -14653,6 +14665,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** A developer self-check of the ray tracer gives a false failure in one start-up order; it does not affect play.
   Kind: fix.
   Source: found during batch 15 (DOOM-0769), lane D, 2026-12-19.
+
+- 📋 [DOOM-0815] **Make windows-smoke.sh's hd_pack_test find hdpack.cpp under Wine.**
+  The full packaging/windows-smoke.sh (not --syntax-only) exits 6: hd_pack_test.exe runs in the staging folder, where its scrape check cannot open ./hdpack.cpp (DOOM_TESTS_ROOT defaults to "."), so 4 checks fail. Added by edc3ce2 (DOOM-0760); the gates run only --syntax-only, so it went unseen. Run from linuxdoom-1.10 the same exe passes all checks.
+  **Layman:** The full Windows check stops on a test that looks for a source file in the wrong folder; the Windows game itself is fine.
+  Kind: fix.
+  Source: found during batch 16 (DOOM-0770) gate, 2026-12-21.
+
+- 📋 [DOOM-0816] **End a -botplay run without -record when it reaches -bottics or the player dies.**
+  bot_play.c says to use -botplay with -record. Without -record the run never quits: G_CheckDemoStatus only ends a recording, so the [bot] run report repeats every tic. Developer-only.
+  **Layman:** A developer test bot keeps running forever when it is not recording; players never see it.
+  Kind: fix.
+  Source: found during batch 16 (DOOM-0770), lane A, 2026-12-21.
 
 ## 0.9.0 — What a player meets is correct
 
