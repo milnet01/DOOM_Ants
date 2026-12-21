@@ -811,8 +811,8 @@ void A_Look (mobj_t* actor)
 
 //
 // A_Chase
-// Actor has a melee attack,
-// so it tries to close as fast as possible
+// The see-state action of most monsters: turn towards movedir, attack in
+// melee or missile range, else step towards the target.
 //
 void A_Chase (mobj_t*	actor)
 {
