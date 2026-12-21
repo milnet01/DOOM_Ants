@@ -68,8 +68,7 @@ void P_SpawnFireFlicker (sector_t*	sector)
 {
     fireflicker_t*	flick;
 	
-    // Note that we are resetting sector attributes.
-    // Nothing special about it during gameplay.
+    // Clear the sector special: the thinker carries the effect from here.
     sector->special = 0; 
 	
     flick = Z_Malloc ( sizeof(*flick), PU_LEVSPEC, 0);
@@ -124,7 +123,7 @@ void P_SpawnLightFlash (sector_t*	sector)
 {
     lightflash_t*	flash;
 
-    // nothing special about it during gameplay
+    // Clear the sector special: the thinker carries the effect from here.
     sector->special = 0;	
 	
     flash = Z_Malloc ( sizeof(*flash), PU_LEVSPEC, 0);
@@ -200,8 +199,9 @@ P_SpawnStrobeFlash
     if (flash->minlight == flash->maxlight)
 	flash->minlight = 0;
 
-    // nothing special about it during gameplay. A caller that needs the
-    // special kept (P_SpawnSpecials' strobe-and-hurt 4) puts it back.
+    // Clear the sector special: the thinker carries the effect from here. A
+    // caller that needs the special kept (P_SpawnSpecials' strobe-and-hurt 4)
+    // puts it back.
     sector->special = 0;	
 
     if (!inSync)
