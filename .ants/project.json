@@ -9,5 +9,107 @@
     "specs_dir": "docs/specs",
     "test_roots": [
         "linuxdoom-1.10/tests"
+    ],
+    "audit_skip": [
+        {
+            "path": "linuxdoom-1.10/bc7enc.cpp",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/bc7enc.h",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/lz4.c",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/lz4.h",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/lz4hc.c",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/lz4hc.h",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/stb_image.h",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/stb_image_write.h",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/stb_truetype.h",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "linuxdoom-1.10/frameledger.h",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "ipx/DOOMNET.C",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "ipx/IPXNET.C",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "ipx/IPXSETUP.C",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "ipx/IPXNET.H",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "sersrc/PORT.C",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "sersrc/SERSETUP.C",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "sersrc/SERSETUP.H",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "sndserv/soundsrv.c",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "sndserv/wadread.c",
+            "by": "claude",
+            "at": "2026-12-18"
+        },
+        {
+            "path": "sndserv/soundst.h",
+            "by": "claude",
+            "at": "2026-12-18"
+        }
     ]
 }
