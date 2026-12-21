@@ -5126,13 +5126,13 @@ void CreateRenderPass()
     sub.pDepthStencilAttachment = &depthRef;
 
     // DOOM-0115 family 2: this ONE dependency is shared verbatim by renderPass,
-    // scenePass and rtOverlayPass. Render-pass compatibility (Vulkan §8.2) covers
-    // the subpass dependencies too — only load/store ops and image layouts are
-    // exempt — so rtOverlayPass, which is begun against g.framebuffers and drawn
+    // scenePass, rtOverlayPass and wipePass (built from a copy of rpci). Render-pass
+    // compatibility (Vulkan §8.2) covers the subpass dependencies too — only load/store
+    // ops and image layouts are exempt — so rtOverlayPass, which is begun against g.framebuffers and drawn
     // with the pipelines built for g.renderPass, must carry an IDENTICAL dep or
     // every BeginRenderPass/Draw trips VUID-VkRenderPassBeginInfo-renderPass-00904
-    // / VUID-vkCmdDraw-renderPass-02684. It therefore carries the UNION of what the
-    // three need: the TRANSFER src orders rtOverlay's incoming blit (RecordRtTrace
+    // / VUID-vkCmdDraw-renderPass-02684. It therefore carries the UNION of what they
+    // need: the TRANSFER src orders rtOverlay's incoming blit (RecordRtTrace
     // writes the swapchain image by transfer before the colour LOAD), and the
     // COLOR_ATTACHMENT_READ dst covers that same loadOp=LOAD. Both are inert for
     // renderPass/scenePass, whose colour is CLEARed and never transfer-written
