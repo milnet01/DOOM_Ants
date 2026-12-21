@@ -378,9 +378,9 @@ typedef struct
     // 2 = initial wait (raiseIn5Mins, counting down topcountdown)
     int             direction;
     
-    // tics to wait at the top
+    // tics to wait at the top, kept to reload topcountdown when a door
+    // going down is sent back up
     int             topwait;
-    // (keep in case a door going down is reset)
     // when it reaches 0, start going down
     int             topcountdown;
     
