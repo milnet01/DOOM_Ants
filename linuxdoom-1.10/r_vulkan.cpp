@@ -2963,14 +2963,10 @@ void BuildAccelerationStructures()
 // first use prints one line with the triangle count, not a time: the update is
 // recorded into the frame's command buffer, so it has no CPU-side cost to print. The TLAS itself is rebuilt unconditionally each traced frame (for the
 // sprite instance, DOOM-0100), so it picks up the refit BLAS extents there — no TLAS
-// refit needed here. Recorded as a one-time submit before the frame's command buffer;
-// the caller guarantees the previous frame finished.
-// DOOM-0131: record the moving-sector world-BLAS in-place update into a caller-
-// supplied command buffer. Previously this owned its own BeginOneTime/EndOneTime
-// submit (EndOneTime waits the queue idle), which stalled the GPU mid-frame on
-// every door/lift frame. The caller now folds it into the frame command buffer
-// (g.cmd) ahead of the TLAS rebuild — see RecordRtTrace — so it pipelines with
-// the rest of the frame instead of bubbling.
+// refit needed here.
+// DOOM-0131: it records into the caller's command buffer (RecordRtTrace passes g.cmd,
+// ahead of the TLAS rebuild) and submits nothing, so a door or lift frame does not
+// stall the GPU mid-frame.
 void RecordRefitAS(VkCommandBuffer cb)
 {
     if (g.blas == VK_NULL_HANDLE || g.tlas == VK_NULL_HANDLE || !g.vertexCount)
