@@ -66,14 +66,6 @@ layout(push_constant) uniform PC {
     MatEmis matEmis;
 } pc;
 
-// DOOM-0011 L1: manual bilinear upsample of the half-res fog target to this composite
-// pass's full-res pixel `p` (render-space — matches pathtrace.comp's `px`). Storage
-// images have no hardware filtering, so this is 4 imageLoads + a lerp. NOTE: the
-// megakernel's half-res gate is a POINT sample at each 2x2 block's even/even corner
-// (px & ~1), not a block average, so texel j lands exactly at full-res index 2j —
-// the texel-space coordinate is p/2 with NO pixel-centre offset (that offset formula
-// is for box-averaged downsamples, which this isn't). Position-guided (bilateral)
-// upsample arrived at L5 (Q6) as fetchFog() below; this plain version is its fallback.
 // The last fog texel the megakernel wrote: it writes texel j from even pixel 2j, and only
 // inside this frame's w x h, which a lowered render scale makes smaller than the image.
 ivec2 fogTexelHi()
@@ -81,6 +73,14 @@ ivec2 fogTexelHi()
     return min((ivec2(int(pc.misc.y), int(pc.misc.z)) - 1) / 2, imageSize(fogImg) - 1);
 }
 
+// DOOM-0011 L1: manual bilinear upsample of the half-res fog target to this composite
+// pass's full-res pixel `p` (render-space — matches pathtrace.comp's `px`). Storage
+// images have no hardware filtering, so this is 4 imageLoads + a lerp. NOTE: the
+// megakernel's half-res gate is a POINT sample at each 2x2 block's even/even corner
+// (px & ~1), not a block average, so texel j lands exactly at full-res index 2j —
+// the texel-space coordinate is p/2 with NO pixel-centre offset (that offset formula
+// is for box-averaged downsamples, which this isn't). fetchFog() below is the
+// position-guided (bilateral) upsample; this plain version is its fallback.
 vec4 fetchFogBilinearPlain(ivec2 p)
 {
     vec2  hf = vec2(p) * 0.5;
