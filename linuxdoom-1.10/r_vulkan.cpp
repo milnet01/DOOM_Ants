@@ -3815,9 +3815,11 @@ void CreateSvgfTargets()
                         || i == SV_HMOM0 || i == SV_HMOM1) ? VK_FORMAT_R32G32B32A32_SFLOAT
                      : (i == SV_MOTION)                    ? VK_FORMAT_R16G16_SFLOAT
                                                            : VK_FORMAT_R16G16B16A16_SFLOAT;
-        // DOOM-0011 L1: the fog target is HALF the render extent (rounded up) — it is
+        // DOOM-0011 L1: the fog target is HALF the render extent — it is
         // low-frequency (§4.6), so a quarter of the pixels' worth of storage/bandwidth
-        // is enough; the composite upsamples it back (fetchFogBilinear).
+        // is enough; the composite upsamples it back (fetchFogBilinear). Rounded UP:
+        // pathtrace.comp stores each 2x2 block at texel px / 2, so an odd extent's last
+        // partial block needs its texel.
         VkExtent3D ext = (i == SV_FOG) ? VkExtent3D{ (W + 1u) / 2u, (H + 1u) / 2u, 1u }
                                        : VkExtent3D{ W, H, 1u };
         // TRANSFER_SRC: -svgfdump copies them out (DOOM-0712).
@@ -4746,6 +4748,8 @@ void CreateSceneTarget()
     // DOOM-0170 L2b — the half-res SSAO occlusion image (R8). Rendered by the ssao pass,
     // sampled by the composite. Half of the swapchain extent (the effect is cheap and low-
     // frequency, §4.3/§6). COLOR_ATTACHMENT (written) + SAMPLED (read by composite).
+    // Rounded DOWN, unlike the fog target: it is read through a sampler at the
+    // full-res UV, so no pixel needs a texel of its own.
     g.aoExtent = { g.extent.width / 2u  ? g.extent.width / 2u  : 1u,
                    g.extent.height / 2u ? g.extent.height / 2u : 1u };
     CreateImage({ g.aoExtent.width, g.aoExtent.height, 1 }, VK_FORMAT_R8_UNORM,
