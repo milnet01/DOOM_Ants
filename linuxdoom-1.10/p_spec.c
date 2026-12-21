@@ -1134,13 +1134,13 @@ void P_PlayerInSpecialSector (player_t* player)
 
 
 
+boolean		levelTimer;
+int		levelTimeCount;
+
 //
 // P_UpdateSpecials
 // Animate planes, scroll walls, etc.
 //
-boolean		levelTimer;
-int		levelTimeCount;
-
 void P_UpdateSpecials (void)
 {
     anim_t*	anim;
@@ -1302,17 +1302,17 @@ int EV_DoDonut(line_t*	line)
 // SPECIAL SPAWNING
 //
 
+short		numlinespecials;
+line_t*		linespeciallist[MAXLINEANIMS];
+
+
 //
 // P_SpawnSpecials
 // After the map has been loaded: reads -avg and -timer,
 // spawns the thinkers for sector specials, counts secret
 // sectors, lists the scrolling lines and clears the
-// active ceiling and plat lists.
+// active ceiling, plat and button lists.
 //
-short		numlinespecials;
-line_t*		linespeciallist[MAXLINEANIMS];
-
-
 void P_SpawnSpecials (void)
 {
     sector_t*	sector;
