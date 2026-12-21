@@ -309,7 +309,7 @@ as its first act. Because §3 decision 5 put both chains' thresholds in scene
 radiance units, there is nothing chain-specific left in the maths: **no exposure
 term appears in this shader, and no EV is passed to it.**
 
-Two things differ from the raster extract, and only two:
+Three things differ from the raster extract:
 
 - **The source is one image, not three textures.** `rtHdrImage` already holds the
   fully-shaded radiance, so there is no recombination step and
@@ -318,6 +318,13 @@ Two things differ from the raster extract, and only two:
   is display-encoded rather than radiance (§4.2) and must not be thresholded as
   if it were. The extract multiplies the flag in, so a sky texel contributes
   exactly zero. INV-5 locks it.
+- **Each texel is scaled by the glow gain.** A surface texel's alpha is the
+  glow gain (§4.2), so a light surface whose shown glow `shownEmission` caps
+  under every ramp start still blooms.
+
+The raster extract's `chainScale` and weapon test have no counterpart here: the
+traced radiance is already in the threshold's units, and the weapon is drawn
+after this chain (INV-2).
 
 **Tap count and the render-scale ratio.** DOOM-0331 §4.2's table governs — the
 world fills only the `[0, renderW) × [0, renderH)` corner of `rtHdrImage`, so the
@@ -881,7 +888,7 @@ h=int(a.shape[0]*0.805);print(numpy.abs(a[h:]-b[h:]).max())" on.png off.png
   # ...and the split arm's surface store must carry no exposure of its own:
   # The image VARIABLE stays `outColor` in both variants - the split is a
   # descriptor retarget onto binding 7 (5), not a rename - so anchor on that.
-  grep -c 'imageStore(outColor, p, vec4(max(L, vec3(0.0)), 1.0))' \
+  grep -c 'imageStore(outColor, p, vec4(L, clamp(gain' \
        linuxdoom-1.10/shaders/svgf_composite.comp
   # expect 1
   # ...and the split arm's binding must be rgba16f, or every HDR store clamps:
