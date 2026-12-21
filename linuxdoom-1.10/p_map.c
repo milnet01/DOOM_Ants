@@ -147,10 +147,22 @@ P_SetupPositionCheck
 }
 
 //
+// P_ThingSweepBlocks
+// The blockmap block range a thing sweep visits: the tm bounding box,
+// widened by MAXRADIUS because a thing is filed in the block holding its
+// origin and can overlap its neighbours by up to MAXRADIUS.
+//
+static void P_ThingSweepBlocks (int* xl, int* xh, int* yl, int* yh)
+{
+    *xl = (tmbbox[BOXLEFT] - bmaporgx - MAXRADIUS)>>MAPBLOCKSHIFT;
+    *xh = (tmbbox[BOXRIGHT] - bmaporgx + MAXRADIUS)>>MAPBLOCKSHIFT;
+    *yl = (tmbbox[BOXBOTTOM] - bmaporgy - MAXRADIUS)>>MAPBLOCKSHIFT;
+    *yh = (tmbbox[BOXTOP] - bmaporgy + MAXRADIUS)>>MAPBLOCKSHIFT;
+}
+
+//
 // P_SweepThingBlocks
-// Runs func over every thing in the blockmap blocks the tm bounding box
-// touches, widened by MAXRADIUS because a thing is filed in the block
-// holding its origin and can overlap its neighbours by up to MAXRADIUS.
+// Runs func over every thing in the blocks P_ThingSweepBlocks names.
 // Stops and returns false at the first thing func refuses.
 //
 static boolean P_SweepThingBlocks (boolean (*func)(mobj_t*))
@@ -162,10 +174,7 @@ static boolean P_SweepThingBlocks (boolean (*func)(mobj_t*))
     int			bx;
     int			by;
 
-    xl = (tmbbox[BOXLEFT] - bmaporgx - MAXRADIUS)>>MAPBLOCKSHIFT;
-    xh = (tmbbox[BOXRIGHT] - bmaporgx + MAXRADIUS)>>MAPBLOCKSHIFT;
-    yl = (tmbbox[BOXBOTTOM] - bmaporgy - MAXRADIUS)>>MAPBLOCKSHIFT;
-    yh = (tmbbox[BOXTOP] - bmaporgy + MAXRADIUS)>>MAPBLOCKSHIFT;
+    P_ThingSweepBlocks (&xl, &xh, &yl, &yh);
 
     for (bx=xl ; bx<=xh ; bx++)
 	for (by=yl ; by<=yh ; by++)
@@ -380,6 +389,50 @@ boolean PIT_CheckThing (mobj_t* thing)
 //
 
 //
+// P_SweepCheckThings
+// P_SweepThingBlocks (PIT_CheckThing) with PIT_CheckThing's two cheap
+// rejections made inline: a thing that is not solid, special or
+// shootable, or whose box does not touch tmthing's, is passed over
+// without a call. PIT_CheckThing returns true for both with no side
+// effect, so skipping the call changes nothing, and in a crowd most
+// things fail one of them.
+//
+static boolean P_SweepCheckThings (void)
+{
+    int			xl;
+    int			xh;
+    int			yl;
+    int			yh;
+    int			bx;
+    int			by;
+    mobj_t*		mobj;
+    fixed_t		blockdist;
+
+    P_ThingSweepBlocks (&xl, &xh, &yl, &yh);
+
+    for (bx=xl ; bx<=xh ; bx++)
+	for (by=yl ; by<=yh ; by++)
+	{
+	    if (bx<0 || by<0 || bx>=bmapwidth || by>=bmapheight)
+		continue;
+
+	    for (mobj = blocklinks[by*bmapwidth+bx] ; mobj ; mobj = mobj->bnext)
+	    {
+		if (!(mobj->flags & (MF_SOLID|MF_SPECIAL|MF_SHOOTABLE)))
+		    continue;
+		blockdist = mobj->radius + tmthing->radius;
+		if (abs(mobj->x - tmx) >= blockdist
+		    || abs(mobj->y - tmy) >= blockdist)
+		    continue;
+		if (!PIT_CheckThing (mobj))
+		    return false;
+	    }
+	}
+    return true;
+}
+
+
+//
 // P_CheckPosition
 // This is purely informative, nothing is modified
 // (except things picked up).
@@ -422,7 +475,7 @@ P_CheckPosition
 	return true;
     
     // Check things first, possibly picking things up.
-    if (!P_SweepThingBlocks (PIT_CheckThing))
+    if (!P_SweepCheckThings ())
 	return false;
     
     // check lines
