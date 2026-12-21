@@ -74,7 +74,6 @@ void T_MoveCeiling (ceiling_t* ceiling)
 	      default:
 		S_StartSound((mobj_t *)&ceiling->sector->soundorg,
 			     sfx_stnmov);
-		// ?
 		break;
 	    }
 	}
