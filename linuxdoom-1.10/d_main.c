@@ -99,15 +99,6 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_main.c,v 1.8 1997/02/0
 #include "run_ledger.h"	// RL_Ext: the view_lag row (DOOM-0359)
 #include "bot_play.h"
 
-//
-// D-DoomLoop()
-// Not a globally visible function,
-//  just included for source reference,
-//  called by D_DoomMain, never exits.
-// Manages timing and IO,
-//  calls all ?_Responder, ?_Ticker, and ?_Drawer,
-//  calls I_GetTime, I_StartFrame, and I_StartTic
-//
 void D_DoomLoop (void);
 
 
@@ -396,10 +387,6 @@ void D_Display (void)
 }
 
 
-
-//
-//  D_DoomLoop
-//
 extern  boolean         demorecording;
 
 // DOOM-0203: >0 when the headless CI boot-smoke (`-bootsmoke [N]`) is armed; the
@@ -524,6 +511,13 @@ static void D_FrameDump (void)
 }
 #endif
 
+//
+// D_DoomLoop
+// Called by D_DoomMain, never returns.
+// Manages timing and IO,
+//  calls all ?_Responder, ?_Ticker, and ?_Drawer,
+//  calls I_GetTime, I_StartFrame, and I_StartTic
+//
 void D_DoomLoop (void)
 {
     if (demorecording)
