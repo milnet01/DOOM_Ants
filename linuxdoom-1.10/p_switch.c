@@ -326,6 +326,8 @@ P_UseSpecialLine
 	if (line->flags & ML_SECRET)
 	    return false;
 	
+	// Monsters open plain doors (1) only: the key doors (32-34) pass
+	// here, but EV_VerticalDoor's key check refuses them.
 	switch(line->special)
 	{
 	  case 1: 	// MANUAL DOOR RAISE
