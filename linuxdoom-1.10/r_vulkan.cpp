@@ -1289,8 +1289,9 @@ struct VulkanState
     // WAD-global per-material Le table (3 floats/material, linear RGB) built with
     // the material array; matEmissive is the CPU mirror the per-level emitter
     // extraction reads to decide which triangles emit. emitBuf is this level's
-    // emitter-triangle list (12 floats/tri: v0 v1 v2 Le), rebuilt per level;
-    // emitCount is its triangle count. Both are device-address storage buffers the
+    // emitter-triangle list (NEE_EMIT_STRIDE floats per record, laid out at
+    // pt_common.glsl's emitter-list comment), rebuilt per level; emitCount is its
+    // triangle count. Both are device-address storage buffers the
     // megakernel reads via buffer_reference (NEE, step 3c). RT-gated.
     std::vector<float> matEmissive;                 // CPU Le mirror, 3*matCount
     VkBuffer       matEmisBuf = VK_NULL_HANDLE;     // GPU Le table (device address)
