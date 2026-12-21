@@ -151,17 +151,10 @@ R_MapPlane
     fixed_t	length;
     unsigned	index;
 	
-    // A view-size / visplane inconsistency at hi-res windowed screen sizes can
-    // hand this an inverted or out-of-range span (DOOM-0055). The RANGECHECK
-    // build aborts on it (I_Error -> the "game just closed" crash); a release
-    // build would index screens[0] out of bounds. Skip the bad span instead:
-    // no crash, no out-of-bounds write. A skipped span is the existing floor
-    // smear, not a new symptom. Root cause (the visplane span open/close logic)
-    // is tracked under DOOM-0055 and fixed separately; this is the safety guard.
-    //
-    // DOOM-0382: the test moved to render_bounds.h, which has its own tests and
-    // corrects the row bound from > to >= -- the old form admitted
-    // y == viewheight, one row past the last valid one.
+    // Skip an inverted or out-of-range span rather than write out of bounds.
+    // A view-size / visplane inconsistency at hi-res windowed screen sizes
+    // can produce one; a skipped span shows as floor smear. History:
+    // docs/history/sw-renderer-scale.md.
     if (!RenderSpanValid (x1, x2, y, viewwidth, viewheight))
     {
 	return;

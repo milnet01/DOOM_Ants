@@ -609,11 +609,9 @@ void R_InitLightTables (void)
 	startmap = ((LIGHTLEVELS-1-i)*2)*NUMCOLORMAPS/LIGHTLEVELS;
 	for (j=0 ; j<MAXLIGHTZ ; j++)
 	{
-	    // DOOM-0227: the 4:3 width, not SCREENWIDTH. The world is projected
-	    // with the 4:3-equivalent half-width (centerxfrac_nonwide), so a
-	    // table built from the wide one darkened floors and ceilings with
-	    // distance at a different rate than walls on a wide display. At 4:3
-	    // the two are the same number.
+	    // The 4:3 width, not SCREENWIDTH: walls are projected with the
+	    // 4:3-equivalent half-width (centerxfrac_nonwide), and this keeps
+	    // floors and ceilings darkening with distance at the walls' rate.
 	    scale = FixedDiv ((NONWIDEWIDTH*HIRES/2*FRACUNIT), (j+1)<<LIGHTZSHIFT);
 	    scale >>= LIGHTSCALESHIFT;
 	    level = startmap - scale/DISTMAP;
@@ -784,12 +782,9 @@ void R_ExecuteSetViewSize (void)
     R_InitTextureMapping ();
     
     // psprite scales. The weapon sprite's coordinates (psp->sx, BASEYCENTER)
-    // are authored in the 320x200 logical space, so the scale maps logical->view
-    // and must divide by ORIGWIDTH, not the physical SCREENWIDTH (DOOM-0027).
-    // Dividing by SCREENWIDTH (640) halved the scale to FRACUNIT, which shrank
-    // the gun and left its anchor mid-screen instead of at the view bottom.
-    // DOOM-0147: use the non-wide view width so a wider FOV does NOT enlarge the
-    // gun -- it keeps its authentic 4:3 size (== viewwidth at 4:3).
+    // are in the 320x200 logical space, so the scale divides by ORIGWIDTH. The
+    // non-wide view width keeps the gun its 4:3 size on a wide display.
+    // History: docs/history/sw-renderer-scale.md.
     pspritescale = FRACUNIT*nonwideviewwidth/ORIGWIDTH;
     pspriteiscale = FRACUNIT*ORIGWIDTH/nonwideviewwidth;
     
