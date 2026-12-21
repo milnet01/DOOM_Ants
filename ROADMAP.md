@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=816 -->
+<!-- ants-roadmap-id-high-water: DOOM=817 -->
 
 # Roadmap
 
@@ -13965,7 +13965,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: review.
 
-- 📋 [DOOM-0771] **Full review 2 batch 17: speed and memory in the files, config, saves, sound and input, menus, HUD, automap and intermission, build, release and Python tools.**
+- ✅ [DOOM-0771] **Full review 2 batch 17: speed and memory in the files, config, saves, sound and input, menus, HUD, automap and intermission, build, release and Python tools.**
   Review type: Codebase.
   Batch 17 of 42. 13 findings. Speed work, ray-traced view first.
     - g_game.c:1642 — load-game runs full level load incl. thing spawn, then frees and recreates all mobjs (MEDIUM)
@@ -13983,6 +13983,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - pbr_derive.py:31 — MAX_SIDE 4096 plus uncached patch decodes allows hours-long pure-Python hang on a cr…
   Time before and after at the same render scale; keep a fix that measures a real gain.
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 17, local only).
+  Closed 2026-12-21 (batch 17): 2 fixed, 10 dismissed on measured cost,
+  1 already queued. Fixed: C169 (status-bar numbers erase only on a diff
+  draw; ST_Drawer 43.5 -> 35.6 us/frame, 0 pixels changed over 15,597
+  demo frames), C181 (pbr_derive.py refuses a texture whose patches sum
+  past 4096x4096 texels; crafted case 43.7 s -> 0 s, 715 vanilla
+  textures byte-identical). Dismissed: C113 (thing spawns on load 0.2 ms
+  at most; skipping them is unsafe, saves do not store the RNG index),
+  C114 (REJECT copy 1-3 us), C115 (Z_CheckHeap 0.1-0.18 ms per load),
+  C129 (S_UpdateSounds 2-3 us/frame), C130 (first pitch builds 0.35-0.44
+  ms; prebuild already ruled out by DOOM-0681), C131 (music load 52-116
+  ms inside the level load, before the wipe), C134 (sound pre-cache 0.34
+  ms), C139 (1.5 us; a failure cache is not plainly correct), R49
+  (strlen 3 ns/call), C170 (secret-gold table 0.1 ms once). C116 is
+  DOOM-0719's. Ledger: docs/private/full-review-2026-12-17/b17-ledger.json (local only).
   **Layman:** Places in the files, config, saves, sound and input, menus, HUD, automap and intermission, build, release and Python tools where the game does more work than it needs to; each change is timed before and after and kept only if it helps.
   Kind: perf.
   Source: review.
@@ -14677,6 +14691,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** A developer test bot keeps running forever when it is not recording; players never see it.
   Kind: fix.
   Source: found during batch 16 (DOOM-0770), lane A, 2026-12-21.
+
+- 📋 [DOOM-0817] **pbr_derive.py: a crafted patch with overlapping column posts can still make one decode very slow.**
+  scripts/pbr_derive.py Wad._decode_patch walks each column's posts with
+  no row cap, so columns pointing at a shared chain of overlapping or
+  zero-length posts cost patch width x lump size. Separate from C181,
+  which capped the summed patch area per texture (batch 17). Fix: stop a
+  column after it has covered the patch height (no vanilla column holds
+  more rows than its patch is tall). Offline tool, own WADs only.
+  **Layman:** The art tool that derives HD texture maps can be made to run for a very long time by a deliberately broken WAD file.
+  Kind: fix.
+  Source: found during batch 17 (DOOM-0771), lane C, 2026-12-21.
 
 ## 0.9.0 — What a player meets is correct
 
@@ -20197,6 +20222,10 @@ against.
   fixed), quitting or loading while a write is in flight (join first),
   and reporting a failed write back to the player. The fsync stays:
   DOOM-0399's atomic save depends on it.
+  2026-12-21: the 2026-12-17 review re-reported this (C116, m_misc.c
+  M_WriteFileAtomic calls M_SyncFd on the game thread); kept here, not
+  fixed in batch 17 (DOOM-0771) because the writer thread is a design
+  change.
   **Layman:** Saving on a hard drive freezes the game for about a fifth of a second; the save could be written in the background instead.
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0681).
