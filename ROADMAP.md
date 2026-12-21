@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=819 -->
+<!-- ants-roadmap-id-high-water: DOOM=820 -->
 
 # Roadmap
 
@@ -14149,7 +14149,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0776] **Full review 2 batch 22: false comments and docs in the gameplay code (part 2/2).**
+- ✅ [DOOM-0776] **Full review 2 batch 22: false comments and docs in the gameplay code (part 2/2).**
   Review type: Debt.
   Batch 22 of 42. 19 findings. Cheap and safe; before refactors move the code.
     - p_sight.c:338 — The code uses sector indices, not subsector indices. A stranger building a reject lo…
@@ -14169,6 +14169,25 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (5): p_ceilng.c:77, p_plats.c:232, p_switch.c:329, p_switch.c:225, p_spec.c:1157
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 22, local only).
+  Closed 2026-12-21 (batch 22): 19 fixed, comments only; R415's
+  MTF_EASY/MTF_HARD part dismissed as already clear. REJECT lookup says
+  sector entries; linetarget typo fixed and PTR_AimTraverse named as its
+  setter; P_TraverseIntercepts given its square cost and its tie order;
+  P_PathTraverse's 256-block step explained; BOT_MAX_LINES says lines past
+  it are never closed; movecount's corpse use, P_SpawnZ's marker, the
+  deathmatch-2 respawn exclusions, spawn-tic randomising, reaction times,
+  type 11, the run-frame range test and A_BrainSpit's easy toggle
+  commented; bare "// ?" lines deleted; p_floor.c's description names
+  T_MovePlane; lowerAndCrush's crush = false and the plat's random start
+  explained, code unchanged; the monster door list and the no-front-side
+  guards (defence in depth, P_LoadLineDefs refuses) reworded;
+  P_UpdateSpecials and P_SpawnSpecials headers moved onto their functions.
+  Folded in DOOM-0819 parts (2) and (3). History moved to
+  docs/history/playsim-mobj.md and docs/history/playsim-movers.md.
+  Proof: comment-stripped token streams of all 14 edited files identical
+  to 8a1e86c; make -B (0 warnings), make test and the Windows syntax sweep
+  green. Ledger: docs/private/full-review-2026-12-17/b22-ledger.json
+  (local only).
   **Layman:** Comments and documents in the gameplay code that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
@@ -14770,7 +14789,25 @@ finding's disposition are in docs/private/full-review-2026-11-28/
 
 - 📋 [DOOM-0819] **Batch 21 next door: the Mancubus volley, leftover DOOM-0672 labels and a history comment.**
   Found while closing DOOM-0775. (1) A_FatAttack1 and A_FatAttack2 in p_enemy.c turn actor->angle before the first P_SpawnMissile, but P_SpawnMissile aims from positions, so the first shot of each volley flies straight and the spread is lopsided. id's bug: fix for normal play, keep the 1997 rule in demos (ruling 2026-11-28, refined 2026-12-12). (2) The grab-bag label DOOM-0672 still opens comments in p_spec.c, p_ceilng.c, p_switch.c, bot_play.c, p_enemy.c, p_setup.c, p_floor.c and p_doors.c: cut each to its rule, as P_DivlineSide's was. (3) P_SpawnSectorThinker's comment in p_spec.c ends in history ("was once read as garbage"): cut to the rule.
+  2026-12-21: parts (2) and (3) done in batch 22 (DOOM-0776): no
+  "DOOM-0672:" label is left in the engine's comments, and
+  P_SpawnSectorThinker's comment states its rule. Part (1), the Mancubus
+  volley, is still open.
   **Layman:** The Mancubus fires its twin fireballs off-centre because of an old id bug; and a few code comments still carry labels and history instead of saying what the code does.
+  Kind: fix.
+  Source: review.
+
+- 📋 [DOOM-0820] **Batch 22 next door: large maps refused at load, and four history comments.**
+  Found while closing DOOM-0776. (1) P_LoadSegs reads a seg's linedef
+  and vertex numbers through SHORT(), which is signed, and P_WadIndex
+  refuses a negative index, so a map whose segs name a line or vertex past
+  32767 is refused at load. Other ports read these as unsigned; decide
+  whether DOOM_Ants should. (2) History still opens a few comments:
+  P_ChangeSwitchTexture in p_switch.c ("id tested after the clear",
+  DOOM-0730), the DOOM-0398 and DOOM-0665 comments in p_floor.c, and the
+  DOOM-0398 soundorg comment in P_UpdateSpecials in p_spec.c. Cut each
+  to its rule.
+  **Layman:** Very large custom maps (more than 32767 lines or corners) are refused when they load, and a few code comments still tell history instead of saying what the code does.
   Kind: fix.
   Source: review.
 
