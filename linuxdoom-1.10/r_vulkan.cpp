@@ -4229,16 +4229,15 @@ void UploadSeepField(rb_seep_t* f)
     if (!haveField)
         RB_FreeSeepField(f);           // a malformed field still has to be released
 
-    // R16G16B16A16_SFLOAT (DOOM-0289 widened it from R16G16), and the 16 is load-bearing
-    // in a way R8-vs-R16 is not the whole of. Vulkan MANDATES SAMPLED_IMAGE_FILTER_LINEAR
+    // R16G16B16A16_SFLOAT, and the 16 is load-bearing. Vulkan MANDATES SAMPLED_IMAGE_FILTER_LINEAR
     // for R16_SFLOAT, R16G16_SFLOAT and R16G16B16A16_SFLOAT alike, but leaves it OPTIONAL
     // for R32_SFLOAT (spec "Mandatory Format Support: 16-bit / 32-bit Components") -- so
     // sampling a 32-bit field with a linear sampler is undefined on any device that does
     // not advertise the bit, even though it works on the AMD card this was written
-    // against. Half gives ~2-unit resolution at the 3072-unit sentinel, far finer than a
-    // 64-unit cell, and 1 unit for |z| in 1024..2048. Nothing bounds the clearance channels
-    // to that, though: a WAD height can reach +-32767, where a half's step is 32 units --
-    // coarser, still under one 64-unit cell (DOOM-0411 corrected the claim).
+    // against. A half's step is 1/1024 of the power of two below its value: a few units at
+    // the RB_SEEP_DMAX sentinel, 1 unit for |z| in 1024..2048, and 16 units at the +-32767
+    // a WAD height can reach in the clearance channels -- each under one cell, whose side
+    // starts at RB_SEEP_CELL0 and only grows.
     // 256x256 worst case x 4 channels x 2 B = 512 KB; E1M1's 75x47 grid is 28 KB.
     std::vector<uint16_t> texels((size_t)w * h * 4, 0);
     PackSeepTexels(texels.data());
