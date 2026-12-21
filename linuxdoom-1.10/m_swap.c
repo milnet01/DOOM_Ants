@@ -21,6 +21,7 @@
 //
 //-----------------------------------------------------------------------------
 
+// Copied from m_bbox.c in id's release; it does not name this file.
 static const char
 rcsid[] __attribute__((used)) = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
 
