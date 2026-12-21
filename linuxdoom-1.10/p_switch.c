@@ -112,8 +112,8 @@ void P_InitSwitchList(void)
 	
     episode = 1;
 
-    // DOOM-0672: id tested registered only, so The Ultimate DOOM (retail)
-    // never animated its episode 2 switches.
+    // The Ultimate DOOM (retail) has the registered switches too
+    // (history: docs/history/playsim-movers.md).
     if (gamemode == registered || gamemode == retail)
 	episode = 2;
     else
@@ -243,10 +243,8 @@ P_ChangeSwitchTexture
     texMid = sd->midtexture;
     texBot = sd->bottomtexture;
 	
-    // DOOM-0672: id played every switch sound from buttonlist[0]'s origin --
-    // none on the first press (full volume, no position), then whichever
-    // sector that slot last held -- so a switch was heard from the wrong
-    // place. Play it from this line's sector.
+    // The switch is heard from its own sector (history:
+    // docs/history/playsim-movers.md).
     soundorg = (mobj_t *)&line->frontsector->soundorg;
 
     // The first table entry matching the top, middle or bottom texture,

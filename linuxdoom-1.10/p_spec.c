@@ -1331,7 +1331,7 @@ void P_SpawnSpecials (void)
     }
 	
     i = M_CheckParm("-timer");
-    if (i && i < myargc-1 && deathmatch)	// DOOM-0672: -timer needs its minutes
+    if (i && i < myargc-1 && deathmatch)	// -timer needs its minutes
     {
 	int	time;
 	time = atoi(myargv[i+1]) * 60 * 35;

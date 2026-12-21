@@ -495,9 +495,9 @@ void P_SpawnDoorCloseIn30 (sector_t* sec)
     door->type = normal;
     door->speed = VDOORSPEED;
     door->topcountdown = 30 * TICRATE;
-    // DOOM-0672: id never set these, so opening the door again while it
-    // waited or closed raised it toward height 0. It starts open, at its
-    // ceiling.
+    // It starts open, so topheight is its ceiling; T_VerticalDoor uses
+    // both when the door goes back up while closing (history:
+    // docs/history/playsim-movers.md).
     door->topheight = sec->ceilingheight;
     door->topwait = VDOORWAIT;
 }

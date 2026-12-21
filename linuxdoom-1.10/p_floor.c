@@ -443,9 +443,9 @@ EV_DoFloor
 	    break;
 
 	  default:
-	    // DOOM-0672: a type with no case here (donutRaise is one; no caller
-	    // passes it today) left floor->sector NULL for T_MoveFloor to read.
-	    // Undo the spawn instead.
+	    // A type with no case here would leave floor->sector NULL for
+	    // T_MoveFloor to read, so undo the spawn (history:
+	    // docs/history/playsim-movers.md).
 	    sec->specialdata = NULL;
 	    P_RemoveThinker (&floor->thinker);
 	    break;

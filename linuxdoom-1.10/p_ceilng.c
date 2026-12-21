@@ -240,9 +240,9 @@ EV_DoCeiling
 		
 	ceiling->tag = sec->tag;
 	ceiling->type = type;
-	// DOOM-0672: a declined ceiling moves nothing, so it must not count as
-	// activated, or the switch flips with no effect. One that moved still
-	// counts when a later sector is declined.
+	// A declined ceiling moves nothing, so it must not count as activated,
+	// or the switch flips with no effect. One that moved still counts when
+	// a later sector is declined.
 	if (P_AddActiveCeiling(ceiling))
 	    rtn = 1;
     }
