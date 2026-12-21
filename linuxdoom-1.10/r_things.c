@@ -598,6 +598,10 @@ void R_ProjectSprite (mobj_t* thing)
     {
 	// choose a different rotation based on player view
 	ang = R_PointToAngle (thing->x, thing->y);
+	// ang points from viewer to thing. Taking the thing's facing off and
+	// adding 180 degrees gives the viewer's side of the thing; 22.5 more
+	// centres each 45-degree view, and the top 3 bits pick view 0
+	// (facing the viewer) to 7.
 	rot = (ang-thing->angle+(unsigned)(ANG45/2)*9)>>29;
 	lump = sprframe->lump[rot];
 	flip = (boolean)sprframe->flip[rot];
