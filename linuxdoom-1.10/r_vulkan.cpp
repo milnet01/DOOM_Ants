@@ -978,9 +978,9 @@ struct VulkanState
     VkAccelerationStructureKHR tlas        = VK_NULL_HANDLE;
     VkBuffer                   tlasBuf     = VK_NULL_HANDLE;
     VkDeviceMemory             tlasMem     = VK_NULL_HANDLE;
-    VkBuffer                   tlasInstBuf = VK_NULL_HANDLE;  // up to 2 instances, host-visible
+    VkBuffer                   tlasInstBuf = VK_NULL_HANDLE;  // kMaxTlasInstances instances, host-visible
     VkDeviceMemory             tlasInstMem = VK_NULL_HANDLE;
-    void*                      tlasInstMapped = nullptr;      // [0]=world, [1]=sprites
+    void*                      tlasInstMapped = nullptr;      // [0]=world, [1]=sky if any, then sprites
 
     // Moving-sector AS refit (DOOM-0009 build step 5). The BLAS/TLAS are built
     // ALLOW_UPDATE so an open door/lift (DOOM-0049 patches the vertices each frame)
