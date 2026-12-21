@@ -1269,6 +1269,7 @@ void FindResponseFile (void)
 	    // DOOM-0232: one byte more than the file. The token loop below
 	    // writes a terminator at infile+k, and k reaches `size` when the
 	    // last token runs to the end of a file with no trailing newline.
+	    // Never freed: the rebuilt myargv points into it.
 	    file = malloc (size + 1);
 	    if (!file)
 		I_Error ("FindResponseFile: out of memory reading response file");
