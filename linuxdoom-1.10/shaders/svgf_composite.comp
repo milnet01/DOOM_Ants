@@ -1,6 +1,6 @@
 #version 460
 //
-// DOOM-0009 path tracer — build step 6a: SVGF composite (final pass).
+// DOOM-0009 path tracer — build step 6: SVGF composite (final pass).
 //
 // Re-modulates the denoised, albedo-demodulated illumination by the stored
 // surface albedo, re-adds crisp self-emission (never denoised, so light sources
