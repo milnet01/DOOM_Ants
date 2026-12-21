@@ -256,7 +256,9 @@ typedef struct mobj_s
 
     // Movement direction, movement generation (zig-zagging).
     int			movedir;	// a dirtype_t (p_enemy.c): a compass eighth or DI_NODIR
-    int			movecount;	// A_Chase picks a new dir when it drops below 0
+    int			movecount;	// A_Chase picks a new dir when it drops below 0;
+					// a monster corpse counts its respawn wait up in it
+					// (P_MobjThinker)
 
     // Thing being chased/attacked (or NULL),
     // also the originator for missiles.
