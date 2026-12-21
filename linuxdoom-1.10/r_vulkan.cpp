@@ -11887,7 +11887,8 @@ struct TraceFrame {
 };
 
 // RecordRtTrace's push block, filled from this frame's view and settings. No Vulkan call.
-// c and s are the cos and sin of the view yaw.
+// c and s are the cos and sin of the view yaw. It leaves misc3 alone: RecordRtTrace sets
+// its seed base (x) and SVGF parity (w) after the call.
 static void FillRtPushConstants(RtPushConstants& pc, float c, float s, const TraceFrame& tf)
 {
     const uint32_t w = tf.w, h = tf.h, dispW = tf.dispW, dispH = tf.dispH;
