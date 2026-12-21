@@ -791,13 +791,17 @@ follows the *chain* rather than the tier.
   *Test:* structurally **and** photographically — the strip test alone cannot see
   the weapon sprite or an open menu, both of which sit inside the world area:
   ```
-  # 1. structural: rt_tonemap must be dispatched in RecordRtTrace (upstream of
-  # the blit), never in RecordRtOverlay. Grep the C++ PIPELINE identifier, not
-  # the GLSL filename - 'rt_tonemap' appears in no C++ line, so grepping that
-  # can only ever return 0 and would pass whether the invariant holds or is
-  # breached.
-  awk '/^void RecordRtTrace/,/^}/'   linuxdoom-1.10/r_vulkan.cpp | grep -c rtTonemapPipeline  # expect >= 1
-  awk '/^void RecordRtOverlay/,/^}/' linuxdoom-1.10/r_vulkan.cpp | grep -c rtTonemapPipeline  # expect 0
+  # 1. structural: rt_tonemap is dispatched only in RecordRtBloom, and
+  # RecordRtBloom is called only from RecordDenoiseChain, which RecordRtTrace
+  # runs before the blit and so before RecordRtOverlay. Grep the C++ PIPELINE
+  # identifier, not the GLSL filename - 'rt_tonemap' appears in no C++ line, so
+  # grepping that can only ever return 0 and would pass whether the invariant
+  # holds or is breached.
+  f=linuxdoom-1.10/r_vulkan.cpp
+  grep -c 'BIND_POINT_COMPUTE, g.rtTonemapPipeline' $f   # expect 1
+  awk '/^static void RecordRtBloom/,/^}/' $f | grep -c 'BIND_POINT_COMPUTE, g.rtTonemapPipeline'   # expect 1
+  grep -c 'RecordRtBloom(' $f   # expect 2: its definition and one call
+  awk '/^static void RecordDenoiseChain/,/^}/' $f | grep -c 'RecordRtBloom('   # expect 1
   # 2. photographic: the status-bar strip is bit-identical (bottom 19.5%,
   #    the region ab_diff.py crops)
   python3 -c "import numpy,sys;from PIL import Image;\
@@ -896,25 +900,21 @@ h=int(a.shape[0]*0.805);print(numpy.abs(a[h:]-b[h:]).max())" on.png off.png
 - **INV-7** — every RT bloom pass is timed, and all nine widening sites moved. A
   pass with no timestamp is invisible to the profiler `performance.md` mandates,
   and would show up as a mysteriously slower neighbour.
-  *Test:* after R3 the RT chain writes slots 0–9, `nq` matches, and the standing
-  grep is empty. Symbol-anchored, so it survives edits above the sites:
+  *Test:* the two bloom passes write their own slots, the traced slot count and
+  the read-back follow the `TS_*` enums, and the standing grep is empty.
+  Symbol-anchored, so it survives edits above the sites:
   ```
-  awk '/^void RecordRtTrace/,/^}/'   linuxdoom-1.10/r_vulkan.cpp \
-    | grep -o 'gpuTimerPool, [0-9]' | sort -u   # today 0-7; after R3 0-9
-  grep -c 'nq = g.profRasterFrame ? 7u : 10u;' linuxdoom-1.10/r_vulkan.cpp   # -> 1
+  f=linuxdoom-1.10/r_vulkan.cpp
+  awk '/^static void RecordRtBloom/,/^}/' $f | grep -o 'gpuTimerPool, TS_[A-Z_]*' | sort -u
+  # -> gpuTimerPool, TS_RT_BLOOM_END and gpuTimerPool, TS_TONEMAP_END
+  grep -c 'static_assert(TS_TRACE_SLOTS == VulkanState::kGpuTimerSlots' $f   # -> 1
+  grep -c 'nq = g.profRasterFrame ? (uint32_t)TS_RASTER_SLOTS : VulkanState::kGpuTimerSlots;' $f   # -> 1
   # the declaration-anchored standing grep (5): no stale 8 left
-  grep -nE 'queryCount = 8|uint64_t ts\[8\]|double +profMs\[8\]|pi < 8|Pool, 0, 8' \
-       linuxdoom-1.10/r_vulkan.cpp
+  grep -nE 'queryCount = 8|uint64_t ts\[8\]|double +profMs\[8\]|pi < 8|Pool, 0, 8' $f
   # -> empty
   # the print must carry both new buckets
-  grep -A6 '\[rt_profile\]' linuxdoom-1.10/r_vulkan.cpp | grep -c 'bloom'   # -> 1
+  grep -A6 '\[rt_profile\]' $f | grep -c 'bloom'   # -> 1
   ```
-  Today the slot grep reads `0 1 2 3 4 5 6 7`, the `nq` line is `? 6u : 8u`
-  before DOOM-0331 and `? 7u : 8u` after it, and the standing grep returns six
-  lines — all verified against the current tree, and all **must change**, which is
-  why the expected values above are the post-R3 ones. (The slot grep also picks up
-  `vkCmdResetQueryPool(..., 0, 8)`'s `0`; harmless, since slot 0 is genuinely
-  written too.)
   *Breaks when:* a dispatch is added between two existing timestamps without
   inserting one — the earlier pass then absorbs its cost silently, which is
   exactly what `profMs[7]` would do here — or a widening site is missed, of which
@@ -1045,7 +1045,7 @@ count (its Q4); none is restated here.
 | Rule | What catches a breach |
 |------|----------------------|
 | INV-1 `bloom 0` byte-identical on RT | `ab_capture.sh` ×3 + `ab_diff.py` at R1 and R2 |
-| INV-2 HUD/weapon/menu never bloomed | INV-2's two structural greps + the strip compare + the weapon/menu block map |
+| INV-2 HUD/weapon/menu never bloomed | INV-2's structural greps + the strip compare + the weapon/menu block map |
 | INV-3 `-rtverify` unaffected | the INV-3 grep + a real `-rtverify` run at R1 and R2 |
 | INV-4 the fogged sky keeps its encode | INV-4's grep + R1's sky-facing, fog-on capture arm |
 | INV-5 RT sky never generates bloom | sky-facing `ab_diff.py` capture at R2, **fog on** |
