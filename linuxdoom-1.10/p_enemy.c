@@ -1312,6 +1312,7 @@ boolean PIT_VileCheck (mobj_t*	thing)
 	return true;		// not actually touching
 		
     corpsehit = thing;
+    // Stop the corpse where its fit is tested; one that fails stays stopped.
     corpsehit->momx = corpsehit->momy = 0;
     if (DEMO_KEEPS_1997_RULES)
     {
@@ -1383,7 +1384,8 @@ void A_VileChase (mobj_t* actor)
 		// that canbe raised.
 		if (!P_BlockThingsIterator(bx,by,PIT_VileCheck))
 		{
-		    // got one!
+		    // got one! A_FaceTarget turns to actor->target, so lend
+		    // it the corpse.
 		    temp = actor->target;
 		    actor->target = corpsehit;
 		    A_FaceTarget (actor);
@@ -1394,9 +1396,9 @@ void A_VileChase (mobj_t* actor)
 		    info = corpsehit->info;
 		    
 		    P_SetMobjState (corpsehit,info->raisestate);
-		    // A crushed corpse has height and radius 0, and four
-		    // times 0 raised a ghost nothing could hit or block; a
-		    // demo keeps that.
+		    // Undo the quarter height P_KillMobj gave the corpse. A
+		    // crushed corpse has height and radius 0, and four times 0
+		    // raises a ghost nothing can hit or block; a demo keeps that.
 		    if (DEMO_KEEPS_1997_RULES)
 			corpsehit->height <<= 2;
 		    else
