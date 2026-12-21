@@ -788,15 +788,14 @@ float wisp(vec3 p, vec3 o1, vec3 o2)
 }
 
 // DOOM-0011: view-ray fog march, single scattering, mode 4 (full-res) + mode 6
-// (half-res). The fields are the primary hit, for height pooling / area profiles;
-// L4 reads ctrlFlags for the goo profile, and hitP/gnormal are still unread — the
-// struct + signature were fixed at L1 so later layers fill fields without
-// re-plumbing the call sites (§4.1).
+// (half-res). FogHit is the primary hit. marchFog reads only ctrlFlags, for the goo
+// profile; hitP, gnormal and matFlags are filled but unread, kept so a later layer can
+// read them without re-plumbing the call sites (§4.1).
 // ctrlFlags is the MatCtrl.flags word, and it is a SEPARATE field on purpose: matFlags
 // carries the per-VERTEX flags (FLAG_FLAT/FLAG_MASKED/FLAG_EMISSIVE...), which is where
 // the liquid bit is NOT. Testing matFlags for LIQUID_NUKAGE compiles cleanly and never
 // fires, so L4's goo profile would have been dead with nothing to warn you (DOOM-0011 L4).
-struct FogHit { vec3 hitP; vec3 gnormal; uint matFlags; uint ctrlFlags; }; // L2-L4 read these
+struct FogHit { vec3 hitP; vec3 gnormal; uint matFlags; uint ctrlFlags; };
 
 // DOOM-0011: optical depth for a ray that leaves the outdoor fog layer and never comes
 // back -- the sky backdrop. Closed form, no march. For an exponential layer the integral
