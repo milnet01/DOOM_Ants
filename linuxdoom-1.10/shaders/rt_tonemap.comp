@@ -19,7 +19,7 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 0, binding = 0, rgba16f) uniform image2D rtHdrImage;  // linear radiance, a = !sky
+layout(set = 0, binding = 0, rgba16f) uniform image2D rtHdrImage;  // linear radiance; a: 0 = sky, else the glow gain (>= 1)
 layout(set = 0, binding = 1, rgba8)   uniform image2D rtImage;     // swapchain blit source
 layout(set = 0, binding = 2) uniform sampler2D bloomTex;           // bloomImage[2], quarter-res
 
