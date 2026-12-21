@@ -4273,9 +4273,9 @@ void UploadSeepField(rb_seep_t* f)
     }
 
     // Not R8: normalising the distance against kSeepFalloff would cap what is
-    // representable at 192 units, which floors exp(-d/kSeepFalloff) at 1/e and so
-    // floors skyExposure at ~0.22 -- four times the intended indoor value, on every
-    // sealed room in the game.
+    // representable at kSeepFalloff, which floors exp(-d/kSeepFalloff) at 1/e and so
+    // floors skyExposure at mix(kIndoorFogScale, kSeepMax, 1/e) -- several times the
+    // intended indoor value kIndoorFogScale, on every sealed room in the game.
     CreateSampledImage(w, h, VK_FORMAT_R16G16B16A16_SFLOAT, texels.data(),
                        (VkDeviceSize)w * h * 4 * sizeof(uint16_t),
                        &g.seepImage, &g.seepMemory, &g.seepView);
