@@ -48,9 +48,9 @@ namespace emis {
 
     // Global emissive intensity (radiance) scale. INV-7 tunable. DOOM's emissive
     // textures are small, so at palette brightness (1.0) they subtend too little solid
-    // angle to light a room — they need a high radiance to read as lights. 40 makes
-    // lamps/screens visibly pool light + cast shadows; the shader's per-sample radiance
-    // clamp bounds the near-field. A small bright region (switch) is naturally FAINT
+    // angle to light a room — they need a high radiance to read as lights. This scale
+    // makes lamps and screens visibly pool light and cast shadows; the shader's
+    // per-sample radiance clamp bounds the near-field. A small bright region (switch) is naturally FAINT
     // here: its Le is the bright texels averaged over the whole tile, so a tiny
     // indicator yields a soft glow rather than a full lamp.
     constexpr float kEmissiveScale = 40.0f;
