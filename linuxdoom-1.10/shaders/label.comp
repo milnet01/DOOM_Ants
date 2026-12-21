@@ -68,8 +68,9 @@ void main()
     int  rx = p.x - x0, ry = p.y - y0;
     if (rx >= 0 && ry >= 0 && ry < gh) {
         uint ci = uint(rx) / cw;
-        // Both bounds from the arrays, not the caller (DOOM-0409): count past chars[]
-        // or a glyph past FONT's seven rows per glyph would read out of range. Shipped callers are in
+        // Both bounds are the shader's, not the caller's (DOOM-0409): n is clamped above to
+        // chars[]'s size, whose literal must match chars[12], and a glyph to FONT's length;
+        // past either would read out of range. Shipped callers are in
         // range; this is a debug path, so an unknown glyph just draws nothing.
         if (ci < n) {
             uint inX = uint(rx) % cw;
