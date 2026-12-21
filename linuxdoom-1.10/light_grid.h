@@ -7,7 +7,9 @@
 // either on both sides of any line in the world or contributes zero at it: no light
 // stops at a BSP split (spec INV-1).
 //
-// Pure functions only, so tests/light_grid_test.cpp can check them without the engine.
+// Functions that read no engine state, so tests/light_grid_test.cpp can check them
+// without the engine. BuildDynLists reuses a static scratch buffer between calls, so
+// call it from one thread only.
 // The falloff here mirrors raster_lights.glsl's; shader_mirror_test.cpp holds the
 // constants equal.
 #ifndef LIGHT_GRID_H
