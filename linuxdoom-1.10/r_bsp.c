@@ -478,9 +478,7 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
 	return false;
     sx2--;
 	
-    // Find the first clippost
-    //  that touches the source post
-    //  (adjacent pixels are touching).
+    // Find the first clippost whose last column reaches sx2.
     start = solidsegs;
     while (start->last < sx2)
 	start++;
