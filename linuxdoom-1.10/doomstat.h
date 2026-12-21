@@ -181,7 +181,6 @@ extern  int	leveltime;	// tics in game play for par
 // Disable save/end game?
 extern  boolean	usergame;
 
-//?
 extern  boolean	demoplayback;
 extern  boolean	demorecording;
 
@@ -259,7 +258,6 @@ extern  boolean         precache;
 extern  gamestate_t     wipegamestate;
 
 extern  int             mouseSensitivity;
-//?
 // debug flag to cancel adaptiveness
 extern  boolean         singletics;	
 
@@ -276,7 +274,7 @@ extern int		skyflatnum;
 
 // Netgame stuff (buffers and pointers, i.e. indices).
 
-// This is ???
+// The packet block shared with the network driver; I_InitNetwork allocates it.
 extern  doomcom_t*	doomcom;
 
 // This points inside doomcom.
