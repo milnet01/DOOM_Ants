@@ -204,6 +204,8 @@ EV_DoCeiling
 	// new ceiling thinker
 	ceiling = P_SpawnSectorThinker (sizeof(*ceiling), sec, (actionf_p1) T_MoveCeiling);
 	ceiling->sector = sec;
+	// lowerAndCrush leaves crush false, as vanilla does and demos need: it
+	// stops on a thing without hurting it, then goes on at CEILSPEED/8.
 	ceiling->crush = false;
 	
 	switch(type)
