@@ -165,12 +165,22 @@ class Wad:
         tex = self.textures[name.upper()]
         w, h = tex["w"], tex["h"]
         _check_size("texture " + name.upper(), w, h)
-        idx = bytearray(w * h)                         # transparent gaps stay index 0 (black)
-        for ox, oy, pidx in tex["patches"]:
+        # Every patch is decoded and composited in pure Python, so cap their summed
+        # area before any decode: a crafted texture stacking thousands of large
+        # patches would otherwise run for hours. Vanilla's stay far below this.
+        texels = 0
+        for _ox, _oy, pidx in tex["patches"]:
             if not 0 <= pidx < len(self.pnames):
                 # Negative would pick a patch from the end of PNAMES in Python.
                 raise ValueError("texture %s names patch %d of %d"
                                  % (name.upper(), pidx, len(self.pnames)))
+            pw, ph = struct.unpack_from("<hh", self._lump(self.pnames[pidx]), 0)
+            texels += max(pw, 0) * max(ph, 0)
+        if texels > MAX_SIDE * MAX_SIDE:
+            raise ValueError("texture %s stacks %d patch texels; at most %d"
+                             % (name.upper(), texels, MAX_SIDE * MAX_SIDE))
+        idx = bytearray(w * h)                         # transparent gaps stay index 0 (black)
+        for ox, oy, pidx in tex["patches"]:
             pname = self.pnames[pidx]
             pidxbuf, pmask, pw, ph = self._decode_patch(pname)
             for py in range(ph):
