@@ -42,9 +42,8 @@ void D_AddFile (char *file);
 
 //
 // D_DoomMain()
-// Not a globally visible function, just included for source reference,
-// calls all startup code, parses command line options.
-// If not overrided by user input, calls N_AdvanceDemo.
+// Called by main (i_main.c). Runs all startup code and parses the command
+// line, then starts the game; never returns.
 //
 void D_DoomMain (void);
 
