@@ -13157,26 +13157,10 @@ static double PaceBeforePresent()
     return now - t0;
 }
 
-// DOOM-0074: the per-frame CPU "build" — sky/sprite/weapon billboards, the NEE emitter
-// refill + per-subsector point-light cull, and moving-sector re-height. Split out of
-// RB_Vulkan_Present so it can run BEFORE the top-of-frame fence wait (build-ahead: the
-// CPU prepares the next frame's data while the GPU still renders the current one) in
-// steady-state raster, or after it (serialized) on a traced / mode-changing frame. It
-// writes the active frame-slot copies of g.spriteVbuf / g.lightBuf / g.vbuf and reads
-// live game state (sectors[], sprites). `cprof` gates the CPU profiler sub-timers; the
-// build total lands in g.cpuMs[1].
-//
-// `doReheight` is false only on the traced path, where BuildFrameReheight has already
-// run ahead of the fence (DOOM-0197). Note the consequence for ordering: the re-height
-// then happens BEFORE the emitter rebuild rather than after it, so a switch that changed
-// texture this frame is picked up by BuildStaticEmitterSet on THIS frame instead of the
-// next. One frame earlier, and reading heights that are now current rather than stale --
-// strictly the better order; it is called out because the old comment there says "last
-// frame RB_UpdateMeshHeights saw ...", which is no longer true in RT.
-// DOOM-0082: last frame RB_UpdateMeshHeights saw a switch press/revert (or an animated
-// flat) change a face's live texture; rebuild the static emitter set from the live vertex
-// buffer so a now-lit switch pools light — and stops when it reverts. Cheap and rare (only
-// on an actual texture change). Both views run it before BuildDynamicEmitters.
+// DOOM-0082: since the last refresh, RB_UpdateMeshHeights saw a switch press/revert (or an
+// animated flat) change a face's live texture; rebuild the static emitter set from the live
+// vertex buffer so a now-lit switch pools light — and stops when it reverts. Cheap and rare
+// (only on an actual texture change). Both views run it before BuildDynamicEmitters.
 static void RefreshStaticEmitters()
 {
     if (g.worldEmitDirty && g.vbufShadow)
@@ -13187,6 +13171,18 @@ static void RefreshStaticEmitters()
     }
 }
 
+// DOOM-0074: the per-frame CPU "build" — sky/sprite/weapon billboards, the NEE emitter
+// refill + per-subsector point-light cull, and moving-sector re-height. RB_Vulkan_Present
+// runs it BEFORE the top-of-frame fence wait (build-ahead: the CPU prepares the next
+// frame's data while the GPU still renders the current one) in steady-state raster, or
+// after it (serialized) on a traced / mode-changing frame. It writes the active
+// frame-slot copies of g.spriteVbuf / g.lightBuf / g.vbuf and reads live game state
+// (sectors[], sprites). `cprof` gates the CPU profiler sub-timers; the build total lands
+// in g.cpuMs[1].
+//
+// `doReheight` is false only on the traced path, where BuildFrameReheight has already
+// run ahead of the fence (DOOM-0197). There the re-height runs before the emitter refresh
+// rather than after it, so a texture swap reaches the emitter set this frame, not the next.
 static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
 {
     const double tBuild0 = cprof ? CpuNowMs() : 0.0;
