@@ -32,12 +32,7 @@ rcsid[] __attribute__((used)) = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp 
 #include "m_swap.h"
 
 
-// DOOM-0401: compiled unconditionally. These used to be wrapped in
-// `#ifndef __BIG_ENDIAN__` while m_swap.h declared them under `#ifdef
-// __BIG_ENDIAN__` -- exact complements, so the one configuration that calls
-// them is the one that has no definition to link against. Always building them
-// costs two small functions the linker drops when nothing calls them, and lets
-// m_swap_test hold them to their contract on this machine.
+// Compiled on every host, so m_swap_test can test them (see m_swap.h).
 
 // Swap 16bit, that is, MSB and LSB byte.
 uint16_t SwapSHORT(uint16_t x)

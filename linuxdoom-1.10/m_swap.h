@@ -31,17 +31,9 @@
 
 // Endianess handling.
 // WAD files are stored little endian.
-//
-// DOOM-0401: the declarations and the definitions used to be exact
-// complements -- declared only under __BIG_ENDIAN__, defined only when it was
-// absent -- so a big-endian build could not link, while the false-positive
-// ledger cited big-endian as the reason for keeping these macros at all. They
-// are now declared and defined unconditionally, so they link and can be tested
-// on the little-endian machine that actually builds this.
-//
-// The types are fixed-width for the same reason. `unsigned long` is 64 bits on
-// LP64, so the old 32-bit shift pattern would have swapped the wrong width on
-// exactly the platform the code claimed to serve.
+// SwapSHORT and SwapLONG are declared and defined on every host, so
+// m_swap_test can test them on a little-endian one. Their types are fixed
+// width because `unsigned long` is 64 bits on LP64.
 #include <stdint.h>
 
 uint16_t	SwapSHORT(uint16_t);
