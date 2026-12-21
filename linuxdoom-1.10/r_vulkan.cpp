@@ -5819,8 +5819,8 @@ void CreatePipeline()
     // flashlight shadow map + lightVP (g.shadowDsLayout) that mesh.frag samples for the
     // cast-shadow PCF. sky/wire/overlay/rtWeapon share this layout; only mesh.frag reads
     // set 1, so the raster scene draw and RecordRtOverlay bind g.shadowDs at set 1.
-    // DOOM-0182: set 2 = the HD set. Only the two-target mesh.frag reads it, so only the
-    // raster scene draw binds it.
+    // DOOM-0182: set 2 = the HD set, the same g.hdSetLayout the RT pipeline layout binds at
+    // set 3. Only the two-target mesh.frag reads it, so only the raster scene draw binds it.
     CreateHdSetLayout();
     VkDescriptorSetLayout worldSets[3] = { g.dsLayout, g.shadowDsLayout, g.hdSetLayout };
     VkPipelineLayoutCreateInfo plci = {};
