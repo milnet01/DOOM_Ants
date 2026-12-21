@@ -303,12 +303,8 @@ void D_Display (void)
 
     // see if the border needs to be updated to the screen
     //
-    // DOOM-0402: SCREENWIDTH, not the literal 320. This is the second half of
-    // the stale comparison DOOM-0254 corrected in R_FillBackScreen and did not
-    // carry here: scaledviewwidth counts PHYSICAL columns, so since DOOM-0027's
-    // hi-res buffer it has never equalled 320 and the full-view case stopped
-    // being recognised. It was harmless only because R_DrawViewBorder repeats
-    // the same test correctly and returns, so the branch ran and did nothing.
+    // SCREENWIDTH, not 320: scaledviewwidth counts physical columns
+    // (history: docs/history/game-loop-net.md).
     if (gamestate == GS_LEVEL && !automapactive && scaledviewwidth != SCREENWIDTH)
     {
 	if (menuactive || menuactivestate || !viewactivestate)
@@ -330,12 +326,9 @@ void D_Display (void)
     // M_PAUSE patch draws through a logical-space blitter, so divide the
     // geometry by HIRES (68 is the patch's logical width) (DOOM-0027).
     //
-    // DOOM-0402: through V_DrawPatchAbs, for the reason R_FillBackScreen's
-    // border tiles are. This x is the centre of the VIEW WINDOW in the frame,
-    // so it is already in the buffer's logical space; V_DrawPatch would have
-    // added WIDESCREENDELTA on top and pushed the graphic off centre. Measured
-    // at 854 wide: drawn at physical x 464 against a view centre of 359, at
-    // every screen size. 4:3 is unaffected -- there the delta is zero.
+    // V_DrawPatchAbs, not V_DrawPatch: this x is the view window's centre,
+    // already in the buffer's logical space, so WIDESCREENDELTA must not be
+    // added again (history: docs/history/game-loop-net.md).
     if (paused)
     {
 	if (automapactive)

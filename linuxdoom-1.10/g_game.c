@@ -1371,21 +1371,10 @@ void G_DoCompleted (void)
     wminfo.maxitems = totalitems; 
     wminfo.maxsecret = totalsecret; 
     wminfo.maxfrags = 0; 
-    // DOOM-0401: both par-time tables were indexed with no bound.
-    //
-    // pars is [4][10] and holds episodes 1-3. G_InitNew permits episode 4 on
-    // retail, and this fork WIDENED that: d_main.c promotes an ordinary
-    // doom.wad to retail, where vanilla reached retail only through the
-    // doomu.wad filename. So every Ultimate Doom E4 level except E4M8 -- which
-    // ends the game before this line -- read pars[4][1..9], past the array.
-    //
-    // cpars is [32] and gamemap is NOT clamped above on commercial, so a PWAD
-    // supplying a MAP33 or higher reads past that one. Unreachable from -warp
-    // alone (the level load fails first) but reachable from a WAD, which is
-    // untrusted input.
-    //
-    // id's 1.10 data has no episode-4 par times, so a level outside either
-    // table reports none rather than a fabricated figure.
+    // Both tables are bounds-checked: pars holds episodes 1-3, though retail
+    // reaches episode 4, and a PWAD can supply a commercial map past cpars.
+    // A level outside either table reports no par time (history:
+    // docs/history/game-loop-net.md).
     if ( gamemode == commercial )
 	wminfo.partime = (gamemap >= 1 && gamemap <= NUM_CPARS)
 	    ? 35*cpars[gamemap-1] : 0;
@@ -1677,13 +1666,9 @@ void G_DoSaveGame (void)
     G_SaveGameName (name, sizeof(name), '0' + savegameslot);
     description = savedescription;
 
-    // Use a dedicated heap buffer. Stock linuxdoom parked the savegame inside
-    // the video screen buffer (screens[1]+0x4000), but the four screens are a
-    // single 256000-byte block, leaving only ~175 KiB there - smaller than
-    // SAVEGAMESIZE - so a save overran the screen buffers into the heap and
-    // crashed (worse on 64-bit, where the archived structs are larger). The
-    // load path already uses a heap buffer via M_ReadFile; mirror it.
-    // DOOM-0421: malloc'd, because P_SaveReserve grows it with realloc.
+    // A heap buffer of its own, as the load path's M_ReadFile gives; malloc'd
+    // because P_SaveReserve grows it with realloc (history:
+    // docs/history/game-loop-net.md).
     save_p = savebuffer = malloc (SAVEGAMESIZE);
     if (!savebuffer)
 	I_Error ("G_DoSaveGame: could not allocate the savegame buffer");

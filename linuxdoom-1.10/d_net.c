@@ -108,20 +108,11 @@ int NetbufferSize (void)
 //
 unsigned NetbufferChecksum (void)
 {
-    // DOOM-0256: this used to return 0 under NORMALUNIX -- which every build
-    // this project ships defines -- so both peers computed 0, stored 0, and
-    // HGetPacket's integrity test compared 0 against 0 and passed on anything.
-    //
-    // net_checksum.h sums bytes rather than vanilla's `unsigned` words, which
-    // drops the dependence on word layout and covers the trailing bytes the /4
-    // loop ignored. Read its header before concluding this is cross-endian: the
-    // sum is over netbuffer, which is in HOST order at both ends, so two peers
-    // of different endianness still disagree. Every platform this project ships
-    // is little-endian, and the alternative was no check at all.
-    //
-    // HGetPacket has already established that datalength equals
-    // NetbufferSize(), so every byte read here is one the datagram actually
-    // carried.
+    // net_checksum.h sums the bytes of netbuffer, which is in host order at
+    // both ends, so peers of different endianness disagree; every platform
+    // this project ships is little-endian. HGetPacket has already checked
+    // that datalength equals NetbufferSize(), so every byte read arrived.
+    // History: docs/history/game-loop-net.md.
     return NetDoomdataChecksum (netbuffer, NetbufferSize ());
 }
 
