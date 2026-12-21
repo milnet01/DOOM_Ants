@@ -201,6 +201,9 @@ R_RenderMaskedSegRange
 
 
 
+// Wall edges (topfrac, bottomfrac, pixhigh, pixlow) carry HEIGHTBITS
+// fraction bits: R_StoreWallRange shifts world heights and centeryfrac
+// right by 4, from FRACBITS to HEIGHTBITS. Change that shift with it.
 #define HEIGHTBITS		12
 #define HEIGHTUNIT		(1<<HEIGHTBITS)
 
