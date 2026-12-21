@@ -16,6 +16,8 @@
 //
 // DESCRIPTION:
 //	Printed strings, french translation.
+//	A partial copy of d_englsh.h, kept by hand: dstrings.h says what it
+//	lacks. Its PD_*K key messages reuse the PD_*O ones.
 //
 //-----------------------------------------------------------------------------
 
