@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=817 -->
+<!-- ants-roadmap-id-high-water: DOOM=818 -->
 
 # Roadmap
 
@@ -14039,7 +14039,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0773] **Full review 2 batch 19: false comments and docs in the shaders (traced and rasterised views).**
+- ✅ [DOOM-0773] **Full review 2 batch 19: false comments and docs in the shaders (traced and rasterised views).**
   Review type: Debt, Codebase.
   Batch 19 of 42. 29 findings. Cheap and safe; before refactors move the code.
     - pathtrace.comp:27 — the mode-4 header is out of date. Mode 4 now uses `toneExposeEncode`, which is PBR N… (MEDIUM)
@@ -14059,6 +14059,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (15): pcg_hash.glsl:1, pathtrace.comp:206, svgf_composite.comp:217, mesh.frag:352, mesh.vert:5, bloom_extract_rt.comp:10, rt_tonemap.comp:22, label.comp:71, pt_common.glsl:729, DOOM-0310-fog-density-fields.md:925, DOOM-0345-bloom-ray-traced.md:880, r_vulkan.cpp:13700, ssao.frag:86, composite.frag:38, svgf_composite.comp:3
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 19, local only).
+  Closed 2026-12-21 (batch 19): all 29 fixed, comments and docs only.
+  Misplaced doc blocks moved onto shadeSurface and
+  fetchFogBilinearPlain; stale mode-4 header, goo-tint, push-range,
+  kFogSteps and alpha-meaning comments now match the code; fog-constant,
+  mesh.frag and SVGF case history moved to docs/history/
+  (pathtrace-measurements.md, mesh-shaders.md, svgf-passes.md); specs
+  DOOM-0310, DOOM-0181, DOOM-0170 and DOOM-0345 (INV-6 grep re-anchored,
+  prints 1) amended to the as-built code. Proof: comment-stripped token
+  streams of all 13 edited shaders identical to ed703e9; make, make test
+  and the Windows syntax sweep green. Next-door spec drift filed as
+  DOOM-0818. Ledger: docs/private/full-review-2026-12-17/b19-ledger.json
+  (local only).
   **Layman:** Comments and documents in the shaders (traced and rasterised views) that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
@@ -14716,6 +14728,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** The art tool that derives HD texture maps can be made to run for a very long time by a deliberately broken WAD file.
   Kind: fix.
   Source: found during batch 17 (DOOM-0771), lane C, 2026-12-21.
+
+- 📋 [DOOM-0818] **Four specs still describe fog, SSAO and bloom details the code no longer has.**
+  Next-door drift the batch 19 fixers found but no finding named:
+  - DOOM-0011 spec: still says goo tints (mediumTint = kGooTint · kHellTint); goo adds density only since DOOM-0330.
+  - DOOM-0310 §4.1: the profile-free line shows wisp(p, rippleTime()); marchFog calls wisp(p, wispO1, wispO2). §7: "warm, not warm-through-green" assumes green goo air.
+  - DOOM-0170: Pass B is called three targets; two are built (AMBIENT, DIRECT), and the sector light sits in AMBIENT.
+  - DOOM-0345 §4.3: says the traced extract clamps non-finite values first; bloom_extract_rt.comp clamps after the alpha-gain multiply.
+  **Layman:** Four design documents still describe small details of the fog, shadows and glow that the game no longer does that way; a maintainer reading them would be misled.
+  Kind: doc-fix.
+  Source: found during batch 19 (DOOM-0773) sweep, 2026-12-21.
 
 ## 0.9.0 — What a player meets is correct
 
