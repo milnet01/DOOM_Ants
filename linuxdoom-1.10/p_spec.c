@@ -510,8 +510,8 @@ P_FindMinSurroundingLight
 //
 // P_SpawnSectorThinker
 // Start a sector special: allocate it, link its thinker, claim the sector.
-// Zeroed because Z_Malloc does not zero, and a field a spawn forgot to set
-// was once read as garbage.
+// Zeroed because Z_Malloc does not zero, so a field a spawn does not set
+// reads as 0.
 //
 void*
 P_SpawnSectorThinker
