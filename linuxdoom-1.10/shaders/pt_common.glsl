@@ -373,7 +373,7 @@ const uint VERT_FLAGS  = 9u;    // RB_MESH_* bits (int bits)
 const uint VERT_LIGHT  = 10u;   // sector light, 0..1
 const uint VERT_SECTOR = 11u;   // a sprite or model's Thing subsector (int bits)
 
-// Vertex k (0..2) of the triangle starting at i0: its texel UV, its normal (unnormalised).
+// Vertex k (0..2) of the triangle starting at i0: its texel UV.
 vec2 vertUV(Verts vb, uint i0, uint k)
 {
     uint o = i0 + k * VERT_FLOATS + VERT_UV;
