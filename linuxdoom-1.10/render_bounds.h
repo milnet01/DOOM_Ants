@@ -1,9 +1,10 @@
-// render_bounds.h — DOOM-0382: the two size decisions the software renderer's
-// span and opening arrays rest on.
+// render_bounds.h — bounds the renderers rest on: DOOM-0382's two size decisions
+// for the software renderer's span and opening arrays, and DOOM-0364's eye-height
+// clamp for the 3D views (RenderEyeZ).
 //
-// Both are vanilla overflows that this fork made larger without noticing, so
-// both are about a ratio the original chose for a 320-wide screen and nobody
-// re-derived when the screen grew.
+// The two size decisions are vanilla overflows that this fork made larger
+// without noticing, so both are about a ratio the original chose for a
+// 320-wide screen and nobody re-derived when the screen grew.
 //
 //   * openings[] holds the sprite-clip and masked-texture spans that
 //     R_StoreWallRange (r_segs.c) claims. Vanilla sized it SCREENWIDTH*64 and
@@ -16,8 +17,8 @@
 //     one row past the last valid one -- indexing cachedheight[] past its end
 //     when the view is full height, and ylookup[] below the view otherwise.
 //
-// The decisions are factored out here, rather than left inline in r_plane.c, so
-// tests/render_bounds_test.cpp can hold the boundary cases against them with no
+// The decisions are factored out here, rather than left inline in r_plane.c and
+// r_backend.c, so tests/render_bounds_test.cpp can hold the boundary cases against them with no
 // WAD, no window and no renderer state -- the same reason level_bounds.h,
 // wad_bounds.h, save_bounds.h and net_bounds.h exist.
 #ifndef RENDER_BOUNDS_H
