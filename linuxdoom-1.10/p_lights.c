@@ -35,6 +35,10 @@ rcsid[] __attribute__((used)) = "$Id: p_lights.c,v 1.5 1997/02/03 22:45:11 b1 Ex
 // State.
 #include "r_state.h"
 
+// The light spawners call Z_Malloc, not P_SpawnSectorThinker: a light must
+// not claim specialdata, or no floor or ceiling could move in its sector.
+// Z_Malloc does not zero, so each spawner sets every field.
+
 //
 // FIRELIGHT FLICKER
 //
