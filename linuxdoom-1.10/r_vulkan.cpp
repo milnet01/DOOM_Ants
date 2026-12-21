@@ -1537,6 +1537,7 @@ constexpr uint32_t kSurfaceDetailOn = 1u;   // the lane value the shaders test f
 // says Dynamic, otherwise the row's own. RsRenderSize holds it to its range.
 // A -frameledger run draws at the row's fixed size, so two runs compare the same work
 // (performance.md, the comparison rule); the golden-image modes pin rb_drs off themselves.
+// Dynamic steers by GPU frame time, so with no timestamp pool DrsOn is false.
 static bool DrsOn()
 {
     return rb_drs && !RL_Active() && g.gpuTimerPool;
@@ -1547,7 +1548,6 @@ static int RenderScalePct()
     return DrsOn() ? g.drs.pct : rb_renderscale;
 }
 
-// DOOM-0596: Dynamic needs each frame's GPU time, so it keeps the DOOM-0090 timestamps on.
 // The GPU timer slots (DOOM-0090). Each holds the time stamped as a phase ENDS, so a
 // phase's time is its slot minus the slot before it in frame order. Both paths share the
 // pool with different meanings; profRasterFrame says which one the last timed frame was.
@@ -1564,6 +1564,7 @@ enum TraceTimerSlot : uint32_t {
 };
 static_assert(TS_TRACE_SLOTS == VulkanState::kGpuTimerSlots, "the traced path uses every slot");
 
+// DOOM-0596: Dynamic needs each frame's GPU time, so it keeps the DOOM-0090 timestamps on.
 static bool GpuTimersWanted()
 {
     return (rb_profile || RL_Active() || DrsOn()) && g.gpuTimerPool;
