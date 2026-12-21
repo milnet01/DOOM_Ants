@@ -210,7 +210,7 @@ vec2 hdGx = vec2(0.0), hdGy = vec2(0.0);
 #include "formulas/tonemap_encode.glsl"
 
 // DOOM-0042: self-radiance scale for an HD emissive map (Task 13). Reused from
-// emissive_derive.h:52; re-tune (lower) expected once a real emissive hero lands.
+// emissive_derive.h's kEmissiveScale; re-tune (lower) expected once a real emissive hero lands.
 const float kEmissiveScale = 40.0;
 
 // DOOM-0042: the base HD sample UV for material id `id` at raw-texel coord `hitUV`. Dividing
