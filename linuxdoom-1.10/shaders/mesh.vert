@@ -6,10 +6,9 @@
 // mesh (r_mesh.c, world units: x east, y north, z up) by the camera's
 // view-projection matrix pushed each frame from RB_Vulkan_RenderView.
 //
-// Per-texel materials slice: the texel coords (uv), the surface's texture id
-// (texnum) and its mesh flags are carried flat to the fragment shader, which
-// samples the paletted atlas. The sector light comes along for the bring-up
-// shade term.
+// The texel coords (vUV) interpolate; the texture id (vTexnum) and mesh flags (vFlags)
+// are flat. mesh.frag picks the surface's material image from them. vLight carries the
+// sector light for mesh.frag's sector shade term.
 //
 
 // DOOM-0170 L1a/L1b: the baked GI probes and the raster light grid. The fragment stage
