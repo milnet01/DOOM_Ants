@@ -385,7 +385,8 @@ void P_ZMovement (mobj_t* mo)
 
 //
 // P_SpawnZ
-// Where a thing of this kind starts: hung from the ceiling or on the floor.
+// Where a thing of this kind starts: the ONCEILINGZ or ONFLOORZ marker,
+// not a height. P_SpawnMobj turns the marker into a height.
 //
 static fixed_t P_SpawnZ (mobjinfo_t* info)
 {
