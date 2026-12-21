@@ -46,6 +46,7 @@ L4 from.**
 
 | Loop | Tally | Outcome |
 |---|---|---|
+| **impl-3** (2026-12-21) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0773 to the as-built L4: the goo profile keys on `FogHit.ctrlFlags`, not `matFlags`; goo no longer tints (DOOM-0330), so `mediumTint` is `kHellTint` or 1 where it was `kGooTint · kHellTint` for goo on hell; §5 brought to `pt_common.glsl`. |
 | **impl-2** (2026-11-02) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0536: a cell's distance runs to the nearest point on an opening, roofed air takes `kSunSpill`, and `kSkyShaftStrength` went 0.85 to 0.55. |
 | **impl** (2026-11-02) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0536: the bank's height is graded by `seepT * seepT` instead of switching on the `.g` mask. |
 | **0-split** | — | **Not a review — no reviewer was dispatched.** Extraction of the parent's §4.3/§4.3a–c, with DOOM-0308's verified part-1 findings folded in directly (that bullet is a filed, already-verified list; it was deliberately not re-reviewed). Three incompatible σ statements reconciled to one against the shipped shader; the two superseded statements **deleted, not annotated**. Every constant re-grounded against `pt_common.glsl` at HEAD, which is where the stale-constant findings came from. |
@@ -192,7 +193,7 @@ written down and bounded, not whether it touches the view:
 | term | depends on | why it is allowed |
 |---|---|---|
 | `σ_floor`'s range factor | `t`, the ray's own parameter | bounded contribution is the whole point of the layer (§4.3) — and its *height* factor still depends on `p` alone |
-| the L4 **goo** profile addend | `FogHit.matFlags`, the primary hit | every pixel of a profiled room keys the same way, so the error shows only at a doorway edge (§4.1). Hell is a per-level constant and needs no relaxation |
+| the L4 **goo** profile addend | `FogHit.ctrlFlags`, the primary hit | every pixel of a profiled room keys the same way, so the error shows only at a doorway edge (§4.1). Hell is a per-level constant and needs no relaxation |
 
 **`σ_aerial` has none and must keep none** — that is the pass-3 fix itself. Anything that
 makes the *aerial* layer's `baseZ` or `poolH` depend on the hit reintroduces two clouds at
@@ -208,7 +209,7 @@ part may restate the formula, in whole or in part — §11 records that nothing 
 
 ```
 σ(p, t, τ) = ( ( σ_aerial(p) + σ_floor(p,t) ) · skyExposure(p)     // sky-sourced, §4.2/§4.3/§4.4
-             + Σ_profiles areaDensity(profile) · areaMult(profile) ) // room-sourced, L4 — UNBUILT
+             + Σ_profiles areaDensity(profile) · areaMult(profile) ) // room-sourced, L4
              · wisp(p, τ)                                           // §4.6
              · fogStrengthScale(rb_fog)                              // the `;` dial
 ```
@@ -222,7 +223,7 @@ call passes a different value to each:**
 | `t` | **distance along the view ray** — a property of the *view*, not the world | the march's loop variable |
 | `τ` | **elapsed seconds** — the drift clock | `misc6.x`, via `rippleTime()` |
 | `rb_fog` | the `;` strength level, 1–3 (0 gates the march out entirely) | `misc6.z` |
-| *the primary hit* | whether the **goo** profile applies — **the second of §3's two declared relaxations** | `FogHit.matFlags` |
+| *the primary hit* | whether the **goo** profile applies — **the second of §3's two declared relaxations** | `FogHit.ctrlFlags` |
 | *the level's hell flag* | the hell profile's density — **not hit-keyed**, a frame constant | `misc6.w` |
 
 So σ is fully written `σ(p, t, τ, rb_fog, hit)`. It is spelled `σ(p, t, τ)` above because
@@ -242,14 +243,12 @@ got wrong:
 2. **`skyExposure` gates the sky-sourced terms ONLY — never the area profiles.** §4.4
    derives why, and it is the load-bearing rule of the whole section.
 3. **The profile term is a sum over profiles**, each with its own `areaDensity`, because
-   goo takes the compile-time `const` **`kAreaDensity`** (start `0.0020`) while hell takes
+   goo takes the compile-time `const` **`kAreaDensity`** while hell takes
    the per-level runtime value on **`misc6.w`**, and a goo room *on* a hell level must get
    both. `areaMult` is the per-profile weight and `mediumTint` the medium's scattering
    colour; **profile *selection* — which room is goo, which level is hell, and both
    per-profile values of `areaMult` and `mediumTint` — is DOOM-0011 §4.5's, not this part's.** This part owns
-   only where the resulting density attaches. None of `kAreaDensity`, `areaMult` or
-   `mediumTint` exists in the tree today (`rg kAreaDensity linuxdoom-1.10/` → no match);
-   L4 declares them.
+   only where the resulting density attaches.
 4. **`wisp` and the dial multiply the whole medium**, so goo and hell billow too and the
    dial thins everything uniformly.
 
@@ -257,11 +256,10 @@ got wrong:
 be left to infer that.** DOOM-0011 §4.5 keys the goo profile on the **primary hit** — "the
 room reads goo-foggy when you are looking at or across the goo", blind to goo behind you
 or around a corner, an accepted v1 approximation (Q3). So **the goo profile's** `areaMult`
-is evaluated **once per pixel from `FogHit.matFlags`**, not per march sample.
+is evaluated **once per pixel from `FogHit.ctrlFlags`**, not per march sample. That is the hit's
+`MatCtrl` flags word, which holds `LIQUID_NUKAGE`; the per-vertex `matFlags` do not.
 **Hell is not hit-keyed at all** — it is a per-*level* flag whose density rides `misc6.w`,
-so it is a frame constant and raises none of this. `pathtrace.comp`'s `FogHit`
-comment already reserves those fields for exactly this ("the primary-hit fields later
-layers (L2-L4) read for height pooling / area profiles"). §3's rule — density at a point
+so it is a frame constant and raises none of this. §3's rule — density at a point
 must not depend on what the ray hits — is therefore **relaxed for this addend, in the same
 declared way §4.3 relaxes it for the floor layer's `t`**, and INV-9 records the carve-out.
 
@@ -275,9 +273,9 @@ half the screen keys goo and half does not, which is the artefact Q3's per-secto
 buffer would remove. **Judge it on hardware at L4; do not silently upgrade it to
 per-sample, which costs a material lookup per march step.**
 
-**With L4 unshipped the profile sum is empty, and the expression above is then
-algebraically equal to the shipped line** — not an approximation of it, though not
-bit-identical either, which the next paragraph is entirely about. The shipped line, in `marchFog`:
+**With no profile applying the profile sum is empty, and the expression above is then
+algebraically equal to the profile-free line** — not an approximation of it, though not
+bit-identical either, which the next paragraph is entirely about. The profile-free line:
 
 ```glsl
 float sigma = (fogDensity(p, baseZ, poolH) + floorFogDensity(p, baseZ, t))
@@ -879,16 +877,13 @@ tints the same as a sunlit one, which is what a coloured medium does.
 
 Consequently: earth-side
 maps sit in the clear profile and read SH2 near-white (the default and the majority of
-play); hell levels take `kHellTint` for the same wisps lit red/ember; goo rooms take
-`kGooTint`; and emitter-lit fog is already coloured by construction, giving a warm core
+play); hell levels take `kHellTint` for the same wisps lit red/ember; goo rooms add
+density but no tint, since a tint keyed on the primary hit turned a pool's whole march
+green; and emitter-lit fog is already coloured by construction, giving a warm core
 against a near-white surround — exactly the SH2 street-lamp look.
 
-**A goo room ON a hell level takes both profiles, and the two quantities combine
-differently — get this backwards and the room reads wrong in one of two ways.** The
-**densities add** (that is why §4.1's profile term is a *sum*) while the **tints
-multiply**: `mediumTint = kGooTint · kHellTint` (DOOM-0011 §4.5 owns the rule; it is
-restated here only because §2 gives this part the fog's colour and an implementer reading
-the bullets above would otherwise apply `kGooTint` alone and lose the hell cast).
+**A goo room ON a hell level takes both profiles.** The **densities add** (that is why
+§4.1's profile term is a *sum*), and `mediumTint` is `kHellTint`, since goo adds no tint.
 
 **Two obligations this hands to part 3, neither of which the sky closed form carries
 today.** Sky pixels never march, so unless part 3 acts, a hell level will put hell-tinted
@@ -901,7 +896,7 @@ backdrop *is* a sky term. Recorded as Q32 (§10) rather than assumed, because th
 — declaring the hell profile march-only and accepting the seam — is a legitimate call the
 user may prefer once they see it.
 
-`kSkyShaftStrength` ships at **0.85** (from 1.0), answering the user's *"it can be slightly
+`kSkyShaftStrength` sits below 1.0 (§4.4 holds its value), answering the user's *"it can be slightly
 darker though — it is quite bright when outside."* It is the right knob because it scales
 in-scatter **brightness** alone; how much the fog *hides* is `kFogBaseDensity`'s job, and
 the wisps are a multiplier on density, so lowering density flattens the billows along with
@@ -922,7 +917,7 @@ wisps present (Q17).
 | noise volume | `64³` single-channel, `REPEAT`, trilinear | **generated at startup, never shipped as an asset** |
 | `misc6.x` | ripple/wisp time (bit-cast float) | shared with DOOM-0183 — must stay written unconditionally |
 | `misc6.z` | `rb_fog` strength 0..3 | 0 gates the whole march out |
-| `misc6.w` | **hell-haze density (bit-cast float) — reserved `0` until L4** | already allocated; L4 needs no new lane |
+| `misc6.w` | hell-haze density (bit-cast float); `0` on non-hell levels | the hell profile's density (§4.1) |
 | `pc.fogFloorZ` | pad word 1 (bit-cast float) | the level's fog altitude |
 | `pc.wispAngle` | pad word 2 (bit-cast float) | per-level drift heading |
 
@@ -941,14 +936,14 @@ wisps present (Q17).
 | `kIndoorSkyLight` | 0.45 | DOOM-0292; the seep's *second* consumer |
 | `kFloorFogDensity` / `Pool` / `Range` | 0.010 / 24.0 / 256.0 | the floor layer |
 | `kFogColor` | (0.55, 0.56, 0.56) | linear radiance, near-white |
-| `kSkyShaftStrength` | 0.85 | in-scatter brightness only |
+| `kSkyShaftStrength` | 0.55 | in-scatter brightness only |
 | `kWispAmp` / `kWispWeight2` | 1.0 / 0.7 | amplitude bounds density to 0×..2× |
 | `kWispFreq1` / `kWispFreq2` | 1/192 / `2.5 ·` that | 1/512 was tried and read as no structure |
 | `kWispVel1` / `kWispVel2` | `15·(8,3,1)` / `−kWispVel1` | ‖v‖ ≈ 129 u/s; zero net wind |
 | `kWispOffset2` | (17.3, 5.1, 23.7) | decorrelates the octaves at the origin |
 | `kWispSquashZ` / `kWispTexels` | 2.5 / 64.0 | wide-and-shallow banks; volume edge |
-| `kGooTint` / `kHellTint` | (0.35,0.85,0.30) / (0.90,0.35,0.30) | **declared, unread until L4** |
-| `kAreaDensity` | **0.0020 (first guess) — DOES NOT EXIST YET** | goo's profile density; L4 declares it. Hell's equivalent is runtime, on `misc6.w`. Per-profile `areaMult` and `mediumTint` values are DOOM-0011 §4.5's |
+| `kGooTint` / `kHellTint` | (0.35,0.85,0.30) / (0.90,0.35,0.30) | `kHellTint` is a hell level's `mediumTint`; `kGooTint` is declared and unread (§4.6) |
+| `kAreaDensity` | 0.0020 (first guess) | goo's profile density. Hell's equivalent is runtime, on `misc6.w`. Per-profile `areaMult` and `mediumTint` values are DOOM-0011 §4.5's |
 | `RB_SEEP_CELL0` / `RB_SEEP_MAXDIM` | 64.0f / 256 | `r_mesh.c`; the cell **doubles** until it fits |
 | `RB_SEEP_FALLOFF` / `RB_SEEP_DMAX` | 384.0f / `8×` that | `r_mesh.h`; mirrors of the GLSL pair |
 
@@ -958,7 +953,6 @@ wisps present (Q17).
 ```
 rg -no '^\s*(const\s+\S+|#define)\s+(kFog\w*|kWisp\w*|kSeep\w*|kFloorFog\w*|kIndoorFog\w*|kIndoorSky\w*|kSky\w*|kTorch\w*|kEyeAbove\w*|kGooTint|kHellTint|kAreaDensity|dMax|RB_SEEP\w*)' linuxdoom-1.10/ \
   | sed 's/.*[[:space:]]//' | sort -u
-→ 38 constants
 ```
 
 **Two things this command got wrong before, both worth keeping as warnings because each
@@ -975,13 +969,13 @@ looked like it was working:**
    **When adding a fog constant under a new prefix, widen the pattern in the same edit**,
    or this check goes quietly stale again.
 
-**31 of the 38 are tabled; the seven excluded are named, so the diff runs in both
+**Every name it prints is tabled above or excluded here by name, so the diff runs in both
 directions.** Part 2's: `kFogAnisotropy` (the Henyey–Greenstein phase term),
 `kFogLightsPerCell`, `kSkyAmbientFrac` (the sky's ambient/directional split) and
 `kTorchShaftStrength` / `kTorchSoftR2`. Part 3's: `kFogSkyDist` (the sky closed form's
 finite extent) and `kFogDepthSigma` (the denoiser's depth weight, in
-`svgf_composite.comp`). `kAreaDensity` is in the alternation deliberately though it does
-not exist yet, so the count moves to 39 the moment L4 declares it.
+`svgf_composite.comp`). And `RB_SEEP_MAX_SECTOR_PORTALS` (`seep_index.h`), the seep flood's
+per-sector portal cap: a level-load bound, not a fog constant.
 
 ## 6. Performance budget
 
