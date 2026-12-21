@@ -1,12 +1,10 @@
 // device_pick.h — DOOM-0225: which Vulkan device the 3D renderer opens.
 //
-// The renderer needs a device that can draw to the window and that has the
-// four descriptor-indexing features its bindless materials use. The picker
-// used to take the first device that could present and then abort if that one
-// lacked the features, even when another device on the same machine had both.
-// RB_VulkanProbe already judged the tiers on "present and bindless", so the
-// menu could offer Solid on a machine where the picker then chose the wrong
-// card.
+// The renderer needs a device that can draw to the window and that passes
+// DeviceCanRun3D (r_vulkan.cpp). RB_VulkanProbe offers the 3D tiers when any
+// device passes DeviceCanRun3D, whether or not it can present, so the picker
+// must not stop at the first device that can present: that one may lack the
+// features another device has.
 //
 // The rule is here, not inline in r_vulkan.cpp, so tests/device_pick_test.cpp
 // can hold it against multi-GPU cases no development machine has.
@@ -17,8 +15,8 @@
 typedef struct
 {
     unsigned char	present;	// has a queue family that can draw to the window
-    unsigned char	bindless;	// has the four descriptor-indexing features
-    unsigned char	rt;		// advertises the ray-tracing extensions
+    unsigned char	bindless;	// passes DeviceCanRun3D: every feature the 3D renderer needs
+    unsigned char	rt;		// passes DeviceHasRT: the ray-tracing extensions and their features
 } rb_devcaps_t;
 
 // The index of the device to open, or -1 when none can present.
