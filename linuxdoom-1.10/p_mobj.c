@@ -443,6 +443,7 @@ P_NightmareRespawn (mobj_t* mobj)
     if (mthing->options & MTF_AMBUSH)
 	mo->flags |= MF_AMBUSH;
 
+    // P_CheckMissileRange holds its fire until A_Chase counts this down to 0.
     mo->reactiontime = 18;
 	
     // remove the old monster,
@@ -546,6 +547,8 @@ P_SpawnMobj
     mobj->flags = info->flags;
     mobj->health = info->spawnhealth;
 
+    // On nightmare a monster has no reaction delay before its first missile
+    // attack (P_CheckMissileRange).
     if (gameskill != sk_nightmare)
 	mobj->reactiontime = info->reactiontime;
     
@@ -776,7 +779,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
     fixed_t		y;
     fixed_t		z;
 		
-    // count deathmatch start positions
+    // type 11 is a deathmatch start: keep it for G_DeathMatchSpawnPlayer
     if (mthing->type == 11)
     {
 	if (deathmatch_p < &deathmatchstarts[MAX_DM_STARTS])
@@ -849,6 +852,8 @@ void P_SpawnMapThing (mapthing_t* mthing)
     mobj = P_SpawnMobj (x,y,z, i);
     mobj->spawnpoint = *mthing;
 
+    // Start at a random tic of the first state, so placed things do not
+    // animate in step. One P_Random: moving it desyncs demos.
     if (mobj->tics > 0)
 	mobj->tics = 1 + (P_Random () % mobj->tics);
     if (mobj->flags & MF_COUNTKILL)
