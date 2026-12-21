@@ -304,6 +304,9 @@ void R_RenderSegLoop (void)
 	    if (index >=  MAXLIGHTSCALE )
 		index = MAXLIGHTSCALE-1;
 
+	    // Under a fixed colormap R_StoreWallRange leaves walllights alone,
+	    // so it still points at R_SetupFrame's scalelightfixed, every
+	    // entry of which is fixedcolormap.
 	    dc_colormap = walllights[index];
 	    dc_x = rw_x;
 	    dc_iscale = 0xffffffffu / (unsigned)rw_scale;
