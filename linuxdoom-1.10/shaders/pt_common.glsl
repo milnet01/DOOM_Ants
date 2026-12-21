@@ -86,18 +86,10 @@ const float kSkyAmbientFrac  = 0.65;             // DOOM-0011 L2: how much of th
                                  // AMBIENT (reaches air the sun cannot) vs DIRECTIONAL (only air with
                                  // an unoccluded sun ray). The two shares sum to 1, so the total energy
                                  // is L1c's and only its DISTRIBUTION changes; at 1.0 this term is
-                                 // exactly L1c's flat ambient again, which is the falsifier.
-                                 // Why not 0.0, which is what the plan's L2 sketch specified: a pure
-                                 // directional term makes every sample the sun cannot see BLACK, and
-                                 // indoors no sample can, so the whole Silent Hill haze the user signed
-                                 // off on 2026-07-30 vanishes. Measured at the E1M1 spawn: mean frame
-                                 // brightness fell 60.6 -> 17.9 (a 3.4x darkening) and the fog was
-                                 // simply gone. The plan's "it must REPLACE or the sky is counted
-                                 // twice" is sound about energy and wrong about the sky: it models the
-                                 // sky as a sun DISC, while the art direction is an OVERCAST dome that
-                                 // lights fog from every direction at once. Splitting the same energy
-                                 // keeps both -- shadowed air stays milky, sunlit air gains the shaft,
-                                 // and the beam reads as CONTRAST rather than as black-vs-white.
+                                 // exactly L1c's flat ambient again.
+                                 // Not 0.0: a pure directional term makes every sample the sun cannot
+                                 // see black, and indoors no sample can, so the indoor haze vanishes
+                                 // (docs/history/pathtrace-measurements.md).
                                  // Raise toward 1.0 for flatter, more overcast air; lower toward 0.0
                                  // for a hard-edged clear-sky beam.
 const vec3  kSunDir          = normalize(vec3(0.30, 0.30, 1.0)); // world; +z is up (floor = hitP.z). L2.
@@ -133,23 +125,13 @@ const float kSkyShaftStrength   = 0.55;          // sky in-scatter gain (L1/L2).
                                  // It must be applied by every in-scatter site, the closed-form
                                  // sky branches included, or the seam where sky meets wall shows
                                  // two different fog brightnesses.
-// DOOM-0011 L3: static-emitter in-scatter gain. The plan carried 1.0 as a placeholder;
-// this is what the arithmetic gives once the buffer's units are settled.
-//
-// SET AGAINST THE MEDIAN LIGHT, NOT THE BRIGHTEST -- and that was learned the expensive
-// way. The bake stores radiant INTENSITY (Le x emitting area), and on E1M1 those run
-// 0 .. 7987 median .. 83741: one lava-lit cluster is seventeen times a typical wall panel.
-// Tuning against the maximum put the whole feature at the measurement noise floor (an A/B
-// against the same build with this constant at 0 scored MAE 0.001/255 -- i.e. nothing) and
-// a 1000x gain then proved the term was wired all along, just invisible on every ordinary
-// light in the map. The median is the number a player sees.
-//
-// So: peak at the lamp = intensity/kTorchSoftR2 = 7.8 for a median light, times the phase
-// (1.0 isotropic, 3.9 looking into it). The constant is 0.55 / (7.8 * 1.5), which put that
-// peak at about 4x the sky's indoor in-scatter floor (kSkyAmbientFrac * kIndoorSkyLight *
-// kFogColor * kSkyShaftStrength) when kSkyShaftStrength was 0.85: a floor of 0.137. At 0.55
-// (DOOM-0536) the floor is about 0.089, so the peak is about 6x it. It was left there: the
-// user asked for dimmer sky fog, not dimmer torches.
+// DOOM-0011 L3: static-emitter in-scatter gain, set against the MEDIAN light, not the
+// brightest. The bake stores radiant INTENSITY (Le x emitting area), and a lava-lit cluster
+// can run many times a typical wall panel, so a gain tuned to the brightest leaves every
+// ordinary light invisible. At a median lamp the peak is intensity/kTorchSoftR2 times the
+// phase; this constant puts it several times above the sky's indoor in-scatter floor
+// (kSkyAmbientFrac * kIndoorSkyLight * kFogColor * kSkyShaftStrength). The measurements are
+// in docs/history/pathtrace-measurements.md.
 const float kTorchShaftStrength = 0.047;
 // DOOM-0011 L3: local lights in the fog. The three constants below are the SHAPE of a
 // torch's glow; the LIST of torches reaching a given cell of air is baked at level load
@@ -201,25 +183,19 @@ const float kWispWeight2 = 0.7;    // octave-2 weight: CHOSEN, not SH2-derived
 // the eye, would have to pay for.
 const float kWispFreq1   = 1.0/192.0;          // one texel spans 192 world units
 const float kWispFreq2   = 2.5 * kWispFreq1;   // finer octave
-// DOOM-0300, and both halves of it are measurements rather than taste.
+// DOOM-0300: matched to a capture of Silent Hill 2's fog.
 //
-// SPEED. Silent Hill 2's fog was captured in PCSX2 (two scenes, the forest path) and its
-// frame-to-frame change measured after a 12 px Gaussian blur, so grain could not flatter
-// it: 82-84 % of the life in that fog is large-scale billowing, and it restructures
-// completely in under ~2.2 s. Ours drifted 8 units/s across a 192-unit noise cell, so one
-// cell took 24 s -- an order of magnitude too slow. The modulation was always there (the
-// wisps swing the torch glow ~12.5 %), it just arrived far too slowly to read as weather,
-// which is why the glow looked like a painted patch over fog that was moving. 15x puts one
-// cell at ~1.5 s. Free: these are constants inside a lookup already being sampled.
+// SPEED. That fog is mostly large-scale billowing and restructures completely in about two
+// seconds, so one noise cell should pass in about that time; slower reads as a painted
+// patch, not weather. Free: these are constants inside a lookup already being sampled.
 //
-// DIRECTION. The same capture found SH2's fog does NOT translate -- a +/-12 px best-shift
-// search over consecutive frames explained 0 % of the change in one scene and 1 % in the
-// other. There is no wind; it dissipates and reforms where it stands. So the two octaves
-// are EXACTLY opposed, and their sum is identically zero -- at any speed, and under any
-// rotation, which is what lets DOOM-0300's per-level heading be applied safely. What the
-// eye sees is the beat between two counter-moving patterns of different frequency, and a
-// beat has no direction to follow. Rolling the two vectors independently would break the
-// cancellation and reintroduce exactly the net wind the reference does not have.
+// DIRECTION. That fog does not translate: it dissipates and reforms where it stands. So the
+// two octaves are EXACTLY opposed, and their sum is identically zero -- at any speed, and
+// under any rotation, which is what lets DOOM-0300's per-level heading be applied safely.
+// What the eye sees is the beat between two counter-moving patterns of different frequency,
+// and a beat has no direction to follow. Rolling the two vectors independently would break
+// the cancellation and reintroduce the net wind the reference does not have.
+// The measurements are in docs/history/pathtrace-measurements.md.
 const vec3  kWispVel1    = 15.0 * vec3(8.0, 3.0, 1.0); // world units/sec, INSIDE the freq scale
 const vec3  kWispVel2    = -kWispVel1;                 // opposed EXACTLY -- zero net wind
 const vec3  kWispOffset2 = vec3(17.3, 5.1, 23.7); // decorrelates the octaves at t=0 and p=0
@@ -240,24 +216,15 @@ const float kWispTexels  = 64.0;               // the noise volume's edge, in te
 // (r_mesh.c's RB_BuildSeepField; a straight line cannot tell a room with a window
 // from a sealed room sharing that wall). kIndoorFogScale stays the floor it decays
 // to, and must stay > 0: L3's torch shafts need a medium in roofed air to light.
-// DOOM-0281 re-tune (2026-07-27), after the re-flood shipped and the fog still did not
-// read as coming in. The mechanism was firing -- the play log shows the field going
-// 835 -> 715 sealed cells as walls opened -- so the fault was entirely in these two
-// numbers, and both were wrong in the same direction:
+// kSeepMax below 1 leaves a slight lip at an opening (a room is still not a
+// courtyard); lower values put a density step at every threshold, so the fog visibly drops
+// as it crosses instead of seeping through. kSeepFalloff sets how deep into a room the grade
+// reaches; too short and a player standing back in a room sees no seep. The measurements
+// are in docs/history/pathtrace-measurements.md.
 //
-//   kSeepMax 0.5 put a 2x density STEP at every threshold. Air standing in a doorway
-//   is outdoor air; capping it at half the outdoor density means fog visibly halves
-//   the instant it crosses the opening, which is the opposite of seeping through it.
-//   0.9 leaves a slight lip (a room is still not a courtyard) without the cliff.
-//
-//   kSeepFalloff 192 killed the grade within two door-widths: 21% of outdoor density
-//   at 192 units in, 11% at 384, indistinguishable from a sealed room by ~600. A
-//   player standing back in a room -- which is where players stand -- saw nothing.
-//
-// INV-12 is untouched, and by construction rather than by luck: dMax below is defined
-// as 8 x kSeepFalloff, so the sealed/unreachable sentinel scales with the falloff and
-// a sealed room stays exactly 8 e-folds out, i.e. at the kIndoorFogScale floor,
-// whatever this number becomes.
+// INV-12 holds by construction: dMax below is 8 x kSeepFalloff, so the sealed/unreachable
+// sentinel scales with the falloff and a sealed room stays exactly 8 e-folds out, i.e. at
+// the kIndoorFogScale floor, whatever this number becomes.
 const float kSeepMax     = 0.9;               // density multiplier right at an opening
 const float kSeepFalloff = 384.0;             // world units; e-fold inward from it
 const float kSunSpill    = 0.8;               // DOOM-0536: share of the sun's light that
