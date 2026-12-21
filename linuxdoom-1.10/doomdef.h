@@ -298,6 +298,8 @@ typedef enum
 #define KEY_RCTRL	(0x80+0x1d)
 #define KEY_RALT	(0x80+0x38)
 
+// xlatekey in i_video.c sends KEY_RALT for both Alt keys, so no binding can
+// tell left Alt from right.
 #define KEY_LALT	KEY_RALT
 
 
