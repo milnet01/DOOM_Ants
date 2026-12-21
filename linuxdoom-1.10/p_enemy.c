@@ -1542,10 +1542,11 @@ void A_VileAttack (mobj_t* actor)
 
 
 //
-// Mancubus attack,
-// firing three missiles (bruisers)
-// in three different directions?
-// Doesn't look like it. 
+// Mancubus attack: A_FatAttack1, 2 and 3 each fire two missiles.
+// P_SpawnMissile aims from the positions and ignores the shooter's angle,
+// so turning actor->angle turns only the Mancubus; a shot is turned by its
+// own mo->angle and P_MissileMomFromAngle. The volleys: straight and
+// FATSPREAD left, straight and 2*FATSPREAD right, FATSPREAD/2 either side.
 //
 #define	FATSPREAD	(ANG90/8)
 
@@ -1564,7 +1565,7 @@ void A_FatAttack1 (mobj_t* actor)
 	return;
 
     A_FaceTarget (actor);
-    // Change direction  to ...
+    // turns only the Mancubus, not the next shot
     actor->angle += FATSPREAD;
     P_SpawnMissile (actor, actor->target, MT_FATSHOT);
 
@@ -1581,7 +1582,7 @@ void A_FatAttack2 (mobj_t* actor)
 	return;
 
     A_FaceTarget (actor);
-    // Now here choose opposite deviation.
+    // turns only the Mancubus, not the next shot
     actor->angle -= FATSPREAD;
     P_SpawnMissile (actor, actor->target, MT_FATSHOT);
 
