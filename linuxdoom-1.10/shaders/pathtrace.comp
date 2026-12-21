@@ -3,9 +3,9 @@
 // DOOM-0009 path tracer: the camera megakernel.
 //
 // A compute megakernel that casts one primary ray per pixel against the level
-// TLAS via VK_KHR_ray_query. Modes 1-4 write a debug image, mode 5 sums into
-// accumImg and mode 6 writes the denoiser's G-buffer. Modes 1-4 are the `~` debug views, mode 5 the
-// headless -rtverify path and mode 6 the denoised view play uses (and its SVGF feed):
+// TLAS via VK_KHR_ray_query. Modes 1-4 are the `~` debug views and write a debug
+// image; mode 5, the headless -rtverify path, sums into accumImg; mode 6, the
+// denoised view play uses, writes the denoiser's (SVGF) G-buffer:
 //
 //   mode 1  INTERSECTION  — traversal + camera sanity. On a hit, colour by the
 //                           surface normal (n*0.5+0.5); on a miss, a dark sky.
@@ -24,12 +24,12 @@
 //                           sector lightlevel. The honest "albedo recovered +
 //                           sector-light seed" view; real NEE direct lighting
 //                           replaces the flat sector-light term in step 3c.
-//   mode 4  NEE DIRECT    — build step 3c: linear albedo + the surface's own
-//                           emission, plus direct light estimated by shadow-
-//                           sampling the step-3b emitter list (hard ray-traced
-//                           shadows), a flat sky ambient standing in for the
-//                           step-4 GI bake, Reinhard-tonemapped. The first lit
-//                           image: lamps/screens/slime/lit switches cast light.
+//   mode 4  NEE DIRECT    — the lit image at full resolution, with mode 6's
+//                           surface and lighting terms: shadeSurface's emission
+//                           and NEE direct light (hard ray-traced shadows), the
+//                           baked GI probes floored by the sector-light ambient
+//                           (primaryHitAddTerms), the HD emissive and the fog
+//                           march, tonemapped by toneExposeEncode.
 //   mode 5  VERIFY        — INV-6: sums direct-only radiance into accumImg for the
 //                           host's rel-MSE / white-furnace check (RB_RtVerify).
 //   mode 6  DENOISED      — the play path: writes the SVGF G-buffer the denoiser
