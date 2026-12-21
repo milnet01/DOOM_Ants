@@ -472,10 +472,15 @@ fixed_t R_ScaleFromGlobalAngle (angle_t visangle)
     num = FixedMul(projection,sineb)<<detailshift;
     den = FixedMul(rw_distance,sinea);
 
+    // scale is pixels per map unit at this angle. den <= num>>16 means a
+    // scale of 65536 or more, past what 16.16 holds: take the near cap.
     if (den > num>>16)
     {
 	scale = FixedDiv (num, den);
 
+	// id's clamps: 64*FRACUNIT for the nearest walls, 256 (1/256) for the
+	// farthest. Both are in pixels, so a larger projection reaches each at a
+	// greater distance.
 	if (scale > 64*FRACUNIT)
 	    scale = 64*FRACUNIT;
 	else if (scale < 256)
