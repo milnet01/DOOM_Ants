@@ -2101,8 +2101,10 @@ void G_TimeDemo (char* name)
 = 
 = G_CheckDemoStatus 
 = 
-= Called after a death or level completion to allow demos to be cleaned up 
-= Returns true if a new demo loop action will take place 
+= Ends the demo in progress. Playback returns to the demo loop, or quits for
+= a single demo; -timedemo and a recording end the program through I_Error,
+= so code after a call runs only when playback ended or no demo was running.
+= Returns true when playback ended.
 =================== 
 */ 
  
@@ -2153,6 +2155,7 @@ boolean G_CheckDemoStatus (void)
 	if (!written)
 	    I_Error ("Demo %s could not be written", demoname);
 	D_LedgerFinish ();	// a finished recording, not a crash, as for -timedemo
+	// Success exits here too: I_Error ends the program and never returns.
 	I_Error ("Demo %s recorded",demoname); 
     } 
 	 
