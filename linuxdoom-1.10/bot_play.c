@@ -47,7 +47,7 @@ extern fixed_t	sidemove[2];
 #define BOT_STUCK_TICS		20
 #define BOT_BLOCK_TICS		350		// how long a way that stuck it stays closed
 #define BOT_MAX_SECTORS		4096
-#define BOT_MAX_LINES		16384
+#define BOT_MAX_LINES		16384		// lines past this are never closed: a bot stuck on its way to one keeps pushing
 #define BOT_WALL_MARGIN		72.0		// walks no nearer a wall than this if it can
 #define BOT_WALL_FILLS		110.0		// a wall this near fills the screen
 #define BOT_FIGHT_ANGLE		(BOT_ANG1 * 15)	// the centre third of the picture, either way
