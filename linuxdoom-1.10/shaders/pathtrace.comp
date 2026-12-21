@@ -157,6 +157,8 @@ layout(set = 1, binding = 2) uniform sampler2D materialTex[];
 // hdLod is the isotropic cone width (DOOM-0597's lobe widening reads it). hdTexLod is what the
 // maps read: hdLod widened by 1/sqrt(|cos|), the geometric mean of the footprint's two axes,
 // so a grazing floor is not under-filtered (DOOM-0598; Vestige review 2026-11-10).
+// primaryHitSurface sets hdLod, hdTexLod, hdGx and hdGy for each primary hit; every HD_TEX
+// and HD_HEIGHT after it reads that hit's footprint.
 float hdLod = 0.0;
 float hdTexLod = 0.0;
 float hdPixelAngle = 0.0;     // one pixel's view angle, near enough, in radians
