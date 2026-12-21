@@ -255,7 +255,7 @@ typedef struct mobj_s
     int			health;
 
     // Movement direction, movement generation (zig-zagging).
-    int			movedir;	// 0-7
+    int			movedir;	// a dirtype_t (p_enemy.c): a compass eighth or DI_NODIR
     int			movecount;	// A_Chase picks a new dir when it drops below 0
 
     // Thing being chased/attacked (or NULL),
