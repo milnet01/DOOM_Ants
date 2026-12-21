@@ -14192,7 +14192,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0777] **Full review 2 batch 23: false comments and docs in the game loop, netgame and startup.**
+- ✅ [DOOM-0777] **Full review 2 batch 23: false comments and docs in the game loop, netgame and startup.**
   Review type: Debt, Codebase.
   Batch 23 of 42. 18 findings. Cheap and safe; before refactors move the code.
     - g_game.c:2190 — A successful recording ends through `I_Error`, so `G_CheckDemoStatus` never returns …
@@ -14212,6 +14212,15 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (4): d_french.h:114, DOOM-0431-bench-harness.md:3, g_game.c:898, d_main.c:398
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 23, local only).
+  Closed 2026-12-21 (batch 23): all 18 findings fixed as comment and doc
+  edits, one commit each, no code token changed (token compare identical
+  on 17 files; make -B 0 warnings; make test all passed; Windows syntax
+  check passed). R559's copied m_bbox.c id strings keep their text and
+  gain a comment, since writing new ones would invent a record. C128:
+  the DOOM-0431 spec's Status now says it is parked. The sweep also
+  fixed d_main.h's D_DoomMain comment, which made the same false "not
+  globally visible" claim as R380. History moved to
+  docs/history/game-loop-net.md and core-headers.md.
   **Layman:** Comments and documents in the game loop, netgame and startup that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
