@@ -772,6 +772,7 @@ void A_BFGSpray (mobj_t* mo)
 	return;
 	
     // offset angles from its attack angle
+    // The ray count is its own number, not BFGCELLS.
     for (i=0 ; i<40 ; i++)
     {
 	an = mo->angle - ANG90/2 + ANG90/40*i;
