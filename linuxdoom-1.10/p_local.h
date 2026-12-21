@@ -115,7 +115,8 @@ void	P_PlayerThink (player_t* player);
 #define ONFLOORZ		MININT
 #define ONCEILINGZ		MAXINT
 
-// Time interval for item respawning.
+// Length of the item respawn queue. It must be a power of two: the queue
+// indices wrap by masking with ITEMQUESIZE-1.
 #define ITEMQUESIZE		128
 
 extern mapthing_t	itemrespawnque[ITEMQUESIZE];
