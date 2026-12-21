@@ -139,8 +139,9 @@ int rb_image_downscale_max(rb_image_t* img, int max_edge) {
         for (int x = 0; x < nw; x++) {
             int sx0 = (int)((double)x     * img->w / nw);
             int sx1 = (int)((double)(x+1) * img->w / nw); if (sx1 <= sx0) sx1 = sx0 + 1;
-            // DOOM-0229: 64-bit sums. One output texel can cover more than
-            // 2^24 source texels, and 255 of those overflow 32 bits.
+            // DOOM-0229: 64-bit sums, so no source size can overflow them. A
+            // 32-bit sum overflows once one output texel covers more than
+            // 2^32 / 255 (about 16.8 million) source texels of 255.
             uint64_t acc[4] = {0,0,0,0}, cnt = 0;
             for (int sy = sy0; sy < sy1 && sy < img->h; sy++)
                 for (int sx = sx0; sx < sx1 && sx < img->w; sx++) {
