@@ -8617,13 +8617,13 @@ extern "C" void RB_Vulkan_SetWipe(const int* cols, int ncols, int rows)
     g.wipeRows = rows;
 }
 
+static void WriteSpriteLists(const std::vector<float>* dynEmit, const std::vector<float>* dynWgt);
+
 // Merge the cached static emitters (g.staticEmit/g.staticWgt) with this frame's
 // dynamic emissive-sprite emitters, rebuild the power-importance CDF over the whole
 // set, and write the 14-float records into the persistently-mapped emitter buffer.
 // Sets g.emitCount. dynEmit/dynWgt may be null (static-only, e.g. the level-load
 // fill the GI bake reads). Host-coherent + the frame fence makes the write safe.
-static void WriteSpriteLists(const std::vector<float>* dynEmit, const std::vector<float>* dynWgt);
-
 void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float>* dynWgt,
                       const std::vector<uint32_t>* dynSec = nullptr, bool gpuCopy = true)
 {
