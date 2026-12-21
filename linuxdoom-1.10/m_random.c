@@ -25,8 +25,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: m_random.c,v 1.1 1997/02
 
 
 //
-// M_Random
-// Returns a 0-255 number
+// The 0-255 table that both P_Random and M_Random step through.
 //
 unsigned char rndtable[256] = {
     0,   8, 109, 220, 222, 241, 149, 107,  75, 248, 254, 140,  16,  66 ,
