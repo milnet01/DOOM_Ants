@@ -12901,12 +12901,12 @@ static void RecordWipeColumns()
                          0, 0, nullptr, 1, &bb, 0, nullptr);
 }
 
+static bool WipeDrawing() { return g.wipeHave && g.wipeCols > 0; }
+
 // DOOM-0379: the melt's old world over the new one, in the swapchain pass after the world
 // (and the traced view's weapon) and before the 2D overlay, which covers every pixel that
 // is not its transparent key. Binds its own set 0, so a later draw that needs g.ds binds
 // it again. The caller has set the full-frame viewport and scissor.
-static bool WipeDrawing() { return g.wipeHave && g.wipeCols > 0; }
-
 static void RecordWipeDraw()
 {
     if (!WipeDrawing())
