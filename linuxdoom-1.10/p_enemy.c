@@ -907,7 +907,6 @@ void A_Chase (mobj_t*	actor)
 	return;
     }
 
-    // ?
   nomissile:
     // possibly choose another target
     if (netgame
