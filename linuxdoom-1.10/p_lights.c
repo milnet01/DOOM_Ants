@@ -240,6 +240,8 @@ void EV_TurnTagLightsOff(line_t* line)
 	
     sector = sectors;
     
+    // Every tagged sector, mover or not: P_FindIdleSectorFromLineTag would
+    // skip one a mover owns.
     for (j = 0;j < numsectors; j++, sector++)
     {
 	if (sector->tag == line->tag)
@@ -266,6 +268,8 @@ EV_LightTurnOn
 	
     sector = sectors;
 	
+    // Every tagged sector, mover or not: P_FindIdleSectorFromLineTag would
+    // skip one a mover owns.
     for (i=0;i<numsectors;i++, sector++)
     {
 	if (sector->tag == line->tag)
