@@ -335,7 +335,7 @@ void main()
     // DOOM-0631: a model fading into its sprite shares the pixels with it. The dither drops
     // single pixels, so it discards only after the last texture read: a quad neighbour
     // discarded earlier leaves the implicit derivatives undefined. fadeDrop is tested at
-    // every exit below.
+    // every exit below except the sky's: only a fading model and its sprite carry a fade share.
     const bool fadeDrop = !modelFadeKeeps(vFlags, ivec2(gl_FragCoord.xy));
 
 #ifndef SINGLE_TARGET
@@ -467,7 +467,7 @@ void main()
 
     // DOOM's non-directional sector light (with distance diminishing). This is the ambient
     // term SSAO occludes; an earlier Lambert key light here was dropped as unfaithful (see
-    // the DOOM-0069 note above). Both factors are at most 1, so the max is BASE_SECTOR_DIM.
+    // the DOOM-0069 note above). Both
     float sect = horrorSectorShade(vLight) * distLight * BASE_SECTOR_DIM;
     // DOOM-0642's test switch: no sector light, except on the weapon, which keeps it until
     // stage 3, and on a sprite that is itself a light, unless its glow is off too.
