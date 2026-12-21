@@ -1,5 +1,7 @@
 # Close-findings ledger, 2026-09-30
 
+Genre: record
+
 Working ledger for the open security items and the Vulkan findings that share
 their subject. One row per finding. An empty `disposition` means not closed.
 

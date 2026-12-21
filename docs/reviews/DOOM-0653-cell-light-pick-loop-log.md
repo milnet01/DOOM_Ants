@@ -1,5 +1,7 @@
 # Review loop log — DOOM-0653 cell light pick
 
+Genre: record
+
 No automatic review is owed: nothing in the spec is hard to undo (rule 14). An empty log means
 nobody has reviewed it.
 

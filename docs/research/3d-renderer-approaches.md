@@ -1,5 +1,7 @@
 # 3D / path-traced renderer — research survey
 
+Genre: prose
+
 **Status:** Reference notes (not a spec or contract). Compiled 2026-06-24 from a
 four-lane web survey to inform Phase 2 (DOOM-0008 … DOOM-0012, plus DOOM-0042/
 0043/0044). When a recommendation here becomes a commitment it graduates into

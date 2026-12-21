@@ -1,5 +1,7 @@
 # DOOM-0009 — RT / denoiser / upscaler best practices (verified research, 2026-06-28)
 
+Genre: prose
+
 Scoped research pass for the Ultra path tracer's actual stack: **RDNA2 (RX 6600,
 8 GB)**, **Vulkan `VK_KHR_ray_query`** (inline ray queries in a compute megakernel,
 no RT pipelines/SBT), a clean-room **SVGF/A-SVGF** denoiser, a **half-resolution**

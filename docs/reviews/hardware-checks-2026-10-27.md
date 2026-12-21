@@ -1,5 +1,7 @@
 # Hardware checks left by the 2026-10-27 code review
 
+Genre: record
+
 The review in PR #1 (branch `claude/gallant-mayer-5vuzy4`) was done in a cloud
 container with no GPU, no WAD and no gamepad. Everything there was built and
 unit-tested (`make`, `make test`), but nothing was run. This file lists what

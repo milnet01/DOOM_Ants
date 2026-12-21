@@ -1,5 +1,7 @@
 # DOOM-0042 — Ultra HD PBR materials: loop log
 
+Genre: record
+
 The review and amendment record for [`docs/specs/DOOM-0042-ultra-hd-pbr-materials.md`](../specs/DOOM-0042-ultra-hd-pbr-materials.md).
 
 ## Cold-eyes loop log

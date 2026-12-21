@@ -1,5 +1,7 @@
 # Releases & Versioning Standard
 
+Genre: standard
+
 <!-- OWNED-HERE releases.md — DOOM_Ants's own house rule (CLAUDE.md § House rules), read instead of the global releases.md; decided 2026-09-28 (DOOM-0468) -->
 
 A release is a build we hand to players. This standard covers how it is

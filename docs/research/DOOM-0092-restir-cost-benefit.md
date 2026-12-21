@@ -1,5 +1,7 @@
 # DOOM-0092 — ReSTIR cost/benefit on RDNA2, and static SH-L1 bake vs a dynamic DDGI probe field
 
+Genre: prose
+
 **Status:** Research / decision notes (not a spec or contract). Compiled
 2026-06-29 to close the coverage gap flagged in
 `DOOM-0009-rt-denoiser-upscaler-bestpractices.md` §4 (the 2026-06-28

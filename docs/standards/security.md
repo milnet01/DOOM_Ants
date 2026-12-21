@@ -1,5 +1,7 @@
 # Security & Untrusted Input Standard
 
+Genre: standard
+
 <!-- OWNED-HERE security.md — DOOM_Ants's own house rule (CLAUDE.md § House rules), read instead of the global security.md; decided 2026-09-28 (DOOM-0468) -->
 
 DOOM loads data made by other people — WAD files, mods, network peers. The

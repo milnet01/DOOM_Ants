@@ -1,5 +1,7 @@
 # ADR 0001 — 3D renderer: graphics API, language, and shading language
 
+Genre: adr
+
 **Status:** Accepted (2026-06-15); amended (2026-06-16) — path tracing is the
 explicit goal, not a deferred tier (see Decision 1 and the amendment note). The
 core decisions (Vulkan, C engine / C++ back-end, GLSL→SPIR-V) are unchanged.

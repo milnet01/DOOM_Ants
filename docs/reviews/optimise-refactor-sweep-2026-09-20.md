@@ -1,4 +1,6 @@
 # DOOM_Ants optimisation & refactor pass — findings
+
+Genre: record
 # 2026-09-20. 14 cold lanes, questions O1 efficiency / O2 duplication /
 # O3 simplification / O4 dead code. Lanes report; they do not fix.
 

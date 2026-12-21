@@ -1,5 +1,7 @@
 # DOOM-0090 — RGP occupancy capture guide (RX 6600 / RADV / openSUSE)
 
+Genre: prose
+
 **Status:** Operational how-to (not a spec). Steps for capturing one GPU trace of
 the Ultra path-tracer megakernel and reading off its **VGPR count + wave
 occupancy** — the single number that gates the ReSTIR go/no-go in

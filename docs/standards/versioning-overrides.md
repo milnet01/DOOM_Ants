@@ -1,5 +1,7 @@
 # Versioning — DOOM_Ants's answers
 
+Genre: standard
+
 Which version number a release gets is the machine-wide versioning standard,
 `~/.claude/standards/versioning.md`: its levels, its `0.x` shift and its
 `-rc.N` pre-release spelling. That standard asks each project two questions it

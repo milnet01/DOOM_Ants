@@ -1,5 +1,7 @@
 # pathtrace.comp and pt_common.glsl — measurement history
 
+Genre: record
+
 Why parts of `marchFog` in `linuxdoom-1.10/shaders/pathtrace.comp`, and the fog
 constants in `linuxdoom-1.10/shaders/pt_common.glsl`, read the way they do: the A/B measurements
 and defect stories behind them. Nothing here is a rule; the shaders' comments

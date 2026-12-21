@@ -1,5 +1,7 @@
 # 0003 — Menu text rendering: display-resolution glyph atlas via vendored stb_truetype
 
+Genre: adr
+
 **Status:** Accepted (2026-07-19) — the DOOM-0206 spec cleared its cold-eyes gate (5 loops) · Feature: DOOM-0206 (`docs/specs/DOOM-0206-menu-redesign.md`).
 
 ## Context

@@ -1,5 +1,7 @@
 # Review loop log — docs/standards/versioning-overrides.md
 
+Genre: record
+
 The `review-contract` rows for `docs/standards/versioning-overrides.md`. They
 live here because the project's standards carry no loop-log section and
 nothing requires one. Genre: standard. Partition: every lane held every

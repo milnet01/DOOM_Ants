@@ -1,5 +1,7 @@
 # DOOM-0103 — cold-eyes loop log
 
+Genre: record
+
 Review record for `docs/specs/DOOM-0103-specular-lobe.md`.
 
 ## Cold-eyes loop log

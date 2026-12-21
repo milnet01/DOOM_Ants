@@ -1,5 +1,7 @@
 # CLAUDE.md — history
 
+Genre: record
+
 Why some rules in `CLAUDE.md` read the way they do. Nothing here is a rule.
 `CLAUDE.md` states what is true now; this file states how it came to say so.
 

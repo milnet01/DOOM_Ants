@@ -1,5 +1,7 @@
 # DOOM-0432 patch-lump validation — review loop log
 
+Genre: record
+
 The record `docs/specs/DOOM-0432-patch-lump-validation.md` §13 points at.
 
 ## Cold-eyes loop log

@@ -1,5 +1,7 @@
 # DOOM-0009 path tracer — performance & cost research
 
+Genre: prose
+
 **Status:** Reference notes (not a spec or contract). Compiled 2026-06-25 from a
 focused performance/cost web survey (2024–2026 sources) plus DOOM-specific
 engineering ideas, to feed the DOOM-0009 design spec. Binding decisions live in

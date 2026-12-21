@@ -1,5 +1,7 @@
 # Assets & Licensing Standard
 
+Genre: standard
+
 DOOM_Ants is a GPL-v2 derivative of id Software's DOOM, and it now bundles
 third-party art, fonts, and vendored code. This standard keeps the licensing
 clean: every file in the repo has a known, compatible licence and a recorded

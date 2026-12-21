@@ -1,5 +1,7 @@
 # DOOM-0170 — cold-eyes loop log
 
+Genre: record
+
 Review record for `docs/specs/DOOM-0170-raster-performance-mode.md`.
 
 ## Cold-eyes loop log

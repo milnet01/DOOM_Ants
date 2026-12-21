@@ -1,5 +1,7 @@
 # 0002 — Ultra HD material sidecar format + PNG loader
 
+Genre: adr
+
 **Status:** Accepted (2026-07-14) — the DOOM-0042 spec cleared its cold-eyes gate (12 loops, converged) · Feature: DOOM-0042 (`docs/specs/DOOM-0042-ultra-hd-pbr-materials.md`). The two decisions below are design-settled (spec §A/§B; the user approved the DOOM-0042 direction).
 
 ## Context

@@ -1,5 +1,7 @@
 # DOOM-0322 sky lid height — review loop log
 
+Genre: record
+
 The record `docs/specs/DOOM-0322-sky-lid-height.md` §13 points at.
 
 ## Cold-eyes loop log

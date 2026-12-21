@@ -1,5 +1,7 @@
 # Review & QA Standard
 
+Genre: standard
+
 This project leans on a few review disciplines to stay correct as it changes.
 They live here so they survive independently of any one contributor's tooling
 setup. The short version: **specs are reviewed before they're built, code is

@@ -1,5 +1,7 @@
 # DOOM-0279 — where the ray-traced frame goes, and what others cut
 
+Genre: prose
+
 **Status:** Research notes, not a spec. Compiled 2026-11-15 for DOOM-0279
 (a steady 30 FPS in the ray-traced views). Binding decisions live in the
 roadmap and in any spec that follows.

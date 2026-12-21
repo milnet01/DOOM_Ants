@@ -1,5 +1,7 @@
 # Raster bloom constants — measurement history
 
+Genre: record
+
 Why `kBloomRasterScale` and `kBloomRasterGain` in `linuxdoom-1.10/r_vulkan.cpp`
 hold the values they do: the measurements behind them. Nothing here is a rule; the
 code's comment states what is true now.

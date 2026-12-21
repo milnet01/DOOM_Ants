@@ -1,5 +1,7 @@
 # DOOM-0211 classic crisp menu — review loop log
 
+Genre: record
+
 The record `docs/specs/DOOM-0211-classic-crisp-menu.md` §13 points at.
 
 ## Cold-eyes loop log

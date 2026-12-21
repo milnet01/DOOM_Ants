@@ -1,5 +1,7 @@
 # SVGF passes — history
 
+Genre: record
+
 Why some comments in the SVGF denoiser shaders (`linuxdoom-1.10/shaders/svgf_*.comp`)
 read as they do. Nothing here is a rule; the code's comments state what is true now.
 

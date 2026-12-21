@@ -1,5 +1,7 @@
 # Coding Standard
 
+Genre: standard
+
 <!-- OWNED-HERE coding.md — DOOM_Ants's own house rule (CLAUDE.md § House rules), read instead of the global coding.md; decided 2026-09-28 (DOOM-0468) -->
 
 The rules below keep the codebase legible as it modernises. They are

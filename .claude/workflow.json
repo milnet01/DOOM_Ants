@@ -1,0 +1,21 @@
+{
+  "_comment": "The project's declarations for the global tools. ~/.claude/tools/check-doc.py reads check_doc, dead_names and not_documents; the release shape comes from .claude/bump.json. ignore_paths lists files that exist only at run or build time: dev-shots/ is gitignored, and the Makefile generates the font header.",
+  "dead_names": {},
+  "not_documents": [
+    "docs/private/"
+  ],
+  "check_doc": {
+    "id_prefix": "DOOM",
+    "id_digits": 4,
+    "required_sections": {
+      "adr": [],
+      "plan": [],
+      "spec": [],
+      "standard": []
+    },
+    "ignore_paths": [
+      "dev-shots/shot-0026.png",
+      "assets/Oxanium-SemiBold.ttf.h"
+    ]
+  }
+}

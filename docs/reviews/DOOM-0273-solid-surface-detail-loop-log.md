@@ -1,5 +1,7 @@
 # DOOM-0273 — cold-eyes loop log
 
+Genre: record
+
 Review record for `docs/specs/DOOM-0273-solid-surface-detail.md`.
 
 ## Cold-eyes loop log

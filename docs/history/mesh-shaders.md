@@ -1,5 +1,7 @@
 # Raster mesh shaders — comment history
 
+Genre: record
+
 Cases and measurements behind rules in the comments of
 `linuxdoom-1.10/shaders/mesh.frag`. Nothing here is a rule; the code's comments
 state what is true now.

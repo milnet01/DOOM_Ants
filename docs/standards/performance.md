@@ -1,5 +1,7 @@
 # Performance Standard
 
+Genre: standard
+
 Phase 2's promise is a modern-looking DOOM that still runs smoothly. That makes
 performance a feature, not an afterthought — but only in the place that actually
 costs: the GPU renderer. The 1997 CPU game loop is already fast enough on any

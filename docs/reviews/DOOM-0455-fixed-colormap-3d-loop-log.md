@@ -1,5 +1,7 @@
 # DOOM-0455 fixed colormap in 3D — review loop log
 
+Genre: record
+
 The record `docs/specs/DOOM-0455-fixed-colormap-3d.md` §12 points at.
 
 ## Cold-eyes loop log

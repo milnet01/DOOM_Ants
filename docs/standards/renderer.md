@@ -1,5 +1,7 @@
 # Renderer & Shaders Standard
 
+Genre: standard
+
 Phase 2 evolves DOOM's renderer toward a real hardware path tracer while keeping
 the original playable. This standard covers the seam that makes that possible,
 how shaders are built, and the one shared resource that bites when it isn't

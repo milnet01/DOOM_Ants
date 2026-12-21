@@ -607,8 +607,8 @@ considered and deliberately excluded.
     coords, and `SBARHEIGHT 32` under-reserves the now-64px bar (twin of the
     automap landmine). Carved both out of the exclusion; added contracts.
   - **L6:** the implementability lane found two more `V_DrawPatch`-with-physical-
-    coords sites of the L5 class (`am_map.c:1320` mark numbers; `d_main.c:311`
-    pause pic). Rather than chase them one loop at a time, did the **definitive
+    coords sites of the L5 class (`AM_drawMarks` in `am_map.c`, mark numbers; the `M_PAUSE` pic in
+    `D_Display`). Rather than chase them one loop at a time, did the **definitive
     sweep**: classified all ~90 `V_DrawPatch*`/`V_CopyRect` call sites by
     coordinate source — exactly **three** are physical (the two above + the L5
     `r_draw` border), all now under one Component F contract; every other site is
