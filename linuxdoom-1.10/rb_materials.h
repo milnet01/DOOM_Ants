@@ -175,8 +175,9 @@ static inline int rb_parse_material_line(const char* line, rb_matrow_t* out) {
     return 1;
 }
 
-/* GPU control struct — MUST match the std430 MatCtrl struct in pathtrace.comp.
-   int maps[7]=28, then four 4-byte fields to 44, uint usePBR=48 (no padding). */
+/* GPU control struct — MUST match the std430 MatCtrl struct in shaders/formulas/hd_set.glsl,
+   field for field. int maps[7]=28, then four 4-byte fields to 44, uint usePBR=48 (no
+   padding). A static_assert in r_vulkan.cpp holds the size, not the field order. */
 typedef struct {
     int           maps[RB_MAP_COUNT];
     float         uvScale;
