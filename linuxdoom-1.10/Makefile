@@ -33,7 +33,9 @@ DEPFLAGS=-MMD -MP
 # so without this line the cross-build would get neither.
 # -O2 measured 4.8% less user CPU on Classic than no -O flag (six timedemo runs of
 # the walkuse fixture, 16.791s -> 15.981s).
-OPTFLAGS=-O2 -fno-strict-aliasing -fno-strict-overflow
+# -flto lets the compiler optimise across files: 1.5-3% fewer CPU cycles per
+# Classic timedemo (DOOM-0770). Its cost is a slower relink after a one-file change.
+OPTFLAGS=-O2 -fno-strict-aliasing -fno-strict-overflow -flto=auto
 
 # DOOM-0452: the language standards and defines are named so that
 # packaging/windows-smoke.sh reads them (`make print-CSTD`) instead of keeping a
@@ -51,10 +53,11 @@ CFLAGS=-g $(OPTFLAGS) -Wall $(CSTD) $(DEFS) $(DEPFLAGS) $(SDL_CFLAGS) # -DUSEASM
 # its mingw g++ 13 accepts -std=c++23 and the back-end uses no C++23-only features.
 CXXFLAGS=-g $(OPTFLAGS) -Wall $(CXXSTD) $(DEFS) $(DEPFLAGS) $(SDL_CFLAGS)
 # Link with mold when present (a faster drop-in linker) — native build only; the
-# Windows cross-target overrides LDFLAGS, so the mingw link is untouched. Detected
-# once; empty (= the default ld) when mold isn't installed.
+# Windows cross-target overrides LDFLAGS, so the mingw link is untouched (gcc
+# still finishes the -flto build there from the objects). mold is detected
+# once; without it the default ld links.
 MOLD:=$(shell command -v mold 2>/dev/null)
-LDFLAGS=$(if $(MOLD),-fuse-ld=mold,)
+LDFLAGS=$(if $(MOLD),-fuse-ld=mold,) -flto=auto
 LIBS=$(SDL_LIBS) $(VULKAN_LIBS) -lm
 
 # Parallel compile, but capped by FREE RAM so the build can never exhaust memory and
