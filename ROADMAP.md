@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=818 -->
+<!-- ants-roadmap-id-high-water: DOOM=819 -->
 
 # Roadmap
 
@@ -14109,7 +14109,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0775] **Full review 2 batch 21: false comments and docs in the gameplay code (part 1/2).**
+- ✅ [DOOM-0775] **Full review 2 batch 21: false comments and docs in the gameplay code (part 1/2).**
   Review type: Debt.
   Batch 21 of 42. 20 findings. Cheap and safe; before refactors move the code.
     - p_enemy.c:284 — By that point `dist` already has 64 taken off, and 128 more for monsters with no mel…
@@ -14129,6 +14129,22 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (6): p_spec.c:1275, p_tick.c:19, p_saveg.c:25, p_saveg.c:265, p_pspr.c:52, p_sight.c:79
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 21, local only).
+  Closed 2026-12-21 (batch 21): 19 fixed, 1 dismissed, comments only.
+  P_CheckMissileRange's ranges given as true distances; the Mancubus
+  banner says the first shot of each volley flies straight; A_Chase,
+  movedir, ITEMQUESIZE, ceiling direction 0, the door's topwait and the
+  WORLD_*_SHORTS sizes now say what they hold; dirtype_t lists the
+  tables keyed to its order; the Arch-vile's corpse tricks, the
+  lowest-neighbour seeds, the strobe-to-black rule, the tag-light scans
+  and the light spawners' allocation commented; "nothing special" now
+  says the special is cleared; donut and P_DivlineSide history cut to
+  their rules; p_tick.c's save-game line deleted; the BFG ray count
+  marked as separate from BFGCELLS. R445 dismissed: the wrong name is
+  inside id's unused rcsid string, which is code. Next door: DOOM-0819.
+  Proof: comment-stripped token streams of all 10 edited files identical
+  to c6c856b; make (0 warnings), make test and the Windows syntax sweep
+  green. Ledger: docs/private/full-review-2026-12-17/b21-ledger.json
+  (local only).
   **Layman:** Comments and documents in the gameplay code that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
@@ -14751,6 +14767,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** Four design documents still describe small details of the fog, shadows and glow that the game no longer does that way; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: found during batch 19 (DOOM-0773) sweep, 2026-12-21.
+
+- 📋 [DOOM-0819] **Batch 21 next door: the Mancubus volley, leftover DOOM-0672 labels and a history comment.**
+  Found while closing DOOM-0775. (1) A_FatAttack1 and A_FatAttack2 in p_enemy.c turn actor->angle before the first P_SpawnMissile, but P_SpawnMissile aims from positions, so the first shot of each volley flies straight and the spread is lopsided. id's bug: fix for normal play, keep the 1997 rule in demos (ruling 2026-11-28, refined 2026-12-12). (2) The grab-bag label DOOM-0672 still opens comments in p_spec.c, p_ceilng.c, p_switch.c, bot_play.c, p_enemy.c, p_setup.c, p_floor.c and p_doors.c: cut each to its rule, as P_DivlineSide's was. (3) P_SpawnSectorThinker's comment in p_spec.c ends in history ("was once read as garbage"): cut to the rule.
+  **Layman:** The Mancubus fires its twin fireballs off-centre because of an old id bug; and a few code comments still carry labels and history instead of saying what the code does.
+  Kind: fix.
+  Source: review.
 
 ## 0.9.0 — What a player meets is correct
 
