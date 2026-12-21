@@ -365,14 +365,9 @@ void main()
     // seen from more than a unit behind before it is rasterised (DOOM-0768); this test
     // settles the rest.
     //
-    // This includes MASKED mid-walls, which is the case that actually bit: E1M1's
-    // line 458 is the secret room's doorway, and only sidedef 628 (the outside,
-    // sector 53) carries the BROWNGRN midtexture -- sidedef 629 (inside, sector 58)
-    // has none. Classic draws a two-sided midtexture PER SIDEDEF, so from inside it
-    // draws nothing and the doorway is open; the mesh emitted one quad over the
-    // whole 104..176 opening and showed it both ways, sealing the secret. A genuine
-    // grate has a midtexture on BOTH sidedefs, so the seg walk emits TWO quads --
-    // one per side, each facing its own sector -- and stays visible both ways.
+    // This includes MASKED mid-walls: Classic draws a two-sided midtexture per sidedef, so
+    // one textured on a single sidedef is seen from that side only. A grate textured on both
+    // sidedefs gets two quads, one facing each sector (docs/history/mesh-shaders.md).
     //
     // Tested against the stored normal rather than gl_FrontFacing so it remains
     // winding-agnostic. meshSidedefFace leaves out the flats, sprites, psprite, skies and
@@ -451,10 +446,9 @@ void main()
 
     // Classic DOOM shades every surface by sector light + distance ONLY -- there
     // is no normal/directional term -- so a floor and a ceiling at the same
-    // sector light and distance read equally bright. An earlier Lambert key
-    // light here (0.55 + 0.45*dot(N,L)) dropped down-facing ceilings to ~0.55x
-    // and pushed dim ones to black, while floors sat near 0.93x (DOOM-0069);
-    // faithful lighting omits it. (Wall "fake contrast" -- a small walls-only
+    // sector light and distance read equally bright. A directional term would darken
+    // down-facing ceilings against floors, so it stays out (DOOM-0069).
+    // (Wall "fake contrast" -- a small walls-only
     // +/-1 light-level step on axis-aligned segs -- is the only orientation
     // effect DOOM has; it belongs in a per-vertex build-time pass, not here.)
     //
@@ -466,8 +460,8 @@ void main()
         distLight = horrorDistanceFade(vLight, vDist);
 
     // DOOM's non-directional sector light (with distance diminishing). This is the ambient
-    // term SSAO occludes; an earlier Lambert key light here was dropped as unfaithful (see
-    // the DOOM-0069 note above). Both
+    // term SSAO occludes; it has no directional term (see the Classic note above). Both
+    // factors are at most 1, so the max is BASE_SECTOR_DIM.
     float sect = horrorSectorShade(vLight) * distLight * BASE_SECTOR_DIM;
     // DOOM-0642's test switch: no sector light, except on the weapon, which keeps it until
     // stage 3, and on a sprite that is itself a light, unless its glow is off too.
