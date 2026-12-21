@@ -856,7 +856,9 @@ boolean G_Responder (event_t* ev)
  
 //
 // G_Ticker
-// Make ticcmd_ts for the players.
+// Runs one game tic: reborns, pending game actions, each player's ticcmd
+// (demo read and write, consistency check), special buttons, then the
+// current gamestate's tickers.
 //
 void G_Ticker (void) 
 { 
@@ -870,6 +872,7 @@ void G_Ticker (void)
 	    G_DoReborn (i);
     
     // do things to change the game state
+    // Each case must change gameaction, or this loop never ends.
     while (gameaction != ga_nothing) 
     { 
 	switch (gameaction) 
@@ -924,7 +927,7 @@ void G_Ticker (void)
 	    if (demorecording) 
 		G_WriteDemoTiccmd (cmd);
 	    
-	    // check for turbo cheats
+	    // check for turbo cheats: one player every 32 tics, in turn
 	    if (cmd->forwardmove > TURBOTHRESHOLD 
 		&& !(gametic&31) && ((gametic>>5)&3) == i )
 	    {
