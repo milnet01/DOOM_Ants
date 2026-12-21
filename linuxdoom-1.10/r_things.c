@@ -735,6 +735,8 @@ void R_DrawPSprite (pspdef_t* psp)
 
     vis->patch = lump;
 
+    // Invisibility shades the weapon; in the power's last 4*32 tics it
+    // flickers, 8 tics on and 8 off, to warn that it is ending.
     if (viewplayer->powers[pw_invisibility] > 4*32
 	|| viewplayer->powers[pw_invisibility] & 8)
     {
