@@ -52,3 +52,15 @@ before DOOM-0774 cut it to the rule, verbatim.
     // corrects the row bound from > to >= -- the old form admitted
     // y == viewheight, one row past the last valid one.
 ```
+
+## The dropped frac/fracstep in R_DrawFuzzColumn
+
+The comment in `linuxdoom-1.10/r_draw.c` before DOOM-0774 cut it to the rule,
+verbatim.
+
+```c
+    // The fuzz effect samples the FRAMEBUFFER, never the source column, so the
+    // texture-coordinate walk the other column drawers keep here would be dead
+    // stores: id's original `fracstep`/`frac` pair was computed and stepped and
+    // never read. Dropped rather than kept for symmetry -- gcc -Wall flagged it.
+```
