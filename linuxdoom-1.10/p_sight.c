@@ -77,10 +77,8 @@ P_DivlineSide
     
     if (!node->dy)
     {
-	// DOOM-0672: id wrote x==node->y here, so a point on a horizontal
-	// divline was "on" it only by coincidence. Fixed per the user's
-	// 2026-11-28 ruling; it can change a sight check, so a demo keeps
-	// id's test.
+	// A point on a horizontal divline has y == node->y. id's test compared
+	// x; that can change a sight check, so a demo keeps it.
 	if (DEMO_KEEPS_1997_RULES)
 	{
 	    if (x==node->y)
