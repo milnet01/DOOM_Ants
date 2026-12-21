@@ -6565,7 +6565,8 @@ static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out
         // DOOM-0307: for a WALL, the curated wall-light list is the whole answer — the
         // peak gate cannot tell fire from pale cement (see r_mesh.c wall_light_tex), so
         // an unlisted wall is not a light whatever its texels look like, and a listed one
-        // bypasses the gate (`faint`) because DOOM's own light panels sit below it.
+        // bypasses the gate (derive_listed_wall_le passes allowFaint) because DOOM's own light
+        // panels sit below it.
         if (id < a->numwall && !RB_WallTexEmits(id))
             continue;                       // not a light: Le stays {0,0,0}
         // DOOM-0157: a glowing-collectible sprite lump (skull eyes, armour gleam) has
