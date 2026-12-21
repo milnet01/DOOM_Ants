@@ -1262,10 +1262,8 @@ int EV_DoDonut(line_t*	line)
 	for (i = 0;i < s2->linecount;i++)
 	{
 	    // DOOM-0138: skip lines that aren't two-sided, or whose back sector is s1.
-	    // id wrote `!flags & ML_TWOSIDED`; ! binds tighter than &, so the term
-	    // was always 0 and any line with a back sector was used, flagged
-	    // two-sided or not. Demos keep that; a line with no back sector, which
-	    // crashed id's code, is skipped in both.
+	    // Demos use any line with a back sector, flagged two-sided or not, as
+	    // id's code did.
 	    if ((DEMO_KEEPS_1997_RULES ? !s2->lines[i]->backsector
 				       : !P_LineTwoSided(s2->lines[i])) ||
 		(s2->lines[i]->backsector == s1))
