@@ -1907,23 +1907,23 @@ static rb_seep_t* seep_alloc_field(void)
 }
 
 // One cell of the void ring round the field.
-    // The void ring is unreachable by construction. It has to be written
-    // explicitly rather than looked up: DOOM's BSP partitions the whole
-    // plane, so a point outside the map still lands in some leaf, and that
-    // leaf's sector could be an outdoor one -- which would wrap outdoor air
-    // onto the map edge under CLAMP_TO_EDGE.
-    //
-    // DOOM-0289: the ring plays OPPOSITE roles in the two halves of the field,
-    // which is why it is spelled out rather than left to a default. For the SEEP
-    // it is a blocker (INV-12), unchanged. For the CLEARANCE it is open sky: past
-    // the map's bounding box there is no geometry at all, so a march that reaches
-    // the ring has ESCAPED. Marking it solid -- which `fz = cz` of any form would,
-    // via `solid = (cz <= fz)` -- would block every march leaving the map along
-    // +u, and since the shipped kSunDir points at +X/+Y that carves a
-    // systematically unlit band two or three cells deep along exactly those edges
-    // of every outdoor area. The zLo/zHi writes are not optional bookkeeping
-    // either: this branch `continue`s, so they would otherwise reach FloatToHalf
-    // as uninitialised malloc bytes.
+// The void ring is unreachable by construction. It has to be written
+// explicitly rather than looked up: DOOM's BSP partitions the whole
+// plane, so a point outside the map still lands in some leaf, and that
+// leaf's sector could be an outdoor one -- which would wrap outdoor air
+// onto the map edge under CLAMP_TO_EDGE.
+//
+// DOOM-0289: the ring plays OPPOSITE roles in the two halves of the field,
+// which is why it is spelled out rather than left to a default. For the SEEP
+// it is a blocker (INV-12), unchanged. For the CLEARANCE it is open sky: past
+// the map's bounding box there is no geometry at all, so a march that reaches
+// the ring has ESCAPED. Marking it solid -- which `fz = cz` of any form would,
+// via `solid = (cz <= fz)` -- would block every march leaving the map along
+// +u, and since the shipped kSunDir points at +X/+Y that carves a
+// systematically unlit band two or three cells deep along exactly those edges
+// of every outdoor area. The zLo/zHi writes are not optional bookkeeping
+// either: the caller skips the lookup for ring cells, so they would otherwise
+// reach FloatToHalf as uninitialised malloc bytes.
 static void seep_ring_cell(rb_seep_t* field, int c)
 {
     rb_cellgeom_t* geom = (rb_cellgeom_t*)field->geom;
