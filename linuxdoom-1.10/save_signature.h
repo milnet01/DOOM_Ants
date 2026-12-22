@@ -1,9 +1,9 @@
 // save_signature.h — DOOM-0426: which builds' savegames this build may read.
 //
 // A .dsg is a raw image of the engine's structs, so what it means depends on how
-// a particular binary lays out the structs it copies whole: player_t, mobj_t
-// and the seven special thinkers (ceiling_t through glow_t). sector_t is not
-// one of them -- P_ArchiveWorld writes it field by field (DOOM-0675).
+// a particular binary lays out the structs it copies whole. G_SaveSignature in
+// g_game.c lists the ones this signature measures. sector_t is not copied
+// whole -- P_ArchiveWorld writes it field by field (DOOM-0675).
 //
 // The only gate on that was a strncmp against "version %i" of VERSION -- id's
 // DOOM 1.10 number, which has not moved since 1997 and does not move when this
@@ -13,11 +13,11 @@
 // write primitives consume, which makes this a security question too.
 //
 // The fix is to stamp what the version cannot say: the sizes of the structs
-// actually archived, plus the pointer width. A build that changes any of them
+// G_SaveSignature lists, plus the pointer width. A build that changes any of them
 // produces a different signature and its saves are refused with a message
 // rather than misread.
 //
-// What it catches: a struct that gained, lost or reordered a field such that
+// What it catches: a listed struct that gained, lost or reordered a field such that
 // its size changed; a 32- against a 64-bit build; a different alignment.
 // What it does NOT catch: two layouts that differ while every size stays the
 // same -- swapping two same-sized fields, or changing what a field MEANS. A

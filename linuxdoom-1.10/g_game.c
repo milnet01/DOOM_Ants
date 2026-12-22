@@ -1467,14 +1467,18 @@ void G_LoadGame (char* name)
 //
 // G_SaveSignature
 // DOOM-0426: the layout signature stamped into a save and checked on load.
-// DOOM-0675: it measures what P_ArchiveThinkers, P_ArchivePlayers and
-// P_ArchiveSpecials copy whole -- mobj_t, player_t and the seven special
-// thinkers -- plus the pointer width. sector_t is left out: P_ArchiveWorld
+// DOOM-0675: it measures structs that P_ArchiveThinkers, P_ArchivePlayers and
+// P_ArchiveSpecials copy whole, plus the pointer width; the list below says
+// which one is missing. sector_t is left out on purpose: P_ArchiveWorld
 // writes it field by field, so its size says nothing about the file. One
 // function, so the save and load paths cannot measure different lists.
 //
 static void G_SaveSignature (char* out)
 {
+    // Every struct the save copies whole belongs here: one that is missing can
+    // change size and its old saves are misread, not refused. fireflicker_t is
+    // missing. Adding an entry changes the signature, so every save made
+    // before it is refused.
     const unsigned	sizes[] =
     {
 	sizeof(mobj_t), sizeof(player_t),
