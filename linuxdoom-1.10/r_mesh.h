@@ -241,6 +241,7 @@ rb_mesh_t* RB_BuildLevelMesh(void);
 // one: the beam and its shadows would point in different directions, and nothing fails
 // to build. The triple need NOT be normalised -- both values derived from it (the
 // horizontal heading and the slope) are invariant under a uniform scale.
+// tests/shader_mirror_test.cpp fails when this, or either seep constant above, drifts.
 #define RB_SUN_DIR_X       0.30f
 #define RB_SUN_DIR_Y       0.30f
 #define RB_SUN_DIR_Z       1.00f
