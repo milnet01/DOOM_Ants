@@ -618,8 +618,8 @@ void F_CastDrawer (void)
 
 
 // Private 320x200 logical scratch for the bunny-scroll scene.  F_DrawPatchCol
-// renders into this in native 320 space; F_BunnyScroll then 2x-blits it to the
-// physical screen, keeping the fiddly scroll math out of the scaler (DOOM-0027).
+// renders into this in native 320 space; F_BunnyScroll then scales it by HIRES onto
+// the physical screen, keeping the fiddly scroll math out of the scaler (DOOM-0027).
 static byte	bunnyscreen[ORIGWIDTH*ORIGHEIGHT];
 
 //
@@ -705,7 +705,7 @@ void F_BunnyScroll (void)
 	    F_DrawPatchCol (x, p2, x+scrolled - PFUBWIDTH);
     }
 
-    // 2x-blit the scratch onto the physical screen (each pixel -> a HIRES block).
+    // Scale the scratch onto the physical screen (each pixel -> a HIRES x HIRES block).
     {
 	int	sx, sy, rx, ry;
 	for (sy=0 ; sy<ORIGHEIGHT ; sy++)
