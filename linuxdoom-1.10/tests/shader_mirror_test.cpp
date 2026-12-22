@@ -173,8 +173,6 @@ int main()
     check(!rl.empty(), "raster_lights.glsl is readable");
     same(rl, "RASTER_LIGHT_FLOATS", vk, "RASTER_LIGHT_FLOATS");
 
-    // DOOM-0652: the grid header. The C side is an enum counting from 0, so its order
-    // gives each word; raster_lights.glsl assigns each name its word.
     const std::string lg = scrape_read_stripped(DOOM_TESTS_ROOT "/light_grid.h");
     check(!lg.empty(), "light_grid.h is readable");
     same(rl, "RASTER_LIGHT_RADIUS", lg, "RASTER_LIGHT_RADIUS");
@@ -195,6 +193,8 @@ int main()
         same(gp, "GI_PROBE_MAP",   lg, "PROBE_MAP");
         same(gp, "GI_PROBE_BINS",  lg, "RB_PROBE_POLAR_BINS");
     }
+    // DOOM-0652: the grid header. The C side is an enum counting from 0, so its order
+    // gives each word; raster_lights.glsl assigns each name its word.
     {
         const size_t at = vk.find("RG_ORIGIN_X, RG_ORIGIN_Y");
         check(at != std::string::npos, "r_vulkan.cpp still declares the RG_* header enum");
@@ -247,7 +247,6 @@ int main()
                   rbInv, inv);
     check(inv == rbInv && inv != 0.0, what);
 
-    // DOOM-0273 INV-10: the misc7 lane and the ShadowUbo flags, by member order.
     const std::string pt = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
     check(!pt.empty(), "pathtrace.comp is readable");
     // DOOM-0642 B6: the rasterised muzzle flash stands where the traced one does.
@@ -258,6 +257,7 @@ int main()
         const std::string ptc = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
         same(ptc, "kTorchSoftR2", vk, "kSoftR2");
     }
+    // DOOM-0273 INV-10: the misc7 lane and the ShadowUbo flags, by member order.
     const auto glslPc = members(pt, "layout(push_constant) uniform PC");
     const auto cPc    = members(vk, "struct RtPushConstants");
     std::printf("  [INV-10] PC tail: glsl \"%s\" c \"%s\"\n",
