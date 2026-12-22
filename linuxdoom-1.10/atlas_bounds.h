@@ -30,7 +30,7 @@
 // Bring a tile's declared size into what the atlas and the device can hold.
 // A too-large tile is cropped rather than refused: the map still loads, and a
 // cropped texture is a visible artefact on a WAD that was malformed anyway.
-static void AtlasClampTile (int* w, int* h)
+static inline void AtlasClampTile (int* w, int* h)
 {
     if (*w < 1)
 	*w = 1;
@@ -44,7 +44,7 @@ static void AtlasClampTile (int* w, int* h)
 
 // May the atlas be `rows` tall? Taken in long long so the caller can add a
 // shelf to the running total without the sum itself overflowing first.
-static int AtlasRowsFit (long long rows)
+static inline int AtlasRowsFit (long long rows)
 {
     return rows >= 0 && rows <= RB_ATLAS_MAX_ROWS;
 }

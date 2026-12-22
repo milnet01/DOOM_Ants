@@ -1158,7 +1158,7 @@ static float level_wisp_angle(void)
     unsigned int h = (unsigned int)gameepisode * 2654435761u
                    + (unsigned int)gamemap     * 2246822519u;
     h ^= h >> 15;  h *= 2654435761u;  h ^= h >> 13;
-    return (float)(h & 0xFFFFu) * (6.28318530718f / 65536.0f);
+    return (float)(h & 0xFFFFu) * ((float)(2.0 * M_PI) / 65536.0f);
 }
 
 rb_mesh_t* RB_BuildLevelMesh(void)
@@ -1367,7 +1367,7 @@ typedef struct
 // DOOM-0289. The sun's fixed horizontal heading (out) and its slope (returned), derived
 // from r_mesh.h's mirror of kSunDir. Both are invariant under a uniform scale of the
 // triple, which is why the mirror need not be normalised.
-static float RB_SunHeading(float* ux, float* uy)
+static float RB_SunSlopeAndHeading(float* ux, float* uy)
 {
     float ulen = sqrtf(RB_SUN_DIR_X * RB_SUN_DIR_X + RB_SUN_DIR_Y * RB_SUN_DIR_Y);
     // A sun with no horizontal component (a hypothetical "straight overhead" tune) has
@@ -1636,7 +1636,7 @@ static void RB_SunClearance(const rb_cellgeom_t* geom, int gw, int gh,
 static void RB_SunClearanceMarchAll(rb_seep_t* field)
 {
     const rb_cellgeom_t* geom = (const rb_cellgeom_t*)field->geom;
-    float ux, uy, m = RB_SunHeading(&ux, &uy);
+    float ux, uy, m = RB_SunSlopeAndHeading(&ux, &uy);
     int   ix, iy;
 
     for (iy = 0; iy < field->h; iy++)
@@ -1692,7 +1692,7 @@ int RB_RefreshSunClearance(rb_seep_t* field)
     // steps one cell at a time toward the sun, never back, and visits at most
     // RB_SUN_MARCH_MAX cells, so it starts at most that many cells sunward-behind any
     // cell it reads. Every other cell would march to the answer it already holds.
-    m = RB_SunHeading(&ux, &uy);
+    m = RB_SunSlopeAndHeading(&ux, &uy);
     if (ux > 0.0f) x0 -= RB_SUN_MARCH_MAX; else x1 += RB_SUN_MARCH_MAX;
     if (uy > 0.0f) y0 -= RB_SUN_MARCH_MAX; else y1 += RB_SUN_MARCH_MAX;
     if (x0 < 1) x0 = 1;
@@ -1978,7 +1978,7 @@ static void seep_rasterise(rb_seep_t* field, const rb_cellgeom_t* prevGeom,
     // linedef it sits exactly on, biased toward the air the sun ray is about to enter.
     // Hoisted out of both loops -- the heading is fixed. See RB_SUN_NUDGE on why it is one
     // unit and not a quarter cell.
-    (void)RB_SunHeading(&sunUx, &sunUy);
+    (void)RB_SunSlopeAndHeading(&sunUx, &sunUy);
     nudgeX = (fixed_t)(RB_SUN_NUDGE * sunUx * FRACUNIT);
     nudgeY = (fixed_t)(RB_SUN_NUDGE * sunUy * FRACUNIT);
 
@@ -3038,16 +3038,16 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
 // each Thing one of them, so barrels standing together differ.
 #define RB_MODEL_VARIANTS 4
 static rb_model_t    sprite_model[NUMSPRITES][RB_MODEL_VARIANTS];
-static unsigned char sprite_models[NUMSPRITES];     // how many of a sprite's entries are filled
+static unsigned char sprite_model_count[NUMSPRITES];  // how many of a sprite's entries are filled
 
 int RB_AddSpriteModel(int sprite, rb_model_t* model)
 {
-    if (sprite < 0 || sprite >= NUMSPRITES || sprite_models[sprite] == RB_MODEL_VARIANTS)
+    if (sprite < 0 || sprite >= NUMSPRITES || sprite_model_count[sprite] == RB_MODEL_VARIANTS)
     {
         RB_ModelFree(model);
         return 0;
     }
-    sprite_model[sprite][sprite_models[sprite]++] = *model;
+    sprite_model[sprite][sprite_model_count[sprite]++] = *model;
     model->floats = NULL;
     model->numVerts = model->numLights = 0;
     return 1;
@@ -3058,9 +3058,9 @@ void RB_ClearSpriteModels(void)
     int i, k;
     for (i = 0; i < NUMSPRITES; i++)
     {
-        for (k = 0; k < sprite_models[i]; k++)
+        for (k = 0; k < sprite_model_count[i]; k++)
             RB_ModelFree(&sprite_model[i][k]);
-        sprite_models[i] = 0;
+        sprite_model_count[i] = 0;
     }
 }
 
@@ -3140,9 +3140,9 @@ static const rb_model_t* thing_model(const mobj_t* thing)
 {
     unsigned n, g;
     if (rendermode != RB_RT3D
-        || (unsigned)thing->sprite >= NUMSPRITES || !sprite_models[thing->sprite])
+        || (unsigned)thing->sprite >= NUMSPRITES || !sprite_model_count[thing->sprite])
         return NULL;
-    n = sprite_models[thing->sprite];
+    n = sprite_model_count[thing->sprite];
     // Mixed again (MurmurHash3's last steps): maps place Things on a grid, and thing_hash alone
     // gave grid neighbours the same model half the time, measured over both IWADs' barrels.
     g = thing_hash(thing) >> 16;
@@ -3158,7 +3158,7 @@ typedef struct { float tx, ty, tz, cosA, sinA, light; int lump; } model_place_t;
 static model_place_t model_place(const mobj_t* thing)
 {
     model_place_t  p;
-    const float    a = (thing_hash(thing) >> 16) / 65536.0f * 2.0f * 3.14159265f;
+    const float    a = (thing_hash(thing) >> 16) / 65536.0f * 2.0f * (float)M_PI;
     p.lump  = sprites[thing->sprite].spriteframes[0].lump[0];
     p.light = sector_light(thing);   // a lamp's model is shaded; its glow is its _emis map
     p.cosA  = cosf(a);
