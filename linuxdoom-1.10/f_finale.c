@@ -112,13 +112,11 @@ void F_StartFinale (void)
     viewactive = false;
     automapactive = false;
 
-    // Okay - IWAD dependend stuff.
-    // This has been changed severly, and
-    //  some stuff might have changed in the process.
+    // Okay - IWAD dependend stuff: the music, background flat and story text.
     switch ( gamemode )
     {
 
-      // DOOM 1 - E1, E3 or E4, but each nine missions
+      // DOOM 1 (shareware, registered, retail): one ending text per episode
       case shareware:
       case registered:
       case retail:
@@ -156,7 +154,7 @@ void F_StartFinale (void)
 	break;
       }
       
-      // DOOM II and missions packs with E1, M34
+      // DOOM II, Plutonia and TNT: a story text after certain maps
       case commercial:
       {
 	  S_ChangeMusic(mus_read_m, true);
