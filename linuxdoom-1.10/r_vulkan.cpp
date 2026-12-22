@@ -8373,10 +8373,9 @@ int rb_renderscale = 50;   // DOOM-0090: TAAU @ 50% default
 int rb_wireframe = 0;
 
 // Player flashlight / headlamp (DOOM-0044). Toggled by the player (keyboard F or
-// gamepad L1, edge-detected in i_video.c) and persisted by m_misc.c. A spotlight
-// at the eye aimed along the view: in Ultra the path tracer casts its ray-traced
-// shadows (pathtrace.comp, gated on misc2.w); in Solid the raster fragment shader
-// lights a cone with no shadows (mesh.frag). 0 = off, 1 = on. No effect in
+// D-pad up, edge-detected in i_video.c) and persisted by m_misc.c. A spotlight aimed
+// along the view: the traced view casts its shadows with rays (pathtrace.comp, gated on
+// misc2.w), the rasterised view with a shadow map (mesh.frag). 0 = off, 1 = on. No effect in
 // Classic. C linkage for the C input/config layers.
 int rb_flashlight = 0;
 
@@ -8386,7 +8385,9 @@ int rb_flashlight = 0;
 // later phases on the same contract). rb_renderscale: the path tracer's render
 // resolution as a percent of the display (100/75/67/50); only takes effect with an
 // upscaler active and on the mode-6 denoised path. C linkage for the C menu/config.
-int rb_upscaler = 1; int rb_exposure = 10; int rb_sharpness = 0;   // DOOM-0090: TAAU @ 50% default
+int rb_upscaler = 1;   // DOOM-0090: TAAU @ 50% default
+// The Brightness and Sharpness sliders; rb_exposure.h and rb_sharpness.h hold their ranges.
+int rb_exposure = 10; int rb_sharpness = 0;
 
 // DOOM-0596: the Render Scale row's Dynamic choice (config key render_scale_dynamic).
 // On, the scale follows the measured GPU time (DrsStep) and rb_renderscale is not read.
@@ -8407,8 +8408,8 @@ int rb_ssao = 1;
 int rb_profile = 0;
 
 // DOOM-0181: de-tile quality dial (the `]` key; persisted as rt_detile). 0 = off, 1 = 2-tap,
-// 2 = 4-tap. Drives pc.misc5.y on the Ultra RT path and mesh.frag's hd.y; the shader ignores it unless HD materials
-// are loaded (it is gated on g.hdBuilt at the populate site). Default 4-tap; RT-only.
+// 2 = 4-tap. Drives pc.misc5.y in the traced view and mesh.frag's hd.y in the rasterised
+// one. Only HD materials are de-tiled, so it does nothing until they are loaded.
 int rb_detile = 2;
 
 // DOOM-0273: derived surface detail (normal, height, roughness from each texture's own
