@@ -3285,6 +3285,39 @@ static_assert(offsetof(RtPushConstants, misc7) == 240, "misc7 follows misc6, as 
 static constexpr uint32_t kRtVerifyPushBytes = (uint32_t)offsetof(RtPushConstants, spriteVertsAddr);
 static_assert(kRtVerifyPushBytes == 184, "-rtverify's prefix ends after triSsAddr");
 
+// One image's layout change: its first `levels` mips, one layer. Every barrier of the kind is
+// built here, but for the swapchain pair in RecordFinalBlit and RecordMipChain's per-level
+// ones. Use it where one vkCmdPipelineBarrier moves several images; TransitionImage moves one.
+static VkImageMemoryBarrier ImageBarrier(VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout,
+                                         VkAccessFlags srcAccess, VkAccessFlags dstAccess,
+                                         VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+                                         uint32_t levels = 1)
+{
+    VkImageMemoryBarrier b = {};
+    b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    b.srcAccessMask       = srcAccess;
+    b.dstAccessMask       = dstAccess;
+    b.oldLayout           = oldLayout;
+    b.newLayout           = newLayout;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image               = image;
+    b.subresourceRange    = { aspect, 0, levels, 0, 1 };
+    return b;
+}
+
+// Record one image's layout change into cb. The first stage is always the caller's to give:
+// TOP_OF_PIPE waits for nothing, which is wrong where something earlier must finish first.
+static void TransitionImage(VkCommandBuffer cb, VkImage image,
+                            VkImageLayout oldLayout, VkImageLayout newLayout,
+                            VkPipelineStageFlags srcStages, VkAccessFlags srcAccess,
+                            VkPipelineStageFlags dstStages, VkAccessFlags dstAccess,
+                            VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT)
+{
+    const VkImageMemoryBarrier b = ImageBarrier(image, oldLayout, newLayout, srcAccess, dstAccess, aspect);
+    vkCmdPipelineBarrier(cb, srcStages, dstStages, 0, 0, nullptr, 0, nullptr, 1, &b);
+}
+
 // Move colour images (one mip, one layer) from UNDEFINED to GENERAL, discarding what
 // they held, recorded into cb. dstAccess and dstStages name what touches
 // them first, which is why the sites differ: a clear (TRANSFER_WRITE) where the caller
@@ -3294,18 +3327,9 @@ template <size_t N>
 static void ParkInGeneral(VkCommandBuffer cb, const VkImage (&images)[N],
                           VkAccessFlags dstAccess, VkPipelineStageFlags dstStages)
 {
-    VkImageMemoryBarrier toGen[N] = {};
-    for (size_t i = 0; i < N; i++) {
-        toGen[i].sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        toGen[i].oldLayout        = VK_IMAGE_LAYOUT_UNDEFINED;
-        toGen[i].newLayout        = VK_IMAGE_LAYOUT_GENERAL;
-        toGen[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        toGen[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        toGen[i].image            = images[i];
-        toGen[i].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        toGen[i].srcAccessMask    = 0;
-        toGen[i].dstAccessMask    = dstAccess;
-    }
+    VkImageMemoryBarrier toGen[N];
+    for (size_t i = 0; i < N; i++)
+        toGen[i] = ImageBarrier(images[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, dstAccess);
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, dstStages,
                          0, 0, nullptr, 0, nullptr, (uint32_t)N, toGen);
 }
@@ -4062,18 +4086,9 @@ void CreateSampledImage(uint32_t w, uint32_t h, VkFormat fmt,
     // UNDEFINED -> TRANSFER_DST, copy, TRANSFER_DST -> SHADER_READ_ONLY.
     VkCommandBuffer cb = BeginOneTime();
 
-    VkImageMemoryBarrier toDst = {};
-    toDst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toDst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    toDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    toDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toDst.image = *outImage;
-    toDst.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    toDst.srcAccessMask = 0;
-    toDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toDst);
+    TransitionImage(cb, *outImage, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 
     VkBufferImageCopy region = {};
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -4082,16 +4097,13 @@ void CreateSampledImage(uint32_t w, uint32_t h, VkFormat fmt,
     vkCmdCopyBufferToImage(cb, staging, *outImage,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-    VkImageMemoryBarrier toRead = toDst;
-    toRead.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    toRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    toRead.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     // Both stages: most of these images are sampled by fragment shaders, and the seep
     // field and the fog noise by the traced view's compute megakernel (DOOM-0574).
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         0, 0, nullptr, 0, nullptr, 1, &toRead);
+    TransitionImage(cb, *outImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_SHADER_READ_BIT);
 
     EndOneTime(cb);
 
@@ -4455,18 +4467,10 @@ static void RecordSeepStagingCopy(VkCommandBuffer cb, VkImage image, VkDeviceSiz
     // Copy into the EXISTING image. Recreating it (the level-load path) would need the
     // device drained first, and a drain mid-play is a visible hitch; the grid cannot
     // change size within a level, so there is nothing to reallocate.
-    VkImageMemoryBarrier b = {};
-    b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image               = image;
-    b.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    b.oldLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    b.newLayout           = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    b.srcAccessMask       = VK_ACCESS_SHADER_READ_BIT;
-    b.dstAccessMask       = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    TransitionImage(cb, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 
     VkBufferImageCopy region = {};
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -4476,12 +4480,10 @@ static void RecordSeepStagingCopy(VkCommandBuffer cb, VkImage image, VkDeviceSiz
     vkCmdCopyBufferToImage(cb, g.seepStaging, image,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-    b.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    b.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    TransitionImage(cb, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 }
 
 static bool RoomLightOff();
@@ -4831,17 +4833,11 @@ void CreateSceneTarget()
     // the very first frame's barrier would name a layout the image is not in.
     {
         VkCommandBuffer cb = BeginOneTime();
-        VkImageMemoryBarrier bar = {};
-        bar.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        bar.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        bar.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        bar.srcQueueFamilyIndex = bar.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        bar.image = g.aoImage;
-        bar.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        bar.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        VkImageMemoryBarrier bars[4] = { bar, bar, bar, bar };
-        for (int i = 0; i < 3; i++)
-            bars[1 + i].image = g.bloomImage[i];
+        const VkImage targets[4] = { g.aoImage, g.bloomImage[0], g.bloomImage[1], g.bloomImage[2] };
+        VkImageMemoryBarrier bars[4];
+        for (int i = 0; i < 4; i++)
+            bars[i] = ImageBarrier(targets[i], VK_IMAGE_LAYOUT_UNDEFINED,
+                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, VK_ACCESS_SHADER_READ_BIT);
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              0, 0, nullptr, 0, nullptr, 4, bars);
@@ -5135,18 +5131,11 @@ void CreateShadowResources()
     // frame re-clears it via the render pass (initialLayout UNDEFINED).
     {
         VkCommandBuffer cb = BeginOneTime();
-        VkImageMemoryBarrier bar = {};
-        bar.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        bar.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        bar.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        bar.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        bar.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        bar.image = g.shadowImage;
-        bar.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
-        bar.srcAccessMask = 0;
-        bar.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &bar);
+        TransitionImage(cb, g.shadowImage, VK_IMAGE_LAYOUT_UNDEFINED,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+                        VK_IMAGE_ASPECT_DEPTH_BIT);
         EndOneTime(cb);
     }
 }
@@ -6912,22 +6901,11 @@ static bool UploadImageBatch(const std::vector<BatchImage>& imgs, Fill fill,
     std::vector<VkImageMemoryBarrier> toDst(n), toRead(n);
     for (int i = 0; i < n; i++)
     {
-        VkImageMemoryBarrier b = {};
-        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        b.image = images[i];
-        b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, levelsOf(i), 0, 1 };
-        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        b.srcAccessMask = 0;
-        b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        toDst[i] = b;
-        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        toRead[i] = b;
+        toDst[i] = ImageBarrier(images[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_ASPECT_COLOR_BIT, levelsOf(i));
+        toRead[i] = ImageBarrier(images[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                                 VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_ASPECT_COLOR_BIT, levelsOf(i));
     }
     bool filled = true;
     for (size_t k = 0, b = 0; k < staged.size(); b = (b + 1) % nbuf)
@@ -11586,38 +11564,20 @@ static float RadicalInverse(uint32_t i, uint32_t base)
 // SHADER_READ_ONLY_OPTIMAL (parked so at creation), because its readers SAMPLE it; the
 // write needs GENERAL. Both halves, every frame: the return half is the one that gets
 // forgotten, and without it every store, the first frame's included, meets the wrong
-// layout. BloomTargetBarrier is the template (sType, queue families, subresource range);
-// the other two fill in the rest and record the barrier.
-static VkImageMemoryBarrier BloomTargetBarrier()
+// layout.
+static void BloomTargetToGeneral(VkImage image)
 {
-    VkImageMemoryBarrier ib = {};
-    ib.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    ib.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    return ib;
-}
-
-static void BloomTargetToGeneral(VkImageMemoryBarrier& ib, VkImage image)
-{
-    ib.image         = image;
-    ib.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    ib.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-    ib.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    ib.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                         0, nullptr, 0, nullptr, 1, &ib);
+    TransitionImage(g.cmd, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
 }
 
 // `reader` is the stage of the next pass that samples the target.
-static void BloomTargetToSampled(VkImageMemoryBarrier& ib, VkPipelineStageFlags reader)
+static void BloomTargetToSampled(VkImage image, VkPipelineStageFlags reader)
 {
-    ib.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-    ib.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    ib.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, reader, 0,
-                         0, nullptr, 0, nullptr, 1, &ib);
+    TransitionImage(g.cmd, image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                    reader, VK_ACCESS_SHADER_READ_BIT);
 }
 
 // DOOM-0331 L3 (4.3) / DOOM-0440 — the separable bloom blur, recorded once for both chains.
@@ -11631,10 +11591,9 @@ static bool RecordBloomBlur(VkPipelineStageFlags pass1Reader)
     if (!(g.bloomBlurPipeline && g.bloomBlurDs[0] && g.bloomBlurDs[1]))
         return false;
     vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.bloomBlurPipeline);
-    VkImageMemoryBarrier ib = BloomTargetBarrier();
     for (uint32_t p = 0; p < 2; p++)
     {
-        BloomTargetToGeneral(ib, g.bloomImage[1 + p]);
+        BloomTargetToGeneral(g.bloomImage[1 + p]);
 
         // dir carries the axis AND the per-pass step factor (4.3): pass 0 reads
         // half-res and writes quarter, so its offsets are doubled; pass 1 reads and
@@ -11655,7 +11614,8 @@ static bool RecordBloomBlur(VkPipelineStageFlags pass1Reader)
 
         // Pass 0's output feeds the next dispatch (compute); pass 1's feeds the chain's
         // own reader.
-        BloomTargetToSampled(ib, p == 0 ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : pass1Reader);
+        BloomTargetToSampled(g.bloomImage[1 + p],
+                             p == 0 ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : pass1Reader);
     }
     return true;
 }
@@ -12189,8 +12149,7 @@ static void RecordRtBloom(const SvgfPC& spc, const TraceFrame& tf)
     bool bloomRt = false;
     if (g.bloomExtractRtPipeline && g.bloomExtractRtDs && g.bloomView[0])
     {
-        VkImageMemoryBarrier ib = BloomTargetBarrier();
-        BloomTargetToGeneral(ib, g.bloomImage[0]);
+        BloomTargetToGeneral(g.bloomImage[0]);
 
         // threshold + knee from the ONE preset table (INV-8), and no EV: this chain
         // thresholds UNEXPOSED radiance, which is the whole point of decision 5.
@@ -12206,7 +12165,7 @@ static void RecordRtBloom(const SvgfPC& spc, const TraceFrame& tf)
         vkCmdDispatch(g.cmd, (g.bloomExtent[0].width + 7) / 8,
                              (g.bloomExtent[0].height + 7) / 8, 1);
 
-        BloomTargetToSampled(ib, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);   // the blur's first pass reads it
+        BloomTargetToSampled(g.bloomImage[0], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);   // the blur's first pass reads it
 
         // The shared blur (DOOM-0440); pass 1's output feeds rt_tonemap, a compute pass.
         if (RecordBloomBlur(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
@@ -12418,20 +12377,14 @@ static void RecordShotCopy(VkImage finalImage, uint32_t dispW, uint32_t dispH)
 
 // The final image (rtImage, or TAAU's output) to the swapchain: a 1:1 blit, the
 // -shotverify copy when armed, and the swapchain left in PRESENT_SRC.
-static void RecordFinalBlit(uint32_t idx, VkImage finalImage, const TraceFrame& tf,
-                            const VkImageMemoryBarrier& toGeneral)
+static void RecordFinalBlit(uint32_t idx, VkImage finalImage, const TraceFrame& tf)
 {
     const uint32_t dispW = tf.dispW, dispH = tf.dispH;
 
     // final image GENERAL -> TRANSFER_SRC; swapchain UNDEFINED -> TRANSFER_DST.
-    VkImageMemoryBarrier toSrc = toGeneral;
-    toSrc.image         = finalImage;
-    toSrc.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-    toSrc.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    toSrc.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    toSrc.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toSrc);
+    TransitionImage(g.cmd, finalImage, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 
     VkImageMemoryBarrier toDst = {};
     toDst.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -12556,18 +12509,7 @@ void RecordRtTrace(uint32_t idx)
     if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_SPRITES_END);
 
     // rtImage -> GENERAL for the compute write (prior contents are discarded).
-    VkImageMemoryBarrier toGeneral = {};
-    toGeneral.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toGeneral.oldLayout        = VK_IMAGE_LAYOUT_UNDEFINED;
-    toGeneral.newLayout        = VK_IMAGE_LAYOUT_GENERAL;
-    toGeneral.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toGeneral.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toGeneral.image            = g.rtImage;
-    toGeneral.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    toGeneral.srcAccessMask    = 0;
-    toGeneral.dstAccessMask    = VK_ACCESS_SHADER_WRITE_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toGeneral);
+    ParkInGeneral(g.cmd, g.rtImage, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
     // Camera basis: DOOM yaw in the xy plane, z up; 90 deg horizontal FOV
     // (FIELDOFVIEW), vertical derived from the aspect — matching the raster
@@ -12671,7 +12613,7 @@ void RecordRtTrace(uint32_t idx)
     if (rb_rtdebug_menu && !g.shotCapture)   // DOOM-0202: never bake the debug label into a -shotverify golden
         RecordModeLabel(tf);
 
-    RecordFinalBlit(idx, finalImage, tf, toGeneral);
+    RecordFinalBlit(idx, finalImage, tf);
 
     if (prof) {
         g.gpuTimersInUse = true;   // TS_BLIT_END follows RecordGamma in RB_Vulkan_Present
@@ -12702,18 +12644,9 @@ void RecordRtTrace(uint32_t idx)
 // raster present path and the path-traced overlay pass below.
 void UploadOverlayImage()
 {
-    VkImageMemoryBarrier toDst = {};
-    toDst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toDst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    toDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    toDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toDst.image = g.overlayImage;
-    toDst.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    toDst.srcAccessMask = 0;
-    toDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toDst);
+    TransitionImage(g.cmd, g.overlayImage, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 
     VkBufferImageCopy region = {};
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -12722,13 +12655,10 @@ void UploadOverlayImage()
     vkCmdCopyBufferToImage(g.cmd, g.overlayStaging, g.overlayImage,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-    VkImageMemoryBarrier toRead = toDst;
-    toRead.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    toRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    toRead.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toRead);
+    TransitionImage(g.cmd, g.overlayImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 }
 
 // DOOM-0379: Classic's palette flash over everything drawn so far in the swapchain
@@ -12799,18 +12729,12 @@ static bool RecordWipeCapture()
     }
 
     const bool traced = g.lastWorld == 2;
-    VkImageMemoryBarrier ib = {};
-    ib.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    ib.image               = g.wipeImage;
-    ib.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    ib.oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED;   // every texel is rewritten below
+    // From UNDEFINED in both branches: every texel is rewritten below.
     if (traced)
     {
-        ib.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &ib);
+        TransitionImage(g.cmd, g.wipeImage, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         // The same 1:1 copy RecordRtTrace blits to the swapchain.
         VkImageBlit blit = {};
         blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
@@ -12823,17 +12747,12 @@ static bool RecordWipeCapture()
         // moves it from UNDEFINED behind a TOP_OF_PIPE barrier, which does not wait for the
         // read; layout transitions do run in submission order, so this one, which does,
         // keeps the blit ahead of it.
-        VkImageMemoryBarrier fb = ib;
-        fb.image         = g.lastRtFinal;
-        fb.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        fb.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-        fb.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-        fb.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        ib.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        ib.newLayout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        ib.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        VkImageMemoryBarrier both[2] = { fb, ib };
+        const VkImageMemoryBarrier both[2] = {
+            ImageBarrier(g.lastRtFinal, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
+                         VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT),
+            ImageBarrier(g.wipeImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT) };
         vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
                              | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -12841,11 +12760,11 @@ static bool RecordWipeCapture()
     }
     else
     {
-        ib.newLayout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        ib.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &ib);
+        TransitionImage(g.cmd, g.wipeImage, VK_IMAGE_LAYOUT_UNDEFINED,
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
     }
 
     VkClearValue clears[2] = {};
@@ -12895,10 +12814,9 @@ static bool RecordWipeCapture()
     // wipe.frag samples the image later this frame; and this frame's scene pass clears
     // the targets the composite just read and the depth just written, which the scene
     // pass's own external dependency does not wait for (it has no FRAGMENT_SHADER source).
-    ib.oldLayout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    ib.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    ib.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    const VkImageMemoryBarrier ib = ImageBarrier(g.wipeImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                                 VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
     VkMemoryBarrier mb = {};
     mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
     mb.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -13343,31 +13261,24 @@ static bool RecordGammaInPlace(uint32_t idx, float exponent)
         g.gammaInPlaceView[idx] = g.imageViews[idx];
     }
 
-    VkImageMemoryBarrier b = {};
-    b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image               = g.images[idx];
-    b.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    b.oldLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;   // both branches leave it here
-    b.newLayout           = VK_IMAGE_LAYOUT_GENERAL;
-    b.srcAccessMask       = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-    b.dstAccessMask       = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-    vkCmdPipelineBarrier(g.cmd,
-                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    TransitionImage(g.cmd, g.images[idx],
+                    VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,   // both branches leave it here
+                    VK_IMAGE_LAYOUT_GENERAL,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
     vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.gammaInPlacePipe);
     vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.gammaInPlaceLayout, 0, 1,
                             &g.gammaInPlaceDs[idx], 0, nullptr);
     vkCmdPushConstants(g.cmd, g.gammaInPlaceLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                        sizeof exponent, &exponent);
     vkCmdDispatch(g.cmd, (g.extent.width + 7) / 8, (g.extent.height + 7) / 8, 1);
-    b.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-    b.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;      // what RecordDevShot and present expect
-    b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                         0, 0, nullptr, 0, nullptr, 1, &b);
+    TransitionImage(g.cmd, g.images[idx], VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,   // what RecordDevShot and present expect
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                    VK_ACCESS_TRANSFER_READ_BIT);
     return true;
 }
 
@@ -13392,20 +13303,11 @@ static void RecordGamma(uint32_t idx)
         WriteSampledImage(g.gammaDs, g.gammaView);
     }
 
-    VkImageMemoryBarrier swap = {};
-    swap.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    swap.srcQueueFamilyIndex = swap.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    swap.image               = g.images[idx];
-    swap.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    swap.oldLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    swap.newLayout           = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    swap.dstAccessMask       = VK_ACCESS_TRANSFER_READ_BIT;
-    VkImageMemoryBarrier copy = swap;
-    copy.image         = g.gammaImage;
-    copy.oldLayout     = VK_IMAGE_LAYOUT_UNDEFINED;     // every texel is rewritten below
-    copy.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    copy.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    VkImageMemoryBarrier before[2] = { swap, copy };
+    const VkImageMemoryBarrier before[2] = {
+        ImageBarrier(g.images[idx], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     0, VK_ACCESS_TRANSFER_READ_BIT),
+        ImageBarrier(g.gammaImage, VK_IMAGE_LAYOUT_UNDEFINED,     // every texel is rewritten below
+                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT) };
     vkCmdPipelineBarrier(g.cmd,
                          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                          VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -13418,15 +13320,14 @@ static void RecordGamma(uint32_t idx)
     vkCmdCopyImage(g.cmd, g.images[idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                    g.gammaImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-    swap.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    swap.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;   // what g.rtOverlayPass starts from
-    swap.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    swap.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    copy.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    copy.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    copy.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    copy.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    VkImageMemoryBarrier after[2] = { swap, copy };
+    const VkImageMemoryBarrier after[2] = {
+        ImageBarrier(g.images[idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,   // what g.rtOverlayPass starts from
+                     VK_ACCESS_TRANSFER_READ_BIT,
+                     VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT),
+        ImageBarrier(g.gammaImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT) };
     vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
                          | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -13950,8 +13851,7 @@ static bool RecordRasterBloom(const float uvScale[2])
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
                          1, &mb, 0, nullptr, 0, nullptr);
 
-    VkImageMemoryBarrier ib = BloomTargetBarrier();
-    BloomTargetToGeneral(ib, g.bloomImage[0]);
+    BloomTargetToGeneral(g.bloomImage[0]);
 
     // threshold + knee come from the ONE preset table (INV-8); aoEnable and uvScale are
     // the same two values the composite is handed, so the extract thresholds the value
@@ -13966,7 +13866,7 @@ static bool RecordRasterBloom(const float uvScale[2])
     vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.bloomExtractRasterPipeline);
     vkCmdDispatch(g.cmd, (g.bloomExtent[0].width + 7) / 8, (g.bloomExtent[0].height + 7) / 8, 1);
 
-    BloomTargetToSampled(ib, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);   // the blur's first pass reads it
+    BloomTargetToSampled(g.bloomImage[0], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);   // the blur's first pass reads it
 
     // DOOM-0331 L3 (§4.3) — the separable blur (DOOM-0440); pass 1's output feeds
     // composite.frag, a fragment shader.
@@ -14051,17 +13951,12 @@ static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
     // Transition BOTH scene targets (AMBIENT + DIRECT) COLOR_ATTACHMENT -> SHADER_READ and
     // make the world writes visible to the composite's sample (see the scenePass note above).
     {
-        VkImageMemoryBarrier b[2] = {};
-        b[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        b[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        b[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        b[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        b[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        b[0].srcQueueFamilyIndex = b[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        b[0].image = g.sceneImage;
-        b[0].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        b[1] = b[0];
-        b[1].image = g.sceneDirImage;
+        const VkImage targets[2] = { g.sceneImage, g.sceneDirImage };
+        VkImageMemoryBarrier b[2];
+        for (int i = 0; i < 2; i++)
+            b[i] = ImageBarrier(targets[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
         vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
                              0, nullptr, 0, nullptr, 2, b);
@@ -14191,24 +14086,15 @@ static bool RecordDevShot(uint32_t idx)
                 g.devShotBufSize = need;
             }
 
-            VkImageMemoryBarrier toSrc = {};
-            toSrc.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            toSrc.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-            toSrc.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            toSrc.srcQueueFamilyIndex = toSrc.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            toSrc.image = g.images[idx];
-            toSrc.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-            // srcAccessMask is 0, not the writes that got the image here: PRESENT_SRC
+            // srcAccess is 0, not the writes that got the image here: PRESENT_SRC
             // has no pending access of its own to flush, and naming one is what the
             // validation layer flags. The SRC STAGE still names both, because that is
             // the execution dependency that matters -- the raster path's last write to
             // this image is a colour attachment, the RT path's is the blit.
-            toSrc.srcAccessMask = 0;
-            toSrc.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier(g.cmd,
-                                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 0, 0, nullptr, 0, nullptr, 1, &toSrc);
+            TransitionImage(g.cmd, g.images[idx], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 
             VkBufferImageCopy region = {};
             region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
@@ -14217,14 +14103,10 @@ static bool RecordDevShot(uint32_t idx)
                                    g.devShotBuf, 1, &region);
             RecordHostReadBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 
-            VkImageMemoryBarrier back = toSrc;
-            back.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            back.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-            back.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            back.dstAccessMask = 0;
-            vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                                 0, 0, nullptr, 0, nullptr, 1, &back);
+            TransitionImage(g.cmd, g.images[idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0);
 
             g.devShotW = g.extent.width;
             g.devShotH = g.extent.height;
