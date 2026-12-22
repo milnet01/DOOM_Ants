@@ -7337,10 +7337,8 @@ static VkPipeline CreateMenuQuadPipeline(const unsigned char* fragSpv, unsigned 
 void CreateTextResources()
 {
     // Glyph pixel height scaled to the display so text stays crisp at any resolution (~24 at
-    // 1080p, ~48 at 2160p), floored at 24 so low-res stays legible. Classic's
-    // I_BakeClassicMenuFont uses the same rule; change both together.
-    int px = (int)g.extent.height / 45;
-    if (px < 24) px = 24;
+    // 1080p, ~48 at 2160p), floored at 24 so low-res stays legible.
+    int px = mt_glyph_px((int)g.extent.height);
     rb_atlas_font_t& menuFont = *mt_font();
     int baked = rb_text_bake(oxanium_ttf, (int)oxanium_ttf_len, px, &menuFont);
     printf("RB_Vulkan: menu font = Oxanium SemiBold (bundled OFL), %u bytes, glyph px=%d\n",
@@ -7485,6 +7483,24 @@ void CreateTextResources()
 // rb_display_*) lives in menu_text.c. CreateTextResources feeds it the font, the skull and the
 // logo; FlushMenuText below draws what it queued.
 
+// Draw one of the menu's RGBA images, the skull or the logo: n queued verts, sampling ds. They
+// go into the shared vertex buffer (bound by FlushMenuText) at `used`, which moves past them.
+static void DrawMenuImage(const TextVertex* src, int n, const VkDescriptorSet& ds, uint32_t& used)
+{
+    uint32_t verts = (uint32_t)n;
+    if (used + verts > g.textVbufCap) verts = g.textVbufCap - used;   // clip if no room
+    if (verts > 0)
+    {
+        std::memcpy((unsigned char*)g.textVbufMapped + (size_t)used * sizeof(TextVertex),
+                    src, (size_t)verts * sizeof(TextVertex));
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.cursorPipeline);
+        vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                g.textPipelineLayout, 0, 1, &ds, 0, nullptr);
+        vkCmdDraw(g.cmd, verts, 1, used, 0);
+        used += verts;
+    }
+}
+
 // DOOM-0206 (L1b): draw this frame's queued glyph quads (rb_text_draw / rb_menu_dim) over the
 // paletted 2D overlay, in the same present render pass. Self-contained: sets its own full-
 // display viewport/scissor, binds the text pipeline + atlas set, and pushes invDisplay so the
@@ -7520,45 +7536,16 @@ static void FlushMenuText()
     vkCmdDraw(g.cmd, verts, 1, 0, 0);
 
     // DOOM-0206 v2: the skull cursor. It shares the vertex buffer (already bound) but needs its
-    // own RGBA pipeline + descriptor. Pack its verts right after the glyph verts (offset `verts`)
-    // and draw with firstVertex = verts. Guard the tail against the buffer capacity; the pushed
+    // own RGBA pipeline + descriptor. Its verts pack right after the glyph verts; the pushed
     // constant + viewport/scissor already set above apply (same layout). The dim/glyph verts drew
     // first, so the bright skull composites on top.
     uint32_t used = verts;   // running vertex offset into the shared buffer
     if (rb_menu_cursor_ready() && nCursor > 0)
-    {
-        uint32_t cverts = (uint32_t)nCursor;
-        if (used + cverts > g.textVbufCap) cverts = g.textVbufCap - used;   // clip if no room
-        if (cverts > 0)
-        {
-            std::memcpy((unsigned char*)g.textVbufMapped + (size_t)used * sizeof(TextVertex),
-                        cursorVerts, (size_t)cverts * sizeof(TextVertex));
-            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.cursorPipeline);
-            vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                    g.textPipelineLayout, 0, 1, &g.cursorDs, 0, nullptr);
-            vkCmdDraw(g.cmd, cverts, 1, used, 0);
-            used += cverts;
-        }
-    }
+        DrawMenuImage(cursorVerts, nCursor, g.cursorDs, used);
 
-    // DOOM-0206: the M_DOOM logo (main-menu crisp title). Same shared vertex buffer, its own
-    // RGBA descriptor (g.logoDs) but the same g.cursorPipeline. Pack after whatever the cursor
-    // wrote (firstVertex = used), guarding the tail against capacity.
+    // DOOM-0206: the M_DOOM logo (main-menu crisp title), after whatever the cursor wrote.
     if (rb_menu_logo_ready() && nLogo > 0)
-    {
-        uint32_t lverts = (uint32_t)nLogo;
-        if (used + lverts > g.textVbufCap) lverts = g.textVbufCap - used;   // clip if no room
-        if (lverts > 0)
-        {
-            std::memcpy((unsigned char*)g.textVbufMapped + (size_t)used * sizeof(TextVertex),
-                        logoVerts, (size_t)lverts * sizeof(TextVertex));
-            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.cursorPipeline);
-            vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                    g.textPipelineLayout, 0, 1, &g.logoDs, 0, nullptr);
-            vkCmdDraw(g.cmd, lverts, 1, used, 0);
-            used += lverts;
-        }
-    }
+        DrawMenuImage(logoVerts, nLogo, g.logoDs, used);
 
     // DOOM-0206: rb_menu_text_active is a per-frame gate. M_Drawer clears it at the top of
     // every call and sets it to 1 only on a frame that queues a dim/text draw, so a frame

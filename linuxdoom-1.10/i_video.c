@@ -1128,8 +1128,7 @@ static SDL_Texture* I_MenuTexture(const unsigned char* rgba, int w, int h)
 }
 
 // Bake the font for the current image rectangle and upload it, replacing any
-// earlier bake. The glyph size (rectangle height / 45, at least 24 px) is the rule
-// the 3D tiers use in r_vulkan.cpp's CreateTextResources; change both together.
+// earlier bake. The glyph size is the 3D tiers' rule, mt_glyph_px (menu_text.h).
 // Skipped when the glyph size has not
 // changed, so a resize that keeps the height costs nothing. A failed re-bake
 // keeps the previous font; a failed first bake leaves the ready flag clear, so
@@ -1142,9 +1141,7 @@ static void I_BakeClassicMenuFont(void)
     unsigned char*	rgba;
     int			px, i, n;
 
-    px = menuRect.h / 45;
-    if (px < 24)
-	px = 24;
+    px = mt_glyph_px(menuRect.h);
     if (menuFontTex && f->px_height == px)
 	return;
     printf("I_ClassicMenuText: rect %d,%d %dx%d, glyph px=%d\n",

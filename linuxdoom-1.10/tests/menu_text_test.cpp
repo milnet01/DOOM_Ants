@@ -34,6 +34,12 @@ static bool untouched(const mt_vertex_t* list, int from, int to)
 
 int main()
 {
+    // --- mt_glyph_px: a 45th of the view's height, never under 24 --------------------
+    check_eq_int(mt_glyph_px(480), 24, "a small view keeps the 24 px floor");
+    check_eq_int(mt_glyph_px(1124), 24, "24 px holds up to the last height below 25 * 45");
+    check_eq_int(mt_glyph_px(1125), 25, "above the floor the size is height / 45");
+    check_eq_int(mt_glyph_px(2160), 48, "4K bakes at 48 px");
+
     // --- PushQuad at its capacity edge, on a buffer with room past cap ---------------
     const int cap = 12;
     mt_vertex_t buf[cap + 6];
