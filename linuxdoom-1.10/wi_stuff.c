@@ -391,7 +391,7 @@ static patch_t*		bp[MAXPLAYERS];
  // Name graphics of each level (centered)
 static patch_t**	lnames;		// NULL while no intermission's lumps are loaded
 static int		loadedEpsd;	// the episode WI_loadData loaded lumps for (DOOM-0676)
-void WI_unloadData(void);	// WI_loadData calls it before WI_End's own declaration
+void WI_unloadData(void);	// WI_End and WI_loadData call it before its definition
 
 //
 // CODE
@@ -712,7 +712,6 @@ WI_drawTime
 
 void WI_End(void)
 {
-    void WI_unloadData(void);
     WI_unloadData();
 }
 
