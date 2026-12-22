@@ -118,23 +118,6 @@ static int		mixer_freq = SAMPLERATE;	// device rate (from Mix_QuerySpec)
 static boolean		sound_ok = false;	// the SDL2_mixer device opened OK
 
 
-
-
-
-// (getsfx() removed -- DOOM-0047 replaced the software mixer with SDL2_mixer
-//  chunks; see I_CacheSfx / I_BuildPitched below.)
-
-
-
-
-
-// (addsfx() removed -- DOOM-0047 replaced the software mixer's channel table with
-//  SDL2_mixer channels; see I_StartSound below.)
-
-
-
-
-
 //
 // SFX API
 // I_SetChannels: called by S_Init, after I_InitSound has opened the device.
@@ -468,9 +451,6 @@ int I_SoundIsPlaying(int handle)
 
 
 
-// (I_MixSoundInto() and the SDL audio callbacks removed -- DOOM-0047 hands effects
-//  to SDL2_mixer, which does the mixing on the shared device. See I_StartSound.)
-
 // SDL2_mixer pulls and mixes audio on its own thread, so there is nothing to do
 // per game-loop tick here.
 void I_UpdateSound(void) {}
@@ -621,9 +601,7 @@ I_InitSound()
 //
 // Real implementations (DOOM-0016). These are the platform side of the music
 // contract that s_sound.c already calls; the shared state + helpers live up
-// near I_SetMusicVolume. The stock dead "I_QrySongPlaying" dummy and its
-// looping/musicdies statics are gone — their only caller was already commented
-// out and they have no role in the SDL2_mixer path.
+// near I_SetMusicVolume.
 //
 
 void I_InitMusic(void)
