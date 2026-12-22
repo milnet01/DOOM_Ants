@@ -908,7 +908,7 @@ All notable changes to DOOM_Ants are documented here. The format follows
 - **`-rtview` and `-rippletime` now say why a value was refused** (DOOM-0405)
   Both refused a bad value in silence and carried on with the default. Both flags exist for repeatable headless captures, so the run looked like it worked and the picture was filed as evidence for a setting it never used. Neither flag stops the game; the message is the whole change.
 
-- **Saved games now record which build wrote them, and refuse to load into a different one** (DOOM-0426)
+- **Saved games now record the memory layout they were written with, and are refused where it differs** (DOOM-0426)
   A saved game is a straight copy of the game's memory, so a different
   build can lay it out differently and read it as nonsense. It now says
   which layout it was written in and is politely refused if that does
