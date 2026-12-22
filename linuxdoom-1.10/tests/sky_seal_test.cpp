@@ -101,7 +101,7 @@ int main()
         check(src.find("emit_sky_cap(bld, &clipped, bld->skyLid, 0)") != std::string::npos,
               "INV-1: r_mesh.c emits the sky ceiling cap at bld->skyLid");
         check(src.find("emit_sky_cap(bld, &clipped, sec->ceilingheight, 0)") == std::string::npos,
-              "INV-1: r_mesh.c still emits a sky ceiling cap at its own sector's ceilingheight");
+              "INV-1: r_mesh.c no longer emits a sky ceiling cap at its own sector's ceilingheight");
     }
 
     // ---- INV-2 and INV-3: r_mesh.c asks the header (source scrape) -----------
