@@ -1606,7 +1606,6 @@ void M_StartControlPanel (void)
 
 
 //
-// M_Drawer
 // M_MenuIsCrisp
 // True when the active menu draws with the crisp display-pixel skin (which
 // owns its own dim + rows + skull).
