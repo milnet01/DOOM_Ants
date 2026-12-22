@@ -433,6 +433,7 @@ int main()
         const std::string sig = "vec3 shadeSurface(";
         size_t d = ptc.find(sig);
         check(d != std::string::npos, "pt_common.glsl defines shadeSurface");
+        // callArgs drops all whitespace, so a parameter is its type and name run together.
         std::vector<std::string> params;
         if (d != std::string::npos) params = callArgs(ptc, d + sig.size() - 1);
         size_t vAt = params.size();
