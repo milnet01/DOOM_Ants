@@ -63,7 +63,8 @@ void* I_GetWindow (void);
 void  I_ShutdownGraphicsForVulkan (void);
 void  I_ReinitGraphicsForClassic (void);
 
-// Wait for vertical retrace or pause a bit.
+// Sleeps count/70 seconds: count is in 1/70 s vertical blanks, not TICRATE
+// tics. Waits for no actual retrace. Defined in i_system.c.
 void I_WaitVBL(int count);
 
 void I_ReadScreen (byte* scr);
