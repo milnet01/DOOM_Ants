@@ -1518,42 +1518,6 @@ void UpdateRtComputeDescriptor();
 // Defined further down; used by the path-tracer pipeline built above it.
 VkShaderModule MakeShader(const unsigned char* code, unsigned len);
 
-// Debug wireframe toggle: 0 = normal fill, non-zero = draw the world (and
-// sprites) as wireframe over a filled sky backdrop. Flipped from i_video.c's
-// gamepad poll (PS4 Share button). C linkage so the C input layer can extern it.
-// No effect in Classic (no Vulkan path) or when the GPU lacks fillModeNonSolid.
-// Rasterised view only: the ray-traced view skips the raster world pass this
-// pipeline swaps into, so the toggle does nothing there.
-extern "C" { int rb_wireframe = 0; }
-
-// Player flashlight / headlamp (DOOM-0044). Toggled by the player (keyboard F or
-// gamepad L1, edge-detected in i_video.c) and persisted by m_misc.c. A spotlight
-// at the eye aimed along the view: in Ultra the path tracer casts its ray-traced
-// shadows (pathtrace.comp, gated on misc2.w); in Solid the raster fragment shader
-// lights a cone with no shadows (mesh.frag). 0 = off, 1 = on. No effect in
-// Classic. C linkage for the C input/config layers.
-extern "C" { int rb_flashlight = 0; }
-
-// Temporal upscaler settings (DOOM-0009 build step 6-d), set from the Options menu
-// and persisted by m_misc.c. rb_upscaler: 0 = Off (present rtImage at full display
-// resolution, as before), 1 = TAAU (custom temporal upscaler; FSR 2 / FSR 3.1 are
-// later phases on the same contract). rb_renderscale: the path tracer's render
-// resolution as a percent of the display (100/75/67/50); only takes effect with an
-// upscaler active and on the mode-6 denoised path. C linkage for the C menu/config.
-// rb_renderscale is defined beside rb_lightlab, where rb_vulkan.h can check it.
-extern "C" { int rb_upscaler = 1; int rb_exposure = 10; int rb_sharpness = 0; }   // DOOM-0090: TAAU @ 50% default
-// DOOM-0596: the Render Scale row's Dynamic choice (config key render_scale_dynamic).
-// On, the scale follows the measured GPU time (DrsStep) and rb_renderscale is not read.
-extern "C" { int rb_drs = 1; }
-// DOOM-0277: the Traced Frame Pacing row (config key rt_pace). On, the traced view
-// shows every frame for the same number of refreshes (frame_pace.h).
-extern "C" { int rt_pace = 1; }
-
-// DOOM-0170 L2b — SSAO (contact/ambient shadows) on/off, persisted as "ssao". Per §6 each
-// screen-space effect gets its own gate so a misbehaving pass can be switched off in isolation.
-// 1 = on (default). Gates both the half-res SSAO pass and the composite's AO×ambient multiply.
-extern "C" { int rb_ssao = 1; }
-
 // DOOM-0170 L2b SSAO tuning dials (§4.3; §9 play-test). RADIUS is the hemisphere reach in
 // world units (DOOM scale: 16 = player radius, 56 = player height) — how far a corner/contact
 // darkens; INTENSITY how strong; POWER the contrast curve; BIAS kills self-occlusion acne.
@@ -1566,22 +1530,8 @@ static const float kSsaoBias      = 2.0f;
 static const float kSsaoIntensity = 1.3f;
 static const float kSsaoPower     = 1.5f;
 
-// DOOM-0090: per-pass GPU profiler toggle (the `\` key; persisted as rt_profile).
-// When on, each pass's GPU cost and the CPU frame cost are timestamped and printed to
-// the terminal once a second, in the rasterised and the traced view alike. Off by default.
-extern "C" { int rb_profile = 0; }
 extern "C" int I_GetTimeMS(void);   // i_system.c; for the rt_profile once-a-second report
 
-// DOOM-0181: de-tile quality dial (the `]` key; persisted as rt_detile). 0 = off, 1 = 2-tap,
-// 2 = 4-tap. Drives pc.misc5.y on the Ultra RT path and mesh.frag's hd.y; the shader ignores it unless HD materials
-// are loaded (it is gated on g.hdBuilt at the populate site). Default 4-tap; RT-only.
-extern "C" { int rb_detile = 2; }
-
-// DOOM-0273: derived surface detail (normal, height, roughness from each texture's own
-// pixels) in Solid and Ultra, both views (persisted as surface_detail). 1 = on, 0 = off,
-// and off renders every frame as before the feature. Rides pc.misc7.x and
-// ShadowUbo.flags.x, both 0 also when the maps were not made (SurfaceDetailLane).
-extern "C" { int rb_surface_detail = 1; }
 constexpr uint32_t kSurfaceDetailOn = 1u;   // the lane value the shaders test for
 // DOOM-0596: the render scale this frame draws at -- the controller's while the row
 // says Dynamic, otherwise the row's own. RsRenderSize holds it to its range.
@@ -1625,30 +1575,8 @@ static uint32_t SurfaceDetailLane()
     return (rb_surface_detail && g.surfMapsOn) ? kSurfaceDetailOn : 0u;
 }
 
-// DOOM-0103: specular highlights in Solid and Ultra, both views (persisted as specular).
-// 1 = on, 0 = off, and off renders every frame as before the feature. Rides pc.misc7.y
-// and ShadowUbo.flags.y, the lanes DOOM-0273 reserved for it.
-extern "C" { int rb_specular = 1; }
 static uint32_t SpecularLane() { return rb_specular ? 1u : 0u; }
 
-// DOOM-0187: filth (dirt-stain) master toggle (the `[` key; persisted as rt_filth). 1 = on
-// (shipped look), 0 = off. Drives pc.misc5.w on the Ultra RT path; gates applyGrime on ALL
-// non-sprite world surfaces (not HD-gated, unlike de-tile). Lets the stain cost be A/B'd live
-// and stands as a perf/quality option. Default on; RT-only (no effect in Classic/Solid).
-extern "C" { int rb_filth = 1; }
-
-// DOOM-0183: wet-liquid toggle (the `'` key; persisted as rt_wet). 1 = on (shipped look),
-// 0 = off. Drives pc.misc6.y on the Ultra RT path; gates ONLY the shader-side, view/time
-// layers — the wet sheen (§4.4), the nukage ripples (§4.5), and the goo-puddle wet (§4.6).
-// It does NOT gate the glow/cast-light: that Le is CPU-built into g.matEmissive + the NEE
-// emitter set + the GI bake, is permanent, and delivers DOOM-0083 (§5). Default on; RT-only.
-extern "C" { int rb_wet = 1; }
-
-// DOOM-0011: volumetric-fog strength dial (the `;` key; persisted as rt_fog). 0 = off,
-// 1 = Low, 2 = Med, 3 = High. Drives pc.misc6.z on the RT path (modes 4/6, either tier);
-// 0 skips the whole air-march (byte-identical to fog-off, INV-8). Default 2 ("Med"), the
-// user's pick 2026-09-25 (spec Q10); m_misc.c's rt_fog row and the golden pin match it.
-extern "C" { int rb_fog = 2; }
 // DOOM-0338: rb_fog comes straight from ~/.doomrc (rt_fog), and the shaders
 // index their fog tables with it. The menu can only produce 0..3; a hand-edited
 // config can produce anything, so it is clamped where it is handed over.
@@ -1656,12 +1584,6 @@ static uint32_t FogStrength()
 {
     return (uint32_t)(rb_fog < 0 ? 0 : rb_fog > 3 ? 3 : rb_fog);
 }
-
-// DOOM-0331 L1: bloom strength dial (persisted as rt_bloom; menu row only, no debug
-// key -- see the spec's §9). 0 = Off, 1 = Low, 2 = Medium, 3 = High. Default 2, so the
-// effect ships visible (§3 decision 4) and is pinned in the -shotverify block below.
-// Read only through CurrentBloomPreset, which clamps it.
-extern "C" { int rb_bloom = 2; }
 
 // DOOM-0331 §4.5: the ONE place the bright-pass tuning lives. Both chains read this
 // table (INV-8) and no shader carries a threshold, knee or intensity literal.
@@ -1746,18 +1668,6 @@ int rb_rtverify = -1;
 // automated regression gate (downscaled golden + mean-abs-error threshold, below).
 int rb_shotverify = -1;
 
-#ifdef DOOM_DEV
-// DOOM-0294 developer screenshot request, counted in presents. The Developer menu's
-// "Capture Screenshot" row and the F12 key set it; each present counts it down and
-// the frame it reaches zero is the one captured. The delay is the point: it gives
-// the menu time to close, so the shot is of the game rather than of the menu that
-// asked for it.
-//
-// extern "C" like its rb_* siblings above: this whole region sits inside an
-// anonymous namespace, so a plain definition would be invisible to the C files
-// that set it (m_menu_dev.c's menu row, i_video.c's F12).
-extern "C" { int rb_devshot = 0; }
-#endif
 static const int    kShotWarmup = 45;    // rendered RT frames before capture (denoiser settle)
 static const int    kShotGiveUp = 600;   // presents while armed w/o an RT frame -> bail (misconfig)
 static const int    kGoldenEdge = 640;   // -shotcompare: canonical golden longest edge (git-friendly)
@@ -8453,6 +8363,98 @@ int rb_rtdebug_menu = 0;
 
 // The traced view's render resolution as a percent of the display; see rb_upscaler.
 int rb_renderscale = 50;   // DOOM-0090: TAAU @ 50% default
+
+// Debug wireframe toggle: 0 = normal fill, non-zero = draw the world (and
+// sprites) as wireframe over a filled sky backdrop. Flipped from i_video.c's
+// gamepad poll (PS4 Share button). C linkage so the C input layer can extern it.
+// No effect in Classic (no Vulkan path) or when the GPU lacks fillModeNonSolid.
+// Rasterised view only: the ray-traced view skips the raster world pass this
+// pipeline swaps into, so the toggle does nothing there.
+int rb_wireframe = 0;
+
+// Player flashlight / headlamp (DOOM-0044). Toggled by the player (keyboard F or
+// gamepad L1, edge-detected in i_video.c) and persisted by m_misc.c. A spotlight
+// at the eye aimed along the view: in Ultra the path tracer casts its ray-traced
+// shadows (pathtrace.comp, gated on misc2.w); in Solid the raster fragment shader
+// lights a cone with no shadows (mesh.frag). 0 = off, 1 = on. No effect in
+// Classic. C linkage for the C input/config layers.
+int rb_flashlight = 0;
+
+// Temporal upscaler settings (DOOM-0009 build step 6-d), set from the Options menu
+// and persisted by m_misc.c. rb_upscaler: 0 = Off (present rtImage at full display
+// resolution, as before), 1 = TAAU (custom temporal upscaler; FSR 2 / FSR 3.1 are
+// later phases on the same contract). rb_renderscale: the path tracer's render
+// resolution as a percent of the display (100/75/67/50); only takes effect with an
+// upscaler active and on the mode-6 denoised path. C linkage for the C menu/config.
+int rb_upscaler = 1; int rb_exposure = 10; int rb_sharpness = 0;   // DOOM-0090: TAAU @ 50% default
+
+// DOOM-0596: the Render Scale row's Dynamic choice (config key render_scale_dynamic).
+// On, the scale follows the measured GPU time (DrsStep) and rb_renderscale is not read.
+int rb_drs = 1;
+
+// DOOM-0277: the Traced Frame Pacing row (config key rt_pace). On, the traced view
+// shows every frame for the same number of refreshes (frame_pace.h).
+int rt_pace = 1;
+
+// DOOM-0170 L2b — SSAO (contact/ambient shadows) on/off, persisted as "ssao". Per §6 each
+// screen-space effect gets its own gate so a misbehaving pass can be switched off in isolation.
+// 1 = on (default). Gates both the half-res SSAO pass and the composite's AO×ambient multiply.
+int rb_ssao = 1;
+
+// DOOM-0090: per-pass GPU profiler toggle (the `\` key; persisted as rt_profile).
+// When on, each pass's GPU cost and the CPU frame cost are timestamped and printed to
+// the terminal once a second, in the rasterised and the traced view alike. Off by default.
+int rb_profile = 0;
+
+// DOOM-0181: de-tile quality dial (the `]` key; persisted as rt_detile). 0 = off, 1 = 2-tap,
+// 2 = 4-tap. Drives pc.misc5.y on the Ultra RT path and mesh.frag's hd.y; the shader ignores it unless HD materials
+// are loaded (it is gated on g.hdBuilt at the populate site). Default 4-tap; RT-only.
+int rb_detile = 2;
+
+// DOOM-0273: derived surface detail (normal, height, roughness from each texture's own
+// pixels) in Solid and Ultra, both views (persisted as surface_detail). 1 = on, 0 = off,
+// and off renders every frame as before the feature. Rides pc.misc7.x and
+// ShadowUbo.flags.x, both 0 also when the maps were not made (SurfaceDetailLane).
+int rb_surface_detail = 1;
+
+// DOOM-0103: specular highlights in Solid and Ultra, both views (persisted as specular).
+// 1 = on, 0 = off, and off renders every frame as before the feature. Rides pc.misc7.y
+// and ShadowUbo.flags.y, the lanes DOOM-0273 reserved for it.
+int rb_specular = 1;
+
+// DOOM-0187: filth (dirt-stain) master toggle (the `[` key; persisted as rt_filth). 1 = on
+// (shipped look), 0 = off. Drives pc.misc5.w on the Ultra RT path; gates applyGrime on ALL
+// non-sprite world surfaces (not HD-gated, unlike de-tile). Lets the stain cost be A/B'd live
+// and stands as a perf/quality option. Default on; RT-only (no effect in Classic/Solid).
+int rb_filth = 1;
+
+// DOOM-0183: wet-liquid toggle (the `'` key; persisted as rt_wet). 1 = on (shipped look),
+// 0 = off. Drives pc.misc6.y on the Ultra RT path; gates ONLY the shader-side, view/time
+// layers — the wet sheen (§4.4), the nukage ripples (§4.5), and the goo-puddle wet (§4.6).
+// It does NOT gate the glow/cast-light: that Le is CPU-built into g.matEmissive + the NEE
+// emitter set + the GI bake, is permanent, and delivers DOOM-0083 (§5). Default on; RT-only.
+int rb_wet = 1;
+
+// DOOM-0011: volumetric-fog strength dial (the `;` key; persisted as rt_fog). 0 = off,
+// 1 = Low, 2 = Med, 3 = High. Drives pc.misc6.z on the RT path (modes 4/6, either tier);
+// 0 skips the whole air-march (byte-identical to fog-off, INV-8). Default 2 ("Med"), the
+// user's pick 2026-09-25 (spec Q10); m_misc.c's rt_fog row and the golden pin match it.
+int rb_fog = 2;
+
+// DOOM-0331 L1: bloom strength dial (persisted as rt_bloom; menu row only, no debug
+// key -- see the spec's §9). 0 = Off, 1 = Low, 2 = Medium, 3 = High. Default 2, so the
+// effect ships visible (§3 decision 4) and is pinned in the -shotverify block below.
+// Read only through CurrentBloomPreset, which clamps it.
+int rb_bloom = 2;
+
+#ifdef DOOM_DEV
+// DOOM-0294 developer screenshot request, counted in presents. The Developer menu's
+// "Capture Screenshot" row and the F12 key set it; each present counts it down and
+// the frame it reaches zero is the one captured. The delay is the point: it gives
+// the menu time to close, so the shot is of the game rather than of the menu that
+// asked for it.
+int rb_devshot = 0;
+#endif
 
 extern "C" void RB_Vulkan_TierChanged(void)
 {

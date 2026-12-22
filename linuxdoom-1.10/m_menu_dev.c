@@ -34,13 +34,11 @@
 #include "p_local.h"     // P_ForgetPlayerTargets, dev_freezemonsters
 #include "gfx_settings.h" // GfxRtViewIsValid, GfxStepRtView
 #include "r_backend.h"
-#include "rb_vulkan.h"   // rb_rtdebug, rb_rtdebug_menu
+#include "rb_vulkan.h"   // rb_rtdebug, rb_rtdebug_menu, rb_devshot
 #include "st_stuff.h"    // ST_Y: the band the Classic draw scrolls in
 
 #include "m_menu.h"
 #include "m_menu_local.h"
-
-extern int rb_devshot;                  // r_vulkan.cpp (screenshot request, in frames)
 
 //
 // DEVELOPER MENU (DOOM-0294): the testing instrument.

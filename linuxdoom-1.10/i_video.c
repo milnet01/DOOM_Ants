@@ -39,7 +39,7 @@
 #include "g_game.h"      // G_ScreenShot: the Classic tier's half of that key
 #include "rb_image.h"    // rb_devshot_path: shared -devshot naming (DOOM-0294)
 #include "menu_text.h"   // DOOM-0211: the crisp menu queue this file draws under Classic
-#include "rb_vulkan.h"   // DOOM-0650: the light lab's LAB_* bits and rb_lightlab
+#include "rb_vulkan.h"   // the rb_* settings the hotkeys flip, and the light lab's LAB_* bits
 
 // Implemented in rb_image.c (vendored stb), same declaration r_vulkan.cpp uses.
 extern int stbi_write_png(const char* filename, int w, int h, int comp,
@@ -276,8 +276,6 @@ static void I_PollGamepad(void)
     int		lx, ly, rx, lt, rt;
     int		buttons = 0;
     boolean	b_pressed;
-    extern int rb_wireframe;            // r_vulkan.cpp: 3D wireframe debug toggle
-    extern int rb_flashlight;           // r_vulkan.cpp: DOOM-0044 headlamp toggle
     // What the last read left held, for the press edges below. One struct, so
     // an unplugged pad clears all of it at once.
     static struct
@@ -501,7 +499,6 @@ static const struct { int bit; const char* name; } labKinds[] = {
 // named instead. Shared with the F12 capture's text file (G_DevShotInfo).
 void I_LightLabSummary(char* out, int size)
 {
-    extern int rb_flashlight;           // r_vulkan.cpp
     int on[LAB_KINDS], count = 0, i;
 
     for (i = 0; i < LAB_KINDS; i++)
@@ -531,7 +528,6 @@ void I_LightLabSummary(char* out, int size)
 // 9 puts every kind on and 0 takes every kind off, leaving the sky.
 static void I_LightLabKey(int digit)
 {
-    extern int rb_flashlight;           // r_vulkan.cpp
     char msg[64], state[48];
     int  nowOn = 0;
 
@@ -609,8 +605,6 @@ static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
 //
 static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 {
-    extern int rb_flashlight;           // r_vulkan.cpp: DOOM-0044 headlamp toggle
-
     // A held debug key's auto-repeats are eaten: they neither fire it again nor reach
     // the game as a DOOM key (F is automap follow there, digits switch weapons).
     if (sdlevent->key.repeat)
@@ -653,7 +647,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     // view alike. Classic has no GPU passes, so there it prints nothing.
     if (sdlevent->key.keysym.sym == SDLK_BACKSLASH && I_HotkeyLive(&sdlevent->key))
     {
-	extern int rb_profile;          // r_vulkan.cpp
 	rb_profile = !rb_profile;
 	I_DebugKeyMessage(rb_profile ? "Per-pass GPU profiler ON"
 				     : "Per-pass GPU profiler OFF");
@@ -664,7 +657,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     // Ultra RT + HD-materials only; a no-op elsewhere (the populate site forces 0).
     if (sdlevent->key.keysym.sym == SDLK_RIGHTBRACKET && I_HotkeyLive(&sdlevent->key))
     {
-	extern int rb_detile;           // r_vulkan.cpp
 	static const char* det_name[3] = { "OFF", "2-tap", "4-tap" };
 	rb_detile = (rb_detile + 1) % 3;
 	printf("Ultra de-tile %s (Ultra RT only)\n", det_name[rb_detile]);
@@ -676,7 +668,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     // Ultra RT only; a no-op elsewhere.
     if (sdlevent->key.keysym.sym == SDLK_LEFTBRACKET && I_HotkeyLive(&sdlevent->key))
     {
-	extern int rb_filth;            // r_vulkan.cpp
 	rb_filth = !rb_filth;
 	printf("Ultra filth %s (Ultra RT only)\n", rb_filth ? "ON" : "OFF");
 	fflush(stdout);
@@ -688,7 +679,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     // Ultra RT only; a no-op elsewhere.
     if (sdlevent->key.keysym.sym == SDLK_QUOTE && I_HotkeyLive(&sdlevent->key))
     {
-	extern int rb_wet;              // r_vulkan.cpp
 	rb_wet = !rb_wet;
 	printf("Ultra wet-liquid %s (Ultra RT only)\n", rb_wet ? "ON" : "OFF");
 	fflush(stdout);
@@ -699,7 +689,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     // RT engaged only (modes 4/6, either tier); a no-op on the raster/Classic path.
     if (sdlevent->key.keysym.sym == SDLK_SEMICOLON && I_HotkeyLive(&sdlevent->key))
     {
-	extern int rb_fog;              // r_vulkan.cpp
 	static const char* fog_msg[4] = { "Volumetric fog: OFF",
 					  "Volumetric fog: Low",
 					  "Volumetric fog: Med",
@@ -722,7 +711,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     // one key covering all three tiers is the point of doing it here.
     if (sdlevent->key.keysym.sym == SDLK_F12 && !sdlevent->key.repeat)
     {
-	extern int rb_devshot;          // r_vulkan.cpp
 	if (rendermode == RB_CLASSIC)
 	{
 	    G_ScreenShot();             // deferred; writes DOOM<nn>.pcx in the cwd
@@ -963,7 +951,6 @@ void I_UpdateNoBlit (void)
 //
 static void I_DevShotClassic (void)
 {
-    extern int	rb_devshot;             // r_vulkan.cpp (shared counter, all tiers)
     static boolean armed = false;
     Uint32*	px;
     char	path[64];
