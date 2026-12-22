@@ -373,7 +373,7 @@ void M_QuitResponse(int ch)
 
 // DOOM-0493: the no-piracy and trademark notice, in DOOM's own message box.
 // Wording is the Ants Projects Hub house text; README.md carries the same.
-// M_Drawer copies each line into a 40-byte buffer, so keep lines under 40.
+// M_DrawMessage cuts a line that does not fit its string[], so keep each one shorter.
 static char aboutMsg[] =
     "We do not condone piracy.\n"
     "DOOM Ants includes no DOOM game data.\n"
