@@ -37,7 +37,7 @@ arguments.
 
 Concretely: on startup, if both games are found, a **Game Select** screen offers
 "DOOM" and "DOOM II". If only one is found, boot straight into it (today's
-behaviour, unchanged). Once in a game, an in-menu **Return to Game Select** option
+behaviour, unchanged). Once in a game, a **Game Select** row in the main menu
 brings the chooser back so the other game can be picked. This is the convenience
 that lets a tester exercise a feature (e.g. the switch glow, the see-through
 grates) in *both* games without hand-editing a launch command.
@@ -45,7 +45,7 @@ grates) in *both* games without hand-editing a launch command.
 ## Confirmed decisions
 
 Two design choices were put to the user and **confirmed 2026-07-04** ("go with your
-recommendations"). Both are the recommended defaults below.
+recommendations"). A1 was built as confirmed; A2 moved to the main menu when built.
 
 - **A1 — Picker style: DOOM-styled, smart relaunch (recommended).** Boot loads
   whichever game auto-detection finds first (so palette + menu font + a live video
@@ -54,16 +54,14 @@ recommendations"). Both are the recommended defaults below.
   continues **instantly** (no reload); picking the **other** game relaunches the
   engine. *Alternative (not chosen): a plain built-in-font picker drawn before any
   WAD loads, always relaunching — more neutral-looking, always reloads.*
-- **A2 — "Return to Game Select" lives in the Options menu, next to "End Game"
-  (recommended).** Groups the two "leave this game" actions and leaves the classic
-  top-level menu untouched. Only shown when both games are present. *Alternative:
-  put it on the top-level ESC menu near "Quit Game".*
+- **A2 — "Game Select" lives in the main menu, just above "Quit Game".** Only shown
+  when both games are present. *Alternative (confirmed first, not built): the Options
+  menu, next to "End Game", which had no room for another row.*
 
-If the user picks the alternatives, the spec deltas are localised: A1-alt replaces
+If the user picks the A1 alternative, the spec deltas are localised: it replaces
 the [relaunch mechanism](#the-relaunch-mechanism-the-load-bearing-correctness-point)'s
 "instant if same game" clause with "always relaunch" and adds a pre-WAD text
-renderer to [Components](#components--affected-files); A2-alt moves one
-`menuitem_t` from `OptionsMenu[]` to `MainMenu[]`.
+renderer to [Components](#components--affected-files).
 
 ## Background — why a relauncher, not a live WAD swap
 
@@ -130,7 +128,7 @@ continues the *loaded* `tnt.wad` instantly; the recorded `doom2.wad` is reached 
 by first switching to DOOM 1 and back. Reaching a *specific* commercial WAD from the
 menu is out of scope for v1 (consistent with folding TNT/Plutonia under "DOOM II").
 
-**2. In-process picker menu (m_menu.c).** A new `GameSelectDef` menu with two
+**2. In-process picker menu (m_menu_game.c).** A new `GameSelectDef` menu with two
 items reuses the entire existing menu pipeline — `M_WriteText`/`hu_font` drawing,
 `M_Responder` keyboard+gamepad input (the fork's controller support comes along for
 free), and the title screen behind it. It is opened:
@@ -152,7 +150,7 @@ free), and the title screen behind it. It is opened:
   alone cannot tell an auto-detected DOOM 2 from a `-iwad doom2.wad` one, so the hook
   detects "explicit choice" by re-checking those four flags with `M_CheckParm`, not by
   inspecting `gamemode`.
-- **from the Options menu** (decision A2), reachable both from the title screen and
+- **from the main menu** (decision A2), reachable both from the title screen and
   mid-game.
 
 Selecting an entry:
@@ -162,33 +160,30 @@ Selecting an entry:
   with the existing `M_StartMessage` yes/no prompt **iff a game is in progress**
   (`usergame` is true — the same guard `M_EndGame` uses, m_menu.c:1140), since only
   then is there progress to abandon. With no game in progress (the boot picker, or
-  Options opened from the title screen), the relaunch is **unconfirmed** — the pick
+  the main menu opened from the title screen), the relaunch is **unconfirmed** — the pick
   itself is the confirmation.
 
 Because the relaunch carries an explicit `-iwad`, the child process skips the boot
-picker and lands straight in the chosen game. "Return to Game Select" is the way
+picker and lands straight in the chosen game. The "Game Select" row is the way
 back to the chooser; it does not need a relaunch of its own (the menu opens
 in-process over the running game).
 
-**3. Options menu item (m_menu.c).** A "Return to Game Select" entry next to
-`M_ENDGAM` (m_menu.c:372), calling into the same `GameSelectDef` open path. This is
-not literally "one line": the classic menu is a fixed-size table sized by an enum,
-so the edit touches three coupled places — the `options_e` enum (m_menu.c:355–368),
-the `OptionsMenu[]` array (m_menu.c:370–382), and the fixed row y-spacing in
-`M_DrawOptions`/`OptionsDef`. **Single-game installs must see no new item** (not a
-disabled row). The classic engine has no per-item hidden flag, so the concrete
-mechanism is: when only one family is present, register the *original*
-`OptionsMenu`/`OptionsDef` (item count `opt_end`); when both are present, register a
-one-larger variant that includes the extra item. Selecting the mechanism at menu-init
-time avoids adding a hidden-item concept to `M_Responder`/`M_Drawer`.
+**3. Main-menu item (m_menu.c).** A "Game Select" row just above "Quit Game", whose
+handler `M_ReturnToGameSelect` opens the same `GameSelectDef`. Its template sits in
+`MainMenu[]` at index `main_end`, one past the rows `MainDef` counts, so
+**single-game installs see no new item** (not a disabled row). When
+`D_BothGamesPresent()`, `M_Init` calls `M_AddGameSelectRow`, which moves Quit down one,
+copies the template into Quit's old slot, raises `MainDef.numitems` and moves the menu
+up to fit. The row labels, `mainLabels[]`, move with the rows. This runs after
+`M_FitMenusToGame`, which on DOOM II drops "Read This!" and so moves Quit up a row.
 
-The Options item is gated on `bothPresent` **only** — deliberately *not* on the
+The main-menu item is gated on `bothPresent` **only** — deliberately *not* on the
 explicit-choice skip that suppresses the boot picker. The two gates answer different
 questions: the boot picker asks "which game do you want to start?" (skip it if the
-launcher already said, via `-iwad`), whereas "Return to Game Select" asks "switch to
+launcher already said, via `-iwad`), whereas the "Game Select" row asks "switch to
 the other game now?" — still useful after an explicit-`-iwad` launch. So launching
 `-iwad tnt.wad` with `doom.wad` also on disk shows no boot picker but *does* keep the
-Options switch available. This asymmetry is intended.
+main-menu switch available. This asymmetry is intended.
 
 ## Boot & switch flow
 
@@ -278,7 +273,7 @@ to confirm at plan time; [Verification](#verification) step 6 exercises this on 
   `TITLEPIC`, `PLAYPAL`, …) the relauncher exists to avoid. Rejected.
 - **A tiny external launcher process/script.** Moves the chooser out of the engine;
   extra artifact to ship and keep in lockstep with the packaged builds, and can't
-  offer "Return to Game Select" from inside a running game. Rejected.
+  offer "Game Select" from inside a running game. Rejected.
 
 ## Verified assumptions
 
@@ -305,9 +300,7 @@ Each backed by a read of current source (house rule 13):
 - **The menu system is the reusable substrate.** The `menuitem_t`/`menu_t` typedefs
   are at m_menu.c:146–173; the `MainMenu[]`/`OptionsMenu[]` tables and their `menu_t`
   defs at m_menu.c:266–392. `M_EndGame` returns to the title via `D_StartTitle()`
-  called from `M_EndGameResponse` (m_menu.c:1127–1135), and guards on `usergame`
-  (m_menu.c:1140); the Options menu's item 0 is `M_ENDGAM` (m_menu.c:372) — the
-  anchor for A2.
+  called from `M_EndGameResponse`, and guards on `usergame`.
 - **`gamestate_t` and the `D_Display` state switch exist.** doomdef.h:139–145;
   `D_Display` at d_main.c:197. (Relevant only if A1-alt needs a new gamestate;
   the recommended A1 avoids one by reusing the menu overlay.)
@@ -347,10 +340,9 @@ and the exec-path fallback — `readlink`/`GetModuleFileNameA`, else `myargv[0]`
   relaunch helper `D_RelaunchWithIwad(path)`.
 - **d_main.h** (or the relevant shared header) — declarations for the picker-open
   and relaunch entry points the menu calls.
-- **m_menu.c** — `GameSelectDef` menu + its two handlers and draw routine; the
-  Options "Return to Game Select" item (A2) registered only in the both-present
-  Options variant (per [Approach §3](#approach) — enum + array + row-spacing edits,
-  no runtime hidden-item flag).
+- **m_menu_game.c** — `GameSelectDef` menu + its handlers and draw routine.
+- **m_menu.c** — the main menu's "Game Select" row (A2), added by `M_Init` only when
+  both games are present (per [Approach §3](#approach)).
 - **i_system.c** — the Windows pre-relaunch teardown reuses the `I_Quit` **body**
   (i_system.c:140–148, incl. its leading `D_QuitNetGame`) minus the final `exit(0)`;
   factor that body out into a shared helper so `D_RelaunchWithIwad` and `I_Quit` don't
@@ -371,10 +363,10 @@ added under `tests/`):
 2. **Only one present:** no picker, boots straight in (regression: unchanged).
 3. **Explicit choice skips the picker:** `-iwad doom2.wad` (and each of `-shdev` /
    `-regdev` / `-comdev`) boots straight in even with both present.
-4. **Mid-game switch:** in DOOM 2, Options → Return to Game Select → "DOOM" →
+4. **Mid-game switch:** in DOOM 2, main menu → Game Select → "DOOM" →
    confirm → relaunches into DOOM 1; verify renderer/volume settings carried over
    (proves shared-config persistence).
-5. **Switch back:** in DOOM 1, Return to Game Select → "DOOM II" → back in DOOM 2.
+5. **Switch back:** in DOOM 1, main menu → Game Select → "DOOM II" → back in DOOM 2.
 6. **Windows parity** (Charl's box): steps 1 and 4 relaunch cleanly (no orphaned
    window / lost audio device) via the spawn-then-exit path.
 7. **Relaunch-failure path:** with a deliberately unresolvable exe path (or a
@@ -438,3 +430,4 @@ a list of prior findings; entries are count-summaries so a re-read stays indepen
 - **impl (2026-10-22, DOOM-0494)** — not a review; no reviewer dispatched. Recorded the Freedoom names added to each family's preference order, built and verified in the same commit (game_select_test, boots of both Freedoom WADs). No gate: the amendment only records existing code.
 - **impl (2026-12-03, DOOM-0674)** — not a review; no reviewer dispatched. The POSIX relaunch now also closes the frame ledger and leaves the net game before `execv`, and i_net.c opens its sockets close-on-exec; Step 3 and the flow sketch say so. Checked by bounds_wiring_test's DOOM-0674 block, seen red before the fix.
 - **impl (2026-12-19, DOOM-0764)** — not a review; no reviewer dispatched. Dropped the out-of-scope bullet on French `doom2f.wad` across a switch: `D_SetLanguageFromIwad` now sets the language on the `-iwad`, remembered-game and auto-detect paths alike. Checked by iwad_language_test, seen red before the fix.
+- **impl (2026-12-22, DOOM-0779)** — not a review; no reviewer dispatched. Decision A2, Approach §3, Components and the test steps now put "Game Select" in the main menu, as `M_AddGameSelectRow` builds it. Read against `MainMenu[]`, `M_Init` and m_menu_game.c.
