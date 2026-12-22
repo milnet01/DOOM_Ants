@@ -220,10 +220,22 @@ static inline int DrsStep (drs_t* d, float gpuMs, float budgetMs)
     if (!(gpuMs > 0.0f) || !(aim > 0.0f))
 	return d->pct;
 
-    if (d->cap && ++d->capAge >= d->capFor)
-	d->cap = 0;
-    if (d->sinceRise <= DRS_RISE_FRAMES && ++d->sinceRise > DRS_RISE_FRAMES && !d->cap)
-	d->capFor = 0;		// the last rise held: the next cap starts short again
+    // The cap's timer: it stands for capFor frames.
+    if (d->cap)
+    {
+	d->capAge++;
+	if (d->capAge >= d->capFor)
+	    d->cap = 0;
+    }
+    // The last rise's timer. It stops at DRS_RISE_FRAMES + 1, which means "no
+    // recent rise": up to DRS_RISE_FRAMES a frame that is too slow blames the
+    // rise (the drop below), and the one step past it runs the reset here once.
+    if (d->sinceRise <= DRS_RISE_FRAMES)
+    {
+	d->sinceRise++;
+	if (d->sinceRise > DRS_RISE_FRAMES && !d->cap)
+	    d->capFor = 0;	// the last rise held: the next cap starts short again
+    }
 
     // The frames just after a move were drawn, or at least measured, at the
     // old size. Leave them out.
