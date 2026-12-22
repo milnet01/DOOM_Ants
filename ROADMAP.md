@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=823 -->
+<!-- ants-roadmap-id-high-water: DOOM=824 -->
 
 # Roadmap
 
@@ -14953,6 +14953,25 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   it.
   **Layman:** The Linux download refuses to start on most Linux systems that are not brand new, because it was built on a very new one.
   Kind: package.
+  Source: review.
+
+- 📋 [DOOM-0824] **Batch 28 next door: eight spec rules no longer match the code they describe.**
+  Found while giving invariants their test clauses (DOOM-0782). Decide for
+  each whether the text or the code is wrong:
+  - DOOM-0181 INV-10, and INV-8's "liquids never do": applyGrime skips only
+    saturated-green surfaces, so lava takes filth. May be a real look bug.
+  - DOOM-0181 INV-6: the clamp is in hd_surface.glsl, not pathtrace.comp, and
+    the stain colour is mixed in after it, so the clamp does not bound it.
+  - DOOM-0008 INV-7 and DOOM-0009 INV-7: hand-written tuning constants live
+    outside shaders/formulas (kWetSheenPower in pathtrace.comp).
+  - DOOM-0011 INV-3 and INV-5: say 240 bytes of push constants and no misc7;
+    misc7 now sits at offset 240.
+  - DOOM-0206 INV-3: says Ray Tracing does not survive a restart; check it
+    against rt_mode and RB_ApplyTierRt.
+  - DOOM-0206 INV-4: names M_ChangeRenderer; the menu re-route is in
+    M_RendererChanged.
+  **Layman:** Eight rules in the design documents describe the renderer and menus as they used to be; a maintainer relying on them would be misled.
+  Kind: doc-fix.
   Source: review.
 
 ## 0.9.0 — What a player meets is correct
