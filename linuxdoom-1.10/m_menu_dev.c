@@ -32,6 +32,7 @@
 #include "g_game.h"
 #include "m_argv.h"
 #include "p_local.h"     // P_ForgetPlayerTargets, dev_freezemonsters
+#include "gfx_settings.h" // GfxRtViewIsValid, GfxStepRtView
 #include "r_backend.h"
 #include "rb_vulkan.h"   // rb_rtdebug, rb_rtdebug_menu
 #include "st_stuff.h"    // ST_Y: the band the Classic draw scrolls in
@@ -143,15 +144,13 @@ static const char* devSkillNames[5] =
     "Too Young", "Not Too Rough", "Hurt Me Plenty", "Ultra-Violence", "Nightmare"
 };
 
-// The path-tracer's diagnostic views, in the order the `~` key cycles them.
-// Mode 5 is the headless verify pass and is not a view, so it is not offered --
-// hence the explicit value table rather than an index (INV: devRtValues and
-// devRtNames are parallel).
-static const int   devRtValues[6] = { 0, 1, 2, 3, 4, 6 };
-static const char* devRtNames[6]  =
+// The path-tracer's views, indexed by rb_rtdebug. GfxStepRtView steps through them in
+// the order the `~` key does. 5 is the headless verify pass, not a view, so it is
+// never offered and has no name.
+static const char* devRtNames[7]  =
 {
     "Original (raster)", "Hits / normals", "White furnace", "Textured",
-    "NEE direct (noisy)", "Denoised (SVGF)"
+    "NEE direct (noisy)", NULL, "Denoised (SVGF)"
 };
 
 //
@@ -216,11 +215,7 @@ static int M_DevCheatMask(void)
 
 static const char* M_DevRtViewName(void)
 {
-    int i;
-    for (i = 0 ; i < 6 ; i++)
-	if (devRtValues[i] == rb_rtdebug)
-	    return devRtNames[i];
-    return "?";
+    return GfxRtViewIsValid(rb_rtdebug) ? devRtNames[rb_rtdebug] : "?";
 }
 
 _Static_assert (dev_end <= MAXCRISPROWS, "DeveloperDef exceeds MAXCRISPROWS");
@@ -423,13 +418,7 @@ void M_DevPrintPos(int choice)
 // back to being a plain ray-tracing on/off switch.
 void M_DevRtView(int choice)
 {
-    int i, cur = 0;
-
-    for (i = 0 ; i < 6 ; i++)
-	if (devRtValues[i] == rb_rtdebug) cur = i;
-
-    cur = choice ? (cur + 1) % 6 : (cur + 5) % 6;
-    rb_rtdebug = devRtValues[cur];
+    rb_rtdebug = GfxStepRtView(rb_rtdebug, choice ? 1 : -1);
     rb_rtdebug_menu = (rb_rtdebug != 0 && rb_rtdebug != 6) ? 1 : 0;
 }
 

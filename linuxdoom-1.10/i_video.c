@@ -35,7 +35,7 @@
 #include "m_argv.h"
 #include "d_main.h"
 #include "r_backend.h"   // rendermode / RB_CLASSIC (DOOM-0294's F12 screenshot)
-#include "gfx_settings.h" // gfxRtModeNames: the `~` key's log line (DOOM-0617)
+#include "gfx_settings.h" // the `~` key: gfxRtModeNames (DOOM-0617), GfxStepRtView
 #include "g_game.h"      // G_ScreenShot: the Classic tier's half of that key
 #include "rb_image.h"    // rb_devshot_path: shared -devshot naming (DOOM-0294)
 #include "menu_text.h"   // DOOM-0211: the crisp menu queue this file draws under Classic
@@ -215,9 +215,7 @@ static void I_ToggleRtView(void)
 {
     if (rb_rtdebug_menu)
     {
-	rb_rtdebug++;
-	if      (rb_rtdebug == 5) rb_rtdebug = 6;   // skip the verify-only mode
-	else if (rb_rtdebug > 6)  rb_rtdebug = 0;
+	rb_rtdebug = GfxStepRtView(rb_rtdebug, 1);
     }
     else
     {
