@@ -164,9 +164,11 @@ typedef struct
 } anim_t;
 
 
+// Where each level sits on its episode's world map, indexed by wbs->epsd, which
+// counts from 0. In brackets: the episode number the player sees.
 static point_t lnodes[NUMEPISODES][NUMMAPS] =
 {
-    // Episode 0 World Map
+    // Episode 0 (1) World Map
     {
 	{ 185, 164 },	// location of level 0 (CJ)
 	{ 148, 143 },	// location of level 1 (CJ)
@@ -179,7 +181,7 @@ static point_t lnodes[NUMEPISODES][NUMMAPS] =
 	{ 71, 24 }	// location of level 8 (CJ)
     },
 
-    // Episode 1 World Map should go here
+    // Episode 1 (2) World Map
     {
 	{ 254, 25 },	// location of level 0 (CJ)
 	{ 97, 50 },	// location of level 1 (CJ)
@@ -192,7 +194,7 @@ static point_t lnodes[NUMEPISODES][NUMMAPS] =
 	{ 235, 158 }	// location of level 8 (CJ)
     },
 
-    // Episode 2 World Map should go here
+    // Episode 2 (3) World Map
     {
 	{ 156, 168 },	// location of level 0 (CJ)
 	{ 48, 154 },	// location of level 1 (CJ)
