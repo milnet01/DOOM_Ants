@@ -152,13 +152,13 @@ struct GrowingWriter {
     }
 };
 
+constexpr int kMaxRecords = 64;       // sizes grow_and_verify's offsets
+constexpr size_t kMaxFileLen = 64;    // sizes the walkers' buf
+
 // Write `records` tag-plus-aligned-record pairs into a buffer that starts at
 // `capacity` bytes, filling each record with its index, then read them all back
 // from the final buffer. True only if every record survived every regrow intact
 // and the cursor never passed the end of the buffer.
-constexpr int kMaxRecords = 64;       // sizes grow_and_verify's offsets
-constexpr size_t kMaxFileLen = 64;    // sizes the walkers' buf
-
 bool grow_and_verify(size_t capacity, int records, int* regrows)
 {
     check(records <= kMaxRecords, "grow_and_verify: records fit offsets[]");

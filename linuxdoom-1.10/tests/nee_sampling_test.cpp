@@ -249,10 +249,6 @@ static void check_omni_start()
     }
 }
 
-// DOOM-0377: the static draw keeps u within the static prefix's cdf and divides by the
-// prefix's share. Otherwise the sprite lights' part of [0,1) lands on the last static
-// emitter and biases the estimate high.
-//
 // The grid integrations' tighter check. A light whose u01 interval is pdfSel wide holds
 // N * pdfSel of the N grid midpoints, give or take one (a float step moves an edge by a
 // small part of a cell; 0.1 covers it). So each light's realised share is checked
@@ -282,6 +278,10 @@ static double check_grid_shares(const char* label, const std::vector<int>& hits,
     return bound;
 }
 
+// DOOM-0377: the static draw keeps u within the static prefix's cdf and divides by the
+// prefix's share. Otherwise the sprite lights' part of [0,1) lands on the last static
+// emitter and biases the estimate high.
+//
 // Integrates g(k)/pdfSel over a fine uniform grid of u01. The mean must equal
 // sum_{k<omniStart} g(k). Also: indices stay in the prefix, and the selection
 // probabilities over the prefix form a normalised distribution.
@@ -549,10 +549,6 @@ static void check_mixture()
     }
 }
 
-// DOOM-0721: the stored pdf must be the width of the float interval the draw lands
-// in, exactly, or 1/pdf weights a pick by a chance it does not have. A weight under
-// one float step of 1 rounds to an empty interval: w/total is 1e-9 there, the real
-// chance 0.
 // DOOM-0722: a sprite light's reach. r_vulkan.cpp lists a light in the cells within
 // nee_sprite_range(brightest channel * area) of it: the distance where its brightest
 // possible reflection, w / (pi d^2), falls to NEE_SPR_CUTOFF, capped at NEE_SPR_MAXRANGE.
@@ -587,6 +583,10 @@ static void check_sprite_range()
     }
 }
 
+// DOOM-0721: the stored pdf must be the width of the float interval the draw lands
+// in, exactly, or 1/pdf weights a pick by a chance it does not have. A weight under
+// one float step of 1 rounds to an empty interval: w/total is 1e-9 there, the real
+// chance 0.
 static void check_rounded_widths()
 {
     const std::vector<std::vector<float>> sets = {

@@ -1,11 +1,8 @@
-// Regression test for the DOOM-0093 mus2mid bounds fix (indie-review 2026-07-23),
-// plus the happy-path conversion contract (test audit 2026-07-26).
+// mus2mid_test.cpp — DOOM-0093: mus2mid's read bounds, and its conversion.
 //
-// mus2mid() converts an in-WAD MUS lump to MIDI. It used to bound its reads on the
-// MUS header's own declared score length, never the real lump size, so a crafted /
-// truncated PWAD music lump that inflated scorestart+scorelength read far past the
-// W_CacheLumpNum buffer. The fix threads the real lump length in and bounds every
-// read by it (and requires the full 8-byte header be present).
+// mus2mid() converts an in-WAD MUS lump to MIDI. It bounds every read by the real
+// lump length, never by the score length the MUS header declares: a crafted or cut
+// PWAD lump can declare more than it holds.
 //
 // Part 1 asserts the SAFETY contract: a lump that is too short, or whose header
 // over-declares its score, is rejected (non-zero return, *mid_out left NULL)

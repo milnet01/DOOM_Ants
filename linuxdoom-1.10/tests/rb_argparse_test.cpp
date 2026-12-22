@@ -28,18 +28,18 @@
 // preamble carries the reasoning and the measurement (DOOM-0405).
 //
 // Invariants:
-//   INV-1: A string that is wholly a valid integer (optional leading '-', at
-//          least one digit, nothing else) is accepted: the parser returns 1 and
-//          writes the value to *out.
+//   INV-1: A string that is wholly a valid integer (optional sign, at least one
+//          digit, nothing else but spaces around it) is accepted: the parser
+//          returns 1 and writes the value to *out.
 //   INV-2: A string that is not wholly a valid integer — empty, whitespace-only,
 //          non-numeric, numeric with trailing garbage (e.g. "3abc", which atoi()
 //          silently reads as 3), or outside the range of int — is refused: the
 //          parser returns 0 and *out is left untouched. The out-of-range half is
 //          inert on LP64, where the int-bounds test already catches it, and live
 //          on LLP64, where strtol saturates to LONG_MAX and that test passes.
-//   INV-3: A string that is wholly a valid float (optional leading '-', digits,
-//          at most one '.', an optional exponent) is accepted: the parser returns 1 and writes the
-//          value to *out. A value that UNDERFLOWS is accepted too — it is wholly
+//   INV-3: A string that is wholly a float strtod reads (optional sign, digits,
+//          at most one '.', an optional exponent, spaces around it) is accepted:
+//          the parser returns 1 and writes the value to *out. A value that UNDERFLOWS is accepted too — it is wholly
 //          a number and 0.0 is its correct float — even though strtod reports it
 //          in errno exactly as it reports an overflow.
 //   INV-4: A string that is not wholly a valid float — empty, whitespace-only,

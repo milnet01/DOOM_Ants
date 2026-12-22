@@ -49,9 +49,8 @@ int main()
 
     // ---- ConfigParseInt: values that are not ----
     //
-    // The regression this fix is for. On every one of these the old code left
-    // `parm` holding whatever it held before -- so the check is not only that
-    // the call is refused, but that it did not leave a value behind.
+    // The caller's variable may hold an earlier line's value, so the check is not
+    // only that the call is refused, but that it did not leave that value behind.
     v = 0x5eed;
     check(ConfigParseInt("banana", &v) == 0, "a word is refused");
     check_eq_int(v, 0, "a refused parse leaves 0, never the previous value");
@@ -144,8 +143,8 @@ int main()
             { "key_strafe", "0,NUMKEYS-1" }, { "key_speed", "0,NUMKEYS-1" },
             { "mousebfire", "-1,2" }, { "mousebstrafe", "-1,2" }, { "mousebforward", "-1,2" },
             { "joybfire", "-1,3" }, { "joybstrafe", "-1,3" }, { "joybuse", "-1,3" }, { "joybspeed", "-1,3" },
-            // C165/C166 (2026-12-17 review): the menu-stepped settings, each to
-            // the range its menu row and its reader use.
+            // The menu-stepped settings, each to the range its menu row and its
+            // reader use.
             { "showMessages", "0,1" },
             { "rb_exposure", "RB_EXPOSURE_MIN,RB_EXPOSURE_MAX" },
             { "rb_sharpness", "RB_SHARPNESS_MIN,RB_SHARPNESS_MAX" },

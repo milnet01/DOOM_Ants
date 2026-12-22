@@ -1,8 +1,7 @@
 // shader_mirror_test.cpp — DOOM-0408. Shader constants that must equal a C++ twin.
 //
 // C++ cannot read a GLSL constant, so a few values live twice: once in mesh.frag,
-// once in r_vulkan.cpp. Each pair was bound only by a comment saying "must match".
-// All agree today. This test makes the next edit to one side fail until the other
+// once in r_vulkan.cpp. This test makes an edit to one side fail until the other
 // follows.
 //
 //   - the shadow map's size: mesh.frag's PCF texel step against kShadowDim, the

@@ -25,6 +25,7 @@
 //          could pass while the engine ignores them).
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -36,7 +37,8 @@
 #define DOOM_TESTS_ROOT "."
 #endif
 
-// hu_lib.h: HU_MAXLINELENGTH 80, so lastmessage is 81 bytes.
+// hu_stuff.c's lastmessage: HU_MAXLINELENGTH characters and the terminator. main
+// checks this copy against hu_lib.h.
 static const size_t kLastMessageCap = 81;
 static const unsigned char kCanary = 0xA5;
 static const size_t kGuard = 32;
@@ -212,6 +214,12 @@ int main()
 
     // ---- INV-5: the engine actually uses it ----
     {
+        const std::string lib = scrape_strip_comments(slurp(DOOM_TESTS_ROOT "/hu_lib.h"));
+        const char* def = "#define HU_MAXLINELENGTH";
+        const size_t at = lib.find(def);
+        check(at != std::string::npos
+                  && std::strtoul(lib.c_str() + at + std::strlen(def), nullptr, 10) + 1 == kLastMessageCap,
+              "kLastMessageCap is HU_MAXLINELENGTH + 1 from hu_lib.h");
         const std::string src = scrape_strip_comments(slurp(DOOM_TESTS_ROOT "/hu_stuff.c"));
         check(src.find("hu_bounds.h") != std::string::npos,
               "INV-5: hu_stuff.c includes hu_bounds.h");
