@@ -90,18 +90,8 @@ void Z_Init (void)
 }
 
 
-//
-// Z_Free
-//
-// DOOM-0400: "is block->user a real pointer, or one of the small sentinel
-// values Z_Malloc stores there?" was written two ways -- Z_Free compared the
-// pointer itself against a cast integer, with a "Note: OS-dependend?" beside
-// it, while Z_ChangeTag2 had been modernised to a uintptr_t compare. The two
-// also disagreed at exactly 0x100, which neither could have intended. One
-// helper, used by both, so they cannot drift again.
-//
-// The threshold is the original's: Z_Malloc stores a small integer in `user`
-// to mean "no owner", and anything above that range is an address.
+// True when block->user is an owner's address: Z_Malloc stores a small integer
+// there to mean "in use, no owner", and anything above the threshold is an address.
 static int Z_HasUser (memblock_t* block)
 {
     return (uintptr_t)block->user > 0x100;
@@ -125,6 +115,9 @@ void** Z_BlockUser (const void* ptr)
 }
 
 
+//
+// Z_Free
+//
 void Z_Free (void* ptr)
 {
     memblock_t*		block;
