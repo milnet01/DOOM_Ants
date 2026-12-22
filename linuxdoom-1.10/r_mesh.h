@@ -329,11 +329,13 @@ int RB_SeepOpeningsChanged(void);
 
 void RB_FreeMesh(rb_mesh_t* mesh);
 
-// Re-height a built mesh from the current sector floor/ceiling heights, writing
+// Bring a built mesh up to date with the running game: heights, live textures, light and
+// the V of walls pegged to a moving plane (the name says heights only). It writes
 // into dst[] (which must hold mesh->numverts rb_vertex_t -- e.g. the mapped GPU
 // vertex buffer). Only vertices tagged with a moving RB_PLANE_* have their z
 // rewritten (to the live sector plane height, clamped for the *_STEP tags);
-// static vertices keep their z. Every wall and flat vertex also takes its sector's
+// static vertices keep their z. Every wall and flat vertex takes its live texture id
+// (switches and animations, DOOM-0066). Every wall and flat vertex also takes its sector's
 // live light (DOOM-0629, vert_light.h). Call once
 // per frame so doors and lifts animate without rebuilding the mesh (DOOM-0049).
 // Returns an OR of the RB_UPD_* bits below: RB_UPD_MOVED when any vertex z changed
