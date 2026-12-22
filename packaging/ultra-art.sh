@@ -39,7 +39,7 @@ stage_ultra_art() {
   git -C "$REPO" archive HEAD -- $files | tar -x --strip-components=2 -C "$1" || return 1
   # The PNGs are baked where they were staged and then removed. `git archive` dates every
   # file by the commit, and the pack records each PNG's date, so two stagings of one
-  # commit bake the same bytes (INV-9).
+  # commit bake the same bytes (docs/specs/DOOM-0632-packed-hd-art.md, INV-9).
   grep '\.png$' <<<"$files" | sed 's#^assets/ultra/##' > "$1/ultra.hdpack.files"
   nice -n 19 "$HDPACK" "$1" --files "$1/ultra.hdpack.files" --out "$1/ultra.hdpack" || return 1
   rm "$1/ultra.hdpack.files"
@@ -56,7 +56,7 @@ same_list() {
 }
 
 # check_ultra_art <dir>: <dir> holds exactly the pack and the committed non-PNG files,
-# and the pack holds exactly the committed PNGs (INV-8).
+# and the pack holds exactly the committed PNGs (docs/specs/DOOM-0632-packed-hd-art.md, INV-8).
 check_ultra_art() {
   local files
   files="$(ultra_art_files | sed 's#^assets/ultra/##')"
