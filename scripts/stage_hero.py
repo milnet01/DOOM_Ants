@@ -64,8 +64,8 @@ def coded(path):
 def tint_to_doom(alb_path, wad_path, doom_name, chroma_keep=0.12):
     """Palette-lock: recolor the HD albedo to the DOOM texture's average COLOUR while keeping the
     HD luminance detail. tinted = HD_luma * (doom_mean / doom_luma), so the result carries DOOM's
-    exact hue (STARTAN tan, FLAT14 blue, BROWNGRN green) and can NEVER blow out — it's a grayscale
-    times a bounded colour vector. A little of the HD map's own chroma is blended back so metals
+    hue (STARTAN tan, FLAT14 blue, BROWNGRN green). A saturated DOOM colour gives one channel a
+    large factor, so a bright texel can pass 255 there; the final clip then shifts its hue. A little of the HD map's own chroma is blended back so metals
     don't go dead-flat. Only the albedo is tinted; normal/height/AO are structure, left as-is."""
     import numpy as np
     from PIL import Image
@@ -75,7 +75,7 @@ def tint_to_doom(alb_path, wad_path, doom_name, chroma_keep=0.12):
     ref = np.asarray(Image.frombytes("RGB", (w, h), bytes(rgb)), np.float32).reshape(-1, 3)
     doom_mean = ref.mean(0)                             # DOOM average colour (r,g,b)
     doom_lum = max(float(doom_mean @ W), 1e-3)
-    factor = doom_mean / doom_lum                       # hue direction, luminance-normalised (~0.5..1.6)
+    factor = doom_mean / doom_lum                       # hue direction, luminance-normalised
     src = np.asarray(Image.open(alb_path).convert("RGB"), np.float32)
     gray = (src @ W)[..., None]                         # HD luminance detail (HxWx1)
     tinted = gray * factor                              # DOOM hue * HD detail
