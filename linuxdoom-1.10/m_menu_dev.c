@@ -472,7 +472,7 @@ void M_DevBack(int choice)
 // every row (INV-7).
 //
 // This menu is taller than a 320x200 screen can hold (dev_end rows x LINEHEIGHT
-// against ~144px of usable height above the status bar), so it scrolls the
+// against the height between `top` and the status bar), so it scrolls the
 // same way the crisp renderer does: a window derived from itemOn alone, no
 // M_Responder change (INV-4). The generic HUD-safe shift assumes every row is
 // drawn and would push the top of a list this long off-screen, so the placement
