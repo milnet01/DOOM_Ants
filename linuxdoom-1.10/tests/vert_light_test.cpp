@@ -67,21 +67,24 @@ int main()
 
     // ---- 3: the per-tic update relights both paths (source scrape) ----------
     // The static wall runs go through update_static_run; the per-vertex walk is
-    // RB_UpdateMeshHeights' own loop. Each must call vert_live_light.
+    // RB_UpdateMeshHeights' own loop. Each must call refresh_tex_light, which must call
+    // vert_live_light.
     {
         const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
-        auto calls_in = [&src](const char* head) {
+        auto calls_in = [&src](const char* head, const char* call) {
             const size_t fn  = src.find(head);
             const size_t end = src.find("\n}\n", fn);
             int calls = 0;
-            for (size_t at = src.find("vert_live_light(", fn); fn != std::string::npos && at < end;
-                 at = src.find("vert_live_light(", at + 1))
+            for (size_t at = src.find(call, fn); fn != std::string::npos && at < end;
+                 at = src.find(call, at + 1))
                 calls++;
             return calls;
         };
-        check(calls_in("static int update_static_run(") >= 1,
+        check(calls_in("static inline int refresh_tex_light(", "= vert_live_light(v);") == 1,
+              "3: refresh_tex_light reads the live light");
+        check(calls_in("static int update_static_run(", "refresh_tex_light(") >= 1,
               "3: the static wall runs refresh light (update_static_run)");
-        check(calls_in("int RB_UpdateMeshHeights(") >= 1,
+        check(calls_in("int RB_UpdateMeshHeights(", "refresh_tex_light(") >= 1,
               "3: the per-vertex walk refreshes light (RB_UpdateMeshHeights)");
         check(src.find("update_static_run(v, i, end, dst, shadow)") != std::string::npos,
               "3: RB_UpdateMeshHeights sends the static wall runs through update_static_run");

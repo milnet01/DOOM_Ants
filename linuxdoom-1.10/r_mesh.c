@@ -2228,14 +2228,13 @@ static void note_retex(int first, int count)
         rb_retexLost = 1;
 }
 
-// One static wall run (DOOM-0612): vertices [first, end) share one sidedef, so one
-// texture source and one sector's light, and never move. Checked once, written whole.
-// Returns 1 when the run's texture changed.
-static int update_static_run(const rb_vertex_t* v, int first, int end,
-                             rb_vertex_t* dst, rb_vertex_t* shadow)
+// Give vertices [first, end), which share v's texture and light source, their live texture
+// id `newtex` and sector light, in both copies. Checked once, on `first`, and written whole.
+// Returns 1 when the texture changed, which the RT back-end's emitter set must follow
+// (DOOM-0082). Light moves no geometry, so it reports nothing: both views read it live.
+static inline int refresh_tex_light(const rb_vertex_t* v, int first, int end, int newtex,
+                                    rb_vertex_t* dst, rb_vertex_t* shadow)
 {
-    int newtex = wall_live_tex(v, shadow[first].texnum);
-    // One sidedef per run, so one sector lights it (vert_light.h).
     const float newlight = vert_live_light(v);
     int k, retex = 0;
     if (newtex != shadow[first].texnum)
@@ -2249,6 +2248,15 @@ static int update_static_run(const rb_vertex_t* v, int first, int end,
         for (k = first; k < end; k++)
             shadow[k].light = dst[k].light = newlight;
     return retex;
+}
+
+// One static wall run (DOOM-0612): vertices [first, end) share one sidedef, so one
+// texture source and one sector's light (vert_light.h), and never move.
+// Returns 1 when the run's texture changed.
+static int update_static_run(const rb_vertex_t* v, int first, int end,
+                             rb_vertex_t* dst, rb_vertex_t* shadow)
+{
+    return refresh_tex_light(v, first, end, wall_live_tex(v, shadow[first].texnum), dst, shadow);
 }
 
 int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* shadow)
@@ -2313,21 +2321,10 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
         }
         else if (v->vtexside >= 0)
             newtex = wall_live_tex(v, newtex);
-        // A pressed/reverted switch or an animated texture changes the live id;
-        // flag it so the RT back-end refreshes the NEE emitter set (DOOM-0082).
-        if (newtex != shadow[i].texnum)
-        {
-            shadow[i].texnum = dst[i].texnum = newtex;
-            note_retex(i, 1);
+        // Switches and animated textures change the live id; flicker, strobe, glow and light
+        // switches the sector light (DOOM-0629).
+        if (refresh_tex_light(v, i, i + 1, newtex, dst, shadow))
             retex = 1;
-        }
-        // DOOM-0629: flicker, strobe, glow and light switches. Light moves no geometry,
-        // so it sets no RB_UPD_* bit; both views read the vertex light live.
-        {
-            const float newlight = vert_live_light(v);
-            if (newlight >= 0.0f && float_bits_differ(shadow[i].light, newlight))
-                shadow[i].light = dst[i].light = newlight;
-        }
         if (v->vplane == RB_PLANE_FLOOR)
             newz = sectors[v->vsector].floorheight / (float)FRACUNIT;
         else if (v->vplane == RB_PLANE_CEIL)
