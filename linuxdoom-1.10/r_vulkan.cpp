@@ -14704,136 +14704,103 @@ extern "C" void RB_Vulkan_LedgerFacts(rl_facts_t* f)
     f->refresh_hz = g.refreshHz;
 }
 
-extern "C" void RB_Vulkan_Shutdown(void)
+// RB_Vulkan_Shutdown's groups. Each runs on a drained device and leaves its handles stale:
+// Shutdown resets the whole state at its end.
+
+// Path-tracer compute resources (DOOM-0009 build step 2c). RT-only.
+static void DestroyRtResources()
 {
-    if (g.levelMesh)
-    {
-        RB_FreeMesh(g.levelMesh);
-        g.levelMesh = nullptr;
-    }
+    DestroyRtTargets();
+    // DOOM-0129: free every per-mode megakernel variant + the shared module.
+    for (uint32_t m = 0; m < std::size(g.rtPipeline); m++)
+        if (g.rtPipeline[m]) vkDestroyPipeline(g.device, g.rtPipeline[m], nullptr);
+    if (g.rtModule)     vkDestroyShaderModule(g.device, g.rtModule, nullptr);
+    if (g.rtPipeLayout) vkDestroyPipelineLayout(g.device, g.rtPipeLayout, nullptr);
+    if (g.rtDsPool)     vkDestroyDescriptorPool(g.device, g.rtDsPool, nullptr);
+    if (g.rtDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.rtDsLayout, nullptr);
+    // DOOM-0011 L1d seep field + its transform UBO.
+    if (g.fogNoiseView)   vkDestroyImageView(g.device, g.fogNoiseView, nullptr);
+    if (g.fogNoiseImage)  vkDestroyImage(g.device, g.fogNoiseImage, nullptr);
+    if (g.fogNoiseMemory) vkFreeMemory(g.device, g.fogNoiseMemory, nullptr);
+    if (g.seepView)     vkDestroyImageView(g.device, g.seepView, nullptr);
+    if (g.seepImage)    vkDestroyImage(g.device, g.seepImage, nullptr);
+    if (g.seepMemory)   vkFreeMemory(g.device, g.seepMemory, nullptr);
+    if (g.skyVisView)   vkDestroyImageView(g.device, g.skyVisView, nullptr);   // DOOM-0651
+    if (g.skyVisImage)  vkDestroyImage(g.device, g.skyVisImage, nullptr);
+    if (g.skyVisMemory) vkFreeMemory(g.device, g.skyVisMemory, nullptr);
+    if (g.seepUbo)      vkDestroyBuffer(g.device, g.seepUbo, nullptr);
+    if (g.seepUboMem)   vkFreeMemory(g.device, g.seepUboMem, nullptr);
+    if (g.neeBuf)       vkDestroyBuffer(g.device, g.neeBuf, nullptr);   // DOOM-0653
+    if (g.neeMem)       vkFreeMemory(g.device, g.neeMem, nullptr);
+    if (g.seepStaging)    vkDestroyBuffer(g.device, g.seepStaging, nullptr);   // DOOM-0281
+    if (g.seepStagingMem) vkFreeMemory(g.device, g.seepStagingMem, nullptr);
+    // DOOM-0011 L3: the per-cell torch list. Persistently mapped, so it unmaps here
+    // beside the buffer rather than at the end of each bake.
+    if (g.fogLightMapped) vkUnmapMemory(g.device, g.fogLightMem);
+    if (g.fogLightBuf)    vkDestroyBuffer(g.device, g.fogLightBuf, nullptr);
+    if (g.fogLightMem)    vkFreeMemory(g.device, g.fogLightMem, nullptr);
+    // DOOM-0289: the retained CPU-side field, which owns the per-cell geometry cache
+    // the clearance-only rebuild marches over. It has no GPU lifetime of its own, so
+    // it goes here beside the image it feeds.
+    RB_FreeSeepField(g.seepField);
+    g.seepField = nullptr;
+    CancelFogLightBake();                // DOOM-0359: a sliced bake read that field
+    // INV-6 verify accumulator + readback (step 4d).
+    if (g.rtAccumView)  vkDestroyImageView(g.device, g.rtAccumView, nullptr);
+    if (g.rtAccum)      vkDestroyImage(g.device, g.rtAccum, nullptr);
+    if (g.rtAccumMem)   vkFreeMemory(g.device, g.rtAccumMem, nullptr);
+    if (g.rtReadback)   vkDestroyBuffer(g.device, g.rtReadback, nullptr);
+    if (g.rtReadbackMem) vkFreeMemory(g.device, g.rtReadbackMem, nullptr);
+    if (g.shotBuf)      vkDestroyBuffer(g.device, g.shotBuf, nullptr);   // DOOM-0202
+    if (g.shotBufMem)   vkFreeMemory(g.device, g.shotBufMem, nullptr);
+    // GI bake pipeline (step 4b-ii).
+    if (g.bakePipeline)   vkDestroyPipeline(g.device, g.bakePipeline, nullptr);
+    if (g.bakePipeLayout) vkDestroyPipelineLayout(g.device, g.bakePipeLayout, nullptr);
+    if (g.bakeDsPool)     vkDestroyDescriptorPool(g.device, g.bakeDsPool, nullptr);
+    if (g.bakeDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bakeDsLayout, nullptr);
+    // SVGF denoiser pipelines (step 6); its images are freed by DestroyRtTargets.
+    if (g.svgfTemporal)   vkDestroyPipeline(g.device, g.svgfTemporal, nullptr);
+    if (g.svgfAtrous)     vkDestroyPipeline(g.device, g.svgfAtrous, nullptr);
+    if (g.svgfAtrousTile) vkDestroyPipeline(g.device, g.svgfAtrousTile, nullptr);
+    if (g.svgfComposite)  vkDestroyPipeline(g.device, g.svgfComposite, nullptr);
+    // DOOM-0345 R1 — the BLOOM_SPLIT composite variant and the pass it feeds. The two
+    // extra descriptor SETS ride svgfDsPool / rtTonemapDsPool below; the images
+    // (rtHdrImage) ride DestroyRtTargets.
+    if (g.svgfCompositeSplit) vkDestroyPipeline(g.device, g.svgfCompositeSplit, nullptr);
+    if (g.bloomExtractRtPipeline)   vkDestroyPipeline(g.device, g.bloomExtractRtPipeline, nullptr);
+    if (g.bloomExtractRtPipeLayout) vkDestroyPipelineLayout(g.device, g.bloomExtractRtPipeLayout, nullptr);
+    if (g.bloomExtractRtDsPool)     vkDestroyDescriptorPool(g.device, g.bloomExtractRtDsPool, nullptr);
+    if (g.bloomExtractRtDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bloomExtractRtDsLayout, nullptr);
+    if (g.rtTonemapPipeline)   vkDestroyPipeline(g.device, g.rtTonemapPipeline, nullptr);
+    if (g.rtTonemapPipeLayout) vkDestroyPipelineLayout(g.device, g.rtTonemapPipeLayout, nullptr);
+    if (g.rtTonemapDsPool)     vkDestroyDescriptorPool(g.device, g.rtTonemapDsPool, nullptr);
+    if (g.rtTonemapDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.rtTonemapDsLayout, nullptr);
+    if (g.svgfPipeLayout) vkDestroyPipelineLayout(g.device, g.svgfPipeLayout, nullptr);
+    if (g.labelPipeline)   vkDestroyPipeline(g.device, g.labelPipeline, nullptr);
+    if (g.labelPipeLayout) vkDestroyPipelineLayout(g.device, g.labelPipeLayout, nullptr);
+    if (g.svgfDsPool)     vkDestroyDescriptorPool(g.device, g.svgfDsPool, nullptr);
+    if (g.svgfDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.svgfDsLayout, nullptr);
+    // Temporal upscaler (step 6-d); its images are freed by DestroyRtTargets.
+    if (g.taauPipeline)   vkDestroyPipeline(g.device, g.taauPipeline, nullptr);
+    if (g.rcasPipeline)   vkDestroyPipeline(g.device, g.rcasPipeline, nullptr);
+    if (g.taauPipeLayout) vkDestroyPipelineLayout(g.device, g.taauPipeLayout, nullptr);
+    if (g.taauDsPool)     vkDestroyDescriptorPool(g.device, g.taauDsPool, nullptr);
+    if (g.taauDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.taauDsLayout, nullptr);
+    // Direct-lighting buffers (step 3b): per-level emitter list + WAD-global Le table.
+    if (g.emitBuf)      vkDestroyBuffer(g.device, g.emitBuf, nullptr);
+    if (g.emitMem)      vkFreeMemory(g.device, g.emitMem, nullptr);
+    if (g.emitSecBuf)   vkDestroyBuffer(g.device, g.emitSecBuf, nullptr);
+    if (g.emitSecMem)   vkFreeMemory(g.device, g.emitSecMem, nullptr);
+    if (g.matEmisBuf)   vkDestroyBuffer(g.device, g.matEmisBuf, nullptr);
+    if (g.matEmisMem)   vkFreeMemory(g.device, g.matEmisMem, nullptr);
+    // GI bake probes, the per-triangle subsector map (step 4), the DOOM-0119 REJECT-cull
+    // buffers and the DOOM-0170 L1b point-light slots: the set BuildProbes rebuilds.
+    DestroyProbeBuffers();
+}
 
-    if (!g.instance)
-        return;
-    if (g.device)
-        // Unchecked on purpose (DOOM-0412): I_Error runs I_ShutdownGraphics, which reaches
-        // here, so a Check() failing on a lost device would re-enter I_Error forever.
-        vkDeviceWaitIdle(g.device);
-    if (g.device) SvgfDumpFree();   // the -svgfdump readback buffer
-
-#ifdef DOOM_DEV
-    // DOOM-0294 dev screenshot readback. Outside the rtEnabled block below (DOOM-0390):
-    // it is created in Present whatever the GPU, so a DEV build on a non-RT GPU leaked
-    // it past vkDestroyDevice.
-    if (g.devShotBuf)    vkDestroyBuffer(g.device, g.devShotBuf, nullptr);
-    if (g.devShotBufMem) vkFreeMemory(g.device, g.devShotBufMem, nullptr);
-#endif
-
-    if (g.rtEnabled)        DestroyAccelerationStructures();
-    // Path-tracer compute resources (DOOM-0009 build step 2c).
-    if (g.rtEnabled)
-    {
-        DestroyRtTargets();
-        // DOOM-0129: free every per-mode megakernel variant + the shared module.
-        for (uint32_t m = 0; m < std::size(g.rtPipeline); m++)
-            if (g.rtPipeline[m]) vkDestroyPipeline(g.device, g.rtPipeline[m], nullptr);
-        if (g.rtModule)     vkDestroyShaderModule(g.device, g.rtModule, nullptr);
-        if (g.rtPipeLayout) vkDestroyPipelineLayout(g.device, g.rtPipeLayout, nullptr);
-        if (g.rtDsPool)     vkDestroyDescriptorPool(g.device, g.rtDsPool, nullptr);
-        if (g.rtDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.rtDsLayout, nullptr);
-        // DOOM-0011 L1d seep field + its transform UBO.
-        if (g.fogNoiseView)   vkDestroyImageView(g.device, g.fogNoiseView, nullptr);
-        if (g.fogNoiseImage)  vkDestroyImage(g.device, g.fogNoiseImage, nullptr);
-        if (g.fogNoiseMemory) vkFreeMemory(g.device, g.fogNoiseMemory, nullptr);
-        if (g.seepView)     vkDestroyImageView(g.device, g.seepView, nullptr);
-        if (g.seepImage)    vkDestroyImage(g.device, g.seepImage, nullptr);
-        if (g.seepMemory)   vkFreeMemory(g.device, g.seepMemory, nullptr);
-        if (g.skyVisView)   vkDestroyImageView(g.device, g.skyVisView, nullptr);   // DOOM-0651
-        if (g.skyVisImage)  vkDestroyImage(g.device, g.skyVisImage, nullptr);
-        if (g.skyVisMemory) vkFreeMemory(g.device, g.skyVisMemory, nullptr);
-        if (g.seepUbo)      vkDestroyBuffer(g.device, g.seepUbo, nullptr);
-        if (g.seepUboMem)   vkFreeMemory(g.device, g.seepUboMem, nullptr);
-        if (g.neeBuf)       vkDestroyBuffer(g.device, g.neeBuf, nullptr);   // DOOM-0653
-        if (g.neeMem)       vkFreeMemory(g.device, g.neeMem, nullptr);
-        if (g.seepStaging)    vkDestroyBuffer(g.device, g.seepStaging, nullptr);   // DOOM-0281
-        if (g.seepStagingMem) vkFreeMemory(g.device, g.seepStagingMem, nullptr);
-        // DOOM-0011 L3: the per-cell torch list. Persistently mapped, so it unmaps here
-        // beside the buffer rather than at the end of each bake.
-        if (g.fogLightMapped) vkUnmapMemory(g.device, g.fogLightMem);
-        if (g.fogLightBuf)    vkDestroyBuffer(g.device, g.fogLightBuf, nullptr);
-        if (g.fogLightMem)    vkFreeMemory(g.device, g.fogLightMem, nullptr);
-        // DOOM-0289: the retained CPU-side field, which owns the per-cell geometry cache
-        // the clearance-only rebuild marches over. It has no GPU lifetime of its own, so
-        // it goes here beside the image it feeds.
-        RB_FreeSeepField(g.seepField);
-        g.seepField = nullptr;
-        CancelFogLightBake();                // DOOM-0359: a sliced bake read that field
-        // INV-6 verify accumulator + readback (step 4d).
-        if (g.rtAccumView)  vkDestroyImageView(g.device, g.rtAccumView, nullptr);
-        if (g.rtAccum)      vkDestroyImage(g.device, g.rtAccum, nullptr);
-        if (g.rtAccumMem)   vkFreeMemory(g.device, g.rtAccumMem, nullptr);
-        if (g.rtReadback)   vkDestroyBuffer(g.device, g.rtReadback, nullptr);
-        if (g.rtReadbackMem) vkFreeMemory(g.device, g.rtReadbackMem, nullptr);
-        if (g.shotBuf)      vkDestroyBuffer(g.device, g.shotBuf, nullptr);   // DOOM-0202
-        if (g.shotBufMem)   vkFreeMemory(g.device, g.shotBufMem, nullptr);
-        // GI bake pipeline (step 4b-ii).
-        if (g.bakePipeline)   vkDestroyPipeline(g.device, g.bakePipeline, nullptr);
-        if (g.bakePipeLayout) vkDestroyPipelineLayout(g.device, g.bakePipeLayout, nullptr);
-        if (g.bakeDsPool)     vkDestroyDescriptorPool(g.device, g.bakeDsPool, nullptr);
-        if (g.bakeDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bakeDsLayout, nullptr);
-        // SVGF denoiser pipelines (step 6); its images are freed by DestroyRtTargets.
-        if (g.svgfTemporal)   vkDestroyPipeline(g.device, g.svgfTemporal, nullptr);
-        if (g.svgfAtrous)     vkDestroyPipeline(g.device, g.svgfAtrous, nullptr);
-        if (g.svgfAtrousTile) vkDestroyPipeline(g.device, g.svgfAtrousTile, nullptr);
-        if (g.svgfComposite)  vkDestroyPipeline(g.device, g.svgfComposite, nullptr);
-        // DOOM-0345 R1 — the BLOOM_SPLIT composite variant and the pass it feeds. The two
-        // extra descriptor SETS ride svgfDsPool / rtTonemapDsPool below; the images
-        // (rtHdrImage) ride DestroyRtTargets.
-        if (g.svgfCompositeSplit) vkDestroyPipeline(g.device, g.svgfCompositeSplit, nullptr);
-        if (g.bloomExtractRtPipeline)   vkDestroyPipeline(g.device, g.bloomExtractRtPipeline, nullptr);
-        if (g.bloomExtractRtPipeLayout) vkDestroyPipelineLayout(g.device, g.bloomExtractRtPipeLayout, nullptr);
-        if (g.bloomExtractRtDsPool)     vkDestroyDescriptorPool(g.device, g.bloomExtractRtDsPool, nullptr);
-        if (g.bloomExtractRtDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bloomExtractRtDsLayout, nullptr);
-        if (g.rtTonemapPipeline)   vkDestroyPipeline(g.device, g.rtTonemapPipeline, nullptr);
-        if (g.rtTonemapPipeLayout) vkDestroyPipelineLayout(g.device, g.rtTonemapPipeLayout, nullptr);
-        if (g.rtTonemapDsPool)     vkDestroyDescriptorPool(g.device, g.rtTonemapDsPool, nullptr);
-        if (g.rtTonemapDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.rtTonemapDsLayout, nullptr);
-        if (g.svgfPipeLayout) vkDestroyPipelineLayout(g.device, g.svgfPipeLayout, nullptr);
-        if (g.labelPipeline)   vkDestroyPipeline(g.device, g.labelPipeline, nullptr);
-        if (g.labelPipeLayout) vkDestroyPipelineLayout(g.device, g.labelPipeLayout, nullptr);
-        if (g.svgfDsPool)     vkDestroyDescriptorPool(g.device, g.svgfDsPool, nullptr);
-        if (g.svgfDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.svgfDsLayout, nullptr);
-        // Temporal upscaler (step 6-d); its images are freed by DestroyRtTargets.
-        if (g.taauPipeline)   vkDestroyPipeline(g.device, g.taauPipeline, nullptr);
-        if (g.rcasPipeline)   vkDestroyPipeline(g.device, g.rcasPipeline, nullptr);
-        if (g.taauPipeLayout) vkDestroyPipelineLayout(g.device, g.taauPipeLayout, nullptr);
-        if (g.taauDsPool)     vkDestroyDescriptorPool(g.device, g.taauDsPool, nullptr);
-        if (g.taauDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.taauDsLayout, nullptr);
-        // Direct-lighting buffers (step 3b): per-level emitter list + WAD-global Le table.
-        if (g.emitBuf)      vkDestroyBuffer(g.device, g.emitBuf, nullptr);
-        if (g.emitMem)      vkFreeMemory(g.device, g.emitMem, nullptr);
-        if (g.emitSecBuf)   vkDestroyBuffer(g.device, g.emitSecBuf, nullptr);
-        if (g.emitSecMem)   vkFreeMemory(g.device, g.emitSecMem, nullptr);
-        if (g.matEmisBuf)   vkDestroyBuffer(g.device, g.matEmisBuf, nullptr);
-        if (g.matEmisMem)   vkFreeMemory(g.device, g.matEmisMem, nullptr);
-        // GI bake probes, the per-triangle subsector map (step 4), the DOOM-0119 REJECT-cull
-        // buffers and the DOOM-0170 L1b point-light slots: the set BuildProbes rebuilds.
-        DestroyProbeBuffers();
-    }
-    // DOOM-0074: free every in-flight slot of the double-buffered vertex/sprite buffers.
-    for (uint32_t s = 0; s < VulkanState::kFramesInFlight; s++)
-    {
-        if (g.vbufMappedSlot[s])    vkUnmapMemory(g.device, g.vbufMemSlot[s]);
-        if (g.vbufSlot[s])          vkDestroyBuffer(g.device, g.vbufSlot[s], nullptr);
-        if (g.vbufMemSlot[s])       vkFreeMemory(g.device, g.vbufMemSlot[s], nullptr);
-        if (g.spriteVbufSlot[s])    vkDestroyBuffer(g.device, g.spriteVbufSlot[s], nullptr);
-        if (g.spriteVbufMemSlot[s]) vkFreeMemory(g.device, g.spriteVbufMemSlot[s], nullptr);
-    }
-    // DOOM-0177: the level's sky backdrop mesh (DOOM-0141). BuildLevel frees it on a
-    // rebuild, but nothing else did, so a tier switch leaked it past vkDestroyDevice.
-    if (g.skyMeshBuf)   vkDestroyBuffer(g.device, g.skyMeshBuf, nullptr);
-    if (g.skyMeshMem)   vkFreeMemory(g.device, g.skyMeshMem, nullptr);
-
-    // Material + palette resources.
+// Materials, palette and the main descriptor set.
+static void DestroyMaterialResources()
+{
     if (g.dsPool)      vkDestroyDescriptorPool(g.device, g.dsPool, nullptr);
     if (g.dsLayout)    vkDestroyDescriptorSetLayout(g.device, g.dsLayout, nullptr);
     if (g.texSampler)  vkDestroySampler(g.device, g.texSampler, nullptr);
@@ -14851,14 +14818,11 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.palView)     vkDestroyImageView(g.device, g.palView, nullptr);
     if (g.palImage)    vkDestroyImage(g.device, g.palImage, nullptr);
     if (g.palMemory)   vkFreeMemory(g.device, g.palMemory, nullptr);
+}
 
-    // 2D HUD/menu overlay resources.
-    if (g.overlayView)       vkDestroyImageView(g.device, g.overlayView, nullptr);
-    if (g.overlayImage)      vkDestroyImage(g.device, g.overlayImage, nullptr);
-    if (g.overlayMemory)     vkFreeMemory(g.device, g.overlayMemory, nullptr);
-    if (g.overlayStaging)    vkDestroyBuffer(g.device, g.overlayStaging, nullptr);
-    if (g.overlayStagingMem) vkFreeMemory(g.device, g.overlayStagingMem, nullptr);
-
+// The menu's text, cursor and logo.
+static void DestroyMenuTextResources()
+{
     // DOOM-0206 (L1b) menu-text resources. Descriptor set rides its pool.
     if (g.textPipeline)       vkDestroyPipeline(g.device, g.textPipeline, nullptr);
     if (g.textPipelineLayout) vkDestroyPipelineLayout(g.device, g.textPipelineLayout, nullptr);
@@ -14883,9 +14847,12 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.logoView)           vkDestroyImageView(g.device, g.logoView, nullptr);
     if (g.logoImage)          vkDestroyImage(g.device, g.logoImage, nullptr);
     if (g.logoMemory)         vkFreeMemory(g.device, g.logoMemory, nullptr);
-    mt_reset();   // DOOM-0211: the menu queue's font, flags and display size describe a live presenter
+}
 
-    DestroyFramebufferResources();   // framebuffers, depth, swapchain image views
+// The pipelines, render passes and fixed-size targets of the raster view and of the passes
+// drawn over either view. The window-sized targets go in DestroyFramebufferResources.
+static void DestroyViewPasses()
+{
     if (g.pipeline)       vkDestroyPipeline(g.device, g.pipeline, nullptr);
     if (g.noSpecPipeline)   vkDestroyPipeline(g.device, g.noSpecPipeline, nullptr);
     if (g.hdNoSpecPipeline) vkDestroyPipeline(g.device, g.hdNoSpecPipeline, nullptr);
@@ -14914,7 +14881,7 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.wipeColMem)     vkFreeMemory(g.device, g.wipeColMem, nullptr);
     if (g.pipelineLayout) vkDestroyPipelineLayout(g.device, g.pipelineLayout, nullptr);
     // DOOM-0170 L2a composite objects (size-independent; the scene image/fb are freed by
-    // DestroyFramebufferResources above).
+    // DestroyFramebufferResources).
     if (g.compositePipeline)   vkDestroyPipeline(g.device, g.compositePipeline, nullptr);
     if (g.compositePipeLayout) vkDestroyPipelineLayout(g.device, g.compositePipeLayout, nullptr);
     if (g.compositeDsPool)     vkDestroyDescriptorPool(g.device, g.compositeDsPool, nullptr);
@@ -14952,6 +14919,62 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.rtOverlayPass)  vkDestroyRenderPass(g.device, g.rtOverlayPass, nullptr);
     if (g.wipePass)       vkDestroyRenderPass(g.device, g.wipePass, nullptr);
     if (g.renderPass)     vkDestroyRenderPass(g.device, g.renderPass, nullptr);
+}
+
+extern "C" void RB_Vulkan_Shutdown(void)
+{
+    if (g.levelMesh)
+    {
+        RB_FreeMesh(g.levelMesh);
+        g.levelMesh = nullptr;
+    }
+
+    if (!g.instance)
+        return;
+    if (g.device)
+        // Unchecked on purpose (DOOM-0412): I_Error runs I_ShutdownGraphics, which reaches
+        // here, so a Check() failing on a lost device would re-enter I_Error forever.
+        vkDeviceWaitIdle(g.device);
+    if (g.device) SvgfDumpFree();   // the -svgfdump readback buffer
+
+#ifdef DOOM_DEV
+    // DOOM-0294 dev screenshot readback. Outside DestroyRtResources (DOOM-0390):
+    // it is created in Present whatever the GPU, so a DEV build on a non-RT GPU leaked
+    // it past vkDestroyDevice.
+    if (g.devShotBuf)    vkDestroyBuffer(g.device, g.devShotBuf, nullptr);
+    if (g.devShotBufMem) vkFreeMemory(g.device, g.devShotBufMem, nullptr);
+#endif
+
+    if (g.rtEnabled)        DestroyAccelerationStructures();
+    if (g.rtEnabled)        DestroyRtResources();
+    // DOOM-0074: free every in-flight slot of the double-buffered vertex/sprite buffers.
+    for (uint32_t s = 0; s < VulkanState::kFramesInFlight; s++)
+    {
+        if (g.vbufMappedSlot[s])    vkUnmapMemory(g.device, g.vbufMemSlot[s]);
+        if (g.vbufSlot[s])          vkDestroyBuffer(g.device, g.vbufSlot[s], nullptr);
+        if (g.vbufMemSlot[s])       vkFreeMemory(g.device, g.vbufMemSlot[s], nullptr);
+        if (g.spriteVbufSlot[s])    vkDestroyBuffer(g.device, g.spriteVbufSlot[s], nullptr);
+        if (g.spriteVbufMemSlot[s]) vkFreeMemory(g.device, g.spriteVbufMemSlot[s], nullptr);
+    }
+    // DOOM-0177: the level's sky backdrop mesh (DOOM-0141). BuildLevel frees it on a
+    // rebuild, but nothing else did, so a tier switch leaked it past vkDestroyDevice.
+    if (g.skyMeshBuf)   vkDestroyBuffer(g.device, g.skyMeshBuf, nullptr);
+    if (g.skyMeshMem)   vkFreeMemory(g.device, g.skyMeshMem, nullptr);
+
+    DestroyMaterialResources();
+
+    // 2D HUD/menu overlay resources.
+    if (g.overlayView)       vkDestroyImageView(g.device, g.overlayView, nullptr);
+    if (g.overlayImage)      vkDestroyImage(g.device, g.overlayImage, nullptr);
+    if (g.overlayMemory)     vkFreeMemory(g.device, g.overlayMemory, nullptr);
+    if (g.overlayStaging)    vkDestroyBuffer(g.device, g.overlayStaging, nullptr);
+    if (g.overlayStagingMem) vkFreeMemory(g.device, g.overlayStagingMem, nullptr);
+
+    DestroyMenuTextResources();
+    mt_reset();   // DOOM-0211: the menu queue's font, flags and display size describe a live presenter
+
+    DestroyFramebufferResources();   // framebuffers, depth, swapchain image views
+    DestroyViewPasses();
     if (g.inFlight)       vkDestroyFence(g.device, g.inFlight, nullptr);
     if (g.gpuTimerPool)   vkDestroyQueryPool(g.device, g.gpuTimerPool, nullptr);   // DOOM-0090
     for (VkSemaphore s : g.renderFinished)
