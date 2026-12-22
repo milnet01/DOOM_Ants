@@ -17,10 +17,15 @@
 // DESCRIPTION:
 //    Convert a DOOM MUS music lump into a Standard MIDI byte stream so a
 //    modern synth (SDL2_mixer + FluidSynth) can play it. Algorithm ported
-//    faithfully from Chocolate DOOM's mus2mid.c (Ben Ryves, Simon Howard);
-//    the only change is the I/O: Chocolate DOOM's memio MEMFILE is replaced
-//    with a small local growable byte buffer and a bounds-checked read over
-//    the source lump, so this file is self-contained.
+//    from Chocolate DOOM's mus2mid.c (Ben Ryves, Simon Howard). Local changes:
+//    - I/O: a growable byte buffer and a bounds-checked read over the source
+//      lump replace Chocolate DOOM's memio MEMFILE, so this file is
+//      self-contained.
+//    - The score is bounded by the real lump length, not only by the length
+//      its header declares (DOOM-0093).
+//    - A delay too long for a MIDI timestamp saturates at MIDI_VLQ_MAX
+//      (DOOM-0404).
+//    - The channel events are written by one shared helper, write_event.
 //
 //-----------------------------------------------------------------------------
 
