@@ -87,11 +87,12 @@ This section is for people who want to compile the game. The newest source holds
 work that is not released yet; the Unreleased section of
 [`CHANGELOG.md`](CHANGELOG.md) lists it. The sections above describe the release.
 
-**Dependencies (Linux):** a C++23 compiler (GCC/Clang), `make`, the dev
+**Dependencies (Linux):** a C++23 compiler, `make`, the dev
 packages for **SDL2**, **SDL2_mixer** and the **Vulkan** loader + headers,
 plus **`glslc`** and **`xxd`** — the build compiles the shaders and embeds
-them, so it needs both. `packaging/ci-deps.txt` is the authoritative list and
-names the Debian/Ubuntu package for each.
+them, so it needs both. [`packaging/ci-deps.txt`](packaging/ci-deps.txt) is the
+authoritative list and names the Debian/Ubuntu package for each. The project's
+own checks build on Ubuntu 24.04, so its GCC 13 is new enough.
 
 The [`mold`](https://github.com/rui314/mold) linker is optional — the build
 uses it automatically when it's installed and falls back to the default
@@ -105,7 +106,9 @@ make test                # builds and runs the unit tests (plain `make` does not
 ./linux/linuxxdoom -iwad /path/to/doom.wad
 ```
 
-Handy flags: `-iwad <file>` picks the game data explicitly. `-warp` jumps
+Handy flags: `-iwad <file>` picks the game data. Without it, the game
+reopens the last one you played, or else looks in the folder that `$DOOMWADDIR`
+names, or in the current folder. `-warp` jumps
 straight into a level — one number for DOOM 2 (`-warp 7`), two for DOOM 1
 (`-warp 1 7` for episode 1, map 7).
 
@@ -116,8 +119,8 @@ overrides that path. Without one, expect sound effects but possibly no music.
 The AppImage carries its own soundfont. On Windows, music plays through
 Windows' built-in MIDI synth, so no soundfont is needed or used.
 
-Windows builds are produced with a mingw-w64 cross-compile toolchain and
-published on the Releases page.
+Windows builds are made on Linux with the mingw-w64 cross-compiler:
+`packaging/mingw-deps.sh` fetches what it needs, then `make windows` builds it.
 
 ## Disclaimer
 
