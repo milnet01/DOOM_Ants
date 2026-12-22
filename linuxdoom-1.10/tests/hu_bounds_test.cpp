@@ -23,10 +23,6 @@
 //          through HU_CopyMessage(lastmessage, sizeof lastmessage, ...) —
 //          the buffer's own size, not a literal (the wiring scrape; without it INV-1..3
 //          could pass while the engine ignores them).
-//
-// The interface the fix must provide (does not exist yet, so this test will
-// not compile until linuxdoom-1.10/hu_bounds.h does):
-//   static void HU_CopyMessage(char* dst, size_t cap, const char* src);
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -221,7 +217,7 @@ int main()
               "INV-5: hu_stuff.c includes hu_bounds.h");
         check(count_calls_on_lastmessage(src, "strcpy") == 0
               && count_calls_on_lastmessage(src, "sprintf") == 0,
-              "INV-5: hu_stuff.c has an unbounded strcpy/sprintf into lastmessage");
+              "INV-5: hu_stuff.c has no unbounded strcpy/sprintf into lastmessage");
         const int n = count_sized_copies(src);
         if (n < 2)
             std::printf("  (HU_CopyMessage(lastmessage, sizeof lastmessage, ...)"
