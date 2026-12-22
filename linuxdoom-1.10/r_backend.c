@@ -196,9 +196,9 @@ static void Vulkan_RenderPlayerView(player_t* p)
     // Muzzle-flash brighten: A_Light1/2 set extralight to 1/2 light-segments while
     // a gun fires (p_pspr.c). The software renderer adds it to the light index
     // (lightnum = (lightlevel >> LIGHTSEGSHIFT) + extralight); one segment is
-    // 1<<LIGHTSEGSHIFT = 16 of the 0..255 lightlevel units. Fold the same step
+    // 1<<LIGHTSEGSHIFT of the 0..255 lightlevel units. Fold the same step
     // into the [0,1] shade so the whole 3D view flickers brighter, as it always did.
-    view.extralight = p->extralight * (16.0f / 255.0f);
+    view.extralight = p->extralight * ((1 << LIGHTSEGSHIFT) / 255.0f);
     // DOOM-0455: invulnerability and the light-amp visor. Read only; the
     // end-of-powerup blink comes free, as p_user.c toggles fixedcolormap per tic.
     view.fixedMode = RB_FixedMode(p->fixedcolormap);
