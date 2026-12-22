@@ -180,11 +180,9 @@ void S_Init
 
   fprintf( stderr, "S_Init: default sfx volume %d\n", sfxVolume);
 
-  // Whatever these did with DMX, these are rather dummies now.
   I_SetChannels();
   
   S_SetSfxVolume(sfxVolume);
-  // No music with Linux - another dummy.
   S_SetMusicVolume(musicVolume);
 
   // Allocating the internal channels for mixing
@@ -376,31 +374,18 @@ S_StartSoundAtVolume
   if (cnum<0)
     return;
 
-  //
-  // This is supposed to handle the loading/caching.
-  // For some odd reason, the caching is done nearly
-  //  each time the sound is needed?
-  //
-  
   // get lumpnum if necessary
   if (sfx->lumpnum < 0)
     sfx->lumpnum = I_GetSfxLumpNum(sfx);
 
 #ifndef SNDSERV
-  // cache data if necessary
+  // I_InitSound caches the data; this only warns when it has not
   if (!sfx->data && !warned_uncached)
   {
     warned_uncached = true;
     fprintf( stderr,
 	     "S_StartSoundAtVolume: 16bit and not pre-cached - wtf? "
 	     "(said once)\n");
-
-    // DOS remains, 8bit handling
-    //sfx->data = (void *) W_CacheLumpNum(sfx->lumpnum, PU_MUSIC);
-    // fprintf( stderr,
-    //	     "S_StartSoundAtVolume: loading %d (lump %d) : 0x%x\n",
-    //       sfx_id, sfx->lumpnum, (int)sfx->data );
-    
   }
 #endif
   
@@ -614,12 +599,6 @@ void S_UpdateSounds(void* listener_p)
 	mus_pending = 0;
 	S_StartMusicInfo(m, loop);
     }
-
-    // kill music if it is a single-play && finished
-    // if (	mus_playing
-    //      && !I_QrySongPlaying(mus_playing->handle)
-    //      && !mus_paused )
-    // S_StopMusic();
 }
 
 
