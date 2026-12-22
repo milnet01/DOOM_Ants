@@ -43,7 +43,8 @@ harness relies on:
   the same binary. `check()` has neither problem. (`static_assert` is fine —
   it is a compile-time construct and `NDEBUG` does not touch it.)
 - **Fixtures come from the repo, not the host.** Load a bundled asset (e.g.
-  `rb_text_test.cpp` bakes the embedded `assets/Oxanium-SemiBold.ttf`) or a
+  `rb_text_test.cpp` bakes the embedded
+  `linuxdoom-1.10/assets/Oxanium-SemiBold.ttf`) or a
   committed file addressed via `DOOM_TESTS_ROOT` — the absolute path of
   `linuxdoom-1.10/` that the Makefile passes to every test — so the test works
   from any working directory. A test must **never** skip itself when something
