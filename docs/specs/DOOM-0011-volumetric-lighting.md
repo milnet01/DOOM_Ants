@@ -455,7 +455,7 @@ field, reused whole — same dims, same 64-unit cell, so no transform of its own
   `torchInscatter` evaluates, so the two agree about which light matters. **Not by raw
   brightness**: a dim near lamp outranks a bright far one, and the cell-boundary
   continuity below depends on the ranking matching the march's falloff;
-- **sight-test the best `RB_FOG_LIGHT_PROBES` (= 4) only** — ranking before testing is what
+- **sight-test the best `RB_FOG_LIGHT_TRIES` (= 4) only** — ranking before testing is what
   bounds the bake, so a map with hundreds of emitters pays the same handful of BSP walks
   per cell as one with a dozen;
 - the test is a real `P_CheckSightTrace` from a 2×2 sub-lattice inside the cell, and the
@@ -1546,7 +1546,7 @@ colour-frozen.
   `const`s. So **INV-5 holds unchanged** — still 240 B, `misc6.z/.w` the only runtime
   lanes *in `RtPushConstants`*. (Note the composite-side fog gate is a **separate**
   pre-existing lane, not touched here: `svgf_composite.comp` has its own 120-byte
-  `SvgfPC` struct — `static_assert(sizeof(SvgfPC)==120)` in `r_vulkan.cpp` `RecordRtTrace` — and L1
+  `SvgfPC` struct — `static_assert(sizeof(SvgfPC) == 120)` in `r_vulkan.cpp` — and L1
   mirrors `rb_fog` into its free `misc3.y` since `SvgfPC` has no `misc6`, written at
   `r_vulkan.cpp` `RecordRtTrace`. That lane is out of scope for this "no new lane" claim, which is
   about the megakernel push block.) The **only** optional data addition is the fallback bit

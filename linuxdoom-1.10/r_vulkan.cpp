@@ -736,6 +736,7 @@ struct VulkanState
     // mode toggle serializes instead (see RB_Vulkan_Present) so the single-copy RT
     // resources are never in flight -- full RT-mode overlap is a separate follow-up.
     static constexpr uint32_t kFramesInFlight = 2;
+    static_assert(kFramesInFlight == 2, "the per-slot initialisers below spell out two slots");
     uint32_t       frameSlot = 0;
     VkBuffer       vbufSlot[kFramesInFlight]       = {};
     VkDeviceMemory vbufMemSlot[kFramesInFlight]    = {};
@@ -1448,6 +1449,43 @@ struct RtTonemapPC {
 };
 static_assert(sizeof(RtTonemapPC) == 20,
               "rt_tonemap push-constant layout must match rt_tonemap.comp");
+// Push constants shared by the three denoiser passes (prefix-compatible: the
+// temporal/a-trous shaders ignore the trailing matEmis address).
+struct SvgfPC {
+    float    prevPos[4], prevDir[4], prevRight[4], prevUp[4];
+    uint32_t misc[4];    // x=cur parity, y=w, z=h, w=a-trous step / final src
+    uint32_t misc2[4];   // x=a-trous ping (source index), y=iter (the composite: specular setting)
+    uint32_t misc3[4];
+    uint64_t matEmis;
+};
+static_assert(sizeof(SvgfPC) == 120, "SVGF push-constant layout must match the shaders");
+
+// The temporal upscaler's push block, shared by taau.comp and rcas.comp.
+struct TaauPC {
+    uint32_t misc[4];    // x = cur parity, y = display W, z = display H, w = 1: RCAS writes the output
+    uint32_t misc2[4];   // x = render W, y = render H, z,w reserved
+    float    jitter[4];  // xy = render-pixel jitter, z = RCAS lobe scale
+};
+static_assert(sizeof(TaauPC) == 48, "TAAU push-constant layout must match taau.comp");
+// The on-screen RT mode label's push block.
+struct LabelPC { uint32_t w, h, count, scale; uint32_t chars[12]; };
+static_assert(sizeof(LabelPC) == 64, "label push-constant layout must match label.comp");
+// The GI bake's push block (bake.comp).
+struct BakePush {
+    uint32_t misc[4];       // probeCount, numWall, emitterCount, giEnabled
+    uint64_t vertsAddr;
+    uint64_t emitAddr;      // 0 if this level has no emitters (shader guards on count)
+    uint64_t matEmisAddr;
+    uint64_t probeAddr;     // write target (this pass's output)
+    uint64_t prevProbeAddr; // read source (previous bounce's probes)
+    uint64_t directAddr;    // DOOM-0652 B4: pass 1's direct-light SH, 12 floats a probe
+    uint64_t emitSecAddr;   // DOOM-0119: always 0 (the bake's REJECT cull is dead);
+    uint64_t rejectAddr;    // present only to match the shared shadeSurface signature.
+    float    spotLo[4];     // DOOM-0658: the sky spot's box, xyz; w = its gain (1 = none)
+    float    spotHi[4];
+    uint32_t misc2[4];      // DOOM-0642 B3: x = omniStart, where the light Things begin
+};
+static_assert(sizeof(BakePush) == 128, "bake push-constant layout must match the shader");
 
 // Defined below (after the AS build that first calls it): (re)point the compute
 // descriptor at the current TLAS + storage image once both exist.
@@ -1951,10 +1989,6 @@ bool PickPhysicalAndDevice()
 
     if (g.rtEnabled)
     {
-        // The two RT feature structs chain after the 1.2 features (bufferDeviceAddress,
-        // which the AS build needs to read the mesh by GPU address, is set above).
-        enable12.pNext     = &enableAccel;
-        enableAccel.pNext  = &enableRayQuery;
         devExts.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
         devExts.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
         devExts.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
@@ -2006,8 +2040,6 @@ bool PickPhysicalAndDevice()
     enableBase.shaderStorageImageReadWithoutFormat  = g.storageNoFormat ? VK_TRUE : VK_FALSE;
     enableBase.shaderStorageImageWriteWithoutFormat = g.storageNoFormat ? VK_TRUE : VK_FALSE;
 
-    // DOOM-0277: present id + wait go in front of the 1.2 features, so the chain's
-    // tail (the RT structs) is left as it is.
     VkPhysicalDevicePresentWaitFeaturesKHR enableWait = {};
     enableWait.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR;
     VkPhysicalDevicePresentIdFeaturesKHR enableId = {};
@@ -2016,15 +2048,22 @@ bool PickPhysicalAndDevice()
     {
         enableId.presentId     = VK_TRUE;
         enableWait.presentWait = VK_TRUE;
-        enableId.pNext   = &enableWait;
-        enableWait.pNext = &enable12;
         devExts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
         devExts.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
     }
 
+    // The feature chain, built tail first: each link goes in front of the last. The 1.2
+    // features are always there (Missing3DFeature returned false above without them); the
+    // rest follow the extensions pushed onto devExts.
+    void* features = nullptr;
+    auto link = [&features](auto& f) { f.pNext = features; features = &f; };
+    if (g.rtEnabled)   { link(enableRayQuery); link(enableAccel); }
+    link(enable12);
+    if (g.presentWait) { link(enableWait); link(enableId); }   // DOOM-0277
+
     VkDeviceCreateInfo dci = {};
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    dci.pNext = g.presentWait ? (void*)&enableId : (void*)&enable12;   // enable12 is required (we return false above if unsupported)
+    dci.pNext = features;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = (uint32_t)devExts.size();
@@ -2041,6 +2080,62 @@ bool PickPhysicalAndDevice()
     }
     g.presentWaitDevice = g.presentWait;
     return true;
+}
+
+// Present mode: prefer MAILBOX so the render loop runs flat-out and shows its
+// true frame rate with the lowest input lag and no tearing -- on a high-refresh
+// monitor this delivers the full rate, and on a 60 Hz panel the engine still
+// runs ahead of the display (snappier controls, honest FPS number). FIFO (plain
+// vsync, always supported) is the fallback when MAILBOX is unavailable. Neither
+// caps below the monitor's refresh -- the old FIFO-only path already rose to
+// whatever the display could show; MAILBOX just stops it blocking on vsync.
+static VkPresentModeKHR ChoosePresentMode()
+{
+    uint32_t pmCount = 0;
+    Check(vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, g.surface, &pmCount, nullptr),
+          "vkGetPhysicalDeviceSurfacePresentModesKHR(count)");
+    std::vector<VkPresentModeKHR> modes(pmCount);
+    CheckFill(vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, g.surface, &pmCount, modes.data()),
+              "vkGetPhysicalDeviceSurfacePresentModesKHR(modes)");
+    modes.resize(pmCount);
+    // DOOM-0277: the paced traced view keeps FIFO, which shows every frame it is
+    // handed, each on a refresh; MAILBOX may replace a queued frame unseen.
+    if (!g.paceWanted)
+        for (VkPresentModeKHR m : modes)
+            if (m == VK_PRESENT_MODE_MAILBOX_KHR) return m;
+    return VK_PRESENT_MODE_FIFO_KHR;   // guaranteed present
+}
+
+// One image more than the surface's minimum, and at least three for MAILBOX, which holds a
+// queued-but-not-presented frame in the third; never past the surface's maximum.
+static uint32_t SwapImageCount(const VkSurfaceCapabilitiesKHR& caps, VkPresentModeKHR mode)
+{
+    uint32_t n = caps.minImageCount + 1;
+    if (mode == VK_PRESENT_MODE_MAILBOX_KHR)
+        n = std::max(n, 3u);
+    return caps.maxImageCount ? std::min(n, caps.maxImageCount) : n;
+}
+
+// DOOM-0277: a new swapchain starts the traced view's pacing afresh.
+static void ResetSwapPacing()
+{
+    g.swapPaced = g.paceWanted;
+    g.presentId = 0;   // present ids count per swapchain
+    g.shownId = 0;
+    g.presentWait = g.presentWaitDevice;   // a new swapchain tries present wait again
+    g.presentWaitMisses = 0;
+    {
+        // The pacing's refresh rate, read here because a rebuild follows a move to
+        // another display. 0 when SDL cannot say; frame_pace.h reads that as 60 Hz.
+        SDL_Window* win = (SDL_Window*)I_GetWindow();
+        SDL_DisplayMode dm = {};
+        const int di = win ? SDL_GetWindowDisplayIndex(win) : -1;
+        g.refreshHz = (di >= 0 && SDL_GetCurrentDisplayMode(di, &dm) == 0) ? dm.refresh_rate : 0.0;
+    }
+    if (g.swapPaced)
+        printf("RB_Vulkan: traced view paced: each frame shows for %d refreshes at %.0f Hz (%s).\n",
+               FpRefreshes(g.refreshHz), g.refreshHz,
+               g.presentWait ? "present wait" : "timer");
 }
 
 void CreateSwapchain()
@@ -2112,14 +2207,12 @@ void CreateSwapchain()
     }
     mt_set_display((int)g.extent.width, (int)g.extent.height);   // DOOM-0211: rb_display_* read this
 
-    uint32_t imageCount = caps.minImageCount + 1;
-    if (caps.maxImageCount && imageCount > caps.maxImageCount)
-        imageCount = caps.maxImageCount;
+    const VkPresentModeKHR presentMode = ChoosePresentMode();
 
     VkSwapchainCreateInfoKHR sci = {};
     sci.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     sci.surface = g.surface;
-    sci.minImageCount = imageCount;
+    sci.minImageCount = SwapImageCount(caps, presentMode);
     sci.imageFormat = fmt.format;
     sci.imageColorSpace = fmt.colorSpace;
     sci.imageExtent = g.extent;
@@ -2165,55 +2258,9 @@ void CreateSwapchain()
                                                VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
                                                VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR })
             if (caps.supportedCompositeAlpha & m) { sci.compositeAlpha = m; break; }
-    // Present mode: prefer MAILBOX so the render loop runs flat-out and shows its
-    // true frame rate with the lowest input lag and no tearing -- on a high-refresh
-    // monitor this delivers the full rate, and on a 60 Hz panel the engine still
-    // runs ahead of the display (snappier controls, honest FPS number). FIFO (plain
-    // vsync, always supported) is the fallback when MAILBOX is unavailable. Neither
-    // caps below the monitor's refresh -- the old FIFO-only path already rose to
-    // whatever the display could show; MAILBOX just stops it blocking on vsync.
-    VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;   // guaranteed present
-    {
-        uint32_t pmCount = 0;
-        Check(vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, g.surface, &pmCount, nullptr),
-              "vkGetPhysicalDeviceSurfacePresentModesKHR(count)");
-        std::vector<VkPresentModeKHR> modes(pmCount);
-        CheckFill(vkGetPhysicalDeviceSurfacePresentModesKHR(g.phys, g.surface, &pmCount, modes.data()),
-                  "vkGetPhysicalDeviceSurfacePresentModesKHR(modes)");
-        modes.resize(pmCount);
-        // DOOM-0277: the paced traced view keeps FIFO, which shows every frame it is
-        // handed, each on a refresh; MAILBOX may replace a queued frame unseen.
-        if (!g.paceWanted)
-            for (VkPresentModeKHR m : modes)
-                if (m == VK_PRESENT_MODE_MAILBOX_KHR) { presentMode = m; break; }
-    }
     sci.presentMode = presentMode;
     g.presentVsync = presentMode == VK_PRESENT_MODE_FIFO_KHR;
-    g.swapPaced = g.paceWanted;
-    g.presentId = 0;   // present ids count per swapchain
-    g.shownId = 0;
-    g.presentWait = g.presentWaitDevice;   // a new swapchain tries present wait again
-    g.presentWaitMisses = 0;
-    {
-        // The pacing's refresh rate, read here because a rebuild follows a move to
-        // another display. 0 when SDL cannot say; frame_pace.h reads that as 60 Hz.
-        SDL_Window* win = (SDL_Window*)I_GetWindow();
-        SDL_DisplayMode dm = {};
-        const int di = win ? SDL_GetWindowDisplayIndex(win) : -1;
-        g.refreshHz = (di >= 0 && SDL_GetCurrentDisplayMode(di, &dm) == 0) ? dm.refresh_rate : 0.0;
-    }
-    if (g.swapPaced)
-        printf("RB_Vulkan: traced view paced: each frame shows for %d refreshes at %.0f Hz (%s).\n",
-               FpRefreshes(g.refreshHz), g.refreshHz,
-               g.presentWait ? "present wait" : "timer");
-    // MAILBOX needs a third image to hold the queued-but-not-presented frame; bump
-    // the count if the surface minimum left us at two (clamped to the max below).
-    if (presentMode == VK_PRESENT_MODE_MAILBOX_KHR && sci.minImageCount < 3)
-    {
-        sci.minImageCount = 3;
-        if (caps.maxImageCount && sci.minImageCount > caps.maxImageCount)
-            sci.minImageCount = caps.maxImageCount;
-    }
+    ResetSwapPacing();
     sci.clipped = VK_TRUE;
     sci.oldSwapchain = g.swapchain;
 
@@ -2308,6 +2355,23 @@ void CreateCommandsAndSync()
 // glibc only exposes M_PI under -std=gnu*, not strict -std=c++17 (this TU);
 // keep our own so the build doesn't depend on feature-test macros.
 constexpr float kPi = 3.14159265358979323846f;
+
+// The area of triangle v0 v1 v2 (x, y, z each). `n`, when asked for, gets its unnormalised
+// normal, (v1 - v0) x (v2 - v0). One copy, so every light weight uses the same area.
+static float TriArea(const float* v0, const float* v1, const float* v2, float* n = nullptr)
+{
+    const float ax = v1[0] - v0[0], ay = v1[1] - v0[1], az = v1[2] - v0[2];
+    const float bx = v2[0] - v0[0], by = v2[1] - v0[1], bz = v2[2] - v0[2];
+    const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    if (n) { n[0] = nx; n[1] = ny; n[2] = nz; }
+    return 0.5f * std::sqrt(nx * nx + ny * ny + nz * nz);
+}
+
+// A level-mesh triangle's unified material id: walls first, then flats.
+static int LevelMatId(const rb_vertex_t* tri)
+{
+    return (tri->flags & RB_MESH_FLAT) ? g.matNumWall + tri->texnum : tri->texnum;
+}
 
 // A memory type satisfying `typeBits` (from VkMemoryRequirements) with all the
 // requested property flags (e.g. DEVICE_LOCAL, or HOST_VISIBLE|HOST_COHERENT).
@@ -2606,6 +2670,12 @@ static const VkBuildAccelerationStructureFlagsKHR kWorldBlasFlags =
 static const VkBuildAccelerationStructureFlagsKHR kSpriteBlasFlags =
     VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
 
+// The TLAS's instance slots: the static ones first, then this frame's sprites straight after
+// them (TlasStaticCount), so a level with no sky keeps its sprites in the sky's slot.
+enum { TLAS_WORLD = 0, TLAS_SKY = 1 };
+static const uint32_t kMaxTlasInstances = 3;   // world, sky, sprites
+static uint32_t TlasStaticCount() { return g.skyBlas != VK_NULL_HANDLE ? 2u : 1u; }
+
 // The TLAS, shared by its level-load build and its per-frame rebuild. No ALLOW_UPDATE: it
 // is fully rebuilt each traced frame (cheap for at most kMaxTlasInstances), so the sprite
 // instance's BLAS extents are always current.
@@ -2732,6 +2802,37 @@ static void SetIdentityInstance(VkAccelerationStructureInstanceKHR& inst, uint32
     inst.accelerationStructureReference = blas;
 }
 
+// Build one BLAS over `tris` triangles now: storage, a throwaway scratch, submit and wait.
+// Returns its sizes (updateScratchSize is filled only when `flags` has ALLOW_UPDATE).
+static VkAccelerationStructureBuildSizesInfoKHR BuildStaticBlas(
+    const VkAccelerationStructureGeometryKHR& geom, uint32_t tris,
+    VkBuildAccelerationStructureFlagsKHR flags, VkBuffer* buf, VkDeviceMemory* mem,
+    VkAccelerationStructureKHR* as, const char* what)
+{
+    VkAccelerationStructureBuildGeometryInfoKHR bgi =
+        AsBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, flags,
+                    VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, &geom);
+    const VkAccelerationStructureBuildSizesInfoKHR sizes = AsBuildSizes(&bgi, tris);
+    CreateAccelStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                         sizes.accelerationStructureSize, buf, mem, as, what);
+
+    VkBuffer scratchBuf = VK_NULL_HANDLE; VkDeviceMemory scratchMem = VK_NULL_HANDLE;
+    CreateAsScratch(sizes.buildScratchSize, &scratchBuf, &scratchMem);
+    bgi.dstAccelerationStructure  = *as;
+    bgi.scratchData.deviceAddress = AlignUp(BufferAddress(scratchBuf), g.scratchAlign);
+
+    VkAccelerationStructureBuildRangeInfoKHR range = {};
+    range.primitiveCount = tris;
+    const VkAccelerationStructureBuildRangeInfoKHR* pRange = &range;
+    VkCommandBuffer cb = BeginOneTime();
+    g.pfnCmdBuildAS(cb, 1, &bgi, &pRange);
+    EndOneTime(cb);   // submits + waits: the build is complete on return
+
+    vkDestroyBuffer(g.device, scratchBuf, nullptr);
+    vkFreeMemory(g.device, scratchMem, nullptr);
+    return sizes;
+}
+
 // Build the static BLAS (every level-mesh triangle) and a one-instance identity
 // TLAS over it (DOOM-0009 build step 2b). Runs once per level load after the
 // vertex buffer is uploaded; the mesh is a non-indexed triangle list with the
@@ -2746,33 +2847,11 @@ void BuildAccelerationStructures()
     const uint32_t triCount = g.vertexCount / 3;
 
     // ---- BLAS: the level triangles ----
-    VkAccelerationStructureGeometryKHR geom = TriangleGeometry(g.vbuf, g.vertexCount, kNonOpaqueGeom);
-
     // ALLOW_UPDATE (kWorldBlasFlags) also fills updateScratchSize.
-    VkAccelerationStructureBuildGeometryInfoKHR bgi =
-        AsBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, kWorldBlasFlags,
-                    VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, &geom);
-    const VkAccelerationStructureBuildSizesInfoKHR sizes = AsBuildSizes(&bgi, triCount);
-    CreateAccelStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                         sizes.accelerationStructureSize, &g.blasBuf, &g.blasMem, &g.blas,
-                         "vkCreateAccelerationStructureKHR(blas)");
-
-    VkBuffer scratchBuf = VK_NULL_HANDLE; VkDeviceMemory scratchMem = VK_NULL_HANDLE;
-    CreateAsScratch(sizes.buildScratchSize, &scratchBuf, &scratchMem);
-
-    bgi.dstAccelerationStructure  = g.blas;
-    bgi.scratchData.deviceAddress = AlignUp(BufferAddress(scratchBuf), g.scratchAlign);
-
-    VkAccelerationStructureBuildRangeInfoKHR range = {};
-    range.primitiveCount = triCount;
-    const VkAccelerationStructureBuildRangeInfoKHR* pRange = &range;
-
-    VkCommandBuffer cb = BeginOneTime();
-    g.pfnCmdBuildAS(cb, 1, &bgi, &pRange);
-    EndOneTime(cb);   // submits + waits: the build is complete on return
-
-    vkDestroyBuffer(g.device, scratchBuf, nullptr);
-    vkFreeMemory(g.device, scratchMem, nullptr);
+    const VkAccelerationStructureBuildSizesInfoKHR sizes =
+        BuildStaticBlas(TriangleGeometry(g.vbuf, g.vertexCount, kNonOpaqueGeom), triCount,
+                        kWorldBlasFlags, &g.blasBuf, &g.blasMem, &g.blas,
+                        "vkCreateAccelerationStructureKHR(blas)");
 
     // Persistent scratch for in-place BLAS refits (build step 5); sized by the
     // update query above. Kept for the level's lifetime so a refit allocates nothing.
@@ -2806,43 +2885,19 @@ void BuildAccelerationStructures()
     VkDeviceSize skyAsBytes = 0;   // for the AS total below (DOOM-0411: it used to omit this)
     if (g.skyMeshVerts >= 3 && g.skyMeshBuf != VK_NULL_HANDLE)
     {
-        const uint32_t skyTris = g.skyMeshVerts / 3u;
-        VkAccelerationStructureGeometryKHR kgeom =   // solid backdrop: auto-commits
-            TriangleGeometry(g.skyMeshBuf, g.skyMeshVerts, VK_GEOMETRY_OPAQUE_BIT_KHR);
-
-        VkAccelerationStructureBuildGeometryInfoKHR kbgi =
-            AsBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                        VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
-                        VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, &kgeom);
-        const VkAccelerationStructureBuildSizesInfoKHR ksizes = AsBuildSizes(&kbgi, skyTris);
-        CreateAccelStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                             ksizes.accelerationStructureSize, &g.skyBlasBuf, &g.skyBlasMem,
-                             &g.skyBlas, "vkCreateAccelerationStructureKHR(skyBlas)");
-        skyAsBytes = ksizes.accelerationStructureSize;
-
-        VkBuffer kScratch = VK_NULL_HANDLE; VkDeviceMemory kScratchMem = VK_NULL_HANDLE;
-        CreateAsScratch(ksizes.buildScratchSize, &kScratch, &kScratchMem);
-        kbgi.dstAccelerationStructure  = g.skyBlas;
-        kbgi.scratchData.deviceAddress = AlignUp(BufferAddress(kScratch), g.scratchAlign);
-        VkAccelerationStructureBuildRangeInfoKHR krange = {};
-        krange.primitiveCount = skyTris;
-        const VkAccelerationStructureBuildRangeInfoKHR* pKr = &krange;
-        VkCommandBuffer kcb = BeginOneTime();
-        g.pfnCmdBuildAS(kcb, 1, &kbgi, &pKr);
-        EndOneTime(kcb);                 // submits + waits: the static sky BLAS is ready
-        vkDestroyBuffer(g.device, kScratch, nullptr);
-        vkFreeMemory(g.device, kScratchMem, nullptr);
-
+        skyAsBytes = BuildStaticBlas(   // opaque: a solid backdrop auto-commits
+            TriangleGeometry(g.skyMeshBuf, g.skyMeshVerts, VK_GEOMETRY_OPAQUE_BIT_KHR),
+            g.skyMeshVerts / 3u, VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
+            &g.skyBlasBuf, &g.skyBlasMem, &g.skyBlas,
+            "vkCreateAccelerationStructureKHR(skyBlas)").accelerationStructureSize;
         g.skyBlasAddr = AsAddress(g.skyBlas);
     }
     const bool skyPresent = (g.skyBlas != VK_NULL_HANDLE);
 
-    // ---- TLAS: instance 0 = the static world BLAS; instance 1 = the static sky BLAS
-    // (DOOM-0141, mask 0x04, present only when the level has sky); the per-frame sprite
-    // BLAS (mask 0x02) is appended each frame in RecordSpriteBlasAndTlas at the slot after the
-    // static instances. Sized for 3, built here with the static instance(s), then
-    // rebuilt every traced frame. ----
-    static const uint32_t kMaxTlasInstances = 3;
+    // ---- TLAS: the static world BLAS, then the static sky BLAS (DOOM-0141, mask 0x04,
+    // present only when the level has sky); the per-frame sprite BLAS (mask 0x02) is
+    // appended each frame in RecordSpriteBlasAndTlas. Built here with the static
+    // instance(s), then rebuilt every traced frame. ----
     const VkDeviceAddress blasAddr = AsAddress(g.blas);
 
     CreateRtBuffer(sizeof(VkAccelerationStructureInstanceKHR) * kMaxTlasInstances,
@@ -2853,14 +2908,14 @@ void BuildAccelerationStructures()
     Check(vkMapMemory(g.device, g.tlasInstMem, 0, VK_WHOLE_SIZE, 0, &g.tlasInstMapped), "vkMapMemory(tlasInst)");
     VkAccelerationStructureInstanceKHR* insts = (VkAccelerationStructureInstanceKHR*)g.tlasInstMapped;
     std::memset(insts, 0, sizeof(VkAccelerationStructureInstanceKHR) * kMaxTlasInstances);
-    SetIdentityInstance(insts[0], 0u, 0x01, blasAddr);   // world: primary + shadow/NEE rays
-    // DOOM-0141: instance 1 = the static sky backdrop (mask 0x04 -> primary rays only;
+    SetIdentityInstance(insts[TLAS_WORLD], 0u, 0x01, blasAddr);   // world: primary + shadow/NEE rays
+    // DOOM-0141: the static sky backdrop (mask 0x04 -> primary rays only;
     // custom index 2 -> the megakernel shades it as sky). Set once; never per-frame.
     if (skyPresent)
     {
-        SetIdentityInstance(insts[1], 2u, 0x04, g.skyBlasAddr);
+        SetIdentityInstance(insts[TLAS_SKY], 2u, 0x04, g.skyBlasAddr);
     }
-    // The sprite slot (1 when no sky, else 2) is left zeroed until a frame fills it.
+    // The sprite slot is left zeroed until a frame fills it.
 
     VkAccelerationStructureGeometryKHR tgeom = TlasInstancesGeometry();
 
@@ -2880,18 +2935,19 @@ void BuildAccelerationStructures()
     tbgi.scratchData.deviceAddress = AlignUp(BufferAddress(g.tlasBuildScratch), g.scratchAlign);
 
     VkAccelerationStructureBuildRangeInfoKHR trange = {};
-    trange.primitiveCount = skyPresent ? 2u : 1u;   // static world [+ sky] at level-load
+    trange.primitiveCount = TlasStaticCount();   // static world [+ sky] at level-load
     const VkAccelerationStructureBuildRangeInfoKHR* pTrange = &trange;
 
-    cb = BeginOneTime();
+    VkCommandBuffer cb = BeginOneTime();
     g.pfnCmdBuildAS(cb, 1, &tbgi, &pTrange);
     EndOneTime(cb);
     g.blasDirty = false;        // freshly built from the current heights
 
-    printf("RB_Vulkan: built BLAS (%u tris, %.1f KiB) + sky BLAS (%u tris) + TLAS (3-instance cap, world%s live); AS %.1f KiB.\n",
+    printf("RB_Vulkan: built BLAS (%u tris, %.1f KiB) + sky BLAS (%u tris) + TLAS (%u-instance cap, world%s live); AS %.1f KiB.\n",
            triCount,
            (double)sizes.accelerationStructureSize / 1024.0,
            g.skyMeshVerts / 3u,
+           kMaxTlasInstances,
            skyPresent ? "+sky" : "",
            (double)(sizes.accelerationStructureSize + tsizes.accelerationStructureSize
                     + ssizes.accelerationStructureSize + skyAsBytes) / 1024.0);
@@ -2980,11 +3036,10 @@ void RecordSpriteBlasAndTlas()
     VkAccelerationStructureInstanceKHR* insts =
         (VkAccelerationStructureInstanceKHR*)g.tlasInstMapped;
 
-    // DOOM-0141: static instances occupy the low slots — 0 = world, 1 = sky (when the
-    // level has sky). The per-frame sprite instance lands right after them. The static
+    // DOOM-0141: the per-frame sprite instance lands right after the static ones. Their
     // slots are filled once in BuildAccelerationStructures and persist in the mapped
     // buffer, so the rebuild here only touches the sprite slot.
-    const uint32_t base = (g.skyBlas != VK_NULL_HANDLE) ? 2u : 1u;
+    const uint32_t base = TlasStaticCount();
 
     if (haveSpr)
     {
@@ -3392,9 +3447,8 @@ void CreateBakePipeline()
     // emitSec/reject — always 0 here, but the shared shadeSurface references them so
     // the range must cover them) + DOOM-0658's two vec4s for the sky spot + DOOM-0642's
     // uvec4 (omniStart) = 128 bytes, the most every device must allow.
-    // MUST match sizeof(BakePush) below.
     VkDescriptorSetLayout setLayouts[2] = { g.bakeDsLayout, g.dsLayout };
-    CreateComputeLayout(setLayouts, 2, 128, "bake", &g.bakePipeLayout);
+    CreateComputeLayout(setLayouts, 2, sizeof(BakePush), "bake", &g.bakePipeLayout);
     CreateComputePipe(bake_comp_spv, bake_comp_spv_len, g.bakePipeLayout, "bake", &g.bakePipeline);
 }
 
@@ -3435,11 +3489,11 @@ void CreateSvgfDescriptorLayout()
 }
 
 // The three SVGF compute pipelines (temporal accumulation, edge-aware a-trous,
-// composite), sharing one pipeline layout: set 0 = svgfDsLayout + a 120-byte push
-// range (the SvgfPC struct in RecordRtTrace). Created after the descriptor layout.
+// composite), sharing one pipeline layout: set 0 = svgfDsLayout + an SvgfPC push
+// range. Created after the descriptor layout.
 void CreateSvgfPipelines()
 {
-    CreateComputeLayout(&g.svgfDsLayout, 1, 120, "svgf", &g.svgfPipeLayout);
+    CreateComputeLayout(&g.svgfDsLayout, 1, sizeof(SvgfPC), "svgf", &g.svgfPipeLayout);
 
     // DOOM-0345 R1: the fourth entry is the SAME composite source built with
     // -DBLOOM_SPLIT. Same pipeline layout and same push block — only the surface store and
@@ -3503,11 +3557,10 @@ void CreateBloomExtractRtPipeline()
 }
 
 // On-screen RT mode label pipeline (debug). Re-uses svgfDsLayout (it already binds
-// rtImage at binding 7); its own pipeline layout carries the 64-byte label push.
+// rtImage at binding 7); its own pipeline layout carries the LabelPC push.
 void CreateLabelPipeline()
 {
-    // Push: 64 bytes, matching LabelPC in RecordRtTrace + label.comp.
-    CreateComputeLayout(&g.svgfDsLayout, 1, 64, "label", &g.labelPipeLayout);
+    CreateComputeLayout(&g.svgfDsLayout, 1, sizeof(LabelPC), "label", &g.labelPipeLayout);
     CreateComputePipe(label_comp_spv, label_comp_spv_len, g.labelPipeLayout, "label",
                       &g.labelPipeline);
 }
@@ -3515,7 +3568,7 @@ void CreateLabelPipeline()
 // Temporal upscaler (build step 6-d): its own 4-binding descriptor set + compute
 // pipeline. b0 = render-res denoised colour (rtImage), b1 = render-res motion vector
 // (SV_MOTION), b2 = display-res history[2], b3 = display-res output. The push range
-// is the 48-byte TaauPC (parity + display/render dims + jitter). Built once with the
+// is TaauPC (parity + display/render dims + jitter). Built once with the
 // SVGF pipelines; the image views are pointed in by WriteTaauDescriptor on (re)size.
 void CreateTaauPipeline()
 {
@@ -3528,8 +3581,7 @@ void CreateTaauPipeline()
         b[i].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
     }
     CreatePassDescriptorSets(b, 4, "taau", &g.taauDsLayout, &g.taauDsPool, { &g.taauDs });
-    // Push: 48 bytes, matching TaauPC in RecordRtTrace + taau.comp.
-    CreateComputeLayout(&g.taauDsLayout, 1, 48, "taau", &g.taauPipeLayout);
+    CreateComputeLayout(&g.taauDsLayout, 1, sizeof(TaauPC), "taau", &g.taauPipeLayout);
     CreateComputePipe(taau_comp_spv, taau_comp_spv_len, g.taauPipeLayout, "taau", &g.taauPipeline);
     // DOOM-0599: RCAS reads hist[cur] (b2) and writes the output (b3) through the same set.
     CreateComputePipe(rcas_comp_spv, rcas_comp_spv_len, g.taauPipeLayout, "rcas", &g.rcasPipeline);
@@ -4143,6 +4195,112 @@ static void PackSeepTexels(uint16_t* dst)
     }
 }
 
+// The seep and sky-visibility images at this level's grid size (g.seepW x g.seepH), and the
+// mapped staging buffer RecordSeepRefresh copies through. The sky-visibility image starts
+// at 1, as g.seepVis does (UploadSeepField).
+static void RecreateSeepImages()
+{
+    const uint32_t w = g.seepW, h = g.seepH;
+
+    // R16G16B16A16_SFLOAT, and the 16 is load-bearing. Vulkan MANDATES SAMPLED_IMAGE_FILTER_LINEAR
+    // for R16_SFLOAT, R16G16_SFLOAT and R16G16B16A16_SFLOAT alike, but leaves it OPTIONAL
+    // for R32_SFLOAT (spec "Mandatory Format Support: 16-bit / 32-bit Components") -- so
+    // sampling a 32-bit field with a linear sampler is undefined on any device that does
+    // not advertise the bit, even though it works on the AMD card this was written
+    // against. A half's step is 1/1024 of the power of two below its value: a few units at
+    // the RB_SEEP_DMAX sentinel, 1 unit for |z| in 1024..2048, and 16 units at the +-32767
+    // a WAD height can reach in the clearance channels -- each under one cell, whose side
+    // starts at RB_SEEP_CELL0 and only grows.
+    // 256x256 worst case x 4 channels x 2 B = 512 KB; E1M1's 75x47 grid is 28 KB.
+    std::vector<uint16_t> texels((size_t)w * h * 4, 0);
+    PackSeepTexels(texels.data());
+
+    // The image is per level, so the old one goes. The caller (level load, or
+    // pipeline creation) has already drained the device, so nothing is reading it.
+    // DOOM-0281's mid-play refresh deliberately does NOT come through here: it copies
+    // into this image instead, because destroying one the last frame is still reading
+    // needs a device wait, and a device wait mid-play is a visible hitch.
+    if (g.seepView)   { vkDestroyImageView(g.device, g.seepView, nullptr);  g.seepView   = VK_NULL_HANDLE; }
+    if (g.seepImage)  { vkDestroyImage(g.device, g.seepImage, nullptr);     g.seepImage  = VK_NULL_HANDLE; }
+    if (g.seepMemory) { vkFreeMemory(g.device, g.seepMemory, nullptr);      g.seepMemory = VK_NULL_HANDLE; }
+    if (g.skyVisView)   { vkDestroyImageView(g.device, g.skyVisView, nullptr); g.skyVisView   = VK_NULL_HANDLE; }
+    if (g.skyVisImage)  { vkDestroyImage(g.device, g.skyVisImage, nullptr);    g.skyVisImage  = VK_NULL_HANDLE; }
+    if (g.skyVisMemory) { vkFreeMemory(g.device, g.skyVisMemory, nullptr);     g.skyVisMemory = VK_NULL_HANDLE; }
+
+    // Staging for that refresh, sized to this level's grid and left mapped. One copy
+    // is enough: the RT path is single-frame-in-flight and records after waiting
+    // g.inFlight, so no queued command buffer can still be reading these bytes.
+    if (g.seepStagingMapped) { vkUnmapMemory(g.device, g.seepStagingMem); g.seepStagingMapped = nullptr; }
+    if (g.seepStaging)    { vkDestroyBuffer(g.device, g.seepStaging, nullptr); g.seepStaging = VK_NULL_HANDLE; }
+    if (g.seepStagingMem) { vkFreeMemory(g.device, g.seepStagingMem, nullptr); g.seepStagingMem = VK_NULL_HANDLE; }
+    {
+        // The staging layout: kSeepChannels half-floats per cell of seep (PackSeepTexels),
+        // then kSkyVisChannels of DOOM-0651's visibility (RecordSeepRefresh).
+        const VkDeviceSize bytes =
+            (VkDeviceSize)w * h * (kSeepChannels + kSkyVisChannels) * sizeof(uint16_t);
+        CreateRtBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                       &g.seepStaging, &g.seepStagingMem, "seep staging");
+        Check(vkMapMemory(g.device, g.seepStagingMem, 0, bytes, 0, &g.seepStagingMapped),
+              "vkMapMemory(seep staging)");
+    }
+
+    // Not R8: normalising the distance against kSeepFalloff would cap what is
+    // representable at kSeepFalloff, which floors exp(-d/kSeepFalloff) at 1/e and so
+    // floors skyExposure at mix(kIndoorFogScale, kSeepMax, 1/e) -- several times the
+    // intended indoor value kIndoorFogScale, on every sealed room in the game.
+    CreateSampledImage(w, h, VK_FORMAT_R16G16B16A16_SFLOAT, texels.data(),
+                       (VkDeviceSize)w * h * 4 * sizeof(uint16_t),
+                       &g.seepImage, &g.seepMemory, &g.seepView);
+    {
+        std::vector<uint16_t> ones((size_t)w * h, FloatToHalf(1.0f));
+        CreateSampledImage(w, h, VK_FORMAT_R16_SFLOAT, ones.data(),
+                           (VkDeviceSize)w * h * sizeof(uint16_t),
+                           &g.skyVisImage, &g.skyVisMemory, &g.skyVisView);
+    }
+}
+
+// Point set 0's bindings 4, 5 and 7 at the seep image, its transform and the sky-visibility
+// image. No-op until the set exists.
+static void PointSeepDescriptors()
+{
+    if (g.rtDs == VK_NULL_HANDLE)
+        return;
+
+    VkDescriptorImageInfo imgInfo = {};
+    imgInfo.sampler     = g.compositeSampler;   // linear + CLAMP_TO_EDGE, exactly what
+    imgInfo.imageView   = g.seepView;           // the field wants; no second sampler
+    imgInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorBufferInfo bufInfo = {};
+    bufInfo.buffer = g.seepUbo;
+    bufInfo.offset = 0;
+    bufInfo.range  = 8 * sizeof(float);
+
+    VkDescriptorImageInfo visInfo = imgInfo;
+    visInfo.imageView = g.skyVisView;
+
+    VkWriteDescriptorSet writes[3] = {};
+    writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[0].dstSet          = g.rtDs;
+    writes[0].dstBinding      = 4;
+    writes[0].descriptorCount = 1;
+    writes[0].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[0].pImageInfo      = &imgInfo;
+    writes[1].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[1].dstSet          = g.rtDs;
+    writes[1].dstBinding      = 5;
+    writes[1].descriptorCount = 1;
+    writes[1].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    writes[1].pBufferInfo     = &bufInfo;
+    writes[2].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[2].dstSet          = g.rtDs;
+    writes[2].dstBinding      = 7;
+    writes[2].descriptorCount = 1;
+    writes[2].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[2].pImageInfo      = &visInfo;
+    vkUpdateDescriptorSets(g.device, 3, writes, 0, nullptr);
+}
+
 // DOOM-0011 L1d: (re)upload the outdoor-proximity seep field and re-point set 0's
 // bindings 4 and 5 at it, and binding 7 at DOOM-0651's sky-visibility image. Called
 // once at pipeline creation with a 1x1 placeholder -- the descriptors have to be valid before the first dispatch, and the first level
@@ -4217,66 +4375,11 @@ void UploadSeepField(rb_seep_t* f)
     if (!haveField)
         RB_FreeSeepField(f);           // a malformed field still has to be released
 
-    // R16G16B16A16_SFLOAT, and the 16 is load-bearing. Vulkan MANDATES SAMPLED_IMAGE_FILTER_LINEAR
-    // for R16_SFLOAT, R16G16_SFLOAT and R16G16B16A16_SFLOAT alike, but leaves it OPTIONAL
-    // for R32_SFLOAT (spec "Mandatory Format Support: 16-bit / 32-bit Components") -- so
-    // sampling a 32-bit field with a linear sampler is undefined on any device that does
-    // not advertise the bit, even though it works on the AMD card this was written
-    // against. A half's step is 1/1024 of the power of two below its value: a few units at
-    // the RB_SEEP_DMAX sentinel, 1 unit for |z| in 1024..2048, and 16 units at the +-32767
-    // a WAD height can reach in the clearance channels -- each under one cell, whose side
-    // starts at RB_SEEP_CELL0 and only grows.
-    // 256x256 worst case x 4 channels x 2 B = 512 KB; E1M1's 75x47 grid is 28 KB.
-    std::vector<uint16_t> texels((size_t)w * h * 4, 0);
-    PackSeepTexels(texels.data());
-
-    // The image is per level, so the old one goes. The caller (level load, or
-    // pipeline creation) has already drained the device, so nothing is reading it.
-    // DOOM-0281's mid-play refresh deliberately does NOT come through here: it copies
-    // into this image instead, because destroying one the last frame is still reading
-    // needs a device wait, and a device wait mid-play is a visible hitch.
-    if (g.seepView)   { vkDestroyImageView(g.device, g.seepView, nullptr);  g.seepView   = VK_NULL_HANDLE; }
-    if (g.seepImage)  { vkDestroyImage(g.device, g.seepImage, nullptr);     g.seepImage  = VK_NULL_HANDLE; }
-    if (g.seepMemory) { vkFreeMemory(g.device, g.seepMemory, nullptr);      g.seepMemory = VK_NULL_HANDLE; }
-    if (g.skyVisView)   { vkDestroyImageView(g.device, g.skyVisView, nullptr); g.skyVisView   = VK_NULL_HANDLE; }
-    if (g.skyVisImage)  { vkDestroyImage(g.device, g.skyVisImage, nullptr);    g.skyVisImage  = VK_NULL_HANDLE; }
-    if (g.skyVisMemory) { vkFreeMemory(g.device, g.skyVisMemory, nullptr);     g.skyVisMemory = VK_NULL_HANDLE; }
-
-    // Staging for that refresh, sized to this level's grid and left mapped. One copy
-    // is enough: the RT path is single-frame-in-flight and records after waiting
-    // g.inFlight, so no queued command buffer can still be reading these bytes.
-    if (g.seepStagingMapped) { vkUnmapMemory(g.device, g.seepStagingMem); g.seepStagingMapped = nullptr; }
-    if (g.seepStaging)    { vkDestroyBuffer(g.device, g.seepStaging, nullptr); g.seepStaging = VK_NULL_HANDLE; }
-    if (g.seepStagingMem) { vkFreeMemory(g.device, g.seepStagingMem, nullptr); g.seepStagingMem = VK_NULL_HANDLE; }
-    {
-        // The staging layout: kSeepChannels half-floats per cell of seep (PackSeepTexels),
-        // then kSkyVisChannels of DOOM-0651's visibility (RecordSeepRefresh).
-        const VkDeviceSize bytes =
-            (VkDeviceSize)w * h * (kSeepChannels + kSkyVisChannels) * sizeof(uint16_t);
-        CreateRtBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                       &g.seepStaging, &g.seepStagingMem, "seep staging");
-        Check(vkMapMemory(g.device, g.seepStagingMem, 0, bytes, 0, &g.seepStagingMapped),
-              "vkMapMemory(seep staging)");
-    }
-
-    // Not R8: normalising the distance against kSeepFalloff would cap what is
-    // representable at kSeepFalloff, which floors exp(-d/kSeepFalloff) at 1/e and so
-    // floors skyExposure at mix(kIndoorFogScale, kSeepMax, 1/e) -- several times the
-    // intended indoor value kIndoorFogScale, on every sealed room in the game.
-    CreateSampledImage(w, h, VK_FORMAT_R16G16B16A16_SFLOAT, texels.data(),
-                       (VkDeviceSize)w * h * 4 * sizeof(uint16_t),
-                       &g.seepImage, &g.seepMemory, &g.seepView);
+    RecreateSeepImages();
     // DOOM-0651: 1 until BuildSkyVis has run, which leaves the fog as it was before.
     g.seepVis.assign((size_t)w * h, 1.0f);
     g.skyVisStale = haveField;
     g.skyVisDirty = false;
-    {
-        std::vector<uint16_t> ones((size_t)w * h, FloatToHalf(1.0f));
-        CreateSampledImage(w, h, VK_FORMAT_R16_SFLOAT, ones.data(),
-                           (VkDeviceSize)w * h * sizeof(uint16_t),
-                           &g.skyVisImage, &g.skyVisMemory, &g.skyVisView);
-    }
 
     // The transform is per-level runtime data, so it can be neither a compile-time
     // const nor a push lane (that block is full -- INV-5). 32 bytes, created once.
@@ -4313,41 +4416,7 @@ void UploadSeepField(rb_seep_t* f)
         x[7] = 0.0f;
     }
 
-    if (g.rtDs == VK_NULL_HANDLE)
-        return;
-
-    VkDescriptorImageInfo imgInfo = {};
-    imgInfo.sampler     = g.compositeSampler;   // linear + CLAMP_TO_EDGE, exactly what
-    imgInfo.imageView   = g.seepView;           // the field wants; no second sampler
-    imgInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkDescriptorBufferInfo bufInfo = {};
-    bufInfo.buffer = g.seepUbo;
-    bufInfo.offset = 0;
-    bufInfo.range  = 8 * sizeof(float);
-
-    VkDescriptorImageInfo visInfo = imgInfo;
-    visInfo.imageView = g.skyVisView;
-
-    VkWriteDescriptorSet writes[3] = {};
-    writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[0].dstSet          = g.rtDs;
-    writes[0].dstBinding      = 4;
-    writes[0].descriptorCount = 1;
-    writes[0].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    writes[0].pImageInfo      = &imgInfo;
-    writes[1].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[1].dstSet          = g.rtDs;
-    writes[1].dstBinding      = 5;
-    writes[1].descriptorCount = 1;
-    writes[1].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    writes[1].pBufferInfo     = &bufInfo;
-    writes[2].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[2].dstSet          = g.rtDs;
-    writes[2].dstBinding      = 7;
-    writes[2].descriptorCount = 1;
-    writes[2].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    writes[2].pImageInfo      = &visInfo;
-    vkUpdateDescriptorSets(g.device, 3, writes, 0, nullptr);
+    PointSeepDescriptors();
 }
 
 // DOOM-0281: keep the seep field honest while the map moves.
@@ -5840,50 +5909,59 @@ void CreatePipeline()
 
     // DOOM-0769: the world pipeline, its variants and the weapon's twin each compile
     // mesh.frag, about 100 ms apiece with no shader cache and 15 ms from the driver's. Each
-    // is queued here with a copy of pci and built on a worker thread below. Everything a
-    // queued copy points at must keep its value until those threads have joined.
+    // is queued here and built on a worker thread below. Everything a queued info points at
+    // must keep its value until those threads have joined. pci itself is never changed: each
+    // variant copies it and sets what differs.
     struct QueuedPipeline { VkGraphicsPipelineCreateInfo info; VkPipeline* out; const char* what; VkResult result; };
     std::vector<QueuedPipeline> queued;
-    auto queue = [&](VkPipeline* out, const char* what) {
-        queued.push_back({ pci, out, what, VK_ERROR_UNKNOWN });
+    auto queue = [&](const VkGraphicsPipelineCreateInfo& info, VkPipeline* out, const char* what) {
+        queued.push_back({ info, out, what, VK_ERROR_UNKNOWN });
     };
-    queue(&g.pipeline, "vkCreateGraphicsPipelines");
+    queue(pci, &g.pipeline, "vkCreateGraphicsPipelines");
+
+    // mesh.frag's bool specialization constants, by constant_id. A variant turns on a run of
+    // specOnEntries; the rest keep the shader's default, off.
+    enum : uint32_t { SPEC_HD_PIPELINE = 0, SPEC_SPECTRE_MASK = 1, SPEC_NO_SPECULAR = 2 };
+    const VkBool32 specOn = VK_TRUE;
+    const VkSpecializationMapEntry specOnEntries[3] = {
+        { SPEC_SPECTRE_MASK, 0, sizeof specOn },
+        { SPEC_NO_SPECULAR,  0, sizeof specOn },
+        { SPEC_HD_PIPELINE,  0, sizeof specOn },
+    };
+    auto specRun = [&](uint32_t first, uint32_t count) {
+        return VkSpecializationInfo{ count, &specOnEntries[first], sizeof specOn, &specOn };
+    };
 
     // DOOM-0182: the same, with mesh.frag's kHdPipeline on. Sky, weapon and sprites never
     // read an HD map, so only the world gets a twin.
-    const VkBool32 hdOn = VK_TRUE;
-    const VkSpecializationMapEntry hdEntry = { 0, 0, sizeof hdOn };
-    const VkSpecializationInfo hdSi = { 1, &hdEntry, sizeof hdOn, &hdOn };
+    const VkSpecializationInfo hdSi = specRun(2, 1);
     VkPipelineShaderStageCreateInfo hdStages[2] = { stages[0], stages[1] };
     hdStages[1].pSpecializationInfo = &hdSi;
-    pci.pStages = hdStages;
-    queue(&g.hdPipeline, "vkCreateGraphicsPipelines(hd)");
+    VkGraphicsPipelineCreateInfo hdPci = pci;
+    hdPci.pStages = hdStages;
+    queue(hdPci, &g.hdPipeline, "vkCreateGraphicsPipelines(hd)");
 
     // DOOM-0680: both again with mesh.frag's kNoSpecular on, drawn while the Specular
     // setting is off. The setting is uniform for the frame, so the shader would skip the
     // highlight anyway, but compiled out the light loop runs about 8% faster.
-    const VkBool32 nsOn[2] = { VK_TRUE, VK_TRUE };   // kHdPipeline, kNoSpecular
-    const VkSpecializationMapEntry nsEntries[2] = { { 2, 4, sizeof nsOn[1] }, { 0, 0, sizeof nsOn[0] } };
-    const VkSpecializationInfo nsPlain = { 1, &nsEntries[0], sizeof nsOn, nsOn };
-    const VkSpecializationInfo nsHd = { 2, nsEntries, sizeof nsOn, nsOn };
+    const VkSpecializationInfo nsPlain = specRun(1, 1);
+    const VkSpecializationInfo nsHd = specRun(1, 2);
     VkPipelineShaderStageCreateInfo nsStages[2] = { stages[0], stages[1] };
     VkPipelineShaderStageCreateInfo hdNsStages[2] = { stages[0], stages[1] };
     nsStages[1].pSpecializationInfo = &nsPlain;
     hdNsStages[1].pSpecializationInfo = &nsHd;
-    pci.pStages = nsStages;
-    queue(&g.noSpecPipeline, "vkCreateGraphicsPipelines(no spec)");
-    pci.pStages = hdNsStages;
-    queue(&g.hdNoSpecPipeline, "vkCreateGraphicsPipelines(hd, no spec)");
-    pci.pStages = stages;
+    VkGraphicsPipelineCreateInfo nsPci = pci, hdNsPci = pci;
+    nsPci.pStages = nsStages;
+    hdNsPci.pStages = hdNsStages;
+    queue(nsPci, &g.noSpecPipeline, "vkCreateGraphicsPipelines(no spec)");
+    queue(hdNsPci, &g.hdNoSpecPipeline, "vkCreateGraphicsPipelines(hd, no spec)");
 
     // DOOM-0508: mesh.frag's kSpectreMask on, writing alpha and nothing else. Both targets
     // take the same mask because differing ones need the independentBlend feature. No depth
     // write, so what stands behind a Spectre was drawn and stays bendable. Alpha blends by
     // MAX: AMBIENT's mark (2 + phase) beats every alpha behind it, and DIRECT's -1.0 loses
     // to every depth tag but a world sprite's, so the sky keeps its far tag (DOOM-0550).
-    const VkBool32 maskOn = VK_TRUE;
-    const VkSpecializationMapEntry maskEntry = { 1, 0, sizeof maskOn };
-    const VkSpecializationInfo maskSi = { 1, &maskEntry, sizeof maskOn, &maskOn };
+    const VkSpecializationInfo maskSi = specRun(0, 1);
     VkPipelineShaderStageCreateInfo maskStages[2] = { stages[0], stages[1] };
     maskStages[1].pSpecializationInfo = &maskSi;
     VkPipelineColorBlendAttachmentState cbaMask[2] = { cba, cba };
@@ -5899,21 +5977,20 @@ void CreatePipeline()
     cbMask.pAttachments = cbaMask;
     VkPipelineDepthStencilStateCreateInfo dsMask = ds;
     dsMask.depthWriteEnable = VK_FALSE;
-    pci.pStages = maskStages;
-    pci.pColorBlendState = &cbMask;
-    pci.pDepthStencilState = &dsMask;
-    queue(&g.spectrePipeline, "vkCreateGraphicsPipelines(spectre)");
-    pci.pStages = stages;
-    pci.pColorBlendState = &cbScene;
-    pci.pDepthStencilState = &ds;
+    VkGraphicsPipelineCreateInfo maskPci = pci;
+    maskPci.pStages = maskStages;
+    maskPci.pColorBlendState = &cbMask;
+    maskPci.pDepthStencilState = &dsMask;
+    queue(maskPci, &g.spectrePipeline, "vkCreateGraphicsPipelines(spectre)");
 
     // Sky variant: identical, but with depth test + write off so the full-screen
     // backdrop always paints and never occludes the world drawn over it.
     VkPipelineDepthStencilStateCreateInfo skyDs = ds;
     skyDs.depthTestEnable  = VK_FALSE;
     skyDs.depthWriteEnable = VK_FALSE;
-    pci.pDepthStencilState = &skyDs;
-    queue(&g.skyPipeline, "vkCreateGraphicsPipelines(sky)");
+    VkGraphicsPipelineCreateInfo skyPci = pci;
+    skyPci.pDepthStencilState = &skyDs;
+    queue(skyPci, &g.skyPipeline, "vkCreateGraphicsPipelines(sky)");
 
     // Wireframe variant of the world pipeline (debug view). Same mesh shaders and
     // depth-tested state, only polygonMode LINE, in its own copy of rs. Skipped without
@@ -5922,10 +5999,9 @@ void CreatePipeline()
     wireRs.polygonMode = VK_POLYGON_MODE_LINE;
     if (g.wireSupported)
     {
-        pci.pRasterizationState = &wireRs;
-        pci.pDepthStencilState = &ds;   // depth-tested like the world it mirrors
-        queue(&g.wirePipeline, "vkCreateGraphicsPipelines(wire)");
-        pci.pRasterizationState = &rs;
+        VkGraphicsPipelineCreateInfo wirePci = pci;
+        wirePci.pRasterizationState = &wireRs;
+        queue(wirePci, &g.wirePipeline, "vkCreateGraphicsPipelines(wire)");
     }
 
     // DOOM-0170 L2a step 3: 8-bit twin of the world pipeline for the RT weapon overlay.
@@ -5933,17 +6009,15 @@ void CreatePipeline()
     // 8-bit swapchain; RecordRtOverlay draws the weapon over the traced blit and needs a
     // renderPass-compatible pipeline. Identical state (FILL, depth-on) — only the pass
     // differs.
-    pci.pDepthStencilState = &ds;
-    pci.pColorBlendState = &cb;   // DOOM-0170 L2b: back to 1 attachment for the swapchain renderPass
-    pci.renderPass = g.renderPass;
+    VkGraphicsPipelineCreateInfo rwPci = pci;
+    rwPci.pColorBlendState = &cb;   // DOOM-0170 L2b: 1 attachment for the swapchain renderPass
+    rwPci.renderPass = g.renderPass;
     // DOOM-0170 L2b — the weapon overlay uses the SINGLE_TARGET mesh.frag (combined colour to
-    // location 0) so it matches this 1-attachment pass. Swap the frag module for this build,
-    // then restore `stages` for any pipeline created afterward.
+    // location 0) so it matches this 1-attachment pass.
     VkPipelineShaderStageCreateInfo rwStages[2] = { stages[0], stages[1] };
     rwStages[1].module = fragOverlay;
-    pci.pStages = rwStages;
-    queue(&g.rtWeaponPipeline, "vkCreateGraphicsPipelines(rtWeapon)");
-    pci.pStages = stages;
+    rwPci.pStages = rwStages;
+    queue(rwPci, &g.rtWeaponPipeline, "vkCreateGraphicsPipelines(rtWeapon)");
 
     {
         // Up to four at once, as the surface-map derive runs (DOOM-0681).
@@ -6082,10 +6156,14 @@ void CreatePipeline()
     ovStages[1].module = ovFrag;
     VkPipelineVertexInputStateCreateInfo ovVin = {};
     ovVin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    pci.pStages = ovStages;
-    pci.pVertexInputState = &ovVin;        // vertexless
-    pci.pDepthStencilState = &skyDs;       // depth test + write off
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
+    // The tint, melt and gamma pipelines below start from this one.
+    VkGraphicsPipelineCreateInfo ovPci = pci;
+    ovPci.pStages = ovStages;
+    ovPci.pVertexInputState = &ovVin;        // vertexless
+    ovPci.pDepthStencilState = &skyDs;       // depth test + write off
+    ovPci.pColorBlendState = &cb;
+    ovPci.renderPass = g.renderPass;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ovPci, nullptr,
                                     &g.overlayPipeline), "vkCreateGraphicsPipelines(overlay)");
 
     // DOOM-0379 palette flash: the overlay's full-screen triangle, blended as
@@ -6123,7 +6201,7 @@ void CreatePipeline()
         tdynState.dynamicStateCount = 3;
         tdynState.pDynamicStates    = tdyn;
 
-        VkGraphicsPipelineCreateInfo tpci = pci;
+        VkGraphicsPipelineCreateInfo tpci = ovPci;
         tpci.pStages          = tStages;
         tpci.pColorBlendState = &tcb;
         tpci.pDynamicState    = &tdynState;
@@ -6176,7 +6254,7 @@ void CreatePipeline()
         VkShaderModule wFrag = MakeShader(wipe_frag_spv, wipe_frag_spv_len);
         VkPipelineShaderStageCreateInfo wStages[2] = { ovStages[0], ovStages[1] };
         wStages[1].module = wFrag;
-        VkGraphicsPipelineCreateInfo wpci = pci;
+        VkGraphicsPipelineCreateInfo wpci = ovPci;
         wpci.pStages          = wStages;
         wpci.pColorBlendState = &cb;
         wpci.pDynamicState    = &dynState;
@@ -6212,7 +6290,7 @@ void CreatePipeline()
         VkShaderModule gFrag = MakeShader(gamma_frag_spv, gamma_frag_spv_len);
         VkPipelineShaderStageCreateInfo gStages[2] = { ovStages[0], ovStages[1] };
         gStages[1].module = gFrag;
-        VkGraphicsPipelineCreateInfo gpci = pci;
+        VkGraphicsPipelineCreateInfo gpci = ovPci;
         gpci.pStages          = gStages;
         gpci.pColorBlendState = &cb;
         gpci.pDynamicState    = &dynState;
@@ -6626,6 +6704,47 @@ static bool TryCreateStagingBuffer(VkDeviceSize size, VkBuffer* buf, VkDeviceMem
     return true;
 }
 
+// DOOM-0182: blit an uploaded image's mip chain, each level from the one above. Every level
+// but the last ends as a blit source and goes to reading here; the last is still a blit
+// target, so `toRead`, the image's own move to reading, is narrowed to that one level.
+static void RecordMipChain(VkCommandBuffer cb, uint32_t topW, uint32_t topH, uint32_t levels,
+                           VkPipelineStageFlags readStage, VkImageMemoryBarrier& toRead)
+{
+    VkImageMemoryBarrier b = toRead;
+    b.subresourceRange.levelCount = 1;
+    int32_t w = (int32_t)topW, h = (int32_t)topH;
+    for (uint32_t l = 1; l < levels; l++)
+    {
+        b.subresourceRange.baseMipLevel = l - 1;
+        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &b);
+        const int32_t nw = std::max(w / 2, 1), nh = std::max(h / 2, 1);
+        VkImageBlit blit = {};
+        blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1 };
+        blit.srcOffsets[1]  = { w, h, 1 };
+        blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 };
+        blit.dstOffsets[1]  = { nw, nh, 1 };
+        vkCmdBlitImage(cb, toRead.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       toRead.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+        w = nw;
+        h = nh;
+    }
+    b.subresourceRange.baseMipLevel = 0;
+    b.subresourceRange.levelCount = levels - 1;
+    b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    b.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, readStage,
+                         0, 0, nullptr, 0, nullptr, 1, &b);
+    toRead.subresourceRange.baseMipLevel = levels - 1;
+    toRead.subresourceRange.levelCount = 1;
+}
+
 // A batch of independent sampled 2D images, uploaded in one go. Every image is
 // backed by ONE device allocation -- a minimal sub-allocator, each image bound at
 // its own aligned offset, which keeps the allocation count at 1 instead of N, well
@@ -6852,46 +6971,11 @@ static bool UploadImageBatch(const std::vector<BatchImage>& imgs, Fill fill,
         }
         if (k == staged.size())
         {
-            // DOOM-0182: each level from the one above. Every level but the last ends as a blit
-            // source and goes to reading here; the last is still a blit target, which toRead handles.
             for (int i = 0; i < n; i++)
             {
                 const uint32_t levels = levelsOf(i);
-                if (levels == 1 || prebuilt(i))
-                    continue;
-                VkImageMemoryBarrier b = toRead[i];
-                b.subresourceRange.levelCount = 1;
-                int32_t w = (int32_t)imgs[i].w, h = (int32_t)imgs[i].h;
-                for (uint32_t l = 1; l < levels; l++)
-                {
-                    b.subresourceRange.baseMipLevel = l - 1;
-                    b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-                    b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-                    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-                    b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-                    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                         0, 0, nullptr, 0, nullptr, 1, &b);
-                    const int32_t nw = std::max(w / 2, 1), nh = std::max(h / 2, 1);
-                    VkImageBlit blit = {};
-                    blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1 };
-                    blit.srcOffsets[1]  = { w, h, 1 };
-                    blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 };
-                    blit.dstOffsets[1]  = { nw, nh, 1 };
-                    vkCmdBlitImage(cb, images[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                   images[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-                    w = nw;
-                    h = nh;
-                }
-                b.subresourceRange.baseMipLevel = 0;
-                b.subresourceRange.levelCount = levels - 1;
-                b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-                b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                b.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-                b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-                vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, readStage,
-                                     0, 0, nullptr, 0, nullptr, 1, &b);
-                toRead[i].subresourceRange.baseMipLevel = levels - 1;
-                toRead[i].subresourceRange.levelCount = 1;
+                if (levels > 1 && !prebuilt(i))
+                    RecordMipChain(cb, imgs[i].w, imgs[i].h, levels, readStage, toRead[i]);
             }
             vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, readStage,
                                  0, 0, nullptr, 0, nullptr, (uint32_t)n, toRead.data());
@@ -7820,14 +7904,7 @@ static void InitHdDefault()
     if (g.hdSetLayout == VK_NULL_HANDLE) return;
     const int N = RB_MaterialCount();
     std::vector<rb_matctrl_t> table(N);
-    for (int i = 0; i < N; i++) {
-        for (int m = 0; m < RB_MAP_COUNT; m++) table[i].maps[m] = -1;
-        table[i].uvScale  = 1.0f;
-        table[i].uvScaleV = 1.0f;
-        table[i].pomDepth = 0.0f;
-        table[i].flags    = 0u;
-        table[i].usePBR   = 0u;
-    }
+    rb_build_ctrl_table(nullptr, 0, N, &ResolveDoomName, table.data(), nullptr);   // no rows: defaults
     FlagLiquidFlats(table.data(), N);     // DOOM-0661: Solid traced gets the liquid effects too
     FlagGlowMaterials(table.data(), N);   // DOOM-0659/0660: Solid shows the same glows
     g.hdGrungeIdx = -1;               // DOOM-0179: no grime on the default all-paletted set
@@ -7924,65 +8001,31 @@ static void LoadHdModelRows(int N, std::vector<rb_matrow_t>& rows, std::vector<i
     }
 }
 
-// Load the current map's HD material sets and rebuild the HD descriptor set. Any
-// per-material failure leaves that material paletted; a missing materials.csv leaves
-// everything paletted. Each picture comes from ultra.hdpack where usePack allows and the
-// pack has it, else from its PNG (DOOM-0632). Returns false only with usePack, when a
-// packed level would not read: no set exists then, and the caller loads again without the
-// pack. Otherwise it ends with a valid g.hdSet.
-static bool LoadHdMaterials(bool usePack)
+// DOOM-0632: open the pack, validated whole before any entry is used. Absent or refused,
+// pack.f stays null and every picture loads from its PNG, as before there was a pack.
+static void OpenHdPack(HdPackFile& pack)
 {
-    const int N = RB_MaterialCount();
-
-    // 0. Where the assets are, and the log says which root was used and why.
-    SetHdAssetExeDir();
-    {
-        const char* env = getenv("DOOMASSETDIR");
-        printf("DOOM-0042: HD asset root %s (%s).\n", rb_asset_root(),
-               (env && *env) ? "DOOMASSETDIR"
-               : rb_asset_exe_root[0] ? "beside the executable" : "launch directory");
+    char pp[RB_ASSET_PATH_MAX];
+    pack.f = rb_asset_path(pp, sizeof(pp), RB_HDPACK_NAME) ? fopen(pp, "rb") : nullptr;
+    if (!pack.f)
+        printf("DOOM-0632: no %s - HD art loads from PNGs.\n", RB_HDPACK_NAME);
+    else if (RB_HdPackOpen(pack.f, &pack.index))
+        printf("DOOM-0632: %s holds %u picture(s).\n", RB_HDPACK_NAME, pack.index.entryCount);
+    else {
+        printf("DOOM-0632: %s refused - HD art loads from PNGs.\n", RB_HDPACK_NAME);
+        fclose(pack.f);
+        pack.f = nullptr;
     }
-
-    // DOOM-0632: the pack, validated whole before any entry is used. Absent or refused,
-    // every picture loads from its PNG, as before there was a pack.
-    HdPackFile pack;
-    if (usePack) {
-        char pp[RB_ASSET_PATH_MAX];
-        pack.f = rb_asset_path(pp, sizeof(pp), RB_HDPACK_NAME) ? fopen(pp, "rb") : nullptr;
-        if (!pack.f)
-            printf("DOOM-0632: no %s - HD art loads from PNGs.\n", RB_HDPACK_NAME);
-        else if (RB_HdPackOpen(pack.f, &pack.index))
-            printf("DOOM-0632: %s holds %u picture(s).\n", RB_HDPACK_NAME, pack.index.entryCount);
-        else {
-            printf("DOOM-0632: %s refused - HD art loads from PNGs.\n", RB_HDPACK_NAME);
-            fclose(pack.f);
-            pack.f = nullptr;
-        }
 #ifdef DOOM_DEV
-        pack.failRead = M_CheckParm("-hdpackfail") != 0;   // exercise the retry on demand
+    pack.failRead = M_CheckParm("-hdpackfail") != 0;   // exercise the retry on demand
 #endif
-    }
-    // The pack's entry for a picture when the loader may use it (spec § 4.4 Probe), else
-    // null and the picture takes its PNG. An entry whose PNG is present with another length
-    // or date is stale: the edited PNG wins (INV-4).
-    int stale = 0, needBc = 0;
-    auto packEntry = [&](const char* rel, const char* full, bool srgb) -> const rb_hdpack_entry_t* {
-        const rb_hdpack_entry_t* e = pack.f ? RB_HdPackFind(&pack.index, rel) : nullptr;
-        if (!e) return nullptr;
-        struct stat st;
-        const bool     png   = stat(full, &st) == 0;
-        const uint64_t bytes = png ? (uint64_t)st.st_size : 0;
-        const int64_t  mtime = png ? (int64_t)st.st_mtime : 0;
-        if (png && (bytes != e->srcBytes || mtime != e->srcMtime)) stale++;
-        if (RB_HdPackFormatBlock(e->format) && !g.bcSupported) needBc++;
-        return RB_HdPackUsable(&pack.index, e, srgb, g.bcSupported, RB_HDPACK_CODECS,
-                               png, bytes, mtime) ? e : nullptr;
-    };
+}
 
-    // 1. Load the sidecar (absent => all paletted; not an error).
+// materials.csv's rows, in file order. Absent, or a path that does not fit, leaves none.
+static void LoadHdRows(std::vector<rb_matrow_t>& rows)
+{
     char csvPath[RB_ASSET_PATH_MAX];
     const bool csvPathFits = rb_asset_path(csvPath, sizeof(csvPath), "materials.csv");
-    std::vector<rb_matrow_t> rows;
     if (!csvPathFits) {
         // DOOM-0669: said apart from "no materials.csv", which would send the user
         // looking for a file that is there.
@@ -8007,6 +8050,95 @@ static bool LoadHdMaterials(bool usePack)
         printf("DOOM-0042: no %s - Ultra uses paletted art. "
                "(Set DOOMASSETDIR to the HD asset directory to load it.)\n", csvPath);
     }
+}
+
+// Per unified id over the level mesh: the world area it covers, and whether any triangle
+// names it (a zero-height face has no area but still counts).
+static void SumLevelTraffic(int N, std::vector<float>& traffic, std::vector<char>& used)
+{
+    const rb_vertex_t* v = g.levelMesh->verts;
+    int ntri = g.levelMesh->numverts / 3;
+    for (int t = 0; t < ntri; t++) {
+        const rb_vertex_t* tri = &v[t * 3];
+        const float area = TriArea(&tri[0].x, &tri[1].x, &tri[2].x);
+        const int id = LevelMatId(tri);
+        if (id >= 0 && id < N) { traffic[id] += area; used[id] = 1; }
+    }
+}
+
+// Decode one PNG, no larger than kHdMaxEdge a side. False, with a log line, when it is over
+// the source limit, will not decode, or cannot be shrunk; `what` names it in the log.
+static bool DecodeHdImage(const char* path, const char* what, rb_image_t* img)
+{
+    // The planning pass already refused oversized maps; this re-check guards a file
+    // replaced since then, because the limit exists to bound the decode itself. One
+    // open sizes and decodes it, so no swap can slip between the two (DOOM-0669).
+    int iw = 0, ih = 0;
+    const int rc = rb_image_load_capped(path, kHdSourceMaxEdge, img, &iw, &ih);
+    if (rc == RB_IMG_TOO_BIG) {
+        printf("DOOM-0042: %s: %s is %dx%d, over the %d px source limit - skipped.\n",
+               what, path, iw, ih, kHdSourceMaxEdge);
+        return false;
+    }
+    if (rc != RB_IMG_OK) {
+        printf("DOOM-0042: %s: %s would not decode - skipped.\n", what, path);
+        return false;
+    }
+    const int w0 = img->w, h0 = img->h;
+    const int ds = rb_image_downscale_max(img, kHdMaxEdge);
+    if (ds == RB_DS_OOM) {
+        printf("DOOM-0042: %s: %dx%d over the %d px clamp and no memory to shrink it - skipped.\n",
+               what, w0, h0, kHdMaxEdge);
+        rb_image_free(img);
+        return false;
+    }
+    if (ds == RB_DS_DONE)
+        printf("DOOM-0042: %s: downscaled %dx%d -> %dx%d.\n", what, w0, h0, img->w, img->h);
+    return true;
+}
+
+// Load the current map's HD material sets and rebuild the HD descriptor set. Any
+// per-material failure leaves that material paletted; a missing materials.csv leaves
+// everything paletted. Each picture comes from ultra.hdpack where usePack allows and the
+// pack has it, else from its PNG (DOOM-0632). Returns false only with usePack, when a
+// packed level would not read: no set exists then, and the caller loads again without the
+// pack. Otherwise it ends with a valid g.hdSet.
+static bool LoadHdMaterials(bool usePack)
+{
+    const int N = RB_MaterialCount();
+
+    // 0. Where the assets are, and the log says which root was used and why.
+    SetHdAssetExeDir();
+    {
+        const char* env = getenv("DOOMASSETDIR");
+        printf("DOOM-0042: HD asset root %s (%s).\n", rb_asset_root(),
+               (env && *env) ? "DOOMASSETDIR"
+               : rb_asset_exe_root[0] ? "beside the executable" : "launch directory");
+    }
+
+    HdPackFile pack;
+    if (usePack)
+        OpenHdPack(pack);
+    // The pack's entry for a picture when the loader may use it (spec § 4.4 Probe), else
+    // null and the picture takes its PNG. An entry whose PNG is present with another length
+    // or date is stale: the edited PNG wins (INV-4).
+    int stale = 0, needBc = 0;
+    auto packEntry = [&](const char* rel, const char* full, bool srgb) -> const rb_hdpack_entry_t* {
+        const rb_hdpack_entry_t* e = pack.f ? RB_HdPackFind(&pack.index, rel) : nullptr;
+        if (!e) return nullptr;
+        struct stat st;
+        const bool     png   = stat(full, &st) == 0;
+        const uint64_t bytes = png ? (uint64_t)st.st_size : 0;
+        const int64_t  mtime = png ? (int64_t)st.st_mtime : 0;
+        if (png && (bytes != e->srcBytes || mtime != e->srcMtime)) stale++;
+        if (RB_HdPackFormatBlock(e->format) && !g.bcSupported) needBc++;
+        return RB_HdPackUsable(&pack.index, e, srgb, g.bcSupported, RB_HDPACK_CODECS,
+                               png, bytes, mtime) ? e : nullptr;
+    };
+
+    // 1. Load the sidecar (absent => all paletted; not an error).
+    std::vector<rb_matrow_t> rows;
+    LoadHdRows(rows);
 
     // 2. Resolve names -> unified ids into the control table.
     std::vector<rb_matctrl_t> table(N);
@@ -8042,17 +8174,7 @@ static bool LoadHdMaterials(bool usePack)
     std::vector<char>  used(N, 0);      // named by the level mesh at any size, zero-height included
     const bool haveMesh = g.levelMesh && g.levelMesh->verts;
     if (haveMesh) {
-        const rb_vertex_t* v = g.levelMesh->verts;
-        int ntri = g.levelMesh->numverts / 3;
-        for (int t = 0; t < ntri; t++) {
-            const rb_vertex_t& a = v[t*3+0], &b = v[t*3+1], &c = v[t*3+2];
-            float ax=b.x-a.x, ay=b.y-a.y, az=b.z-a.z;
-            float bx=c.x-a.x, by=c.y-a.y, bz=c.z-a.z;
-            float cx=ay*bz-az*by, cy=az*bx-ax*bz, cz=ax*by-ay*bx;
-            float area = 0.5f * sqrtf(cx*cx + cy*cy + cz*cz);
-            int id = (a.flags & RB_MESH_FLAT) ? g.matNumWall + a.texnum : a.texnum;
-            if (id >= 0 && id < N) { traffic[id] += area; used[id] = 1; }
-        }
+        SumLevelTraffic(N, traffic, used);
         // Load only what this level shows; a model's atlas is on no wall, so it is exempt.
         int unused = rb_drop_unused(table.data(), N, used.data(), isModel.data());
         if (unused)
@@ -8170,33 +8292,6 @@ static bool LoadHdMaterials(bool usePack)
     float usedMB = 0.0f;
     int   capDropped = 0;
     auto srcMB = [&](const HdSrc& s) { return s.packed ? HdPackMB(s.packed) : HdRgbaMB(s.w, s.h); };
-    auto decode = [&](const char* path, const char* what, rb_image_t* img) -> bool {
-        // The planning pass already refused oversized maps; this re-check guards a file
-        // replaced since then, because the limit exists to bound the decode itself. One
-        // open sizes and decodes it, so no swap can slip between the two (DOOM-0669).
-        int iw = 0, ih = 0;
-        const int rc = rb_image_load_capped(path, kHdSourceMaxEdge, img, &iw, &ih);
-        if (rc == RB_IMG_TOO_BIG) {
-            printf("DOOM-0042: %s: %s is %dx%d, over the %d px source limit - skipped.\n",
-                   what, path, iw, ih, kHdSourceMaxEdge);
-            return false;
-        }
-        if (rc != RB_IMG_OK) {
-            printf("DOOM-0042: %s: %s would not decode - skipped.\n", what, path);
-            return false;
-        }
-        const int w0 = img->w, h0 = img->h;
-        const int ds = rb_image_downscale_max(img, kHdMaxEdge);
-        if (ds == RB_DS_OOM) {
-            printf("DOOM-0042: %s: %dx%d over the %d px clamp and no memory to shrink it - skipped.\n",
-                   what, w0, h0, kHdMaxEdge);
-            rb_image_free(img);
-            return false;
-        }
-        if (ds == RB_DS_DONE)
-            printf("DOOM-0042: %s: downscaled %dx%d -> %dx%d.\n", what, w0, h0, img->w, img->h);
-        return true;
-    };
     for (int oi = 0; oi < nLoaded; oi++) {
         int id = order[oi];
         const char* nm = rows[rowForId[id]].name;
@@ -8218,7 +8313,7 @@ static bool LoadHdMaterials(bool usePack)
             }
             char what[64]; snprintf(what, sizeof(what), "%s map[%d]", nm, pm.k);
             rb_image_t img;
-            if (!decode(pm.path.c_str(), what, &img)) {
+            if (!DecodeHdImage(pm.path.c_str(), what, &img)) {
                 if (pm.k == RB_ALB) albedoOk = false;
                 continue;
             }
@@ -8262,7 +8357,7 @@ static bool LoadHdMaterials(bool usePack)
             srcs.push_back({ nullptr, o.packed->width, o.packed->height, o.srgb, o.packed });
         else {
             rb_image_t img;
-            if (!decode(op, o.tag, &img)) continue;
+            if (!DecodeHdImage(op, o.tag, &img)) continue;
             decoded.push_back(img);
             srcs.push_back({ img.pixels, img.w, img.h, o.srgb });   // grime UNORM, dirt sRGB
         }
@@ -8717,11 +8812,9 @@ static void WriteSpriteLists(const std::vector<float>* dynEmit, const std::vecto
         float rxy = 0.0f;
         for (int v = 0; v < 3; v++)
             rxy = std::max(rxy, std::hypot(r[v * 3] - cx, r[v * 3 + 1] - cy));
-        const float e1x = r[3] - r[0], e1y = r[4] - r[1], e1z = r[5] - r[2];
-        const float e2x = r[6] - r[0], e2y = r[7] - r[1], e2z = r[8] - r[2];
-        const float nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
-        const float area = 0.5f * std::sqrt(nx * nx + ny * ny + nz * nz);
-        const float R = nee_sprite_range(std::max(r[9], std::max(r[10], r[11])) * area);
+        const float  area = TriArea(r, r + 3, r + 6);
+        const float* le   = r + NEE_EMIT_LE;
+        const float R = nee_sprite_range(std::max(le[0], std::max(le[1], le[2])) * area);
         L.push_back(lgrid::Light2D{ cx, cy, R > 0.0f ? R + rxy : 0.0f });
     }
     lgrid::BuildDynLists(gr, L.data(), (int)nOmni, noStatic, NEE_SPR_CELL_LIGHTS, cells, idx,
@@ -8754,7 +8847,20 @@ static void WriteSpriteLists(const std::vector<float>* dynEmit, const std::vecto
     es[n + NEE_SPR_HDR_CELLS] = (uint32_t)(cells.size() / 2u);
 }
 
-// DOOM-0084: one sprite or model-light triangle as an omni emitter record (14 floats) and
+// Append one emitter record, NEE_EMIT_STRIDE floats (nee_sampling.h): the triangle's three
+// corners, its Le at NEE_EMIT_LE, then cdf and pdf, which nee_merge_emitters fills.
+static void PushEmitter(std::vector<float>& emit, const rb_vertex_t* tri,
+                        float lr, float lg, float lb)
+{
+    for (int k = 0; k < 3; k++)
+    {
+        emit.push_back(tri[k].x); emit.push_back(tri[k].y); emit.push_back(tri[k].z);
+    }
+    emit.push_back(lr); emit.push_back(lg); emit.push_back(lb);
+    emit.push_back(0.0f); emit.push_back(0.0f);
+}
+
+// DOOM-0084: one sprite or model-light triangle as an omni emitter record (PushEmitter) and
 // its power weight. False when it is no light: not flagged emissive, a billboard whose model
 // casts instead, or a picture with no Le. The frame's sprite lights and the bake's light
 // Things (DOOM-0642 B3) both come through here, so the bounce matches the direct light.
@@ -8787,22 +8893,11 @@ static bool AppendSpriteEmitter(const rb_vertex_t* tri, std::vector<float>& emit
     if (le[0] + le[1] + le[2] <= 0.0f)
         return false;                            // emissive Thing whose sprite texture isn't a light
     const float lr = le[0] * gain, lg = le[1] * gain, lb = le[2] * gain;
-    const float ex1 = tri[1].x - tri[0].x, ey1 = tri[1].y - tri[0].y, ez1 = tri[1].z - tri[0].z;
-    const float ex2 = tri[2].x - tri[0].x, ey2 = tri[2].y - tri[0].y, ez2 = tri[2].z - tri[0].z;
-    const float cxv = ey1 * ez2 - ez1 * ey2;
-    const float cyv = ez1 * ex2 - ex1 * ez2;
-    const float czv = ex1 * ey2 - ey1 * ex2;
-    const float area = 0.5f * std::sqrt(cxv * cxv + cyv * cyv + czv * czv);
+    const float area = TriArea(&tri[0].x, &tri[1].x, &tri[2].x);
     const float w    = emis::luminance(lr, lg, lb) * area;
     if (!(w > 0.0f) || !std::isfinite(w))
         return false;                            // DOOM-0407: pdf 0 -> Inf in the shader; DOOM-0547: Inf weight
-    for (int k = 0; k < 3; k++)
-    {
-        emit.push_back(tri[k].x); emit.push_back(tri[k].y); emit.push_back(tri[k].z);
-    }
-    emit.push_back(lr); emit.push_back(lg); emit.push_back(lb);
-    emit.push_back(0.0f); emit.push_back(0.0f);   // cdf, pdf — filled in finalise
-    // BuildDynamicEmitters reads r, g, b back at 5, 4 and 3 from the end: keep them last but two.
+    PushEmitter(emit, tri, lr, lg, lb);
     wgt.push_back(w);
     return true;
 }
@@ -8839,8 +8934,7 @@ void BuildDynamicEmitters(bool gpuCopy = true)
         const rb_vertex_t* tri = &v[t * 3];
         if (!AppendSpriteEmitter(tri, emit, wgt))
             continue;
-        // The colour, read back from the record just appended: it ends with r, g, b, cdf, pdf.
-        const float lr = emit[emit.size() - 5], lg = emit[emit.size() - 4], lb = emit[emit.size() - 3];
+        const float* le = &emit[emit.size() - NEE_EMIT_STRIDE + NEE_EMIT_LE];   // the record just appended
         const bool  modelLight = (tri->flags & RB_MESH_MODEL) != 0;
 
         // DOOM-0119: tag this sprite emitter with its room for the REJECT cull. The
@@ -8861,7 +8955,7 @@ void BuildDynamicEmitters(bool gpuCopy = true)
                           : (tri->flags & RB_MESH_PICKUP) ? RASTER_PICKUP_LIGHT_REACH : 0.0f;
         dynReach.push_back(reach > 0.0f ? reach : -RASTER_LAMP_POOL_REACH);
         litSprites++;
-        maxLe = std::max(maxLe, emis::value(lr, lg, lb));
+        maxLe = std::max(maxLe, emis::value(le[0], le[1], le[2]));
     }
     FinalizeEmitters(&emit, &wgt, &dynSec, gpuCopy);
     g.frameDynReach.swap(dynReach);
@@ -8890,6 +8984,13 @@ void BuildDynamicEmitters(bool gpuCopy = true)
     }
 }
 
+// Is this level-mesh triangle's live texture one of the liquid flats (g.liquidMatIds)?
+static bool IsLiquidTri(const rb_vertex_t* tri)
+{
+    return std::find(g.liquidMatIds.begin(), g.liquidMatIds.end(), LevelMatId(tri))
+           != g.liquidMatIds.end();
+}
+
 // One level-mesh triangle as a static NEE emitter: its Le, with *w its power weight
 // (luminance(Le) * area), or null when it is no light. kinds has bit 1 for walls and bit 2
 // for flats (the light lab's switches, DOOM-0650); a triangle of a kind switched off, a
@@ -8907,18 +9008,13 @@ static const float* StaticTriLe(const rb_vertex_t* tri, int kinds, float* w)
     const int  matCount = (int)(g.matEmissive.size() / 3);
     if (!(kinds & (isFlat ? 2 : 1)))
         return nullptr;   // the light lab has this kind switched off
-    const int id = isFlat ? g.matNumWall + tri->texnum : tri->texnum;
+    const int id = LevelMatId(tri);
     if (id < 0 || id >= matCount)
         return nullptr;
     const float* le = &g.matEmissive[(size_t)id * 3];
     if (le[0] + le[1] + le[2] <= 0.0f)
         return nullptr;   // material isn't a light source
-    const float ex1 = tri[1].x - tri[0].x, ey1 = tri[1].y - tri[0].y, ez1 = tri[1].z - tri[0].z;
-    const float ex2 = tri[2].x - tri[0].x, ey2 = tri[2].y - tri[0].y, ez2 = tri[2].z - tri[0].z;
-    const float cx = ey1 * ez2 - ez1 * ey2;
-    const float cy = ez1 * ex2 - ex1 * ez2;
-    const float cz = ex1 * ey2 - ey1 * ex2;
-    const float area = 0.5f * std::sqrt(cx * cx + cy * cy + cz * cz);
+    const float area = TriArea(&tri[0].x, &tri[1].x, &tri[2].x);
     *w = emis::luminance(le[0], le[1], le[2]) * area;
     return (*w > 0.0f) ? le : nullptr;
 }
@@ -8970,19 +9066,11 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
                 g.staticZeroLit.push_back(t);     // lit, but flat for now (DOOM-0713)
             continue;
         }
-        const int id = (tri->flags & RB_MESH_FLAT) ? g.matNumWall + tri->texnum : tri->texnum;
-
-        for (int k = 0; k < 3; k++)
-        {
-            g.staticEmit.push_back(tri[k].x); g.staticEmit.push_back(tri[k].y); g.staticEmit.push_back(tri[k].z);
-        }
-        g.staticEmit.push_back(le[0]); g.staticEmit.push_back(le[1]); g.staticEmit.push_back(le[2]);
-        g.staticEmit.push_back(0.0f); g.staticEmit.push_back(0.0f);   // cdf, pdf — finalised later
+        PushEmitter(g.staticEmit, tri, le[0], le[1], le[2]);
         g.staticWgt.push_back(wgt);
         // DOOM-0330: tag the pools. Same order as staticWgt, so the fog-light bake can ask
         // "is emitter e a pool?" by index without carrying the material id in the record.
-        g.staticEmitLiquid.push_back(std::find(g.liquidMatIds.begin(), g.liquidMatIds.end(), id)
-                                     != g.liquidMatIds.end() ? 1u : 0u);
+        g.staticEmitLiquid.push_back(IsLiquidTri(tri) ? 1u : 0u);
         g.staticEmitSs.push_back(g.levelMesh->tri_ss[t]);
         g.staticEmitTri.push_back(t);
     }
@@ -9085,9 +9173,7 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
         const size_t e = (size_t)(std::lower_bound(g.staticEmitTri.begin(), g.staticEmitTri.end(), t)
                                   - g.staticEmitTri.begin());
         const rb_vertex_t* tri = &v[t * 3];
-        const int id = (tri->flags & RB_MESH_FLAT) ? g.matNumWall + tri->texnum : tri->texnum;
-        g.staticEmitLiquid[e] = std::find(g.liquidMatIds.begin(), g.liquidMatIds.end(), id)
-                                != g.liquidMatIds.end() ? 1u : 0u;
+        g.staticEmitLiquid[e] = IsLiquidTri(tri) ? 1u : 0u;
         float* rec = &g.staticEmit[e * NEE_EMIT_STRIDE];
         if (rec[NEE_EMIT_LE] == le[0] && rec[NEE_EMIT_LE + 1] == le[1] && rec[NEE_EMIT_LE + 2] == le[2]
             && g.staticWgt[e] == w)
@@ -9198,6 +9284,8 @@ void BuildEmitterList()
 // MUST match kFogLightsPerCell (pt_common.glsl) — the buffer's stride is a function of it
 // on both sides, and a mismatch reads torches from the wrong cell rather than failing.
 static const uint32_t RB_FOG_LIGHTS_PER_CELL = 2;
+// Floats per light: x, y, z, reach, then r, g, b, vis (FogLightBake's rows write them).
+static const uint32_t RB_FOG_LIGHT_FLOATS    = 8;
 // Emitter triangles are clustered onto a 64-unit lattice before they become lights. Two
 // reasons, and the first is quality rather than cost: a single light panel is at least two
 // emitter TRIANGLES, so without this both of a cell's slots would go to the two halves of
@@ -9242,7 +9330,23 @@ static const int      RB_FOG_LIGHT_SUBS     = 2;   // per axis -> 4 samples
 // How many candidates a cell will sight-test before giving up. Candidates are ranked by
 // their unoccluded contribution first, so this is "test the four that could matter", and
 // it is what bounds the bake on a map with hundreds of emitters rather than dozens.
-static const int      RB_FOG_LIGHT_PROBES   = 4;
+static const int      RB_FOG_LIGHT_TRIES    = 4;
+
+// The height one cell's air is sight-tested at: RB_FOG_LIGHT_TESTZ over its floor, or the
+// middle of its air column where that would sit inside the ceiling (a crawlspace).
+static float FogTestZ(float fz, float cz)
+{
+    const float tz = fz + RB_FOG_LIGHT_TESTZ;
+    return tz > cz - 4.0f ? fz + 0.5f * (cz - fz) : tz;
+}
+
+// World units to 16.16 fixed for P_CheckSightTrace. Clamped first: a point past the map's
+// edge can exceed 32767, and the unclamped cast overflows int -- undefined, and in practice
+// INT_MIN, a garbage trace origin (DOOM-0411).
+static int SightFixed(float v)
+{
+    return (int)(std::min(std::max(v, -32767.0f), 32767.0f) * 65536.0f);
+}
 
 // One clustered light: a point-light stand-in for a group of emitter triangles.
 struct RbFogLight {
@@ -9315,12 +9419,9 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         const float* rec = &em[(size_t)e * NEE_EMIT_STRIDE];
         // Record layout (pt_common.glsl, the "14 floats/record" emitter-list comment):
         // v0[3] v1[3] v2[3] Le[3] cdf pdf.
-        const float e1[3] = { rec[3] - rec[0], rec[4] - rec[1], rec[5] - rec[2] };
-        const float e2[3] = { rec[6] - rec[0], rec[7] - rec[1], rec[8] - rec[2] };
-        float nx = e1[1] * e2[2] - e1[2] * e2[1];
-        float ny = e1[2] * e2[0] - e1[0] * e2[2];
-        float nz = e1[0] * e2[1] - e1[1] * e2[0];
-        const float a  = 0.5f * sqrtf(nx * nx + ny * ny + nz * nz);
+        float n[3];
+        const float a  = TriArea(rec, rec + 3, rec + 6, n);
+        float nx = n[0], ny = n[1], nz = n[2];
         if (a < 1e-4f)
             continue;                             // degenerate triangle emits nothing
         const float cx = (rec[0] + rec[3] + rec[6]) * (1.0f / 3.0f);
@@ -9398,8 +9499,8 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
 // The fog's lights: the shared clusters, each with a reach, and none that carries no
 // light. A material can be in the emitter set with a black Le (INV-7's derive mechanism
 // keys on Le > 0 per material, and a cluster can still average to nothing), and a zero-
-// intensity entry would otherwise occupy one of a cell's four probe slots and push a
-// real torch out of the ranking. Measured on E1M1 before this: the reported intensity
+// intensity entry would otherwise take one of a cell's RB_FOG_LIGHT_TRIES sight tests and
+// push a real torch out of the ranking. Measured on E1M1 before this: the reported intensity
 // range started at 0.
 static std::vector<RbFogLight> ClusterStaticFogLights(int staticN)
 {
@@ -10090,7 +10191,7 @@ static void PushBakeAddrs(float pcData[32])
 void UploadFogLightGrid(const std::vector<float>& grid, uint32_t cells)
 {
     const VkDeviceSize want = (VkDeviceSize)(cells ? cells : 1u)
-                            * RB_FOG_LIGHTS_PER_CELL * 8u * sizeof(float);
+                            * RB_FOG_LIGHTS_PER_CELL * RB_FOG_LIGHT_FLOATS * sizeof(float);
 
     if (g.fogLightBytes < want)
     {
@@ -10146,15 +10247,10 @@ static int SkyVisSight(void* ctx, float x, float y, int ix, int iy)
     float fz, cz;
     if (!RB_SeepCellAir(c->f, ix, iy, &fz, &cz))
         return 0;
-    // Clamped as the fog-light bake's are (DOOM-0411): an unclamped cast past 32767
-    // overflows int.
-    auto toFixed = [](float v) {
-        return (int)(std::min(std::max(v, -32767.0f), 32767.0f) * 65536.0f);
-    };
-    return P_CheckSightTrace(toFixed(x), toFixed(y), toFixed(c->tz),
-                             toFixed(c->f->originX + ix * c->f->cell),
-                             toFixed(c->f->originY + iy * c->f->cell),
-                             toFixed(fz), toFixed(cz));
+    return P_CheckSightTrace(SightFixed(x), SightFixed(y), SightFixed(c->tz),
+                             SightFixed(c->f->originX + ix * c->f->cell),
+                             SightFixed(c->f->originY + iy * c->f->cell),
+                             SightFixed(fz), SightFixed(cz));
 }
 
 void BuildSkyVis()
@@ -10172,9 +10268,7 @@ void BuildSkyVis()
         if (f->sky[c] > 0.5f)                { g.seepVis[c] = 1.0f; continue; }
         if (f->d[c] >= RB_SEEP_DMAX ||
             !RB_SeepCellAir(f, ix, iy, &fz, &cz)) { g.seepVis[c] = 0.0f; continue; }
-        // The fog-light bake's test height: the knee-high indoor pool, inside the cell.
-        SkyVisCtx ctx = { f, fz + RB_FOG_LIGHT_TESTZ };
-        if (ctx.tz > cz - 4.0f) ctx.tz = fz + 0.5f * (cz - fz);
+        SkyVisCtx ctx = { f, FogTestZ(fz, cz) };
         g.seepVis[c] = RB_SkyVisCell(ix, iy, f->w, f->h, f->cell, f->originX, f->originY,
                                      SkyVisOutdoor, SkyVisSight, &ctx);
         tested++;
@@ -10247,7 +10341,7 @@ static bool FogLightBakeBegin()
 
     const double t0 = CpuNowMs();
     b.lights = ClusterStaticFogLights((int)g.staticWgt.size());
-    b.grid.assign((size_t)cells * RB_FOG_LIGHTS_PER_CELL * 8u, 0.0f);
+    b.grid.assign((size_t)cells * RB_FOG_LIGHTS_PER_CELL * RB_FOG_LIGHT_FLOATS, 0.0f);
     // Intensity stats, and the MEDIAN is the load-bearing one: kTorchShaftStrength is set
     // against a typical light, not the brightest. Tuning it against the maximum was tried
     // first and left every ordinary wall panel about 17x too dim to see (measured on E1M1,
@@ -10323,10 +10417,8 @@ static bool FogLightBakeRows(double budgetMs)
             const float cx = f->originX + ix * f->cell;
             const float cy = f->originY + iy * f->cell;
             // Test where the fog actually is, not where the light is: a knee-high indoor pool
-            // (kFogIndoorPool), clamped into this cell's own air column so a crawlspace does
-            // not put the sample inside its ceiling.
-            float tz = fz + RB_FOG_LIGHT_TESTZ;
-            if (tz > cz - 4.0f) tz = fz + 0.5f * (cz - fz);
+            // (kFogIndoorPool).
+            const float tz = FogTestZ(fz, cz);
 
             b.cand.clear();
             for (const int li : b.bins[(size_t)(iy / kFogLightBin) * b.binW + ix / kFogLightBin])
@@ -10350,15 +10442,10 @@ static bool FogLightBakeRows(double budgetMs)
             // of this cell can actually see. Ranking before testing is what bounds the bake:
             // a map with hundreds of emitters pays the same handful of BSP walks per cell as
             // one with a dozen.
-            // World units to 16.16 fixed. Clamped first: a sub-sample offset past the map's
-            // +X/+Y edge can exceed 32767, and the unclamped cast overflows int -- undefined,
-            // and in practice INT_MIN, a garbage trace origin (DOOM-0411).
-            auto toFixed = [](float v) {
-                return (int)(std::min(std::max(v, -32767.0f), 32767.0f) * 65536.0f);
-            };
-            const int probes = (int)std::min((size_t)RB_FOG_LIGHT_PROBES, b.cand.size());
+            const int probes = (int)std::min((size_t)RB_FOG_LIGHT_TRIES, b.cand.size());
             uint32_t  kept   = 0;
-            float*    slot   = &b.grid[((size_t)iy * f->w + ix) * RB_FOG_LIGHTS_PER_CELL * 8u];
+            float*    slot   = &b.grid[((size_t)iy * f->w + ix)
+                                       * RB_FOG_LIGHTS_PER_CELL * RB_FOG_LIGHT_FLOATS];
             for (int c = 0; c < probes && kept < RB_FOG_LIGHTS_PER_CELL; c++)
             {
                 const RbFogLight& L = b.lights[(size_t)b.cand[(size_t)c].second];
@@ -10371,15 +10458,15 @@ static bool FogLightBakeRows(double budgetMs)
                     const float ox = ((sx + 0.5f) / RB_FOG_LIGHT_SUBS - 0.5f) * f->cell;
                     const float oy = ((sy + 0.5f) / RB_FOG_LIGHT_SUBS - 0.5f) * f->cell;
                     b.sightTests++;
-                    if (P_CheckSightTrace(toFixed(cx + ox), toFixed(cy + oy), toFixed(tz),
-                                          toFixed(L.x), toFixed(L.y),
-                                          toFixed(L.z - 8.0f), toFixed(L.z + 8.0f)))
+                    if (P_CheckSightTrace(SightFixed(cx + ox), SightFixed(cy + oy), SightFixed(tz),
+                                          SightFixed(L.x), SightFixed(L.y),
+                                          SightFixed(L.z - 8.0f), SightFixed(L.z + 8.0f)))
                         seen++;
                 }
                 if (!seen)
                     continue;
                 const float vis = (float)seen / (float)(RB_FOG_LIGHT_SUBS * RB_FOG_LIGHT_SUBS);
-                float* e = slot + kept * 8u;
+                float* e = slot + kept * RB_FOG_LIGHT_FLOATS;
                 e[0] = L.x;  e[1] = L.y;  e[2] = L.z;  e[3] = L.reach;
                 e[4] = L.r;  e[5] = L.gr; e[6] = L.b;  e[7] = vis;
                 kept++;
@@ -10605,21 +10692,7 @@ void RunGiBake()
     w.descriptorType  = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
     vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
 
-    struct BakePush {
-        uint32_t misc[4];       // probeCount, numWall, emitterCount, giEnabled
-        uint64_t vertsAddr;
-        uint64_t emitAddr;      // 0 if this level has no emitters (shader guards on count)
-        uint64_t matEmisAddr;
-        uint64_t probeAddr;     // write target (this pass's output)
-        uint64_t prevProbeAddr; // read source (previous bounce's probes)
-        uint64_t directAddr;    // DOOM-0652 B4: pass 1's direct-light SH, 12 floats a probe
-        uint64_t emitSecAddr;   // DOOM-0119: always 0 (the bake's REJECT cull is dead);
-        uint64_t rejectAddr;    // present only to match the shared shadeSurface signature.
-        float    spotLo[4];     // DOOM-0658: the sky spot's box, xyz; w = its gain (1 = none)
-        float    spotHi[4];
-        uint32_t misc2[4];      // DOOM-0642 B3: x = omniStart, where the light Things begin
-    } bp = {};
-    static_assert(sizeof(BakePush) == 128, "bake push-constant layout must match the shader");
+    BakePush bp = {};
 
     // DOOM-0642 B3: the light Things that never move or go join the bake as omni lights
     // after the static set, as a frame's sprite lights do. Restored to the static set below.
@@ -11009,6 +11082,43 @@ static void DestroyProbeBuffers()
     g.numSectors = 0;
 }
 
+// DOOM-0652 B5: a probe column whose centre is in a wall moves to an air sample of a 4 x 4
+// grid in its cell, so a corridor narrower than a cell gets probes of its own. The sample
+// nearest the centre wins among those RB_PROBE_MARGIN clear of every blocking line in
+// `lines`, then among the rest: a probe hugging a wall sees the backs of its faces and the
+// bake marks it inside solid map. Writes the column's place and air span and returns true,
+// or returns false when no sample is in air.
+static bool MoveColumnToAir(const std::vector<lgrid::Wall2D>& walls, const std::vector<uint32_t>& lines,
+                            float cell, float* x, float* y, float* floorZ, float* ceilZ)
+{
+    const float kHugsWall = 1e6f;   // past any distance inside a cell: such a sample comes last
+    const float x0 = *x, y0 = *y;
+    float best = 1e30f;
+    for (int sy = 0; sy < 4; sy++)
+        for (int sx = 0; sx < 4; sx++)
+        {
+            const float ox = ((float)sx - 1.5f) * 0.25f * cell;
+            const float oy = ((float)sy - 1.5f) * 0.25f * cell;
+            const float qx = x0 + ox, qy = y0 + oy;
+            float key = ox * ox + oy * oy, sf = 0.0f, sc = 0.0f;
+            if (key >= best || !RB_PointAir(qx, qy, &sf, &sc) || !(sc > sf))
+                continue;
+            for (uint32_t id : lines)
+            {
+                const lgrid::Wall2D& w = walls[id];
+                if (w.kind != lgrid::LW_OPEN
+                    && RB_SeepPointSegDist(qx, qy, w.x1, w.y1, w.x2, w.y2) < lgrid::RB_PROBE_MARGIN)
+                { key += kHugsWall; break; }
+            }
+            if (key >= best)
+                continue;
+            best = key;
+            *x = qx; *y = qy;
+            *floorZ = sf; *ceilZ = sc;
+        }
+    return best < 1e30f;
+}
+
 // DOOM-0652 B3/B5: this level's probe records into `rec` — the lattice header, the index,
 // one record per probe that lands in air, then the probes' polar wall maps — and sets
 // g.probeCount and g.probeLattice. Leaves `rec` empty (and the count 0) with no seep field
@@ -11051,42 +11161,11 @@ static void BuildProbeRecords(std::vector<float>& rec)
             // out past the map before any probe is baked there. The bake's back-hit
             // flag stays for what this misses.
             bool air = RB_SeepCellAir(f, ix, iy, &fz, &cz) && cz > fz;
-            // B5: a centre in a wall moves to an air sample of a 4 x 4 grid in the
-            // cell, so a corridor narrower than a cell gets probes of its own. The
-            // sample nearest the centre wins among those RB_PROBE_MARGIN clear of every
-            // blocking line, then among the rest: a probe hugging a wall sees the backs
-            // of its faces and the bake marks it inside solid map. A cell no line
-            // crosses is all void when its centre is.
+            // B5: a cell no line crosses is all void when its centre is.
             if (!air && wallAt[c + 1] > wallAt[c])
             {
                 GatherWalls(gr, wallAt, wallIdx, colX[c], colY[c], f->cell, stamp, tick, cand);
-                const float x0 = colX[c], y0 = colY[c];
-                float best = 1e30f;
-                for (int sy = 0; sy < 4; sy++)
-                    for (int sx = 0; sx < 4; sx++)
-                    {
-                        const float ox = ((float)sx - 1.5f) * 0.25f * f->cell;
-                        const float oy = ((float)sy - 1.5f) * 0.25f * f->cell;
-                        const float qx = x0 + ox, qy = y0 + oy;
-                        float sf = 0.0f, sc = 0.0f;
-                        float key = ox * ox + oy * oy;
-                        if (key < best && RB_PointAir(qx, qy, &sf, &sc) && sc > sf)
-                            for (uint32_t id : cand)
-                            {
-                                const lgrid::Wall2D& w = walls[id];
-                                if (w.kind != lgrid::LW_OPEN
-                                    && RB_SeepPointSegDist(qx, qy, w.x1, w.y1, w.x2, w.y2)
-                                           < lgrid::RB_PROBE_MARGIN)
-                                { key += 1e6f; break; }
-                            }
-                        if (key >= best || !(sc > sf))
-                            continue;
-                        best = key;
-                        fz = sf; cz = sc;
-                        colX[c] = qx;
-                        colY[c] = qy;
-                    }
-                air = best < 1e30f;
+                air = MoveColumnToAir(walls, cand, f->cell, &colX[c], &colY[c], &fz, &cz);
                 moved += air ? 1 : 0;
             }
             if (!air)
@@ -11246,16 +11325,15 @@ void BuildProbes()
     // either changes. Checked in 64-bit so the product cannot overflow the comparison.
     // Too small = leave the cull off (numSectors stays 0), costing only its speed-up.
     const long long rejectNeed = ((long long)numSec * (long long)numSec + 7) / 8;
+    // DOOM-0652: a CPU copy of the subsector->sector map keys the raster light clusters on
+    // sector (g.rasterBySector), so it is filled whether or not the REJECT cull is on.
+    std::vector<int32_t> subSec(n);
+    RB_BuildSubsectorSectors(subSec.data(), n);
+    g.subSecSector.assign(subSec.begin(), subSec.begin() + got);
     if (reject && numSec > 0 && (long long)rejectBytes >= rejectNeed)
     {
-        std::vector<int32_t> subSec(n);
-        RB_BuildSubsectorSectors(subSec.data(), n);
         UploadAddressBuffer(subSec.data(), (VkDeviceSize)subSec.size() * sizeof(int32_t),
                             &g.subSecBuf, &g.subSecMem);
-
-        // DOOM-0652: keep a CPU copy of the subsector->sector map, which keys the raster
-        // light clusters on sector (ClusterStaticLights). The megakernel reads the upload.
-        g.subSecSector.assign(subSec.begin(), subSec.begin() + got);
 
         // Pad the byte matrix up to a uint-word multiple so the shader's last word
         // read is fully backed; the high padding bytes are never addressed.
@@ -11969,17 +12047,6 @@ static void SvgfBarrier()
                          1, &mb, 0, nullptr, 0, nullptr);
 }
 
-// Push constants shared by the three denoiser passes (prefix-compatible: the
-// temporal/a-trous shaders ignore the trailing matEmis address).
-struct SvgfPC {
-    float    prevPos[4], prevDir[4], prevRight[4], prevUp[4];
-    uint32_t misc[4];    // x=cur parity, y=w, z=h, w=a-trous step / final src
-    uint32_t misc2[4];   // x=a-trous ping (source index), y=iter (the composite: specular setting)
-    uint32_t misc3[4];
-    uint64_t matEmis;
-};
-static_assert(sizeof(SvgfPC) == 120, "SVGF push-constant layout must match the shaders");
-
 // The SVGF passes' shared push block: last denoised frame's camera, this frame's parity and
 // render size, and the exposure EV.
 static void FillSvgfPushConstants(SvgfPC& spc, uint32_t svgfParity, uint32_t w, uint32_t h)
@@ -12199,12 +12266,7 @@ static void RecordTaau(uint32_t svgfParity, const TraceFrame& tf)
     ParkInGeneral(g.cmd, g.taImg[TA_OUT], VK_ACCESS_SHADER_WRITE_BIT,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
-    struct TaauPC {
-        uint32_t misc[4];    // x = cur parity, y = display W, z = display H, w = 1: RCAS writes the output
-        uint32_t misc2[4];   // x = render W, y = render H, z,w reserved
-        float    jitter[4];  // xy = render-pixel jitter, z = RCAS lobe scale
-    } tpc = {};
-    static_assert(sizeof(TaauPC) == 48, "TAAU push-constant layout must match taau.comp");
+    TaauPC tpc = {};
     tpc.misc[0] = svgfParity; tpc.misc[1] = dispW;   tpc.misc[2] = dispH;
     tpc.misc2[0] = renderW;   tpc.misc2[1] = renderH;
     tpc.jitter[0] = jitterX;  tpc.jitter[1] = jitterY;
@@ -12291,8 +12353,7 @@ static void RecordModeLabel(const TraceFrame& tf)
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
                          1, &mb, 0, nullptr, 0, nullptr);
 
-    struct LabelPC { uint32_t w, h, count, scale; uint32_t chars[12]; } lpc = {};
-    static_assert(sizeof(LabelPC) == 64, "label push-constant layout must match label.comp");
+    LabelPC lpc = {};
     lpc.w     = dispW;
     lpc.h     = dispH;
     lpc.scale = (dispH >= 1080u) ? 4u : (dispH >= 600u ? 3u : 2u);
@@ -13424,6 +13485,32 @@ static void ResetProfSums(int now)
     g.profLastReport = now;
 }
 
+// The GPU passes each view times, in the order a benchmark run lists them: the pass's name
+// there, its depth (1 = part of the depth-0 pass above it), its bucket in g.profMs, and the
+// stamps it runs between. A skipped optional pass reads about 0 ms. The two printf calls in
+// ReadGpuTimers name the buckets by number: give a new pass its place there too.
+struct ProfPass { const char* name; int depth, bucket, from, to; };
+static const ProfPass kRasterPasses[] = {
+    { "shadow",    0, 0, TS_RASTER_START,  TS_SHADOW_END },      // flashlight shadow map
+    { "scene",     0, 1, TS_SHADOW_END,    TS_SCENE_END },       // scene MRT (world + lighting)
+    { "ssao",      0, 2, TS_SCENE_END,     TS_SSAO_END },
+    { "bloom",     0, 3, TS_SSAO_END,      TS_BLOOM_END },       // extract + blur
+    { "composite", 0, 4, TS_BLOOM_END,     TS_COMPOSITE_END },   // composite / tone-map
+    { "hud",       0, 5, TS_COMPOSITE_END, TS_HUD_END },         // HUD overlay + gamma
+};
+static const ProfPass kRtPasses[] = {
+    { "sprites",      0, 0, TS_TRACE_START,         TS_SPRITES_END },   // sprite BLAS/TLAS rebuild
+    { "trace",        0, 1, TS_SPRITES_END,         TS_TRACE_END },     // megakernel trace
+    { "denoise_post", 0, 2, TS_TRACE_END,           TS_POST_END },      // the six below, summed
+    { "temporal",     1, 4, TS_TRACE_END,           TS_TEMPORAL_END },
+    { "atrous",       1, 5, TS_TEMPORAL_END,        TS_ATROUS_END },    // every a-trous pass
+    { "composite",    1, 6, TS_ATROUS_END,          TS_SVGF_COMPOSITE_END },
+    { "bloom",        1, 8, TS_SVGF_COMPOSITE_END,  TS_RT_BLOOM_END },
+    { "tonemap",      1, 9, TS_RT_BLOOM_END,        TS_TONEMAP_END },   // rt_tonemap (expose + combine)
+    { "taau",         1, 7, TS_TONEMAP_END,         TS_POST_END },      // upscale (display res)
+    { "blit",         0, 3, TS_POST_END,            TS_BLIT_END },      // label + blit + overlay + gamma
+};
+
 // DOOM-0090: read back the previous frame's per-pass GPU timestamps (the fence
 // wait above guarantees that frame is complete, so this never stalls), convert
 // ticks -> ms, and print the running averages once a second. Raster or RT (routed by
@@ -13460,76 +13547,28 @@ static void ReadGpuTimers()
                 if (g.drs.pct != was && rb_profile)
                     printf("[drs] %d%% -> %d%%\n", was, g.drs.pct);
             }
-            // DOOM-0502: the same intervals as the buckets below, one frame at a time.
-            // These count against the frame that submitted them, not the one reading now.
-            if (RL_Active())
-            {
-                const auto ms = [&](int to, int from) { return (double)(ts[to] - ts[from]) * k; };
-                const long long fr = g.gpuTimedFrame;
-                if (g.profRasterFrame)
-                {
-                    RL_GpuPass(fr, "shadow", 0, ms(TS_SHADOW_END, TS_RASTER_START));
-                    RL_GpuPass(fr, "scene", 0, ms(TS_SCENE_END, TS_SHADOW_END));
-                    RL_GpuPass(fr, "ssao", 0, ms(TS_SSAO_END, TS_SCENE_END));
-                    RL_GpuPass(fr, "bloom", 0, ms(TS_BLOOM_END, TS_SSAO_END));
-                    RL_GpuPass(fr, "composite", 0, ms(TS_COMPOSITE_END, TS_BLOOM_END));
-                    RL_GpuPass(fr, "hud", 0, ms(TS_HUD_END, TS_COMPOSITE_END));
-                    RL_GpuSpan(fr, ms(TS_HUD_END, TS_RASTER_START));
-                }
-                else
-                {
-                    RL_GpuPass(fr, "sprites", 0, ms(TS_SPRITES_END, TS_TRACE_START));
-                    RL_GpuPass(fr, "trace", 0, ms(TS_TRACE_END, TS_SPRITES_END));
-                    RL_GpuPass(fr, "denoise_post", 0, ms(TS_POST_END, TS_TRACE_END));
-                    RL_GpuPass(fr, "temporal", 1, ms(TS_TEMPORAL_END, TS_TRACE_END));
-                    RL_GpuPass(fr, "atrous", 1, ms(TS_ATROUS_END, TS_TEMPORAL_END));
-                    RL_GpuPass(fr, "composite", 1, ms(TS_SVGF_COMPOSITE_END, TS_ATROUS_END));
-                    RL_GpuPass(fr, "bloom", 1, ms(TS_RT_BLOOM_END, TS_SVGF_COMPOSITE_END));
-                    RL_GpuPass(fr, "tonemap", 1, ms(TS_TONEMAP_END, TS_RT_BLOOM_END));
-                    RL_GpuPass(fr, "taau", 1, ms(TS_POST_END, TS_TONEMAP_END));
-                    RL_GpuPass(fr, "blit", 0, ms(TS_BLIT_END, TS_POST_END));
-                    RL_GpuSpan(fr, ms(TS_BLIT_END, TS_TRACE_START));
-                }
-            }
             if (g.profSumKind != (g.profRasterFrame ? 1 : 0))
             {
                 ResetProfSums(I_GetTimeMS());
                 g.profSumKind = g.profRasterFrame ? 1 : 0;
             }
-            if (g.profRasterFrame)
+            // DOOM-0502: a benchmark run gets the same intervals one frame at a time. They
+            // count against the frame that submitted them, not the one reading now.
+            const auto ms = [&](int to, int from) { return (double)(ts[to] - ts[from]) * k; };
+            const bool ledger = RL_Active();
+            const ProfPass* passes = g.profRasterFrame ? kRasterPasses : kRtPasses;
+            const size_t    npass  = g.profRasterFrame ? std::size(kRasterPasses) : std::size(kRtPasses);
+            for (size_t i = 0; i < npass; i++)
             {
-                // Solid raster passes (DOOM-0170): ts 0..6 = start / shadow / scene / SSAO /
-                // bloom / composite / HUD. A skipped optional pass (torch off, SSAO off, bloom
-                // Off) reads ~0 ms. DOOM-0331 L4 inserted bloom at slot 4, so only the two
-                // buckets ABOVE the insert move -- [0]..[2] difference slots below it and are
-                // untouched; re-labelling those would mislabel three correct rows.
-                g.profMs[0] += (double)(ts[TS_SHADOW_END] - ts[TS_RASTER_START]) * k;   // flashlight shadow map
-                g.profMs[1] += (double)(ts[TS_SCENE_END] - ts[TS_SHADOW_END]) * k;   // scene MRT (world + lighting)
-                g.profMs[2] += (double)(ts[TS_SSAO_END] - ts[TS_SCENE_END]) * k;   // SSAO
-                g.profMs[3] += (double)(ts[TS_BLOOM_END] - ts[TS_SSAO_END]) * k;   // bloom extract + blur (DOOM-0331)
-                g.profMs[4] += (double)(ts[TS_COMPOSITE_END] - ts[TS_BLOOM_END]) * k;   // composite / tone-map
-                g.profMs[5] += (double)(ts[TS_HUD_END] - ts[TS_COMPOSITE_END]) * k;   // HUD overlay + gamma
+                const ProfPass& p = passes[i];
+                const double passMs = ms(p.to, p.from);
+                g.profMs[p.bucket] += passMs;
+                if (ledger)
+                    RL_GpuPass(g.gpuTimedFrame, p.name, p.depth, passMs);
             }
-            else
-            {
-                g.profMs[0] += (double)(ts[TS_SPRITES_END] - ts[TS_TRACE_START]) * k;   // sprite BLAS/TLAS rebuild
-                g.profMs[1] += (double)(ts[TS_TRACE_END] - ts[TS_SPRITES_END]) * k;   // megakernel trace
-                // DOOM-0345 R3: this umbrella bucket now also spans bloom and rt_tonemap,
-                // so its printed word changed with it — leave it saying "denoise+taau" and
-                // the two new buckets below read as double-counted.
-                g.profMs[2] += (double)(ts[TS_POST_END] - ts[TS_TRACE_END]) * k;   // denoise + bloom + tonemap + TAAU
-                g.profMs[3] += (double)(ts[TS_BLIT_END] - ts[TS_POST_END]) * k;   // label + blit + overlay + gamma
-                // DOOM-0144 sub-breakdown of that bucket, DOOM-0345 R3 extending it:
-                g.profMs[4] += (double)(ts[TS_TEMPORAL_END] - ts[TS_TRACE_END]) * k;   // temporal accumulation
-                g.profMs[5] += (double)(ts[TS_ATROUS_END] - ts[TS_TEMPORAL_END]) * k;   // a-trous, every pass
-                g.profMs[6] += (double)(ts[TS_SVGF_COMPOSITE_END] - ts[TS_ATROUS_END]) * k;   // composite
-                // TAAU's interval MOVES with the append: ts[3] - ts[7] would now span bloom
-                // and rt_tonemap as well, which is exactly the silent absorption INV-7
-                // exists to catch. It ends at slot 9, and the two new buckets fill the gap.
-                g.profMs[8] += (double)(ts[TS_RT_BLOOM_END] - ts[TS_SVGF_COMPOSITE_END]) * k;   // bloom extract + blur (RT)
-                g.profMs[9] += (double)(ts[TS_TONEMAP_END] - ts[TS_RT_BLOOM_END]) * k;   // rt_tonemap (expose + combine)
-                g.profMs[7] += (double)(ts[TS_POST_END] - ts[TS_TONEMAP_END]) * k;   // TAAU upscale (display res)
-            }
+            if (ledger)
+                RL_GpuSpan(g.gpuTimedFrame, g.profRasterFrame ? ms(TS_HUD_END, TS_RASTER_START)
+                                                              : ms(TS_BLIT_END, TS_TRACE_START));
             g.profFrames++;
             int now = I_GetTimeMS();
             if (g.profLastReport == 0) g.profLastReport = now;
@@ -14361,6 +14400,66 @@ static void FinishShotVerify()
     exit(ok ? 0 : 1);
 }
 
+// INV-6 self-test (DOOM-0009 build step 4d). The first in-level present with the
+// full RT scene ready runs the rel-MSE + white-furnace proof against the current
+// camera, prints PASS/FAIL, and exits — a headless gate, never the display path.
+// Runs after Present's fence wait, which guarantees no frame is in flight before its
+// one-time dispatches. Cached so the parm is read once.
+static void RunRtVerifyGate()
+{
+    if (rb_rtverify < 0)
+        rb_rtverify = M_CheckParm("-rtverify") ? 1 : 0;
+    if (rb_rtverify == 1)
+    {
+        if (g.rtEnabled && g.tlas != VK_NULL_HANDLE &&
+            g.rtModule != VK_NULL_HANDLE && g.haveCamera &&
+            g.vbuf != VK_NULL_HANDLE && g.atlasReady)
+        {
+            rb_rtverify = 0;
+            // DOOM-0376: the verdict is the exit status, so -rtverify works as a
+            // gate under set -e, in a Makefile target and in CI -- not only for a
+            // human reading stdout. Same shape as -bootsmoke.
+            exit(RB_RtVerify() ? 0 : 1);
+        }
+        // DOOM-0747: a scene that never becomes ready would spin forever. Give up
+        // as -shotverify does, naming what is missing; 2 keeps it apart from FAIL.
+        static int stalledPresents = 0;
+        if (++stalledPresents > kShotGiveUp)
+        {
+            fprintf(stderr, "[rtverify] the ray-traced scene was not ready after %d presents "
+                            "(%s); giving up.\n", kShotGiveUp,
+                    !g.rtEnabled ? "this GPU has no ray tracing"
+                    : !g.haveCamera ? "no level is loaded: pass -warp"
+                    : "the level's RT data never finished building");
+            exit(2);
+        }
+    }
+}
+
+// Print the CPU-side segment averages (g.cpuMs, g.cpuBuildMs) once a second while the
+// profiler is on, then start the sums afresh.
+static void ReportCpuProfile()
+{
+    int nowc = I_GetTimeMS();
+    if (g.cpuLastReport == 0) g.cpuLastReport = nowc;
+    if (rb_profile && nowc - g.cpuLastReport >= 1000 && g.cpuFrames > 0)
+    {
+        const double f = 1.0 / (double)g.cpuFrames;
+        printf("[cpu_profile] %3d fps | fenceWait %.2f | build %.2f | record %.2f | "
+               "submit %.2f | present-total %.2f ms (avg/frame, CPU wall clock)\n",
+               g.cpuFrames, g.cpuMs[0] * f, g.cpuMs[1] * f, g.cpuMs[2] * f,
+               g.cpuMs[3] * f, g.cpuMs[4] * f);
+        printf("[cpu_build]   build %.2f = sprites %.2f + lights %.2f + reheight %.2f ms "
+               "(avg/frame; lights = NEE emitter refill + per-subsector point-light cull)\n",
+               g.cpuMs[1] * f, g.cpuBuildMs[0] * f, g.cpuBuildMs[1] * f, g.cpuBuildMs[2] * f);
+        fflush(stdout);
+        for (int ci = 0; ci < 5; ci++) g.cpuMs[ci] = 0.0;
+        for (int ci = 0; ci < 3; ci++) g.cpuBuildMs[ci] = 0.0;
+        g.cpuFrames = 0;
+        g.cpuLastReport = nowc;
+    }
+}
+
 extern "C" void RB_Vulkan_Present(void)
 {
     if (!g.ready)
@@ -14477,39 +14576,7 @@ extern "C" void RB_Vulkan_Present(void)
     // DOOM-0090: the previous frame's per-pass GPU times. The fence wait above means
     // that frame is complete, so this never stalls.
     ReadGpuTimers();
-
-    // INV-6 self-test (DOOM-0009 build step 4d). The first in-level present with the
-    // full RT scene ready runs the rel-MSE + white-furnace proof against the current
-    // camera, prints PASS/FAIL, and exits — a headless gate, never the display path.
-    // The fence wait above guarantees no frame is in flight before its one-time
-    // dispatches. Cached so the parm is read once.
-    if (rb_rtverify < 0)
-        rb_rtverify = M_CheckParm("-rtverify") ? 1 : 0;
-    if (rb_rtverify == 1)
-    {
-        if (g.rtEnabled && g.tlas != VK_NULL_HANDLE &&
-            g.rtModule != VK_NULL_HANDLE && g.haveCamera &&
-            g.vbuf != VK_NULL_HANDLE && g.atlasReady)
-        {
-            rb_rtverify = 0;
-            // DOOM-0376: the verdict is the exit status, so -rtverify works as a
-            // gate under set -e, in a Makefile target and in CI -- not only for a
-            // human reading stdout. Same shape as -bootsmoke.
-            exit(RB_RtVerify() ? 0 : 1);
-        }
-        // DOOM-0747: a scene that never becomes ready would spin forever. Give up
-        // as -shotverify does, naming what is missing; 2 keeps it apart from FAIL.
-        static int stalledPresents = 0;
-        if (++stalledPresents > kShotGiveUp)
-        {
-            fprintf(stderr, "[rtverify] the ray-traced scene was not ready after %d presents "
-                            "(%s); giving up.\n", kShotGiveUp,
-                    !g.rtEnabled ? "this GPU has no ray tracing"
-                    : !g.haveCamera ? "no level is loaded: pass -warp"
-                    : "the level's RT data never finished building");
-            exit(2);
-        }
-    }
+    RunRtVerifyGate();
 
     ArmShotVerify(rtActive);   // DOOM-0202: is this frame the -shotverify capture?
 
@@ -14673,24 +14740,7 @@ extern "C" void RB_Vulkan_Present(void)
         RL_CpuPass("build", g.cpuMs[1] - buildMs0);
         RL_CpuPass("record", tSubmit0 - tRecord0);
         RL_CpuPass("submit", tEnd - tSubmit0 - queueMs);
-        int nowc = I_GetTimeMS();
-        if (g.cpuLastReport == 0) g.cpuLastReport = nowc;
-        if (rb_profile && nowc - g.cpuLastReport >= 1000 && g.cpuFrames > 0)
-        {
-            const double f = 1.0 / (double)g.cpuFrames;
-            printf("[cpu_profile] %3d fps | fenceWait %.2f | build %.2f | record %.2f | "
-                   "submit %.2f | present-total %.2f ms (avg/frame, CPU wall clock)\n",
-                   g.cpuFrames, g.cpuMs[0] * f, g.cpuMs[1] * f, g.cpuMs[2] * f,
-                   g.cpuMs[3] * f, g.cpuMs[4] * f);
-            printf("[cpu_build]   build %.2f = sprites %.2f + lights %.2f + reheight %.2f ms "
-                   "(avg/frame; lights = NEE emitter refill + per-subsector point-light cull)\n",
-                   g.cpuMs[1] * f, g.cpuBuildMs[0] * f, g.cpuBuildMs[1] * f, g.cpuBuildMs[2] * f);
-            fflush(stdout);
-            for (int ci = 0; ci < 5; ci++) g.cpuMs[ci] = 0.0;
-            for (int ci = 0; ci < 3; ci++) g.cpuBuildMs[ci] = 0.0;
-            g.cpuFrames = 0;
-            g.cpuLastReport = nowc;
-        }
+        ReportCpuProfile();
     }
 }
 
