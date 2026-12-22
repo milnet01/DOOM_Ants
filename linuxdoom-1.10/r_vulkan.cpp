@@ -2263,11 +2263,14 @@ void CreateCommandsAndSync()
     fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     Check(vkCreateFence(g.device, &fci, nullptr, &g.inFlight), "vkCreateFence");
+}
 
-    // DOOM-0090: timestamp query pool for the opt-in per-pass GPU profiler. Needs a
-    // non-zero timestampPeriod (the device can convert ticks to ns) and a queue that
-    // can write timestamps (timestampValidBits != 0); otherwise leave it null and the
-    // profiler stays a no-op. kGpuTimerSlots slots, so the reset and read stay simple.
+// DOOM-0090: timestamp query pool for the opt-in per-pass GPU profiler. Needs a
+// non-zero timestampPeriod (the device can convert ticks to ns) and a queue that
+// can write timestamps (timestampValidBits != 0); otherwise leave it null and the
+// profiler stays a no-op. kGpuTimerSlots slots, so the reset and read stay simple.
+void CreateGpuTimerPool()
+{
     VkPhysicalDeviceProperties pdp = {};
     vkGetPhysicalDeviceProperties(g.phys, &pdp);
     g.timestampPeriod = pdp.limits.timestampPeriod;
@@ -3276,6 +3279,46 @@ static void ParkInGeneral(VkCommandBuffer cb, VkImage image,
     ParkInGeneral(cb, one, dstAccess, dstStages);
 }
 
+// INV-6 verify accumulator (build step 4d): a fixed-size rgba32f storage image
+// (compute binding 2) + a host-visible readback buffer. Created once; mode 5
+// (RB_RtVerify) sums radiance into it and copies it here for the CPU rel-MSE
+// check. binding 2 is statically referenced by the shader, so it must hold a
+// valid view even for the display dispatches that never touch it — written now.
+static void CreateVerifyAccumulator()
+{
+    CreateImage({ kVerifyW, kVerifyH, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
+                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                | VK_IMAGE_USAGE_TRANSFER_DST_BIT,   // DST for the clear
+                VK_IMAGE_ASPECT_COLOR_BIT, "accum", &g.rtAccum, &g.rtAccumMem, &g.rtAccumView);
+
+    // Park it in GENERAL once. The descriptor (binding 2) advertises GENERAL and the
+    // shader statically references it, so even the display dispatches that never read
+    // it expect the layout to match — transition now, then it stays GENERAL for life.
+    {
+        VkCommandBuffer cb = BeginOneTime();
+        ParkInGeneral(cb, g.rtAccum, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        EndOneTime(cb);
+    }
+
+    CreateRtBuffer((VkDeviceSize)kVerifyW * kVerifyH * 4 * sizeof(float),
+                   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                   &g.rtReadback, &g.rtReadbackMem);
+
+    VkDescriptorImageInfo accInfo = {};
+    accInfo.imageView   = g.rtAccumView;
+    accInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    VkWriteDescriptorSet accWrite = {};
+    accWrite.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    accWrite.dstSet          = g.rtDs;
+    accWrite.dstBinding      = 2;
+    accWrite.descriptorCount = 1;
+    accWrite.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    accWrite.pImageInfo      = &accInfo;
+    vkUpdateDescriptorSets(g.device, 1, &accWrite, 0, nullptr);
+}
+
 // Build the once-per-run compute pipeline: four descriptor sets (listed below), a
 // kRtPushBytes push-constant range, and the pathtrace.comp megakernel. RT-only;
 // never called without it.
@@ -3347,42 +3390,7 @@ void CreateRtComputePipeline()
     g.rtModule = MakeShader(pathtrace_comp_spv, pathtrace_comp_spv_len);
     RtPipelineForMode(6u);
 
-    // INV-6 verify accumulator (build step 4d): a fixed-size rgba32f storage image
-    // (compute binding 2) + a host-visible readback buffer. Created once; mode 5
-    // (RB_RtVerify) sums radiance into it and copies it here for the CPU rel-MSE
-    // check. binding 2 is statically referenced by the shader, so it must hold a
-    // valid view even for the display dispatches that never touch it — written now.
-    CreateImage({ kVerifyW, kVerifyH, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
-                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-                | VK_IMAGE_USAGE_TRANSFER_DST_BIT,   // DST for the clear
-                VK_IMAGE_ASPECT_COLOR_BIT, "accum", &g.rtAccum, &g.rtAccumMem, &g.rtAccumView);
-
-    // Park it in GENERAL once. The descriptor (binding 2) advertises GENERAL and the
-    // shader statically references it, so even the display dispatches that never read
-    // it expect the layout to match — transition now, then it stays GENERAL for life.
-    {
-        VkCommandBuffer cb = BeginOneTime();
-        ParkInGeneral(cb, g.rtAccum, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
-                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-        EndOneTime(cb);
-    }
-
-    CreateRtBuffer((VkDeviceSize)kVerifyW * kVerifyH * 4 * sizeof(float),
-                   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                   &g.rtReadback, &g.rtReadbackMem);
-
-    VkDescriptorImageInfo accInfo = {};
-    accInfo.imageView   = g.rtAccumView;
-    accInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    VkWriteDescriptorSet accWrite = {};
-    accWrite.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    accWrite.dstSet          = g.rtDs;
-    accWrite.dstBinding      = 2;
-    accWrite.descriptorCount = 1;
-    accWrite.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    accWrite.pImageInfo      = &accInfo;
-    vkUpdateDescriptorSets(g.device, 1, &accWrite, 0, nullptr);
+    CreateVerifyAccumulator();
 }
 
 // Build the once-per-run GI bake pipeline (DOOM-0009 build step 4b-ii). Like the
@@ -8534,6 +8542,7 @@ extern "C" int RB_Vulkan_Init(void)
     CreateCommandsAndSync();   // command pool up front: the one-time layout transitions in
                                // CreateSceneTarget (DOOM-0170 L2b SSAO image park) and
                                // CreateShadowResources (BeginOneTime) both need it
+    CreateGpuTimerPool();
     CreateSceneTarget();       // DOOM-0170 L2a off-screen colour (before its framebuffer)
     CreateFramebuffers();
     CreateDescriptors();       // set layout + sampler (needed by the pipeline layout)
@@ -11383,6 +11392,44 @@ void BuildProbes()
     RunGiBake();
 }
 
+// Floods this level's outdoor-proximity seep field, prints its cell counts and uploads it.
+static void BuildSeepFieldForLevel()
+{
+    double     t0 = CpuNowMs();
+    rb_seep_t* sf = RB_BuildSeepField(nullptr);
+    double     ms = CpuNowMs() - t0;
+    // The cell split is the cheap proof the fill did what it claims: some cells
+    // outdoors, some graded, some unreachable. All-outdoor or all-unreachable
+    // means the portal graph is wrong, and neither shows up as a crash.
+    // Counted BEFORE the upload, which takes ownership of `sf` (DOOM-0289).
+    int nOut = 0, nSeep = 0, nOff = 0, nNoSun = 0, nSkyNoSun = 0;
+    for (int c = 0; c < sf->w * sf->h; c++)
+    {
+        (sf->d[c] <= 0.0f) ? nOut++ : (sf->d[c] >= RB_SEEP_DMAX ? nOff++ : nSeep++);
+        // DOOM-0289: the clearance's own falsifiable counts. An empty interval means
+        // the sun never reaches this cell. The plain total is a WEAK detector -- it
+        // only flips when an interval empties, so an open cell whose lit band merely
+        // shrinks still reads the same, and the total sits unmoved across sun
+        // elevations from 12 to 85 degrees. The OPEN-SKY subset is the sharp one:
+        // raise the sun toward vertical and it must fall to zero, because no wall can
+        // shadow a ray that leaves almost straight up.
+        if (sf->zLo[c] > sf->zHi[c])
+        {
+            nNoSun++;
+            if (sf->sky[c] > 0.5f) nSkyNoSun++;
+        }
+    }
+    printf("RB_Vulkan: DOOM-0011 seep field %dx%d cells at %.0f units, "
+           "%d outdoor / %d seeped / %d sealed, %d no-sun (%d of them open-sky) "
+           "(fill %.1f ms).\n",
+           sf->w, sf->h, sf->cell, nOut, nSeep, nOff, nNoSun, nSkyNoSun, ms);
+    fflush(stdout);
+    // DOOM-0289: UploadSeepField now OWNS the field -- it retains the geometry cache
+    // the clearance-only rebuild marches over. There is deliberately no
+    // RB_FreeSeepField here; doing so would be a use-after-free on the next lift.
+    UploadSeepField(sf);
+}
+
 extern "C" void RB_Vulkan_BuildLevel(void)
 {
     // Convert the freshly-loaded map to a 3D triangle mesh (r_mesh.c), upload it to
@@ -11432,41 +11479,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     // mid-play by RecordSeepRefresh, DOOM-0281); the device is already drained above, so
     // replacing the image the last frame sampled is safe here.
     if (g.rtEnabled)
-    {
-        double     t0 = CpuNowMs();
-        rb_seep_t* sf = RB_BuildSeepField(nullptr);
-        double     ms = CpuNowMs() - t0;
-        // The cell split is the cheap proof the fill did what it claims: some cells
-        // outdoors, some graded, some unreachable. All-outdoor or all-unreachable
-        // means the portal graph is wrong, and neither shows up as a crash.
-        // Counted BEFORE the upload, which takes ownership of `sf` (DOOM-0289).
-        int nOut = 0, nSeep = 0, nOff = 0, nNoSun = 0, nSkyNoSun = 0;
-        for (int c = 0; c < sf->w * sf->h; c++)
-        {
-            (sf->d[c] <= 0.0f) ? nOut++ : (sf->d[c] >= RB_SEEP_DMAX ? nOff++ : nSeep++);
-            // DOOM-0289: the clearance's own falsifiable counts. An empty interval means
-            // the sun never reaches this cell. The plain total is a WEAK detector -- it
-            // only flips when an interval empties, so an open cell whose lit band merely
-            // shrinks still reads the same, and the total sits unmoved across sun
-            // elevations from 12 to 85 degrees. The OPEN-SKY subset is the sharp one:
-            // raise the sun toward vertical and it must fall to zero, because no wall can
-            // shadow a ray that leaves almost straight up.
-            if (sf->zLo[c] > sf->zHi[c])
-            {
-                nNoSun++;
-                if (sf->sky[c] > 0.5f) nSkyNoSun++;
-            }
-        }
-        printf("RB_Vulkan: DOOM-0011 seep field %dx%d cells at %.0f units, "
-               "%d outdoor / %d seeped / %d sealed, %d no-sun (%d of them open-sky) "
-               "(fill %.1f ms).\n",
-               sf->w, sf->h, sf->cell, nOut, nSeep, nOff, nNoSun, nSkyNoSun, ms);
-        fflush(stdout);
-        // DOOM-0289: UploadSeepField now OWNS the field -- it retains the geometry cache
-        // the clearance-only rebuild marches over. There is deliberately no
-        // RB_FreeSeepField here; doing so would be a use-after-free on the next lift.
-        UploadSeepField(sf);
-    }
+        BuildSeepFieldForLevel();
 
     // (Re)create the vertex buffer sized to this level's mesh. DOOM-0074: one copy per
     // in-flight slot (the build-ahead re-height writes the next frame's slot).
@@ -14298,6 +14311,15 @@ static void FinishShotVerify()
     exit(ok ? 0 : 1);
 }
 
+// Whether everything a traced frame reads exists: the RT device and pipeline, the level's
+// geometry and acceleration structures, the materials, and a camera.
+static bool RtSceneReady()
+{
+    return g.rtEnabled && g.tlas != VK_NULL_HANDLE
+        && g.rtModule != VK_NULL_HANDLE && g.haveCamera
+        && g.vbuf != VK_NULL_HANDLE && g.atlasReady;
+}
+
 // INV-6 self-test (DOOM-0009 build step 4d). The first in-level present with the
 // full RT scene ready runs the rel-MSE + white-furnace proof against the current
 // camera, prints PASS/FAIL, and exits — a headless gate, never the display path.
@@ -14309,9 +14331,7 @@ static void RunRtVerifyGate()
         rb_rtverify = M_CheckParm("-rtverify") ? 1 : 0;
     if (rb_rtverify == 1)
     {
-        if (g.rtEnabled && g.tlas != VK_NULL_HANDLE &&
-            g.rtModule != VK_NULL_HANDLE && g.haveCamera &&
-            g.vbuf != VK_NULL_HANDLE && g.atlasReady)
+        if (RtSceneReady())
         {
             rb_rtverify = 0;
             // DOOM-0376: the verdict is the exit status, so -rtverify works as a
@@ -14321,6 +14341,7 @@ static void RunRtVerifyGate()
         }
         // DOOM-0747: a scene that never becomes ready would spin forever. Give up
         // as -shotverify does, naming what is missing; 2 keeps it apart from FAIL.
+        // Never reset, unlike ArmShotVerify's count: the first ready present exits above.
         static int stalledPresents = 0;
         if (++stalledPresents > kShotGiveUp)
         {
@@ -14412,9 +14433,7 @@ extern "C" void RB_Vulkan_Present(void)
     // Whether this frame draws the path-traced view (vs the raster/Solid path). Computed
     // before the fence so the CPU build can run ahead in steady-state raster. Same gate
     // as the record path below (INV-10: the raster path stays byte-for-byte unaffected).
-    const bool rtActive = rb_rtdebug && g.rtEnabled && g.tlas != VK_NULL_HANDLE
-                       && g.rtModule != VK_NULL_HANDLE && g.haveCamera
-                       && g.vbuf != VK_NULL_HANDLE && g.atlasReady;
+    const bool rtActive = rb_rtdebug && RtSceneReady();
 
     // A render-mode toggle (~ key) means the previous frame's GPU used resources this
     // frame's mode treats as single-copy (the RT structures, or the raster targets).
