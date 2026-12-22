@@ -620,9 +620,10 @@ void HU_TriggerSecret(void)
 
 //
 // HU_drawSecret  (DOOM-0158)
-// Draw SECRETMESSAGE centred on screen in the gold-recoloured HUD font. Draws
-// into screens[0] in logical 320x200 space (like HU_DrawFPS), so it composites
-// under every renderer -- Classic blits screens[0], the 3D back-end composites it.
+// Draw SECRETMESSAGE centred on screen in the gold-recoloured HUD font. x is in
+// the 320-wide canvas, which V_DrawPatchTranslated centres in a widescreen frame;
+// HU_DrawFPS instead places its text in the whole frame. Draws into screens[0],
+// so it shows under every renderer -- Classic blits it, the 3D back-end composites it.
 //
 static void HU_drawSecret(void)
 {
