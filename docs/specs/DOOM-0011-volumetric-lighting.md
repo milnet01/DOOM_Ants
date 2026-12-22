@@ -2173,7 +2173,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   *Test:* none automated; by reading `pathtrace.comp`: every `marchFog` call sits
   behind `pc.misc6.z != 0u`.
 
-- **INV-9 (density composition + the open-sky standard, 2026-07-24)** — *moved to DOOM-0310*
+- **INV-9:** *moved to DOOM-0310* — density composition and the open-sky standard
   ([§8](DOOM-0310-fog-density-fields.md)). It owns the σ composition and the
   `skyExposure` gate, so it moved with them; the id is unchanged and it is not restated
   here. The one clause the sections below depend on: **`skyExposure` gates the
@@ -2209,8 +2209,8 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   acceptance item (§7). *Test:* that acceptance row — "no visible discontinuity at the
   sky/wall seam" — plus, by diff, the sky branch never samples the noise volume and never reads
   `FogHit` at all (it takes only `ro`, `rd` and the strength).
-- **INV-11 (wisps, 2026-07-25)** — *moved to DOOM-0310*
-- **INV-12 (seep field, 2026-07-25)** — *moved to DOOM-0310*
+- **INV-11:** *moved to DOOM-0310* — wisps.
+- **INV-12:** *moved to DOOM-0310* — the seep field.
 
   [DOOM-0310 §8](DOOM-0310-fog-density-fields.md) owns the wisps and the seep field.
   Both are stated there in full, each with what breaks it and a test that runs; the ids
