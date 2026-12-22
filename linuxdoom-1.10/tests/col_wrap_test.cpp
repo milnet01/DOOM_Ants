@@ -112,10 +112,7 @@ int main()
         check(scrape_call_pos(src, "R_StepFrac") != std::string::npos,
               "3: r_draw.c steps down the column with R_StepFrac");
         check(scrape_count(src, std::regex("&\\s*127\\s*\\]")) == 0,
-              "3: r_draw.c no longer masks a column read with &127");
-        check(scrape_call_pos(src, "R_StepFracPow2") != std::string::npos,
-              "4: r_draw.c steps a power-of-two column with R_StepFracPow2");
-    }
+              "3: r_draw.c no longer masks a column read with &127");    }
 
     // ---- 4: the power-of-two mask path steps as R_StepFrac does --------------
     {
@@ -137,6 +134,8 @@ int main()
               "4: 128- and 1-row columns take the mask path");
         check(!R_FracIsPow2(72u << FRACBITS) && !R_FracIsPow2(0),
               "4: a 72-row column and a zero height do not");
+        check(scrape_call_pos(slurp(DOOM_TESTS_ROOT "/r_draw.c"), "R_StepFracPow2") != std::string::npos,
+              "4: r_draw.c steps a power-of-two column with R_StepFracPow2");
     }
 
     return check_summary("col_wrap_test");
