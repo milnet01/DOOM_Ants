@@ -54,8 +54,8 @@ static SDL_Texture*	texture;
 // 8-bit palette index -> ARGB8888, rebuilt by I_SetPalette.
 static Uint32		palette[256];
 
-// Integer scale of the 640x400 image (window is SCREENWIDTH*scale wide).
-// Default 2 keeps the same physical window size as the old 320x200-at-scale-4.
+// Integer window scale: a windowed game opens at SCREENWIDTH*scale by
+// SCREENHEIGHT*scale.
 static int		scale = 2;
 
 static void I_ClassicMenuRect(void);   // DOOM-0211: defined above I_FinishUpdate
