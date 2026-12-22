@@ -31,6 +31,7 @@
 #include "m_menu_local.h"
 
 #include "r_backend.h"   // renderer back-end toggle (DOOM-0026)
+#include "rb_vulkan.h"   // the renderer settings the rows change
 #include "gfx_settings.h" // the preset and ray-tracing rows (DOOM-0617)
 #include "render_scale.h" // the Render Scale row's sizes (DOOM-0622)
 
@@ -167,33 +168,15 @@ static const char* M_FpsCornerName(void)
 {
     return fpsPosNames[(fpsCorner >= 0 && fpsCorner < NUM_FPS_CORNERS) ? fpsCorner : 0];
 }
-// Temporal upscaler (DOOM-0009 6-d): selector text. rb_upscaler, rb_renderscale
-// and rb_drs live in r_vulkan.cpp. The Render Scale row's sizes are render_scale.h's.
-extern int	rb_upscaler;
-extern int	rb_renderscale;
-extern int	rb_drs;			// DOOM-0596: the row's Dynamic choice
-extern int	rt_pace;		// DOOM-0277: the Traced Frame Pacing row (r_vulkan.cpp)
-void RB_Vulkan_RenderSize(int* outW, int* outH, int* drawW, int* drawH);
-extern int	rb_exposure;
-extern int	rb_sharpness;	// DOOM-0599 RCAS slider (0 Off .. 5), in r_vulkan.cpp
-extern int	rb_rtdebug_menu;	// DOOM-0135 Debug Views toggle
+// The settings behind these rows are declared in rb_vulkan.h. The Render Scale row's
+// sizes are render_scale.h's.
 char	upscalerNames[2][8]	= {"Off","TAAU"};
-// DOOM-0205: render-effect toggles surfaced in the Video menu (VideoDef). Each is the
-// same var bound in m_misc.c defaults[] (so a menu change persists to ~/.doomrc).
-extern int	rb_flashlight;		// F key      (rt config: flashlight)
-extern int	rb_ssao;		// SSAO       (rt config: ssao)
-extern int	rb_detile;		// ] key 0/1/2 (rt config: rt_detile)
-extern int	rb_surface_detail;	// DOOM-0273 menu row (config: surface_detail)
-extern int	rb_specular;		// DOOM-0103 menu row (config: specular)
-extern int	rb_filth;		// [ key      (rt config: rt_filth)
-extern int	rb_wet;			// ' key      (rt config: rt_wet)
-extern int	rb_profile;		// profiler   (rt config: rt_profile)
+// DOOM-0205: a render-effect row changes the same variable m_misc.c's defaults[] binds,
+// so a menu change persists to ~/.doomrc.
 char	detileNames[3][7]	= {"Off","2-tap","4-tap"};
-extern int	rb_fog;			// DOOM-0011 volumetric fog strength (`;` key; rt config: rt_fog)
 char	fogNames[4][6]		= {"Off","Low","Med","High"};
-extern int	rb_bloom;		// DOOM-0331 bloom strength (no hotkey; rt config: rt_bloom)
 char	bloomNames[4][6]	= {"Off","Low","Med","High"};
-extern int	rb_rtdebug;			// r_vulkan.cpp: RT view/debug mode (6 = RT on, 0 = off)
+
 //
 // Renderer sub-menu: the 3D back-end + path-tracer upscaler (DOOM-0009 6-d).
 //
