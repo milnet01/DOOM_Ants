@@ -41,6 +41,7 @@
 #include <algorithm>   // std::equal (DOOM-0289's clearance-moved compare)
 #include <sys/stat.h>  // stat() for DOOM-0632's stale-PNG check; mkdir() for DOOM-0294's screenshots
 #include <memory>      // std::unique_ptr (DOOM-0273's per-tile mask)
+#include <initializer_list>
 #include <map>         // DOOM-0011 L3: emitter -> (lattice cell, room) clustering for the fog lights
 #include <vector>
 #include <string>
@@ -878,8 +879,10 @@ struct VulkanState
     VkBuffer                 hdCtrlBuf   = VK_NULL_HANDLE;
     VkDeviceMemory           hdCtrlMem   = VK_NULL_HANDLE;
     bool                     hdBuilt     = false;   // per-level guard; reset on map change
-    int                      hdGrungeIdx = -1;      // DOOM-0179: world-grime overlay slot in
-                                                    // the hdTex[] array (-1 = none loaded)
+    int                      hdGrungeIdx = -1;      // DOOM-0179: slot in hdTex[] of the grunge
+                                                    // texture (overlays/grunge.png), which the
+                                                    // log and the shaders call the grime
+                                                    // overlay (-1 = none loaded)
     int                      hdDirtIdx = -1;        // DOOM-0181: world-space dirt colour texture
                                                     // slot in hdTex[] (-1 = none loaded)
     int                      hdMaxImages = 1;       // DOOM-0410: kHdMaxImages clamped to the device
@@ -1114,8 +1117,8 @@ struct VulkanState
     VkDeviceMemory        skyVisMemory = VK_NULL_HANDLE;
     VkImageView           skyVisView   = VK_NULL_HANDLE;
     std::vector<float>    seepVis;
-    bool                  skyVisStale  = false;   // the map changed; bake before next use
-    bool                  skyVisDirty  = false;   // baked; copy it when next traced
+    bool                  skyVisNeedsBake  = false;   // the map changed; bake before next use
+    bool                  skyVisNeedsCopy  = false;   // baked; copy it when next traced
     VkBuffer              seepUbo      = VK_NULL_HANDLE;
     VkDeviceMemory        seepUboMem   = VK_NULL_HANDLE;
     void*                 seepUboMapped = nullptr;
@@ -4334,8 +4337,8 @@ void UploadSeepField(rb_seep_t* f)
     RecreateSeepImages();
     // DOOM-0651: 1 until BuildSkyVis has run, which leaves the fog as it was before.
     g.seepVis.assign((size_t)w * h, 1.0f);
-    g.skyVisStale = haveField;
-    g.skyVisDirty = false;
+    g.skyVisNeedsBake = haveField;
+    g.skyVisNeedsCopy = false;
 
     // The transform is per-level runtime data, so it can be neither a compile-time
     // const nor a push lane (that block is full -- INV-5). 32 bytes, created once.
@@ -4448,14 +4451,14 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     // DOOM-0651: only the room-light-off fog reads the visibility, so only it pays for the
     // bake; with the room light on, a settled door costs what it did. The new answer snaps
     // rather than eases, as the clearance does: a door opening lets the light in at once.
-    if (g.skyVisStale && RoomLightOff())
+    if (g.skyVisNeedsBake && RoomLightOff())
     {
-        g.skyVisStale = false;
+        g.skyVisNeedsBake = false;
         BuildSkyVis();
     }
-    if (g.skyVisDirty && g.skyVisImage)
+    if (g.skyVisNeedsCopy && g.skyVisImage)
     {
-        g.skyVisDirty = false;
+        g.skyVisNeedsCopy = false;
         const size_t n   = (size_t)g.seepW * g.seepH;
         uint16_t*    dst = (uint16_t*)g.seepStagingMapped + n * kSeepChannels;
         for (size_t i = 0; i < n; i++)
@@ -5700,10 +5703,12 @@ void RepointSceneTargetDescriptors()
     VkWriteDescriptorSet blw[4] = {};
     for (uint32_t p = 0; p < 2; p++)
     {
-        blw[2 * p]     = bw[0];
-        blw[2 * p].dstSet     = g.bloomBlurDs[p];
-        blw[2 * p].dstBinding = 0;
-        blw[2 * p].pImageInfo = &blri[p];
+        blw[2 * p].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        blw[2 * p].dstSet          = g.bloomBlurDs[p];
+        blw[2 * p].dstBinding      = 0;
+        blw[2 * p].descriptorCount = 1;
+        blw[2 * p].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        blw[2 * p].pImageInfo      = &blri[p];
         blw[2 * p + 1] = blw[2 * p];
         blw[2 * p + 1].dstBinding     = 1;
         blw[2 * p + 1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -7561,6 +7566,9 @@ struct HdPackFile
     rb_hdpack_t index = {};
     bool        readFailed = false, failRead = false;
     rb_hdpack_reader_t reader = {};   // one load's unpack buffers and file position (DOOM-0769)
+    HdPackFile() = default;
+    HdPackFile(const HdPackFile&) = delete;   // a copy would close the file twice
+    HdPackFile& operator=(const HdPackFile&) = delete;
     ~HdPackFile() { if (f) fclose(f); RB_HdPackFree(&index); RB_HdPackReaderFree(&reader); }
 };
 
@@ -10303,7 +10311,7 @@ void BuildSkyVis()
         tested++;
         if (g.seepVis[c] == 0.0f) blind++;
     }
-    g.skyVisDirty = true;
+    g.skyVisNeedsCopy = true;
     // `blind` is the cheap proof: roofed air the flood reached that sees no outdoor air.
     // Zero on a map with corridors means the sight test is passing everything.
     printf("RB_Vulkan: DOOM-0651 fog sky view — %d seeped cells tested, %d see no outdoor air "
@@ -10351,7 +10359,7 @@ static void FogLightBakeEndFrame()
 // bins them. It needs the seep field (which owns the grid and its per-cell geometry) and
 // the static emitter set. Without them it uploads an empty grid and returns false; the
 // shader's reach == 0 test then skips every slot, so the fog is exactly its pre-L3 self.
-// Otherwise it marks the DOOM-0651 sky-visibility map stale (g.skyVisStale), so
+// Otherwise it marks the DOOM-0651 sky-visibility map stale (g.skyVisNeedsBake), so
 // RecordSeepRefresh rebakes that on the same triggers.
 static bool FogLightBakeBegin()
 {
@@ -10366,7 +10374,7 @@ static bool FogLightBakeBegin()
         return false;
     }
 
-    g.skyVisStale = true;   // DOOM-0651: same triggers; RecordSeepRefresh bakes it
+    g.skyVisNeedsBake = true;   // DOOM-0651: same triggers; RecordSeepRefresh bakes it
 
     const double t0 = CpuNowMs();
     b.lights = ClusterStaticFogLights((int)g.staticWgt.size());
