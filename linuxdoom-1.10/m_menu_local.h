@@ -90,7 +90,7 @@ extern menu_t		DeveloperDef;
 extern menu_t*		currentMenu;
 extern short		itemOn;			// menu item skull is on
 extern int		fpsCorner;
-extern int		quickSaveSlot;		// -1 = none picked yet
+extern int		quickSaveSlot;		// below 0 = none picked yet; see m_menu.c
 extern int		saveStringEnter;	// a save description is being typed
 extern boolean		message_forced;		// hu_stuff.c
 

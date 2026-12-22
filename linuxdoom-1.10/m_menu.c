@@ -97,6 +97,8 @@ int			screenblocks;		// has default
 int			screenSize;		
 
 // -1 = no quicksave slot picked!
+// -2 = none yet, but the next save made picks its slot (M_QuickSave sets this
+// when it opens the save menu; it stays set if the player backs out)
 int			quickSaveSlot;          
 
  // 1 = message to be printed
