@@ -810,55 +810,60 @@ static poly_t clip_poly(const poly_t* in, float ox, float oy,
     return out;
 }
 
-// Triangulate a carved cell as a fan at `height`, flats tiling on the fixed
-// 64x64 world grid (world-xy texel coords). up != 0 -> floor (normal +z, CCW
-// from above); else ceiling (normal -z, reversed winding).
+// One corner of a cap: `like` moved to point k of the cell. A flat tiles on the fixed 64x64
+// world grid (world-xy texel coords); sky keeps its unused zero UVs.
+static rb_vertex_t cap_corner(const poly_t* p, int k, rb_vertex_t like)
+{
+    like.x = p->x[k];
+    like.y = p->y[k];
+    if (like.flags & RB_MESH_FLAT)
+        RB_FlatUV(like.x, like.y, &like.u, &like.v);
+    return like;
+}
+
+// Triangulate a carved cell as a fan at `height`, through `push` (push_tri or sky_push_tri).
+// up != 0 -> floor (normal +z, CCW from above); else ceiling (normal -z, reversed winding).
+// Every corner copies `like`, less its position, normal z and UVs.
+static void emit_cap_fan(builder_t* bld, const poly_t* p, fixed_t height, int up, rb_vertex_t like,
+                         void (*push)(builder_t*, rb_vertex_t, rb_vertex_t, rb_vertex_t))
+{
+    rb_vertex_t pivot;
+    int k;
+    if (p->n < 3) return;
+    like.z  = height / (float)FRACUNIT;
+    like.nz = up ? 1.0f : -1.0f;
+    pivot = cap_corner(p, 0, like);
+    for (k = 1; k < p->n - 1; k++)
+    {
+        rb_vertex_t va = cap_corner(p, k, like);
+        rb_vertex_t vb = cap_corner(p, k + 1, like);
+        if (up) push(bld, pivot, va, vb);
+        else    push(bld, pivot, vb, va);   // flip winding so -z faces down
+    }
+}
+
+// A floor or ceiling cap in the world mesh, tagged with the sector plane it follows.
 static void emit_cap_poly(builder_t* bld, const poly_t* p, fixed_t height,
                           int up, int flatnum, float light,
                           int secidx, int plane)
 {
-    float z  = height / (float)FRACUNIT;
-    float nz = up ? 1.0f : -1.0f;
-    rb_vertex_t pivot;
-    float u, v;
-    int k;
-    if (p->n < 3) return;
-    RB_FlatUV(p->x[0], p->y[0], &u, &v);
-    pivot = mkv(p->x[0], p->y[0], z, 0.0f, 0.0f, nz, u, v, flatnum, RB_MESH_FLAT, light);
-    pivot.vsector = secidx; pivot.vplane = plane;
-    for (k = 1; k < p->n - 1; k++)
-    {
-        rb_vertex_t va, vb;
-        RB_FlatUV(p->x[k], p->y[k], &u, &v);
-        va = mkv(p->x[k],   p->y[k],   z, 0.0f, 0.0f, nz, u, v, flatnum, RB_MESH_FLAT, light);
-        RB_FlatUV(p->x[k+1], p->y[k+1], &u, &v);
-        vb = mkv(p->x[k+1], p->y[k+1], z, 0.0f, 0.0f, nz, u, v, flatnum, RB_MESH_FLAT, light);
-        va.vsector = vb.vsector = secidx; va.vplane = vb.vplane = plane;
-        if (up) push_tri(bld, pivot, va, vb);
-        else    push_tri(bld, pivot, vb, va);   // flip winding so -z faces down
-    }
+    rb_vertex_t like = mkv(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                           flatnum, RB_MESH_FLAT, light);
+    like.vsector = secidx; like.vplane = plane;
+    emit_cap_fan(bld, p, height, up, like, push_tri);
 }
 
 // DOOM-0141: emit a sky-flat cap (a sector floor/ceiling textured F_SKY1) as sky
 // backdrop geometry — same convex cell as a normal cap, but flagged RB_MESH_SKYDOME with
 // the sky wall-texture so the tracer shades it as the panorama (fullbright; UVs
 // unused, the panorama is keyed on screen/ray yaw). `up` picks the normal direction
-// (a sky ceiling faces down). Mirrors emit_cap_poly's fan/winding into the sky list.
+// (a sky ceiling faces down).
 static void emit_sky_cap(builder_t* bld, const poly_t* p, fixed_t height, int up)
 {
-    float z  = height / (float)FRACUNIT;
-    float nz = up ? 1.0f : -1.0f;
-    int   k;
-    rb_vertex_t pivot;
-    if (p->n < 3) return;
-    pivot = mkv(p->x[0], p->y[0], z, 0.0f, 0.0f, nz, 0.0f, 0.0f, skytexture, RB_MESH_SKYDOME, 1.0f);
-    for (k = 1; k < p->n - 1; k++)
-    {
-        rb_vertex_t va = mkv(p->x[k],   p->y[k],   z, 0.0f, 0.0f, nz, 0.0f, 0.0f, skytexture, RB_MESH_SKYDOME, 1.0f);
-        rb_vertex_t vb = mkv(p->x[k+1], p->y[k+1], z, 0.0f, 0.0f, nz, 0.0f, 0.0f, skytexture, RB_MESH_SKYDOME, 1.0f);
-        if (up) sky_push_tri(bld, pivot, va, vb);
-        else    sky_push_tri(bld, pivot, vb, va);   // flip winding so -z faces down
-    }
+    emit_cap_fan(bld, p, height, up,
+                 mkv(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                     skytexture, RB_MESH_SKYDOME, 1.0f),
+                 sky_push_tri);
 }
 
 // Emit a subsector's floor and ceiling from its carved convex cell. A sky-flat cap
@@ -1055,8 +1060,8 @@ static void emit_seg_walls(builder_t* bld, seg_t* seg)
     // ceiling; bottom edge = RB_PLANE_CEIL_STEP, never above the front
     // ceiling, so a step that is not showing has zero height and grows if a
     // ceiling moves past its neighbour's (step_wall.h), and a rising door
-    // ceiling shrinks it. The sky fill is static, so it keeps the load-time
-    // test.
+    // ceiling shrinks it. The sky fill is static: emit_sky_wall builds it only
+    // if the step shows at load.
     {
         fixed_t stepz = RB_UpperStepBottom(front->ceilingheight,
                                            back->ceilingheight);
@@ -1072,9 +1077,8 @@ static void emit_seg_walls(builder_t* bld, seg_t* seg)
         // DOOM-0142: untextured upper step -- the back ceiling's flat, or the
         // sky where that ceiling is sky.
         case RB_UPPER_SKY:
-            if (front->ceilingheight > back->ceilingheight)
-                emit_sky_wall(bld, seg, back->ceilingheight,
-                              front->ceilingheight, 0.0f);
+            emit_sky_wall(bld, seg, back->ceilingheight,
+                          front->ceilingheight, 0.0f);
             break;
         case RB_UPPER_FLAT:
             emit_flat_wall(bld, seg, stepz, front->ceilingheight,
@@ -1101,14 +1105,11 @@ static void emit_seg_walls(builder_t* bld, seg_t* seg)
                       side->bottomtexture, 0, PEG_LOWER,
                       fi, RB_PLANE_FLOOR, bi, RB_PLANE_FLOOR_STEP);
         // DOOM-0142: untextured lower step -- the back floor's flat, or the
-        // sky where that floor is sky. The sky fill is static, so it keeps
-        // the load-time test.
+        // sky where that floor is sky. The sky fill is static: emit_sky_wall
+        // builds it only if the step shows at load.
         else if (back->floorpic == skyflatnum)
-        {
-            if (front->floorheight <= back->floorheight)
-                emit_sky_wall(bld, seg, front->floorheight,
-                              back->floorheight, 0.0f);
-        }
+            emit_sky_wall(bld, seg, front->floorheight,
+                          back->floorheight, 0.0f);
         else
             emit_flat_wall(bld, seg, front->floorheight, stepz,
                            bi, RB_TEXSLOT_FLOORPIC,
@@ -2950,6 +2951,17 @@ static void quad_verts(rb_vertex_t* out, rb_vertex_t a, rb_vertex_t b, rb_vertex
     out[3] = a; out[4] = c; out[5] = d;
 }
 
+// The frame a Thing or a weapon shows, or NULL for a sprite or frame number the WAD does not
+// have. `frame` may carry FF_FULLBRIGHT. The caller picks the rotation (a weapon has none)
+// and must refuse a lump of -1, which is a rotation the WAD left out.
+static const spriteframe_t* sprite_frame(int sprite, int frame)
+{
+    if ((unsigned)sprite >= (unsigned)numsprites
+        || (frame & FF_FRAMEMASK) >= sprites[sprite].numframes)
+        return NULL;
+    return &sprites[sprite].spriteframes[frame & FF_FRAMEMASK];
+}
+
 // One thing's billboard: the six vertices (two triangles) facing the eye, written
 // to q. False when the thing gets none: the player's own body, a bad sprite or frame
 // number, an unassigned rotation.
@@ -2961,8 +2973,7 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
     float   a    = view->angle;
     float   rx   =  sinf(a), ry = -cosf(a);    // screen-right in world
     float   nx   = -cosf(a), ny = -sinf(a);    // billboard normal (toward eye)
-    spritedef_t*   sprdef;
-    spriteframe_t* sprframe;
+    const spriteframe_t* sprframe;
     int            lump;
     int            sflags;
     boolean        flip;
@@ -2971,12 +2982,9 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
 
     if (thing == players[consoleplayer].mo)
         return false;                   // our own body, first person
-    if ((unsigned)thing->sprite >= (unsigned)numsprites)
+    sprframe = sprite_frame(thing->sprite, thing->frame);
+    if (!sprframe)
         return false;
-    sprdef = &sprites[thing->sprite];
-    if ((thing->frame & FF_FRAMEMASK) >= sprdef->numframes)
-        return false;
-    sprframe = &sprdef->spriteframes[thing->frame & FF_FRAMEMASK];
 
     if (sprframe->rotate)
     {
@@ -3598,8 +3606,7 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
     for (i = 0; i < NUMPSPRITES; i++)
     {
         pspdef_t*      psp = &player->psprites[i];
-        spritedef_t*   sprdef;
-        spriteframe_t* sprframe;
+        const spriteframe_t* sprframe;
         int            lump;
         boolean        flip;
         sprite_patch_t pt;
@@ -3609,12 +3616,9 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
 
         if (!psp->state)
             continue;
-        if ((unsigned)psp->state->sprite >= (unsigned)numsprites)
+        sprframe = sprite_frame(psp->state->sprite, psp->state->frame);
+        if (!sprframe)
             continue;
-        sprdef = &sprites[psp->state->sprite];
-        if ((psp->state->frame & FF_FRAMEMASK) >= sprdef->numframes)
-            continue;
-        sprframe = &sprdef->spriteframes[psp->state->frame & FF_FRAMEMASK];
         lump = sprframe->lump[0];               // psprites are never rotated
         flip = (boolean)sprframe->flip[0];
         if (lump < 0)                           // like sprite_quad: a missing
