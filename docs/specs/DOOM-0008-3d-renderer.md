@@ -399,7 +399,7 @@ it is isolated to `v_video.c` + the composite shader.
 
 `linuxdoom-1.10/Makefile`, additive:
 
-- Compile `r_vulkan.cpp` (+ `.cpp` helpers) with `g++` (C++17); **link the final
+- Compile `r_vulkan.cpp` (+ `.cpp` helpers) with `g++` (the Makefile's `CXXSTD`); **link the final
   binary with `g++`** (libstdc++); add `-lvulkan`.
 - Vendor VMA as `third_party/vk_mem_alloc.h` (GPUOpen, MIT — GPL-v2-distribution
   compatible; licence noted in the file). One `.cpp` defines `VMA_IMPLEMENTATION`.
