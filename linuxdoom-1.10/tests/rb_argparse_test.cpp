@@ -38,7 +38,7 @@
 //          inert on LP64, where the int-bounds test already catches it, and live
 //          on LLP64, where strtol saturates to LONG_MAX and that test passes.
 //   INV-3: A string that is wholly a valid float (optional leading '-', digits,
-//          at most one '.') is accepted: the parser returns 1 and writes the
+//          at most one '.', an optional exponent) is accepted: the parser returns 1 and writes the
 //          value to *out. A value that UNDERFLOWS is accepted too — it is wholly
 //          a number and 0.0 is its correct float — even though strtod reports it
 //          in errno exactly as it reports an overflow.
