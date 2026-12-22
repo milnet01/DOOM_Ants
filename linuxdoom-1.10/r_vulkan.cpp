@@ -1483,6 +1483,7 @@ struct SvgfPC {
     uint64_t matEmis;
 };
 static_assert(sizeof(SvgfPC) == 120, "SVGF push-constant layout must match the shaders");
+static constexpr int kAtrousIters = 4;   // a-trous passes a frame; hole steps 1, 2, 4 and 8
 
 // The temporal upscaler's push block, shared by taau.comp and rcas.comp.
 struct TaauPC {
@@ -4214,10 +4215,11 @@ static uint16_t FloatToHalf(float f)
 //   .a  zHi -- highest, before a solid ceiling stops it          (DOOM-0289)
 // Swap .b and .a and every cell reads as never-sunlit, since the shader's test becomes
 // `p.z >= zHi && p.z <= zLo`.
-// Half-floats per cell in the seep staging buffer: the four above, then the one
-// sky-visibility channel after every cell's seep (UploadSeepField sizes it).
-static constexpr size_t kSeepChannels   = 4;
-static constexpr size_t kSkyVisChannels = 1;
+// Half-floats per cell: the four above, in the seep image and in the staging buffer. The
+// sky visibility is not a fifth channel but an image of its own (g.skyVisImage); its one
+// half-float per cell sits in the staging buffer after every cell's seep.
+static constexpr size_t kSeepChannels         = 4;
+static constexpr size_t kSkyVisStagingPerCell = 1;
 static void PackSeepTexels(uint16_t* dst)
 {
     const size_t n = (size_t)g.seepW * (size_t)g.seepH;
@@ -4248,7 +4250,7 @@ static void RecreateSeepImages()
     // a WAD height can reach in the clearance channels -- each under one cell, whose side
     // starts at RB_SEEP_CELL0 and only grows.
     // 256x256 worst case x 4 channels x 2 B = 512 KB; E1M1's 75x47 grid is 28 KB.
-    std::vector<uint16_t> texels((size_t)w * h * 4, 0);
+    std::vector<uint16_t> texels((size_t)w * h * kSeepChannels, 0);
     PackSeepTexels(texels.data());
 
     // The image is per level, so the old one goes. The caller (level load, or
@@ -4271,9 +4273,9 @@ static void RecreateSeepImages()
     if (g.seepStagingMem) { vkFreeMemory(g.device, g.seepStagingMem, nullptr); g.seepStagingMem = VK_NULL_HANDLE; }
     {
         // The staging layout: kSeepChannels half-floats per cell of seep (PackSeepTexels),
-        // then kSkyVisChannels of DOOM-0651's visibility (RecordSeepRefresh).
+        // then kSkyVisStagingPerCell of DOOM-0651's visibility (RecordSeepRefresh).
         const VkDeviceSize bytes =
-            (VkDeviceSize)w * h * (kSeepChannels + kSkyVisChannels) * sizeof(uint16_t);
+            (VkDeviceSize)w * h * (kSeepChannels + kSkyVisStagingPerCell) * sizeof(uint16_t);
         CreateRtBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        &g.seepStaging, &g.seepStagingMem, "seep staging");
@@ -4286,7 +4288,7 @@ static void RecreateSeepImages()
     // floors skyExposure at mix(kIndoorFogScale, kSeepMax, 1/e) -- several times the
     // intended indoor value kIndoorFogScale, on every sealed room in the game.
     CreateSampledImage(w, h, VK_FORMAT_R16G16B16A16_SFLOAT, texels.data(),
-                       (VkDeviceSize)w * h * 4 * sizeof(uint16_t),
+                       (VkDeviceSize)w * h * kSeepChannels * sizeof(uint16_t),
                        &g.seepImage, &g.seepMemory, &g.seepView);
     {
         std::vector<uint16_t> ones((size_t)w * h, FloatToHalf(1.0f));
@@ -5459,7 +5461,7 @@ void CreateDescriptors()
     // is built (UploadAtlas). The variable-count binding must be the highest, and
     // PARTIALLY_BOUND lets the set be valid at the title screen with the material
     // slot still unwritten (the overlay pass never samples it).
-    const uint32_t matCount = (uint32_t)RB_MaterialCount();
+    const uint32_t paletteMaterialCount = (uint32_t)RB_MaterialCount();   // without the surface maps
 
     // DOOM-0221: the count is every texture, flat and sprite the WAD declares. A layout
     // asking for more sampled images than the device allows is invalid usage, not a
@@ -5469,10 +5471,10 @@ void CreateDescriptors()
     // material id the level mesh carries indexes it.
     {
         const uint64_t room = SampledImageRoom();
-        if ((uint64_t)matCount + 2 > room)
+        if ((uint64_t)paletteMaterialCount + 2 > room)
             I_Error("R_Vulkan: the WAD declares %u textures, flats and sprites; this "
                     "graphics device can bind %llu images at once",
-                    matCount, (unsigned long long)room);
+                    paletteMaterialCount, (unsigned long long)room);
     }
 
     VkDescriptorSetLayoutBinding binds[3] = {};
@@ -5573,18 +5575,18 @@ void CreateDescriptors()
         // every frame, bloom Off included: the combine is gated by the intensity push being
         // 0, not by the descriptor, which is why the target is parked SHADER_READ_ONLY at
         // creation rather than left UNDEFINED on a frame where no dispatch ran.
-        VkDescriptorSetLayoutBinding cb[4] = {};
-        cb[0].binding = 0;
-        cb[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        cb[0].descriptorCount = 1;
-        cb[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        cb[1] = cb[0]; cb[1].binding = 1;
-        cb[2] = cb[0]; cb[2].binding = 2;
-        cb[3] = cb[0]; cb[3].binding = 3;
+        VkDescriptorSetLayoutBinding compositeBinds[4] = {};
+        compositeBinds[0].binding = 0;
+        compositeBinds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        compositeBinds[0].descriptorCount = 1;
+        compositeBinds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        compositeBinds[1] = compositeBinds[0]; compositeBinds[1].binding = 1;
+        compositeBinds[2] = compositeBinds[0]; compositeBinds[2].binding = 2;
+        compositeBinds[3] = compositeBinds[0]; compositeBinds[3].binding = 3;
         VkDescriptorSetLayoutCreateInfo clci = {};
         clci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         clci.bindingCount = 4;
-        clci.pBindings = cb;
+        clci.pBindings = compositeBinds;
         Check(vkCreateDescriptorSetLayout(g.device, &clci, nullptr, &g.compositeDsLayout),
               "vkCreateDescriptorSetLayout(composite)");
 
@@ -10622,35 +10624,33 @@ struct ProbeScan {
 
 static ProbeScan ScanProbeReadback(const float* pf)
 {
-    int   nonFinite = 0, nonZero = 0, invalid = 0;
-    double dcSum[3] = { 0, 0, 0 };
+    ProbeScan out;
     const size_t rec0 = lgrid::ProbeRecBase(g.probeLattice);
     // DOOM-0331 §10 Q5 — the map's AMBIENT ceiling, which INV-4's ramp start has to clear.
     // mesh.frag writes AMBIENT = albedo * sect + GI_BOUNCE_STRENGTH * albedo *
     // giIrradianceAt(pos, n), a convex blend of probes, so with albedo <= 1 (paletted art) and sect <=
-    // BASE_SECTOR_DIM (0.75), map-wide
-    //     AMBIENT <= 0.75 + GI_BOUNCE_STRENGTH * max over probes and normals of giEvalSH()
+    // BASE_SECTOR_DIM (kAmbientSectorMax here), map-wide
+    //     AMBIENT <= kAmbientSectorMax + GI_BOUNCE_STRENGTH * max over probes and normals of giEvalSH()
     // and that second term is a closed form of the SH-L1 payload already mapped here, so
     // the bound costs one pass over data the finiteness scan is walking anyway. It is a
     // BOUND, not a sample: taken per channel independently and over every normal DOOM can
     // present -- horizontal for walls, +-Z for flats -- so it cannot read low. §4.2 called
     // this ceiling "not arithmetic"; this is the arithmetic, and a map whose number rises
     // above a preset's ramp start is the retune signal §10 Q5 wrote the branch for.
-    float giMax = 0.0f, giProbePos[3] = { 0, 0, 0 };
-    uint32_t giMaxProbe = 0;
-    const float kY00 = 0.282095f, kL1 = (2.0f / 3.0f) * 0.488603f;
+    const double kY00 = 0.282095;   // the sums are double; the bound below is float
+    const float  kY00f = (float)kY00, kL1 = (2.0f / 3.0f) * 0.488603f;
     for (uint32_t i = 0; i < g.probeCount; i++)
     {
         const float* r  = &pf[rec0 + (size_t)i * lgrid::PROBE_REC];
-        if (r[3] == 0.0f) { invalid++; continue; }             // inside solid map
+        if (r[3] == 0.0f) { out.invalid++; continue; }             // inside solid map
         const float* sh = r + 4;                               // 12 SH floats
         for (int k = 0; k < 12; k++)
         {
-            if (!std::isfinite(sh[k]))      nonFinite++;
-            else if (sh[k] != 0.0f)         nonZero++;
+            if (!std::isfinite(sh[k]))      out.nonFinite++;
+            else if (sh[k] != 0.0f)         out.nonZero++;
         }
         // DC term per channel (sh[0], sh[4], sh[8]) * Y00 = average radiance.
-        dcSum[0] += sh[0] * 0.282095; dcSum[1] += sh[4] * 0.282095; dcSum[2] += sh[8] * 0.282095;
+        out.dcSum[0] += sh[0] * kY00; out.dcSum[1] += sh[4] * kY00; out.dcSum[2] += sh[8] * kY00;
 
         // Per channel: basis order is 1<-n.y, 2<-n.z, 3<-n.x (giEvalSH()). A horizontal
         // normal maximises sqrt(c1^2 + c3^2); a flat's normal maximises |c2|. giEvalSH
@@ -10661,22 +10661,18 @@ static ProbeScan ScanProbeReadback(const float* pf)
             if (!std::isfinite(q[0]) || !std::isfinite(q[1])
                 || !std::isfinite(q[2]) || !std::isfinite(q[3]))
                 continue;
-            float dc    = q[0] * kY00;
+            float dc    = q[0] * kY00f;
             float horiz = dc + kL1 * sqrtf(q[1] * q[1] + q[3] * q[3]);
             float vert  = dc + kL1 * fabsf(q[2]);
             float m     = fmaxf(horiz, vert);
-            if (m > giMax)
+            if (m > out.giMax)
             {
-                giMax = m; giMaxProbe = i;
+                out.giMax = m; out.giMaxProbe = i;
                 const float* pos = r;
-                giProbePos[0] = pos[0]; giProbePos[1] = pos[1]; giProbePos[2] = pos[2];
+                out.giProbePos[0] = pos[0]; out.giProbePos[1] = pos[1]; out.giProbePos[2] = pos[2];
             }
         }
     }
-    ProbeScan out;
-    out.nonFinite = nonFinite; out.nonZero = nonZero; out.invalid = invalid;
-    for (int c = 0; c < 3; c++) { out.dcSum[c] = dcSum[c]; out.giProbePos[c] = giProbePos[c]; }
-    out.giMax = giMax; out.giMaxProbe = giMaxProbe;
     return out;
 }
 
@@ -11683,12 +11679,13 @@ struct SvgfDumpPC {   // SvgfPC less matEmis
 };
 static_assert(sizeof(SvgfDumpPC) == 112, "SvgfDumpPC must be SvgfPC's first 112 bytes");
 struct SvgfDumpImage { const char* name; int sv; bool fp32; };
+static size_t SvgfDumpPixelBytes(const SvgfDumpImage& im) { return im.fp32 ? 16u : 8u; }   // RGBA
 static struct {
     std::string dir;
     int         want = 0, done = 0, warm = 0;
     bool        on = false, live = false, pending = false;
     uint32_t    w = 0, h = 0;
-    SvgfDumpPC  temporal = {}, atrous[4] = {};
+    SvgfDumpPC  temporal = {}, atrous[kAtrousIters] = {};
     std::string frames;              // capture.json's frame entries so far
     VkBuffer       buf = VK_NULL_HANDLE;
     VkDeviceMemory mem = VK_NULL_HANDLE;
@@ -11826,7 +11823,8 @@ static bool SvgfDumpCapturing()
 static void SvgfDumpRecordCopies(VkCommandBuffer cmd, uint32_t parity, uint32_t fin)
 {
     const VkDeviceSize px = (VkDeviceSize)svgfDump.w * svgfDump.h;
-    const VkDeviceSize need = px * 16u + px * 8u * 5u;
+    VkDeviceSize need = 0;
+    for (const SvgfDumpImage& im : kSvgfDumpImages) need += px * SvgfDumpPixelBytes(im);
     if (svgfDump.cap < need) {
         SvgfDumpFree();
         CreateRtBuffer(need, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -11849,7 +11847,7 @@ static void SvgfDumpRecordCopies(VkCommandBuffer cmd, uint32_t parity, uint32_t 
         r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         r.imageExtent      = { svgfDump.w, svgfDump.h, 1 };
         vkCmdCopyImageToBuffer(cmd, g.svImg[im.sv + half], VK_IMAGE_LAYOUT_GENERAL, svgfDump.buf, 1, &r);
-        off += px * (im.fp32 ? 16u : 8u);
+        off += px * SvgfDumpPixelBytes(im);
     }
     // The host reads the buffer after this frame's fence; the next frame's shader writes
     // to these images wait on the copies.
@@ -11877,16 +11875,15 @@ static void SvgfDumpCollect()
     std::vector<float> out(px * 4);
     for (const SvgfDumpImage& im : kSvgfDumpImages) {
         if (im.fp32) {
-            std::memcpy(out.data(), src, px * 16u);
-            src += px * 16u;
+            std::memcpy(out.data(), src, px * SvgfDumpPixelBytes(im));
         } else {
             for (size_t k = 0; k < px * 4; k++) {
                 uint16_t hv;
                 std::memcpy(&hv, src + k * 2, 2);
                 out[k] = SvgfDumpHalf(hv);
             }
-            src += px * 8u;
         }
+        src += px * SvgfDumpPixelBytes(im);
         const std::string path = fdir + "/" + im.name + ".f32";
         FILE* f = std::fopen(path.c_str(), "wb");
         const bool ok = f && std::fwrite(out.data(), 16u, px, f) == px;
@@ -11897,7 +11894,7 @@ static void SvgfDumpCollect()
     svgfDump.frames += "{\"temporal\": ";
     SvgfDumpPCJson(svgfDump.frames, svgfDump.temporal);
     svgfDump.frames += ", \"atrous\": [";
-    for (int s = 0; s < 4; s++) {
+    for (int s = 0; s < kAtrousIters; s++) {
         if (s) svgfDump.frames += ", ";
         SvgfDumpPCJson(svgfDump.frames, svgfDump.atrous[s]);
     }
@@ -12097,18 +12094,17 @@ static uint32_t RecordSvgfFilter(SvgfPC& spc, uint32_t svgfParity, const TraceFr
     // DOOM-0144: split the denoise+TAAU bucket into its sub-passes (slots 5/6/7).
     if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TEMPORAL_END);
 
-    // 2) edge-aware a-trous: N iterations, hole step doubling, ping-ponging
+    // 2) edge-aware a-trous: kAtrousIters iterations, hole step doubling, ping-ponging
     //    atrous[0]<->atrous[1]. Iteration 0 also writes the colour history.
-    // DOOM-0090: N = 4, so the hole steps are 1, 2, 4 and 8. A coarser step would
+    // DOOM-0090: no more than the four steps 1, 2, 4 and 8. A coarser step would
     // smooth only very-low-frequency residual noise, the least visible level, for
     // the cost of a whole extra pass.
     // DOOM-0678: steps up to kAtrousTileMaxStep run svgf_atrous.comp's shared-memory tile
     // build in 16x16 groups. misc3.y, set above, tells the pass
     // whether the specular channel is on; the composite overwrites it with its own lane.
-    const int N = 4;
     const uint32_t kAtrousTileMaxStep = 4;   // DOOM-0768: the tile build ran step 8 slower
     uint32_t ping = 0;
-    for (int i = 0; i < N; i++) {
+    for (int i = 0; i < kAtrousIters; i++) {
         SvgfBarrier();
         const uint32_t step  = 1u << i;
         const bool     tiled = g.svgfAtrousTile && step <= kAtrousTileMaxStep;
@@ -13545,48 +13541,53 @@ static void ReadGpuTimers()
     }
 }
 
-// DOOM-0202: -shotverify arm + warmup counter. Decide — before this frame records —
-// whether it captures: armed AND the RT view is active AND the denoiser has had
+// DOOM-0208: pin a canonical, config-independent RT configuration for the
+// golden-image gate. The shot modes render the normal path, which otherwise
+// inherits ~/.doomrc — so a play-test tweak (a brighter rt_brightness, a
+// stuck-on flashlight, a flipped effect toggle) silently poisons the golden.
+// Force the shipped defaults (m_misc.c default table) so a capture is
+// reproducible regardless of the user's live config, on both -shotverify
+// (bless) and -shotcompare (compare). A new setting that changes the traced
+// image gets a line here, at its m_misc.c default.
+static void PinShotVerifySettings()
+{
+    rb_rtdebug = 6; rb_rtdebug_menu = 0; rb_profile = 0;
+    rb_upscaler = 1; rb_renderscale = 50; rb_exposure = 10; rb_sharpness = 0;
+    rb_drs = 0;   // DOOM-0596: a golden frame is drawn at a fixed size
+    rb_detile = 2; rb_filth = 1; rb_wet = 1;
+    // DOOM-0331 INV-7: bloom ships on by default (§3 decision 4), so an
+    // unpinned dial would let ~/.doomrc back into the golden -- the same
+    // leak the rt_fog note below records. Pin it to the m_misc.c default.
+    rb_bloom = 2;
+    rb_flashlight = 0;
+    // DOOM-0011 shipped rt_fog (m_misc.c default 2) AFTER this pin was
+    // written; fog drives the volumetric march, so leaving it unpinned
+    // let the user's ~/.doomrc fog level back into the golden -- the
+    // exact leak this block exists to close. NOTE: the current golden
+    // predates fog, so re-blessing is still owed (tracked on DOOM-0202).
+    rb_fog = 2;
+    // DOOM-0548: the Shine and Surface Detail rows feed misc7, so pin them too.
+    rb_specular = 1; rb_surface_detail = 1;
+    // DOOM-0491: gamma runs on the swapchain image, after finalImage is copied, so
+    // this pin does not change the capture, only what the window shows.
+    usegamma = 0;
+}
+
+// DOOM-0202: -shotverify arm + warmup counter, called every present. Decide — before this
+// frame records — whether it captures: armed AND the RT view is active AND the denoiser has had
 // kShotWarmup rendered frames to settle on the static spawn view. The copy is recorded
-// inside RecordRtTrace; the PNG write + exit happen after present (FinishShotVerify). A watchdog
-// bails if the RT view never becomes ready (launched in Solid, or no level warped in),
-// so a misconfigured run exits instead of spinning forever.
+// inside RecordRtTrace; the PNG write + exit happen after present (FinishShotVerify).
+// Two side effects beyond the flag. The first call reads the command line and, for a shot run,
+// overwrites the user's settings (PinShotVerifySettings). And a watchdog exits the process
+// if the RT view never becomes ready (launched in Solid, or no level warped in),
+// so a misconfigured run ends instead of spinning forever.
 static void ArmShotVerify(bool rtActive)
 {
     if (rb_shotverify < 0)
     {
         rb_shotverify = (M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")) ? 1 : 0;
-        // DOOM-0208: pin a canonical, config-independent RT configuration for the
-        // golden-image gate. The shot modes render the normal path, which otherwise
-        // inherits ~/.doomrc — so a play-test tweak (a brighter rt_brightness, a
-        // stuck-on flashlight, a flipped effect toggle) silently poisons the golden.
-        // Force the shipped defaults (m_misc.c default table) so a capture is
-        // reproducible regardless of the user's live config, on both -shotverify
-        // (bless) and -shotcompare (compare). A new setting that changes the traced
-        // image gets a line here, at its m_misc.c default.
         if (rb_shotverify == 1)
-        {
-            rb_rtdebug = 6; rb_rtdebug_menu = 0; rb_profile = 0;
-            rb_upscaler = 1; rb_renderscale = 50; rb_exposure = 10; rb_sharpness = 0;
-            rb_drs = 0;   // DOOM-0596: a golden frame is drawn at a fixed size
-            rb_detile = 2; rb_filth = 1; rb_wet = 1;
-            // DOOM-0331 INV-7: bloom ships on by default (§3 decision 4), so an
-            // unpinned dial would let ~/.doomrc back into the golden -- the same
-            // leak the rt_fog note below records. Pin it to the m_misc.c default.
-            rb_bloom = 2;
-            rb_flashlight = 0;
-            // DOOM-0011 shipped rt_fog (m_misc.c default 2) AFTER this pin was
-            // written; fog drives the volumetric march, so leaving it unpinned
-            // let the user's ~/.doomrc fog level back into the golden -- the
-            // exact leak this block exists to close. NOTE: the current golden
-            // predates fog, so re-blessing is still owed (tracked on DOOM-0202).
-            rb_fog = 2;
-            // DOOM-0548: the Shine and Surface Detail rows feed misc7, so pin them too.
-            rb_specular = 1; rb_surface_detail = 1;
-            // DOOM-0491: gamma runs on the swapchain image, after finalImage is copied, so
-            // this pin does not change the capture, only what the window shows.
-            usegamma = 0;
-        }
+            PinShotVerifySettings();
     }
     g.shotCapture = false;
     if (rb_shotverify == 1)
