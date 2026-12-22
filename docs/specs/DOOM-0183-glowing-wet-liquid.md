@@ -406,22 +406,31 @@ L4. Between L3 and L4 the glint is static — expected, mirroring DOOM-0181's
   flat *name* at material build), **not** from an albedo-colour guess. The
   DOOM-0181 saturated-green early-return stays *only* as its dirt-guard, never as
   the trigger for a DOOM-0183 effect.
+  *Test:* none automated; by reading `FlagLiquidFlats`, which sets the bit from the
+  names in `kLiquidFlats`.
 - **INV-2:** v1 flags **only** `NUKAGE1-3` (nukage) and `LAVA1-4` (lava). Water
   (`FWATER*`/`SWATER*`), blood (`BLOOD*`), and DOOM II `SLIME*` flats are **not**
   flagged (some `SLIME*` frames are dry rock — flagging them would wet a floor).
+  *Test:* `linuxdoom-1.10/tests/surface_derive_test.cpp` asserts that `kLiquidFlats`
+  lists exactly these flats, each with its liquid's flag.
 - **INV-3:** The wet sheen is a **direct-light specular** only — no reflection ray,
   no GGX/VNDF/MIS lobe (that is DOOM-0103). With `specular` 0 (DOOM-0103 INV-4),
   every non-liquid surface takes **no** specular term and is byte-identical to
   today, **except** a floor carrying a
   DOOM-0181 goo-stain, which takes the sheen via the goo mask (§4.6).
+  *Test:* none automated; by reading `wetSheen`, which casts no ray.
 - **INV-4:** Ripples perturb the normal on **flagged nukage only**. Lava, goo
   puddles, and every non-liquid surface keep an **unperturbed** normal (identical
   normal path).
+  *Test:* none automated; by reading each call of `rippleNormal`: the surface one needs
+  `s.nukage`; the other bends the Spectre's ray.
 - **INV-5:** The traced views of Solid and Ultra (DOOM-0661); modes 4 and 6 get identical treatment. Classic stays
   **byte-identical**. With `specular` 0 (DOOM-0103 INV-4), so do the raster stack
   (Solid, **and Ultra with RT off**) and non-liquid RT surfaces, **except** floors carrying a
   DOOM-0181 goo-stain (§4.6), which take sheen + a faint glow via the goo mask
   (not the liquid bit).
+  *Test:* none automated; `rg -n 'wetOn|wetSheen|rippleNormal'
+  linuxdoom-1.10/shaders/mesh.frag` finds nothing.
 - **INV-6:** The ripple `time` + wet toggle ride a **new `misc6` uvec4 lane** —
   no existing lane is free in modes 4/6 (`misc2.z`/`.w` are muzzle-flash/flashlight
   despite the stale `pathtrace.comp:254` comment; `misc3` is verify-only and not
@@ -430,19 +439,26 @@ L4. Between L3 and L4 the glint is static — expected, mirroring DOOM-0181's
   unaffected, and stays within the 256-byte device limit (`kRtPushBytes` in `r_vulkan.cpp`).
   The C++ struct, `static_assert`, `pcr.size`, and GLSL block update in lockstep.
   (Contrast DOOM-0181 INV-9, which needed no per-frame runtime value at all.)
+  *Test:* the `static_assert`s on `RtPushConstants` compile, and
+  `linuxdoom-1.10/tests/shader_mirror_test.cpp` asserts both sides end `misc6`, `misc7`.
 - **INV-7:** Cast-light reuses the existing NEE emitter path
   (`ComputeMaterialEmissive` → `g.matEmissive` → `BuildStaticEmitterSet`) — **no**
   new light type, buffer, or dispatch. The nukage/lava `Le` is a **forced constant**
   (`kNukageLe`/`kLavaLe`) set by a flat-name allow-list, bypassing the conditional
   `derive_material_le`/`allowFaint` path so the glow is guaranteed and tunable,
   unlike the peak-gated lamp path.
+  *Test:* none automated; by reading `ForceLiquidEmissive`.
 - **INV-8:** The GI bake (`bake.comp`) never samples `ctrl[]` or the sheen/ripple
   branch, so the **view- and time-dependent** wet effects live only in the
   megakernel. The cast-light `Le` **does** enter the shared emitter set, so the
   baked bounce and the directly-traced glow agree (one `Le` source, no
   double-count).
+  *Test:* none automated; `rg -n 'ctrl\[|wetOn|wetSheen|rippleNormal'
+  linuxdoom-1.10/shaders/bake.comp` finds nothing.
 - **INV-9:** Lava gets **glow + cast-light only** (L2). No sheen, no ripples — it
   reads molten, not wet (user 2026-07-17).
+  *Test:* none automated; `rg -n 'LIQUID_LAVA' linuxdoom-1.10/shaders/pathtrace.comp`
+  shows only its declaration and `isLiquid`.
 
 ## 9. Alternatives considered
 

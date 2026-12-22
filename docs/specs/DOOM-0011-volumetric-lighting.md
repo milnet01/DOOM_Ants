@@ -1,13 +1,13 @@
 # DOOM-0011 — Volumetric lighting (god-rays + fog) in the ray-traced view
 
-**Status:** **BEING SPLIT — part 1 is now [DOOM-0310](DOOM-0310-fog-density-fields.md)**
-(§4.3/§4.3a–c extracted 2026-08-03; see the §4.3 pointer below). Parts 2 (§4.4) and 3
+**Status:** accepted (2026-07-21). Part built, and being split: part 1 is now
+[DOOM-0310](DOOM-0310-fog-density-fields.md) (§4.3/§4.3a–c; see the §4.3 pointer below). Parts 2 (§4.4) and 3
 (§4.6/§4.6a) are still to be extracted and remain in this document.
 
-**Shipped:** L1, L1b, L1c, L1d, L1e, L2, L2b, L3 and L3b, all user-play-tested, plus the
+**Shipped:** L1, L1b, L1c, L1d, L1e, L2, L2b, L3, L3b and L4, plus the
 DOOM-0272/0276/0281/0289/0292/0295/0296/0300 amendments. Fog costs **0.83 ms of a
-14.96 ms megakernel** (2026-08-02). **Remaining layers: L4, L5, L6.** L4's density term
-and its gate are pinned in DOOM-0310 §4.1/§4.4; its tint decision is settled (a torch
+14.96 ms megakernel** (2026-08-02). **Remaining layers: L5, L6.** L4's density term
+and its gate are specified in DOOM-0310 §4.1/§4.4; its tint decision is settled (a torch
 shaft is **not** tinted by the medium — `mediumTint` applies to the sky term only, user
 2026-08-03).
 
@@ -819,7 +819,7 @@ grid and already resolves a sector per cell centre. Four additions, in order:
    guarantees the point is on the right side of every node split, so the point is in the
    void **iff it lies on the back side of at least one seg of its own subsector** (leaves
    are convex and their segs face inward), which the engine's own `P_PointOnLineSide`
-   answers. Three clauses come with it:
+   answers. These clauses come with it:
    - **A void cell, and a cell whose sector has `ceil ≤ floor`** (a shut door, a solid
      pillar sector), **block: the march ends there contributing no further window — the
      hull collected from nearer sky cells still stands.** Not "the result is empty": a
@@ -883,7 +883,7 @@ grid and already resolves a sector per cell centre. Four additions, in order:
 
 DOOM-0281's hook (`RecordSeepRefresh`, `r_vulkan.cpp`) must carry the new channels or an
 opening door leaves **stale shafts** — worse than stale fog, because a beam through a
-wall reads as a bug rather than as thin air. Four specifics:
+wall reads as a bug rather than as thin air. The specifics:
 
 - The re-flood already recomputes the whole field, so `zLo`/`zHi` come along for free
   once they are in `rb_seep_t`; add `g.seepZLo` / `g.seepZHi` beside `g.seepSky` and pack
@@ -2092,7 +2092,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
 - **INV-1:** Fog is **single-scattering** along the **primary view ray** only —
   one in-scatter event per march sample, no secondary bounces, no path extension.
   It is composited as `surface·transmittance + inscatter` after the primary hit.
-  *Falsifiable by diff:* `marchFog` contains no `rayQueryProceed` loop that spawns a
+  *Test:* by diff: `marchFog` contains no `rayQueryProceed` loop that spawns a
   secondary bounce, and no call site extends a path.
   **Clarified 2026-08-02 (DOOM-0295) — this invariant is UNCHANGED, and the note exists
   only to stop a misreading.** L3 now evaluates its torch **radiance** once per pair of
@@ -2101,14 +2101,14 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   (`inscatter += trans · sigma · Ls · dt`, once per iteration). What is evaluated at
   half rate is one **addend of `Ls`** — how finely that addend's radiance is sampled
   along the ray, which this invariant has never constrained and which is a quadrature
-  choice. The *Falsifiable by diff* clause above is untouched. It does not, however, test
+  choice. The by-diff test above is untouched. It does not, however, test
   the sub-claim this clarification rests on, so one more falsifier joins it: *`marchFog`'s
   loop body contains exactly one `inscatter +=`.* That is what "one in-scatter event per
   march sample" means operationally, and it is checkable by grep.
 - **INV-2:** Fog scatters light from **sky + static emitters `[0, omniStart)`
   only** (`omniStart = pc.misc4.y`). Dynamic sprite lights `[omniStart, emitCount)`,
   the muzzle flash (`misc2.z`), and the flashlight (`misc2.w`) **never** scatter.
-  *Falsifiable:* L3's own acceptance row — "dynamic/muzzle/flashlight do **not** scatter"
+  *Test:* L3's own acceptance row — "dynamic/muzzle/flashlight do **not** scatter"
   (§7) — plus the **bake's** input slice read by diff: `BuildFogLightGrid` clusters the
   static emitter set only, and the march's own loop bound is `kFogLightsPerCell`, not any
   emitter count. (The pre-L3 falsifier named a `k < omniStart` march loop; L3 deleted it.)
@@ -2116,9 +2116,8 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   sun-direction control is added. (`kSunDir` is already declared but unread at
   `pt_common.glsl:42`; L2 wires it in. It is the engine's *first* directional light —
   before it there was only the positional sky backdrop + constant `SKY_COLOR`.)
-  *Falsifiable:* no push lane, uniform or descriptor carries a sun direction — INV-5's
-  240 B `static_assert` still holds and no new UBO field appears. Per-level control is
-  deferred (Q1).
+  *Test:* `rg -n 'sunDir' linuxdoom-1.10/shaders linuxdoom-1.10/r_vulkan.cpp` finds
+  nothing. Per-level control is deferred (Q1).
   **Amended 2026-07-30 (DOOM-0289) — this stops being a v1 simplification and becomes
   structural.** The sun-clearance field (INV-13) is baked at level load *from* `kSunDir`,
   so a runtime sun direction would invalidate the field rather than merely re-aiming a
@@ -2133,7 +2132,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   is multiplied by surface albedo). `inscatter`/`transmittance` are **linear
   radiance**, folded in **before** the tonemap on **both** the surface path and the
   sky-passthrough branch (`:93-107`) in the *same* colour space, so the sky/wall seam
-  matches (§4.6). *Falsifiable by diff:* the fold sits **after** the albedo re-multiply, and
+  matches (§4.6). *Test:* by diff: the fold sits **after** the albedo re-multiply, and
   `inscatter`/`transmittance` appear in no `gillum`/`illum` expression.
 - **INV-5:** The two runtime values ride **`misc6.z` (fog strength) + `misc6.w`
   (haze density)** — the **last two free components** of the 240-byte
@@ -2143,20 +2142,20 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   shared:** `svgf_composite.comp` has its own 120-byte `SvgfPC` and no `misc6`, so L1
   copies `rb_fog` into its free `misc3.y` (`r_vulkan.cpp` `RecordRtTrace`; read at
   `svgf_composite.comp:100`/`:128`). An implementer who plumbs only `misc6.z` gets a
-  megakernel that marches and a composite that never folds. *Falsifiable:* the 240-byte
-  `static_assert` still compiles, `pcr.size` is unchanged, and `rb_fog` is greppable at **both**
-  `misc6.z` and `SvgfPC.misc3.y`.
+  megakernel that marches and a composite that never folds. *Test:* the
+  `static_assert` on `sizeof(RtPushConstants)` compiles; by reading, the fog gate is
+  `misc6.z` in `pathtrace.comp` and `misc3.y` in `svgf_composite.comp`.
 - **INV-6:** The GI bake (`bake.comp`) is **untouched** — fog is a view-ray term and
   never enters the bake (which computes surface irradiance). No double-count.
-  *Falsifiable by diff:* `bake.comp` is unchanged, and the fog tap lives in `marchFog`
-  (`pathtrace.comp`) rather than in the `pt_common.glsl` that `bake.comp` `#include`s
-  (§4.3b) — so the bake never even declares the noise volume.
+  *Test:* `rg -n 'marchFog|uNoiseVol' linuxdoom-1.10/shaders/bake.comp`
+  finds nothing.
 - **INV-7:** Ultra **and** Solid, **RT engaged only** (`rb_rtdebug` ∈ {4, 6}).
   Classic and the raster path (RT off) are **byte-identical by construction** — fog
   lives only in the RT megakernel, so no raster/Classic code is touched. (There is no
   golden test for *this* claim: `-shotcompare` renders the Ultra-RT view only and
-  cannot exercise the raster path — that gate is INV-8's, below. The claim is instead
-  falsifiable **by diff**: no raster or Classic source file is touched.) The fog lanes sit
+  cannot exercise the raster path — that gate is INV-8's, below.)
+  *Test:* `rg -n 'rb_fog|misc6|marchFog' linuxdoom-1.10/shaders/mesh.frag` finds nothing.
+  The fog lanes sit
   beyond the 184-byte `-rtverify` prefix (`r_vulkan.cpp` `RB_RtVerify`), so **`-rtverify` is
   unaffected**; the headless verify mode (5), the debug views (1–3), and RT-off (0)
   are untouched.
@@ -2171,9 +2170,11 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   fog-*off* byte-identity is structural; if an empirical check is wanted, a temporary
   `-config` forcing `rb_fog=0` vs the pre-feature golden proves it — that is *not* the
   canonical run.
+  *Test:* none automated; by reading `pathtrace.comp`: every `marchFog` call sits
+  behind `pc.misc6.z != 0u`.
 
-- **INV-9 (density composition + the open-sky standard, 2026-07-24)** — **moved to
-  [DOOM-0310](DOOM-0310-fog-density-fields.md) §8.** It owns the σ composition and the
+- **INV-9 (density composition + the open-sky standard, 2026-07-24)** — *moved to DOOM-0310*
+  ([§8](DOOM-0310-fog-density-fields.md)). It owns the σ composition and the
   `skyExposure` gate, so it moved with them; the id is unchanged and it is not restated
   here. The one clause the sections below depend on: **`skyExposure` gates the
   sky-sourced addends ONLY, never `areaMult`.** §4.4's shafts and §4.5's profiles are
@@ -2205,13 +2206,15 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   **deliberate** (`wisp ≡ 1` for sky pixels) — a closed form requires constant density, and
   billow structure on the mountains would be sub-pixel anyway. The consequence to watch is the
   **sky/wall seam** between wisped foreground and un-wisped sky, which is an explicit L1c
-  acceptance item (§7). *Falsifiable:* that acceptance row — "no visible discontinuity at the
+  acceptance item (§7). *Test:* that acceptance row — "no visible discontinuity at the
   sky/wall seam" — plus, by diff, the sky branch never samples the noise volume and never reads
   `FogHit` at all (it takes only `ro`, `rd` and the strength).
-- **INV-11 (wisps, 2026-07-25)** and **INV-12 (seep field, 2026-07-25)** — **moved to
-  [DOOM-0310](DOOM-0310-fog-density-fields.md) §8**, which owns the wisps and the seep
-  field. Both are stated there in full, each with what breaks it and a test that runs;
-  the ids are unchanged. Not restated here. Note for §4.4's reader: INV-12 governs the
+- **INV-11 (wisps, 2026-07-25)** — *moved to DOOM-0310*
+- **INV-12 (seep field, 2026-07-25)** — *moved to DOOM-0310*
+
+  [DOOM-0310 §8](DOOM-0310-fog-density-fields.md) owns the wisps and the seep field.
+  Both are stated there in full, each with what breaks it and a test that runs; the ids
+  are unchanged. Not restated here. Note for §4.4's reader: INV-12 governs the
   field's `.r`/`.g` channels, its build, its sampler and its void ring — INV-13's
   clearance interval rides the same image on `.b`/`.a` and inherits all of that.
 - **INV-13 (sun clearance, 2026-07-30):** sun visibility in the march is read from the
@@ -2240,7 +2243,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   the cell's own ceiling, an **open-sky** cell needs `p.z <= zHi || openSky` or every
   sample above a courtyard's sky plane fails the test and a horizontal seam appears across
   outdoor fog. Drop any of the four and INV-13 is
-  false. *Falsifiable:* L2b's own acceptance row — the shafts land **where they did before**
+  false. *Test:* L2b's own acceptance row — the shafts land **where they did before**
   the field replaced the ray (§7) — plus, by diff, `sunRayMissesGeometry` and its
   `rayQueryEXT` are **gone from `pathtrace.comp`**, not merely unreferenced.
 - **INV-14 (fog-light currency, 2026-08-02):** the fog-light grid describes the map **as it
@@ -2263,7 +2266,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
 
   The result is **snapped**, not eased — §4.4's clearance section's line, for its reason.
 
-  *Falsifiable, for three of the four clauses, from the bake's own printed line.* The line
+  *Test:* three of the four clauses, from the bake's own printed line. The line
   reports `%d air / %d with a candidate / %d lit of %u cells`, and the level-load bake
   prints one whenever RT is on and a seep field exists, so the signal is always a **second**
   line:

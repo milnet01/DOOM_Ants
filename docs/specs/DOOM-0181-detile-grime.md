@@ -459,39 +459,59 @@ passed the §6 gate and the look was user-accepted (2026-07-17).
 
 - **INV-1:** De-tile transform set = {sub-tile offset, horizontal mirror} only.
   No rotation, no vertical flip (preserves DOOM's vertical texture orientation).
+  *Test:* none automated; by reading `detileCellUVh` in
+  `linuxdoom-1.10/shaders/formulas/hd_surface.glsl`.
 - **INV-2:** On a horizontal mirror, the sampled tangent-space normal's X
   component **and** the POM parallax march's tangent-space X are negated in
   lockstep, so lit relief and parallax depth do not invert.
+  *Test:* none automated; by reading `detileNormalTS` and `detilePOM`; by eye: relief on
+  an Ultra wall lit from one side that looks sunken in some patches is a breach.
 - **INV-3:** In the **final (L3+) state**, all HD maps of one hit share one
   de-tile transform (registration). L1/L2 interim builds de-tile only a subset
   (albedo at L1; +normal/AO at L2), so registration between de-tiled and
   not-yet-de-tiled maps is knowingly broken in those interim builds — expected,
   not a regression; full registration holds from L3.
+  *Test:* none automated; by reading `detile`, `detileR` and `detileNormalTS`, which all
+  transform through `detileCellUVh`.
 - **INV-4:** The per-cell hash is seeded by **world position**, not by the
   texture-space cell index alone — otherwise two walls both starting at cell 0
   would clone.
+  *Test:* none automated; by reading where `primaryHitSurface` sets `h.dG` from
+  `detileWorldUV(h.hitP, n)`.
 - **INV-5 (as-built):** The paletted / non-`usePBR` path gets **no de-tiling**
   (de-tiling needs the HD maps). It **does** get filth (§4.3) like every non-sprite
   world surface — but with `ao == 1.0` it takes only the grunge grounding +
   coloured stains, no crevice darkening.
+  *Test:* none automated; by reading `primaryHitSurface`: each de-tile call needs
+  `usePBR != 0u`, and the `applyGrime` call does not.
 - **INV-6:** Filth only darkens/tints within the existing grime clamp
   (`clamp(m, 0.35, 1.65)`, `pathtrace.comp:639`), biased toward the dark end; it
   never brightens a surface beyond that ceiling (it must always read as dirt).
+  *Test:* none automated; by reading the `clamp` in `applyGrime`.
 - **INV-7:** Crevice coupling uses the same AO the ambient term uses; filth still
   applies at base strength where AO ≈ 1 (open surfaces).
+  *Test:* none automated; by reading `applyGrime` and the `ao` each caller passes it.
 - **INV-8 (as-built):** In the path tracer, modes 4 and 6 get identical treatment.
   Ultra's rasterised view takes the same de-tiling and filth through `mesh.frag`'s
   `kHdPipeline`; Classic and Solid's rasterised view take neither. Paletted RT surfaces are **not** byte-identical — they take filth
   (INV-5) — but sprites and liquids never do (INV-10).
+  *Test:* none automated; `rg -n 'applyGrime\(' linuxdoom-1.10/shaders/*.comp
+  linuxdoom-1.10/shaders/*.frag` shows one call in `pathtrace.comp` and one in
+  `mesh.frag`, inside its `kHdPipeline` block.
 - **INV-9:** `-rtverify` (mode 5) is unaffected — no push-constant layout change
   (the `misc5` lanes used for the runtime dial + dirt id already exist as padding
   on the mode-5 verify struct, DOOM-0179).
+  *Test:* `-rtverify` prints `VERDICT: PASS`, and the `static_assert` on
+  `kRtVerifyPushBytes` compiles.
 - **INV-10:** Filth is applied only to **non-sprite, non-liquid** world surfaces.
   Sprites are excluded at the call site (`if (!isSprite)`); liquids (a
   saturated-green albedo, `g > r·1.15 && g > b·1.15`) early-return from `applyGrime`
   before any term runs — no dirt, goo, or crevice grime on flowing nukage/slime.
+  *Test:* none automated; by reading the `!isSprite` guard on the `applyGrime` call and
+  that function's green early return.
 - **INV-11:** Green-goo puddles form only on **up-facing floors** (`n.z > 0.6`) and
   never on an already-green surface — the goo pools *near* the liquid, not *on* it.
+  *Test:* none automated; by reading the `n.z > 0.6 && !green` guard in `stainColour`.
 
 ## 9. Alternatives considered
 

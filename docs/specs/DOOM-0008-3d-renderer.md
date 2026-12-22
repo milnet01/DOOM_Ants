@@ -465,6 +465,8 @@ Not touched: all `r_*.c` software-renderer internals, all UI drawing logic
   numeric tuning literals live only in generated formula files.
 - **INV-8** Vulkan runs clean under `VK_LAYER_KHRONOS_validation` (no
   errors/leaks) across level-load + play + exit on the dev machine.
+  *Test:* none automated; play and quit with `VK_LAYER_KHRONOS_validation` installed;
+  any `R_Vulkan [validation]` line is a breach.
 
 ## Verification
 

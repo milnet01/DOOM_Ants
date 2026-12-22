@@ -1,9 +1,9 @@
 # DOOM-0009 — Hardware path tracer (Stage 2)
 
-**Status:** Reviewed — `/cold-eyes` loops 1–5 (see log), user-accepted 2026-06-25.
+**Status:** accepted (2026-06-25). Part built: §7 says which build steps have shipped.
 **§2 settings model revised 2026-06-27** (three tiers + a per-tier ray-tracing
 toggle, art bound to the tier); revision re-run through `/cold-eyes` to clean (3
-cold passes, see the loop log below). Implementation-ready. Design contract for the
+cold passes, see the loop log below). Design contract for the
 Stage-2 renderer.
 **Depends on:** DOOM-0008 (Stage 1 raster 3D: meshes, materials, sprites, UI
 composite) shipped; DOOM-0026 renderer-backend seam; ADR
@@ -119,12 +119,12 @@ pipeline path is a later option, not Stage 2). One dispatch over screen pixels.
   *moves vertices*, the affected sector's BLAS must be **refit** each active
   frame: a rigid TLAS instance transform cannot express a non-rigid wall-height
   change. Only moving sectors refit; static geometry never does. **The cited
-  research docs diverge here:** `DOOM-0009-performance.md` §2 says "instance
-  transform only, no refit" — true only for *rigid* motion (billboards, monsters)
+  research docs diverge here:** `DOOM-0009-performance.md` §2 says "a new
+  instance transform — **no BLAS refit**" — true only for *rigid* motion (billboards, monsters)
   — while `3d-renderer-approaches.md` says "per-sector BLAS refit per frame"; the
   latter wins for DOOM doors, whose wall-height change is non-rigid. This
-  deliberately **overrides perf §2's [HIGH]-confidence "no refit"** — that finding
-  rests on the premise "nothing in classic DOOM deforms," which DOOM-0049's
+  deliberately **overrides perf §2's [HIGH]-confidence "no BLAS refit"** — that finding
+  rests on the premise "Nothing in classic DOOM deforms", which DOOM-0049's
   per-vertex patching disproves (door walls do deform). (DOOM-0008 §Approach and
   §Geometry both state this — moving sectors → per-sector BLAS refit; this spec's §3 is what they defer to.) The
   *only* part left open (§9) is the **granularity**, not whether to refit.
@@ -309,6 +309,8 @@ with different meanings — don't conflate across specs.)
   explicitly defers here. *(Known coverage gap: the shipped verify exercises the
   static light-selection path only — `omniStart == emitCount` — so the
   omnidirectional sprite-light NEE path is not yet covered by this bar; DOOM-0122.)*
+  *Test:* `-rtverify`, at the invocations in the table below, prints
+  `[rtverify] VERDICT: PASS`.
 
   **Amended 2026-08-02 (DOOM-0297) — the SAMPLE COUNT is per-`gamemode`; the BAR is not.**
   The shipped gate ran one configuration against whichever IWAD was loaded and
@@ -435,18 +437,27 @@ with different meanings — don't conflate across specs.)
     a contradiction.
 
 - **INV-7 (no magic constants):** §5.
+  *Test:* none automated; by reading the tuning constants in `linuxdoom-1.10/shaders/`.
 - **INV-8 (validation-clean):** zero Vulkan validation-layer errors over a
   multi-second run on every tier path. Must be exercised on a box with
   `VK_LAYER_KHRONOS_validation` installed — the layer was not installed on the dev
   box during early Stage-1 bring-up (ROADMAP DOOM-0008 progress note), so this
   invariant needs a fresh check on a layer-equipped machine.
+  *Test:* none automated; with the layer installed, play each tier with ray tracing off
+  and on; any `R_Vulkan [validation]` line is a breach.
 - **INV-9 (art-set agnostic):** §2.
+  *Test:* none automated; by reading `pathtrace.comp`: the integrator has no branch on
+  the tier.
 - **INV-10 (toggle parity):** switching Ray Tracing Off→On→Off mid-game leaves the
   scene correct each time (reuses the `RB_SetMode` level-rebuild + screen-wipe path
   from the DOOM-0026 seam, hardened by the DOOM-0051 mid-game-switch fix); RT-Off
   (raster) output — in either Solid or Ultra — is unchanged by any RT-only code.
+  *Test:* none automated; by eye: press `~` to Off, On and Off standing still; a changed
+  raster picture or a broken traced one is a breach.
 - **INV-11 (graceful fallback):** on a non-RT GPU, "Ray Tracing: On" is
   unselectable and the engine stays on Solid/Classic; no crash, no half-state.
+  *Test:* `linuxdoom-1.10/tests/gfx_settings_test.cpp` asserts that without ray tracing
+  the Ray Tracing row and `~` stay Off; the launch on a non-RT GPU is checked by hand.
 
 ## 7. Build order (cheapest-first; each step independently verifiable)
 

@@ -586,16 +586,22 @@ path (it happens only on resize, never during play).
   text because a patch cannot be scaled to the row size. Classic is therefore no
   longer byte-for-byte identical: a deliberate, minimal change per the user's
   requirement.
+  *Test:* `linuxdoom-1.10/tests/classic_menu_test.cpp` asserts `RendererDef`'s rows and
+  that `EffectsDef` is gone; the Classic styling is checked by eye.
 - **INV-2** — In **every** tier's menu (Classic, Solid, Ultra), **no menu element
   (glyph, patch, slider, cursor, backdrop, indicator) is ever drawn inside the
   status-bar band.** The list scrolls rather than overrun it. (The user's hard
   requirement — all renderers.)
+  *Test:* none automated; by eye: open each menu over a level with the status bar
+  showing, in every tier; anything drawn on the bar is a breach.
 - **INV-3** — Every render toggle in the DOOM-0205 inventory appears in the
   consolidated Video menu, each bound to the same variable its hotkey flips, so
   menu/hotkey/`~/.doomrc` stay consistent. (The Ray Tracing row is bound to
   `rb_rtdebug`/`rt_view` like the others, but has the restart-survival caveat in
   §4.5 — RT-in-Solid is per-session because `RB_ApplyTierRt` reclaims the tier
   default at boot.)
+  *Test:* none automated; by reading `M_VideoRowValue` against the `defaults[]` table in
+  `m_misc.c`.
 - **INV-4** — The redesign ADDS a new consolidated `VideoDef` `menu_t` (its item
   array + a new `M_ChangeRayTracing` handler + the tier-conditional entry branch
   in `M_RendererMenu` + a `currentMenu` re-route in `M_ChangeRenderer` on a
@@ -611,13 +617,18 @@ path (it happens only on resize, never during play).
   `M_SetupNextMenu` alone would restore `lastOn`, not the tier row). Both only swap
   which `menu_t` is `currentMenu` and pin the cursor, never editing `M_Responder`.
   The crisp skin, the scroll, and the skull reposition are draw-time only.
+  *Test:* none automated; by reading `M_RendererMenu` and `M_RendererChanged`.
 - **INV-5** — No change to any path-tracer push-constant, RT resource, or the
   `-rtverify` prefix; `-rtverify` still PASSES unchanged.
+  *Test:* `-rtverify` prints `VERDICT: PASS`.
 - **INV-6** — The bundled font ships under a GPL-compatible licence with its
   licence file committed, and **both new vendored dependencies (Oxanium + `stb_
   truetype.h`) are latest-stable, pinned at commit, and recorded in the "Where
   this project's dependencies live" section of `docs/standards/dependencies.md`**
   (not the Version Exception Ledger — dependencies standard / ADR 0002 pattern).
+  *Test:* `linuxdoom-1.10/tests/rb_text_test.cpp` bakes the bundled font; the licence
+  file and versions are read in `linuxdoom-1.10/assets/OFL.txt` and
+  `docs/standards/dependencies.md`.
 - **INV-7** — **Uniform option-text size per menu (user requirement, all tiers).**
   Within any one menu or submenu — Classic, Solid, or Ultra — all of the menu's
   **option text** (group headings, row labels, value columns) is a **single
@@ -637,6 +648,8 @@ path (it happens only on resize, never during play).
   "Game Select" `hu_font` row), but is **kept iconic and untouched** — an accepted
   exception, not converted. The size may differ *between* menus if their
   content densities differ, but is constant *within* one menu.
+  *Test:* none automated; by reading `M_DrawCrispMenu`, which draws its text at one
+  `scale`; by eye in each menu.
 
 ## 9. Alternatives considered
 
