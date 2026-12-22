@@ -63,24 +63,11 @@ static void I_ClassicMenuRect(void);   // DOOM-0211: defined above I_FinishUpdat
 
 // --- Gamepad (DOOM-0038) ----------------------------------------------------
 //
-// Wires SDL2's GameController API into DOOM's input. The classic ev_joystick
-// path (G_Responder / M_Responder) already routes a four-button, two-axis pad
-// through both gameplay and the menus -- including the menu's auto-repeat
-// throttle -- so forward/back, turn, the four action buttons and menu
-// navigation all reuse it unchanged. The two things the two-axis ev_joystick
-// contract can't carry, an independent strafe axis and a menu-open button, are
-// synthesised as the engine's existing keyboard events (the configured strafe
-// keys and KEY_ESCAPE), so no engine code changes.
-//
-// Default layout (SDL / Xbox names; in-menu rebinding is future work):
-//   Left stick      move forward/back (Y) and strafe (X)
-//   Right stick X   turn
-//   D-pad           move/turn, and menu navigation
-//   A / Right Trig  fire            (menu: select)
-//   B               strafe modifier (menu: back)
-//   X / Y           use / open door
-//   LB / RB / L Trig run (speed)
-//   Start / Back    menu (Escape)
+// Feeds SDL2's GameController API into DOOM's input. One ev_joystick event
+// carries turn, forward and the four joyb* buttons to G_Responder and
+// M_Responder. What it cannot carry, I_PollGamepad posts as engine keys (strafe,
+// menu, automap) or sets directly (weapon steps, flashlight, debug views).
+// The layout is in I_PollGamepad, beside each button.
 static SDL_GameController*	gamepad;
 
 // The strafe keycodes live in g_game.c; gamepad strafe is posted through them
@@ -336,8 +323,8 @@ static void I_PollGamepad(void)
     lt = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
     rt = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
 
-    // data2 = turn (right stick X or d-pad L/R),
-    // data3 = forward/back (left stick Y or d-pad U/D); SDL's Y is up-negative,
+    // data2 = turn (right stick X, or d-pad L/R in a menu),
+    // data3 = forward/back (left stick Y, or d-pad U/D in a menu); SDL's Y is up-negative,
     // matching DOOM's forward == -1.
     event.type = ev_joystick;
     event.data2 = 0;
@@ -345,8 +332,7 @@ static void I_PollGamepad(void)
 
     // Read the D-pad once. It drives menu navigation (turn/forward channels) ONLY
     // while a menu is open; in play it is the weapon/flashlight pad handled by the
-    // edge block lower down (LEFT/RIGHT cycle weapons, UP toggles the flashlight),
-    // so it no longer turns or walks (DOOM-0153 / user gamepad remap).
+    // edge block lower down (LEFT/RIGHT cycle weapons, UP toggles the flashlight).
     boolean	dp_l = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
     boolean	dp_r = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
     boolean	dp_u = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_UP);
@@ -363,24 +349,21 @@ static void I_PollGamepad(void)
 	event.data3 = 1;
 
     // data1 button mask, matching the joyb* defaults: bit0 fire (menu select),
-    // bit1 strafe modifier (menu back), bit2 speed/run, bit3 use.
+    // bit1 strafe modifier, bit2 speed/run, bit3 use.
     if (SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_A)
 	|| rt > GP_TRIGGER_THRESH)
 	buttons |= 1;
-    // B (Circle): the strafe / menu-back button in play, but while a menu is open
-    // it acts as Escape (back/close) -- the PlayStation "back" convention -- so
-    // only feed bit1 when no menu is up; the Escape edge below covers the menu.
+    // B (Circle): the strafe modifier in play, "back" while a menu is open. Only
+    // feed bit1 when no menu is up; the KEY_BACKSPACE edge below covers the menu.
     b_pressed = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_B);
     if (b_pressed && !menuactive)
 	buttons |= 2;
-    // Run (speed): R1, L1, or either trigger. L1 is a run button again (DOOM-0153,
-    // user mapping) -- the flashlight moved to D-pad UP in the edge block below.
+    // Run (speed): R1, L1 or the left trigger.
     if (SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
 	|| SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)
 	|| lt > GP_TRIGGER_THRESH)
 	buttons |= 4;
-    // Square (X) = use/open. Triangle (Y) is no longer a second use button; it
-    // toggles the automap via the KEY_TAB edge posted below.
+    // Square (X) = use/open.
     if (SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_X))
 	buttons |= 8;
     event.data1 = buttons;
