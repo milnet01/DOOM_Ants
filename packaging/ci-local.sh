@@ -216,10 +216,10 @@ trap '[ -n "$WIN_PID" ] && kill "$WIN_PID" 2>/dev/null; wait; rm -rf "$WORK_ROOT
 # A clean export of HEAD per job. The container jobs run at the same time and
 # both generate the shader headers inside their tree, so they must not share one.
 export_head() {
+  echo "==> Exporting HEAD to a clean tree, $(basename "$1") (mimics CI's fresh checkout)..."
   mkdir -p "$1"
   git archive HEAD | tar -x -C "$1"
 }
-echo "==> Exporting HEAD to a clean tree (mimics CI's fresh checkout)..."
 
 # --- native job 1 of 2: linux -- build, unit tests, boot smoke -------------------
 # With THIS machine's toolchain. CI runs the boot smoke against Freedoom; here it
