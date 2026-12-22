@@ -133,7 +133,9 @@ HUlib_drawTextLine
 }
 
 
-// sorta called by HU_Erase and just better darn get things straight
+// Called through HU_Erase before each level frame is drawn. Clears old text from
+// the border around a reduced view by copying the background back from
+// screens[1]. Text over the view itself is left for the view's redraw to cover.
 void HUlib_eraseTextLine(hu_textline_t* l)
 {
     int			lh;
