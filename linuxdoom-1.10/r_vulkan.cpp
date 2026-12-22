@@ -823,8 +823,14 @@ struct VulkanState
     void*          spriteMapped     = nullptr;
     uint32_t       spriteVertCap    = 0;
     int            spriteCapWarned  = 0;   // DOOM-0573: RB_BuildSprites' latch for this buffer
+    // BuildFrameInputs fills spriteVbuf in one of two ways:
+    //   rasterised view: sky | things (the world sprites) | weapon | blob shadows, and
+    //                    spriteVertCount is things + weapon;
+    //   traced view:     the weapon alone, and spriteVertCount is the weapon's. The things go
+    //                    to sprWorldBuf instead: RecordRtOverlay draws all of spriteVertCount
+    //                    as the weapon, so a world sprite must not be added here.
     uint32_t       spriteVertCount  = 0;
-    uint32_t       thingVertCount   = 0;   // the world sprites at the front of spriteVertCount
+    uint32_t       thingVertCount   = 0;   // rasterised view only (stale in the traced one)
     bool           thingSpectre     = false;   // a Spectre is among them (DOOM-0508)
     uint32_t       skyVertCount     = 0;   // sky verts at the front of spriteVbuf
     uint32_t       blobVertCount    = 0;   // DOOM-0170 L2d: blob-shadow verts...
@@ -1349,7 +1355,7 @@ struct VulkanState
     // (per level); rejectBuf is the WAD REJECT visibility bitmatrix packed as uint
     // words (per level); emitSecBuf is per-emitter sector, host-visible + refilled
     // each frame alongside emitBuf (static records carry a 0xFFFFFFFF sentinel = no
-    // cull). numSectors gates the shader cull (0 = cull off, e.g. before any level).
+    // cull). rejectSectors gates the shader cull (0 = cull off, e.g. before any level).
     VkBuffer       subSecBuf     = VK_NULL_HANDLE;
     VkDeviceMemory subSecMem     = VK_NULL_HANDLE;
     VkBuffer       rejectBuf     = VK_NULL_HANDLE;
@@ -1358,7 +1364,8 @@ struct VulkanState
     VkDeviceMemory emitSecMem    = VK_NULL_HANDLE;
     void*          emitSecMapped = nullptr;
     uint32_t       emitSecWords  = 0;            // its size: emitCap sectors + kSprListWords (DOOM-0722)
-    uint32_t       numSectors    = 0;            // REJECT matrix dimension (0 = cull off)
+    uint32_t       rejectSectors = 0;            // REJECT matrix dimension, not the map's sector
+                                                 // count: 0 = cull off, on a map with sectors too
 
     // DOOM-0652: the rasterised view's light grid (RT-off raster). lightBuf is a
     // host-visible device-address SSBO, one per in-flight slot, laid out as the comment
@@ -1450,12 +1457,29 @@ struct RtTonemapPC {
 static_assert(sizeof(RtTonemapPC) == 20,
               "rt_tonemap push-constant layout must match rt_tonemap.comp");
 // Push constants shared by the three denoiser passes (prefix-compatible: the
-// temporal/a-trous shaders ignore the trailing matEmis address).
+// temporal/a-trous shaders ignore the trailing matEmis address). One block is pushed three
+// times, and several lanes change meaning on the way (RecordSvgfFilter, RecordSvgfComposite),
+// so check every column before you give a lane a use. "-" is a lane the pass does not read;
+// it may still hold the value of the pass before.
+//
+//   lane       temporal              a-trous                 composite
+//   misc.x     this frame's parity   the same                the same
+//   misc.yz    render width, height  the same                the same
+//   misc.w     -                     hole step 1, 2, 4, 8    last a-trous output buffer
+//   misc2.x    -                     source buffer           -
+//   misc2.y    -                     iteration (0 writes     specular setting
+//                                    the colour history)
+//   misc2.zw   the history's width,  -                       camera x, y (float bits)
+//              height
+//   misc3.x    -                     -                       exposure EV (float bits)
+//   misc3.y    specular setting      the same                fog strength (0 = off)
+//   misc3.z    -                     -                       RB_FIXED_* mode
+//   misc3.w    -                     -                       camera z (float bits)
+//
+// RecordRtBloom also takes misc3.x and misc3.z out of the block, after the composite.
 struct SvgfPC {
     float    prevPos[4], prevDir[4], prevRight[4], prevUp[4];
-    uint32_t misc[4];    // x=cur parity, y=w, z=h, w=a-trous step / final src
-    uint32_t misc2[4];   // x=a-trous ping (source index), y=iter (the composite: specular setting)
-    uint32_t misc3[4];
+    uint32_t misc[4], misc2[4], misc3[4];   // the table above
     uint64_t matEmis;
 };
 static_assert(sizeof(SvgfPC) == 120, "SVGF push-constant layout must match the shaders");
@@ -3246,7 +3270,7 @@ struct RtPushConstants {
     uint32_t misc2[4];      // emitterCount, probeCount, muzzle-flash(z), flashlight(w)
     // misc3..misc7: each lane is listed in docs/standards/renderer.md's push-constant table.
     uint32_t misc3[4];      // x = seed base, y = spp, z = estimator (y, z: -rtverify only), w = SVGF parity
-    uint32_t misc4[4];      // x = sprite material base, y = omniStart, z = REJECT numSectors, w = sky texnum
+    uint32_t misc4[4];      // x = sprite material base, y = omniStart, z = g.rejectSectors (0 = cull off), w = sky texnum
     uint32_t misc5[4];      // x = grime id, y = de-tile quality, z = dirt id, w = filth on
     uint64_t vertsAddr;
     uint64_t emitAddr;      // step-3b emitter list (0 if none)
@@ -3270,7 +3294,7 @@ struct RtPushConstants {
     // RB_BuildLevelMesh). Takes the SECOND of those two pad words -- misc6 is full --
     // so it adds no bytes and the 184-byte -rtverify prefix is untouched.
     uint32_t wispAngle;       // (with fogFloorZ, pads rejectAddr's 216 tail to 224)
-    uint32_t misc6[4];        // x = ripple time (float bits, seconds); y = bit 0 wet toggle, bit 1 -sourcedlight, bit 2 glow off;
+    uint32_t misc6[4];        // x = EffectsSeconds() (float bits); y = the kRt...Bit switches;
                               // z = fog strength (rb_fog 0..3, DOOM-0011); w = hell-haze (L4)
     uint32_t misc7[4];        // DOOM-0273: x = surface detail (SurfaceDetailLane); y = the
                               // DOOM-0103 specular setting (SpecularLane); z = surface-map base
@@ -4872,21 +4896,22 @@ void DestroySceneTarget()
 }
 
 // The seconds clock the moving surface effects ride: DOOM-0183's ripples and DOOM-0011's
-// wisps in the trace, DOOM-0619's bubbles in both views.
+// wisps in the trace, DOOM-0619's bubbles in both views. -rippletime, named for the first of
+// them, pins them all.
 static float EffectsSeconds()
 {
     // steady_clock is frame-rate-independent so kRippleSpeed has a fixed meaning, and immune
     // to NTP jumps; zeroed at first use and wrapped hourly so the seconds stay small (float
     // precision; effects_clock.h).
-    static const auto rippleT0 = std::chrono::steady_clock::now();
-    float rippleSec = EffectsClockWrap(
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - rippleT0).count());
+    static const auto effectsT0 = std::chrono::steady_clock::now();
+    float effectsSec = EffectsClockWrap(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - effectsT0).count());
     // DOOM-0011 L1c: the shot modes must be time-INDEPENDENT. L1c's wisps ride this same
     // clock and modulate the density of EVERY fog pixel, so a wall-clock reading would make
     // each capture a different image and -shotcompare's MAE gate meaningless -- the same
     // reason the noise volume itself is fixed-seed. Pin it to an arbitrary constant; the
     // DOOM-0183 ripples riding this clock get the same determinism for free.
-    if (rb_shotverify == 1) rippleSec = 8.0f;
+    if (rb_shotverify == 1) effectsSec = 8.0f;
     // DOOM-0300: `-rippletime <sec>` moves that pin. The wisps' whole job is to change over
     // time, which is the one thing a single still frame cannot show -- measuring them means
     // capturing the SAME view at several chosen instants and diffing. Without this the only
@@ -4922,9 +4947,9 @@ static float EffectsSeconds()
             }
             return v;
         }();
-        if (overrideSec >= 0.0f) rippleSec = overrideSec;
+        if (overrideSec >= 0.0f) effectsSec = overrideSec;
     }
-    return rippleSec;
+    return effectsSec;
 }
 
 // DOOM-0642's test switch, `-sourcedlight`: both 3D views drop the light that comes from no
@@ -4970,6 +4995,14 @@ static bool LightKindOn(int bit)
 static bool RoomLightOff() { return LightLab() ? !(rb_lightlab & LAB_ROOM) : SourcedLightOnly(); }
 static bool GlowOff()      { return !LightKindOn(LAB_GLOW); }
 
+// Those two switches reach the shaders in two layouts, so a new one needs a bit in each.
+// The trace: uint bits in RtPushConstants::misc6[1], after the wet toggle (pathtrace.comp's
+// wetOn, sourcedLightOnly and noSurfaceGlow).
+static constexpr uint32_t kRtWetBit = 1u, kRtRoomLightOffBit = 2u, kRtGlowOffBit = 4u;
+// The rasterised view, which has no wet toggle: the same kind of bits, but summed as a float,
+// in ShadowUboData::misc[1] (mesh.frag's lightOff).
+static constexpr float kMeshRoomLightOffBit = 1.0f, kMeshGlowOffBit = 2.0f;
+
 // mesh.frag's ShadowUbo (set 1, binding 1), byte for byte. lightVP is written on
 // torch-on frames; DOOM-0273's flags every raster frame: x = surface detail
 // (SurfaceDetailLane), y = DOOM-0103's specular setting (SpecularLane), z = surface-map base,
@@ -4979,8 +5012,8 @@ struct ShadowUboData
     float    lightVP[16];
     uint32_t flags[4];
     uint32_t hd[4];      // DOOM-0182: mesh.frag's HD lane; see ShadowUbo there
-    float    misc[4];    // x = EffectsSeconds(), the trace's clock (DOOM-0619); y = 1 under
-                         // -sourcedlight (DOOM-0642), 2 under -skyonly; the rest unused
+    float    misc[4];    // x = EffectsSeconds(), the trace's clock (DOOM-0619); y = the
+                         // kMesh...Bit switches, summed (DOOM-0642); the rest unused
 };
 static_assert(offsetof(ShadowUboData, flags) == 64, "flags follows lightVP, as in mesh.frag");
 static_assert(offsetof(ShadowUboData, misc) == 96, "misc follows hd, as in mesh.frag");
@@ -8901,13 +8934,13 @@ void BuildDynamicEmitters(bool gpuCopy = true)
 
         // DOOM-0119: tag this sprite emitter with its room for the REJECT cull. The
         // quad is a billboard centred on the Thing, so the triangle centroid's sector
-        // is the Thing's sector. No REJECT lump (numSectors 0) or no sector -> sentinel
+        // is the Thing's sector. Cull off (rejectSectors 0) or no sector -> sentinel
         // so the shader leaves this light uncalled.
         if (gpuCopy)
         {
             const float cxw = (tri[0].x + tri[1].x + tri[2].x) * (1.0f / 3.0f);
             const float cyw = (tri[0].y + tri[1].y + tri[2].y) * (1.0f / 3.0f);
-            const int   sec = (g.numSectors > 0u) ? RB_SectorAtPoint(cxw, cyw) : -1;
+            const int   sec = (g.rejectSectors > 0u) ? RB_SectorAtPoint(cxw, cyw) : -1;
             dynSec.push_back(sec >= 0 ? (uint32_t)sec : 0xFFFFFFFFu);
         }
         // Above zero is a pickup's reach: a pool and nothing past it. Below zero is a room
@@ -10146,6 +10179,29 @@ static void PushBakeAddrs(float pcData[32])
     std::memcpy(&pcData[30], &probeN,    sizeof(uint32_t));
 }
 
+// The mesh push block (formulas/mesh_push.glsl), every float of it, for the rasterised world
+// and for the weapon over the trace. fixedMode is the powerup look, RB_FIXED_*.
+// DOOM-0390: the command buffer is reset every frame, so a float left unwritten is undefined.
+static void FillMeshPush(float pcData[32], uint32_t fixedMode)
+{
+    // The MVP, then the muzzle-flash brighten (mesh.vert adds it to every
+    // shade) and the view yaw (mesh.frag pans the sky by it).
+    std::memcpy(pcData, g.viewProj, 16 * sizeof(float));
+    pcData[16] = g.lastView.extralight;
+    pcData[17] = g.lastView.angle;
+    pcData[18] = g.lastView.x;     // camera world pos: distance light falloff
+    pcData[19] = g.lastView.y;
+    pcData[20] = g.lastView.z;
+    // Material-id offsets (ints, reinterpreted into the float buffer): the
+    // fragment shader maps per-category texnum -> unified bindless-array id.
+    std::memcpy(&pcData[21], &g.matNumWall, sizeof(int));
+    std::memcpy(&pcData[22], &g.matNumFlat, sizeof(int));
+    pcData[23] = rb_flashlight ? 1.0f : 0.0f;   // DOOM-0044 raster cone; the weapon skips it
+    // DOOM-0170 L1a/L1b: baked-probe indirect bounce + the light grid's point lights.
+    PushBakeAddrs(pcData);
+    std::memcpy(&pcData[31], &fixedMode, sizeof(uint32_t));
+}
+
 // (Re)create the fog-light buffer and point set 0's binding 6 at it. `cells` is the seep
 // grid's cell count; a level with no field at all still gets a one-cell buffer, because a
 // dispatched set may not have an unwritten binding and the title screen reaches the RT
@@ -11041,7 +11097,7 @@ static void DestroyProbeBuffers()
     g.subSecSector.clear();
     g.probeCount   = 0;
     g.probeLattice = {};
-    g.numSectors = 0;
+    g.rejectSectors = 0;
 }
 
 // DOOM-0652 B5: a probe column whose centre is in a wall moves to an air sample of a 4 x 4
@@ -11285,7 +11341,7 @@ void BuildProbes()
     // matrix (a short or missing lump is zero-filled) and RB_RejectMatrix reports that
     // size, so this check cannot fail today; it stays as the readers' own guard in case
     // either changes. Checked in 64-bit so the product cannot overflow the comparison.
-    // Too small = leave the cull off (numSectors stays 0), costing only its speed-up.
+    // Too small = leave the cull off (rejectSectors stays 0), costing only its speed-up.
     const long long rejectNeed = ((long long)numSec * (long long)numSec + 7) / 8;
     // DOOM-0652: a CPU copy of the subsector->sector map keys the raster light clusters on
     // sector (g.rasterBySector), so it is filled whether or not the REJECT cull is on.
@@ -11303,7 +11359,7 @@ void BuildProbes()
         std::memcpy(rej.data(), reject, (size_t)rejectBytes);
         UploadAddressBuffer(rej.data(), (VkDeviceSize)rej.size() * sizeof(uint32_t),
                             &g.rejectBuf, &g.rejectMem);
-        g.numSectors = (uint32_t)numSec;
+        g.rejectSectors = (uint32_t)numSec;
         printf("RB_Vulkan: DOOM-0119 REJECT cull active (%d sectors, %d-byte matrix).\n",
                numSec, rejectBytes);
         fflush(stdout);
@@ -11921,7 +11977,7 @@ static void FillRtPushConstants(RtPushConstants& pc, float c, float s, const Tra
     // DOOM-0119: REJECT cull dimension (sector count). 0 when the level has no
     // REJECT lump (rejectBuf absent), which disables the shader cull entirely. DOOM-0526:
     // also 0 past 65535 sectors, where the shader's 32-bit bit index would wrap.
-    pc.misc4[2]    = (g.rejectBuf && g.numSectors <= 65535u) ? g.numSectors : 0u;
+    pc.misc4[2]    = (g.rejectBuf && g.rejectSectors <= 65535u) ? g.rejectSectors : 0u;
     // DOOM-0141: sky wall-texture bindless id for the panorama sample (sky hit /
     // miss). 0xFFFFFFFF when the level has no sky geometry -> the shader falls back
     // to the flat SKY_COLOR fill (a miss in an enclosed level is degenerate anyway).
@@ -11940,10 +11996,10 @@ static void FillRtPushConstants(RtPushConstants& pc, float c, float s, const Tra
     pc.misc5[3]    = rb_filth ? 1u : 0u;
     // DOOM-0183: ripple time + wet toggle (misc6). y gates the shader's sheen/ripple/puddle
     // layers only (rb_wet) -- never the glow (that Le is CPU-built).
-    const float rippleSec = EffectsSeconds();
-    std::memcpy(&pc.misc6[0], &rippleSec, sizeof(float));
-    pc.misc6[1]    = (rb_wet ? 1u : 0u) | (RoomLightOff() ? 2u : 0u)
-                   | (GlowOff() ? 4u : 0u);   // bit 1: DOOM-0642; bit 2: no glow (-skyonly)
+    const float effectsSec = EffectsSeconds();
+    std::memcpy(&pc.misc6[0], &effectsSec, sizeof(float));
+    pc.misc6[1]    = (rb_wet ? kRtWetBit : 0u) | (RoomLightOff() ? kRtRoomLightOffBit : 0u)
+                   | (GlowOff() ? kRtGlowOffBit : 0u);
     pc.misc7[0]    = SurfaceDetailLane();
     pc.misc7[1]    = SpecularLane();
     pc.misc7[2]    = (uint32_t)RB_MaterialCount();
@@ -12923,26 +12979,14 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
     // at the eye as in the rasterised view.
     if (drawWeapon)
     {
-        // DOOM-0390: every float of the layout's range, not the first 24: the command
-        // buffer is reset every frame, so an unwritten float is undefined.
         float pcData[32] = {};
         static_assert(sizeof pcData == sizeof g.lastWeaponPc, "the mesh push block (INV-9)");
-        std::memcpy(pcData, g.viewProj, 16 * sizeof(float));
-        pcData[16] = g.lastView.extralight;
-        pcData[17] = g.lastView.angle;
-        pcData[18] = g.lastView.x;
-        pcData[19] = g.lastView.y;
-        pcData[20] = g.lastView.z;
-        std::memcpy(&pcData[21], &g.matNumWall, sizeof(int));
-        std::memcpy(&pcData[22], &g.matNumFlat, sizeof(int));
-        pcData[23] = rb_flashlight ? 1.0f : 0.0f;   // inert here (psprite skips the cone)
-        PushBakeAddrs(pcData);   // DOOM-0642 B6: the weapon's bounce and point lights
         // DOOM-0455: the weapon is drawn after the blit, so nothing run on the traced
         // image reaches it; it takes the powerup here. The debug views (rb_rtdebug 1..4)
         // get neither powerup, but still draw the weapon, so they push none.
         const uint32_t fixedMode = (rb_rtdebug == 6) ? (uint32_t)g.lastView.fixedMode
                                                      : (uint32_t)RB_FIXED_NONE;
-        std::memcpy(&pcData[31], &fixedMode, sizeof(uint32_t));
+        FillMeshPush(pcData, fixedMode);
         vkCmdPushConstants(g.cmd, g.pipelineLayout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof pcData, pcData);
@@ -13582,12 +13626,15 @@ static void WriteShadowUboFrame()
         flags[3] = (uint32_t)(I_GetTimeMS() / 28);   // DOOM-0508: 35 Hz, the fuzz's flicker
         uint32_t* hd = static_cast<ShadowUboData*>(g.shadowUboMapped)->hd;
         hd[0] = (g.hdGrungeIdx >= 0) ? (uint32_t)g.hdGrungeIdx : 0xFFFFFFFFu;
+        // Not gated on g.hdBuilt, as the trace's misc5[1] is: mesh.frag reads hd only in the
+        // kHdPipeline builds, and RecordRasterWorld picks those only when g.hdBuilt.
         hd[1] = (uint32_t)rb_detile;
         hd[2] = (g.hdDirtIdx >= 0) ? (uint32_t)g.hdDirtIdx : 0xFFFFFFFFu;
         hd[3] = rb_filth ? 1u : 0u;
         float* misc = static_cast<ShadowUboData*>(g.shadowUboMapped)->misc;
         misc[0] = EffectsSeconds();                    // DOOM-0619
-        misc[1] = (RoomLightOff() ? 1.0f : 0.0f) + (GlowOff() ? 2.0f : 0.0f);   // DOOM-0642 bits
+        misc[1] = (RoomLightOff() ? kMeshRoomLightOffBit : 0.0f)
+                + (GlowOff() ? kMeshGlowOffBit : 0.0f);   // DOOM-0642
     }
 }
 
@@ -13682,28 +13729,12 @@ static void RecordRasterWorld(uint32_t sceneW, uint32_t sceneH)
         VkDescriptorSet worldDs[3] = { g.ds, g.shadowDs, g.hdSet };
         vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 g.pipelineLayout, 0, 3, worldDs, 0, nullptr);
-        // mat4 MVP, then the muzzle-flash brighten (mesh.vert adds it to every
-        // shade) and the view yaw (mesh.frag pans the sky by it). Push constants
-        // and descriptor sets are layout-scoped, so they outlive the pipeline
+        // Push constants and descriptor sets are layout-scoped, so they outlive the pipeline
         // binds below — set them once for both the sky and world pipelines.
         float pcData[32] = {};
         static_assert(sizeof pcData == sizeof g.lastWeaponPc, "the mesh push block (INV-9)");
-        std::memcpy(pcData, g.viewProj, 16 * sizeof(float));
-        pcData[16] = g.lastView.extralight;
-        pcData[17] = g.lastView.angle;
-        pcData[18] = g.lastView.x;     // camera world pos: distance light falloff
-        pcData[19] = g.lastView.y;
-        pcData[20] = g.lastView.z;
-        // Material-id offsets (ints, reinterpreted into the float buffer): the
-        // fragment shader maps per-category texnum -> unified bindless-array id.
-        std::memcpy(&pcData[21], &g.matNumWall, sizeof(int));
-        std::memcpy(&pcData[22], &g.matNumFlat, sizeof(int));
-        pcData[23] = rb_flashlight ? 1.0f : 0.0f;   // DOOM-0044 raster flashlight cone
-        // DOOM-0170 L1a/L1b: baked-probe indirect bounce + the light grid's point lights.
-        PushBakeAddrs(pcData);
-        // DOOM-0455: invulnerability / the visor (float 31), for the visor in mesh.frag.
-        const uint32_t fixedMode = (uint32_t)g.lastView.fixedMode;
-        std::memcpy(&pcData[31], &fixedMode, sizeof(uint32_t));
+        // DOOM-0455: the powerup is pushed for the visor, which mesh.frag draws.
+        FillMeshPush(pcData, (uint32_t)g.lastView.fixedMode);
         vkCmdPushConstants(g.cmd, g.pipelineLayout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof pcData, pcData);
