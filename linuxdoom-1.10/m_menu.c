@@ -1633,8 +1633,8 @@ static int M_MenuIsCrisp(void)
 // at LINEHEIGHT*(idx+1)), so it occupies two rows; the budget counts that
 // extra row, or a slider could still land in the HUD band.
 //
-// The bound is ST_Y (=ORIGHEIGHT-ST_HEIGHT=168) whenever the status bar is drawn
-// (in a level: DOOM-0148 always draws it), else the full ORIGHEIGHT (200).
+// The bound is ST_Y, the status bar's top, whenever the status bar is drawn
+// (in a level: DOOM-0148 always draws it), else the full ORIGHEIGHT.
 // Shift-to-fit is enough for every classic menu but the developer menu, which
 // is too tall and places itself with its own scroll window (M_DrawDevMenu).
 // This budgets the menuitem ROWS only: a header drawn ABOVE currentMenu->y
