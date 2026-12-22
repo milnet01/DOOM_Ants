@@ -493,6 +493,8 @@ void F_CastTicker (void)
 	else
 	    caststate=&states[mobjinfo[castorder[castnum].type].missilestate];
 	castonmelee ^= 1;
+	// No such attack: use the other one. castonmelee has just been flipped,
+	// so it now names the attack that was not tried above.
 	if (caststate == &states[S_NULL])
 	{
 	    if (castonmelee)
@@ -504,6 +506,8 @@ void F_CastTicker (void)
 	}
     }
 	
+    // Go back to walking once the attack's states have run back to the see
+    // state, or at CAST_ATTACKEND if they have not by then.
     if (stopattack
 	|| (castattacking
 	    && (castframes == CAST_ATTACKEND
