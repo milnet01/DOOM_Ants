@@ -21,7 +21,7 @@
 //          facing term, the point lights' ndl term and DOOM-0103's highlight (ndh, one
 //          in each block), and every surf call sits inside #ifndef SINGLE_TARGET, so the
 //          weapon overlay build has none.
-// INV-4 and INV-6 scrape the shader source by name, never by line position.
+// INV-4, INV-6 and INV-7 scrape the shader source by name, never by line position.
 //
 // Build/run: `make test` (from linuxdoom-1.10/).
 #include "../surface_derive.h"

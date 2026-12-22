@@ -112,7 +112,8 @@ int main()
         check(scrape_call_pos(src, "R_StepFrac") != std::string::npos,
               "3: r_draw.c steps down the column with R_StepFrac");
         check(scrape_count(src, std::regex("&\\s*127\\s*\\]")) == 0,
-              "3: r_draw.c no longer masks a column read with &127");    }
+              "3: r_draw.c no longer masks a column read with &127");
+    }
 
     // ---- 4: the power-of-two mask path steps as R_StepFrac does --------------
     {
