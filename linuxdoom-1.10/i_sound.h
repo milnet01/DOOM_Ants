@@ -52,14 +52,15 @@ void I_ShutdownSound(void);
 //  SFX I/O
 //
 
-// Initialize channels?
+// Gives the mixer enough channels for every sound S_StartSound may play.
 void I_SetChannels();
 
 // Get raw data lump index for sound descriptor.
 int I_GetSfxLumpNum (sfxinfo_t* sfxinfo );
 
 
-// Starts a sound in a particular sound channel.
+// Starts a sound on a free mixer channel. Returns a handle that names this
+// use of the channel (snd_handle.h), or -1 if nothing was started.
 int
 I_StartSound
 ( int		id,
@@ -69,16 +70,16 @@ I_StartSound
   int		priority );
 
 
-// Stops a sound channel.
+// Stops the sound the handle names; does nothing once that sound has ended.
 void I_StopSound(int handle);
 
 // Called by S_*() functions
-//  to see if a channel is still playing.
+//  to see if the handle's sound is still playing.
 // Returns 0 if no longer playing, 1 if playing.
 int I_SoundIsPlaying(int handle);
 
-// Updates the volume, separation,
-//  and pitch of a sound channel.
+// Updates the volume and separation of the handle's sound.
+//  pitch is ignored.
 void
 I_UpdateSoundParams
 ( int		handle,
@@ -100,16 +101,15 @@ void I_ResumeSong(int handle);
 // Registers a song handle to song data.
 int I_RegisterSong(void *data, int length);
 // Called by anything that wishes to start music.
-//  plays a song, and when the song is done,
-//  starts playing it again in an endless loop.
-// Horrible thing to do, considering.
+//  plays a registered song, over and over if
+//  looping is non-zero, else once.
 void
 I_PlaySong
 ( int		handle,
   int		looping );
-// Stops a song over 3 seconds.
+// Stops the music at once, whatever the handle.
 void I_StopSong(int handle);
-// See above (register), then think backwards
+// Frees the song I_RegisterSong loaded for the handle.
 void I_UnRegisterSong(int handle);
 // Non-zero if the given song is actually playing; S_StartMusicInfo uses it to
 // confirm a start took hold.
