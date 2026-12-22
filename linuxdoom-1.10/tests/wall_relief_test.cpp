@@ -14,7 +14,8 @@
 #endif
 
 #include "../wall_relief.h"
-#include "scrape_util.h"   // brings check() and check_summary() (check_util.h)
+#include "check_util.h"
+#include "scrape_util.h"
 
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-2f; }
 
