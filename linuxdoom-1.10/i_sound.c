@@ -76,8 +76,8 @@ char*	sndserver_filename = "./sndserver ";
 #define SFXRATE			11025	// Hz (DOOM sound-lump source rate)
 
 // DOOM-0047/0156: effects play through SDL2_mixer as chunks on the SAME device as
-// the music (the Chocolate-Doom approach); the old hand-rolled software mixer has
-// been removed. Each sound's raw 8-bit lump is read from the WAD, and S16-stereo chunks
+// the music (the Chocolate-Doom approach).
+// Each sound's raw 8-bit lump is read from the WAD, and S16-stereo chunks
 // are built LAZILY per pitch bucket, so repeated sounds keep DOOM's subtle pitch
 // variation (DOOM-0156) without pre-expanding every pitch of every sound. Playback
 // is Mix_PlayChannel + Mix_SetPanning.

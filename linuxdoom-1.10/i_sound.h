@@ -40,7 +40,7 @@ extern char* sndserver_filename;
 // Init at program start...
 void I_InitSound();
 
-// ... update sound buffer and audio device at runtime...
+// ... called at runtime; both do nothing, as SDL2_mixer mixes on its own thread.
 void I_UpdateSound(void);
 void I_SubmitSound(void);
 

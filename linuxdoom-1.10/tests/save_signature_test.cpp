@@ -80,9 +80,8 @@ int main()
     check(id({224, 320, 128, 8}) != id({224, 272, 128, 8}),
           "the C and C++ views of player_t give different ids");
 
-    // DOOM-0675: the signature now measures nine structs, not four values, so
-    // the count is part of the layout too. A struct added at the end with a
-    // size of zero bytes is not realistic, but a list that grows must not
+    // DOOM-0675: how many sizes the signature measures is part of the layout
+    // too. A struct added at the end with a size of zero bytes is not realistic, but a list that grows must not
     // collide with the shorter one.
     check(id({kMobj, kPlayer, kCeiling, kPtr, 0}) != id({kMobj, kPlayer, kCeiling, kPtr}),
           "a longer list of sizes gives a different id");

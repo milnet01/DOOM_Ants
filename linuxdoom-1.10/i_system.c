@@ -232,7 +232,7 @@ void I_WaitVBL(int count)
 #ifdef SUN
     sleep(0);
 #else
-    I_Sleep (count * 1000 / 70);	// DOOM-0675: 105 tics is 1.5 s
+    I_Sleep (count * 1000 / 70);	// DOOM-0675: count is in 1/70 s, so 105 is 1.5 s
 #endif
 #endif
 }
