@@ -134,8 +134,8 @@ AppImage toolchain (auto-fetched), `zip`, and an authenticated `gh`.
 > takes over the display.
 >
 > **When an asset turns out wrong, replace it — do not re-tag.** `release.sh`
-> refuses a second `--publish` of an existing tag, and the tag is not the thing
-> that is wrong. Check the tag out (`git checkout <tag>`), rebuild with
+> refuses to `--publish` a version whose GitHub release already exists, and the
+> tag is not the thing that is wrong. Check the tag out (`git checkout <tag>`), rebuild with
 > `--rebuild`, then
 > `gh release upload <tag> --repo <owner>/<repo> --clobber <assets>`, leaving the
 > tag where it is. This is the one sanctioned exception to "don't tag or upload
