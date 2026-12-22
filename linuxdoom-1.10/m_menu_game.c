@@ -124,7 +124,7 @@ menuitem_t GameSelectMenu[]=
 menu_t  GameSelectDef =
 {
     gs_end,
-    &MainDef,           // Back/Esc falls out to the main menu (or closes at boot)
+    &MainDef,           // Back returns to the main menu; Esc closes the menu
     GameSelectMenu,
     M_DrawGameSelect,
     100,80,

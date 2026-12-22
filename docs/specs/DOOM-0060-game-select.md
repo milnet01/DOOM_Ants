@@ -346,7 +346,7 @@ and the exec-path fallback — `readlink`/`GetModuleFileNameA`, else `myargv[0]`
 - **i_system.c** — the Windows pre-relaunch teardown reuses the `I_Quit` **body**
   (i_system.c:140–148, incl. its leading `D_QuitNetGame`) minus the final `exit(0)`;
   factor that body out into a shared helper so `D_RelaunchWithIwad` and `I_Quit` don't
-  duplicate it. POSIX needs only `M_SaveDefaults` (no A/V teardown). No new shutdown
+  duplicate it. POSIX needs no A/V teardown (Step 3 lists its calls). No new shutdown
   code needed.
 - **No shader, WAD, or renderer-backend changes.**
 

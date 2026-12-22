@@ -476,8 +476,8 @@ void M_DevBack(int choice)
 // same way the crisp renderer does: a window derived from itemOn alone, no
 // M_Responder change (INV-4). The generic HUD-safe shift assumes every row is
 // drawn and would push the top of a list this long off-screen, so the placement
-// is taken over here instead -- writing currentMenu->y is safe because M_Drawer
-// restores it after this routine returns, and it means the skull M_Drawer draws
+// is taken over here instead -- writing currentMenu->y is safe because M_DrawClassicMenu
+// restores it after this routine returns, and it means the skull M_DrawClassicMenu draws
 // afterwards lands on the right row for free.
 void M_DrawDevMenu(void)
 {
@@ -490,7 +490,7 @@ void M_DrawDevMenu(void)
     M_ScrollWindow(maxRows, dev_end, itemOn, &winRows, &scrollTop, &arrowRoom);
 
     // Bias y by the scrolled-past rows so row i draws at its window slot, and
-    // leave it biased: M_Drawer's skull reads the same field.
+    // leave it biased: M_DrawClassicMenu's skull reads the same field.
     DeveloperDef.y = top - scrollTop * LINEHEIGHT;
 
     for (v = 0 ; v < winRows ; v++)

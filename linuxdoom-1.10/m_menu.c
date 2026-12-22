@@ -165,7 +165,7 @@ enum
     main_end
 } main_e;
 
-// A row's name is the graphic lump the generic loop in M_Drawer draws for it,
+// A row's name is the graphic lump the generic loop in M_DrawClassicMenu draws for it,
 // or "" when the menu's own routine draws the row. The main menu draws every row
 // as text (M_DrawMainMenu, mainLabels[]), so no row names a lump.
 menuitem_t MainMenu[]=
@@ -1627,7 +1627,7 @@ static int M_MenuIsCrisp(void)
 // classic menu element -- the generic patch rows, the M_Draw* routine's
 // M_WriteText / M_DrawThermo output, and the skull -- derives its Y from
 // currentMenu->y, so a single bias on that field slides the whole menu up as a
-// unit (M_Drawer applies it, then restores). This returns how far up to bias.
+// unit (M_DrawClassicMenu applies it, then restores). This returns how far up to bias.
 //
 // A status==2 item draws its slider on the row BELOW its label (M_DrawThermo
 // at LINEHEIGHT*(idx+1)), so it occupies two rows; the budget counts that
@@ -1680,8 +1680,7 @@ static void M_DrawMessage(void)
     y = 100 - M_StringHeight(messageString)/2;
     while(*(messageString+start))
     {
-	// One line: up to the next '\n' or the end, cut to fit string[] (the
-	// About text's longest line is already 39 characters).
+	// One line: up to the next '\n' or the end, cut to fit string[].
 	size_t	len = strcspn(messageString+start, "\n");
 	size_t	n = len < sizeof(string)-1 ? len : sizeof(string)-1;
 

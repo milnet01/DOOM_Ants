@@ -249,7 +249,8 @@ void M_DrawSave(void)
 }
 
 //
-// M_Responder calls this when user is finished
+// Saves to the slot: M_SaveStringKey calls this when the user has typed a
+// description, M_QuickSaveResponse when a quick save is confirmed.
 //
 void M_DoSave(int slot)
 {

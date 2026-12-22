@@ -452,8 +452,8 @@ void M_ChangeRtQuality(int choice)
 }
 
 //
-// DOOM-0206 (L3): Back row on the Video menu — return to Options (Esc does the same via
-// the classic prevMenu path).
+// DOOM-0206 (L3): Back row on the Video menu — return to Options (Backspace does the
+// same via prevMenu).
 //
 void M_VideoBack(int choice)
 {
