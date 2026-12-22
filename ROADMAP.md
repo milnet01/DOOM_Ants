@@ -14257,7 +14257,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0779] **Full review 2 batch 25: false comments and docs in the menus, HUD, automap and intermission.**
+- ✅ [DOOM-0779] **Full review 2 batch 25: false comments and docs in the menus, HUD, automap and intermission.**
   Review type: Debt, Codebase.
   Batch 25 of 42. 21 findings. Cheap and safe; before refactors move the code.
     - m_menu_video.c:309 — The skipping is done in `M_MenuKey` (m_menu.c:1329/1339), a static function. `M_Resp…
@@ -14277,6 +14277,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (7): DOOM-0060-game-select.md:57, m_menu_dev.c:475, m_menu.c:1629, hu_stuff.c:836, hu_lib.c:136, hu_stuff.c:476, f_finale.c:703
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 25, local only).
+  Resolved 2026-12-22: all 21 findings fixed, none dismissed. Comments
+  and one spec (DOOM-0060) only, except R472, which deletes a duplicate
+  declaration in WI_End; the compiled code is identical. The sweep
+  corrected ten sibling comments (b1a3065). Gate: full build with no
+  warnings, make test, Windows syntax check. Faults found next door are
+  DOOM-0822.
   **Layman:** Comments and documents in the menus, HUD, automap and intermission that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
