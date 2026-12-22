@@ -21,7 +21,7 @@
 //
 // A call whose result is discarded is caught too: verdict_refuses holds that
 // each reader's bounds call is the negated test of an if whose branch refuses
-// (INV-3 holds the same for LevelBspIsTree's I_Error). The unit tests hold the
+// (INV-3 (F-C) holds the same for LevelBspIsTree's I_Error). The unit tests hold the
 // decision; this holds that the decision is consulted and obeyed.
 //
 // It also holds DOOM-0432's wiring clauses (INV-3, INV-4's wiring half, INV-6
