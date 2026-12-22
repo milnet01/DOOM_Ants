@@ -574,9 +574,9 @@ I_InitSound()
   // demand per pitch (I_BuildPitched) and played via Mix_PlayChannel (see
   // I_StartSound), on the same device as the music -- the fix for near-silent
   // effects on Windows.
-  fprintf( stderr, "I_InitSound: ");
   if (sound_ok)
   {
+    fprintf( stderr, "I_InitSound: ");
     for (i=1 ; i<NUMSFX ; i++)
     {
       if (!S_sfx[i].link)
@@ -585,10 +585,10 @@ I_InitSound()
       // looks a sound up by id, not through this pointer.
       S_sfx[i].data = (void*) &sfx_snd[i];
     }
-  }
-  fprintf( stderr, " pre-cached all sound data\n");
+    fprintf( stderr, " pre-cached all sound data\n");
 
-  fprintf(stderr, "I_InitSound: sound module ready\n");
+    fprintf(stderr, "I_InitSound: sound module ready\n");
+  }
 
 #endif
 }
