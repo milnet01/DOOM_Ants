@@ -215,7 +215,7 @@ Z_Malloc
     // scan through the block list,
     // looking for the first free block
     // of sufficient size,
-    // throwing out any purgable blocks along the way.
+    // throwing out any purgeable blocks along the way.
 
     // account for size of block header
     size += sizeof(memblock_t);
@@ -291,7 +291,7 @@ Z_Malloc
     else
     {
 	if (tag >= PU_PURGELEVEL)
-	    I_Error ("Z_Malloc: an owner is required for purgable blocks");
+	    I_Error ("Z_Malloc: an owner is required for purgeable blocks");
 
 	// mark as in use, but unowned	
 	base->user = (void **)2;		
@@ -382,7 +382,7 @@ Z_ChangeTag2
 	I_Error ("Z_ChangeTag: freed a pointer without ZONEID");
 
     if (tag >= PU_PURGELEVEL && !Z_HasUser (block))
-	I_Error ("Z_ChangeTag: an owner is required for purgable blocks");
+	I_Error ("Z_ChangeTag: an owner is required for purgeable blocks");
 
     block->tag = tag;
 }

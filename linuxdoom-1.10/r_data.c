@@ -109,8 +109,8 @@ typedef struct
 //  the texture rectangle.
 typedef struct
 {
-    // Block origin (allways UL),
-    // which has allready accounted
+    // Block origin (always UL),
+    // which has already accounted
     // for the internal origin of the patch.
     int		originx;	
     int		originy;
@@ -350,7 +350,7 @@ void R_GenerateComposite (int texnum)
     }
 
     // Now that the texture has been built in column cache,
-    //  it is purgable from zone memory.
+    //  it is purgeable from zone memory.
     Z_ChangeTag (block, PU_CACHE);
 }
 
@@ -1234,7 +1234,7 @@ void R_PrecacheLevel (void)
     // Note that F_SKY1 is the name used to
     //  indicate a sky floor/ceiling as a flat,
     //  while the sky texture is stored like
-    //  a wall texture, with an episode dependend
+    //  a wall texture, with an episode dependent
     //  name.
     texturepresent[skytexture] = 1;
 	

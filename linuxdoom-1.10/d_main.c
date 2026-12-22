@@ -545,7 +545,7 @@ void D_DoomLoop (void)
 	D_LedgerFrameBegin ();	// DOOM-0502
 	ledgerTicMs = D_LedgerClockMs ();
 
-	// frame syncronous IO operations
+	// frame synchronous IO operations
 	I_StartFrame ();
 
 	// DOOM-0048: in single-player 3D, decouple the present rate from the 35 Hz
@@ -658,7 +658,7 @@ void D_AdvanceDemo (void)
 
 //
 // This cycles through the demo sequences.
-// FIXME - version dependend demo numbers?
+// FIXME - version dependent demo numbers?
 //
  void D_DoAdvanceDemo (void)
 {

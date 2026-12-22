@@ -96,7 +96,7 @@ void A_Fall (mobj_t *actor);
 
 //
 // ENEMY THINKING
-// Enemies are allways spawned
+// Enemies are always spawned
 // with target = NULL, threshold = 0
 // and lastlook at a random player
 // Most monsters are spawned unaware of all players,

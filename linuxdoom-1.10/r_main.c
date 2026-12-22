@@ -466,7 +466,7 @@ fixed_t R_ScaleFromGlobalAngle (angle_t visangle)
     anglea = ANG90 + (visangle-viewangle);
     angleb = ANG90 + (visangle-rw_normalangle);
 
-    // both sines are allways positive
+    // both sines are always positive
     sinea = finesine[anglea>>ANGLETOFINESHIFT];	
     sineb = finesine[angleb>>ANGLETOFINESHIFT];
     num = FixedMul(projection,sineb)<<detailshift;

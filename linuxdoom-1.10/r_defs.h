@@ -132,7 +132,7 @@ typedef	struct
     // list of mobjs in sector
     mobj_t*	thinglist;
 
-    // thinker_t for reversable actions
+    // thinker_t for reversible actions
     void*	specialdata;
 
     int			linecount;
@@ -216,7 +216,7 @@ typedef struct line_s
     // if == validcount, already checked
     int		validcount;
 
-    // thinker_t for reversable actions
+    // thinker_t for reversible actions
     void*	specialdata;		
 } line_t;
 

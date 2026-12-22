@@ -93,7 +93,7 @@ typedef struct
     short		datalength;
 
     // Info common to all nodes.
-    // Console is allways node 0.
+    // Console is always node 0.
     short		numnodes;
     // Flag: 1 = no duplication, 2-5 = dup for slow nets.
     short		ticdup;

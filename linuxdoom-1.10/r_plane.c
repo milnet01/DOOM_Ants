@@ -433,7 +433,7 @@ void R_DrawPlanes (void)
 	{
 	    dc_iscale = pspriteiscale>>detailshift;
 	    
-	    // Sky is allways drawn full bright,
+	    // Sky is always drawn full bright,
 	    //  i.e. colormaps[0] is used.
 	    // Because of this hack, sky is not affected
 	    //  by INVUL inverse mapping.

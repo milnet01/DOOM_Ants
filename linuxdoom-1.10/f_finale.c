@@ -112,7 +112,7 @@ void F_StartFinale (void)
     viewactive = false;
     automapactive = false;
 
-    // Okay - IWAD dependend stuff: the music, background flat and story text.
+    // Okay - IWAD dependent stuff: the music, background flat and story text.
     switch ( gamemode )
     {
 

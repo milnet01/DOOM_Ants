@@ -148,7 +148,7 @@ boolean P_CrossSubsector (int num)
     {
 	line = seg->linedef;
 
-	// allready checked other side?
+	// already checked other side?
 	if (line->validcount == validcount)
 	    continue;
 	

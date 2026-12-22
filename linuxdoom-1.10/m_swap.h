@@ -15,7 +15,7 @@
 // for more details.
 //
 // DESCRIPTION:
-//	Endianess handling, swapping 16bit and 32bit.
+//	Endianness handling, swapping 16bit and 32bit.
 //
 //-----------------------------------------------------------------------------
 
@@ -29,7 +29,7 @@
 #endif
 
 
-// Endianess handling.
+// Endianness handling.
 // WAD files are stored little endian.
 // SwapSHORT and SwapLONG are declared and defined on every host, so
 // m_swap_test can test them on a little-endian one. Their types are fixed

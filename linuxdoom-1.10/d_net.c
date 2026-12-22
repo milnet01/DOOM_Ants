@@ -18,7 +18,7 @@
 //
 // DESCRIPTION:
 //	DOOM Network game communication and protocol,
-//	all OS independend parts.
+//	all OS independent parts.
 //
 //-----------------------------------------------------------------------------
 
@@ -415,7 +415,7 @@ void NetUpdate (void)
 
 
     if (singletics)
-	return;         // singletic update is syncronous
+	return;         // singletic update is synchronous
     
     // send the packet to the other nodes
     for (i=0 ; i<doomcom->numnodes ; i++)
