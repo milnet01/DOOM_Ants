@@ -31,8 +31,7 @@ DEPFLAGS=-MMD -MP
 # `pkg-config --cflags sdl2 SDL2_mixer` (its pipewire/spa dependency chain), which
 # is nobody's decision and can change; the `windows` target replaces SDL_CFLAGS,
 # so without this line the cross-build would get neither.
-# -O2 measured 4.8% less user CPU on Classic than no -O flag (six timedemo runs of
-# the walkuse fixture, 16.791s -> 15.981s).
+# -O2 uses less CPU than no -O flag (measured on Classic, DOOM-0434).
 # -flto lets the compiler optimise across files: 1.5-3% fewer CPU cycles per
 # Classic timedemo (DOOM-0770). Its cost is a slower relink after a one-file change.
 OPTFLAGS=-O2 -fno-strict-aliasing -fno-strict-overflow -flto=auto
@@ -46,11 +45,11 @@ OPTFLAGS=-O2 -fno-strict-aliasing -fno-strict-overflow -flto=auto
 CSTD=-std=gnu11
 CXXSTD=-std=c++23
 DEFS=-DNORMALUNIX -DLINUX
-CFLAGS=-g $(OPTFLAGS) -Wall $(CSTD) $(DEFS) $(DEPFLAGS) $(SDL_CFLAGS) # -DUSEASM
-# C++23 for the Vulkan back-end (ADR 0001; bumped from C++17 2026-07-03 per the
-# latest-version dependency rule -- no caller changes needed). Same defines + SDL
-# include path. NB the Windows cross-build (target `windows`) inherits this flag;
-# its mingw g++ 13 accepts -std=c++23 and the back-end uses no C++23-only features.
+CFLAGS=-g $(OPTFLAGS) -Wall $(CSTD) $(DEFS) $(DEPFLAGS) $(SDL_CFLAGS)
+# C++23 for the Vulkan back-end (ADR 0001): the latest standard, per
+# docs/standards/dependencies.md. Same defines + SDL include path. The Windows
+# cross-build (target `windows`) inherits this flag, so a feature used here must
+# also compile in its mingw g++, which is older on the CI runner.
 CXXFLAGS=-g $(OPTFLAGS) -Wall $(CXXSTD) $(DEFS) $(DEPFLAGS) $(SDL_CFLAGS)
 # Link with mold when present (a faster drop-in linker) — native build only; the
 # Windows cross-target overrides LDFLAGS, so the mingw link is untouched (gcc
