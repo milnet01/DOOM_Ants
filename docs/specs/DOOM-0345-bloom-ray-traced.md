@@ -1,6 +1,6 @@
 # DOOM-0345 — Bloom on the ray-traced view: the tone-map split
 
-**Status:** spec draft (2026-08-12).
+**Status:** shipped 0.7.1 (2026-08-19).
 **Kind:** feature.
 **Source:** ROADMAP DOOM-0345 (`spec-split-2026-08-12`). Split out of the
 1496-line DOOM-0331 umbrella, which converged by cap at three cold-eyes loops

@@ -1,7 +1,8 @@
 <!-- ants-spec-format: 1 -->
 # DOOM-0103 — Let light gleam off surfaces: a specular lobe in both of Solid's views
 
-**Status:** accepted (2026-10-26).
+**Status:** accepted (2026-10-26). B1 to B6 are built and the user accepted the look; the
+review findings still open are on the roadmap item.
 **Kind:** feature.
 **Source:** ROADMAP DOOM-0103 (user request 2026-06-29; joint design with
 DOOM-0273 chosen by the user 2026-10-26, after the DOOM-0511 play-test).

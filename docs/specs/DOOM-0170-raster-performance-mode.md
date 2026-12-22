@@ -1,7 +1,6 @@
 # DOOM-0170 — Raster "performance mode" (RT-off lighting stack)
 
-**Status:** Reviewed — `/cold-eyes` loops 1–4 (see log), **polish-converged
-2026-07-09**. Implementation-ready pending user acceptance. Design contract for the
+**Status:** accepted (2026-07-09). L1 and L2 are built; L3 (scoped SSR) is not. Design contract for the
 ray-tracing-**off** raster renderer.
 **Depends on:** DOOM-0008 (Stage-1 raster 3D: mesh, materials, sprites, UI
 composite) shipped; DOOM-0009 (path tracer — the RT-**on** back-end) **in-progress**

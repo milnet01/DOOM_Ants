@@ -1,13 +1,8 @@
 # DOOM-0060 — Game-select menu: choose DOOM 1 or DOOM 2, switch without relaunching by hand
 
-**Status:** **implemented** 2026-07-04 (cold-eyes converged, 5 loops — see the
-[Cold-eyes loop log](#cold-eyes-loop-log)). Both decisions confirmed by the user;
-A2 landed as the **main-menu** variant ("Game Select" item), because the Options
-menu was full (10 rows already reach the screen bottom — an 11th would clip). Builds
-clean (0 warnings) Linux; `game_select_test` green; headless boot verified on both
-the both-games picker path and the explicit-`-iwad` skip path. **Awaiting user
-play-test** (the visual picker + the real relaunch into the other game) before ✅.
-**Roadmap:** DOOM-0060 (📋, `phase-1-build-modernise-share`). Stays 📋 until shipped.
+**Status:** shipped 0.4.0 (2026-07-16). A2 landed as the **main-menu** variant ("Game Select"
+item), because the Options menu was full.
+**Roadmap:** ✅ DOOM-0060.
 **Kind:** feature.
 **Depends on:** the existing `-iwad <file>` selector (d_main.c:702–724, already in
 the fork) and the classic menu system (m_menu.c). No dependency on the 3D/RT work.

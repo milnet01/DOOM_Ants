@@ -1,6 +1,6 @@
 # DOOM-0211 — Give Classic the Solid/Ultra menu look, drawn through SDL
 
-**Status:** Reviewed — `review-contract` loops 1–2 (see §13), stopped at the cap (2026-10-08). Not built.
+**Status:** shipped 0.7.4 (2026-10-08).
 **Kind:** feature.
 **Source:** ROADMAP DOOM-0211 (user request 2026-07-21; scope widened
 2026-07-26; restated 2026-10-08).

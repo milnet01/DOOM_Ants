@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # DOOM-0455 — Make invulnerability and the light-amp visor work in the 3D views
 
-**Status:** accepted (2026-10-24).
+**Status:** shipped 0.8.0 (2026-10-30).
 **Kind:** implement.
 **Source:** ROADMAP DOOM-0455 (`review-code` 2026-09-01, lane backend-seam,
 DOOM-0405 F1; split out 2026-09-21; visor design settled 2026-09-21 with the

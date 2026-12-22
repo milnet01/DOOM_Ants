@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # DOOM-0273 — Give the original textures surface detail, made from the player's own WAD
 
-**Status:** accepted (2026-10-26).
+**Status:** shipped 0.8.0 (2026-10-30).
 **Kind:** feature.
 **Source:** ROADMAP DOOM-0273 (user request 2026-07-27, the Solid tier's
 definition in `CLAUDE.md` § Render tiers; joint design with DOOM-0103 chosen

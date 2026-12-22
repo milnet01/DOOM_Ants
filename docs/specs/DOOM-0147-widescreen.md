@@ -1,14 +1,8 @@
 # DOOM-0147 (Parts B & C) — Authentic widescreen for the classic renderer
 
-**Status:** Part B — **implemented** 2026-06-30 (commit `8fb4d66`; builds clean
-Linux + Windows; awaiting visual confirmation on a true-widescreen display — see
-Implementation notes). Part C — **cold-eyes converged** 2026-07-01 (3 loops; see the
-Part C cold-eyes loop log at the end of this doc), cleared for implementation; not
-yet implemented.
-**Roadmap:** DOOM-0147 (Part A shipped 16e076b). Part C, **once shipped**, completes
-DOOM-0147's 4:3-vs-widescreen aspect choice — the roadmap entry stays 🚧 until
-then. The static-screen side-gaps on true-widescreen displays are a **separate**
-open item, **DOOM-0151** — closing DOOM-0147 does not close it.
+**Status:** shipped 0.3.0 (2026-07-01): Part B in `8fb4d66`, Part C in `c6f5595`.
+**Roadmap:** ✅ DOOM-0147. The static-screen side-gaps on true-widescreen displays are a
+**separate** item, **DOOM-0151**.
 **Kind:** fix / enhancement.
 **Depends on:** DOOM-0027 (shipped) — reuses its `ORIGWIDTH`/`SCREENWIDTH`/`HIRES` split.
 
@@ -474,8 +468,7 @@ to citation-clean. Spec is cleared for implementation (house rule 14 satisfied).
 
 ## Part C — aspect toggle + fill-to-screen (persisted)
 
-**Status:** Part C — **cold-eyes converged** 2026-07-01 (3 loops; see the Part C
-cold-eyes loop log below), cleared for implementation; not yet implemented.
+**Status:** Part C shipped 0.3.0 (2026-07-01, `c6f5595`).
 **Depends on:** Part B (implemented `8fb4d66`) — reuses its runtime `SCREENWIDTH` /
 `WIDESCREENDELTA` and the `I_InitWidescreen` startup hook.
 

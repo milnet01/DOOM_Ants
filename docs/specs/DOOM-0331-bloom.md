@@ -1,6 +1,6 @@
 # DOOM-0331 — Bloom: the shared core and the rasterised view
 
-**Status:** spec draft (2026-08-12).
+**Status:** shipped 0.7.1 (2026-08-19).
 **Kind:** feature.
 **Source:** ROADMAP DOOM-0331 (`upstream-review-2026-08-05`, GZDoom
 `wadsrc/static/shaders/pp`). Scope calls taken with the user 2026-08-07 and
