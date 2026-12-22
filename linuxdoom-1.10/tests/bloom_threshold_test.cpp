@@ -72,7 +72,8 @@ static bool has(const std::string& hay, const char* needle)
     return hay.find(needle) != std::string::npos;
 }
 
-// Pull the float initialiser of `static const float <name> = <v>f;`.
+// Pull the float initialiser of `float <name> = <v>`, in C++ or GLSL. It takes the first
+// match, so pass comment-stripped text.
 static bool scalar(const std::string& src, const char* name, float* out)
 {
     std::string key = std::string("float ") + name;
