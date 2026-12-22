@@ -17,12 +17,17 @@
 //   5. DOOM-0157: with allowFaint (a sprite_glows collectible), a few-texel glow that
 //      the strict gate rejects self-illuminates FAINTLY in its own colour — but a
 //      genuinely dark tile still stays dark.
-//   6. DOOM-0642: a candle-sized tile casts nothing under the strict gate and casts
-//      light through the faint path.
-//   7. DOOM-0323: a glowing pickup whose glow stays under kBrightValue in every frame
+//   6. DOOM-0323: a glowing pickup whose glow stays under kBrightValue in every frame
 //      (the armour bonus) lights in its brighter frames and not its dimmest, so the
 //      pulse in its artwork survives.
-//   8. scripts/pbr_derive.py's four _EMIT_ constants equal the header's, so Ultra's
+//   7. DOOM-0642: a candle-sized tile casts nothing under the strict gate and casts
+//      light through the faint path.
+//   8. DOOM-0646: a listed wall the faint path leaves dark casts light when named dim;
+//      one that passes the usual test keeps its light.
+//   9. Colour is hue-agnostic: a green switch emits green.
+//  10. A sub-rect of an atlas is read through its stride and origin.
+//  11. A null pixel pointer or a zero-sized tile is REJECTED.
+//  12. scripts/pbr_derive.py's four _EMIT_ constants equal the header's, so Ultra's
 //      derived glow maps light the same tiles the engine does.
 //
 // Intensity/threshold *tuning* (how faint is "faint", the exact peak level) is an
@@ -140,7 +145,7 @@ int main()
     // --- 4b. A lone speck (below the region floor) is not a light -------------------
     {
         const int w = 64, h = 64;
-        auto tile = make_tile(w, h, PAL_BLACK, PAL_RED, 3);   // 3 < kEmitterMinBrightTexels(8)
+        auto tile = make_tile(w, h, PAL_BLACK, PAL_RED, 3);   // 3 < kEmitterMinBrightTexels
         float le[3] = { -1, -1, -1 };
         bool emitter = emis::derive_material_le(tile.data(), w, 0, 0, w, h, pal, le);
         check(!emitter, "lone speck (< min bright texels): REJECTED, not an emitter");
@@ -303,7 +308,7 @@ int main()
         check(!e3, "zero-height tile: REJECTED");
     }
 
-    // --- 8. The offline derive's copy of the gate ----------------------------------
+    // --- 12. The offline derive's copy of the gate ----------------------------------
     {
         const std::string py = scrape_read(DOOM_TESTS_ROOT "/../scripts/pbr_derive.py");
         const struct { const char* name; float want; } mirrored[] = {
