@@ -12,9 +12,11 @@
 //          height 255.
 //   INV-4  (traced half) In pathtrace.comp's surface-map branch the paletted colour
 //          is read at the UV surfParallaxUV returned, not at the raw hit UV.
+//   INV-4  (raster half) mesh.frag reads the paletted colour at surfOffsetUV's UV.
+//   INV-5  (surface_detail 0 changes no frame) has no check here: it compares
+//          rendered frames, so the spec holds it by manual capture.
 //   INV-6  Every surf helper call in pathtrace.comp sits where usePBR is 0, so an HD
 //          material never gets the derived map on top of its own.
-//   INV-4  (raster half) mesh.frag reads the paletted colour at surfOffsetUV's UV.
 //   INV-7  In mesh.frag the derived normal (shadeN) is read only by the flashlight's
 //          facing term, the point lights' ndl term and DOOM-0103's highlight (ndh, one
 //          in each block), and every surf call sits inside #ifndef SINGLE_TARGET, so the
@@ -389,6 +391,7 @@ int main()
             }
             if (line.find("shadeN") != std::string::npos) {
                 // readSurface takes shadeN inout only to bend it; its body writes and never reads it.
+                // The double spaces below match mesh.frag's alignment on purpose.
                 const bool def = line.find("shadeN  =") != std::string::npos
                               || line.find("vec3  shadeN") != std::string::npos
                               || line.find("inout vec3 shadeN") != std::string::npos
