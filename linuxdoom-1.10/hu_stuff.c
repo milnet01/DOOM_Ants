@@ -890,7 +890,7 @@ boolean HU_Responder(event_t *ev)
 	    
 	    // An Enter first ends any line this player was part-way through, so
 	    // receivers show it on its own and the macro starts a fresh line.
-	    HU_queueChatChar(KEY_ENTER); // DEBUG!!!
+	    HU_queueChatChar(KEY_ENTER);
 	    
 	    // send the macro message
 	    while (*macromessage)
@@ -916,11 +916,7 @@ boolean HU_Responder(event_t *ev)
 	    eatkey = HUlib_keyInIText(&w_chat, c);
 	    if (eatkey)
 	    {
-		// static unsigned char buf[20]; // DEBUG
 		HU_queueChatChar(c);
-		
-		// sprintf(buf, "KEY: %d => %d", ev->data1, c);
-		//      plr->message = buf;
 	    }
 	    if (c == KEY_ENTER)
 	    {
