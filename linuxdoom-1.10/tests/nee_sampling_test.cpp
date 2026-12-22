@@ -248,10 +248,9 @@ static void check_omni_start()
     }
 }
 
-// DOOM-0377. Why this exists: the shader drew u over the whole [0,1), searched only
-// the static prefix and divided by the full-set pdf, so every u above the prefix's
-// last cdf value clamped to the last static emitter and that emitter was counted
-// extra: the estimate was biased high on any frame with a glowing sprite.
+// DOOM-0377: the static draw keeps u within the static prefix's cdf and divides by the
+// prefix's share. Otherwise the sprite lights' part of [0,1) lands on the last static
+// emitter and biases the estimate high.
 //
 // The grid integrations' tighter check. A light whose u01 interval is pdfSel wide holds
 // N * pdfSel of the N grid midpoints, give or take one (a float step moves an edge by a
@@ -636,11 +635,11 @@ int main()
     std::printf("- static prefix renormalised (DOOM-0377)\n");
     {
         const std::vector<double> g = { 10.0, 20.0, 30.0 };
-        // static {1,2,3} then one sprite light {4}: P_omni = 0.4. RED under today's draw
-        // (it counts the last static emitter extra: 100 instead of 60).
+        // static {1,2,3} then one sprite light {4}: P_omni = 0.4. A draw not renormalised
+        // to the prefix counts the last static emitter extra (100 instead of 60).
         check_static_prefix("static{1,2,3} + omni{4}", { 1.0f, 2.0f, 3.0f, 4.0f }, 3, g);
-        // no sprite light: the prefix is the whole table. A regression guard: green
-        // before and after the fix.
+        // no sprite light: the prefix is the whole table. A regression guard:
+        // renormalising changes nothing here.
         check_static_prefix("static{1,2,3}, no omni (regression guard)", { 1.0f, 2.0f, 3.0f }, 3, g);
         // tiny static share: the over-count factor is huge here.
         check_static_prefix("static{1,1} + omni{998}", { 1.0f, 1.0f, 998.0f }, 2, { 5.0, 7.0 });
