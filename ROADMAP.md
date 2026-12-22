@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=821 -->
+<!-- ants-roadmap-id-high-water: DOOM=823 -->
 
 # Roadmap
 
@@ -14844,6 +14844,38 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   comments in g_game.c.
   **Layman:** If a future version changes how flickering fire lights are stored, an old save holding one could load wrongly instead of being refused with a message.
   Kind: fix.
+  Source: review.
+
+- 📋 [DOOM-0822] **Batch 25 next door: a held mouse button can answer the Quit prompt, and three smaller faults.**
+  Found while closing DOOM-0779, by reading; none has been run yet, so
+  reproduce each first. (1) M_EventToKey in m_menu.c makes the pad's select
+  act once per press, but a held left mouse button sends Enter again when
+  mousewait runs out and the mouse is still moving. M_Responder turns Enter
+  into 'y' at a yes/no prompt, so holding the button on Quit Game can open
+  the prompt and answer it; End Game, Nightmare and the game switch take
+  the same path. Make the mouse buttons act on the press, as the pad does.
+  (2) F_BunnyScroll in f_finale.c copies its 320-wide scratch to
+  screens[0] with no WIDESCREENDELTA offset, so on a widescreen frame the
+  picture sits at the left edge while the THE END cards are centred.
+  (3) Classic with a reduced view: HU_Erase clears only the message, chat
+  and title lines, so HU_DrawFPS's digits and the ends of the secret popup
+  may stay on the border and pile up. (4) wi_stuff.c: SP_PAR is an unused
+  macro naming ST_TIME, which nothing defines, and one heading reads
+  SINGPLE-PLAYER.
+  **Layman:** Holding the mouse button on Quit Game while moving the mouse can quit without asking, and on a wide screen the rabbit ending picture sits at the left edge instead of the middle.
+  Kind: fix.
+  Source: review.
+
+- 📋 [DOOM-0823] **The Linux AppImage starts only on very new systems (glibc 2.43 or newer).**
+  Found by the README check of 2026-12-22, which read the released v0.8.0
+  AppImage: the program needs glibc 2.43 (sqrtf and atan2f), because it was
+  built on this Tumbleweed machine. The README now states the limit.
+  Proposed: build the AppImage on an older base system, such as a container
+  of an older supported distribution, and have the release check fail when
+  the program needs a newer glibc than the chosen floor. The floor is the
+  user's decision.
+  **Layman:** The Linux download refuses to start on most Linux systems that are not brand new, because it was built on a very new one.
+  Kind: package.
   Source: review.
 
 ## 0.9.0 — What a player meets is correct
