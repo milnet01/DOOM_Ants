@@ -1,11 +1,10 @@
 # DOOM-0310 — Fog density and the fields (DOOM-0011 volumetrics, part 1 of 3)
 
-**Status:** **Extracted 2026-08-03 from `docs/specs/DOOM-0011-volumetric-lighting.md`
-§4.3/§4.3a–c.** Everything this part specifies is **shipped, and user-signed-off
-except DOOM-0300's drift speed** (Q31 — the 15× raise is measured but has never been judged
-in play). Shipped: L1, L1b, **L3's height pooling**, L1c, L1d, L1e, plus the
-DOOM-0276/0281/0292/0300 amendments **except the area-profile term of §4.1's σ, which is L4 and unbuilt** — this
-document exists to pin that term's placement before it is written.
+**Status:** shipped 0.6.0 (2026-08-05). Extracted from
+`docs/specs/DOOM-0011-volumetric-lighting.md` §4.3/§4.3a–c. Shipped: L1, L1b, **L3's height
+pooling**, L1c, L1d, L1e, L4 (the area-profile term of §4.1's σ), plus the
+DOOM-0276/0281/0292/0300 amendments. One look is still open: **DOOM-0300's drift speed** (Q31 —
+the 15× raise is measured but has never been judged in play).
 
 **"L3" is a shared label and this part owns only half of it.** The parent's L3 row covers
 *height pooling **and** torch shafts*; the pooling is this part's (§4.2) and the per-cell

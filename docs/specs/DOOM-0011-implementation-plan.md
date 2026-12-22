@@ -25,6 +25,8 @@ this plan implements it; every `§`/`INV`/`Q` reference points there.
 
 > ## ⚠ STATUS — READ BEFORE EXECUTING ANY TASK
 >
+> - **L1 to L4 have all shipped, L2b and L3b included; only L5 and L6 are left to build.** Where a
+>   bullet below calls one of the shipped layers the next work, it is a record of that day.
 > - **L1 and L1b are SHIPPED and user-play-tested** (`84e8b35..e7753b3`, `1345c92`). Their
 >   unchecked `- [ ]` boxes below are historical, not work outstanding. **Do not
 >   re-implement them.**
@@ -1860,7 +1862,7 @@ dark rooms — using only the existing static emitter slice.
   `kFogPoolHeight` = 112; roofed → `ro.z - kEyeAboveFloor` with `kFogIndoorPool` = 18. Both are
   per-frame constants, so the invariant holds. `kFogFloorFallback` was never added.
   **`fogHeightPool()` was NOT split out** — the shipped `fogDensity()` inlines the `exp()`. L4
-  Step 3 calls `fogHeightPool(...)`, so **L4 must extract it first**; it will not compile otherwise.
+  shipped without it, so do not extract it for Step 3 there.
 
 The superseded draft that stood here — one per-pixel floor reference derived from the primary
 hit, plus a `kFogFloorFallback` const — has been **deleted rather than kept as history**, because
@@ -2108,6 +2110,9 @@ heights and is never revisited (spec §4.4's 2026-08-02 amendment; INV-14).
 
 ## Task L4 — Area profiles + colour: goo tint, hell haze, medium tint
 
+> **SHIPPED 2026-08-03 (`a63f16e`), built from DOOM-0310 §4.1 and not from the snippets below.**
+> `fogHeightPool()` does not exist, so nothing below that calls it is to be built.
+>
 > ⚠ **THREE STEPS BELOW ARE STALE — checked against HEAD 2026-08-03. The contract is now
 > [`DOOM-0310-fog-density-fields.md`](DOOM-0310-fog-density-fields.md); where the two
 > disagree, DOOM-0310 wins.** This task was written before L1e and before the 2026-08-03 tint
@@ -2629,7 +2634,7 @@ The rest:
 labelled *tune-on-hardware* (a spec requirement, not a TODO). **Seven shader helpers are new
 functions this plan authors**, not existing interfaces: `wisp` (L1c Step 3), `worldToSeepUV`
 (L1d Step 3), `sunRayMissesGeometry` (L2 Step 1), `fogHeightPool` (specified at L3 Step 1 but
-**not** shipped when that step landed early — L4 Step 3 must extract it), `emitterCentroid`
+never shipped; L4 was built without it), `emitterCentroid`
 and `emitterLe` (L3 Step 2), and `fetchFog` (L5 Step 1, alongside renaming the shipped
 the shipped `fetchFogBilinear` to `fetchFogBilinearPlain` — **both shipped 2026-07-27**). What
 already exists is the *pattern* each is built
