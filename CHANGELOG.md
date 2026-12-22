@@ -75,10 +75,6 @@ All notable changes to DOOM_Ants are documented here. The format follows
 - **Ultra's hex floors (FLOOR4_8, FLOOR5_1, FLOOR5_2) are real bevelled tiles that each catch the light differently, with grime in the gaps.** (DOOM-0543)
   Floor tiles look like separate worn slabs that catch the light one by one, as in the reference video.
 
-- **Bloom in the ray-traced views, so bright lights and glowing things read as bright.** (DOOM-0345)
-
-- **Bloom in the rasterised views too, with a menu setting.** (DOOM-0331)
-
 - **Developer builds only: a bot that plays the game and records demo runs that look like real play.** (DOOM-0529)
 
 - **In Ultra, the blue processor wall (COMPTILE) has real depth, so it holds up from every angle.** (DOOM-0541)
@@ -1366,6 +1362,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
   `actions/checkout` was pinned to the mutable `v7` tag, which can be repointed at any commit; it is now pinned to the commit `v7.0.1` resolves to, with the version in a trailing comment. The workflow had no `permissions:` block, so it inherited the repository default — it now declares `contents: read`, which is all either job needs. Both checkouts set `persist-credentials: false`, since neither job pushes. zizmor goes from 7 findings to 0.
 
 ## [0.7.1] - 2026-08-19
+
+### Added
+
+- **Bloom in the ray-traced views, so bright lights and glowing things read as bright.** (DOOM-0345)
+
+- **Bloom in the rasterised views too, with a menu setting.** (DOOM-0331)
 
 ### Fixed
 
