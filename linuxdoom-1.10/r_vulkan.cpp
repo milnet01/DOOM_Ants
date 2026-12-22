@@ -1369,7 +1369,7 @@ struct VulkanState
     VkDeviceMemory lightMem    = VK_NULL_HANDLE;
     void*          lightMapped = nullptr;
     std::vector<rb_probe_t> subCentroid;         // per-subsector centroid (light facing)
-    std::vector<int32_t>    subSecSector;        // per-subsector sector (raster light clusters; empty = cull off)
+    std::vector<int32_t>    subSecSector;        // per-subsector sector (raster light clusters)
     // The static part, rebuilt by RebuildStaticLightGrid only when the static set changes
     // (it is camera- and frame-invariant), and copied into a slot only when that slot
     // holds an older generation.
@@ -2053,7 +2053,7 @@ bool PickPhysicalAndDevice()
     }
 
     // The feature chain, built tail first: each link goes in front of the last. The 1.2
-    // features are always there (Missing3DFeature returned false above without them); the
+    // features are always there (a device without them was refused above); the
     // rest follow the extensions pushed onto devExts.
     void* features = nullptr;
     auto link = [&features](auto& f) { f.pNext = features; features = &f; };
@@ -6156,7 +6156,7 @@ void CreatePipeline()
     ovStages[1].module = ovFrag;
     VkPipelineVertexInputStateCreateInfo ovVin = {};
     ovVin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    // The tint, melt and gamma pipelines below start from this one.
+    // Every full-screen pipeline below starts from this one.
     VkGraphicsPipelineCreateInfo ovPci = pci;
     ovPci.pStages = ovStages;
     ovPci.pVertexInputState = &ovVin;        // vertexless
@@ -6329,11 +6329,10 @@ void CreatePipeline()
     VkPipelineShaderStageCreateInfo coStages[2] = { ovStages[0], ovStages[1] };
     coStages[0].module = coVert;
     coStages[1].module = coFrag;
-    pci.pStages = coStages;
-    pci.pVertexInputState = &ovVin;         // vertexless
-    pci.pDepthStencilState = &skyDs;        // depth test + write off
-    pci.layout = g.compositePipeLayout;
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
+    VkGraphicsPipelineCreateInfo coPci = ovPci;
+    coPci.pStages = coStages;
+    coPci.layout = g.compositePipeLayout;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &coPci, nullptr,
                                     &g.compositePipeline), "vkCreateGraphicsPipelines(composite)");
 
     // DOOM-0170 L2b — the SSAO pass pipeline: reuses composite.vert (the same full-screen
@@ -6342,13 +6341,11 @@ void CreatePipeline()
     VkShaderModule ssaoFrag = MakeShader(ssao_frag_spv, ssao_frag_spv_len);
     VkPipelineShaderStageCreateInfo aoStages[2] = { coStages[0], coStages[1] };
     aoStages[1].module = ssaoFrag;
-    pci.pStages = aoStages;
-    pci.pVertexInputState = &ovVin;         // vertexless
-    pci.pDepthStencilState = &skyDs;        // depth test + write off
-    pci.pColorBlendState = &cb;             // single opaque attachment
-    pci.layout = g.aoPipeLayout;
-    pci.renderPass = g.aoPass;
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pci, nullptr,
+    VkGraphicsPipelineCreateInfo aoPci = ovPci;
+    aoPci.pStages = aoStages;
+    aoPci.layout = g.aoPipeLayout;
+    aoPci.renderPass = g.aoPass;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &aoPci, nullptr,
                                     &g.aoPipeline), "vkCreateGraphicsPipelines(ssao)");
     vkDestroyShaderModule(g.device, ssaoFrag, nullptr);
 
@@ -8451,7 +8448,7 @@ int rb_rtdebug = 6;
 // DOOM-0135: "Debug Views" menu toggle. When 0 (default) the `~` key is a plain
 // ray-tracing on/off switch (rb_rtdebug 6<->0); when 1 it cycles the full set of
 // path-tracer diagnostic views (1-4) as before. Persisted via m_misc.c
-// ("rt_debug_views"); read only by the i_video.c `~` handler + the menu.
+// ("rt_debug_views").
 int rb_rtdebug_menu = 0;
 
 // The traced view's render resolution as a percent of the display; see rb_upscaler.
