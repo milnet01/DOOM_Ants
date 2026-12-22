@@ -33,14 +33,13 @@
 #include "m_argv.h"
 #include "p_local.h"     // P_ForgetPlayerTargets, dev_freezemonsters
 #include "r_backend.h"
+#include "rb_vulkan.h"   // rb_rtdebug, rb_rtdebug_menu
 #include "st_stuff.h"    // ST_Y: the band the Classic draw scrolls in
 
 #include "m_menu.h"
 #include "m_menu_local.h"
 
 extern int rb_devshot;                  // r_vulkan.cpp (screenshot request, in frames)
-extern int rb_rtdebug;			// r_vulkan.cpp: RT view/debug mode (6 = RT on, 0 = off)
-extern int rb_rtdebug_menu;		// DOOM-0135 Debug Views toggle
 
 //
 // DEVELOPER MENU (DOOM-0294): the testing instrument.

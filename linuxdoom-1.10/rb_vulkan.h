@@ -105,6 +105,10 @@ enum
 };
 extern int rb_lightlab;    // LAB_* bits; read only under -lightlab
 
+extern int rb_rtdebug;     // the path tracer's view: 0 = off (raster), 6 = denoised, 1-4 diagnostics
+extern int rb_rtdebug_menu;   // DOOM-0135: 1 = the `~` key cycles the diagnostic views
+extern int rb_renderscale; // the traced view's render size, percent of the display
+
 #ifdef __cplusplus
 }
 #endif

@@ -432,9 +432,6 @@ static rendermode_t RB_BestAvailableAtOrBelow(rendermode_t want)
 // tracer, so its rb_rtdebug is left alone.
 static void RB_ApplyRtMode(void)
 {
-    extern int rb_rtdebug;          // r_vulkan.cpp
-    extern int rb_rtdebug_menu;     // r_vulkan.cpp (DOOM-0135)
-
     if (!rb_rtdebug_menu && rendermode != RB_CLASSIC)
         rb_rtdebug = GfxRtView(rt_mode);
 }
@@ -459,14 +456,12 @@ void RB_ToggleRtMode(void)
 
 static gfx_settings_t RB_GfxCurrent(void)
 {
-    extern int rb_renderscale;      // r_vulkan.cpp
     gfx_settings_t s = { rt_mode, rt_shadows, rt_ao, rt_quality, rb_renderscale };
     return s;
 }
 
 void RB_ApplyGfxPreset(int preset)
 {
-    extern int rb_renderscale;      // r_vulkan.cpp
     gfx_settings_t s = RB_GfxCurrent();
 
     GfxApplyPreset(&s, preset, RB_RtCapable());
@@ -495,8 +490,6 @@ static int RB_ViewIsValid(int v)
 // (INV-6) and apply it, then let -rtview pin the view over it.
 static void RB_ApplyTierRt(void)
 {
-    extern int rb_rtdebug;          // r_vulkan.cpp
-
     // Debug Views (rb_rtdebug_menu) guards this rt_mode view only, never the -rtview
     // pin below: it is persisted, so a config left with it on would make -rtview a no-op.
     RB_SetRtMode(rt_mode);
@@ -547,7 +540,6 @@ void RB_Init(void)
     // hand-edited config that picks 5 or an out-of-range value snaps to 6 (the
     // denoised SVGF view, also the default for a fresh config).
     {
-        extern int rb_rtdebug;          // r_vulkan.cpp
         if (!RB_ViewIsValid(rb_rtdebug))
             rb_rtdebug = 6;
     }

@@ -1463,22 +1463,6 @@ VkShaderModule MakeShader(const unsigned char* code, unsigned len);
 // pipeline swaps into, so the toggle does nothing there.
 extern "C" { int rb_wireframe = 0; }
 
-// Path-tracer debug view (DOOM-0009), cycled by the `~` key:
-// 0 = off (normal raster/overlay present), 1 = ray-traced intersection/normal
-// visualization, 2 = white-furnace energy check, 3 = textured/sector-lit surface
-// (build step 3a), 4 = NEE direct lighting with ray-traced shadows (build step
-// 3c). Only acts when the GPU has RT and a TLAS exists (in-level); harmless
-// otherwise. C linkage for i_video.c.
-// DOOM-0116: persisted via m_misc.c ("rt_view"); defaults to 6 (denoised SVGF) so
-// Ultra shows the path-traced view on first run. Loaded value clamped in RB_Init.
-extern "C" { int rb_rtdebug = 6; }
-
-// DOOM-0135: "Debug Views" menu toggle. When 0 (default) the `~` key is a plain
-// ray-tracing on/off switch (rb_rtdebug 6<->0); when 1 it cycles the full set of
-// path-tracer diagnostic views (1-4) as before. Persisted via m_misc.c
-// ("rt_debug_views"); read only by the i_video.c `~` handler + the menu. C linkage.
-extern "C" { int rb_rtdebug_menu = 0; }
-
 // Player flashlight / headlamp (DOOM-0044). Toggled by the player (keyboard F or
 // gamepad L1, edge-detected in i_video.c) and persisted by m_misc.c. A spotlight
 // at the eye aimed along the view: in Ultra the path tracer casts its ray-traced
@@ -1493,7 +1477,8 @@ extern "C" { int rb_flashlight = 0; }
 // later phases on the same contract). rb_renderscale: the path tracer's render
 // resolution as a percent of the display (100/75/67/50); only takes effect with an
 // upscaler active and on the mode-6 denoised path. C linkage for the C menu/config.
-extern "C" { int rb_upscaler = 1; int rb_renderscale = 50; int rb_exposure = 10; int rb_sharpness = 0; }   // DOOM-0090: TAAU @ 50% default
+// rb_renderscale is defined beside rb_lightlab, where rb_vulkan.h can check it.
+extern "C" { int rb_upscaler = 1; int rb_exposure = 10; int rb_sharpness = 0; }   // DOOM-0090: TAAU @ 50% default
 // DOOM-0596: the Render Scale row's Dynamic choice (config key render_scale_dynamic).
 // On, the scale follows the measured GPU time (DrsStep) and rb_renderscale is not read.
 extern "C" { int rb_drs = 1; }
@@ -8353,9 +8338,29 @@ static void EnsureHdMaterials()
 
 } // namespace
 
-// DOOM-0650: the light lab's LAB_* bits. Outside the anonymous namespace, because
-// rb_vulkan.h declares it at file scope for i_video.c.
+// The globals rb_vulkan.h declares for the C side. Outside the anonymous namespace, where
+// that header's declaration checks each one.
+// DOOM-0650: the light lab's LAB_* bits.
 int rb_lightlab = 0;
+
+// Path-tracer debug view (DOOM-0009), cycled by the `~` key:
+// 0 = off (normal raster/overlay present), 1 = ray-traced intersection/normal
+// visualization, 2 = white-furnace energy check, 3 = textured/sector-lit surface
+// (build step 3a), 4 = NEE direct lighting with ray-traced shadows (build step
+// 3c). Only acts when the GPU has RT and a TLAS exists (in-level); harmless
+// otherwise.
+// DOOM-0116: persisted via m_misc.c ("rt_view"); defaults to 6 (denoised SVGF) so
+// Ultra shows the path-traced view on first run. Loaded value clamped in RB_Init.
+int rb_rtdebug = 6;
+
+// DOOM-0135: "Debug Views" menu toggle. When 0 (default) the `~` key is a plain
+// ray-tracing on/off switch (rb_rtdebug 6<->0); when 1 it cycles the full set of
+// path-tracer diagnostic views (1-4) as before. Persisted via m_misc.c
+// ("rt_debug_views"); read only by the i_video.c `~` handler + the menu.
+int rb_rtdebug_menu = 0;
+
+// The traced view's render resolution as a percent of the display; see rb_upscaler.
+int rb_renderscale = 50;   // DOOM-0090: TAAU @ 50% default
 
 extern "C" void RB_Vulkan_TierChanged(void)
 {

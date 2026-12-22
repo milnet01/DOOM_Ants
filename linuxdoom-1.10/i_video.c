@@ -213,8 +213,6 @@ static void I_PostKeyEdge(boolean down, boolean* held, int doomkey)
 // (mode 5, headless verify, is skipped). No-op without RT.
 static void I_ToggleRtView(void)
 {
-    extern int rb_rtdebug;          // r_vulkan.cpp
-    extern int rb_rtdebug_menu;     // r_vulkan.cpp (DOOM-0135)
     if (rb_rtdebug_menu)
     {
 	rb_rtdebug++;
