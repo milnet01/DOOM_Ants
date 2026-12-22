@@ -1,20 +1,24 @@
 // config_bounds_test.cpp — DOOM-0383: what a hand-edited ~/.doomrc may say.
 //
-// Two decisions, both on the path from a line of that file to a global the
-// engine uses as an array index:
+// The decisions on the path from a line of that file to the global the engine
+// reads:
 //
 //   ConfigParseInt -- did the value parse at all? Vanilla ignored sscanf's
 //   return into an uninitialised `parm`, so a malformed line kept the previous
 //   line's number, or stack garbage on the first line of the file.
 //
-//   ConfigClamp -- is the value in range? Ten key_* settings index
+//   ConfigClamp -- is the value in range? The key_* settings index
 //   gamekeydown[NUMKEYS] every tic, mouseb_*/joyb_* index small arrays, and the
-//   two volumes reach an I_Error that refuses to start the game.
+//   volumes reach an I_Error that refuses to start the game.
+//
+//   ConfigUnquote -- strips the quotes off a string value.
 //
 // m_misc.c cannot be unit tested -- M_LoadDefaults wants a config file and the
 // whole globals table -- so the decisions it makes live in config_bounds.h and
-// are tested here, exactly as the other five *_bounds.h headers are. The
-// ranges M_LoadDefaults hands ConfigClamp are read from its own source.
+// are tested here, as the other *_bounds.h headers are. The ranges
+// M_LoadDefaults hands ConfigClamp are read from its own source. The graphics
+// preset and ray-tracing settings (gfx_settings.h) are tested in
+// gfx_settings_test.cpp.
 #include <cctype>
 #include <cstdio>
 #include <cstring>
