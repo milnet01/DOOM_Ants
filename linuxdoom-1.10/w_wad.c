@@ -183,19 +183,8 @@ ExtractFileBase
 // LUMP BASED ROUTINES.
 //
 
-//
-// W_AddFile
-// All files are optional, but at least one file must be
-//  found (PWAD, if all required lumps are present).
-// Files with a .wad extension are wadlink files
-//  with multiple lumps.
-// Other files are single lumps with the base filename
-//  for the lump name.
-//
-// If filename starts with a tilde, the file is handled
-//  specially to allow map reloads.
-// But: the reload feature is a fragile hack...
-
+// The ~ file W_Reload rereads: its first lump, and its name, which stays NULL
+// until W_AddFile registers one.
 int			reloadlump;
 char*			reloadname;
 // DOOM-0400: how many lumps the reload file contributed at startup. lumpinfo and
@@ -251,6 +240,19 @@ static void W_RefuseSecondReload (const char* filename)
 		 "both ask to be", reloadname, filename);
 }
 
+//
+// W_AddFile
+// All files are optional, but at least one file must be
+//  found (PWAD, if all required lumps are present).
+// Files with a .wad extension are wadlink files
+//  with multiple lumps.
+// Other files are single lumps with the base filename
+//  for the lump name.
+//
+// If filename starts with a tilde, the file is handled
+//  specially to allow map reloads.
+// But: the reload feature is a fragile hack...
+//
 void W_AddFile (char *filename)
 {
     wadinfo_t		header;
