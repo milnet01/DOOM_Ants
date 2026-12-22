@@ -31,8 +31,8 @@
 //     different curve than the shader draws them with.
 //   - DOOM-0785: r_mesh.h's copies of pt_common.glsl's fog constants. RB_SEEP_FALLOFF
 //     against kSeepFalloff, and RB_SEEP_DMAX against dMax: both are written as a
-//     number times the falloff, and the scrape reads that number. A mismatch stops a
-//     sealed room reading as sealed. RB_SUN_DIR_X/Y/Z against kSunDir: a mismatch
+//     number times the falloff; the scrape reads that number and checks the second
+//     factor by name. A mismatch stops a sealed room reading as sealed. RB_SUN_DIR_X/Y/Z against kSunDir: a mismatch
 //     points the sun's shafts and their shadows in different directions.
 //   - DOOM-0273 INV-10: the members of the RT push block (pathtrace.comp's PC
 //     against r_vulkan.cpp's RtPushConstants) end misc6, misc7 on both sides, and
@@ -281,6 +281,10 @@ int main()
         check(assigned(ptc, "dMax", &dmaxFactor), "dMax is still an assigned constant");
         define_is(mh, "RB_SEEP_FALLOFF", falloff, "kSeepFalloff");
         define_is(mh, "RB_SEEP_DMAX", dmaxFactor, "dMax, in falloffs,");
+        check(ptc.find("* kSeepFalloff;", ptc.find("float dMax")) < ptc.find(';', ptc.find("float dMax")),
+              "dMax is still a number times kSeepFalloff");
+        check(mh.find("* RB_SEEP_FALLOFF)", mh.find("define RB_SEEP_DMAX")) < mh.find('\n', mh.find("define RB_SEEP_DMAX")),
+              "RB_SEEP_DMAX is still a number times RB_SEEP_FALLOFF");
         const char* const kVec = "normalize(vec3(";
         const size_t at = ptc.find(kVec, ptc.find("kSunDir"));
         check(at != std::string::npos

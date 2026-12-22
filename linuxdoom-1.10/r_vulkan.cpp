@@ -14712,8 +14712,8 @@ extern "C" void RB_Vulkan_LedgerFacts(rl_facts_t* f)
     f->refresh_hz = g.refreshHz;
 }
 
-// RB_Vulkan_Shutdown's groups. Each runs on a drained device and leaves its handles stale:
-// Shutdown resets the whole state at its end.
+// RB_Vulkan_Shutdown's groups. Shutdown has already drained the device, if one was
+// made. Most handles are left stale: Shutdown resets the whole state at its end.
 
 // Path-tracer compute resources (DOOM-0009 build step 2c). RT-only.
 static void DestroyRtResources()

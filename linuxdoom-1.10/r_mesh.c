@@ -823,7 +823,7 @@ static rb_vertex_t cap_corner(const poly_t* p, int k, rb_vertex_t like)
 
 // Triangulate a carved cell as a fan at `height`, through `push` (push_tri or sky_push_tri).
 // up != 0 -> floor (normal +z, CCW from above); else ceiling (normal -z, reversed winding).
-// Every corner copies `like`, less its position, normal z and UVs.
+// Every corner copies `like`, less its position, its normal z and, on a flat, its UVs.
 static void emit_cap_fan(builder_t* bld, const poly_t* p, fixed_t height, int up, rb_vertex_t like,
                          void (*push)(builder_t*, rb_vertex_t, rb_vertex_t, rb_vertex_t))
 {
