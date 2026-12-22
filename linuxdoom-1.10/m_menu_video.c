@@ -306,11 +306,11 @@ int M_VideoRowHidden(int i)
     }
 }
 
-// A hidden row must be skipped by the cursor too, and M_Responder skips status -1
+// A hidden row must be skipped by the cursor too, and M_MenuKey skips status -1
 // rows (spacers), so a hidden row is given status -1. Every row that can hide is a
 // status 1 row when shown. A cursor left on a row that has just hidden (the `~` key
-// can hide them with the menu open) moves up to the nearest shown row. M_Responder
-// calls this before it reads a key, and the draw calls it too (DOOM-0676).
+// can hide them with the menu open) moves up to the nearest shown row. M_MenuKey
+// calls this before it acts on a key, and the draw calls it too (DOOM-0676).
 void M_VideoSyncRows(void)
 {
     int i;
