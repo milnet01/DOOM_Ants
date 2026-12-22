@@ -22,6 +22,8 @@
 //   7. DOOM-0323: a glowing pickup whose glow stays under kBrightValue in every frame
 //      (the armour bonus) lights in its brighter frames and not its dimmest, so the
 //      pulse in its artwork survives.
+//   8. scripts/pbr_derive.py's four _EMIT_ constants equal the header's, so Ultra's
+//      derived glow maps light the same tiles the engine does.
 //
 // Intensity/threshold *tuning* (how faint is "faint", the exact peak level) is an
 // on-HW dial; this test locks the STRUCTURE (who qualifies, and in what colour) that
@@ -30,10 +32,18 @@
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD or GPU needed.
 #include "../emissive_derive.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <cstdlib>
+#include <string>
 #include <vector>
+
+#ifndef DOOM_TESTS_ROOT
+#error "DOOM_TESTS_ROOT must be defined (the Makefile passes it)"
+#endif
 
 // A 256-entry linear-RGB palette with the handful of indices the tiles below use.
 // (derive_material_le takes an already-decoded palette, so no sRGB step here.)
@@ -291,6 +301,26 @@ int main()
         float le3[3] = { -1, -1, -1 };
         bool e3 = emis::derive_material_le(tile.data(), 64, 0, 0, 64, 0, pal, le3);
         check(!e3, "zero-height tile: REJECTED");
+    }
+
+    // --- 8. The offline derive's copy of the gate ----------------------------------
+    {
+        const std::string py = scrape_read(DOOM_TESTS_ROOT "/../scripts/pbr_derive.py");
+        const struct { const char* name; float want; } mirrored[] = {
+            { "_EMIT_PEAK",       emis::kEmitterPeakValue },
+            { "_EMIT_MIN_FRAC",   emis::kEmitterMinBrightFrac },
+            { "_EMIT_MIN_TEXELS", (float)emis::kEmitterMinBrightTexels },
+            { "_EMIT_BRIGHT",     emis::kBrightValue },
+        };
+        for (const auto& m : mirrored) {
+            const std::string head = std::string("\n") + m.name + " = ";
+            const size_t at = py.find(head);
+            const float got = at == std::string::npos ? -1.0f
+                                                      : std::strtof(py.c_str() + at + head.size(), nullptr);
+            char what[96];
+            std::snprintf(what, sizeof what, "pbr_derive.py's %s equals emissive_derive.h's value", m.name);
+            check(std::fabs(got - m.want) < 1e-6f, what);
+        }
     }
 
     return check_summary("emissive_derive");

@@ -336,8 +336,9 @@ def derive_metallic(rgb, w, h, name):
     return bytes([int(m * 255 + 0.5)]) * (w * h), 1
 
 
-# emissive_derive.h's gate, value for value: derive_material_le there decides
-# whether a tile is a light, and this map must agree with it.
+# emissive_derive.h's strict gate, value for value: derive_material_le there decides
+# whether a tile is a light, and this map must agree with it. emissive_derive_test.cpp
+# compares the four values. The faint and dim-light exceptions there are not mirrored.
 _EMIT_PEAK = 0.9               # kEmitterPeakValue: a texel this bright counts toward the region
 _EMIT_MIN_FRAC = 0.0015        # kEmitterMinBrightFrac
 _EMIT_MIN_TEXELS = 8           # kEmitterMinBrightTexels
