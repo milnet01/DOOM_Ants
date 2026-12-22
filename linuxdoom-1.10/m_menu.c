@@ -1280,6 +1280,9 @@ static int M_EventToKey(event_t* ev)
 		mousex = lastx += 30;
 	    }
 		
+	    // Every ev_mouse carries the button state, so a held button acts again
+	    // once mousewait runs out, unlike the pad's. i_video.c posts ev_mouse
+	    // only on motion or a button change, so one held still does not repeat.
 	    if (ev->data1&1)
 	    {
 		ch = KEY_ENTER;
