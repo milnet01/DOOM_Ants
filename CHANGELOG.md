@@ -8,6 +8,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **The ray-traced view has a new Sharpness slider** (DOOM-0599)
+  It sits under Brightness in the Video menu and is off by default.
+  Sharper settings also shimmer more.
+
 - **The ray-traced view runs at an even pace** (DOOM-0277)
   Each frame stays on screen for the same number of refreshes: every
   second one on a 60 Hz display, every fourth at 120 Hz. So 30 FPS
@@ -81,6 +85,22 @@ All notable changes to DOOM_Ants are documented here. The format follows
   Its recesses, niches and bars used to be painted-on depth that smeared when seen from the side. They are now built as real geometry, set into the wall. Walls on moving sectors stay flat.
 
 ### Changed
+
+- **Glowing pickups and objects cost far less speed in the ray-traced view** (DOOM-0722)
+  A light far away no longer adds work to every pixel. On E1M1 the
+  ray-tracing step was measured nearly twice as fast.
+
+- **Solid and Ultra draw faster in several places** (DOOM-0768)
+  Walls seen from behind are dropped earlier, the torch shadow and the
+  ray-traced view's noise clean-up do less work, and pictures look the
+  same.
+
+- **Opening doors causes less of a stall, and Solid and Ultra do less work** (DOOM-0769)
+  The fog update after a door moves was measured at 0.9 ms instead of
+  5.7 ms on MAP24. The game also skips drawing work it did not need.
+
+- **The game logic runs a little faster, most with large crowds** (DOOM-0770)
+  A test with a very large crowd used about a tenth less processor time.
 
 - **Classic draws walls faster, and crowded maps spend less time on teleports and lost souls.** (DOOM-0682)
   Wall columns whose texture height is a power of two take a cheaper
@@ -193,6 +213,78 @@ All notable changes to DOOM_Ants are documented here. The format follows
   before, 0.06 ms after.
 
 ### Fixed
+
+- **On crowded maps, the nearest monsters keep their soft shadows** (DOOM-0557)
+  When there were more shadows than the game could draw, a nearby one
+  could be left out while distant ones stayed.
+
+- **Dark corners are much less grainy in the ray-traced view** (DOOM-0653)
+  The game now spends its light samples mostly on lights that actually
+  reach each spot.
+
+- **Fast things moving west or south no longer slip through thin walls** (DOOM-0726)
+  A 1997 bug checked very fast moves only going east or north. Demos
+  keep the old movement, so they still play back correctly.
+
+- **Classic with Low detail no longer crashes during play** (DOOM-0727)
+  A sprite or see-through wall could be drawn past the edge of the
+  picture and bring the game down.
+
+- **A wall texture stacked from very many pieces no longer shows only its last one** (DOOM-0729)
+  Only unusual custom maps could reach this.
+
+- **The exit switch now plays its own switch sound** (DOOM-0730)
+  It clicked like any other switch, a mistake from the 1997 code.
+
+- **DOOM II maps played with DOOM 1 no longer lose everything after a DOOM II monster** (DOOM-0738)
+  The monsters, items and player starts listed after the first DOOM
+  II-only monster are now loaded.
+
+- **Changing the renderer no longer flashes a wrong ammo count for the fist or chainsaw** (DOOM-0741)
+  For one frame the status bar could show a nonsense number.
+
+- **Classic no longer draws stray pixels from bad memory on some sprites and grates** (DOOM-0742)
+  A few frames could differ from one run to the next.
+
+- **Building the game after a shader compiler update now rebuilds the shaders** (DOOM-0750)
+  A normal build used to keep the shaders made by the old compiler.
+
+- **Outdoor light no longer leaks over sky walls in the ray-traced view** (DOOM-0751)
+  Light from one courtyard could shine into the next, which the original
+  game never shows.
+
+- **A graphics card that cannot run Solid or Ultra now gets Classic instead** (DOOM-0760)
+  Other renderer fixes: the game checks the window size after a resize,
+  turns surface detail off if it runs out of memory, and accepts HD pack
+  list files with Windows line ends.
+
+- **Effects stay smooth in long sessions, with other small lighting fixes** (DOOM-0761)
+  Animated effects no longer lose smoothness the longer the game runs.
+  Some small shading faults in both views are corrected.
+
+- **Very busy scenes no longer make Classic quit, plus Low detail fixes** (DOOM-0762)
+  Too many floor and ceiling areas now leaves some undrawn instead of
+  closing the game. Low detail floors draw at the right width, and very
+  crowded views still mark seen walls on the automap.
+
+- **Many gameplay bugs are fixed, several of them from the 1997 game** (DOOM-0763)
+  For example, pain elementals no longer spit lost souls through walls,
+  crushed corpses are raised at full size, and running out of switch
+  timers no longer quits the game. Demos keep the old behaviour where a
+  fix would upset them.
+
+- **Start-up, network game and recording problems are fixed** (DOOM-0764)
+  Episode 4 network games start on episode 4, waiting for a network game
+  can be quit, and switching games on Windows keeps paths with spaces.
+
+- **A failed save now says so, and flickering fire lights survive loading** (DOOM-0765)
+  Also: a missing sound no longer stops the game, the Widescreen choice
+  is kept on a 4:3 display, and fast mouse movement is no longer lost.
+
+- **Menu, automap and deathmatch score screen problems are fixed** (DOOM-0766)
+  The automap stops panning when you let go of the key, odd values in
+  the settings file are brought into range, and a score over 99 frags no
+  longer stalls the tally.
 
 - **Two startup and error messages tell the truth** (DOOM-0778)
   The log no longer says the sound module is ready when no sound
@@ -536,6 +628,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 - **TEKWALL1, the computer wall 0.8.0 left out of the download, now has its HD art in the Windows zip and the AppImage** (DOOM-0537)
 
 ### Security
+
+- **More damaged or hostile files are refused instead of crashing the game** (DOOM-0755)
+  Holes in the handling of maps, saves, HD art packs and netgame packets
+  are closed. Screenshots are now only ever written to new files.
 
 - **A specially made HD art pack or picture can no longer make the game use far more memory than its art needs** (DOOM-0669)
 
