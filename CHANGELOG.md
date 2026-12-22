@@ -198,6 +198,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Two startup and error messages tell the truth** (DOOM-0778)
+  The log no longer says the sound module is ready when no sound
+  device could be opened, and an out-of-memory error names the size
+  that was really asked for.
+
 - **Loading a game with -fast no longer freezes it** (DOOM-0756)
   With -fast, every load sped the Demons up again, until their walk
   took no time at all and the game locked up. Nightmare saves now load

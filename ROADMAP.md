@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=820 -->
+<!-- ants-roadmap-id-high-water: DOOM=821 -->
 
 # Roadmap
 
@@ -14225,7 +14225,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0778] **Full review 2 batch 24: false comments and docs in the files, config, saves, sound and input.**
+- ✅ [DOOM-0778] **Full review 2 batch 24: false comments and docs in the files, config, saves, sound and input.**
   Review type: Debt.
   Batch 24 of 42. 13 findings. Cheap and safe; before refactors move the code.
     - i_video.c:78 — The layout banner above the gamepad code contradicts `I_PollGamepad`. Y toggles the …
@@ -14243,6 +14243,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - save_signature.h:5 — The header names the struct set and a count, and `G_SaveSignature` in `g_game.c` hol…
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 24, local only).
+  Closed 2026-12-22 (batch 24): all 13 findings fixed. Eleven are comment
+  edits with no code token changed (token compare on the ten files touched
+  only by comments). Two needed code, each with a test seen red then green:
+  R388, Z_Malloc's failure message now names the size the caller asked for
+  (zone_align_test), and R370, I_InitSound logs "sound module ready" only
+  when the audio device opened (sfx_lump_lookup_test). Playsim A/B on
+  z_zone.c and i_sound.c: every demo identical. make -B 0 warnings; make
+  test all passed; Windows syntax check passed. The sweep also corrected
+  five sibling comments. R391 turned up a struct missing from the save
+  signature, filed as its own item.
   **Layman:** Comments and documents in the files, config, saves, sound and input that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
@@ -14817,6 +14827,22 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   DOOM-0398 soundorg comment in P_UpdateSpecials in p_spec.c. Cut each
   to its rule.
   **Layman:** Very large custom maps (more than 32767 lines or corners) are refused when they load, and a few code comments still tell history instead of saying what the code does.
+  Kind: fix.
+  Source: review.
+
+- 📋 [DOOM-0821] **Batch 24 next door: the save signature does not measure fireflicker_t.**
+  Found while closing DOOM-0778 (R391). P_ArchiveSpecials copies
+  fireflicker_t whole since DOOM-0765, but sizes[] in G_SaveSignature
+  (g_game.c) does not list it, so a change to its size would let an old
+  save be misread rather than refused. Nothing is wrong today: the
+  struct has not changed size.
+  Hazard: adding it changes the signature, so every existing save is
+  refused. Do it together with the next change that breaks saves
+  anyway, and at the latest in the same commit as any change to
+  fireflicker_t. Then extend the struct list in
+  tests/review_wiring_test.cpp and drop the "fireflicker_t is missing"
+  comments in g_game.c.
+  **Layman:** If a future version changes how flickering fire lights are stored, an old save holding one could load wrongly instead of being refused with a message.
   Kind: fix.
   Source: review.
 
