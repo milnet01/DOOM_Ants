@@ -73,7 +73,9 @@ int main()
     check(mf.find("layout(constant_id = 0) const bool kHdPipeline = false;") != std::string::npos,
           "mesh.frag's HD path is off by default");
     check(scrape_count(vk, std::regex("\\bhdStages\\s*\\[\\s*1\\s*\\]\\s*\\.\\s*pSpecializationInfo\\s*=\\s*&\\s*hdSi\\s*;")) == 1
-              && count(vk, "queue(&g.hdPipeline,") == 1 && count(vk, "queue(&g.hdNoSpecPipeline,") == 1,
+              && count(vk, "hdSi = specRun(2, 1);") == 1 && count(vk, "nsHd = specRun(1, 2);") == 1
+              && count(vk, "hdPci.pStages = hdStages;") == 1 && count(vk, "hdNsPci.pStages = hdNsStages;") == 1
+              && count(vk, "queue(hdPci, &g.hdPipeline,") == 1 && count(vk, "queue(hdNsPci, &g.hdNoSpecPipeline,") == 1,
           "two pipelines, g.hdPipeline and g.hdNoSpecPipeline, are built with it on");
     check(vk.find("g.hdBuilt ? (noSpec ? g.hdNoSpecPipeline : g.hdPipeline)") != std::string::npos,
           "the world draws with an HD pipeline only when the HD set is built");
