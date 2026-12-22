@@ -815,6 +815,7 @@ boolean HU_Responder(event_t *ev)
     for (i=0 ; i<MAXPLAYERS ; i++)
 	numplayers += playeringame[i];
 
+    // xlatekey in i_video.c sends KEY_RSHIFT for both Shift keys.
     if (ev->data1 == KEY_RSHIFT)
     {
 	shiftdown = ev->type == ev_keydown;
