@@ -15,8 +15,9 @@
 // a high-precision off-screen render target exists.
 //
 // DOOM-0653 (spec docs/specs/DOOM-0653-cell-light-pick.md): the per-cell mixture pick
-// (labels begin "DOOM-0653"): INV-2 every emitter keeps its global share, INV-3 the
-// mixture pdf sums to 1 and matches the realised picks, INV-4 no list picks as today.
+// (labels begin "DOOM-0653"): INV-1 the estimate is unbiased, INV-2 every emitter keeps
+// its global share, INV-3 the mixture pdf sums to 1 and matches the realised picks,
+// INV-4 no list picks as today.
 //
 // It also holds DOOM-0377: the static-light draw must be renormalised over the
 // static prefix of a merged (static + sprite) table (labels begin "DOOM-0377").
@@ -474,7 +475,7 @@ static void check_mixture()
                       cell, psum);
         check_near(psum, 1.0, 1e-5, msg);
 
-        // INV-3: realised frequencies match p, the pick's own pdf agrees, and the
+        // INV-3: realised frequencies match p and the pick's own pdf agrees. INV-1: the
         // estimator mean(g / p) is sum(g).
         const long N = 1000000;
         std::vector<long> hist(omniStart, 0);
