@@ -6,8 +6,8 @@
 # The distro ships the mingw-w64 toolchain but not mingw builds of SDL2,
 # SDL2_mixer or the Vulkan loader, so those three come from upstream. This
 # script is the SINGLE SOURCE OF TRUTH for which versions: mingw-deps/README.md
-# and the Windows CI job (.github/workflows/build.yml) both call it rather than
-# repeating the URLs, so the two cannot drift apart.
+# and packaging/windows-smoke.sh (which the Windows CI job runs) both call it
+# rather than repeating the URLs, so the two cannot drift apart.
 #
 # Usage:
 #   packaging/mingw-deps.sh              # stage; no-op if already staged
