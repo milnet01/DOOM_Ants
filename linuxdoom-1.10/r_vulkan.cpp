@@ -9564,11 +9564,8 @@ static void GatherWalls(const lgrid::Grid& gr, const std::vector<uint32_t>& at,
     }
     if (gr.w > 0 && !at.empty())
     {
-        auto cellOf = [&](float v, float o, int hi) {
-            return std::min(std::max((int)std::floor((v - o) / gr.cell + 0.5f), 0), hi);
-        };
-        const int x0 = cellOf(x - R, gr.ox, gr.w - 1), x1 = cellOf(x + R, gr.ox, gr.w - 1);
-        const int y0 = cellOf(y - R, gr.oy, gr.h - 1), y1 = cellOf(y + R, gr.oy, gr.h - 1);
+        const int x0 = lgrid::CellOf(gr, x - R, gr.ox, gr.w - 1), x1 = lgrid::CellOf(gr, x + R, gr.ox, gr.w - 1);
+        const int y0 = lgrid::CellOf(gr, y - R, gr.oy, gr.h - 1), y1 = lgrid::CellOf(gr, y + R, gr.oy, gr.h - 1);
         for (int iy = y0; iy <= y1; iy++)
         for (int ix = x0; ix <= x1; ix++)
         {
@@ -11973,8 +11970,8 @@ static void FillRtPushConstants(RtPushConstants& pc, float c, float s, const Tra
     // grow beyond the buffer's cap on a texture change, and the shader binary-searches
     // [0, omniStart) with no bound of its own.
     pc.misc4[1]    = (uint32_t)nee_omni_start((int)g.staticWgt.size(), (int)g.emitCount);
-    // DOOM-0119: REJECT cull dimension (sector count). 0 when the level has no
-    // REJECT lump (rejectBuf absent), which disables the shader cull entirely. DOOM-0526:
+    // DOOM-0119: REJECT cull dimension (sector count). 0 when no matrix was uploaded
+    // (rejectBuf absent), which disables the shader cull entirely. DOOM-0526:
     // also 0 past 65535 sectors, where the shader's 32-bit bit index would wrap.
     pc.misc4[2]    = (g.rejectBuf && g.rejectSectors <= 65535u) ? g.rejectSectors : 0u;
     // DOOM-0141: sky wall-texture bindless id for the panorama sample (sky hit /

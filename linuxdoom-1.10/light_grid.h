@@ -86,6 +86,13 @@ struct Grid {
     int   w = 0, h = 0;
 };
 
+// The column (or row) of g whose centre is nearest coordinate v, for a grid origin o on that
+// axis, held to 0 .. hi.
+inline int CellOf(const Grid& g, float v, float o, int hi)
+{
+    return std::min(std::max((int)std::floor((v - o) / g.cell + 0.5f), 0), hi);
+}
+
 // The 2D distance from (x, y) to cell (ix, iy)'s box. A light reaches the cell when
 // this is under its range; 2D is conservative, since a fragment's 3D distance is never
 // shorter.
@@ -920,18 +927,15 @@ inline bool IndexWallsByCell(const Grid& gr, const std::vector<Wall2D>& walls,
 {
     const int n = (int)walls.size();
     const size_t cells = (size_t)gr.w * gr.h;
-    auto cellOf = [&](float v, float o, int hi) {
-        return std::min(std::max((int)std::floor((v - o) / gr.cell + 0.5f), 0), hi);
-    };
     at.assign(cells + 1, 0u);
     idx.clear();
-    if (cells == 0) return true;   // no grid: cellOf's bound would be -1
+    if (cells == 0) return true;   // no grid: CellOf's bound would be -1
     size_t total = 0;
     for (int i = 0; i < n; i++)
     {
         const Wall2D& w = walls[(size_t)i];
-        const int x0 = cellOf(std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = cellOf(std::max(w.x1, w.x2), gr.ox, gr.w - 1);
-        const int y0 = cellOf(std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = cellOf(std::max(w.y1, w.y2), gr.oy, gr.h - 1);
+        const int x0 = CellOf(gr, std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = CellOf(gr, std::max(w.x1, w.x2), gr.ox, gr.w - 1);
+        const int y0 = CellOf(gr, std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = CellOf(gr, std::max(w.y1, w.y2), gr.oy, gr.h - 1);
         total += (size_t)(x1 - x0 + 1) * (size_t)(y1 - y0 + 1);
         if (total > kMaxWallCellEntries) return false;
     }
@@ -946,8 +950,8 @@ inline bool IndexWallsByCell(const Grid& gr, const std::vector<Wall2D>& walls,
         for (int i = 0; i < n; i++)
         {
             const Wall2D& w = walls[(size_t)i];
-            const int x0 = cellOf(std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = cellOf(std::max(w.x1, w.x2), gr.ox, gr.w - 1);
-            const int y0 = cellOf(std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = cellOf(std::max(w.y1, w.y2), gr.oy, gr.h - 1);
+            const int x0 = CellOf(gr, std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = CellOf(gr, std::max(w.x1, w.x2), gr.ox, gr.w - 1);
+            const int y0 = CellOf(gr, std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = CellOf(gr, std::max(w.y1, w.y2), gr.oy, gr.h - 1);
             for (int iy = y0; iy <= y1; iy++)
             for (int ix = x0; ix <= x1; ix++)
             {
