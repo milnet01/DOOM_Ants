@@ -455,7 +455,7 @@ void HU_Start(void)
 	break;
 
       // DOOM-0463: Plutonia and TNT are commercial; gamemission picks their
-      // map names (id's FIXME had them as gamemode cases).
+      // map names.
       case commercial:
       default:
 	 if (gamemission == pack_plut)
