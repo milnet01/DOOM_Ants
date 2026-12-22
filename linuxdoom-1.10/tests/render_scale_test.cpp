@@ -39,14 +39,14 @@ static int Height(int dispW, int dispH, int pct)
 // A GPU whose frame costs `fixed` ms at any size plus `full` ms at 100%,
 // following the pixel count -- or, with `steep`, costing three times that
 // above 80%, a cliff the controller's model cannot foresee (the RX 6600 was
-// measured growing faster than the pixel count). Runs the controller for
-// `frames` and returns the number of moves it made.
+// measured growing faster than the pixel count).
 static float Cost(int pct, float fixed, float full, bool steep)
 {
     float s = (float) pct / 100.0f;
     return fixed + full * s * s * (steep && pct > 80 ? 3.0f : 1.0f);
 }
 
+// Runs the controller for `frames` and returns the number of moves it made.
 static int Run(drs_t* d, float fixed, float full, float budget, int frames, bool steep = false)
 {
     int moves = 0;
@@ -206,8 +206,9 @@ int main()
         Run(&d, 2.0f, 20.0f, budget, 1200, true);   // 22 ms at 100% but for the cliff
         check(Cost(d.pct, 2.0f, 20.0f, true) <= aim, "it settles under its aim");
         check(d.pct > 70 && d.pct <= 80, "and just under the cliff, not far below it");
-        // Each retry costs four moves: up, down, and two steps back. The wait
-        // doubles each time one fails, so 3000 frames hold two at most.
+        // DrsStep caps a size that proved too slow for DRS_CAP_FRAMES, doubling
+        // up to DRS_CAP_MAX while retries fail, so the bound allows only a few
+        // retries: each is a rise, a drop and the climb back.
         check(Run(&d, 2.0f, 20.0f, budget, 3000, true) <= 8,
               "a size that proved too slow is retried only now and then");
     }
