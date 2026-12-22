@@ -14880,6 +14880,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   of an older supported distribution, and have the release check fail when
   the program needs a newer glibc than the chosen floor. The floor is the
   user's decision.
+  Decided by the user, 2026-12-22: build the AppImage on the oldest Ubuntu
+  LTS that still gets free standard support. That release's glibc is the
+  floor the release check enforces. Read Ubuntu's release table for which
+  one that is when this is built, and again at each release, since the
+  answer moves as releases age out. The README's stated limit changes with
+  it.
   **Layman:** The Linux download refuses to start on most Linux systems that are not brand new, because it was built on a very new one.
   Kind: package.
   Source: review.
