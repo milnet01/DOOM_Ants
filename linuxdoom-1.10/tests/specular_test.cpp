@@ -452,6 +452,7 @@ int main()
         const std::string bake = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/bake.comp"));
         check(!bake.empty(), "bake.comp is readable");
         int n = 0, bad = 0, swapped = 0;
+        // The view argument is compared as spelled (whitespace aside), not by value.
         for (size_t at = bake.find("shadeSurface("); at != std::string::npos;
              at = bake.find("shadeSurface(", at + 1)) {
             auto a = callArgs(bake, at + std::string("shadeSurface").size());
