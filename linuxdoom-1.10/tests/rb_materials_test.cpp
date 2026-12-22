@@ -2,9 +2,9 @@
 // traffic-ordered VRAM budget, and asset-path resolution (DOOM-0042).
 //
 // Uses check() rather than assert() so one broken case reports every OTHER case's
-// result in the same run: this file holds ten independent tests, and under assert()
-// a regression in the first hid the remaining nine until it was fixed and the suite
-// re-run (2026-07-26 test audit). See tests/check_util.h.
+// result in the same run: this file holds independent tests, and under assert() a
+// regression in one hides every later one until it is fixed and the suite re-run.
+// See tests/check_util.h.
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD or GPU needed.
 #include "check_util.h"
@@ -76,7 +76,7 @@ static void test_malformed_wrong_column_count() {
     check_eq_int(rb_parse_material_line("NAME,banana,,,,,,,,1.0,pom", &r), -1, "unknown source is rejected");
 }
 
-/* --- Task 3 additions --- */
+/* --- Name resolver fixture, relief span and depth, control table, parser limits --- */
 static std::map<std::string,int>* g_names;      // test fixture: name -> id
 static std::multimap<std::string,int>* g_multi;   // optional: names with 2 ids
 static int test_resolver(const char* name, int* out_ids, int max_ids) {
@@ -261,7 +261,7 @@ static void test_read_material_line() {
           "an over-long line is refused once, and its tail never comes back as a row");
 }
 
-/* --- Task 2 coverage gap: three missing parser branches --- */
+/* --- Parser: blank uv_scale, unknown flag, too many columns --- */
 static void test_parser_coverage_gaps() {
     rb_matrow_t r;
     int rc = rb_parse_material_line("NAME,hero,a.png,,,,,,,,pom", &r);
@@ -273,7 +273,7 @@ static void test_parser_coverage_gaps() {
           "too many columns is rejected");
 }
 
-/* --- Task 5: Traffic-ordered budget --- */
+/* --- Traffic-ordered budget --- */
 static void test_budget_drops_lowest_traffic() {
     // 3 HD materials, each ~2 MB, ceiling 5 MB -> two fit, the third (lowest traffic) drops.
     rb_matctrl_t table[3];
@@ -314,7 +314,7 @@ static void test_drop_unused_keeps_what_the_level_names() {
     check(table[2].usePBR == 1, "unused: a model's atlas is kept though no wall names it");
 }
 
-/* --- Asset-root resolution (test audit 2026-07-26: was untested) ---------------
+/* --- Asset-root resolution -----------------------------------------------------
    rb_asset_path() joins $DOOMASSETDIR (or the built-in default) with a relative
    name. A missing or doubled separator here sends every HD material lookup to a
    path that does not exist, and only shows up as "no HD textures" on whichever

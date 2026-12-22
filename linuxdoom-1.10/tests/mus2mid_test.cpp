@@ -12,12 +12,10 @@
 // instead of reading out of bounds.
 //
 // Part 2 asserts the CONVERSION contract on hand-built minimal scores, byte for
-// byte. This was a gap the 2026-07-26 test audit found: every case here used to be
-// a rejection case, and the file's comment claimed the happy path was "exercised by
-// the headless game smoke-run on a real WAD" -- but that smoke run only proves the
-// game boots. A wrong controller_map index, a broken percussion-channel skip, a
-// regressed DMX 0x80 clamp or a bad track-length back-patch all leave the game
-// booting happily while the music is wrong, so none of them would be caught.
+// byte. A headless smoke-run on a real WAD only proves the game boots: a wrong
+// controller_map index, a broken percussion-channel skip, a regressed DMX 0x80
+// clamp or a bad track-length back-patch leaves it booting while the music is
+// wrong.
 //
 // Single-TU include like the sibling tests; mus2mid.c only pulls <stdlib.h>/<string.h>.
 #include "check_util.h"

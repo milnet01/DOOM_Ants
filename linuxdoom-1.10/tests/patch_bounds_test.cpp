@@ -120,8 +120,7 @@ int main()
     check(PatchPostFits(0, 0, 2) == 0, "a lump too short for any post is refused");
 
     // A length byte is 0..255. The last texel sits at pos+2+length, so a
-    // full-length post at offset 0 needs 258 bytes -- not 257, which is the
-    // off-by-one this assertion was written wrong the first time.
+    // full-length post at offset 0 needs 258 bytes, not 257.
     check(PatchPostFits(0, 255, 258) != 0, "the largest post fits a lump sized for it");
     check(PatchPostFits(0, 255, 257) == 0, "the same post is refused one byte short");
 

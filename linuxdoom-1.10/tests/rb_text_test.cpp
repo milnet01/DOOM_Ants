@@ -5,12 +5,8 @@
 // bakes at init), so the test exercises the real shipping font and needs nothing
 // installed on the host.
 //
-// It used to hunt for a system DejaVu at three hardcoded distro paths and, when it
-// found none, print "skipped" and return 0 -- a GREEN result in which none of the
-// bake, glyph-bounds or measurement assertions below ever ran. CI papered over that
-// by apt-installing fonts-dejavu-core; any other machine got a vacuous pass. The
-// 2026-07-26 test audit called that out (DOOM-0243); baking the bundled font makes
-// a missing font impossible rather than silent, and drops the CI font dependency.
+// A system font is not used because a host without it could only skip, and a
+// skip reads as a pass though nothing below ran (DOOM-0243).
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD or GPU needed.
 #include "check_util.h"
