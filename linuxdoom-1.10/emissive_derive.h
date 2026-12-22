@@ -88,11 +88,12 @@ namespace emis {
     // those bright texels instead of zero, so the eyes self-illuminate. The Le is the
     // bright texels averaged over the whole tile, so a few-texel glow is naturally dim.
     //
-    // brightLum is the value a texel must pass to count; derive_listed_wall_le lowers it.
+    // brightValue is the value() a texel must pass to count, not a luminance;
+    // derive_faint_le lowers it.
     inline bool derive_material_le(const uint8_t* pix, int stride, int ox, int oy,
                                    int w, int h, const float palLin[256][3],
                                    float out[3], bool allowFaint = false,
-                                   float brightLum = kBrightValue)
+                                   float brightValue = kBrightValue)
     {
         out[0] = out[1] = out[2] = 0.0f;
         const int total = w * h;
@@ -108,7 +109,7 @@ namespace emis {
             {
                 const float* c = palLin[line[col]];
                 const float v = value(c[0], c[1], c[2]);
-                if (v > brightLum) { sr += c[0]; sg += c[1]; sb += c[2]; }
+                if (v > brightValue) { sr += c[0]; sg += c[1]; sb += c[2]; }
                 if (v >= kEmitterPeakValue) peakCount++;
             }
         }
@@ -130,18 +131,26 @@ namespace emis {
         return true;
     }
 
-    // A wall the light list names (r_mesh.c wall_light_tex). The list has already said
-    // it is a light, so it takes the faint path. A `dim` one that is too dark for
-    // kBrightValue is read again at kDimLightBrightValue instead of casting nothing
-    // (DOOM-0646). Not every listed wall: COMPUTE2 is listed and also derives nothing,
-    // and whether it should cast is a separate call nobody has made.
-    inline bool derive_listed_wall_le(const uint8_t* pix, int stride, int ox, int oy,
-                                      int w, int h, const float palLin[256][3], float out[3],
-                                      bool dim)
+    // The faint path, for art a list has already said is a light: listed walls and glowing
+    // pickups share it. A `dim` tile that is too dark for kBrightValue is read again at
+    // kDimLightBrightValue instead of casting nothing (DOOM-0646).
+    inline bool derive_faint_le(const uint8_t* pix, int stride, int ox, int oy,
+                                int w, int h, const float palLin[256][3], float out[3],
+                                bool dim)
     {
         return derive_material_le(pix, stride, ox, oy, w, h, palLin, out, true)
             || (dim && derive_material_le(pix, stride, ox, oy, w, h, palLin, out, true,
                                           kDimLightBrightValue));
+    }
+
+    // A wall the light list names (r_mesh.c wall_light_tex). `dim` is not set for every
+    // listed wall that derives nothing: COMPUTE2 is one, and whether it should cast is a
+    // separate call nobody has made.
+    inline bool derive_listed_wall_le(const uint8_t* pix, int stride, int ox, int oy,
+                                      int w, int h, const float palLin[256][3], float out[3],
+                                      bool dim)
+    {
+        return derive_faint_le(pix, stride, ox, oy, w, h, palLin, out, dim);
     }
 
     // A glowing pickup (r_mesh.c sprite_glows) takes the faint path, and one whose glow
@@ -152,7 +161,7 @@ namespace emis {
     inline bool derive_glow_sprite_le(const uint8_t* pix, int stride, int ox, int oy,
                                       int w, int h, const float palLin[256][3], float out[3])
     {
-        return derive_listed_wall_le(pix, stride, ox, oy, w, h, palLin, out, /*dim=*/true);
+        return derive_faint_le(pix, stride, ox, oy, w, h, palLin, out, /*dim=*/true);
     }
 }
 
