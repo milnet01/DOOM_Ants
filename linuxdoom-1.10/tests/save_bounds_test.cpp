@@ -156,10 +156,15 @@ struct GrowingWriter {
 // `capacity` bytes, filling each record with its index, then read them all back
 // from the final buffer. True only if every record survived every regrow intact
 // and the cursor never passed the end of the buffer.
+constexpr int kMaxRecords = 64;       // sizes grow_and_verify's offsets
+constexpr size_t kMaxFileLen = 64;    // sizes the walkers' buf
+
 bool grow_and_verify(size_t capacity, int records, int* regrows)
 {
+    check(records <= kMaxRecords, "grow_and_verify: records fit offsets[]");
+    if (records > kMaxRecords) return false;
     GrowingWriter w(capacity);
-    size_t offsets[64];
+    size_t offsets[kMaxRecords];
 
     for (int i = 0; i < records; i++)
     {
@@ -185,7 +190,9 @@ bool grow_and_verify(size_t capacity, int records, int* regrows)
 // it. Returns the number of records read before the walk stopped.
 int walk_records(size_t len, int records, bool* stayed_in_bounds)
 {
-    unsigned char buf[64] = {0};
+    check(len <= kMaxFileLen, "walk_records: len fits buf[]");
+    if (len > kMaxFileLen) { *stayed_in_bounds = false; return 0; }
+    unsigned char buf[kMaxFileLen] = {0};
     Cursor c{buf, buf + len};
     int read = 0;
 
@@ -207,7 +214,9 @@ int walk_records(size_t len, int records, bool* stayed_in_bounds)
 // it. Returns the number of records written before the walk stopped.
 int write_records(size_t len, int records, bool* stayed_in_bounds)
 {
-    unsigned char buf[64] = {0};
+    check(len <= kMaxFileLen, "write_records: len fits buf[]");
+    if (len > kMaxFileLen) { *stayed_in_bounds = false; return 0; }
+    unsigned char buf[kMaxFileLen] = {0};
     Writer w{buf, buf + len};
     int written = 0;
 
