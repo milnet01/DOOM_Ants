@@ -14352,7 +14352,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0780] **Full review 2 batch 26: false comments and docs in the build, release and Python tools.**
+- ✅ [DOOM-0780] **Full review 2 batch 26: false comments and docs in the build, release and Python tools.**
   Review type: Debt, Codebase.
   Batch 26 of 42. 8 findings. Cheap and safe; before refactors move the code.
     - ci-local.sh:222 — The message is printed here, but the export happens later, inside `native_linux_job`…
@@ -14365,11 +14365,15 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - releases.md:135 — doc says release.sh refuses a second publish of an existing tag; code now resumes wh…
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 26, local only).
+  Fixed: all 8 findings.
+  Gate passed 2026-12-22: make with no warnings, make test, Windows
+  syntax check, token compare.
+  Release note (2026-12-22): no CHANGELOG entry; comments and documents only.
   **Layman:** Comments and documents in the build, release and Python tools that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0781] **Full review 2 batch 27: false comments and docs in the test harness.**
+- ✅ [DOOM-0781] **Full review 2 batch 27: false comments and docs in the test harness.**
   Review type: Codebase, Debt.
   Batch 27 of 42. 28 findings. Cheap and safe; before refactors move the code.
     - net_bounds_test.cpp:127 — `NetResendStart(100 - 192, …)` is labelled "the furthest past tic ExpandTics yields"…
@@ -14389,11 +14393,15 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (14): nee_sampling_test.cpp:554, nee_sampling_test.cpp:460, mus2mid_test.cpp:14, rb_materials_test.cpp:75, rb_argparse_test.cpp:40, specular_test.cpp:392, shader_guards_test.cpp:54, render_scale_test.cpp:23, render_scale_test.cpp:193, save_bounds_test.cpp:156, sprnames_test.cpp:38, wall_relief_test.cpp:17, surface_derive_test.cpp:5, surface_derive_test.cpp:306
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 27, local only).
+  Fixed: 26 findings; R99 and R541 were already fixed.
+  Gate passed 2026-12-22: make with no warnings, make test, Windows
+  syntax check, token compare.
+  Release note (2026-12-22): no CHANGELOG entry; test comments and checks only.
   **Layman:** Comments and documents in the test harness that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0782] **Full review 2 batch 28: false comments and docs in the specs, standards and project docs.**
+- ✅ [DOOM-0782] **Full review 2 batch 28: false comments and docs in the specs, standards and project docs.**
   Review type: Document.
   Batch 28 of 42. 35 findings. Cheap and safe; before refactors move the code.
     - ROADMAP.md:19677 — DOOM-0103 (GGX specular) is marked planned, and its spec says "accepted", although b… (MEDIUM)
@@ -14413,6 +14421,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (21): DOOM-0009-path-tracer.md:122, DOOM-0011-volumetric-lighting.md:822, DOOM-0011-fix-ledger.md:590, .md:3, docs/specs/DOOM-0011-volumetric-lightin…, DOOM-0011-fix-ledger.md:181, DOOM-0011-implementation-plan.md:2243, dependencies.md:182, docs/specs/, d_main.c:672, README.sound:32, d_main.c:559, d_net.h:96, p_pspr.c:286, m_swap.h:18, z_zone.c:300, info.c:21, r_defs.h:135, st_stuff.c:21, d_net.c:21, README.asm:66
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 28, local only).
+  Fixed, or already closed by the 0.8.0 README rewrite, except three
+  dismissed: D20 (old specs are not rewritten), K285 and K300 (id's own
+  1997 notes). Drift found next door is DOOM-0824.
+  Gate passed 2026-12-22: make with no warnings, make test, Windows
+  syntax check, token compare.
+  Release note (2026-12-22): no CHANGELOG entry; documents and spelling only.
   **Layman:** Comments and documents in the specs, standards and project docs that say something the code no longer does; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: review.
