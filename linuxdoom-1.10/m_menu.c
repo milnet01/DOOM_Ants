@@ -1252,6 +1252,9 @@ static int M_EventToKey(event_t* ev)
     {
 	if (ev->type == ev_mouse && mousewait < I_GetTime())
 	{
+	    // mousey/mousex sum the motion; lasty/lastx hold the sum the next step
+	    // is measured from. A step moves both on together, which drops any
+	    // motion past the step instead of counting it toward the next one.
 	    mousey += ev->data3;
 	    if (mousey < lasty-30)
 	    {
