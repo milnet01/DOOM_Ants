@@ -51,8 +51,8 @@ int main()
                   (float)0xFFFFFFFFu * (1.0f / 4294967296.0f) == 1.0f,
                   "the 24-bit form stays below 1.0 where the 32-bit form reaches it");
 
-    // DOOM-0663: every shadow ray lifts by rayLift, and the muzzle flash and flashlight
-    // cast occluded()'s ray, so their tMax is clamped too (readability-a 290).
+    // DOOM-0663: occluded lifts by rayLift and clamps tMax to the lift. The muzzle flash
+    // and flashlight cast their shadow ray through it.
     const std::string occ = body(pc, "occluded");
     check(has(occ, "rayLift(hitP)") && has(occ, "max(dist - 2.0 * lift, lift)"),
           "occluded lifts by rayLift and clamps tMax to the lift");
@@ -70,11 +70,11 @@ int main()
     check(scrape_call_pos(body(pt, "verifyAccumulate"), "pixelSeed") != std::string::npos,
           "the verify path (verifyAccumulate) seeds with pixelSeed");
 
-    // bugs 22: with no sprite lights, directNEEVerify never reaches the sprite search.
+    // DOOM-0671: with no sprite lights, directNEEVerify never reaches the sprite search.
     check(has(body(pc, "directNEEVerify"), "u < cdfMax || omniStart >= emitCount"),
           "directNEEVerify takes the static pick when every emitter is static");
 
-    // bugs 23: both sky closed forms use open-sky air's in-scatter gain, sun share included.
+    // DOOM-0671: both sky closed forms use open-sky air's in-scatter gain, sun share included.
     check(!has(pt, "kFogColor * kSkyShaftStrength * (1.0 - trans)"),
           "no sky closed form uses the bare kSkyShaftStrength gain");
     {
@@ -88,10 +88,10 @@ int main()
               "the sky closed form and the march share sunPhaseGain");
     }
 
-    // bugs 25: the sky-only base shows no HD emissive glow on the display path.
+    // DOOM-0671: the sky-only base shows no HD emissive glow on the display path.
     check(has(pt, "if (!noSurfaceGlow()) L += hdEmissive("), "mode 4's HD glow is gated on noSurfaceGlow");
 
-    // readability-a 288: the view-mode specialization constant sits at global scope.
+    // DOOM-0671: the view-mode specialization constant sits at global scope.
     {
         const size_t m = pt.find("layout(constant_id = 0) const uint mode");
         const size_t main = pt.find("void main()");
@@ -99,11 +99,11 @@ int main()
               "the mode specialization constant is declared before main");
     }
 
-    // readability-a 291: a heightmap-only HD material does not divide its offset by nv.
+    // DOOM-0671: a heightmap-only HD material does not divide its offset by nv.
     check(has(body(hs, "hdParallaxUV"), ": vT.xy * kPomHeightScale;"),
           "hdParallaxUV's heightmap-only offset has no divide by nv");
 
-    // bugs 28: the fade dither discards after the texture reads, not before.
+    // DOOM-0671: the fade dither discards after the texture reads, not before.
     {
         const std::string m = body(mf, "main");
         const size_t fade = m.find("const bool fadeDrop = !modelFadeKeeps(");
@@ -117,7 +117,7 @@ int main()
               "mesh.frag's last fadeDrop discard comes after its last texture read");
     }
 
-    // bugs 31 / readability-a 292 / DOOM-0550: the mask pass blends alpha by MAX, so it
+    // DOOM-0550: the mask pass blends alpha by MAX, so it
     // leaves the sky's far tag and the weapon's tag in place.
     {
         const size_t s = vk.find("&g.spectrePipeline");
@@ -131,7 +131,7 @@ int main()
     }
 
     // DOOM-0550: the composite and the raster bloom extract share one Spectre include and
-    // read the mask unfiltered; bugs 30: the bent coordinate stays in the world corner.
+    // read the mask unfiltered. DOOM-0671: the bent coordinate stays in the world corner.
     check(has(cf, "#include \"formulas/spectre_bend.glsl\"") &&
           has(be, "#include \"formulas/spectre_bend.glsl\""),
           "composite.frag and bloom_extract_raster.comp include spectre_bend.glsl");
@@ -142,15 +142,15 @@ int main()
     check(has(be, "sp.direct  *= tint;") && has(be, "sp.ambient *= tint;"),
           "the bloom extract thresholds the Spectre's darkened value");
 
-    // bugs 29: the fog upsample stops at the last texel written this frame.
+    // DOOM-0671: the fog upsample stops at the last texel written this frame.
     check(!has(sc, "imageSize(fogImg) - ivec2(1)"), "no fog fetch clamps to the image size");
     check(has(body(sc, "fogTexelHi"), "(ivec2(int(pc.misc.y), int(pc.misc.z)) - 1) / 2"),
           "fogTexelHi clamps to this frame's written fog texels");
 
-    // readability-a 293: a carried pixel keeps its second moment.
+    // DOOM-0671: a carried pixel keeps its second moment.
     check(has(st, "(noSample && valid) ? m2 :"), "svgf_temporal carries m2 for a no-sample pixel");
 
-    // readability-a 295: the label plate is as wide as the characters it can draw.
+    // DOOM-0671: the label plate is as wide as the characters it can draw.
     check(has(body(lb, "main"), "labelW = int(n * cw)"), "label.comp sizes its plate by the clamped count");
 
     // DOOM-0388: the a-trous pass calls the generated depth and luminance edge stops.
