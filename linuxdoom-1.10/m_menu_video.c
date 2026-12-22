@@ -464,9 +464,6 @@ void M_VideoBack(int choice)
 
 
 //
-// Cycle the FPS counter: Off -> Top-Left -> Top-Centre -> Top-Right (DOOM-0046)
-//
-//
 // Cycle the temporal upscaler: Off -> TAAU (DOOM-0009 build step 6-d). FSR 2 /
 // FSR 3.1 are later phases on the same plumbing; only TAAU ships here.
 //
@@ -621,6 +618,9 @@ void M_ChangeFillScreen(int choice)
     I_SetAspect();
 }
 
+//
+// Cycle the FPS counter: Off -> Top-Left -> Top-Centre -> Top-Right (DOOM-0046)
+//
 void M_ChangeFPS(int choice)
 {
     fpsCorner = (fpsCorner + 1) % NUM_FPS_CORNERS;
