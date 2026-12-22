@@ -1,4 +1,5 @@
-// Regression test for the zone allocator's alignment (z_zone.c).
+// Regression test for the zone allocator's alignment (z_zone.c), and for the
+// size its out-of-memory message names (DOOM-0778).
 //
 // Vanilla Z_Malloc rounded every request to 4 bytes, the pointer size it was
 // written for. On 64-bit the block header carries 8-byte pointers, so an odd-
@@ -12,9 +13,11 @@
 // I_Error from the platform layer, so the test supplies both.
 #include "check_util.h"
 
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 // z_zone.c passes string literals to I_Error's char* parameter, which C allows
 // and C++ warns about. The unit's code is C; the warning is about the language
@@ -34,9 +37,20 @@ byte* I_ZoneBase (int* size)
     return (byte*) std::malloc (TEST_ZONE_BYTES);
 }
 
+// Set while a check expects I_Error, which then throws the text it would print.
+static bool	expect_error;
+
 void I_Error (char* error, ...)
 {
-    std::printf ("  FAIL: I_Error: %s\n", error);
+    char	msg[256];
+    va_list	args;
+
+    va_start (args, error);
+    std::vsnprintf (msg, sizeof(msg), error, args);
+    va_end (args);
+    if (expect_error)
+	throw std::string (msg);
+    std::printf ("  FAIL: I_Error: %s\n", msg);
     std::exit (1);
 }
 
@@ -107,6 +121,22 @@ int main ()
 	check (aligned (big), "a block built from purged cache space is 8-byte aligned");
 	Z_CheckHeap ();
 	Z_Free (big);
+	Z_CheckHeap ();
+    }
+
+    // A request the zone cannot hold names the size the caller passed, not that
+    // size rounded up with the block header added. The size is odd so that
+    // rounding alone would change it.
+    {
+	const int	want = TEST_ZONE_BYTES + 5;
+	std::string	msg;
+
+	expect_error = true;
+	try { Z_Malloc (want, PU_STATIC, NULL); }
+	catch (const std::string& e) { msg = e; }
+	expect_error = false;
+	check_eq_str (msg, "Z_Malloc: failed on allocation of " + std::to_string (want) + " bytes",
+		      "a failed Z_Malloc reports the size the caller asked for");
 	Z_CheckHeap ();
     }
 

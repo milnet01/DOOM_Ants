@@ -198,6 +198,7 @@ Z_Malloc
   void*		user )
 {
     int		extra;
+    int		requested = size;	// for the failure message; size grows below
     memblock_t*	start;
     memblock_t* rover;
     memblock_t* newblock;
@@ -234,7 +235,7 @@ Z_Malloc
 	if (rover == start)
 	{
 	    // scanned all the way around the list
-	    I_Error ("Z_Malloc: failed on allocation of %i bytes", size);
+	    I_Error ("Z_Malloc: failed on allocation of %i bytes", requested);
 	}
 	
 	if (rover->user)
