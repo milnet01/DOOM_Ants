@@ -79,7 +79,7 @@ int main()
                            "SDL_CONTROLLER_AXIS_TRIGGERRIGHT)>GP_TRIGGER_THRESH)held|=CTL_PAD(pad_trigger_right)",
                            "if(touch&&touchright)held|=CTL_PAD(pad_touch_right)" })
         body_has("i_video.c", "I_PadHeld", t, (std::string("I_PadHeld reads ") + t).c_str());
-    body_has("i_video.c", "I_PollGamepad", "usable=CTL_PadPoll(I_PadHeld(),menuactive);",
+    body_has("i_video.c", "I_PollGamepad", "buttons=I_PadHeld();usable=CTL_PadPoll(buttons,menuactive);",
              "every read of the pad goes through CTL_PadPoll");
 
     // --- the menu (INV-6: the press that binds does nothing else) ----------------------
@@ -131,6 +131,28 @@ int main()
     body_has("i_video.c", "I_PadStyle", "default:returnpadstyle_neutral;", "any other pad draws as neutral");
     body_lacks("i_video.c", "I_ControllerConfirmLabel", "SWITCH_PRO",
                "a Nintendo pad confirms with the button SDL calls A, which is marked A");
+
+    // --- the weapon wheel (DOOM-0804) ---------------------------------------------------
+    body_has("g_game.c", "G_DoLoadLevel", "WW_Reset();", "DOOM-0804 INV-4: a level load resets the wheel");
+    body_has("g_game.c", "G_BuildTiccmd",
+             "WW_Tic(&view,CTL_Down(ctl_weaponwheel,gamekeydown),CTL_KeyDown(ctl_weaponwheel,gamekeydown)||CTL_PadHeld(ctl_weaponwheel));",
+             "DOOM-0804 INV-4: the wheel is told whether its button is down, and whether it is held");
+    in_order("g_game.c", "G_BuildTiccmd", "CTL_Down(ctl_weapon1+i,gamekeydown)",
+             "if(wheelpick>=0&&!(cmd->buttons&BT_CHANGE))",
+             "DOOM-0804 INV-5: a weapon key wins over the wheel's pick");
+    in_order("g_game.c", "G_BuildTiccmd", "cmd->buttons|=wheelpick<<BT_WEAPONSHIFT;weaponcycle=0;",
+             "if(weaponcycle&&!(cmd->buttons&BT_CHANGE))",
+             "DOOM-0804 INV-5: the pick goes in before the cycle step, and clears the steps");
+    check(scrape_strip_code(slurp("weapon_wheel.c")).find("pendingweapon") == std::string::npos,
+          "DOOM-0804 INV-5: the wheel never sets the weapon itself");
+    in_order("g_game.c", "G_BuildTiccmd", "constintturn=WW_OwnsStick()?0:joyxmove;", "turnheld+=ticdup",
+             "DOOM-0804 INV-6: the wheel is asked before the stick turns");
+    if (body_nows("g_game.c", "G_BuildTiccmd", &b))
+        check(b.find("joyxmove") == b.rfind("joyxmove"),
+              "DOOM-0804 INV-6: nothing else in the tic command reads the stick's turn");
+    in_order("i_video.c", "I_PollGamepad", "if(I_InputDisabled())return;", "WW_SetPad(true,",
+             "DOOM-0804 INV-9: a capture run reports no pad");
+    body_has("i_video.c", "I_PollGamepad", "WW_SetPad(false,0,0,false);", "DOOM-0804: an unplugged pad is reported");
 
     return check_summary("controls_wiring");
 }

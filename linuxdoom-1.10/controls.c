@@ -238,6 +238,11 @@ boolean CTL_PadDown (int action)
     return PadIn (action, padaction);
 }
 
+boolean CTL_PadHeld (int action)
+{
+    return PadIn (action, padheld);
+}
+
 boolean CTL_PadPressed (int action)
 {
     return PadIn (action, padpressed);

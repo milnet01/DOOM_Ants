@@ -69,7 +69,8 @@ static bool well_formed()
     return true;
 }
 
-// --- INV-1: the layout before this item, written out from the code it replaced -----
+// --- INV-1: the layout before this item, written out from the code it replaced, plus
+// the weapon wheel on the left shoulder (DOOM-0804) -----
 static void inv1()
 {
     const struct { int key, action; } oldkeys[] = {
@@ -84,7 +85,8 @@ static void inv1()
     const struct { int input, action; } oldpads[] = {
         { 1, ctl_fire }, { 8, ctl_fire },	// A and the right trigger
         { 2, ctl_strafe }, { 3, ctl_use }, { 4, ctl_automap },
-        { 6, ctl_speed }, { 7, ctl_speed },	// R1 and the left trigger; L1 (5) is free now
+        { 6, ctl_speed }, { 7, ctl_speed },	// R1 and the left trigger
+        { 5, ctl_weaponwheel },
         { 11, ctl_flashlight }, { 14, ctl_nextweapon }, { 13, ctl_prevweapon },
         { 18, ctl_raytracing },
     };
@@ -270,11 +272,11 @@ static void inv4()
 
     // The names and numbers are in players' files, so they are written out here.
     const char* names[] = { "up", "down", "strafeleft", "straferight", "left", "right", "speed", "strafe",
-        "fire", "use", "flashlight", "automap", "raytracing", "nextweapon", "prevweapon", "weapon1",
+        "fire", "use", "flashlight", "automap", "raytracing", "nextweapon", "prevweapon", "weaponwheel", "weapon1",
         "weapon2", "weapon3", "weapon4", "weapon5", "weapon6", "weapon7", "weapon8" };
     std::set<std::string> have, want;
     for (const default_t& d : defaults) have.insert(d.name);
-    for (int i = 0; i < 23; i++)
+    for (int i = 0; i < 24; i++)
     {
         const std::string n = names[i];
         want.insert("key_" + n); want.insert("key_" + n + "2");

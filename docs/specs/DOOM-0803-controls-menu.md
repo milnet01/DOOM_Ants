@@ -107,6 +107,7 @@ as is.
 | | Ray tracing on/off | `raytracing` | backquote | touchpad, right half |
 | WEAPONS | Next weapon | `nextweapon` | none | D-pad right |
 | | Previous weapon | `prevweapon` | none | D-pad left |
+| | Weapon wheel (hold) (DOOM-0804) | `weaponwheel` | none | left shoulder |
 | | Weapon 1 to Weapon 8, a row each, with the weapon's name | `weapon1` to `weapon8` | 1 to 8 | none |
 | | Reset to defaults | | | |
 | | Back | | | |
@@ -270,7 +271,7 @@ this menu. The atlas may double once, a one-byte-per-pixel image.
 ## 8. Invariants
 
 - **INV-1** — With the default bindings, each key and each pad button drives the same action as
-  before this item, except the left shoulder, which drives none. Breaks if a default is missed,
+  before this item, except the left shoulder, which drives the weapon wheel (DOOM-0804). Breaks if a default is missed,
   such as the WASD keys or key 8.
   *Test:* `tests/controls_test.cpp` holds the old layout as a written-out table and compares every
   key code and every `pad_input_t` with it.

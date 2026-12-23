@@ -40,6 +40,7 @@
 #include "g_game.h"      // G_ScreenShot: the Classic tier's half of that key
 #include "rb_image.h"    // rb_devshot_path: shared -devshot naming (DOOM-0294)
 #include "menu_text.h"   // DOOM-0211: the crisp menu queue this file draws under Classic
+#include "weapon_wheel.h" // DOOM-0804: the wheel reads the right stick
 #include "rb_vulkan.h"   // the rb_* settings the hotkeys flip, and the light lab's LAB_* bits
 
 // stbi_write_png: declarations only here; rb_image.c compiles the code.
@@ -70,7 +71,7 @@ static void I_ClassicMenuRect(void);   // DOOM-0211: defined above I_FinishUpdat
 // menu and the demo screens. Start and the menu's back are posted as engine keys.
 static SDL_GameController*	gamepad;
 
-#define GP_AXIS_DEADZONE	8000	// ~25% of the 32767 stick range
+#define GP_AXIS_DEADZONE	WW_TURN_DEADZONE	// ~25% of the 32767 stick range
 #define GP_TRIGGER_THRESH	16000	// half-pull on a 0..32767 trigger
 
 
@@ -359,14 +360,14 @@ static void I_PadActions(unsigned usable)
 }
 
 // Reads the open gamepad once per tic and feeds DOOM's input: the buttons to
-// controls.c, an ev_joystick for turn and forward (reused for menu navigation),
+// controls.c, the right stick to the weapon wheel, an ev_joystick for turn and forward (reused for menu navigation),
 // and Escape / Backspace key edges for the menu.
 // Reads nothing while I_InputDisabled() is true.
 static void I_PollGamepad(void)
 {
     event_t	event;
-    int		lx, ly, rx;
-    unsigned	usable;
+    int		lx, ly, rx, ry;
+    unsigned	buttons, usable;
     boolean	back;
     // The keys the last read left held, for the press edges below; an unplugged
     // pad releases all of them.
@@ -386,6 +387,7 @@ static void I_PollGamepad(void)
 	    event.data1 = event.data2 = event.data3 = 0;
 	    D_PostEvent(&event);
 	    CTL_SetStickSide(0);
+	    WW_SetPad(false, 0, 0, false);
 	    I_PadActions(CTL_PadPoll(0, menuactive));
 	    I_PostKeyEdge(false, &held.esc, KEY_ESCAPE);
 	    I_PostKeyEdge(false, &held.back, KEY_BACKSPACE);
@@ -403,10 +405,15 @@ static void I_PollGamepad(void)
     lx = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTX);
     ly = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTY);
     rx = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_RIGHTX);
+    ry = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_RIGHTY);
 
     // The left stick's sideways push has no ev_joystick channel.
     CTL_SetStickSide(lx > GP_AXIS_DEADZONE ? 1 : lx < -GP_AXIS_DEADZONE ? -1 : 0);
-    usable = CTL_PadPoll(I_PadHeld(), menuactive);
+    buttons = I_PadHeld();
+    usable = CTL_PadPoll(buttons, menuactive);
+    // The right face button cancels the wheel, unless it is what holds it open.
+    WW_SetPad(true, rx, ry, (buttons & CTL_PAD(pad_face_right))
+			    && CTL_PadOwner(pad_face_right) != ctl_weaponwheel);
 
     // data2 = turn (right stick X, or d-pad L/R in a menu),
     // data3 = forward/back (left stick Y, or d-pad U/D in a menu); SDL's Y is up-negative,

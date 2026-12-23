@@ -150,6 +150,7 @@ OBJS=				\
 		$(O)/g_game.o			\
 		$(O)/g_devtools.o		\
 		$(O)/controls.o		\
+		$(O)/weapon_wheel.o		\
 		$(O)/m_menu.o			\
 		$(O)/m_menu_controls.o		\
 		$(O)/m_menu_game.o		\
