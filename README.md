@@ -32,6 +32,11 @@ The game starts full screen; add `-windowed` for a window. A mouse and keyboard
 or a game controller both work. If it finds both DOOM and DOOM 2, it asks which
 to play.
 
+To choose which key or controller button does what, open **Options**, then
+**Controls**. Pick a row, then press the key or button you want. Each action
+keeps its newest two keys and its newest two buttons, and the menu draws the
+buttons as they look on your controller.
+
 ## Choose how it looks
 
 The game starts in Classic. To change that, open **Options**, then **Video**,
@@ -55,7 +60,8 @@ Solid and Ultra each have two ways of drawing the world. Press `~`, or use
 - **Ray-traced** — follows light around the room, for truer shadows and bounced
   light. It also adds drifting fog. Ultra starts here.
 
-Press `F` to switch the flashlight on in Solid or Ultra.
+Press `F` to switch the flashlight on in Solid or Ultra. The Controls menu can
+move this and the `~` switch to other keys.
 
 Solid needs a graphics card with a working driver for Vulkan, the graphics
 system the 3D views use. Ultra, and ray tracing in Solid, need a card with
