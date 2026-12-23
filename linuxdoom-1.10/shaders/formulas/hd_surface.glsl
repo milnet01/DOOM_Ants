@@ -100,13 +100,15 @@ vec2 detileCellUVh(vec2 sUV, vec3 h) {
 }
 vec2 detileCellUV(vec2 sUV, ivec2 c) { return detileCellUVh(sUV, hash3(c)); }
 
+// How far the blend has moved toward the next cell, per axis.
+vec2 detileWeights(vec2 g) { return smoothstep(vec2(0.25), vec2(0.75), fract(g)); }
+
 // De-tiled sample of HD map `mapIdx` at surface UV `sUV`, world-cell coord `g = w/kDetileWorldCell`.
 // Inigo-Quilez 4-corner blend: sample the neighbouring cells' transformed UVs and blend by the
 // smooth fractional position. 2-tap mode blends the two nearest cells along X only.
 vec3 detile(uint mapIdx, vec2 sUV, vec2 g) {
     ivec2 cell = ivec2(floor(g));
-    vec2  f    = fract(g);
-    vec2  b    = smoothstep(vec2(0.25), vec2(0.75), f);
+    vec2  b    = detileWeights(g);
     vec3 s00 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(0,0))).rgb;
     vec3 s10 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(1,0))).rgb;
     if (detileTaps() < 4) {                       // 2-tap: blend the two nearest cells on X only
@@ -117,11 +119,12 @@ vec3 detile(uint mapIdx, vec2 sUV, vec2 g) {
     return mix(mix(s00, s10, b.x), mix(s01, s11, b.x), b.y);
 }
 
-// DOOM-0181 L2: scalar (.r) de-tile, for the AO, roughness and metal maps. Same 4-corner
-// blend as detile(); a change to one belongs in both, and in detileNormalTS's loop.
+// DOOM-0181 L2: scalar (.r) de-tile, for the AO, roughness and metal maps. The same blend as
+// detile() kept in scalars; a change to the cells it reads belongs in both, and in
+// detileNormalTS's loop.
 float detileR(uint mapIdx, vec2 sUV, vec2 g) {
-    ivec2 cell = ivec2(floor(g)); vec2 f = fract(g);
-    vec2 b = smoothstep(vec2(0.25), vec2(0.75), f);
+    ivec2 cell = ivec2(floor(g));
+    vec2 b = detileWeights(g);
     float s00 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(0,0))).r;
     float s10 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(1,0))).r;
     if (detileTaps() < 4) return mix(s00, s10, b.x);
@@ -134,8 +137,8 @@ float detileR(uint mapIdx, vec2 sUV, vec2 g) {
 // mirrored cell (INV-2 — a horizontal flip reverses tangent handedness, so relief points the
 // right way), then blend. Returns the blended tangent-space normal (caller rotates by T,B,n).
 vec3 detileNormalTS(uint mapIdx, vec2 sUV, vec2 g) {
-    ivec2 cell = ivec2(floor(g)); vec2 f = fract(g);
-    vec2 b = smoothstep(vec2(0.25), vec2(0.75), f);
+    ivec2 cell = ivec2(floor(g));
+    vec2 b = detileWeights(g);
     int taps = detileTaps();
     vec3 acc = vec3(0.0); float wsum = 0.0;
     for (int i = 0; i < (taps < 4 ? 2 : 4); i++) {
