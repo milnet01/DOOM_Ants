@@ -408,6 +408,7 @@ int main()
         std::printf("  [INV-7] %d surf line(s), %d outside; shadeN read %d time(s), %d stray\n",
                     surfCalls, outside, shadeUses, strayUses);
         check(surfCalls > 0 && outside == 0, "INV-7: every surf call sits inside #ifndef SINGLE_TARGET");
+        // The four reads: facing, ndl, and the ndh of each of the two highlight blocks.
         check(shadeUses == 4 && strayUses == 0,
               "INV-7: the derived normal is read only by the facing, ndl and ndh terms");
     }
