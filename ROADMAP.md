@@ -27245,6 +27245,9 @@ controls they expect to rebind.
   layout. Bindings save to the config. DOOM-0038 shipped the gamepad
   with a fixed layout and left in-menu rebinding for later. Taken after
   the 2026-12-17 review fix batches (DOOM-0755..0796), per the user.
+  Spec reviewed 2026-12-23: docs/specs/DOOM-0803-controls-menu.md is
+  accepted and ready to build. One review loop, 12 findings, all fixed;
+  no deferred tail.
   **Layman:** Add a Controls menu where you choose which key or controller button does each action, saved between games.
   Kind: feature.
   Source: user-request-2026-12-19.
