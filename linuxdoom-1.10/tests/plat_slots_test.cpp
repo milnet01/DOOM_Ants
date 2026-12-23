@@ -2,13 +2,15 @@
 //
 // activeplats[] holds MAXPLATS moving lifts. How many sectors one line's tag
 // starts at once is WAD data, so a map can ask for more. The extra sectors
-// must stay still, keep their floor, flat and special, and the game must go
-// on: no I_Error, no thinker left behind for a sector that never moves.
+// must stay still, keep their floor, flat and special, a warning is written,
+// and the game must go on: no I_Error, no thinker left behind for a sector that
+// never moves. A demo does the same.
 //
 // Single-TU include of p_plats.c. P_FindIdleSectorFromLineTag and
 // P_SpawnSectorThinker are small copies of p_spec.c's; everything else it
 // links against is stubbed.
 #include "check_util.h"
+#include "capture_stderr.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -107,7 +109,11 @@ static void check_overflow (plattype_e type, const char* name)
     front.tag = 1;
     front.frontsector = &frontsec;
 
-    int	rtn = EV_DoPlat (&front, type, 24);
+    int	rtn = 0;
+    std::string warned = stderr_of ([&] { rtn = EV_DoPlat (&front, type, 24); });
+
+    std::snprintf (msg, sizeof msg, "%s: a declined lift is warned about", name);
+    check (warned.find ("EV_DoPlat") != std::string::npos, msg);
 
     std::snprintf (msg, sizeof msg, "%s: the lifts that fit started, so the line reports it acted", name);
     check_eq_int (rtn, 1, msg);
@@ -159,5 +165,11 @@ int main ()
     check_overflow (downWaitUpStay, "downWaitUpStay");
     check_overflow (raiseToNearestAndChange, "raiseToNearestAndChange");
     check_overflow (perpetualRaise, "perpetualRaise");
+    demoplayback = true;
+    check_overflow (downWaitUpStay, "downWaitUpStay, demo playback");
+    demoplayback = false;
+    demorecording = true;
+    check_overflow (perpetualRaise, "perpetualRaise, demo recording");
+    demorecording = false;
     return check_summary ("plat_slots_test");
 }

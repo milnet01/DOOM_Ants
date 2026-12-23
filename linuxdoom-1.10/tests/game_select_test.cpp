@@ -2,11 +2,11 @@
 //
 // Proves the pure IWAD detection logic (iwad_detect.h) that the chooser depends
 // on: (a) D_IwadFamily classifies every recognised IWAD filename into the right
-// family and rejects everything else; (b) scanning the shared preference-ordered
+// family and rejects everything else; (b) scanning the ordered
 // IWAD_CANDIDATES list and taking the first present per family yields the expected
-// representative (retail beats registered beats shareware; doom2 beats the
-// variants); (c) "both present" is true only when a DOOM 1 and a DOOM 2 rep were
-// both found. No WAD, GPU, or engine link — the classifier is header-only.
+// representative (retail beats registered beats shareware; doom2 beats doom2f);
+// (c) "both present" is true only when a DOOM 1 and a DOOM 2 rep were both
+// found. No WAD, GPU, or engine link — the classifier is header-only.
 //
 // This is the automatable slice of DOOM-0060's verification; the boot/menu/relaunch
 // behaviour is manual (see docs/specs/DOOM-0060-game-select.md).
@@ -14,11 +14,8 @@
 // Build/run: `make test` (from linuxdoom-1.10/).
 #include "../iwad_detect.h"
 #include "check_util.h"
-#include "scrape_util.h"
 
 #include <cstdio>
-#include <set>
-#include <string>
 
 // The presence predicate iwad_select_reps calls back into: is `name` in this
 // NULL-terminated present-set (case-insensitive)? Standing in for the engine's
@@ -41,8 +38,8 @@ static void select_reps(const char* const* present,
 {
     int d1 = -1, d2 = -1;
     iwad_select_reps(in_set, const_cast<void*>(static_cast<const void*>(present)), &d1, &d2);
-    *doom1 = (d1 >= 0) ? IWAD_CANDIDATES[d1] : 0;
-    *doom2 = (d2 >= 0) ? IWAD_CANDIDATES[d2] : 0;
+    *doom1 = (d1 >= 0) ? IWAD_CANDIDATES[d1].name : 0;
+    *doom2 = (d2 >= 0) ? IWAD_CANDIDATES[d2].name : 0;
 }
 
 int main()
@@ -91,7 +88,7 @@ int main()
         check(d2 == 0, "no DOOM 2 present -> DOOM 2 rep NULL");
         check(!(d1 && d2), "only one family -> not both present");
     }
-    {   // plutonia beats tnt; doom2 beats doom2f
+    {   // French first, as IdentifyVersion searches
         const char* present[] = { "tnt.wad", "plutonia.wad", "doom2f.wad", "doom2.wad", 0 };
         select_reps(present, &d1, &d2);
         check(d2 && iwad_streqi(d2, "doom2.wad"), "DOOM 2 rep = doom2.wad (beats doom2f/plutonia/tnt)");
@@ -121,40 +118,6 @@ int main()
         select_reps(present, &d1, &d2);
         check(d1 == 0 && d2 == 0, "no IWADs -> both reps NULL, not both present");
     }
-
-    // --- (d) the hand-kept name lists agree --------------------------------------
-    // IdentifyVersion's search table (d_iwad.c), IWAD_CANDIDATES and D_IwadFamily
-    // each name the recognised IWADs. A name the search or the candidates lack
-    // would load but never reach the chooser, or the other way round. Every
-    // candidate must also have a family; a family name that is no candidate
-    // is not checked.
-    std::set<std::string> candidates;
-    for (int i = 0; IWAD_CANDIDATES[i]; i++)
-    {
-        candidates.insert(IWAD_CANDIDATES[i]);
-        check(D_IwadFamily(IWAD_CANDIDATES[i]) != IWAD_NONE,
-              "every IWAD candidate belongs to a family");
-    }
-    const std::string src =
-        scrape_strip_comments(scrape_read(DOOM_TESTS_ROOT "/d_iwad.c"));
-    std::string body;
-    std::set<std::string> searched;
-    if (scrape_body_of(src, "IdentifyVersion", &body))
-    {
-        const size_t from = body.find("iwads[] =");
-        const size_t to = from == std::string::npos ? from : body.find("};", from);
-        for (size_t end = from; to != std::string::npos; )
-        {
-            const size_t open = body.find('"', end);
-            if (open >= to)
-                break;
-            end = body.find('"', open + 1);
-            searched.insert(body.substr(open + 1, end - open - 1));
-            end++;
-        }
-    }
-    check(searched == candidates,
-          "IdentifyVersion searches for exactly the names in IWAD_CANDIDATES");
 
     return check_summary("game_select");
 }

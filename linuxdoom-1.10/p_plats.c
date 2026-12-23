@@ -179,12 +179,15 @@ EV_DoPlat
     {
 	sec = &sectors[secnum];
 
-	// How many sectors one tag starts is WAD data, and P_AddActivePlat
-	// quits the game when activeplats is full. Leave the rest of the
-	// sectors still instead, checked before anything about the sector or
-	// the random number sequence changes.
+	// How many sectors one tag starts is WAD data. A full activeplats
+	// leaves the rest of them still, checked before anything about the
+	// sector or the random number sequence changes. A demo does the same:
+	// id's game quit here, so no demo can depend on what follows.
 	if (!P_PlatSlotFree ())
+	{
+	    fprintf (stderr, "EV_DoPlat: no free plat slot, lift declined\n");
 	    break;
+	}
 	
 	// Find lowest & highest floors around sector
 	rtn = 1;

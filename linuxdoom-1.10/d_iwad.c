@@ -66,8 +66,9 @@ static void D_IwadBaseLower (const char* iwadpath, char* out, size_t n)
     out[i] = '\0';
 }
 
-// DOOM-0060: infer gamemode from an IWAD filename. Shared by the -iwad path and
-// the remembered-last-game path.
+// DOOM-0060: infer gamemode from an IWAD filename. Every path IdentifyVersion
+// takes to a named IWAD uses it. It matches part of the name, so a renamed
+// copy given to -iwad still gets a mode.
 static GameMode_t D_InferGamemode (const char* iwadpath)
 {
     char	base[PATH_MAX];
@@ -210,34 +211,13 @@ boolean iwadFromFlag;
 // IdentifyVersion
 // Picks the IWAD, adds it with D_AddFile and sets gamemode. The first match wins:
 // -iwad <file>; a -shdev / -regdev / -comdev developer setup; the game last
-// loaded (D_ReadLastGame); then the first known IWAD name found in DOOMWADDIR.
+// loaded (D_ReadLastGame); then the first name of IWAD_CANDIDATES found in
+// DOOMWADDIR.
 // French DOOM II, found any of these ways, also sets language. Also sets basedefault, the config path:
 // ~/.doomrc from $HOME, or the developer setups' default.cfg.
 //
 void IdentifyVersion (void)
 {
-    // The IWADs looked for in DOOMWADDIR, in this order; the first readable one
-    // is loaded. iwad_detect.h's IWAD_CANDIDATES names the same files for the
-    // game-select chooser, in that chooser's own preference order, and
-    // D_InferGamemode guesses the mode from any filename.
-    static const struct
-    {
-	const char*	name;
-	GameMode_t	mode;
-    } iwads[] =
-    {
-	{ "doom2f.wad",		commercial },
-	{ "doom2.wad",		commercial },
-	{ "plutonia.wad",	commercial },
-	{ "tnt.wad",		commercial },
-	{ "doomu.wad",		retail },
-	{ "doom.wad",		registered },
-	{ "doom1.wad",		shareware },
-	// DOOM-0494: Freedoom, the free stand-in data, tried after id's own.
-	{ "freedoom2.wad",	commercial },
-	{ "freedoom1.wad",	registered },	// promoted to retail after load
-    };
-
     // A path that would not fit in PATH_MAX can't name a real file anyway, so
     // D_IwadPath's snprintf truncation is harmless.
     char	iwadpath[PATH_MAX];
@@ -337,12 +317,12 @@ void IdentifyVersion (void)
 	}
     }
 
-    for (i = 0; i < (int)(sizeof(iwads)/sizeof(iwads[0])); i++)
+    for (i = 0; IWAD_CANDIDATES[i].name; i++)
     {
-	D_IwadPath (iwadpath, sizeof(iwadpath), doomwaddir, iwads[i].name);
+	D_IwadPath (iwadpath, sizeof(iwadpath), doomwaddir, IWAD_CANDIDATES[i].name);
 	if (access (iwadpath, R_OK))
 	    continue;
-	gamemode = iwads[i].mode;
+	gamemode = D_InferGamemode (iwadpath);
 	D_SetLanguageFromIwad (iwadpath);
 	D_AddFile (iwadpath);
 	return;
@@ -390,11 +370,10 @@ static int D_IwadPresent (const char* name, void* ctx)
 
 void D_DetectIwads (void)
 {
-    // The preference-ordered scan itself lives in iwad_detect.h (iwad_select_reps)
+    // The ordered scan itself lives in iwad_detect.h (iwad_select_reps)
     // so the unit test drives the same loop with an in-memory present-set instead
     // of a copy of it. Here we supply the I/O half and rebuild the directory paths
-    // from the shared name list (the stack-local path buffers in IdentifyVersion
-    // can't be reused).
+    // from the names IdentifyVersion searches for.
     const char* dir = getenv("DOOMWADDIR");
     int d1, d2;
 
@@ -404,9 +383,9 @@ void D_DetectIwads (void)
 
     iwad_select_reps(D_IwadPresent, (void*)dir, &d1, &d2);
     if (d1 >= 0)
-	D_IwadPath(iwadDoom1Path, PATH_MAX, dir, IWAD_CANDIDATES[d1]);
+	D_IwadPath(iwadDoom1Path, PATH_MAX, dir, IWAD_CANDIDATES[d1].name);
     if (d2 >= 0)
-	D_IwadPath(iwadDoom2Path, PATH_MAX, dir, IWAD_CANDIDATES[d2]);
+	D_IwadPath(iwadDoom2Path, PATH_MAX, dir, IWAD_CANDIDATES[d2].name);
 
     iwadBothPresent = (iwadDoom1Path[0] != '\0' && iwadDoom2Path[0] != '\0');
 }

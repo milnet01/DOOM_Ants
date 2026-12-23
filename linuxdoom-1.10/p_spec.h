@@ -340,7 +340,7 @@ EV_DoPlat
   plattype_e	type,
   int		amount );
 
-void    P_AddActivePlat(plat_t* plat);
+void    P_AddActivePlat(plat_t* plat);	// I_Error when no slot is free
 void    P_RemoveActivePlat(plat_t* plat);
 void    EV_StopPlat(line_t* line);
 void    P_ActivatePlatsInStasis(int tag);
