@@ -444,11 +444,15 @@ the sun ray: static geometry plus static emitters means "which torches reach thi
 decidable before the first frame, so the march reads a table instead of searching one.
 `marchFog` therefore does **no** emitter scan at all.
 
-**What the bake produces** (`BuildFogLightGrid`, `r_vulkan.cpp`). Emitter triangles are
-clustered to lights; each light gets `lum` = its max channel and a
+**What the bake produces** (`BuildFogLightGrid`, `r_vulkan.cpp`). Static emitter triangles are
+clustered to lights on a lattice of `RB_FOG_LIGHT_CLUSTER` = 64 units. A light sits at its
+triangles' area-weighted centroid and its intensity is `sum(Le · area)`, with a liquid
+pool's triangles multiplied by `RB_FOG_LIGHT_GOO_GAIN`. A light of zero intensity is
+dropped. Each light gets `lum` = that intensity's max channel and a
 `reach = sqrt(lum / RB_FOG_LIGHT_CUTOFF)` (cutoff `0.04`), capped at
 `RB_FOG_LIGHT_MAXREACH` = 512 units. Then, for each cell of the **seep grid** (§4.3a's
-field, reused whole — same dims, same 64-unit cell, so no transform of its own):
+field, reused whole — same dims and cell size, so no transform of its own) that has air
+(`RB_SeepCellAir`):
 
 - rank every light whose reach covers the cell by its **unoccluded contribution at this
   cell** — `lum · win² / (d² + kTorchSoftR2)`, deliberately the *same* windowed curve
@@ -458,7 +462,9 @@ field, reused whole — same dims, same 64-unit cell, so no transform of its own
 - **sight-test the best `RB_FOG_LIGHT_TRIES` (= 4) only** — ranking before testing is what
   bounds the bake, so a map with hundreds of emitters pays the same handful of BSP walks
   per cell as one with a dozen;
-- the test is a real `P_CheckSightTrace` from a 2×2 sub-lattice inside the cell, and the
+- the test is a real `P_CheckSightTrace` from a sub-lattice inside the cell,
+  `RB_FOG_LIGHT_SUBS` = 2 points per axis, at `RB_FOG_LIGHT_TESTZ` = 24 units above the
+  cell's floor, or at mid-column where the ceiling is too low for that. The
   **fraction that passes is kept as a soft visibility `vis`** — a sample landing inside a
   wall simply fails, which is what grades the cell at a wall's edge instead of stepping;
 - keep the first `kFogLightsPerCell` (= 2) that anything sees, as two `vec4`s:
@@ -902,22 +908,12 @@ wall reads as a bug rather than as thin air. The specifics:
 - **Split the refresh in two, so the widened trigger stays cheap.** An opening flip needs
   the **full** re-flood (portal graph + Dijkstra + rasterise + march). A plane that moved
   without flipping needs **only** the geometry cache refreshed and the march re-run — the
-  seep's distances provably did not change, so its expensive half is skipped. Rate-limit
-  the clearance-only rebuild (a moving door runs for ~30 tics and does not need 30
-  rebuilds); **the cadence is Q30, to be set from Step 8's measurement rather than
-  guessed** — which is the DOOM-0281 lesson (Q22) applied before it has to be relearned.
-  ⚠ **Whoever closes Q30 must read INV-14's constraint first:** DOOM-0296's fog-light
-  re-bake reads the cache this block refreshes, so a cadence longer than `kFogLightSettle`
-  (0.15 s) would let a settled bake run against a cache refreshed before the plane's final
-  position. Either keep the cadence at or under that, or have the fog-light fire block force
-  a refresh of its own.
+  seep's distances provably did not change, so its expensive half is skipped.
+  The clearance-only rebuild is **not rate-limited**: it runs on every frame a plane moves
+  (Q30, closed in §10).
 - **The clearance channels are snapped, not eased.** The seep distance eases over
   `kSeepEaseTau` because mist genuinely rolls in; light does not. A door opening admits
-  its beam in the same frame, which is both correct and simpler. **"Snapped" and
-  "rate-limited" are not in tension**, and the difference is worth being precise about:
-  a *rebuild* may be deferred by up to Q30's cadence, but when one runs its result is
-  applied whole rather than faded in. So the beam appears within the cadence, not over a
-  time constant — and the cadence is what §7's "in the same frame" is bounded by.
+  its beam in the same frame, which is both correct and simpler.
 - ⚠ **`RecordSeepRefresh`'s early-out is wrong for a snapped channel, and this is a real
   defect the change must fix, not inherit.** It sets
   `g.seepEasing = (g.seepTarget != g.seepCur)` and then `if (!g.seepEasing) return;` —
@@ -1074,13 +1070,13 @@ was itself citing: "ease rather than snap" (D3), keying the re-bake off
 visibility could have changed" (D4). Its cost figure is superseded too — see the box below.
 
 **D4 — the whole grid re-bakes, not a scoped subset.** Measured, not budgeted (the Q22
-lesson): the full bake is **3.6 ms / 6320 sight tests on E1M1** and **3.4 ms / 5228 on
-MAP01**. A scope keyed to the changed linedef would be wrong — an opened door reveals a
+lesson): the full bake takes a few milliseconds on E1M1 and on MAP01 (box below). A scope
+keyed to the changed linedef would be wrong — an opened door reveals a
 torch to every cell within that torch's `reach`, not to cells near the door — so a correct
 scope is a reach-radius sweep per changed opening, which is not obviously cheaper than
-3.6 ms and is considerably easier to get wrong. Re-bake everything.
+the full bake and is considerably easier to get wrong. Re-bake everything.
 
-> **Command behind those two figures**, machine idle (checked with `pgrep -x linuxxdoom`),
+> **Command behind the figures below**, machine idle (checked with `pgrep -x linuxxdoom`),
 > config `renderer 1` (Ultra) / `rt_fog 2` / `render_scale 50`:
 > `./linux/linuxxdoom -iwad wads/doom.wad  -warp 1 1 -noinput`
 > `./linux/linuxxdoom -iwad wads/doom2.wad -warp 1   -noinput`
@@ -1090,22 +1086,9 @@ scope is a reach-radius sweep per changed opening, which is not obviously cheape
 > commercial mode reads only `myargv[p+1]` — `d_main.c` — so `-warp 1` above is the correct
 > form and reaches the same MAP01.) E1M1 reports `449 lit of 3525 cells`; MAP01 `158 lit of 3360`.
 >
-> ✅ **CLOSED 2026-08-02 by implementation — the figure above is now bake+upload.** It was
-> the bake alone when this box was first written: the timer stopped before
-> `UploadFogLightGrid`'s `memset` + ~225 KB `memcpy` into host-coherent (write-combined)
-> memory and its `vkUpdateDescriptorSets`. At level load that distinction never mattered;
-> per settled door it is part of the hitch a player feels, so the upload moved **inside**
-> the measurement rather than the number being annotated. **Measured: 4.1 ms on E1M1,
-> 2.9 ms on MAP01**, against a gate of **≤ 6 ms** — a little over a third of the ~15 ms
-> megakernel frame §6 works against, i.e. a visibly long frame but a single one, on an event
-> the player caused. Both pass.
->
-> ⚠ **The upload is not separable from run-to-run variance and should not be quoted as a
-> delta.** Bake-alone samples on E1M1 spanned **3.6–4.7 ms** across seven runs of the same
-> build, which is wider than the upload itself; the honest statement is that the event costs
-> ~4 ms and the upload is inside the noise. Had the figure exceeded 6 ms the answer would
-> not have been a faster bake but a different shape — slice it across frames, or scope it —
-> because a hitch that large on every door is a worse trade than the stale grid it replaces.
+> **Bake plus upload measures 4.1 ms on E1M1 and 2.9 ms on MAP01**, against a gate of
+> **≤ 6 ms**. The upload is inside the run-to-run spread of the bake alone, so do not quote
+> it as a delta.
 >
 > **DOOM-0359 (2026-12-17): two maps exceed it, so the re-bake after a settle is sliced.**
 > Over all 68 maps the full bake was at most 6.8 ms except E3M6 (13.3 ms) and MAP24 (9.5 ms),
@@ -1154,13 +1137,10 @@ inside the frame's command buffer. These constraints come with that placement:
   been dirty for 0.15 s — and the cache is already current from the last moving frame. The
   ordering therefore matters only when the bake fires on a frame that is still dirty, which
   is the cap path. Correct on both, and cheap; stated so it is not "simplified" away.
-- ⚠ **This assumes the clearance refresh is not deferred, and §4.4's Q30 says it may be.**
-  That section calls for rate-limiting the clearance-only rebuild at a cadence Q30 leaves
-  open. **No rate limit is implemented today** — the shipped `RecordSeepRefresh` refreshes
-  on every dirty frame — so the conflict is latent, not live. It becomes live the moment
-  Q30 lands: if its cadence exceeds `kFogLightSettle`, a settle-frame bake can read a cache
-  last refreshed before the plane's final position. **Whoever closes Q30 owns this:** its
-  cadence must be ≤ `kFogLightSettle`, or the fire block must force a refresh before baking.
+- ⚠ **This assumes the clearance refresh is not deferred.** It runs on every dirty frame
+  (Q30). A rate limit added later must keep its interval within `kFogLightSettle`, or the
+  fire block must force a refresh before baking; otherwise a settle-frame bake can read a
+  cache older than the plane's final position.
 - **The emitter set must be current, and it already is.** `BuildFogLightGrid` clusters
   `g.staticWgt`, which `BuildStaticEmitterSet` rebuilds when `g.worldEmitDirty` is raised by
   an `RB_UPD_RETEX` — a switch changing texture. That rebuild runs in `BuildFrameInputs`,
@@ -1187,8 +1167,8 @@ baked on the *first* traced frame either: `g.fogLightStill` only accumulates ins
 of **traced** frames after tracing resumes. `kFogLightSettle` is therefore a bound at
 traced-frame granularity, not a wall-clock guarantee.
 
-**What this does not change.** No constant of the look moves, no push-constant lane is
-added, and no new resource appears in §5 — the grid, its stride and
+**What this does not change.** No constant of the look moves, and no push-constant lane or
+new resource is added — the grid (§5), its stride and
 `RB_FOG_LIGHTS_PER_CELL` (`kFogLightsPerCell` is its GLSL mirror) are exactly as L3 shipped
 them. **With `rb_fog` off the pixels are unchanged**, because only the `rb_fog`-gated march
 reads the grid (INV-8) — but the CPU bake is **not** gated on `rb_fog` and is paid whenever
@@ -1374,8 +1354,12 @@ colour-frozen.
 
 - **L1: one new image — a half-res fog target** (`RGBA16F`, §4.6) — **plus its descriptor
   bindings**: a megakernel **write** target and a `svgf_composite.comp` **read** input
-  (mode 6). No new SSBOs, light/emitter buffers, or vertex data — fog reuses the
+  (mode 6). L1 adds no SSBO, light/emitter buffer or vertex data — it reuses the
   existing `Emitters` buffer + sky.
+- **L3: the fog-light grid**, an SSBO at set 0, binding 6 (`FogLights` in
+  `pathtrace.comp`, filled by `UploadFogLightGrid`). It holds `RB_FOG_LIGHTS_PER_CELL`
+  lights per seep-grid cell, each `RB_FOG_LIGHT_FLOATS` = 8 floats: `(pos.xyz, reach)`
+  and `(Le.rgb, vis)` (§4.4(b)).
 - **Push constants — the two genuinely-free lanes.** DOOM-0183 grew
   `RtPushConstants` to **240 B** (`static_assert(sizeof==240)` in `r_vulkan.cpp` `RecordRtTrace`;
   `pcr.size = 240` in `CreateComputeLayout`) and consumed `misc6.x` (ripple time), `misc6.y` (wet
@@ -1886,6 +1870,10 @@ derives these; the table is the version to check against.
 > shafts. **The doorway beam and a building's shadow on open air remain a user play-test**,
 > exactly as §7's L2b row says.
 
+**L3's measured cost** is in §4.4's DOOM-0295 amendment. It is a megakernel-pass figure, not
+a present-total A/B, so L3's share of the L2–L5 reservation is unmeasured; the cumulative gate
+is L6's.
+
 - **Baseline & method:** the DOOM-0181/0183 §6 protocol — average the `` \ ``
   profiler (`rb_profile`, DOOM-0090 — the **backslash** key; `` ` ``/`~` is the RT view
   cycle, verified `i_video.c:425` / `:433`) present-total (ms, not FPS) over a fixed ~10 s walk of the **E1M1
@@ -2014,14 +2002,14 @@ pass/fail rather than a go/no-go between variants.
 |-------|-------|--------|-----------|
 | **L1** *(shipped 84e8b35..e7753b3)* | The march skeleton: `marchFog` over `[0,tHit]`, constant base density, **isotropic single scatter from the sky only** (no direction yet — flat sky ambient), composited via a new half-res fog target + a **plain (un-guided) bilinear** upsample — the position-guided variant is L5, not this row — + the per-mode apply (§4.6: in-megakernel `toneEncode` for mode 4, `svgf_composite.comp:123`+sky-passthrough for mode 6). Full RGB, no colour profiles. | Air picks up a faint uniform glow; surfaces behind thick fog fade; sky still visible through fog; no NaNs; modes 4 & 6 match | no |
 | **L1b** *(shipped 1345c92)* | **The fog-placement standard + the mountains** (2026-07-24 amendment). Two parts: **(i) sky-backdrop aerial fog** (§4.6a) — fog sky pixels over `[0,kFogMaxDist]`, folded on the sky-passthrough branch + mode-4 sky branch, reconciling the old `SKY_FOG_COL` band (Q14); **(ii) open-sky exposure gate** (§4.3a) — per-sample up-ray sky-visibility → `skyExposure` multiplier on density, with the `RB_MESH_OUTDOOR` flag path built in as the perf fallback. | Fog clears under a roof, mountains fade into haze — **full checklist below the table** | spot-check |
-| **L1c** | **The Silent Hill 2 look** (§4.3b, 2026-07-25 amendment): near-white `kFogColor`, ~~base density ≈2×~~ (**tried and reverted 2026-07-30 — `kFogBaseDensity` stays at `0.0033`; the wisps carry the look at the lower average density**), ~~`kFogSteps` 24→~40~~ (**measured, falsified and reverted 2026-07-30 — ships at 24**), **the sky closed form's in-scatter tone `SKY_COLOR` → `kFogColor`** (§4.6a — omit this and the mountains haze cool blue against a near-white foreground, which is the seam this row's own acceptance criterion exists to catch), the sky term's effective density/distance (`kFogMaxDist` or a sky-specific twin — §4.3b), and the **two-octave drifting wisps** off a CPU-generated 3-D noise volume (new sampled image, §5), drift time reusing `misc6.x`. | Near-white colourless fog with slow drifting billows that sit correctly in depth — **full checklist below the table** | spot-check (≤ 8 % cumulative, §6 table) |
-| **L1d** | **Outdoor-proximity seep** (§4.3a amendment, 2026-07-25): the load-time flood-filled distance field (new per-level 2-D texture, §5) + the graded indoor `skyExposure`. | Standing in a doorway onto a courtyard, **a little fog drifts in and thins as you walk deeper**; a **sealed** room that merely shares a wall with outdoors is **visually indistinguishable from the same room before L1d** — i.e. it shows the plain `kIndoorFogScale` floor and no seep (proves the fill is through-open-space, not straight-line); the outdoor look is **unchanged from L1c** (the seep touches only the indoor branch); level load adds **≤ 20 ms** on E1M1 (measure the flood fill directly; it runs once, beside the mesh build); **and the runtime seep tap adds ≤ 1 % present-total** on the §6 walk — INV-12's "single bilinear tap" is *per march sample*, inside the loop §6 calls the dominant cost, so it is not free merely because the fill is load-time | spot-check |
-| **L1e** | **The floor fog** (§4.3c, DOOM-0272): the second, short-range density term — three new constants, a third addend in the march's `sigma`, and the matching second addend in the sky closed form (§4.6a). **Outdoor half only**; the indoor half rides on L1d's seep, so this row lands *before* L1c and L1d — the letters are identifiers, not a sequence. | **The camera is yaw-only — there is no looking down** (`camUp` is world +Z at `r_vulkan.cpp` `RecordRtTrace`), so "mist at your feet" can only ever be judged from the **lower part of the view**, where the bottom row of the 3-D view is a 29° downward ray meeting the floor ~84 units ahead. Accept when: the near floor in the bottom third reads mistier than the same view before L1e, the far end of the courtyard is **no whiter than before** (that is the whole point of the range term), there is **no line along the skyline** where sky meets a distant wall, and indoors is unchanged from L1b | spot-check |
+| **L1c** *(shipped)* | **The Silent Hill 2 look** (§4.3b, 2026-07-25 amendment): near-white `kFogColor`, ~~base density ≈2×~~ (**tried and reverted 2026-07-30 — `kFogBaseDensity` stays at `0.0033`; the wisps carry the look at the lower average density**), ~~`kFogSteps` 24→~40~~ (**measured, falsified and reverted 2026-07-30 — ships at 24**), **the sky closed form's in-scatter tone `SKY_COLOR` → `kFogColor`** (§4.6a — omit this and the mountains haze cool blue against a near-white foreground, which is the seam this row's own acceptance criterion exists to catch), the sky term's effective density/distance (`kFogMaxDist` or a sky-specific twin — §4.3b), and the **two-octave drifting wisps** off a CPU-generated 3-D noise volume (new sampled image, §5), drift time reusing `misc6.x`. | Near-white colourless fog with slow drifting billows that sit correctly in depth — **full checklist below the table** | spot-check (≤ 8 % cumulative, §6 table) |
+| **L1d** *(shipped)* | **Outdoor-proximity seep** (§4.3a amendment, 2026-07-25): the load-time flood-filled distance field (new per-level 2-D texture, §5) + the graded indoor `skyExposure`. | Standing in a doorway onto a courtyard, **a little fog drifts in and thins as you walk deeper**; a **sealed** room that merely shares a wall with outdoors is **visually indistinguishable from the same room before L1d** — i.e. it shows the plain `kIndoorFogScale` floor and no seep (proves the fill is through-open-space, not straight-line); the outdoor look is **unchanged from L1c** (the seep touches only the indoor branch); level load adds **≤ 20 ms** on E1M1 (measure the flood fill directly; it runs once, beside the mesh build); **and the runtime seep tap adds ≤ 1 % present-total** on the §6 walk — INV-12's "single bilinear tap" is *per march sample*, inside the loop §6 calls the dominant cost, so it is not free merely because the fill is load-time | spot-check |
+| **L1e** *(shipped)* | **The floor fog** (§4.3c, DOOM-0272): the second, short-range density term — three new constants, a third addend in the march's `sigma`, and the matching second addend in the sky closed form (§4.6a). **Outdoor half only**; the indoor half rides on L1d's seep, so this row lands *before* L1c and L1d — the letters are identifiers, not a sequence. | **The camera is yaw-only — there is no looking down** (`camUp` is world +Z at `r_vulkan.cpp` `RecordRtTrace`), so "mist at your feet" can only ever be judged from the **lower part of the view**, where the bottom row of the 3-D view is a 29° downward ray meeting the floor ~84 units ahead. Accept when: the near floor in the bottom third reads mistier than the same view before L1e, the far end of the courtyard is **no whiter than before** (that is the whole point of the range term), there is **no line along the skyline** where sky meets a distant wall, and indoors is unchanged from L1b | spot-check |
 | **L2** *(shipped 544ae84 — the ray is superseded by L2b)* | **Sky shafts:** add `kSunDir` + the sky-visibility test per sample + HG phase. Shipped with an ambient/directional **split** (`kSkyAmbientFrac`), not the outright replacement §4.4(a) originally specified, and far over budget — the ray alone is **19× the rest of the fog** and about **4× the whole ≤ 15 % gate** (§6) — L2b replaces the per-sample ray with a load-time field. | A doorway/sky-hole open to sky throws a visible slanted beam; closed rooms stay clear; the beam moves correctly as the camera orbits | no — L2b carries the gate |
-| **L2b** | **The sun-clearance field** (§4.4's 2026-07-30 amendment, DOOM-0289): delete L2's per-sample sun ray; widen the seep field `RG16F → RGBA16F` with the `zLo`/`zHi` interval; build it in `RB_BuildSeepField`; widen and split DOOM-0281's re-flood (and fix its upload gate). **A pure perf change with a look-identity requirement** — it is not a new layer. | The shafts are **where they were before** (the field and the beam must agree about `kSunDir`); the doorway beam still reads; a building in the open still shadows the air beside it; **the sun ray's 13.6 ms is gone** and the whole fog is back inside the ≤ 15 % gate; a door opening updates its shaft within Q30's rebuild cadence (same frame on the full re-flood path), and **a lift moving between two open heights updates it too** (the clearance is height-keyed, so DOOM-0281's flip detector alone is not enough); `-rtverify` green | **yes** — the regression it exists to fix |
-| **L3** | **Height pooling + torch shafts:** height-based density (per-sample floor reference — `pc.fogFloorZ` outdoors, the camera's floor indoors, **never** `hitP.z`; §4.3 / Q3); a per-cell torch list baked onto the seep grid at level load (≤ `kFogLightsPerCell` lights, ranked by unoccluded contribution and sight-tested), read by one indexed lookup per march sample — **no runtime emitter scan** (§4.4(b)). | Fog settles low into a floor layer; a torch in a dark room glows its surrounding air; dynamic/muzzle/flashlight do **not** scatter | no |
-| **L3b** | **Re-bake the fog-light grid when the map moves** (§4.4's 2026-08-02 amendment, DOOM-0296, INV-14): arm on `RB_UPD_MOVED` beside `g.clearanceDirty`; fire from inside `RecordSeepRefresh`, **after its clearance block and before the `!needUpload` early-out** (a settle frame early-outs, so a block at the end never runs), once planes have been still for `kFogLightSettle` — or after `kFogLightMaxWait` for a mover that never settles, which bakes without clearing the arm; call the existing `BuildFogLightGrid` unchanged (DOOM-0359 later sliced the settle-path call across frames; see §4.4). **A defect fix, not a new layer** — no constant of the look moves. | Open a door onto a torch-lit room and the fog behind it picks up the torch **within ~`kFogLightSettle` (0.15 s) of the door finishing, at traced-frame granularity**, not on reload; shut it and the glow goes; a **second** L3 line prints with `lit` risen and returning (the load-time line always prints, so the second one is the signal). A **lift** between two already-open heights must also produce a second line — **its existence is the check, not the direction of any count** — which is the only fixture that catches a trigger keyed to the opening flip. On a **crusher** map the cap path fires every `kFogLightMaxWait`: judge whether the repeating fog snap reads acceptably, and if not suppress re-bakes while a cap-path mover runs rather than shortening the cap. **Exactly one** second line per door — a build that arms but never waits prints of order eighty. A **perpetual platform** settles twice per cycle and so bakes twice per cycle indefinitely without ever touching the cap: judge that snap too, it is the commoner mover. A still map prints **no second** line and is unchanged under `-shotcompare` (an **MAE ≤ 3.0** gate at 640 px, not bit-identity) | no — **4.1 ms (E1M1) / 2.9 ms (MAP01) bake+upload per settled move**, measured, against a ≤ 6 ms gate (§4.4) |
-| **L4** | **Area profiles + colour:** goo density via the primary-hit `RB_FLAG_LIQUID_NUKAGE`; hell haze via the new `rb_view_t` field → `misc6.w`; `mediumTint` colouring (light×medium) on the **sky term only**. | Goo rooms fill with thicker, low-pooling fog; hell levels gain a faint red haze; a torch shaft stays **warm** in goo (untinted — §4.4(b)); clear levels stay neutral | no |
+| **L2b** *(shipped)* | **The sun-clearance field** (§4.4's 2026-07-30 amendment, DOOM-0289): delete L2's per-sample sun ray; widen the seep field `RG16F → RGBA16F` with the `zLo`/`zHi` interval; build it in `RB_BuildSeepField`; widen and split DOOM-0281's re-flood (and fix its upload gate). **A pure perf change with a look-identity requirement** — it is not a new layer. | The shafts are **where they were before** (the field and the beam must agree about `kSunDir`); the doorway beam still reads; a building in the open still shadows the air beside it; **the sun ray's 13.6 ms is gone** and the whole fog is back inside the ≤ 15 % gate; a door opening updates its shaft in the same frame, and **a lift moving between two open heights updates it too** (the clearance is height-keyed, so DOOM-0281's flip detector alone is not enough); `-rtverify` green | **yes** — the regression it exists to fix |
+| **L3** *(shipped)* | **Height pooling + torch shafts:** height-based density (per-sample floor reference — `pc.fogFloorZ` outdoors, the camera's floor indoors, **never** `hitP.z`; §4.3 / Q3); a per-cell torch list baked onto the seep grid at level load (≤ `kFogLightsPerCell` lights, ranked by unoccluded contribution and sight-tested), read by one indexed lookup per march sample — **no runtime emitter scan** (§4.4(b)). | Fog settles low into a floor layer; a torch in a dark room glows its surrounding air; dynamic/muzzle/flashlight do **not** scatter | no |
+| **L3b** *(shipped)* | **Re-bake the fog-light grid when the map moves** (§4.4's 2026-08-02 amendment, DOOM-0296, INV-14): arm on `RB_UPD_MOVED` beside `g.clearanceDirty`; fire from inside `RecordSeepRefresh`, **after its clearance block and before the `!needUpload` early-out** (a settle frame early-outs, so a block at the end never runs), once planes have been still for `kFogLightSettle` — or after `kFogLightMaxWait` for a mover that never settles, which bakes without clearing the arm; call the existing `BuildFogLightGrid` unchanged (DOOM-0359 later sliced the settle-path call across frames; see §4.4). **A defect fix, not a new layer** — no constant of the look moves. | Open a door onto a torch-lit room and the fog behind it picks up the torch **within ~`kFogLightSettle` (0.15 s) of the door finishing, at traced-frame granularity**, not on reload; shut it and the glow goes; a **second** L3 line prints with `lit` risen and returning (the load-time line always prints, so the second one is the signal). A **lift** between two already-open heights must also produce a second line — **its existence is the check, not the direction of any count** — which is the only fixture that catches a trigger keyed to the opening flip. On a **crusher** map the cap path fires every `kFogLightMaxWait`: judge whether the repeating fog snap reads acceptably, and if not suppress re-bakes while a cap-path mover runs rather than shortening the cap. **Exactly one** second line per door — a build that arms but never waits prints of order eighty. A **perpetual platform** settles twice per cycle and so bakes twice per cycle indefinitely without ever touching the cap: judge that snap too, it is the commoner mover. A still map prints **no second** line and is unchanged under `-shotcompare` (an **MAE ≤ 3.0** gate at 640 px, not bit-identity) | no — **4.1 ms (E1M1) / 2.9 ms (MAP01) bake+upload per settled move**, measured, against a ≤ 6 ms gate (§4.4) |
+| **L4** *(shipped)* | **Area profiles + colour:** goo density via the primary-hit `RB_FLAG_LIQUID_NUKAGE`; hell haze via the new `rb_view_t` field → `misc6.w`; `mediumTint` colouring (light×medium) on the **sky term only**. | Goo rooms fill with thicker, low-pooling fog; hell levels gain a faint red haze; a torch shaft stays **warm** in goo (untinted — §4.4(b)); clear levels stay neutral | no |
 | **L5** | **Denoise/quality pass:** dither tuning; escalate upsample→a-trous if it crawls (§4.6 Q6); phase/anisotropy tune. **May be largely dissolved** if L1c promotes mode-6 fog to full-res (§6 item 2) — with no upsample there is no upsample to harden; the dither/phase tuning still applies. | Fog is smooth, not grainy or crawling, in a slow pan; shafts hold their shape | no |
 | **L6** | **Menu + profiler + perf** (the dial, `rt_fog` config row and `;` key already shipped, `f8c6b1f` — §5): both menu rows, the fog-pass profiler wiring (**`queryCount` 8 → 9**, fog on slot 8, and widen both resets + the readback — the pool is full, §6), the DOOM-0208 canonical-config pin (§8 INV-8), and the perf pass. | Toggle/strength flip cleanly through all four states off→low→med→high (matching `fogNames[4]`, §5); adds **≤ 15 % present-total** vs off (§6, raised from ≤ 5 % by the 2026-07-25 amendment); `-rtverify` **green**; if fog ships on-by-default (Q10) the `-shotcompare` golden is re-blessed with subtle fog, else fog-off stays byte-identical (INV-8); Classic + the raster path unmoved (INV-7) — the 60 FPS floor no longer binds RT-engaged scenes (§6, 2026-07-25) | **yes** |
 
@@ -2292,6 +2280,12 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   temporary instrument in the plan's Step 4 — a printed `fz` for one known cell compared
   against its live sector. Recorded as a gap in the runtime falsifier rather than papered
   over with a fixture that passes on the broken build.
+
+- **INV-15 (baked torch selection):** which torches light a sample, and whether each is
+  occluded, is decided by the per-cell bake (§4.4(b)). The march scans no emitter set and
+  casts no ray for a torch. *Test:* by diff, `torchInscatter` loops over
+  `kFogLightsPerCell` entries read from `fogLights` and contains no `rayQueryEXT`. Nothing
+  automated checks it.
 
 ## 9. Alternatives considered
 
@@ -2566,13 +2560,5 @@ reasoning stays there.
   here first**, and the cheap fix is to keep tightening `hi` past an escape whenever a
   later cell's ceiling rises above the escape height. Not built speculatively — measure
   the defect before paying for it. **L2b.**
-- **Q30 (clearance-rebuild cadence, 2026-07-30):** the clearance depends on plane
-  *heights*, not just on openings, so its dirty condition is wider than DOOM-0281's flip
-  detector and fires on every frame a lift or door is in motion (§4.4's amendment). The
-  rebuild is the geometry-cache pass plus the march — cheaper than a full re-flood, since
-  the seep's Dijkstra is provably unaffected — but it is not free, and a moving door runs
-  ~30 tics. **How often it should actually run is a measurement, not a guess:** rebuild
-  every frame of motion, every N-th frame, or once when the plane settles. Q22 is the
-  standing warning here — that entry rejected a per-door re-flood by reasoning from a
-  budget instead of a measurement, and was wrong by a factor of 33. **Take the number in
-  L2b Step 8 first. L2b.**
+- **Q30 (clearance-rebuild cadence, 2026-07-30) — CLOSED: no rate limit.** The rebuild runs on
+  every frame a plane moves; §6 has the measurement that settled it.
