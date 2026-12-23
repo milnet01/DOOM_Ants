@@ -5,12 +5,17 @@
 // over every line this returns true for, so a wrong row sends a -botplay run
 // into an exit, onto slime, or at a locked door it cannot open.
 //
+// Also the route search, BOT_NextLine: a sector headed for BOT_GOAL_TICS tics without
+// being entered is left alone, the run's seed decides between equally near ways, and of
+// several lines into one sector the route takes the one nearest where it goes next.
+//
 // Single-TU include of bot_play.c. The bot exists only in Developer builds
 // (DOOM_DEV), so the test turns that on for its own copy. Everything else
 // bot_play.c links against is stubbed; BOT_Crossable reaches none of it.
 #include "check_util.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #ifndef DOOM_DEV
@@ -44,7 +49,7 @@ fixed_t FixedMul (fixed_t, fixed_t) { return 0; }
 subsector_t* R_PointInSubsector (fixed_t, fixed_t) { return NULL; }
 int M_CheckParm (char*) { return 0; }
 angle_t R_PointToAngle2 (fixed_t, fixed_t, fixed_t, fixed_t) { return 0; }
-fixed_t P_AproxDistance (fixed_t, fixed_t) { return 0; }
+fixed_t P_AproxDistance (fixed_t dx, fixed_t dy) { return std::abs (dx) + std::abs (dy); }
 boolean P_CheckSight (mobj_t*, mobj_t*) { return false; }
 boolean G_CheckDemoStatus (void) { return false; }
 
@@ -71,6 +76,110 @@ static void reset ()
 static bool crossable ()
 {
     return BOT_Crossable (0, &from_sec, &to_sec, &pl);
+}
+
+// A start sector with an open way into each of two others, and the bot standing in it.
+static line_t		way[2];
+static line_t*		way_list[2] = { &way[0], &way[1] };
+static sector_t		room[3];
+static vertex_t		corner;
+static subsector_t	here;
+static mobj_t		body;
+
+static void two_ways ()
+{
+    reset ();
+    std::memset (way, 0, sizeof (way));
+    std::memset (room, 0, sizeof (room));
+    std::memset (visited, 0, sizeof (visited));
+    std::memset (goal_tics, 0, sizeof (goal_tics));
+    for (int i = 0; i < 3; i++)
+	room[i].ceilingheight = 128*FRACUNIT;
+    for (int i = 0; i < 2; i++)
+    {
+	way[i].frontsector = &room[0];
+	way[i].backsector = &room[i + 1];
+	way[i].v1 = way[i].v2 = &corner;
+    }
+    room[0].lines = way_list;
+    room[0].linecount = 2;
+    lines = way;
+    numlines = 2;
+    sectors = room;
+    numsectors = 3;
+    here.sector = &room[0];
+    body.subsector = &here;
+    pl.mo = &body;
+    visited[0] = 1;
+}
+
+static void check_route ()
+{
+    int goal = -1, first_goal;
+
+    two_ways ();
+    route_seed = 0;
+    BOT_NextLine (&pl, &first_goal);
+    bool parts = false;
+    for (unsigned s = 1; s < 8; s++)
+    {
+	route_seed = s << 16;
+	BOT_NextLine (&pl, &goal);
+	parts = parts || goal != first_goal;
+    }
+    check (parts, "another seed takes the other of two equally near ways");
+    route_seed = 0;
+    BOT_NextLine (&pl, &goal);
+    check_eq_int (goal, first_goal, "the same seed takes the same way");
+
+    ticcmd_t cmd = {};
+    double move = 0.0;
+    boolean have = false;
+    for (int i = 0; i < BOT_GOAL_TICS; i++)
+	BOT_Explore (&pl, &cmd, &move, &have);
+    BOT_NextLine (&pl, &goal);
+    check (goal != first_goal, "a sector headed for too long is left for the other");
+    for (int i = 0; i < BOT_GOAL_TICS; i++)
+	BOT_Explore (&pl, &cmd, &move, &have);
+    check_eq_int (BOT_NextLine (&pl, &goal), BOT_ROUTE_NONE, "with both left alone there is nowhere new");
+}
+
+// Two ways from the start sector into one sector, and on from there to a third, with the
+// onward line beside the second way: whichever way the search meets first, the bot takes
+// the second.
+static void check_nearest_way ()
+{
+    static line_t	l[3];
+    static line_t*	start_lines[2] = { &l[0], &l[1] };
+    static line_t*	middle_lines[3] = { &l[0], &l[1], &l[2] };
+    static vertex_t	v[3];
+    int			goal = -1;
+
+    two_ways ();
+    std::memset (l, 0, sizeof (l));
+    v[1].y = 512*FRACUNIT;
+    v[2].y = 600*FRACUNIT;
+    for (int i = 0; i < 3; i++)
+    {
+	l[i].frontsector = &room[i < 2 ? 0 : 1];
+	l[i].backsector = &room[i < 2 ? 1 : 2];
+	l[i].v1 = l[i].v2 = &v[i];
+    }
+    room[0].lines = start_lines;
+    room[0].linecount = 2;
+    room[1].lines = middle_lines;
+    room[1].linecount = 3;
+    lines = l;
+    numlines = 3;
+    visited[1] = 1;
+
+    bool nearest = true;
+    for (unsigned s = 0; s < 8; s++)
+    {
+	route_seed = s << 16;
+	nearest = nearest && BOT_NextLine (&pl, &goal) == 1;
+    }
+    check (nearest, "of two ways into a sector, the one nearest the way on is taken");
 }
 
 // A closed door: no gap at all on the far side.
@@ -210,6 +319,9 @@ int main ()
 	    check (crossable (), what);
 	}
     }
+
+    check_route ();
+    check_nearest_way ();
 
     return check_summary ("bot_crossable_test");
 }

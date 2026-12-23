@@ -15,6 +15,7 @@
 // fetch a pickup it can see, or go somewhere it has not been.
 #ifdef DOOM_DEV
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +47,7 @@ extern fixed_t	sidemove[2];
 #define BOT_SIGHT		(1600*FRACUNIT)	// farther than this is not worth aiming at
 #define BOT_ITEM_REACH		(500*FRACUNIT)
 #define BOT_STUCK_TICS		20
+#define BOT_GOAL_TICS		350		// tics of heading for a sector before leaving it alone
 #define BOT_BLOCK_TICS		350		// how long a way that stuck it stays closed
 #define BOT_MAX_SECTORS		4096
 #define BOT_MAX_LINES		16384		// lines past this are never closed: a bot stuck on its way to one keeps pushing
@@ -97,6 +99,11 @@ static int	sectors_seen;
 static int	blocked_until[BOT_MAX_LINES];
 static int	entry_line[BOT_MAX_SECTORS];	// the line each sector was entered by
 static short	bfs_queue[BOT_MAX_SECTORS];
+// Tics spent heading for each sector. A way can keep the bot moving and never get it
+// there, where standing still is never counted: the wall steering holds it off the line
+// into a shallow alcove.
+static short	goal_tics[BOT_MAX_SECTORS];
+static unsigned	route_seed;		// which line each sector's search starts at
 
 // Pickups given up on. Standing on a medikit at full health takes nothing, and the thing
 // stays there, so without this the run would stand on it to the end.
@@ -129,6 +136,7 @@ void BOT_Init (void)
     if (p && p + 1 < myargc)
 	bot_tics = atoi (myargv[p + 1]);
     aim_phase = (int)(BOT_Rand () % 256);
+    route_seed = BOT_Rand ();
     bot_active = true;
     singletics = true;
     nodrawers = true;
@@ -191,28 +199,71 @@ static boolean BOT_Crossable (int lnum, const sector_t* from, const sector_t* to
     return to->floorheight - from->floorheight <= MAXSTEPHEIGHT;
 }
 
-// The first line of the route the search found to sector snum, walking entry_line back to
-// the start; BOT_ROUTE_NONE when snum is the start.
-static int BOT_FirstLine (int snum)
+// The middle of a line, where the bot aims to cross it.
+static void BOT_Middle (const line_t* ln, fixed_t* x, fixed_t* y)
+{
+    *x = ln->v1->x / 2 + ln->v2->x / 2;
+    *y = ln->v1->y / 2 + ln->v2->y / 2;
+}
+
+// Of the lines the player can cross from its sector into the one line first leads to, the
+// one nearest the line the route takes after it. A sector that wraps round another is
+// entered by several, and the one the search met first can lead straight back: the bot
+// then steps to and fro across it.
+static int BOT_NearestWay (int first, int next, const player_t* pl)
+{
+    const sector_t* start = pl->mo->subsector->sector;
+    const sector_t* into = lines[first].frontsector == start
+	? lines[first].backsector : lines[first].frontsector;
+    fixed_t nx, ny, best_dist = INT_MAX;
+    int best = first, i;
+
+    BOT_Middle (&lines[next], &nx, &ny);
+    for (i = 0; i < start->linecount; i++)
+    {
+	const line_t* ln = start->lines[i];
+	const int lnum = (int)(ln - lines);
+	fixed_t x, y, dist;
+
+	if (!(ln->frontsector == start && ln->backsector == into)
+	    && !(ln->backsector == start && ln->frontsector == into))
+	    continue;
+	if (!BOT_Crossable (lnum, start, into, pl))
+	    continue;
+	BOT_Middle (ln, &x, &y);
+	dist = P_AproxDistance (x - nx, y - ny);
+	if (dist < best_dist)
+	{
+	    best_dist = dist;
+	    best = lnum;
+	}
+    }
+    return best;
+}
+
+// The line to cross first on the route the search found to sector snum, walking entry_line
+// back to the start; BOT_ROUTE_NONE when snum is the start.
+static int BOT_FirstLine (int snum, const player_t* pl)
 {
     int cur = snum;
-    int first = BOT_ROUTE_NONE;
+    int first = BOT_ROUTE_NONE, next = BOT_ROUTE_NONE;
 
     while (entry_line[cur] != BOT_ROUTE_START)
     {
 	const line_t* ln = &lines[entry_line[cur]];
+	next = first;
 	first = entry_line[cur];
 	cur = (int)((ln->frontsector - sectors) == cur
 		    ? ln->backsector - sectors : ln->frontsector - sectors);
     }
-    return first;
+    return next == BOT_ROUTE_NONE ? first : BOT_NearestWay (first, next, pl);
 }
 
 // Breadth first over sectors from where the player stands, to the nearest one not yet
-// walked in. Returns the first line to cross, or BOT_ROUTE_NONE when nowhere new is
-// reachable. A map of more than BOT_MAX_SECTORS sectors also gets BOT_ROUTE_NONE, so
+// walked in and not given up on, which *goal is set to. Returns the first line to cross,
+// or BOT_ROUTE_NONE when no such sector is reachable. A map of more than BOT_MAX_SECTORS sectors also gets BOT_ROUTE_NONE, so
 // there the bot only fights, fetches and looks around.
-static int BOT_NextLine (const player_t* pl)
+static int BOT_NextLine (const player_t* pl, int* goal)
 {
     const sector_t* start = pl->mo->subsector->sector;
     int head = 0, tail = 0, i;
@@ -230,11 +281,14 @@ static int BOT_NextLine (const player_t* pl)
 	const int snum = bfs_queue[head++];
 	const sector_t* sec = &sectors[snum];
 
-	if (!visited[snum])
-	    return BOT_FirstLine (snum);
+	if (!visited[snum] && goal_tics[snum] < BOT_GOAL_TICS)
+	{
+	    *goal = snum;
+	    return BOT_FirstLine (snum, pl);
+	}
 	for (i = 0; i < sec->linecount; i++)
 	{
-	    const line_t* ln = sec->lines[i];
+	    const line_t* ln = sec->lines[BOT_NthLine (route_seed, snum, i, sec->linecount)];
 	    const sector_t* other;
 	    int onum;
 
@@ -493,7 +547,8 @@ static angle_t BOT_Explore (const player_t* pl, ticcmd_t* cmd, double* move_rad,
 			    boolean* have_move)
 {
     const mobj_t* mo = pl->mo;
-    const int lnum = BOT_NextLine (pl);
+    int goal;
+    const int lnum = BOT_NextLine (pl, &goal);
     const line_t* ln;
     fixed_t mx, my, dist;
     angle_t to, face;
@@ -501,9 +556,11 @@ static angle_t BOT_Explore (const player_t* pl, ticcmd_t* cmd, double* move_rad,
     if (lnum == BOT_ROUTE_NONE)
 	return mo->angle + BOT_ANG1 * 3;	// nowhere new: look around
 
+    if (++goal_tics[goal] == BOT_GOAL_TICS)
+	stuck_total++;
+
     ln = &lines[lnum];
-    mx = ln->v1->x / 2 + ln->v2->x / 2;
-    my = ln->v1->y / 2 + ln->v2->y / 2;
+    BOT_Middle (ln, &mx, &my);
     to = R_PointToAngle2 (mo->x, mo->y, mx, my);
     dist = P_AproxDistance (mx - mo->x, my - mo->y);
 
