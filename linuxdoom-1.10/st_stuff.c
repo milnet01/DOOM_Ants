@@ -503,7 +503,7 @@ void ST_refreshBackground(void)
 	}
 
 	// DOOM-0147: centre the 320-wide bar in a widescreen frame (delta 0 at 4:3).
-	V_CopyRect(ST_X, 0, BG, ST_WIDTH, ST_HEIGHT, ST_X+WIDESCREENDELTA, ST_Y, FG);
+	V_CopyRect(ST_X, 0, BG, ST_WIDTH, ST_HEIGHT, ST_X+WIDESCREENDELTA, ST_Y, SCREEN_FG);
 
 	// DOOM-0151: on a widescreen frame the 320-wide bar is narrower than the
 	// strip. Fill the sides by extending the bar's own grey edge outward (per-row
@@ -516,7 +516,7 @@ void ST_refreshBackground(void)
 	    int		right = left + ST_WIDTH * HIRES;
 	    for (y = ST_Y*HIRES ; y < SCREENHEIGHT ; y++)
 	    {
-		byte*	row = screens[FG] + y*SCREENWIDTH;
+		byte*	row = screens[SCREEN_FG] + y*SCREENWIDTH;
 		memset(row, row[left], left);			// bar's left edge
 		memset(row + right, row[right-1], SCREENWIDTH - right);	// right edge
 	    }

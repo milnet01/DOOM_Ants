@@ -1005,13 +1005,6 @@ void WI_drawDeathmatchStats(void)
 	    WI_drawDMLabel(x, DM_MATRIXY - WI_SPACINGY, i, bstar);	// column
 	    WI_drawDMLabel(DM_MATRIXX, y, i, star);			// row
 	}
-	else
-	{
-	    // V_DrawPatch(x-SHORT(bp[i]->width)/2,
-	    //   DM_MATRIXY - WI_SPACINGY, SCREEN_FG, bp[i]);
-	    // V_DrawPatch(DM_MATRIXX-SHORT(bp[i]->width)/2,
-	    //   y, SCREEN_FG, bp[i]);
-	}
 	x += DM_SPACINGX;
 	y += WI_SPACINGY;
     }

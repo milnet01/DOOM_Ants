@@ -86,7 +86,6 @@ static const char rcsid[] __attribute__((used)) = "$Id: am_map.c,v 1.4 1997/02/0
 #define XHAIRCOLORS	GRAYS
 
 // drawing stuff
-#define	FB		0
 
 #define AM_PANDOWNKEY	KEY_DOWNARROW
 #define AM_PANUPKEY	KEY_UPARROW
@@ -1251,7 +1250,7 @@ void AM_drawMarks(void)
 		// divide by HIRES and let the scaler put it back (DOOM-0027). The
 		// frame is the whole wide buffer, not 320-wide UI art, so draw in
 		// the buffer's own space: no widescreen re-centring (DOOM-0676).
-		V_DrawPatchAbs(fx/HIRES, fy/HIRES, FB, marknums[i]);
+		V_DrawPatchAbs(fx/HIRES, fy/HIRES, SCREEN_FG, marknums[i]);
 	}
     }
 

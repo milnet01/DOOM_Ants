@@ -116,7 +116,7 @@ HUlib_drawTextLine
 	    w = SHORT(l->f[c - l->sc]->width);
 	    if (x+w > ORIGWIDTH)
 		break;
-	    V_DrawPatchDirect(x, l->y, FG, l->f[c - l->sc]);
+	    V_DrawPatchDirect(x, l->y, SCREEN_FG, l->f[c - l->sc]);
 	    x += w;
 	}
 	else
@@ -131,7 +131,7 @@ HUlib_drawTextLine
     if (drawcursor
 	&& x + SHORT(l->f[HU_FONTEND - l->sc]->width) <= ORIGWIDTH)
     {
-	V_DrawPatchDirect(x, l->y, FG, l->f[HU_FONTEND - l->sc]);
+	V_DrawPatchDirect(x, l->y, SCREEN_FG, l->f[HU_FONTEND - l->sc]);
     }
 }
 

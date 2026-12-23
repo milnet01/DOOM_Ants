@@ -272,7 +272,6 @@ void F_Ticker (void)
 //
 
 #include "hu_stuff.h"
-extern	patch_t *hu_font[HU_FONTSIZE];
 
 
 void F_TextWrite (void)
@@ -326,7 +325,7 @@ void F_TextWrite (void)
 	c = D_ToUpper(c) - HU_FONTSTART;
 	if (c < 0 || c >= HU_FONTSIZE)
 	{
-	    cx += 4;
+	    cx += HU_SPACEWIDTH;
 	    continue;
 	}
 		
@@ -543,7 +542,7 @@ boolean F_CastResponder (event_t* ev)
 
 
 // Walks text in the HU font from cx, drawing it when draw is set, and returns
-// the x just past it. A character the font lacks is a 4-pixel gap.
+// the x just past it. A character the font lacks is a HU_SPACEWIDTH gap.
 static int F_CastText (char* text, int cx, boolean draw)
 {
     char*	ch;
@@ -557,7 +556,7 @@ static int F_CastText (char* text, int cx, boolean draw)
 	c = D_ToUpper(c) - HU_FONTSTART;
 	if (c < 0 || c >= HU_FONTSIZE)
 	{
-	    cx += 4;
+	    cx += HU_SPACEWIDTH;
 	    continue;
 	}
 		

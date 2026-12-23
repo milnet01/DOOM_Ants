@@ -26,7 +26,6 @@
 
 
 // the screen number the widgets draw to
-#define FG			0
 
 // font stuff
 #define HU_CHARERASE	KEY_BACKSPACE

@@ -71,7 +71,6 @@ rcsid[] __attribute__((used)) = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp 
 
 
 
-extern patch_t*		hu_font[HU_FONTSIZE];
 
 extern boolean		chat_on;		// in heads-up code
 
@@ -1140,7 +1139,7 @@ int M_StringWidth(char* string)
     {
 	c = D_ToUpper(string[i]) - HU_FONTSTART;
 	if (c < 0 || c >= HU_FONTSIZE)
-	    w += 4;
+	    w += HU_SPACEWIDTH;
 	else
 	    w += SHORT (hu_font[c]->width);
     }
@@ -1201,7 +1200,7 @@ static void M_WriteGlyphs(int x, int y, char* string, int scale, boolean clipY)
 	c = D_ToUpper(c) - HU_FONTSTART;
 	if (c < 0 || c>= HU_FONTSIZE)
 	{
-	    cx += 4*scale;
+	    cx += HU_SPACEWIDTH*scale;
 	    continue;
 	}
 
