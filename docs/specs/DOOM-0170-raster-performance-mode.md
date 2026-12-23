@@ -45,9 +45,9 @@ RT-**off** back-end the two 3D tiers sit on, mirroring DOOM-0009 as the RT-on on
 ## Contents
 
 - §1 Goal — §2 Where this sits (tier × RT) — §3 Architecture (the pass pipeline)
-- §4 Subsystems: 4.1 point lights · 4.2 probe bounce · 4.3 SSAO · 4.4 key-light
+- §4 Design: 4.1 point lights · 4.2 probe bounce · 4.3 SSAO · 4.4 key-light
   shadow map · 4.5 blob shadows · 4.6 scoped SSR
-- §5 Data reuse & new resources — §6 Performance budget (Constants table) &
+- §5 Data & resources — §6 Performance budget (Constants table) &
   fallbacks — §7 Build order (layers L1–L3) — §8 Invariants — §9 Open questions
 
 ---
@@ -88,7 +88,7 @@ animation beyond what the existing emitter list already carries (DOOM-0010's
 richer dynamics); any change to the RT-on path (it must stay byte-for-byte
 unaffected — INV-4). HD art is DOOM-0042, not here.
 
-## 2. Where this sits — the tier × RT model
+## 2. Where this sits
 
 The tier × RT settings model is defined once in **DOOM-0009 §2** and is not
 restated here. The single fact this spec relies on: with RT **off**, `rb_rtdebug`
@@ -151,7 +151,7 @@ queries); where no bake exists (non-RT GPU, or a bake that produced nothing) the
 bounce term falls back to a flat ambient floor (§4.2), so nothing crashes and the
 worst case degrades to "today's look + point lights + SSAO + shadows".
 
-## 4. Subsystems
+## 4. Design
 
 ### 4.1 Dynamic point lights (reuse the NEE emitter list)
 
@@ -370,7 +370,7 @@ blends the reflection in, weighted by the shine flag; off-screen or missed rays 
 back to the probe/sky colour so edges never go black. All other surfaces are matte
 (zero SSR cost).
 
-## 5. Data reuse and new resources
+## 5. Data & resources
 
 **Reused as-is (no new build cost):** `g.emitBuf`/`g.emitCount` (§4.1),
 `g.probeBuf`/`g.triSsBuf` (§4.2), `g.subSecBuf` + the REJECT matrix (§4.1), the
@@ -395,7 +395,9 @@ raster set for the per-subsector light list, `probeBuf`, `subSec`, and the shado
 shine flag (§4.6). **New CPU per-frame pass:** the per-subsector light-list build
 (§4.1), after `FinalizeEmitters`.
 
-## 6. Performance budget and fallbacks (the 60 FPS floor is hard)
+## 6. Performance budget
+
+The 60 FPS floor is hard. Fallbacks are listed at the end of this section.
 
 **Constants and budgets** (pinned here; tuning ranges live in §9):
 
@@ -445,7 +447,7 @@ guarantees):
   no dominant light → no shadow map (§4.4); SSR miss → probe/sky fallback (§4.6);
   non-RT GPU → the whole stack still runs minus the RT-baked bounce.
 
-## 7. Build order — verifiable layers (each rebuilt + play-tested before the next)
+## 7. Build order
 
 The design is one system, but it ships in layers so there is a smooth, playable
 checkpoint early and each layer lands against a small diff.

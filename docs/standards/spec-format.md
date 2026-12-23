@@ -102,9 +102,7 @@ Verification, Out of scope (YAGNI), Cold-eyes loop log. DOOM-0009 is numbered
 but assigns the numbers differently. Neither is being rewritten, so `spec_lint`
 reports both against the run permanently.
 
-DOOM-0170 is not one of them: it keeps the numbers and fails on the qualifier
-rule above plus renamed headings at 4 and 5, so most of its findings are the
-ordinary fixable kind. Read a `missing_section` finding against the document it comes
+Read a `missing_section` finding against the document it comes
 from before deciding it is permanent.
 
 ## Relationship to the global standard
