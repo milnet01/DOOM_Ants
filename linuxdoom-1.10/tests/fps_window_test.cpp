@@ -57,6 +57,7 @@ int main()
         fps_window_t w = {};
         int published = 0;
         w = run(w, T0, 60, 0, 10, &published);
+        check_eq_int(published, 0, "no window has closed before the hitch");
         const int64_t hitch = at(T0, 60, 10) + 50000;
         FPS_Sample(&w, hitch);
         // Bounded: a counter that never publishes fails here instead of hanging make test.
@@ -67,6 +68,8 @@ int main()
             done = FPS_Sample(&w, at(hitch, 60, i)) != 0;
         check(done, "a window holding the hitch is published within two seconds");
         check_eq_int(w.low, 20, "low is the rate of the one 50 ms frame");
+        // The window that closes holds 10 gaps before the hitch, the 50 ms one, then 18
+        // more to pass FPS_WINDOW_US: 29 gaps in 516.7 ms, which rounds to 56.
         check_eq_int(w.fps, 56, "avg: 29 gaps over 516.7 ms, the hitch counted once");
     }
 
@@ -77,6 +80,8 @@ int main()
         w = run(w, T0, 60, 0, 60, &published);
         const int64_t back = at(T0, 60, 60) + 2000000;
         published = 0;
+        // Frame 0 starts the fresh window and frame 30 closes it, FPS_WINDOW_US later;
+        // the one frame after that is far too few to close another.
         w = run(w, back, 60, 0, 31, &published);
         check_eq_int(published, 1, "one window after the stall");
         check_eq_int(w.fps, 60, "the stall did not drag or inflate the average");
