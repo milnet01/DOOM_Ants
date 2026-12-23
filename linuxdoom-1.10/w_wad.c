@@ -358,6 +358,8 @@ void W_AddFile (char *filename)
     // every later -file the -1 too, and its lumps were read out of the reload file.
     // Any other file keeps its descriptor open: W_ReadLump reads its lumps
     // through it for the rest of the run.
+    // "This file registered" is a pointer comparison, here and below: reloadname
+    // was set to this very pointer, not to a copy of the name.
     storehandle = (reloadname == filename) ? -1 : handle;
 	
     for (i=startlump ; i<numlumps ; i++,lump_p++, fileinfo++)
