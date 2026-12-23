@@ -468,6 +468,16 @@ static void D_DriveInterpolation (boolean uncapped, int ticBefore)
     wasUncapped = uncapped;
 }
 
+// The index of the flag `name` when `n` operands follow it, else 0. A flag's
+// operand is read without looking, so one at the end of the command line must
+// not count.
+static int D_ParmWithOperands (char* name, int n)
+{
+    int p = M_CheckParm (name);
+
+    return p && p < myargc - n ? p : 0;
+}
+
 #ifdef DOOM_DEV
 // DOOM-0530: -framedump, under -timedemo, keeps one picture per tic, so the same
 // frame number is the same moment in every view (dev-shots/shot-NNNN.png). The 3D
@@ -481,11 +491,11 @@ static void D_FrameDump (void)
     {
 	int p;
 	framedump = M_CheckParm ("-framedump") != 0;
-	p = M_CheckParm ("-dumpfrom");
-	if (p && p < myargc - 1)
+	p = D_ParmWithOperands ("-dumpfrom", 1);
+	if (p)
 	    dumpfrom = atoi (myargv[p + 1]);
-	p = M_CheckParm ("-dumpto");
-	if (p && p < myargc - 1)
+	p = D_ParmWithOperands ("-dumpto", 1);
+	if (p)
 	    dumpto = atoi (myargv[p + 1]);
     }
     if (framedump && dumpto && gametic > dumpto)
@@ -926,6 +936,10 @@ static void D_WriteLastGame (const char* iwadpath)
     fclose(f);
 }
 
+// Set by IdentifyVersion when a flag chose the IWAD, which keeps the game-select
+// chooser hidden.
+static boolean iwadFromFlag;
+
 //
 // IdentifyVersion
 // Picks the IWAD, adds it with D_AddFile and sets gamemode. The first match wins:
@@ -987,6 +1001,8 @@ void IdentifyVersion (void)
     // doom.wad is promoted to retail after load if it carries episode 4.
     {
 	int iwadparm = M_CheckParm("-iwad");
+	if (iwadparm)		// with no operand too
+	    iwadFromFlag = true;
 	if (iwadparm && iwadparm < myargc-1)
 	{
 	    char* iwad = myargv[iwadparm+1];
@@ -999,6 +1015,7 @@ void IdentifyVersion (void)
 
     if (M_CheckParm ("-shdev"))
     {
+	iwadFromFlag = true;
 	gamemode = shareware;
 	devparm = true;
 	D_AddFile (DEVDATA"doom1.wad");
@@ -1010,6 +1027,7 @@ void IdentifyVersion (void)
 
     if (M_CheckParm ("-regdev"))
     {
+	iwadFromFlag = true;
 	gamemode = registered;
 	devparm = true;
 	D_AddFile (DEVDATA"doom.wad");
@@ -1022,6 +1040,7 @@ void IdentifyVersion (void)
 
     if (M_CheckParm ("-comdev"))
     {
+	iwadFromFlag = true;
 	gamemode = commercial;
 	devparm = true;
 	/* I don't bother
@@ -1490,14 +1509,14 @@ static void D_AddCommandLineWads (void)
     //
     // convenience hack to allow -wart e m to add a wad file
     // prepend a tilde to the filename so wadfile will be reloadable
-    p = M_CheckParm ("-wart");
+    p = D_ParmWithOperands ("-wart", 1);
     // DOOM-0401: the same missing-operand deref -warp got bounded against, in
     // the twin that turns INTO -warp. The E/M form below reads myargv[p+1] AND
     // myargv[p+2], the commercial form only myargv[p+1], so each branch is
     // bounded for what it reads. After a response file d_main.c leaves the argv
     // tail unfilled, so the slot past the end is a wild pointer rather than the
     // NULL the standard guarantees at argv[argc].
-    if (p && p < myargc-1)
+    if (p)
     {
 	myargv[p][4] = 'p';     // big hack, change to -warp
 
@@ -1583,8 +1602,8 @@ static void D_ParseStartParms (void)
     autostart = false;
 
 		
-    p = M_CheckParm ("-skill");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-skill", 1);
+    if (p)
     {
 	startskill = myargv[p+1][0]-'1';
 	// DOOM-0254: `-skill 0` gave sk_baby-1, which reaches a negative shift
@@ -1596,16 +1615,16 @@ static void D_ParseStartParms (void)
 	autostart = true;
     }
 
-    p = M_CheckParm ("-episode");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-episode", 1);
+    if (p)
     {
 	startepisode = myargv[p+1][0]-'0';
 	startmap = 1;
 	autostart = true;
     }
 	
-    p = M_CheckParm ("-timer");
-    if (p && p < myargc-1 && deathmatch)
+    p = D_ParmWithOperands ("-timer", 1);
+    if (p && deathmatch)
     {
 	int     time;
 	time = atoi(myargv[p+1]);
@@ -1619,8 +1638,8 @@ static void D_ParseStartParms (void)
     if (p && deathmatch)	// takes no value, as P_SpawnSpecials reads it
 	printf("Austin Virtual Gaming: Levels will end after 20 minutes\n");
 
-    p = M_CheckParm ("-warp");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-warp", 1);
+    if (p)
     {
 	if (gamemode == commercial)
 	{
@@ -1797,9 +1816,9 @@ static void D_StartGameFromParms (void)
     // atoi result cannot name a valid address in this process anyway. There is
     // no correct value to pass, so the flag is removed rather than bounded.
 
-    p = M_CheckParm ("-record");
+    p = D_ParmWithOperands ("-record", 1);
 
-    if (p && p < myargc-1)
+    if (p)
     {
 	G_RecordDemo (myargv[p+1]);
 	autostart = true;
@@ -1808,23 +1827,23 @@ static void D_StartGameFromParms (void)
     BOT_Init ();		// DOOM-0529
 #endif
 	
-    p = M_CheckParm ("-playdemo");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-playdemo", 1);
+    if (p)
     {
 	singledemo = true;              // quit after one demo
 	G_DeferedPlayDemo (myargv[p+1]);
 	D_DoomLoop ();  // never returns
     }
 	
-    p = M_CheckParm ("-timedemo");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-timedemo", 1);
+    if (p)
     {
 	G_TimeDemo (myargv[p+1]);
 	D_DoomLoop ();  // never returns
     }
 	
-    p = M_CheckParm ("-loadgame");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-loadgame", 1);
+    if (p)
     {
 	G_SaveGameName (file, sizeof(file), myargv[p+1][0]);
 	G_LoadGame (file);
@@ -1842,9 +1861,7 @@ static void D_StartGameFromParms (void)
 	    // already pick one (an explicit -iwad / dev flag), show the game-select
 	    // chooser on top of the title screen. This rides the same path that
 	    // reaches D_StartTitle, so -warp/-loadgame/net play never see it.
-	    if (D_BothGamesPresent()
-		&& !M_CheckParm("-iwad") && !M_CheckParm("-shdev")
-		&& !M_CheckParm("-regdev") && !M_CheckParm("-comdev"))
+	    if (D_BothGamesPresent() && !iwadFromFlag)
 		M_OpenGameSelect ();
 	}
 
