@@ -14460,7 +14460,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0784] **Full review 2 batch 30: duplication, dead code and simpler code in the Vulkan renderer and mesh builder (part 2/3).**
+- ✅ [DOOM-0784] **Full review 2 batch 30: duplication, dead code and simpler code in the Vulkan renderer and mesh builder (part 2/3).**
   Review type: Debt.
   Batch 30 of 42. 24 findings. Refactors last: they move code the fixes touch.
     - light_grid.h:682 — `BuildNeeCellLists` is 167 lines with 5 levels of nesting. It does three things: gro…
@@ -14480,6 +14480,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (10): r_vulkan.cpp:4233, emissive_derive.h:95, r_vulkan.cpp:5476, r_vulkan.cpp:5362, r_vulkan.cpp:4812, r_vulkan.cpp:7232, r_vulkan.cpp:10937, r_vulkan.cpp:10485, r_vulkan.cpp:7437, r_vulkan.cpp:9335
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 30, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch only
+  reorganises code, names and comments, so a player sees no change.
+  Commits 58fa750 to 0197f8b (branch b30-merge). Gate: build and make
+  test pass, 8 of 8 old and new captures match within run-to-run
+  variation, no Vulkan validation lines, Windows syntax check passes.
   **Layman:** Copies of the same code in the Vulkan renderer and mesh builder that can drift apart, code nothing uses, and code that could be simpler, so the Vulkan renderer and mesh builder is easier to change safely.
   Kind: refactor.
   Source: review.
