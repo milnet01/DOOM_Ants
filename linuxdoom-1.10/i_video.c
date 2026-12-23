@@ -1082,10 +1082,12 @@ extern unsigned char	oxanium_ttf[];		// r_vulkan.cpp, from assets/Oxanium-SemiBo
 extern unsigned int	oxanium_ttf_len;
 extern const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h);	// m_menu.c
 extern const unsigned char* M_MenuLogoRGBA(int* out_w, int* out_h);	// m_menu.c
+extern const unsigned char* M_WheelSheetRGBA(int* out_w, int* out_h);	// m_menu.c
 
 static SDL_Texture*	menuFontTex;
 static SDL_Texture*	menuCursorTex;
 static SDL_Texture*	menuLogoTex;
+static SDL_Texture*	menuWheelTex;		// DOOM-0804: the weapon wheel's pictures
 static SDL_Rect		menuRect;		// the image rectangle, in output pixels
 static float		menuScaleX = 1.0f, menuScaleY = 1.0f;
 static SDL_Vertex	menuGeom[MT_TEXT_CAP];
@@ -1193,7 +1195,7 @@ static void I_BakeClassicMenuFont(void)
     mt_set_font_ready(1);
 }
 
-// Bake the font, then the skull and logo. A failure leaves its ready flag
+// Bake the font, then the skull, logo and weapon pictures. A failure leaves its ready flag
 // clear, so the menu falls back to the bitmap skin (no font) or to the
 // paletted skull and the text title (no skull, no logo).
 static void I_CreateClassicMenuText(void)
@@ -1216,6 +1218,9 @@ static void I_CreateClassicMenuText(void)
     src = M_MenuLogoRGBA(&w, &h);
     if (src && w > 0 && h > 0 && (menuLogoTex = I_MenuTexture(src, w, h)))
 	mt_set_logo(1, w, h);
+    src = M_WheelSheetRGBA(&w, &h);
+    if (src && (menuWheelTex = I_MenuTexture(src, w, h)))
+	mt_set_wheel(1);
 }
 
 // Destroy the textures and clear the queue's state, so its ready flags never
@@ -1227,7 +1232,8 @@ static void I_DestroyClassicMenuText(void)
     if (menuFontTex)	SDL_DestroyTexture(menuFontTex);
     if (menuCursorTex)	SDL_DestroyTexture(menuCursorTex);
     if (menuLogoTex)	SDL_DestroyTexture(menuLogoTex);
-    menuFontTex = menuCursorTex = menuLogoTex = NULL;
+    if (menuWheelTex)	SDL_DestroyTexture(menuWheelTex);
+    menuFontTex = menuCursorTex = menuLogoTex = menuWheelTex = NULL;
     mt_reset();
 }
 
@@ -1252,15 +1258,16 @@ static int I_MenuGeometry(SDL_Texture* t, const mt_vertex_t* v, int n)
     return SDL_RenderGeometry(renderer, t, menuGeom, n, NULL, 0) == 0;
 }
 
-// Draw this frame's queue over the game frame: text and dim, then skull, then
-// logo. Only on a frame the menu queued something, as FlushMenuText; a list SDL
+// Draw this frame's queue over the game frame: text and dim, then skull, logo and
+// weapon pictures. Only on a frame the menu queued something, as FlushMenuText; a list SDL
 // refuses clears its ready flag until the window is rebuilt.
 static void I_FlushClassicMenuText(void)
 {
-    int			nText = 0, nCursor = 0, nLogo = 0;
+    int			nText = 0, nCursor = 0, nLogo = 0, nWheel = 0;
     const mt_vertex_t*	text   = mt_text_verts(&nText);
     const mt_vertex_t*	cursor = mt_cursor_verts(&nCursor);
     const mt_vertex_t*	logo   = mt_logo_verts(&nLogo);
+    const mt_vertex_t*	wheel  = mt_wheel_verts(&nWheel);
 
     if (!mt_font_ready() || !rb_menu_text_active || (nText == 0 && nCursor == 0 && nLogo == 0))
 	return;
@@ -1273,6 +1280,8 @@ static void I_FlushClassicMenuText(void)
 	mt_set_cursor(0, 0, 0);
     if (rb_menu_logo_ready() && !I_MenuGeometry(menuLogoTex, logo, nLogo))
 	mt_set_logo(0, 0, 0);
+    if (rb_menu_wheel_ready() && !I_MenuGeometry(menuWheelTex, wheel, nWheel))
+	mt_set_wheel(0);
     rb_menu_text_active = 0;
 }
 

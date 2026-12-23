@@ -10,7 +10,14 @@
 
 #include "check_util.h"
 
+#include "../rb_text.c"
+#include "../menu_text.c"
 #include "../weapon_wheel.c"
+#include "../assets/Oxanium-SemiBold.ttf.h"	// generated: oxanium_ttf[] / oxanium_ttf_len
+
+// menu_text.c reads these engine globals in rb_menu_safe_bottom.
+gamestate_t gamestate = GS_LEVEL;
+int screenblocks = 10;
 
 static ww_view_t game;		// what g_game.c would report
 static bool button;		// the wheel's button or key
@@ -285,8 +292,120 @@ static void inv6()
     check(WW_OwnsStick(), "INV-6: the same after it closes for a menu");
 }
 
+// --- the drawing --------------------------------------------------------------------
+// A presenter of the given size: the real font baked, the pictures in the sheet.
+static void present(int w, int h)
+{
+    static unsigned char sheet[(size_t)WW_SHEET_W * WW_SHEET_H * 4];
+    static unsigned char art[64 * 80 * 4];
+
+    mt_reset();
+    check(rb_text_bake(oxanium_ttf, (int)oxanium_ttf_len, mt_glyph_px(h), mt_font()) != 0, "the font bakes");
+    mt_set_font_ready(1);
+    mt_set_display(w, h);
+    mt_set_wheel(1);
+    std::memset(art, 255, sizeof art);
+    for (int i = 0; i < NUMWEAPONS; i++)	// one wide, one tall (as the pistol is)
+	WW_SheetAdd(sheet, i, art, i == wp_pistol ? 48 : 64, i == wp_pistol ? 80 : 24);
+}
+
+struct counts { int text, pictures; };
+
+static counts queued()
+{
+    counts c;
+    mt_text_verts(&c.text);
+    mt_wheel_verts(&c.pictures);
+    return c;
+}
+
+static bool inside(const mt_vertex_t* v, int n, int w, int h)
+{
+    for (int i = 0; i < n; i++)
+	if (!(v[i].x >= 0 && v[i].x <= w && v[i].y >= 0 && v[i].y <= h))
+	    return false;
+    return true;
+}
+
+// --- INV-7: inside the display, above the status bar, within the list ---------------
+static void inv7()
+{
+    const int sizes[][2] = { { 640, 480 }, { 1920, 1080 }, { 3440, 1440 }, { 3840, 2160 }, { 480, 640 } };
+
+    for (const auto& s : sizes)
+    {
+	const std::string at = std::to_string(s[0]) + "x" + std::to_string(s[1]);
+	fresh();
+	present(s[0], s[1]);
+	for (int w = 0; w < NUMWEAPONS; w++)
+	    if (game.ammo[w] >= 0) game.ammo[w] = 999;
+	for (int p = -1; p < WW_PLACES; p++)
+	{
+	    int n;
+	    rb_text_begin();
+	    WW_DrawPointed(&game, p);
+	    const mt_vertex_t* v = mt_text_verts(&n);
+	    check(n > 0 && inside(v, n, s[0], rb_menu_safe_bottom()), ("INV-7: the wheel fits " + at).c_str());
+	    // A full list drops what follows, so the end of it must not be reached.
+	    check(n < MT_TEXT_CAP - 6, ("INV-7: the list holds it all at " + at).c_str());
+	    v = mt_wheel_verts(&n);
+	    check(n == WW_PLACES * 6 && inside(v, n, s[0], rb_menu_safe_bottom()),
+		  ("INV-7: seven pictures, inside " + at).c_str());
+	}
+    }
+}
+
+// --- INV-8: a weapon without a picture stays readable and pickable ------------------
+static void inv8()
+{
+    static unsigned char sheet[(size_t)WW_SHEET_W * WW_SHEET_H * 4];
+    static const unsigned char clear[8 * 8 * 4] = { 0 };
+
+    fresh();
+    present(1920, 1080);
+    rb_text_begin();
+    WW_DrawPointed(&game, -1);
+    const counts all = queued();
+
+    check(!WW_SheetAdd(sheet, wp_missile, clear, 8, 8), "INV-8: a fully clear picture is refused");
+    rb_text_begin();
+    WW_DrawPointed(&game, -1);
+    check_eq_int(queued().pictures, all.pictures - 6, "INV-8: one picture fewer");
+    check(queued().text > all.text, "INV-8: its name is written in its place");
+    check(!WW_SheetAdd(sheet, wp_missile, NULL, 0, 0), "INV-8: a lump that does not decode is refused");
+
+    open();
+    aim(4);
+    tic();
+    check_eq_int(release(), 4, "INV-8: and the place is still picked");
+
+    mt_set_wheel(0);		// no sheet at all
+    rb_text_begin();
+    WW_DrawPointed(&game, -1);
+    check_eq_int(queued().pictures, 0, "INV-8: no sheet, no pictures");
+    check(queued().text > all.text + 6 * 6, "INV-8: every weapon is named");
+}
+
+// --- INV-9: a closed wheel draws nothing --------------------------------------------
+static void inv9()
+{
+    fresh();
+    present(1920, 1080);
+    rb_text_begin();
+    WW_Draw(&game);
+    check_eq_int(queued().text, 0, "INV-9: closed, no shapes or text");
+    check_eq_int(queued().pictures, 0, "INV-9: closed, no pictures");
+    open();
+    rb_text_begin();
+    WW_Draw(&game);
+    check(queued().text > 0 && queued().pictures > 0, "INV-9: open, it draws");
+}
+
 int main()
 {
+    inv7();
+    inv8();
+    inv9();
     inv2();
     inv3();
     inv4();

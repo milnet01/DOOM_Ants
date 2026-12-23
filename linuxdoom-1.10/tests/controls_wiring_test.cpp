@@ -154,5 +154,8 @@ int main()
              "DOOM-0804 INV-9: a capture run reports no pad");
     body_has("i_video.c", "I_PollGamepad", "WW_SetPad(false,0,0,false);", "DOOM-0804: an unplugged pad is reported");
 
+    in_order("m_menu.c", "M_DrawWeaponWheel", "if((!WW_Open()&&!forced)||!mt_font_ready())return;",
+             "rb_menu_text_active=1;", "DOOM-0804 INV-9: a closed wheel arms no drawing");
+
     return check_summary("controls_wiring");
 }

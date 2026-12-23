@@ -414,6 +414,7 @@ extern "C" void G_DevShotInfo(const char* pngpath, int w, int h);   // g_devtool
 extern "C" const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h);
 // DOOM-0206: the real M_DOOM logo lump decoded to RGBA (main-menu crisp title).
 extern "C" const unsigned char* M_MenuLogoRGBA(int* out_w, int* out_h);
+extern "C" const unsigned char* M_WheelSheetRGBA(int* out_w, int* out_h);   // DOOM-0804
 // DOOM-0202: argv (optional -shotverify output path) + the vendored PNG writer
 // (stbi_write_png: declarations only here; rb_image.c compiles the code).
 extern "C" { extern int myargc; extern char** myargv; }
@@ -953,6 +954,13 @@ struct VulkanState
     VkImageView      logoView   = VK_NULL_HANDLE;
     VkDescriptorPool logoDsPool = VK_NULL_HANDLE;
     VkDescriptorSet  logoDs     = VK_NULL_HANDLE;
+
+    // DOOM-0804: the weapon wheel's picture sheet, a third RGBA menu image, drawn like the logo.
+    VkImage          wheelImage  = VK_NULL_HANDLE;
+    VkDeviceMemory   wheelMemory = VK_NULL_HANDLE;
+    VkImageView      wheelView   = VK_NULL_HANDLE;
+    VkDescriptorPool wheelDsPool = VK_NULL_HANDLE;
+    VkDescriptorSet  wheelDs     = VK_NULL_HANDLE;
 
     // column-major MVP from RB_Vulkan_RenderView; identity until the first
     // camera update so a frame drawn before then is well-defined (DOOM-0037).
@@ -7160,7 +7168,7 @@ void CreateOverlayResources(int w, int h)
 
 // DOOM-0206: one combined-image-sampler set in a pool of its own, on the text layout
 // (binding 0, fragment stage) with the text sampler. The glyph atlas, the cursor skull
-// and the M_DOOM logo each get one.
+// the M_DOOM logo and the weapon pictures each get one.
 static void CreateMenuImageSet(VkImageView view, const char* tag,
                                VkDescriptorPool* pool, VkDescriptorSet* set)
 {
@@ -7435,6 +7443,21 @@ void CreateTextResources()
             fflush(stdout);
         }
     }
+
+    // DOOM-0804: the weapon wheel's pictures. Without them the wheel writes the names.
+    if (rb_menu_cursor_ready())   // as the logo: cursorPipeline must exist
+    {
+        int ww = 0, wh = 0;
+        const unsigned char* pixels = M_WheelSheetRGBA(&ww, &wh);
+        if (pixels && (uint32_t)ww <= DeviceMaxImage2D() && (uint32_t)wh <= DeviceMaxImage2D())
+        {
+            CreateSampledImage((uint32_t)ww, (uint32_t)wh, VK_FORMAT_R8G8B8A8_UNORM,
+                               pixels, (VkDeviceSize)ww * wh * 4,
+                               &g.wheelImage, &g.wheelMemory, &g.wheelView);
+            CreateMenuImageSet(g.wheelView, "wheel", &g.wheelDsPool, &g.wheelDs);
+            mt_set_wheel(1);
+        }
+    }
 }
 
 // DOOM-0211: the extern-"C" menu-text batch API m_menu.c drives (rb_text_* / rb_menu_* /
@@ -7470,7 +7493,8 @@ static void FlushMenuText()
     // Draw if the menu opted in AND queued anything this frame. The cursor/logo ride separate
     // vectors (their own pipeline/descriptor), so a frame that queued ONLY a cursor -- e.g. the
     // Game Select screen's brightened skull with no crisp text -- must not early-return here.
-    int nText = 0, nCursor = 0, nLogo = 0;
+    int nText = 0, nCursor = 0, nLogo = 0, nWheel = 0;
+    const TextVertex* wheelVerts  = mt_wheel_verts(&nWheel);
     const TextVertex* textVerts   = mt_text_verts(&nText);
     const TextVertex* cursorVerts = mt_cursor_verts(&nCursor);
     const TextVertex* logoVerts   = mt_logo_verts(&nLogo);
@@ -7504,6 +7528,10 @@ static void FlushMenuText()
     // DOOM-0206: the M_DOOM logo (main-menu crisp title), after whatever the cursor wrote.
     if (rb_menu_logo_ready() && nLogo > 0)
         DrawMenuImage(logoVerts, nLogo, g.logoDs, used);
+
+    // DOOM-0804: the weapon pictures, over the wheel.
+    if (rb_menu_wheel_ready() && nWheel > 0)
+        DrawMenuImage(wheelVerts, nWheel, g.wheelDs, used);
 
     // DOOM-0206: rb_menu_text_active is a per-frame gate. M_Drawer clears it at the top of
     // every call and sets it to 1 only on a frame that queues a dim/text draw, so a frame
@@ -14828,7 +14856,7 @@ static void DestroyMaterialResources()
     if (g.palMemory)   vkFreeMemory(g.device, g.palMemory, nullptr);
 }
 
-// The menu's text, cursor and logo.
+// The menu's text, cursor and logo, and the weapon wheel's pictures.
 static void DestroyMenuTextResources()
 {
     // DOOM-0206 (L1b) menu-text resources. Descriptor set rides its pool.
@@ -14855,6 +14883,11 @@ static void DestroyMenuTextResources()
     if (g.logoView)           vkDestroyImageView(g.device, g.logoView, nullptr);
     if (g.logoImage)          vkDestroyImage(g.device, g.logoImage, nullptr);
     if (g.logoMemory)         vkFreeMemory(g.device, g.logoMemory, nullptr);
+    // DOOM-0804 weapon pictures, as the logo.
+    if (g.wheelDsPool)        vkDestroyDescriptorPool(g.device, g.wheelDsPool, nullptr);
+    if (g.wheelView)          vkDestroyImageView(g.device, g.wheelView, nullptr);
+    if (g.wheelImage)         vkDestroyImage(g.device, g.wheelImage, nullptr);
+    if (g.wheelMemory)        vkFreeMemory(g.device, g.wheelMemory, nullptr);
 }
 
 // The pipelines, render passes and fixed-size targets of the raster view and of the passes
