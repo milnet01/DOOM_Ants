@@ -101,13 +101,20 @@ int main()
                      (std::string("DOOM-0673: ") + fn + " refuses the row past the bottom").c_str());
         check(nows(scrape_strip_code(slurp("i_video.c"))).find("!key->repeat&&!menuactive&&!chat_on") != std::string::npos,
               "DOOM-0673: debug keys are dead while the menu or chat takes keys");
+        // One gate covers every key below it.
+        auto in_order_after_gate = [&](const std::string& want, const std::string& what) {
+            if (!get_body("i_video.c", scrape_strip_code(slurp("i_video.c")), "I_HandleDebugKey", &b))
+                return;
+            const std::string n = nows(b);
+            const size_t gate = n.find("if(!I_HotkeyLive(&sdlevent->key))returnfalse;");
+            const size_t at = n.find(want);
+            check(gate != std::string::npos && at != std::string::npos && gate < at, what.c_str());
+        };
         for (const char* k : { "f", "BACKQUOTE", "BACKSLASH", "RIGHTBRACKET", "LEFTBRACKET",
                                "QUOTE", "SEMICOLON" })
-            body_has("i_video.c", "I_HandleDebugKey",
-                     (std::string("sdlevent->key.keysym.sym==SDLK_") + k + "&&I_HotkeyLive(&sdlevent->key)").c_str(),
-                     false, (std::string("DOOM-0673: the SDLK_") + k + " debug key asks I_HotkeyLive").c_str());
-        body_has("i_video.c", "I_HandleDebugKey", "lightlab&&I_HotkeyLive(&sdlevent->key)", false,
-                 "DOOM-0673: the light-lab number keys ask I_HotkeyLive");
+            in_order_after_gate(std::string("sym==SDLK_") + k,
+                                std::string("DOOM-0673: the SDLK_") + k + " debug key asks I_HotkeyLive");
+        in_order_after_gate("if(lightlab)", "DOOM-0673: the light-lab number keys ask I_HotkeyLive");
         body_has("i_video.c", "I_GetEvent", "if(I_HandleDebugKey(sdlevent))break;", false,
                  "DOOM-0673: a key press goes to the debug keys before the game");
     }

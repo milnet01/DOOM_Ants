@@ -605,98 +605,13 @@ static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
 //
 static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 {
+    SDL_Keycode sym;
+
     // A held debug key's auto-repeats are eaten: they neither fire it again nor reach
     // the game as a DOOM key (F is automap follow there, digits switch weapons).
     if (sdlevent->key.repeat)
 	return I_IsDebugKey(&sdlevent->key);
 
-    // F toggles the player flashlight (DOOM-0044) on its press edge, like the
-    // `~` debug cycle below. Not a DOOM key, so flip the renderer flag directly.
-    // Gated by I_HotkeyLive so F still types normally in a save name or chat.
-    if (sdlevent->key.keysym.sym == SDLK_f && I_HotkeyLive(&sdlevent->key))
-    {
-	rb_flashlight = !rb_flashlight;
-	return true;
-    }
-    // DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
-    if (lightlab && I_HotkeyLive(&sdlevent->key))
-    {
-	int digit = I_LightLabDigit(&sdlevent->key.keysym);
-
-	if (digit >= 0)
-	{
-	    I_LightLabKey(digit);
-	    return true;
-	}
-    }
-    // Backquote/tilde (`~`) controls the path-tracer view (DOOM-0009). DOOM-0135:
-    // with the "Debug Views" menu toggle OFF (the default, rb_rtdebug_menu==0) it
-    // is a plain ray-tracing on/off switch (denoised SVGF <-> raster). With it ON
-    // it cycles the full diagnostic set: off -> intersection -> white-furnace ->
-    // textured (3a) -> NEE direct (3c, mode 4) -> SVGF denoised (step 6, mode 6);
-    // mode 5 (headless -rtverify) is skipped. Not a DOOM key, so flip the renderer
-    // flag directly instead of posting an event; the Vulkan present path reads it,
-    // no-op without RT.
-    if (sdlevent->key.keysym.sym == SDLK_BACKQUOTE && I_HotkeyLive(&sdlevent->key))
-    {
-	I_ToggleRtView();           // DOOM-0135/0136: shared with the touchpad
-	return true;
-    }
-    // Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints each
-    // pass's GPU cost to the terminal once a second, in the rasterised and the traced
-    // view alike. Classic has no GPU passes, so there it prints nothing.
-    if (sdlevent->key.keysym.sym == SDLK_BACKSLASH && I_HotkeyLive(&sdlevent->key))
-    {
-	rb_profile = !rb_profile;
-	I_DebugKeyMessage(rb_profile ? "Per-pass GPU profiler ON"
-				     : "Per-pass GPU profiler OFF");
-	return true;
-    }
-    // Right-bracket (`]`) cycles the Ultra RT de-tile quality (DOOM-0181): off ->
-    // 2-tap -> 4-tap -> off. Lets the de-tiling be A/B'd live for the perf pass.
-    // Ultra RT + HD-materials only; a no-op elsewhere (the populate site forces 0).
-    if (sdlevent->key.keysym.sym == SDLK_RIGHTBRACKET && I_HotkeyLive(&sdlevent->key))
-    {
-	static const char* det_name[3] = { "OFF", "2-tap", "4-tap" };
-	rb_detile = (rb_detile + 1) % 3;
-	printf("Ultra de-tile %s (Ultra RT only)\n", det_name[rb_detile]);
-	fflush(stdout);
-	return true;
-    }
-    // Left-bracket (`[`) toggles the Ultra RT dirt-stain filth on/off (DOOM-0187).
-    // Lets the stain layer be A/B'd live for the perf pass; also a standing perf option.
-    // Ultra RT only; a no-op elsewhere.
-    if (sdlevent->key.keysym.sym == SDLK_LEFTBRACKET && I_HotkeyLive(&sdlevent->key))
-    {
-	rb_filth = !rb_filth;
-	printf("Ultra filth %s (Ultra RT only)\n", rb_filth ? "ON" : "OFF");
-	fflush(stdout);
-	return true;
-    }
-    // Apostrophe (`'`) toggles the Ultra RT wet-liquid layers on/off (DOOM-0183):
-    // the sheen, nukage ripples, and goo-puddle wet. The glow/cast-light is permanent
-    // (CPU-built), so this is a sheen/ripple/puddle A/B, not a whole-feature switch.
-    // Ultra RT only; a no-op elsewhere.
-    if (sdlevent->key.keysym.sym == SDLK_QUOTE && I_HotkeyLive(&sdlevent->key))
-    {
-	rb_wet = !rb_wet;
-	printf("Ultra wet-liquid %s (Ultra RT only)\n", rb_wet ? "ON" : "OFF");
-	fflush(stdout);
-	return true;
-    }
-    // Semicolon (`;`) cycles the volumetric-fog strength (DOOM-0011): Off -> Low ->
-    // Med -> High -> Off. Lets the fog be A/B'd live for the per-layer look + perf pass.
-    // RT engaged only (modes 4/6, either tier); a no-op on the raster/Classic path.
-    if (sdlevent->key.keysym.sym == SDLK_SEMICOLON && I_HotkeyLive(&sdlevent->key))
-    {
-	static const char* fog_msg[4] = { "Volumetric fog: OFF",
-					  "Volumetric fog: Low",
-					  "Volumetric fog: Med",
-					  "Volumetric fog: High" };
-	rb_fog = (rb_fog + 1) % 4;
-	I_DebugKeyMessage(fog_msg[rb_fog]);
-	return true;
-    }
 #ifdef DOOM_DEV
     // DOOM-0294 (developer builds only): F12 saves the current frame to
     // dev-shots/shot-NNNN.png. Handled here, ahead of the game, so it works
@@ -721,6 +636,97 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 	return true;
     }
 #endif
+    // DOOM-0673: every key from here down is typed in save names and chat too.
+    if (!I_HotkeyLive(&sdlevent->key))
+	return false;
+    sym = sdlevent->key.keysym.sym;
+
+    // F toggles the player flashlight (DOOM-0044) on its press edge, like the
+    // `~` debug cycle below. Not a DOOM key, so flip the renderer flag directly.
+    if (sym == SDLK_f)
+    {
+	rb_flashlight = !rb_flashlight;
+	return true;
+    }
+    // DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
+    if (lightlab)
+    {
+	int digit = I_LightLabDigit(&sdlevent->key.keysym);
+
+	if (digit >= 0)
+	{
+	    I_LightLabKey(digit);
+	    return true;
+	}
+    }
+    // Backquote/tilde (`~`) controls the path-tracer view (DOOM-0009). DOOM-0135:
+    // with the "Debug Views" menu toggle OFF (the default, rb_rtdebug_menu==0) it
+    // is a plain ray-tracing on/off switch (denoised SVGF <-> raster). With it ON
+    // it cycles the full diagnostic set: off -> intersection -> white-furnace ->
+    // textured (3a) -> NEE direct (3c, mode 4) -> SVGF denoised (step 6, mode 6);
+    // mode 5 (headless -rtverify) is skipped. Not a DOOM key, so flip the renderer
+    // flag directly instead of posting an event; the Vulkan present path reads it,
+    // no-op without RT.
+    if (sym == SDLK_BACKQUOTE)
+    {
+	I_ToggleRtView();           // DOOM-0135/0136: shared with the touchpad
+	return true;
+    }
+    // Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints each
+    // pass's GPU cost to the terminal once a second, in the rasterised and the traced
+    // view alike. Classic has no GPU passes, so there it prints nothing.
+    if (sym == SDLK_BACKSLASH)
+    {
+	rb_profile = !rb_profile;
+	I_DebugKeyMessage(rb_profile ? "Per-pass GPU profiler ON"
+				     : "Per-pass GPU profiler OFF");
+	return true;
+    }
+    // Right-bracket (`]`) cycles the Ultra RT de-tile quality (DOOM-0181): off ->
+    // 2-tap -> 4-tap -> off. Lets the de-tiling be A/B'd live for the perf pass.
+    // Ultra RT + HD-materials only; a no-op elsewhere (the populate site forces 0).
+    if (sym == SDLK_RIGHTBRACKET)
+    {
+	static const char* det_name[3] = { "OFF", "2-tap", "4-tap" };
+	rb_detile = (rb_detile + 1) % 3;
+	printf("Ultra de-tile %s (Ultra RT only)\n", det_name[rb_detile]);
+	fflush(stdout);
+	return true;
+    }
+    // Left-bracket (`[`) toggles the Ultra RT dirt-stain filth on/off (DOOM-0187).
+    // Lets the stain layer be A/B'd live for the perf pass; also a standing perf option.
+    // Ultra RT only; a no-op elsewhere.
+    if (sym == SDLK_LEFTBRACKET)
+    {
+	rb_filth = !rb_filth;
+	printf("Ultra filth %s (Ultra RT only)\n", rb_filth ? "ON" : "OFF");
+	fflush(stdout);
+	return true;
+    }
+    // Apostrophe (`'`) toggles the Ultra RT wet-liquid layers on/off (DOOM-0183):
+    // the sheen, nukage ripples, and goo-puddle wet. The glow/cast-light is permanent
+    // (CPU-built), so this is a sheen/ripple/puddle A/B, not a whole-feature switch.
+    // Ultra RT only; a no-op elsewhere.
+    if (sym == SDLK_QUOTE)
+    {
+	rb_wet = !rb_wet;
+	printf("Ultra wet-liquid %s (Ultra RT only)\n", rb_wet ? "ON" : "OFF");
+	fflush(stdout);
+	return true;
+    }
+    // Semicolon (`;`) cycles the volumetric-fog strength (DOOM-0011): Off -> Low ->
+    // Med -> High -> Off. Lets the fog be A/B'd live for the per-layer look + perf pass.
+    // RT engaged only (modes 4/6, either tier); a no-op on the raster/Classic path.
+    if (sym == SDLK_SEMICOLON)
+    {
+	static const char* fog_msg[4] = { "Volumetric fog: OFF",
+					  "Volumetric fog: Low",
+					  "Volumetric fog: Med",
+					  "Volumetric fog: High" };
+	rb_fog = (rb_fog + 1) % 4;
+	I_DebugKeyMessage(fog_msg[rb_fog]);
+	return true;
+    }
     return false;
 }
 
