@@ -11,6 +11,8 @@
 // cache and a loaded map. So the decision it makes per array lives in
 // level_bounds.h and is tested here, exactly as wad_bounds.h and save_bounds.h
 // are.
+//
+// The file also holds LevelBspIsTree: the map's BSP nodes must form a tree.
 #include <cstdio>
 #include <climits>
 #include <cstddef>
