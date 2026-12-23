@@ -13,7 +13,7 @@
 //      ceiling cap through its vsector; any other vertex is not relit. A filled
 //      step's vsector names its edge's sector, so it must not be used for light.
 //   3  RB_UpdateMeshHeights refreshes light on both of its paths: the per-vertex
-//      walk and the static wall runs (source scrape).
+//      walk and both kinds of run (source scrape).
 #include <cstdio>
 #include <string>
 
@@ -66,8 +66,8 @@ int main()
     }
 
     // ---- 3: the per-tic update relights both paths (source scrape) ----------
-    // The static wall runs go through update_static_run; the per-vertex walk is
-    // RB_UpdateMeshHeights' own loop. Each must call refresh_tex_light, which must call
+    // The static wall runs go through update_static_run and the cap runs through
+    // update_cap_run; the per-vertex walk is RB_UpdateMeshHeights' own loop. Each must call refresh_tex_light, which must call
     // vert_live_light.
     {
         const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
@@ -84,6 +84,8 @@ int main()
               "3: refresh_tex_light reads the live light");
         check(calls_in("static int update_static_run(", "refresh_tex_light(") >= 1,
               "3: the static wall runs refresh light (update_static_run)");
+        check(calls_in("static int update_cap_run(", "refresh_tex_light(") >= 1,
+              "3: the cap runs refresh light (update_cap_run)");
         check(calls_in("int RB_UpdateMeshHeights(", "refresh_tex_light(") >= 1,
               "3: the per-vertex walk refreshes light (RB_UpdateMeshHeights)");
         check(src.find("update_static_run(v, i, end, dst, shadow)") != std::string::npos,

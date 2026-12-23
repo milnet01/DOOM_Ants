@@ -426,7 +426,8 @@ extern "C" { extern int myargc; extern char** myargv; }
 // namespace would be a DIFFERENT function that is never defined.
 void UploadFogLightGrid(const std::vector<float>& grid, uint32_t cells);
 void BuildFogLightGrid();
-void StartFogLightBake(float dt);
+void StartFogLightBake(float dt, bool holdState);
+void DropStaleFogLightBake();
 void ServiceFogLightBake(float dt);
 void CancelFogLightBake();
 void BuildSkyVis();         // DOOM-0651
@@ -4389,7 +4390,7 @@ void UploadSeepField(rb_seep_t* f)
 // stale and the room light is off, and copy it to its image; re-flood when an opening
 // has flipped since the last flood; re-march DOOM-0289's sun clearance when a plane
 // moved without flipping anything; re-bake DOOM-0296's fog-light grid
-// (BuildFogLightGrid, CPU) once the moving planes settle; then ease what the GPU is
+// (StartFogLightBake, CPU) once the moving planes settle; then ease what the GPU is
 // sampling toward the new answer and copy it into the live image. The seep jobs are
 // skipped outright on a map where nothing has moved, which is nearly every frame.
 //
@@ -4530,7 +4531,7 @@ void RecordSeepRefresh(VkCommandBuffer cb)
             // correct ones this block just computed.
             RB_FreeSeepField(g.seepField);
             g.seepField = sf;                    // ownership transfers; do NOT free sf
-            CancelFogLightBake();                // DOOM-0359: a sliced bake read the old field
+            DropStaleFogLightBake();             // DOOM-0359: its rows may read the old field
             // The new field's zLo/zHi were built from live heights, so the clearance is
             // current: nothing is left for the clearance-only rebuild to do (DOOM-0669).
             g.clearanceDirty = false;
@@ -4596,19 +4597,19 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     // kFogLightSettle) and the cache is already current from the last moving frame, so
     // the ordering bites on the cap path rather than the settle path. Correct on both.
     //
-    // Safe to call BuildFogLightGrid from here: we are past vkWaitForFences and ahead of
+    // Safe to bake the fog lights from here: we are past vkWaitForFences and ahead of
     // the megakernel's vkCmdBindDescriptorSets, which is what makes both the host write
     // to the mapped grid and UploadFogLightGrid's vkUpdateDescriptorSets legal. Its
     // P_CheckSightTrace runs on the render thread between tics -- the same window
     // RB_BuildSeepField uses two blocks up.
-    ServiceFogLightBake(dt);                     // DOOM-0359: a sliced re-bake carries on
+    ServiceFogLightBake(dt);                     // DOOM-0359 / DOOM-0806: a sliced bake carries on
     if (g.fogLightArmed)
     {
         g.fogLightStill += dt;
         g.fogLightWait  += dt;
         if (g.fogLightStill >= kFogLightSettle)
         {
-            StartFogLightBake(dt);               // planes stopped: the bake that counts
+            StartFogLightBake(dt, false);        // planes stopped: the bake that counts
             g.fogLightArmed = false;
             g.fogLightStill = g.fogLightWait = 0.0f;
         }
@@ -4619,8 +4620,9 @@ void RecordSeepRefresh(VkCommandBuffer cb)
             // does NOT clear fogLightArmed: on a merely-long travel this records the
             // half-open state, and leaving the arm set is what lets the settle path
             // above bake again with the door finished. Clearing it here would make
-            // that half-open answer permanent.
-            BuildFogLightGrid();
+            // that half-open answer permanent. The bake holds the map as it is now,
+            // because the mover goes on while its rows are spread over frames (DOOM-0806).
+            StartFogLightBake(dt, true);
             g.fogLightWait = 0.0f;
         }
     }
@@ -10323,10 +10325,13 @@ void BuildSkyVis()
     fflush(stdout);
 }
 
-// DOOM-0359: one fog-light bake, kept between calls so the re-bake after a door can be
-// spread over frames. Spec DOOM-0011 4.4 gates one bake at 6 ms and says to slice it when
-// it is longer; E3M6 and MAP24 measured 9.5 and 7.7 ms. The level-load and cap-path bakes
-// still run it to the end in one call.
+// One seep cell's air span, as RB_SeepCellAir answers it.
+struct FogAir { float fz, cz; int air; };
+
+// DOOM-0359: one fog-light bake, kept between calls so a re-bake can be spread over
+// frames. Spec DOOM-0011 4.4 gates one bake at 6 ms and says to slice it when it is
+// longer; E3M6 and MAP24 measured 9.5 and 7.7 ms. Only the level-load bake runs to the
+// end in one call.
 struct FogLightBake
 {
     bool                               active = false;   // a sliced bake is under way
@@ -10341,6 +10346,12 @@ struct FogLightBake
     std::vector<std::pair<float, int>> cand;             // (unoccluded score, light index)
     int    lit = 0, sightTests = 0, air = 0, candCells = 0;
     double statMin = 0.0, statMed = 0.0, statMax = 0.0;
+    // DOOM-0806: the map as it was when the bake began, for a bake that must finish
+    // while planes keep moving. A sector's heights are what the sight tests read; `air`
+    // is the seep field's per-cell geometry, which each moving frame rewrites.
+    bool                               held = false;
+    std::vector<int>                   floorZ, ceilZ;   // fixed_t, per sector
+    std::vector<FogAir>                air0;
 };
 static FogLightBake s_fogBake;
 static const int    kFogLightBin = 8;                    // seep cells per light-bin side
@@ -10427,6 +10438,33 @@ static bool FogLightBakeBegin()
     return true;
 }
 
+// DOOM-0806: trades the live sector heights for the held bake's, and back on the next
+// call. Only ever called in pairs around the rows, on the game's own thread between tics.
+static void FogLightBakeSwapHeights()
+{
+    RB_SwapSectorHeights(s_fogBake.floorZ.data(), s_fogBake.ceilZ.data());
+}
+
+// DOOM-0806: keeps the map's state in the bake just begun.
+static void FogLightBakeHold()
+{
+    FogLightBake&    b  = s_fogBake;
+    const rb_seep_t* f  = g.seepField;
+    const double     t0 = CpuNowMs();
+    b.held = true;
+    b.floorZ.resize((size_t)numsectors);
+    b.ceilZ.resize((size_t)numsectors);
+    RB_CopySectorHeights(b.floorZ.data(), b.ceilZ.data());
+    b.air0.resize((size_t)f->w * f->h);
+    for (int iy = 0; iy < f->h; iy++)
+        for (int ix = 0; ix < f->w; ix++)
+        {
+            FogAir& a = b.air0[(size_t)iy * f->w + ix];
+            a.air = RB_SeepCellAir(f, ix, iy, &a.fz, &a.cz);
+        }
+    FogLightBakeTimed(t0);
+}
+
 // Bakes rows until the budget is spent; returns true once the last row is done.
 static bool FogLightBakeRows(double budgetMs)
 {
@@ -10446,13 +10484,23 @@ static bool FogLightBakeRows(double budgetMs)
         return L.lum * win * win / (d2 + kSoftR2);
     };
 
+    if (b.held)
+        FogLightBakeSwapHeights();
     for (; b.row < f->h && CpuNowMs() - t0 < budgetMs; b.row++)
     {
         const int iy = b.row;
         for (int ix = 0; ix < f->w; ix++)
         {
             float fz, cz;
-            if (!RB_SeepCellAir(f, ix, iy, &fz, &cz))
+            if (b.held)
+            {
+                const FogAir& a = b.air0[(size_t)iy * f->w + ix];
+                if (!a.air)
+                    continue;
+                fz = a.fz;
+                cz = a.cz;
+            }
+            else if (!RB_SeepCellAir(f, ix, iy, &fz, &cz))
                 continue;                            // wall, void or shut door: no air to light
             b.air++;
             const float cx = f->originX + ix * f->cell;
@@ -10516,6 +10564,8 @@ static bool FogLightBakeRows(double budgetMs)
                 b.lit++;
         }
     }
+    if (b.held)
+        FogLightBakeSwapHeights();
     FogLightBakeTimed(t0);
     return b.row >= f->h;
 }
@@ -10552,8 +10602,15 @@ void CancelFogLightBake()
     s_fogBake = FogLightBake();
 }
 
-// Runs a whole bake in one call: level load, and the cap path for a mover that never
-// settles. A sliced bake still under way is dropped.
+// A re-flood swaps the seep field. A held bake carries its own cells and the grid's
+// size never changes within a level, so only a bake of the live field is stale.
+void DropStaleFogLightBake()
+{
+    if (!s_fogBake.held)
+        CancelFogLightBake();
+}
+
+// Runs a whole bake in one call, at level load.
 void BuildFogLightGrid()
 {
     if (!FogLightBakeBegin())
@@ -10570,11 +10627,15 @@ static double FogLightSliceMs(float dt)
     return std::min(5.0, std::max(2.0, 100.0 * dt));
 }
 
-// The re-bake after the planes settle, spread over frames when it is long.
-void StartFogLightBake(float dt)
+// A re-bake, spread over frames when it is long. holdState is for the cap path, where
+// the planes are still moving: the bake finishes on the state it began with, so its
+// grid is the one a single call would have made then.
+void StartFogLightBake(float dt, bool holdState)
 {
     if (!FogLightBakeBegin())
         return;
+    if (holdState)
+        FogLightBakeHold();
     s_fogBake.active = true;
     if (FogLightBakeRows(FogLightSliceMs(dt) - s_fogBake.ms))
         FogLightBakeFinish();
@@ -10582,14 +10643,14 @@ void StartFogLightBake(float dt)
         FogLightBakeEndFrame();
 }
 
-// Each frame: carry a sliced bake on. A plane that moved since it began has made its rows
-// stale (and a re-flood may have swapped g.seepField), so it is dropped; the settle path
-// starts over once the planes stop.
+// Each frame: carry a sliced bake on. A plane that moved since a settle bake began has
+// made its rows stale, so it is dropped; the settle path starts over once the planes
+// stop. A held bake carries on whatever moves.
 void ServiceFogLightBake(float dt)
 {
     if (!s_fogBake.active)
         return;
-    if (g.fogLightArmed)
+    if (g.fogLightArmed && !s_fogBake.held)
     {
         CancelFogLightBake();
         return;

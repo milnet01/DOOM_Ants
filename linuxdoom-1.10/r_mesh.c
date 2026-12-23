@@ -58,7 +58,7 @@
 #include "patch_bounds.h"
 #include "atlas_bounds.h"
 #include "wall_relief.h"   // DOOM-0541 real depth in a wall
-#include "static_runs.h"   // DOOM-0612 walls the per-tic scan checks once
+#include "static_runs.h"   // DOOM-0612 runs the per-tic scan checks once
 #include "vert_light.h"    // DOOM-0629 which sector's live light a vertex shows
 
 // Texture geometry tables from r_data.c (no public header declares them).
@@ -2124,6 +2124,30 @@ static void RB_SeepSeedOpenings(void)
         rb_seepOpen[i] = (unsigned char)RB_SeepLineOpen(&lines[i]);
 }
 
+void RB_CopySectorHeights(int* floorz, int* ceilz)
+{
+    int i;
+    for (i = 0; i < numsectors; i++)
+    {
+        floorz[i] = sectors[i].floorheight;
+        ceilz[i]  = sectors[i].ceilingheight;
+    }
+}
+
+void RB_SwapSectorHeights(int* floorz, int* ceilz)
+{
+    int i;
+    for (i = 0; i < numsectors; i++)
+    {
+        const fixed_t f = sectors[i].floorheight;
+        const fixed_t c = sectors[i].ceilingheight;
+        sectors[i].floorheight   = floorz[i];
+        sectors[i].ceilingheight = ceilz[i];
+        floorz[i] = f;
+        ceilz[i]  = c;
+    }
+}
+
 int RB_SeepOpeningsChanged(void)
 {
     int i, changed = 0;
@@ -2209,6 +2233,14 @@ static int float_bits_differ(float a, float b)
     return memcmp(&a, &b, sizeof a) != 0;
 }
 
+// A flat's live picture id, or cur when pic is sky or out of range. DOOM-0073: the
+// pic is a WAD-loaded short re-read every tic, and flattranslation is sized
+// numflats, so a corrupt map must not index past it.
+static int flat_live_tex(int pic, int cur)
+{
+    return (pic != skyflatnum && pic >= 0 && pic < numflats) ? flattranslation[pic] : cur;
+}
+
 // A wall vertex's live texture id: what the software renderer samples for its sidedef slot
 // (DOOM-0066), or cur when the slot holds a WAD value out of range (DOOM-0073).
 static int wall_live_tex(const rb_vertex_t* v, int cur)
@@ -2283,6 +2315,27 @@ static int update_static_run(const rb_vertex_t* v, int first, int end,
     return refresh_tex_light(v, first, end, wall_live_tex(v, shadow[first].texnum), dst, shadow);
 }
 
+// One cap run (DOOM-0807): vertices [first, end) are floor or ceiling corners of one
+// sector plane, so they share picture, light and height. A flat's UVs are world x and
+// y, so height moves z alone. Returns this run's RB_UPD_* flags.
+static int update_cap_run(const rb_vertex_t* v, int first, int end,
+                          rb_vertex_t* dst, rb_vertex_t* shadow)
+{
+    const sector_t* sec = &sectors[v->vsector];
+    const int ceil = v->vplane == RB_PLANE_CEIL;
+    const float newz = (ceil ? sec->ceilingheight : sec->floorheight) / (float)FRACUNIT;
+    const int newtex = flat_live_tex(ceil ? sec->ceilingpic : sec->floorpic, shadow[first].texnum);
+    int k, upd = 0;
+    if (refresh_tex_light(v, first, end, newtex, dst, shadow))
+        upd = RB_UPD_RETEX;
+    if (shadow[first].z != newz)
+        upd |= RB_UPD_MOVED;
+    if (float_bits_differ(shadow[first].z, newz))
+        for (k = first; k < end; k++)
+            shadow[k].z = dst[k].z = newz;
+    return upd;
+}
+
 // Brings a built mesh up to date with the running game; r_mesh.h has the contract. Despite
 // its name it does three jobs for each vertex, in this order:
 //   1. the live texture id: switches and animated textures (refresh_tex_light)
@@ -2305,9 +2358,8 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
     // The scan covers every vertex, not only those on moving sectors, on purpose: it
     // also carries animated textures, switch swaps and sector light, which can touch any face. The
     // caller runs it once per game tic per vertex-buffer copy (DOOM-0569). A run of
-    // wall vertices that never move shares one texture source, so it is checked once
-    // and written whole (DOOM-0612, user ruling 2026-11-14; static_runs.h). Do not
-    // narrow it further without the user.
+    // still wall vertices, or of one sector plane's cap corners, is checked once
+    // and written whole (static_runs.h). Do not narrow it further without the user.
     for (i = 0; i < mesh->numverts; i++)
     {
         const rb_vertex_t* v = &mesh->verts[i];
@@ -2316,7 +2368,15 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
         if (r < mesh->numruns && mesh->runs[r].first == i)
         {
             const int end = i + mesh->runs[r].count;
-            if (update_static_run(v, i, end, dst, shadow))
+            if (v->flags & RB_MESH_FLAT)
+            {
+                const int upd = update_cap_run(v, i, end, dst, shadow);
+                if (upd & RB_UPD_MOVED)
+                    moved = 1;
+                if (upd & RB_UPD_RETEX)
+                    retex = 1;
+            }
+            else if (update_static_run(v, i, end, dst, shadow))
                 retex = 1;
             i = end - 1;
             r++;
@@ -2341,13 +2401,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
                 pic = (v->vplane == RB_PLANE_CEIL)
                       ? sectors[v->vsector].ceilingpic
                       : sectors[v->vsector].floorpic;
-            // DOOM-0073: pic/base are WAD-loaded shorts re-read every frame; a
-            // corrupt map could push them out of range. flattranslation and
-            // texturetranslation are sized numflats/numtextures, so bound the
-            // lookups to those (skip the update, keeping the baked id) rather than
-            // reading past the array each frame.
-            if (pic != skyflatnum && pic >= 0 && pic < numflats)
-                newtex = flattranslation[pic];
+            newtex = flat_live_tex(pic, newtex);
         }
         else if (v->vtexside >= 0)
             newtex = wall_live_tex(v, newtex);
