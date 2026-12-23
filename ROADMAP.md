@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=824 -->
+<!-- ants-roadmap-id-high-water: DOOM=827 -->
 
 # Roadmap
 
@@ -14520,7 +14520,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0786] **Full review 2 batch 32: duplication, dead code and simpler code in the shaders (traced and rasterised views).**
+- ✅ [DOOM-0786] **Full review 2 batch 32: duplication, dead code and simpler code in the shaders (traced and rasterised views).**
   Review type: Debt, Codebase.
   Batch 32 of 42. 24 findings. Refactors last: they move code the fixes touch.
     - pathtrace.comp:1630 — `main` hand-rolls the vertex-layout arithmetic that `hitTexUV`/`vertUV` (`pt_common.… (MEDIUM)
@@ -14540,11 +14540,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (10): pt_common.glsl:103, bloom_extract_raster.comp:49, svgf_temporal.comp:45, mesh.frag:523, mesh.frag:110, rt_tonemap.comp:50, label.comp:21, blob.vert:13, scene_recombine.glsl:92, composite.vert:12
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 32, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  23 findings fixed, 1 dismissed (R328). Found on the way:
+  surface_derive_test counted the split light functions as reads.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the shaders (traced and rasterised views) that can drift apart, code nothing uses, and code that could be simpler, so the shaders (traced and rasterised views) is easier to change safely.
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0787] **Full review 2 batch 33: duplication, dead code and simpler code in the software renderer.**
+- ✅ [DOOM-0787] **Full review 2 batch 33: duplication, dead code and simpler code in the software renderer.**
   Review type: Debt.
   Batch 33 of 42. 15 findings. Refactors last: they move code the fixes touch.
     - r_segs.c:459 — About 313 lines, and the tool shortlist missed it. A stranger loses the thread at li… (MEDIUM)
@@ -14564,11 +14573,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (1): r_things.c:924
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 33, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  13 findings fixed, 2 dismissed (R349, R356).
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the software renderer that can drift apart, code nothing uses, and code that could be simpler, so the software renderer is easier to change safely.
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0788] **Full review 2 batch 34: duplication, dead code and simpler code in the gameplay code (part 1/2).**
+- ✅ [DOOM-0788] **Full review 2 batch 34: duplication, dead code and simpler code in the gameplay code (part 1/2).**
   Review type: Debt.
   Batch 34 of 42. 20 findings. Refactors last: they move code the fixes touch.
     - p_doors.c:285 — the idiom "lowest surrounding ceiling minus 4 units" appears six times, with no name… (MEDIUM)
@@ -14588,6 +14605,15 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (6): p_mobj.c:495, p_spec.c:1336, p_spec.h:38, p_doors.c:424, p_inter.c:62, p_inter.c:153
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 34, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  20 findings fixed. Two id bugs found beside it became DOOM-0825 and
+  DOOM-0826.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the gameplay code that can drift apart, code nothing uses, and code that could be simpler, so the gameplay code is easier to change safely.
   Kind: refactor.
   Source: review.
@@ -15004,6 +15030,38 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** Eight rules in the design documents describe the renderer and menus as they used to be; a maintainer relying on them would be misled.
   Kind: doc-fix.
   Source: review.
+
+- 🚧 [DOOM-0825] **Respawning in multiplayer at a spot facing 180 degrees or more reads far outside the sine table.**
+  G_CheckSpot (g_game.c) places the teleport fog with finecosine[an] and
+  finesine[an]. The angle is a signed int, so 180 to 315 degrees shift to a
+  negative number and an unsigned index of about 4.29 billion. An id bug:
+  on 64-bit it can crash. Fix: make the angle unsigned (angle_t) before the
+  shift, in P_MapThingAngle.
+  **Layman:** In a multiplayer game, coming back to life at some start points could crash the game or put the teleport flash in the wrong place.
+  Kind: fix.
+  Source: found beside batches 34 and 38 (DOOM-0788, DOOM-0792), 2026-12-23.
+
+- 🚧 [DOOM-0826] **F1 in The Ultimate DOOM opens the credits page instead of the help page.**
+  M_Responder (m_menu.c) sends F1 to ReadDef2 when gamemode is retail, and
+  M_DrawReadThis2 draws CREDIT there. HELP1 is on ReadDef1, which the other
+  games open. An id bug. Fix: open ReadDef1 in every game.
+  **Layman:** In The Ultimate DOOM, the help key showed the credits. It now shows the list of controls.
+  Kind: fix.
+  Source: found beside batches 34 and 38 (DOOM-0788, DOOM-0792), 2026-12-23.
+
+- 📋 [DOOM-0827] **Time the bounce-light lookup without its two corner arrays.**
+  giIrradianceAt (shaders/formulas/gi_probe.glsl) keeps each corner's record
+  and weight in rb[8] and rw[8]. Working them out again in the second loop
+  shrinks the compiled code on an RX 6600: the path tracer 62168 to 51552
+  bytes, the bake 31256 to 21144, vertex shaders 27616 to 12632, and some
+  raster pixel shaders drop from 72 to 64 VGPRs (16 waves, not 14). Scratch
+  and spills are zero either way. These are sizes, not times. Measure both
+  views interleaved at the same render scale (rt_profile, solid timing);
+  keep it on any gain, else close with the numbers. The change is
+  docs/private/full-review-2026-12-17/d0827-recompute.py (local only).
+  **Layman:** A small change to the bounced-light code makes the graphics programs smaller; a timed test will show whether it also makes the game faster.
+  Kind: perf.
+  Source: measured while settling C60 of batch 42 (DOOM-0796), 2026-12-23.
 
 ## 0.9.0 — What a player meets is correct
 
