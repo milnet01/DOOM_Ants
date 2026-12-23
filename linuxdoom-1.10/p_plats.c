@@ -90,9 +90,6 @@ void T_PlatRaise(plat_t* plat)
 		{
 		  case blazeDWUS:
 		  case downWaitUpStay:
-		    P_RemoveActivePlat(plat);
-		    break;
-		    
 		  case raiseAndChange:
 		  case raiseToNearestAndChange:
 		    P_RemoveActivePlat(plat);
