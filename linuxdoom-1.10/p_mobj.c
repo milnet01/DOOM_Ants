@@ -499,12 +499,12 @@ void P_MobjThinker (mobj_t* mobj)
 	if (!respawnmonsters)
 	    return;
 
-	// Respawn a corpse that has lain about 12 seconds (35 tics a
-	// second; movecount carries over its last chase count), tried on
+	// Respawn a corpse that has lain about 12 seconds (movecount
+	// carries over its last chase count), tried on
 	// every 32nd tic, each try passing 5 times in 256.
 	mobj->movecount++;
 
-	if (mobj->movecount < 12*35)
+	if (mobj->movecount < 12*TICRATE)
 	    return;
 
 	if ( leveltime&31 )
@@ -662,7 +662,7 @@ void P_RespawnSpecials (void)
 	return;		
 
     // wait at least 30 seconds
-    if (leveltime - itemrespawntime[iquetail] < 30*35)
+    if (leveltime - itemrespawntime[iquetail] < 30*TICRATE)
 	return;			
 
     mthing = &itemrespawnque[iquetail];
