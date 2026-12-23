@@ -863,6 +863,28 @@ void WI_initDeathmatchStats(void)
 
 
 
+// The stat screens' odd stages: a pause, then on to the next stage.
+static void WI_tickPause(int* stage)
+{
+    if (!--cnt_pause)
+    {
+	(*stage)++;
+	cnt_pause = TICRATE;
+    }
+}
+
+// Leaves a finished stat screen: DOOM II goes straight on, DOOM shows the map
+// first. The deathmatch screen leaves with its own sound.
+static void WI_leaveStats(int sound)
+{
+    S_StartSound(0, sound);
+
+    if (gamemode == commercial)
+	WI_initNoState();
+    else
+	WI_initShowNextLoc();
+}
+
 void WI_updateDeathmatchStats(void)
 {
 
@@ -933,23 +955,10 @@ void WI_updateDeathmatchStats(void)
     else if (dm_state == 4)
     {
 	if (acceleratestage)
-	{
-	    S_StartSound(0, sfx_slop);
-
-	    if ( gamemode == commercial)
-		WI_initNoState();
-	    else
-		WI_initShowNextLoc();
-	}
+	    WI_leaveStats(sfx_slop);
     }
     else if (dm_state & 1)
-    {
-	if (!--cnt_pause)
-	{
-	    dm_state++;
-	    cnt_pause = TICRATE;
-	}
-    }
+	WI_tickPause(&dm_state);
 }
 
 
@@ -1073,12 +1082,13 @@ void WI_initNetgameStats(void)
 
 
 // The netgame screen's four columns, counted in turn at ng_state 2, 4, 6, 8.
+// The single-player screen counts the first three of them.
 enum { NG_KILLS, NG_ITEMS, NG_SECRET, NG_FRAGS };
 
 static int* const ng_counts[] = { cnt_kills, cnt_items, cnt_secret, cnt_frags };
 
 // What player i's number in column col counts up to.
-static int WI_netTotal(int col, int i)
+static int WI_statTotal(int col, int i)
 {
     switch (col)
     {
@@ -1104,7 +1114,7 @@ static boolean WI_countNetColumn(int col, int step)
 	    continue;
 
 	counts[i] += step;
-	total = WI_netTotal(col, i);
+	total = WI_statTotal(col, i);
 
 	if (counts[i] >= total)
 	    counts[i] = total;
@@ -1131,12 +1141,12 @@ void WI_updateNetgameStats(void)
 	    if (!playeringame[i])
 		continue;
 
-	    cnt_kills[i] = WI_netTotal(NG_KILLS, i);
-	    cnt_items[i] = WI_netTotal(NG_ITEMS, i);
-	    cnt_secret[i] = WI_netTotal(NG_SECRET, i);
+	    cnt_kills[i] = WI_statTotal(NG_KILLS, i);
+	    cnt_items[i] = WI_statTotal(NG_ITEMS, i);
+	    cnt_secret[i] = WI_statTotal(NG_SECRET, i);
 
 	    if (dofrags)
-		cnt_frags[i] = WI_netTotal(NG_FRAGS, i);
+		cnt_frags[i] = WI_statTotal(NG_FRAGS, i);
 	}
 	S_StartSound(0, sfx_barexp);
 	ng_state = 10;
@@ -1169,22 +1179,10 @@ void WI_updateNetgameStats(void)
     else if (ng_state == 10)
     {
 	if (acceleratestage)
-	{
-	    S_StartSound(0, sfx_sgcock);
-	    if ( gamemode == commercial )
-		WI_initNoState();
-	    else
-		WI_initShowNextLoc();
-	}
+	    WI_leaveStats(sfx_sgcock);
     }
     else if (ng_state & 1)
-    {
-	if (!--cnt_pause)
-	{
-	    ng_state++;
-	    cnt_pause = TICRATE;
-	}
-    }
+	WI_tickPause(&ng_state);
 }
 
 
@@ -1258,6 +1256,25 @@ void WI_initStats(void)
     WI_initAnimatedBack();
 }
 
+// Counts one of the console player's percentages up 2 and, once it reaches its
+// total, moves on to the next stage.
+static void WI_countStat(int* count, int col)
+{
+    const int	total = WI_statTotal(col, me);
+
+    *count += 2;
+
+    if (!(bcnt&3))
+	S_StartSound(0, sfx_pistol);
+
+    if (*count >= total)
+    {
+	*count = total;
+	S_StartSound(0, sfx_barexp);
+	sp_state++;
+    }
+}
+
 void WI_updateStats(void)
 {
 
@@ -1266,9 +1283,9 @@ void WI_updateStats(void)
     if (acceleratestage && sp_state != 10)
     {
 	acceleratestage = 0;
-	cnt_kills[0] = (plrs[me].skills * 100) / wbs->maxkills;
-	cnt_items[0] = (plrs[me].sitems * 100) / wbs->maxitems;
-	cnt_secret[0] = (plrs[me].ssecret * 100) / wbs->maxsecret;
+	cnt_kills[0] = WI_statTotal(NG_KILLS, me);
+	cnt_items[0] = WI_statTotal(NG_ITEMS, me);
+	cnt_secret[0] = WI_statTotal(NG_SECRET, me);
 	cnt_time = plrs[me].stime / TICRATE;
 	cnt_par = wbs->partime / TICRATE;
 	S_StartSound(0, sfx_barexp);
@@ -1276,48 +1293,11 @@ void WI_updateStats(void)
     }
 
     if (sp_state == 2)
-    {
-	cnt_kills[0] += 2;
-
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	if (cnt_kills[0] >= (plrs[me].skills * 100) / wbs->maxkills)
-	{
-	    cnt_kills[0] = (plrs[me].skills * 100) / wbs->maxkills;
-	    S_StartSound(0, sfx_barexp);
-	    sp_state++;
-	}
-    }
+	WI_countStat(&cnt_kills[0], NG_KILLS);
     else if (sp_state == 4)
-    {
-	cnt_items[0] += 2;
-
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	if (cnt_items[0] >= (plrs[me].sitems * 100) / wbs->maxitems)
-	{
-	    cnt_items[0] = (plrs[me].sitems * 100) / wbs->maxitems;
-	    S_StartSound(0, sfx_barexp);
-	    sp_state++;
-	}
-    }
+	WI_countStat(&cnt_items[0], NG_ITEMS);
     else if (sp_state == 6)
-    {
-	cnt_secret[0] += 2;
-
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	if (cnt_secret[0] >= (plrs[me].ssecret * 100) / wbs->maxsecret)
-	{
-	    cnt_secret[0] = (plrs[me].ssecret * 100) / wbs->maxsecret;
-	    S_StartSound(0, sfx_barexp);
-	    sp_state++;
-	}
-    }
-
+	WI_countStat(&cnt_secret[0], NG_SECRET);
     else if (sp_state == 8)
     {
 	if (!(bcnt&3))
@@ -1344,23 +1324,10 @@ void WI_updateStats(void)
     else if (sp_state == 10)
     {
 	if (acceleratestage)
-	{
-	    S_StartSound(0, sfx_sgcock);
-
-	    if (gamemode == commercial)
-		WI_initNoState();
-	    else
-		WI_initShowNextLoc();
-	}
+	    WI_leaveStats(sfx_sgcock);
     }
     else if (sp_state & 1)
-    {
-	if (!--cnt_pause)
-	{
-	    sp_state++;
-	    cnt_pause = TICRATE;
-	}
-    }
+	WI_tickPause(&sp_state);
 
 }
 
