@@ -1179,6 +1179,7 @@ void P_UpdateSpecials (void)
 	{
 	  case 48:
 	    // EFFECT FIRSTCOL SCROLL +
+	    // P_SpawnSpecials collects these lines: a new scroller goes there too.
 	    sides[line->sidenum[0]].textureoffset += FRACUNIT;
 	    break;
 	}
@@ -1416,6 +1417,7 @@ void P_SpawnSpecials (void)
 	{
 	  case 48:
 	    // EFFECT FIRSTCOL SCROLL+
+	    // P_UpdateSpecials scrolls these lines: a new scroller goes there too.
 	    // DOOM-0369: MAXLINEANIMS entries only, and large maps exceed it.
 	    // A line with no front sidedef would make the per-tic textureoffset
 	    // write land on sides[-1]. P_LoadLineDefs refuses one, so that test
