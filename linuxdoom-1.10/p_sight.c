@@ -213,6 +213,9 @@ boolean P_CrossSubsector (int num)
 	
 	frac = P_InterceptVector (&strace, &divl);
 		
+	// PTR_AimTraverse and PTR_ShootTraverse (p_map.c) narrow by floor and
+	// ceiling openings too: check all three on a slope bug. They differ
+	// on purpose; here the slope is over frac, not over distance.
 	if (front->floorheight != back->floorheight)
 	{
 	    slope = FixedDiv (bottom - sightzstart , frac);

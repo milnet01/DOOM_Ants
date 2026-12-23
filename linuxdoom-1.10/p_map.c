@@ -911,6 +911,8 @@ PTR_AimTraverse (intercept_t* in)
 	
 	dist = FixedMul (attackrange, in->frac);
 
+	// The same narrowing as P_CrossSubsector (p_sight.c), over distance
+	// here; PTR_ShootTraverse tests aimslope against the openings instead.
 	if (li->frontsector->floorheight != li->backsector->floorheight)
 	{
 	    slope = FixedDiv (openbottom - shootz , dist);
@@ -1035,6 +1037,8 @@ boolean PTR_ShootTraverse (intercept_t* in)
 		
 	dist = FixedMul (attackrange, in->frac);
 
+	// The openings P_CrossSubsector (p_sight.c) and PTR_AimTraverse narrow
+	// by. A shot has one slope, so it stops here instead of narrowing.
 	if (li->frontsector->floorheight != li->backsector->floorheight)
 	{
 	    slope = FixedDiv (openbottom - shootz , dist);
