@@ -803,15 +803,8 @@ the include. An implementer who leaves `texture()` in either fails to compile th
 One existing shader is edited: `composite.frag` — add the combine, and move the
 recombination wholesale into the new include.
 
-`glslc` emits no auto-dependency for a GLSL `#include` (`renderer.md`), so
-`composite.frag.spv.h` and `bloom_extract_raster.comp.spv.h` both need an
-explicit `scene_recombine.glsl` dependency line beside the existing
-`pt_common.glsl` and `formulas/` rules, or an edit to the include will not
-rebuild its consumers. **The same hazard is already live for a file this feature
-edits:** `composite.frag` `#include`s `formulas/pbr_neutral_tonemap.glsl`, but the
-Makefile's existing `formulas/` dependency line names only `pathtrace.comp.spv.h`
-and `svgf_composite.comp.spv.h` — so `composite.frag` is today rebuilt only by
-luck when that include changes. Add it to that line in the same edit.
+The Makefile has `glslc` write each shader's include graph (`renderer.md`), so the
+new include needs no dependency line: an edit to it rebuilds both consumers.
 
 ### Push constants
 
@@ -1672,7 +1665,7 @@ checkable — with only one bucket added on this chain, "the format string names
 | 3-L3 | 2026-08-13 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from implementing L2 and L3, both built green and cleared their gates. Two edits, neither a design change but the second one status-bearing. **(1)** §7 L2 and §7 L3 gained their measured gate results, including why L2's `max ≤ 1.0` clause did not fit what the harness returned and why L3 substituted a SPIR-V identity proof for a capture. Those are records, not contract. **(2)** §10 Q5 is answered and §4.5's preset values **stop being provisional** — the measured ceiling is ~1.35, above two presets' ramp starts, and INV-4 nevertheless holds because the quadratic soft knee's ramp start is not where extraction becomes visible. That last clause changes the table's status from provisional to settled, which is contract. **Owed:** rule 14 wants a re-gate for it, and it has not been run — this row now carries that debt jointly with `3-impl`. |
 | 3-L4 | 2026-08-13 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from implementing L4, which built green, cleared INV-6's three greps and took §6's measurement. Three edits. **(1)** §7 L4 gained the measured result and the five-sites-not-six record, including why §5 site 6's `!bloomActive` dummy uses the wrong predicate and leaves slot 4 unwritten on a no-camera frame. A record of what was built, plus a correction to a site table the implementer has now superseded. **(2)** §6 gained the numerator the ≤ 5 % bound divides — the GPU-total delta between arms, not the bloom bucket, decided with the user after the two readings came back 2.8 points apart. **That is contract**: it changes what a future implementer measures and therefore what passes. **(3)** §7 L4 records that INV-5 was taken on a CPU-build-bound frame and re-arms if `fenceWait` climbs. **Owed:** rule 14 wants a re-gate for edit (2); the user chose 2026-08-13 to batch it with `3-impl` and `3-L3` rather than spend a pass per amendment, so all three land in one gate before the ROADMAP bullet flips. |
 | fix-0666 | 2026-11-28 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from the 2026-11-28 full review (DOOM-0666). INV-3 said the weapon is never bloomed over, but the weapon is drawn into the scene, so draw order could not keep a halo off it, and the combine added one. `composite.frag` now skips the combine on the weapon's viewZ tag through `sceneIsWeapon()`, shared with the extract; `bloom_threshold_test` was seen red with the skip removed. INV-3 gained one sentence saying so. |
-| fix-0786 | 2026-12-23 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — from the 2026-12-17 full review (DOOM-0786). §5 said both consumers call `sceneRecombine()`; both call `sceneRecombineParts()` and add its terms, and the sum function had no caller, so it is deleted. §5 and INV-4's note name the parts function. |
+| fix-0786 | 2026-12-23 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — from the 2026-12-17 full review (DOOM-0786). §5 said both consumers call `sceneRecombine()`; both call `sceneRecombineParts()` and add its terms, and the sum function had no caller, so it is deleted. §5 and INV-4's note name the parts function. §5 also dropped its call for Makefile dependency lines, which `glslc -MD` made needless. |
 
 **What the umbrella's review bought, kept here because the reasoning is load-bearing
 and the document it was written in is gone.** Three findings that would each have

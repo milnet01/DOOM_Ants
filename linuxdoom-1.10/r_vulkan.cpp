@@ -576,7 +576,7 @@ struct VulkanState
     // world is rendered into (depth-only) from the flashlight's viewpoint each torch-on
     // frame; mesh.frag samples it (3x3 PCF, set 1) to shadow the DOOM-0044 cone. Fixed
     // size (independent of window/render-scale), so these are built once and never
-    // recreated on resize. shadowUbo carries lightVP to mesh.frag (the push block is full).
+    // recreated on resize. sceneUbo carries lightVP to mesh.frag (the push block is full).
     VkImage               shadowImage      = VK_NULL_HANDLE;
     VkDeviceMemory        shadowMemory     = VK_NULL_HANDLE;
     VkImageView           shadowView       = VK_NULL_HANDLE;
@@ -588,9 +588,9 @@ struct VulkanState
     VkDescriptorSetLayout shadowDsLayout   = VK_NULL_HANDLE;   // set 1 for the world pipeline
     VkDescriptorPool      shadowDsPool     = VK_NULL_HANDLE;
     VkDescriptorSet       shadowDs         = VK_NULL_HANDLE;
-    VkBuffer              shadowUbo        = VK_NULL_HANDLE;    // lightVP, persistently mapped
-    VkDeviceMemory        shadowUboMemory  = VK_NULL_HANDLE;
-    void*                 shadowUboMapped  = nullptr;
+    VkBuffer              sceneUbo         = VK_NULL_HANDLE;    // mesh.frag's SceneUbo, persistently mapped
+    VkDeviceMemory        sceneUboMemory   = VK_NULL_HANDLE;
+    void*                 sceneUboMapped   = nullptr;
 
     VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
     // World pipeline. DOOM-0170 L2a step 3: built against the 16-bit-float g.scenePass
@@ -4924,23 +4924,23 @@ static bool GlowOff()      { return !LightKindOn(LAB_GLOW); }
 // wetOn, sourcedLightOnly and noSurfaceGlow).
 static constexpr uint32_t kRtWetBit = 1u, kRtRoomLightOffBit = 2u, kRtGlowOffBit = 4u;
 // The rasterised view, which has no wet toggle: the same kind of bits, but summed as a float,
-// in ShadowUboData::misc[1] (mesh.frag's lightOff).
+// in SceneUboData::misc[1] (mesh.frag's lightOff).
 static constexpr float kMeshRoomLightOffBit = 1.0f, kMeshGlowOffBit = 2.0f;
 
-// mesh.frag's ShadowUbo (set 1, binding 1), byte for byte. lightVP is written on
+// mesh.frag's SceneUbo (set 1, binding 1), byte for byte. lightVP is written on
 // torch-on frames; DOOM-0273's flags every raster frame: x = surface detail
 // (SurfaceDetailLane), y = DOOM-0103's specular setting (SpecularLane), z = surface-map base,
 // w = DOOM-0508's 35 Hz flicker count.
-struct ShadowUboData
+struct SceneUboData
 {
     float    lightVP[16];
     uint32_t flags[4];
-    uint32_t hd[4];      // DOOM-0182: mesh.frag's HD lane; see ShadowUbo there
+    uint32_t hd[4];      // DOOM-0182: mesh.frag's HD lane; see SceneUbo there
     float    misc[4];    // x = EffectsSeconds(), the trace's clock (DOOM-0619); y = the
                          // kMesh...Bit switches, summed (DOOM-0642); the rest unused
 };
-static_assert(offsetof(ShadowUboData, flags) == 64, "flags follows lightVP, as in mesh.frag");
-static_assert(offsetof(ShadowUboData, misc) == 96, "misc follows hd, as in mesh.frag");
+static_assert(offsetof(SceneUboData, flags) == 64, "flags follows lightVP, as in mesh.frag");
+static_assert(offsetof(SceneUboData, misc) == 96, "misc follows hd, as in mesh.frag");
 
 // DOOM-0170 L2c — build the flashlight cast-shadow map (§4.4): a fixed 2048^2 depth image
 // the world renders into from the torch's viewpoint, plus its render pass, framebuffer,
@@ -5025,13 +5025,13 @@ void CreateShadowResources()
     fci.layers = 1;
     Check(vkCreateFramebuffer(g.device, &fci, nullptr, &g.shadowFb), "vkCreateFramebuffer(shadow)");
 
-    // ShadowUbo uniform buffer (lightVP + DOOM-0273's flags). Single-frame-in-flight (one
+    // SceneUbo uniform buffer (lightVP + DOOM-0273's flags). Single-frame-in-flight (one
     // g.inFlight fence), so one persistently-mapped buffer is safe to overwrite each frame.
-    CreateRtBuffer(sizeof(ShadowUboData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+    CreateRtBuffer(sizeof(SceneUboData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                   &g.shadowUbo, &g.shadowUboMemory);
-    Check(vkMapMemory(g.device, g.shadowUboMemory, 0, sizeof(ShadowUboData), 0, &g.shadowUboMapped),
-          "vkMapMemory(shadowUbo)");
+                   &g.sceneUbo, &g.sceneUboMemory);
+    Check(vkMapMemory(g.device, g.sceneUboMemory, 0, sizeof(SceneUboData), 0, &g.sceneUboMapped),
+          "vkMapMemory(sceneUbo)");
 
     // Shadow-pass pipeline layout: set 0 = the shared g.ds (material array for the cut-out
     // alpha test) + a push range carrying lightVP and the material-id offsets.
@@ -5070,7 +5070,7 @@ void CreateShadowResources()
     Check(vkAllocateDescriptorSets(g.device, &sdsai, &g.shadowDs), "vkAllocateDescriptorSets(shadow)");
 
     VkDescriptorImageInfo sii = { g.shadowSampler, g.shadowView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-    VkDescriptorBufferInfo sbi = { g.shadowUbo, 0, sizeof(ShadowUboData) };
+    VkDescriptorBufferInfo sbi = { g.sceneUbo, 0, sizeof(SceneUboData) };
     VkWriteDescriptorSet sw[2] = {};
     sw[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     sw[0].dstSet = g.shadowDs; sw[0].dstBinding = 0; sw[0].descriptorCount = 1;
@@ -8432,12 +8432,12 @@ int rb_detile = 2;
 // DOOM-0273: derived surface detail (normal, height, roughness from each texture's own
 // pixels) in Solid and Ultra, both views (persisted as surface_detail). 1 = on, 0 = off,
 // and off renders every frame as before the feature. Rides pc.misc7.x and
-// ShadowUbo.flags.x, both 0 also when the maps were not made (SurfaceDetailLane).
+// SceneUbo.flags.x, both 0 also when the maps were not made (SurfaceDetailLane).
 int rb_surface_detail = 1;
 
 // DOOM-0103: specular highlights in Solid and Ultra, both views (persisted as specular).
 // 1 = on, 0 = off, and off renders every frame as before the feature. Rides pc.misc7.y
-// and ShadowUbo.flags.y, the lanes DOOM-0273 reserved for it.
+// and SceneUbo.flags.y, the lanes DOOM-0273 reserved for it.
 int rb_specular = 1;
 
 // DOOM-0187: filth (dirt-stain) master toggle (the `[` key; persisted as rt_filth). 1 = on
@@ -13636,25 +13636,25 @@ static void ArmShotVerify(bool rtActive)
     }
 }
 
-// DOOM-0273: the surface-detail flags ride ShadowUbo (the mesh push block is full), and
+// DOOM-0273: the surface-detail flags ride SceneUbo (the mesh push block is full), and
 // are written every frame, whatever the torch does.
-static void WriteShadowUboFrame()
+static void WriteSceneUboFrame()
 {
-    if (g.shadowUboMapped)
+    if (g.sceneUboMapped)
     {
-        uint32_t* flags = static_cast<ShadowUboData*>(g.shadowUboMapped)->flags;
+        uint32_t* flags = static_cast<SceneUboData*>(g.sceneUboMapped)->flags;
         flags[0] = SurfaceDetailLane();
         flags[1] = SpecularLane();   // DOOM-0103; mesh.frag reads it from B5
         flags[2] = (uint32_t)RB_MaterialCount();
         flags[3] = (uint32_t)(I_GetTimeMS() / 28);   // DOOM-0508: 35 Hz, the fuzz's flicker
-        uint32_t* hd = static_cast<ShadowUboData*>(g.shadowUboMapped)->hd;
+        uint32_t* hd = static_cast<SceneUboData*>(g.sceneUboMapped)->hd;
         hd[0] = (g.hdGrungeIdx >= 0) ? (uint32_t)g.hdGrungeIdx : 0xFFFFFFFFu;
         // Not gated on g.hdBuilt, as the trace's misc5[1] is: mesh.frag reads hd only in the
         // kHdPipeline builds, and RecordRasterWorld picks those only when g.hdBuilt.
         hd[1] = (uint32_t)rb_detile;
         hd[2] = (g.hdDirtIdx >= 0) ? (uint32_t)g.hdDirtIdx : 0xFFFFFFFFu;
         hd[3] = rb_filth ? 1u : 0u;
-        float* misc = static_cast<ShadowUboData*>(g.shadowUboMapped)->misc;
+        float* misc = static_cast<SceneUboData*>(g.sceneUboMapped)->misc;
         misc[0] = EffectsSeconds();                    // DOOM-0619
         misc[1] = (RoomLightOff() ? kMeshRoomLightOffBit : 0.0f)
                 + (GlowOff() ? kMeshGlowOffBit : 0.0f);   // DOOM-0642
@@ -13669,7 +13669,7 @@ static void WriteShadowUboFrame()
 static void RecordFlashlightShadow()
 {
     if (rb_flashlight && g.haveCamera && g.atlasReady && g.vbuf && g.vertexCount
-        && g.shadowUboMapped && g.shadowPipeline)
+        && g.sceneUboMapped && g.shadowPipeline)
     {
         // Light view-projection: the torch sits in a right chest pocket, NOT at the eye. A light
         // co-located with the camera casts no VISIBLE shadow — every shadow falls directly behind
@@ -13692,7 +13692,7 @@ static void RecordFlashlightShadow()
         Mat4LookAt(leye, lfwd, lup, lview);
         Mat4PerspectiveH(kPi * 0.5f, 1.0f, 10.0f, 2000.0f, lproj);
         Mat4Mul(lproj, lview, lightVP);
-        std::memcpy(static_cast<ShadowUboData*>(g.shadowUboMapped)->lightVP, lightVP, sizeof(lightVP));
+        std::memcpy(static_cast<SceneUboData*>(g.sceneUboMapped)->lightVP, lightVP, sizeof(lightVP));
 
         VkClearValue sclear = {};
         sclear.depthStencil = { 1.0f, 0 };
@@ -13952,7 +13952,7 @@ static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
         vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g.gpuTimerPool, TS_RASTER_START);
     }
 
-    WriteShadowUboFrame();
+    WriteSceneUboFrame();
 
     RecordFlashlightShadow();
 
@@ -14922,8 +14922,8 @@ static void DestroyViewPasses()
     if (g.shadowView)       vkDestroyImageView(g.device, g.shadowView, nullptr);
     if (g.shadowImage)      vkDestroyImage(g.device, g.shadowImage, nullptr);
     if (g.shadowMemory)     vkFreeMemory(g.device, g.shadowMemory, nullptr);
-    if (g.shadowUbo)        vkDestroyBuffer(g.device, g.shadowUbo, nullptr);
-    if (g.shadowUboMemory)  vkFreeMemory(g.device, g.shadowUboMemory, nullptr);
+    if (g.sceneUbo)        vkDestroyBuffer(g.device, g.sceneUbo, nullptr);
+    if (g.sceneUboMemory)  vkFreeMemory(g.device, g.sceneUboMemory, nullptr);
     if (g.scenePass)      vkDestroyRenderPass(g.device, g.scenePass, nullptr);
     if (g.rtOverlayPass)  vkDestroyRenderPass(g.device, g.rtOverlayPass, nullptr);
     if (g.wipePass)       vkDestroyRenderPass(g.device, g.wipePass, nullptr);

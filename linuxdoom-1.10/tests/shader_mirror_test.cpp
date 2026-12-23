@@ -39,7 +39,7 @@
 //     points the sun's shafts and their shadows in different directions.
 //   - DOOM-0273 INV-10: the members of the RT push block (pathtrace.comp's PC
 //     against r_vulkan.cpp's RtPushConstants) end misc6, misc7 on both sides, and
-//     ShadowUbo (mesh.frag) and ShadowUboData (r_vulkan.cpp) are lightVP, flags, hd,
+//     SceneUbo (mesh.frag) and SceneUboData (r_vulkan.cpp) are lightVP, flags, hd,
 //     and the setting's on value, SURF_DETAIL_ON against kSurfaceDetailOn.
 //     A field moved on one side alone shifts every lane after it.
 //
@@ -300,17 +300,17 @@ int main()
         define_is(mh, "RB_SUN_DIR_Y", sun[1], "kSunDir.y");
         define_is(mh, "RB_SUN_DIR_Z", sun[2], "kSunDir.z");
     }
-    // DOOM-0273 INV-10: the misc7 lane and the ShadowUbo flags, by member order.
+    // DOOM-0273 INV-10: the misc7 lane and the SceneUbo flags, by member order.
     const auto glslPc = members(pt, "layout(push_constant) uniform PC");
     const auto cPc    = members(vk, "struct RtPushConstants");
     std::printf("  [INV-10] PC tail: glsl \"%s\" c \"%s\"\n",
                 tail(glslPc, 2).c_str(), tail(cPc, 2).c_str());
     check_eq_str(tail(glslPc, 2), "misc6 misc7 ", "pathtrace.comp's PC block ends misc6, misc7");
     check_eq_str(tail(cPc, 2), "misc6 misc7 ", "RtPushConstants ends misc6, misc7");
-    const auto glslUbo = members(ms, "uniform ShadowUbo");
-    const auto cUbo    = members(vk, "struct ShadowUboData");
-    check_eq_str(tail(glslUbo, 9), "lightVP flags hd misc ", "mesh.frag's ShadowUbo is lightVP, flags, hd, misc");
-    check_eq_str(tail(cUbo, 9), "lightVP flags hd misc ", "r_vulkan.cpp's ShadowUboData is lightVP, flags, hd, misc");
+    const auto glslUbo = members(ms, "uniform SceneUbo");
+    const auto cUbo    = members(vk, "struct SceneUboData");
+    check_eq_str(tail(glslUbo, 9), "lightVP flags hd misc ", "mesh.frag's SceneUbo is lightVP, flags, hd, misc");
+    check_eq_str(tail(cUbo, 9), "lightVP flags hd misc ", "r_vulkan.cpp's SceneUboData is lightVP, flags, hd, misc");
     const std::string sd = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/surface_detail.glsl");
     check(!sd.empty(), "surface_detail.glsl is readable");
     same(sd, "SURF_DETAIL_ON", vk, "kSurfaceDetailOn");

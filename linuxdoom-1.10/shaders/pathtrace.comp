@@ -435,7 +435,7 @@ const uint kMaxPrimaryCandidates = 256u;
 // the only NON-opaque geometry, so every triangle candidate the trace yields is a
 // sprite: sample its texel at the candidate's barycentric UV and report whether the
 // ray should commit here. Mirrors the raster sprite alpha-test (mesh.frag) and the
-// world decode (same 18-float rb_vertex_t layout; UV at [6,7], material id at [8]).
+// world decode (same rb_vertex_t layout, read through the VERT_* offsets).
 // DOOM-0508: seeThrough is the ray already bent by a Spectre, which goes on through any
 // partly invisible Thing rather than meeting it again. So a second Spectre behind the
 // first is not drawn: the bent ray skips every Spectre, not only the one it met.

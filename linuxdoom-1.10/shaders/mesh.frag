@@ -78,15 +78,13 @@ layout(set = 1, binding = 0) uniform sampler2DShadow shadowMap;
 // DOOM-0273: flags.x = surface detail (1 on; 0 off or no maps made), flags.y = DOOM-0103's
 // specular setting (1 on), flags.z = the surface-map base in materialTex[], flags.w = a 35 Hz count
 // for the Spectre's fuzz (DOOM-0508). Written
-// every frame; lightVP only while the torch is on. r_vulkan.cpp's ShadowUboData mirrors it.
-// The block carries lightVP, the shadow map's matrix, and is named for it; the other lanes are
-// the whole scene's, so the instance is `scene`.
+// every frame; lightVP only while the torch is on. r_vulkan.cpp's SceneUboData mirrors it.
 // DOOM-0182: hd.x = the grime overlay's slot in hdTex[], hd.y = the de-tile dial, hd.z = the
 // dirt overlay's slot, hd.w = filth on.
 // misc.x = seconds on the trace's ripple clock, for the bubbles (DOOM-0619). misc.y holds two
 // bits as a float (r_vulkan.cpp's RoomLightOff and GlowOff): 1 drops the sector light
 // (-sourcedlight, DOOM-0642), 2 drops every surface's own glow; -skyonly sets both.
-layout(set = 1, binding = 1) uniform ShadowUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } scene;
+layout(set = 1, binding = 1) uniform SceneUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } scene;
 
 // Both builds light with the flashlight, whose cone is formulas.glsl's doomFlashlightCone
 // (DOOM-0388). It also gives the world build srgbToLinear and linearToSrgb.
