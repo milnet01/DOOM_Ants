@@ -11,6 +11,22 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
+// id's rule for what a weapon key does, written out: the weapon it makes pending,
+// or wp_nochange for none. WeaponForSlot plus P_PlayerChangeWeapon's test against
+// the weapon in hand must agree with it everywhere.
+static int OriginalPick(const boolean* owned, int inhand, int berserk, GameMode_t mode, int slot)
+{
+    int w = slot;
+    if (w == wp_fist && owned[wp_chainsaw] && !(inhand == wp_chainsaw && berserk))
+	w = wp_chainsaw;
+    if (mode == commercial && w == wp_shotgun && owned[wp_supershotgun] && inhand != wp_supershotgun)
+	w = wp_supershotgun;
+    if (owned[w] && w != inhand)
+	if ((w != wp_plasma && w != wp_bfg) || mode != shareware)
+	    return w;
+    return wp_nochange;
+}
+
 int main()
 {
     boolean owned[NUMWEAPONS];
@@ -59,6 +75,36 @@ int main()
     {
 	check_eq_int(WeaponCycleSlot(owned, s, 1), (s + 1) % 7, "all owned: next is the following slot");
 	check_eq_int(WeaponCycleSlot(owned, s, -1), (s + 6) % 7, "all owned: previous is the slot before");
+    }
+
+    // --- DOOM-0804 INV-1: a number key gives the same weapon as id's rule. ---
+    {
+	const GameMode_t modes[] = { shareware, registered, commercial, retail, indetermined };
+	long differences = 0, picks = 0;
+
+	for (unsigned set = 0; set < (1u << NUMWEAPONS); set++)
+	{
+	    for (int w = 0; w < NUMWEAPONS; w++) owned[w] = (set >> w) & 1;
+	    for (int inhand = 0; inhand < NUMWEAPONS; inhand++)
+		for (int berserk = 0; berserk < 2; berserk++)
+		    for (GameMode_t mode : modes)
+			for (int slot = 0; slot < 8; slot++)	// what BT_WEAPONMASK holds
+			{
+			    int got = WeaponForSlot(owned, (weapontype_t)inhand, berserk, mode, slot);
+			    if (got == inhand) got = wp_nochange;
+			    if (got != OriginalPick(owned, inhand, berserk, mode, slot)) differences++;
+			    else if (got != wp_nochange) picks++;
+			}
+	}
+	check_eq_int((int)differences, 0, "WeaponForSlot agrees with id's rule everywhere");
+	check(picks > 0, "the comparison reaches cases that pick a weapon");
+
+	const std::string src = scrape_strip_code(
+	    scrape_read(std::string(DOOM_TESTS_ROOT) + "/p_user.c"));
+	std::string body;
+	check(scrape_body_of(src, "P_PlayerChangeWeapon", &body), "p_user.c defines P_PlayerChangeWeapon");
+	check(scrape_call_pos(body, "WeaponForSlot") != std::string::npos,
+	      "P_PlayerChangeWeapon asks WeaponForSlot");
     }
 
     // G_BuildTiccmd must cycle through these, or the checks above guard nothing

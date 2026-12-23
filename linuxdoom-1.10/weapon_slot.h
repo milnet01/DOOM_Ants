@@ -31,6 +31,40 @@ static inline int WeaponSlotOwned (const boolean* owned, int slot)
     return owned[slot];	// slots 1,3,4,5,6 == pistol,chaingun,missile,plasma,bfg
 }
 
+// The weapon number-key slot `slot` gives, or wp_nochange for none. Slot 0 becomes
+// the chainsaw if owned, unless it is in hand with berserk; in DOOM 2 slot 2
+// becomes the super shotgun if owned and not in hand. The answer may be the weapon
+// in hand. P_PlayerChangeWeapon and the weapon wheel both ask here.
+static inline weapontype_t WeaponForSlot (const boolean* owned, weapontype_t inhand,
+					   boolean berserk, GameMode_t mode, int slot)
+{
+    int	w = slot;
+
+    if (w == wp_fist
+	&& owned[wp_chainsaw]
+	&& !(inhand == wp_chainsaw && berserk))
+    {
+	w = wp_chainsaw;
+    }
+
+    if (mode == commercial
+	&& w == wp_shotgun
+	&& owned[wp_supershotgun]
+	&& inhand != wp_supershotgun)
+    {
+	w = wp_supershotgun;
+    }
+
+    if (!owned[w])
+	return wp_nochange;
+
+    // No plasma or BFG in shareware, even if cheated.
+    if (mode == shareware && (w == wp_plasma || w == wp_bfg))
+	return wp_nochange;
+
+    return (weapontype_t)w;
+}
+
 // Step one weapon in `dir` (+1 next / -1 previous) from slot `from` to the next
 // owned slot, wrapping the seven number-key slots. Fist (slot 0) is always owned,
 // so this always terminates.
