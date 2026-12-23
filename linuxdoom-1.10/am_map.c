@@ -572,7 +572,7 @@ void AM_Start (void)
 //
 // Zoom fully out: min_scale_mtof, at which the whole map fits the window.
 //
-void AM_minOutWindowScale(void)
+void AM_zoomFullyOut(void)
 {
     scale_mtof = min_scale_mtof;
     scale_ftom = FixedDiv(FRACUNIT, scale_mtof);
@@ -582,7 +582,7 @@ void AM_minOutWindowScale(void)
 //
 // Zoom fully in: max_scale_mtof.
 //
-void AM_maxOutWindowScale(void)
+void AM_zoomFullyIn(void)
 {
     scale_mtof = max_scale_mtof;
     scale_ftom = FixedDiv(FRACUNIT, scale_mtof);
@@ -654,7 +654,7 @@ AM_Responder
 	    if (bigstate)
 	    {
 		AM_saveScaleAndLoc();
-		AM_minOutWindowScale();
+		AM_zoomFullyOut();
 	    }
 	    else AM_restoreScaleAndLoc();
 	    break;
@@ -729,9 +729,9 @@ void AM_changeWindowScale(void)
     scale_ftom = FixedDiv(FRACUNIT, scale_mtof);
 
     if (scale_mtof < min_scale_mtof)
-	AM_minOutWindowScale();
+	AM_zoomFullyOut();
     else if (scale_mtof > max_scale_mtof)
-	AM_maxOutWindowScale();
+	AM_zoomFullyIn();
     else
 	AM_activateNewScale();
 }
