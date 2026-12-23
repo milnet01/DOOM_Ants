@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=830 -->
+<!-- ants-roadmap-id-high-water: DOOM=831 -->
 
 # Roadmap
 
@@ -27303,6 +27303,18 @@ controls they expect to rebind.
   **Layman:** Sound effects vary slightly in pitch each time. This checks by listening whether that variation sounds natural or jumps in steps.
   Kind: fix.
   Source: D13 of review batch 42 (DOOM-0796), 2026-12-23.
+
+- 📋 [DOOM-0831] **With -windowed, the window can open larger than the screen.**
+  I_CreateWindow (i_video.c) asks for SCREENWIDTH*scale by
+  SCREENHEIGHT*scale and never looks at the size of the screen. On a
+  1280x800 virtual display the game was seen to open 1536 wide, with
+  both edges of the menu off the screen. The cause of that one sighting
+  was not traced. Full screen is the default and takes the screen's size.
+  Fix: limit the window to the display's usable area.
+  Priority: 4 — only a chosen window on a small screen is affected.
+  **Layman:** On a small screen, starting the game in a window can cut off both sides of the picture and the menus.
+  Kind: fix.
+  Source: DOOM-0803 build, 2026-12-23.
 
 ## 1.0.0 — Other people can run it
 

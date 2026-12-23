@@ -204,7 +204,7 @@ pictures at once.
 
 - A face button is a dark disc with its shape or letter in colour. A shoulder, trigger, stick or
   Back button is its name on a dark pill. The D-pad is a cross with the arm in question lit. The
-  touchpad is the word, on PlayStation styles alone: another style has no touchpad, so a binding to
+  touchpad is the word, on the PS4 and PS5 styles alone: another style has no touchpad, so a binding to
   it stays saved and shows as an empty place.
 - **SDL reports Nintendo buttons by label**, not by place, unless told otherwise
   (`SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS`, default "1" in SDL_hints.h). The game does not set
