@@ -229,7 +229,7 @@ EV_DoPlat
 		plat->low = sec->floorheight;
 
 	    plat->high = sec->floorheight;
-	    plat->wait = 35*PLATWAIT;
+	    plat->wait = TICRATE*PLATWAIT;
 	    plat->status = down;
 	    S_StartSound((mobj_t *)&sec->soundorg,sfx_pstart);
 	    break;
@@ -246,7 +246,7 @@ EV_DoPlat
 	    if (plat->high < sec->floorheight)
 		plat->high = sec->floorheight;
 
-	    plat->wait = 35*PLATWAIT;
+	    plat->wait = TICRATE*PLATWAIT;
 	    // Starts up or down at random: this relies on plat_e's up == 0 and
 	    // down == 1, and demos need its one random draw.
 	    plat->status = P_Random()&1;
