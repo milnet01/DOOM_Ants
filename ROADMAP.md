@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=836 -->
+<!-- ants-roadmap-id-high-water: DOOM=841 -->
 
 # Roadmap
 
@@ -15234,6 +15234,110 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** In the ray-traced views, big glowing ceilings and floors light the far parts of a room less than they should.
   Kind: fix.
   Source: reported by the ExperiRays session, 2026-12-23.
+
+- 📋 [DOOM-0837] **Stop a crafted demo or save file from harming saves, memory or the running game.**
+  Review of g_game.c and p_saveg.c, the first three checked by the lead.
+  1. A demo tic with the save button overwrites the player's save slot,
+     from the title screen, with no key pressed (G_Ticker, BTS_SAVEGAME).
+  2. A saved thing may name a weapon state, and a saved weapon a monster
+     state; the state's action then writes through the wrong struct
+     (P_UnArchiveMobj, P_UnArchivePlayers).
+  3. A demo whose only player is not player 1 ends with nobody in the game:
+     P_LookForPlayers never returns, or S_UpdateSounds has no listener.
+  4. damagecount, bonuscount, weaponowned and health come from a save
+     unchecked and index the status bar's tables.
+  5. Running backwards with -turbo 256 or more records the demo end marker.
+  6. Quickload after a failed first quicksave quits the game.
+  7. A save refused from the title screen shows no message.
+  8. A save loaded during a title demo keeps the demo's fast, respawn and
+     no-monsters settings.
+  9. A quick wheel scroll of several notches moves one weapon only.
+  10. testing.md says a rejected -loadgame dies with SIGSEGV; it now
+      returns to the title.
+  **Layman:** A downloaded map could overwrite your saves or freeze the game, and a tampered save could crash it. This closes those holes.
+  Kind: fix.
+  Source: code review since 2026-12-17, run 2026-12-23.
+  Priority: 1.
+
+- 📋 [DOOM-0838] **Load big community maps that the 1997 limits still refuse or misread.**
+  Review of w_wad.c, d_iwad.c, p_setup.c and r_data.c. Not re-checked by the lead yet.
+  1. D_WriteLastGame runs before the IWAD is opened, so one bad -iwad
+     breaks every later plain start. Write it after the load succeeds.
+  2. An empty BLOCKMAP is refused, and one over 65536 shorts is misread, so
+     walls stop blocking. Build it from the lines in both cases.
+  3. A sector's sound origin overflows past 16384 map units, so doors and
+     lifts there are silent (P_SetSectorBoxes): halve before adding.
+  4. One wall texture needing over 64 KB of composite stops the game at
+     start; the offsets are no longer 16-bit (R_GenerateLookup).
+  5. Developer only: texture column offsets go stale after W_Reload.
+  6. Check: deep BSP chains still recurse in R_RenderBSPNode and
+     P_CrossBSPNode; test the Windows stack.
+  **Layman:** Some very large fan-made maps fail to load, lose solid walls or have silent doors. One wrong start command can also break every start after it.
+  Kind: fix.
+  Source: code review since 2026-12-17, run 2026-12-23.
+  Priority: 2.
+
+- 📋 [DOOM-0839] **Harden net play and start-up against stray packets and odd flags.**
+  Review of d_net.c, i_net.c, d_main.c and the run ledger. Not re-checked by the lead yet.
+  1. PacketGet's sender search includes this machine's own node, whose
+     address is 0.0.0.0, so a packet from 0.0.0.0 passes as the local
+     player. Start the search at 1.
+  2. HGetPacket answers "none" for a rejected packet as for an empty queue,
+     so junk packets can starve a net start. Skip rejects, up to a cap.
+  3. -dup 2 in a single-player 3D game freezes the world: the uncapped loop
+     compares gametic with maketic in different units.
+  4. -net without a player number takes an address as player 1.
+  5. The frame ledger ignores write errors on a full disk.
+  6. On Windows the ledger's WAD name holds the whole path, account name
+     included. Split on backslash too.
+  7. A response file starting with a byte-order mark loses its first flag.
+  8. -turbo followed by another flag reads it as 0 and crawls.
+  **Layman:** Stray network traffic could disturb a network game, and a few start commands misbehave.
+  Kind: fix.
+  Source: code review since 2026-12-17, run 2026-12-23.
+  Priority: 2.
+
+- 📋 [DOOM-0840] **Read a broken settings file or art pack without hanging or losing settings.**
+  Review of m_misc.c, config_bounds.h, rb_hdpack.h, hdpack.cpp and rb_image.c. Not re-checked by the lead yet.
+  1. A read error in the settings file loops for ever (M_LoadDefaults).
+  2. An over-long or empty setting swallows the next one, and the loss is
+     saved. Read whole lines and refuse the bad one by itself.
+  3. An LZ4 level's stored size is not bounded by the level's size, so a
+     sparse pack forces about 2 GB of memory (RB_HdPackParse).
+  4. Windows: paths with accented letters are not opened as UTF-8, so Ultra
+     can lose its HD art (rb_image.c and the plain fopen calls).
+  5. An unreadable settings file is replaced with defaults at exit.
+  6. mouse_sensitivity is never range-checked.
+  7. A closing quote is kept when a space or CR follows it.
+  8. A dangling link at the next screenshot name blocks later screenshots,
+     and a short write leaves a partial file.
+  9. models.csv has no row cap.
+  10. Baker: a folder that cannot be read gives a partial pack and exit 0;
+      --jobs has no upper limit; --list prints raw names.
+  **Layman:** A damaged settings file could hang the game or lose your settings, and Ultra art may not load on Windows from a folder with accented letters.
+  Kind: fix.
+  Source: code review since 2026-12-17, run 2026-12-23.
+  Priority: 2.
+
+- 📋 [DOOM-0841] **Check the graphics card limits the ray-traced view relies on.**
+  Review of r_vulkan.cpp's device and resource code. Not re-checked by the lead yet.
+  1. The motion image is an rg16f storage image, which needs the feature
+     shaderStorageImageExtendedFormats; it is never asked for. Query and
+     enable it, and make ray tracing depend on it.
+  2. Ray tracing uses 256 bytes of push constants and Vulkan promises 128.
+     Check maxPushConstantsSize in DeviceHasRT, so a smaller card falls
+     back to Solid. renderer.md and DOOM-0011 call 256 the limit: correct.
+  3. -rtverify, -shotverify and -shotcompare never exit when Vulkan falls
+     back to Classic after RB_Init's guard has run.
+  4. The first swapchain lacks the zero-size guard recreation has.
+  5. Dynamic scale forgets its longer wait when a failed rise takes two
+     drops to undo (render_scale.h).
+  6. BuildSkyVis runs whole in one frame, with developer flags only.
+  7. renderer.md names misc4.z numSectors; it is the REJECT dimension.
+  **Layman:** On some graphics cards the ray-traced view could fail to start instead of falling back to the normal view.
+  Kind: fix.
+  Source: code review since 2026-12-17, run 2026-12-23.
+  Priority: 2.
 
 ## 0.9.0 — What a player meets is correct
 
