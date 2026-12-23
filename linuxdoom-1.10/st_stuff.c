@@ -642,13 +642,139 @@ static void ST_cheatWarp (void)
 }
 
 
+// 'dqd' toggles god mode.
+static void ST_cheatGod (int unused)
+{
+    plyr->cheats ^= CF_GODMODE;
+    if (plyr->cheats & CF_GODMODE)
+    {
+	if (plyr->mo)
+	    plyr->mo->health = 100;
+
+	plyr->health = 100;
+	plyr->message = STSTR_DQDON;
+    }
+    else
+	plyr->message = STSTR_DQDOFF;
+}
+
+// 'fa' gives the arsenal.
+static void ST_cheatArsenal (int unused)
+{
+    ST_giveArsenal();
+    plyr->message = STSTR_FAADDED;
+}
+
+// 'kfa' gives the arsenal and every key.
+static void ST_cheatKeysAndArsenal (int unused)
+{
+    int		i;
+
+    ST_giveArsenal();
+
+    for (i=0;i<NUMCARDS;i++)
+	plyr->cards[i] = true;
+
+    plyr->message = STSTR_KFAADDED;
+}
+
+static void ST_cheatNoclip (int unused)
+{
+    plyr->cheats ^= CF_NOCLIP;
+
+    if (plyr->cheats & CF_NOCLIP)
+	plyr->message = STSTR_NCON;
+    else
+	plyr->message = STSTR_NCOFF;
+}
+
+// 'behold?' toggles one power-up.
+static void ST_cheatPower (int power)
+{
+    if (!plyr->powers[power])
+	P_GivePower( plyr, power);
+    else if (power!=pw_strength)
+	plyr->powers[power] = 1;
+    else
+	plyr->powers[power] = 0;
+
+    plyr->message = STSTR_BEHOLDX;
+}
+
+// 'behold' alone lists the power-ups.
+static void ST_cheatPowerMenu (int unused)
+{
+    plyr->message = STSTR_BEHOLD;
+}
+
+// 'choppers' gives invulnerability and the chainsaw.
+static void ST_cheatChoppers (int unused)
+{
+    plyr->weaponowned[wp_chainsaw] = true;
+    plyr->powers[pw_invulnerability] = true;
+    plyr->message = STSTR_CHOPPERS;
+}
+
+// 'mypos' shows the player's position.
+static void ST_cheatPosition (int unused)
+{
+    static char	buf[ST_MSGWIDTH];
+
+    sprintf(buf, "ang=0x%x;x,y=(0x%x,0x%x)",
+	    players[consoleplayer].mo->angle,
+	    players[consoleplayer].mo->x,
+	    players[consoleplayer].mo->y);
+    plyr->message = buf;
+}
+
+static void ST_cheatMusicKey (int unused)
+{
+    ST_cheatMusic();
+}
+
+static void ST_cheatWarpKey (int unused)
+{
+    ST_cheatWarp();
+}
+
+// Every cheat, in the order a key is offered to them. The rows of one chain
+// are next to each other, and the first of them a key completes ends the chain:
+// the rest of that chain do not see the key. Every chain sees every key.
+// cht_CheckCheat advances a cheat's typed-so-far state, so moving a row into
+// or out of a chain changes which typed sequences match.
+static const struct
+{
+    cheatseq_t*	cheat;
+    int		chain;
+    void	(*run) (int arg);
+    int		arg;
+} st_cheats[] =
+{
+    { &cheat_god,		0, ST_cheatGod,			0 },
+    { &cheat_ammonokey,		0, ST_cheatArsenal,		0 },
+    { &cheat_ammo,		0, ST_cheatKeysAndArsenal,	0 },
+    { &cheat_mus,		0, ST_cheatMusicKey,		0 },
+    // "idspispopd" and "idclip" work in every game.
+    { &cheat_noclip,		0, ST_cheatNoclip,		0 },
+    { &cheat_commercial_noclip,	0, ST_cheatNoclip,		0 },
+    { &cheat_powerup[0],	1, ST_cheatPower,		0 },
+    { &cheat_powerup[1],	2, ST_cheatPower,		1 },
+    { &cheat_powerup[2],	3, ST_cheatPower,		2 },
+    { &cheat_powerup[3],	4, ST_cheatPower,		3 },
+    { &cheat_powerup[4],	5, ST_cheatPower,		4 },
+    { &cheat_powerup[5],	6, ST_cheatPower,		5 },
+    { &cheat_powerup[6],	7, ST_cheatPowerMenu,		0 },
+    { &cheat_choppers,		7, ST_cheatChoppers,		0 },
+    { &cheat_mypos,		7, ST_cheatPosition,		0 },
+    { &cheat_clev,		8, ST_cheatWarpKey,		0 },
+};
+
+
 // Respond to keyboard input events,
 //  intercept cheats.
 boolean
 ST_Responder (event_t* ev)
 {
-  int		i;
-    
   // Filter automap on/off.
   if (ev->type == ev_keyup
       && ((ev->data1 & 0xffff0000) == AM_MSGHEADER))
@@ -667,110 +793,23 @@ ST_Responder (event_t* ev)
   // if a user keypress...
   else if (ev->type == ev_keydown)
   {
+    // No cheat in a netgame: a warp or a power on one machine alone would
+    // desync it. A key typed there does not count toward one either.
     if (!netgame)
     {
-      // b. - enabled for more debug fun.
-      // if (gameskill != sk_nightmare) {
-      
-      // 'dqd' cheat for toggleable god mode
-      if (cht_CheckCheat(&cheat_god, ev->data1))
-      {
-	plyr->cheats ^= CF_GODMODE;
-	if (plyr->cheats & CF_GODMODE)
-	{
-	  if (plyr->mo)
-	    plyr->mo->health = 100;
-	  
-	  plyr->health = 100;
-	  plyr->message = STSTR_DQDON;
-	}
-	else 
-	  plyr->message = STSTR_DQDOFF;
-      }
-      // 'fa' cheat for killer fucking arsenal
-      else if (cht_CheckCheat(&cheat_ammonokey, ev->data1))
-      {
-	ST_giveArsenal();
-	plyr->message = STSTR_FAADDED;
-      }
-      // 'kfa' cheat for key full ammo
-      else if (cht_CheckCheat(&cheat_ammo, ev->data1))
-      {
-	ST_giveArsenal();
-	
-	for (i=0;i<NUMCARDS;i++)
-	  plyr->cards[i] = true;
-	
-	plyr->message = STSTR_KFAADDED;
-      }
-      // 'mus' cheat for changing music
-      else if (cht_CheckCheat(&cheat_mus, ev->data1))
-      {
-	ST_cheatMusic();
-      }
-      // Simplified, accepting both "noclip" and "idspispopd".
-      // no clipping mode cheat
-      else if ( cht_CheckCheat(&cheat_noclip, ev->data1) 
-		|| cht_CheckCheat(&cheat_commercial_noclip,ev->data1) )
-      {	
-	plyr->cheats ^= CF_NOCLIP;
-	
-	if (plyr->cheats & CF_NOCLIP)
-	  plyr->message = STSTR_NCON;
-	else
-	  plyr->message = STSTR_NCOFF;
-      }
-      // The else-if chain stops at the first cheat a key completes. The
-      // checks start again here, so the 'behold?' loop and the chain below
-      // see every key. cht_CheckCheat also advances each cheat's typed-so-far
-      // state, so moving a check into or out of a chain changes which typed
-      // sequences match.
+      int	done = -1;	// the chain a cheat has ended
+      size_t	i;
 
-      // 'behold?' power-up cheats
-      for (i=0;i<6;i++)
+      for (i=0 ; i<sizeof st_cheats / sizeof *st_cheats ; i++)
       {
-	if (cht_CheckCheat(&cheat_powerup[i], ev->data1))
+	if (st_cheats[i].chain != done
+	    && cht_CheckCheat(st_cheats[i].cheat, ev->data1))
 	{
-	  if (!plyr->powers[i])
-	    P_GivePower( plyr, i);
-	  else if (i!=pw_strength)
-	    plyr->powers[i] = 1;
-	  else
-	    plyr->powers[i] = 0;
-	  
-	  plyr->message = STSTR_BEHOLDX;
+	  st_cheats[i].run(st_cheats[i].arg);
+	  done = st_cheats[i].chain;
 	}
-      }
-      
-      // 'behold' power-up menu
-      if (cht_CheckCheat(&cheat_powerup[6], ev->data1))
-      {
-	plyr->message = STSTR_BEHOLD;
-      }
-      // 'choppers' invulnerability & chainsaw
-      else if (cht_CheckCheat(&cheat_choppers, ev->data1))
-      {
-	plyr->weaponowned[wp_chainsaw] = true;
-	plyr->powers[pw_invulnerability] = true;
-	plyr->message = STSTR_CHOPPERS;
-      }
-      // 'mypos' for player position
-      else if (cht_CheckCheat(&cheat_mypos, ev->data1))
-      {
-	static char	buf[ST_MSGWIDTH];
-	sprintf(buf, "ang=0x%x;x,y=(0x%x,0x%x)",
-		players[consoleplayer].mo->angle,
-		players[consoleplayer].mo->x,
-		players[consoleplayer].mo->y);
-	plyr->message = buf;
       }
     }
-    
-    // 'clev' change-level cheat. Vanilla left it outside the !netgame block
-    // above, so one player could warp alone and desync the game; it is
-    // single-player only now, like the other cheats.
-    if (!netgame && cht_CheckCheat(&cheat_clev, ev->data1))
-      ST_cheatWarp();
   }
   return false;
 }
