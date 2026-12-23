@@ -56,8 +56,8 @@ int*		texturetranslation;
 int*		flattranslation;
 fixed_t*	textureheight;
 button_t	buttonlist[MAXBUTTONS];
-ceiling_t*	activeceilings[MAXCEILINGS];
-plat_t*		activeplats[MAXPLATS];
+void P_ClearActiveCeilings (void) {}
+void P_ClearActivePlats (void) {}
 int M_CheckParm (char*) { return 0; }
 int R_CheckTextureNumForName (char*) { return 0; }
 int R_TextureNumForName (char*) { return 0; }
