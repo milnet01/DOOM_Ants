@@ -58,6 +58,8 @@ int main()
              "the flashlight and ray-tracing keys go on to the game where CTL_KeyPassesOn says");
     body_has("i_video.c", "I_HandleDebugKey", "elseif(!automapactive)rb_flashlight=!rb_flashlight;",
              "the flashlight key leaves the torch alone while the map is open");
+    in_order("i_video.c", "I_HandleDebugKey", "I_LightLabKey(digit);returntrue;", "CTL_KeyIs(ctl_flashlight,key)",
+             "in the light lab a digit is the lab's, whatever holds it");
     body_has("i_video.c", "I_PadActions", "CTL_PadPressed(ctl_flashlight)&&!automapactive",
              "and so does its button");
 

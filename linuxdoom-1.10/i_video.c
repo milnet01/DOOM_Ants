@@ -695,6 +695,19 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     sym = sdlevent->key.keysym.sym;
     key = xlatekey(&sdlevent->key.keysym);
 
+    // DOOM-0650: in the light lab the number keys switch kinds of light, whatever
+    // action holds them.
+    if (lightlab)
+    {
+	int digit = I_LightLabDigit(&sdlevent->key.keysym);
+
+	if (digit >= 0)
+	{
+	    I_LightLabKey(digit);
+	    return true;
+	}
+    }
+
     // The flashlight (DOOM-0044) and the ray-tracing switch, on the keys the Controls
     // menu gives them, F and backquote/tilde by default (DOOM-0803). Neither reaches
     // the simulation, so the renderer flag is flipped here and no event posted for it.
@@ -707,17 +720,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 	else if (!automapactive)	// it cannot be seen with the map open
 	    rb_flashlight = !rb_flashlight;
 	return !CTL_KeyPassesOn(key, gamestate == GS_LEVEL, demoplayback, automapactive, demorecording);
-    }
-    // DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
-    if (lightlab)
-    {
-	int digit = I_LightLabDigit(&sdlevent->key.keysym);
-
-	if (digit >= 0)
-	{
-	    I_LightLabKey(digit);
-	    return true;
-	}
     }
     // Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints each
     // pass's GPU cost to the terminal once a second, in the rasterised and the traced
