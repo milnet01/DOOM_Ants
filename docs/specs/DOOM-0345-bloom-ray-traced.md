@@ -304,8 +304,8 @@ INV-1 needs no tolerance. The tolerance belongs to R1's split arm alone.
 **The arithmetic is DOOM-0331 §4.2's, unchanged and not restated here** — the
 same soft-knee bright pass over `peak = max(c.r, max(c.g, c.b))`, the same
 threshold and knee from the same `kBloomPresets` entry, the same
-threshold-each-source-texel-then-average gather order, the same non-finite clamp
-as its first act. Because §3 decision 5 put both chains' thresholds in scene
+threshold-each-source-texel-then-average gather order, the same non-finite guard,
+applied after the glow-gain multiply. Because §3 decision 5 put both chains' thresholds in scene
 radiance units, there is nothing chain-specific left in the maths: **no exposure
 term appears in this shader, and no EV is passed to it.**
 

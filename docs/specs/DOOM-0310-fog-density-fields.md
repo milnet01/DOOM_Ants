@@ -229,10 +229,10 @@ So σ is fully written `σ(p, t, τ, rb_fog, hit)`. It is spelled `σ(p, t, τ)`
 the last two are frame- or pixel-constants rather than per-sample quantities — but an L4
 implementer needs all five, and the hit dependency is the one that carries a rule with it.
 
-`σ_floor` takes `t`; `wisp` takes `τ`. Writing `wisp(p, t)` would advect the billows by
-march distance instead of by time, which freezes the drift and smears the noise along
-every ray. The shader's `wisp` happens to *name* its own second parameter `t`, which is
-why this is worth spelling out rather than leaving to the reader.
+`σ_floor` takes `t`; the wisps drift on `τ`. The march calls
+`wispOffsets(rippleTime(), wispO1, wispO2)` once per ray and `wisp(p, wispO1, wispO2)` per
+sample. Drifting by `t` would advect the billows by march distance instead of by time,
+which freezes the drift and smears the noise along every ray.
 
 Four things the form has to carry, each of which one of the three superseded statements
 got wrong:
@@ -278,7 +278,7 @@ bit-identical either, which the next paragraph is entirely about. The profile-fr
 
 ```glsl
 float sigma = (fogDensity(p, baseZ, poolH) + floorFogDensity(p, baseZ, t))
-              * strength * skyExposure * wisp(p, rippleTime());
+              * strength * skyExposure * wisp(p, wispO1, wispO2);
 ```
 
 (`strength` is `fogStrengthScale(pc.misc6.z)`, hoisted out of the loop.)
@@ -299,7 +299,7 @@ like everything else. It is `0.0` whenever no profile applies.
 float sigma = ( (fogDensity(p, baseZ, poolH) + floorFogDensity(p, baseZ, t))
                   * strength * skyExposure
                 + areaSigma * strength )
-              * wisp(p, rippleTime());
+              * wisp(p, wispO1, wispO2);
 ```
 
 That keeps every existing operation in its shipped order and *adds* one term, so when
@@ -857,7 +857,7 @@ fog colour = sky term:   kFogColor × mediumTint      (L4)
 ```
 
 **A torch shaft is NOT tinted by the medium** (user, 2026-08-03). It keeps its emitter's
-own `Le`, so a flame reads **warm through green air** and the room's colour comes from the
+own `Le`, so a flame reads **warm through tinted air** and the room's colour comes from the
 fog around it. **L4 applies `mediumTint` to the SKY term only.**
 
 **Where the multiply lands, since every other L4 attachment point in this document is
@@ -1059,9 +1059,9 @@ owes its look judgement (Q7/Q20/Q32), as does DOOM-0300's drift speed (Q31).
 
 **L4's acceptance rows**, since this part owns the density term it adds:
 
-- a goo room shows green fog **under a roof** — fails by construction if `skyExposure` ever
+- a goo room shows thicker fog **under a roof** — fails by construction if `skyExposure` ever
   multiplies `areaMult`;
-- **an OPEN-SKY goo pool reads green, not saturated to flat white.** This is the case every
+- **an OPEN-SKY goo pool reads as thicker fog, not saturated to flat white.** This is the case every
   other row misses, and it is the risk the ungated profile term creates: outdoors the
   sky-sourced term is already at full density and the profile addend stacks straight on top
   of it, where §4.2 records that a ~2× density raise alone washed the view out. **σ is not
@@ -1070,8 +1070,7 @@ owes its look judgement (Q7/Q20/Q32), as does DOOM-0300's drift speed (Q31).
   courtyard nukage is the fixture. If it washes out, the lever is `kAreaDensity`, **not** a
   clamp on σ, which would silently cap hell-on-goo rooms too;
 - **E3M1 shows haze** with no open sky anywhere in the level;
-- a torch shaft inside a goo room reads **warm, not warm-through-green** (the 2026-08-03
-  tint decision);
+- a torch shaft inside a goo room reads **warm** (the torch term is untinted, §4.6);
 - **byte-identity, stated so it can actually pass:** on a level with **no goo profile in
   view** *and* `misc6.w = 0`, the frame is byte-identical to today. **Not "`misc6.w = 0`"
   alone** — goo's density is the compile-time `kAreaDensity`, not that lane, so a nukage
