@@ -1044,8 +1044,8 @@ it flips `direction` and moves off with no wait state. Without the cap the featu
 **silently dead** on such a map — not merely unchanged, which is the trap, because "no
 worse than today" is true of a still map and false of this one. **With the cap it is a
 repeating event, and that is the part to judge on screen:** the fog re-snaps every 4 s from
-whatever height the crusher happens to be at, unsynchronised with anything the player can
-see, plus a 3.6 ms hitch on the same cadence. §7's L3b row carries it as an acceptance
+whatever height the crusher was at when the bake began, unsynchronised with anything the
+player can see, plus the bake's CPU time on the same cadence, spread over frames. §7's L3b row carries it as an acceptance
 item; if the snap reads badly the answer is to suppress re-bakes while a cap-path mover is
 running, not to shorten the cap.
 
@@ -1113,9 +1113,17 @@ scope is a reach-radius sweep per changed opening, which is not obviously cheape
 > grid. The settle path now runs the bake over frames, each frame's rows held to a tenth of
 > the last frame clamped to 2-5 ms, so the frame that also uploads stays under 6 ms; a plane
 > that moves before it finishes drops it and the settle path starts over. Measured on
-> E3M6: 5 frames, longest 2.1 ms at 60 fps; 2 frames, longest 5.1 ms at 12 fps. Level load
-> and the cap path still bake in one call. The bake line now prints the frame count and the
-> longest frame, which is the figure this gate reads.
+> E3M6: 5 frames, longest 2.1 ms at 60 fps; 2 frames, longest 5.1 ms at 12 fps. The bake
+> line prints the frame count and the longest frame, which is the figure this gate reads.
+>
+> **DOOM-0806: the cap path is sliced the same way; only level load bakes in one call.**
+> The map goes on moving under a cap-path bake, so that bake **holds** the state it began
+> with: it copies every sector's floor and ceiling height and every cell's air span at its
+> start, and each frame's rows run against the copy (the live heights are put back before
+> the frame goes on). Its grid is therefore the one a single call would have made on the
+> starting frame, published a few frames later. A plane moving, or a re-flood, does not
+> drop it. A settle that fires while it runs replaces it, and a level load drops it. A
+> settle-path bake holds nothing and is still dropped when a plane moves.
 >
 > The roadmap bullet's `7788 sight tests / 4.4 ms` predates **DOOM-0302** (`63d5a2d`),
 > which re-tuned `kNukageLe` `0.35/1.30/0.15 → 0.05/0.19/0.02` and `kLavaLe`
@@ -1153,7 +1161,8 @@ inside the frame's command buffer. These constraints come with that placement:
   reads **whichever path ran this frame**. On a settle frame neither runs — nothing has
   been dirty for 0.15 s — and the cache is already current from the last moving frame. The
   ordering therefore matters only when the bake fires on a frame that is still dirty, which
-  is the cap path. Correct on both, and cheap; stated so it is not "simplified" away.
+  is the cap path, whose bake copies the cells as it starts (DOOM-0806). Correct on both,
+  and cheap; stated so it is not "simplified" away.
 - ⚠ **This assumes the clearance refresh is not deferred, and §4.4's Q30 says it may be.**
   That section calls for rate-limiting the clearance-only rebuild at a cadence Q30 leaves
   open. **No rate limit is implemented today** — the shipped `RecordSeepRefresh` refreshes

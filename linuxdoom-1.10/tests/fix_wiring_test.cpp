@@ -706,6 +706,26 @@ static void doom_0229()
     }
 }
 
+// ---- DOOM-0806: the cap path bakes the fog lights in slices. A mover that never
+// settles re-arms every tic, so that bake must hold the map state it began with and
+// must not be dropped for the movement.
+static void doom_0806()
+{
+    const std::string vk = scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp");
+    std::string b;
+    if (get_body("r_vulkan.cpp", vk, "RecordSeepRefresh", &b))
+    {
+        const std::string c = nows(b);
+        check(c.find("StartFogLightBake(dt,true);") != std::string::npos,
+              "DOOM-0806: the cap path starts a sliced bake that holds the map state");
+        check(c.find("BuildFogLightGrid();") == std::string::npos,
+              "DOOM-0806: no whole bake runs inside a played frame");
+    }
+    if (get_body("r_vulkan.cpp", vk, "ServiceFogLightBake", &b))
+        check(nows(b).find("g.fogLightArmed&&!s_fogBake.held") != std::string::npos,
+              "DOOM-0806: a moving plane does not drop a held bake");
+}
+
 int main()
 {
     doom_0479();
@@ -724,6 +744,7 @@ int main()
     doom_0142();
     doom_0364();
     doom_0229();
+    doom_0806();
 
     return check_summary("fix_wiring");
 }

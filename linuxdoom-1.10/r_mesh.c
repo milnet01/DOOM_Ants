@@ -2124,6 +2124,30 @@ static void RB_SeepSeedOpenings(void)
         rb_seepOpen[i] = (unsigned char)RB_SeepLineOpen(&lines[i]);
 }
 
+void RB_CopySectorHeights(int* floorz, int* ceilz)
+{
+    int i;
+    for (i = 0; i < numsectors; i++)
+    {
+        floorz[i] = sectors[i].floorheight;
+        ceilz[i]  = sectors[i].ceilingheight;
+    }
+}
+
+void RB_SwapSectorHeights(int* floorz, int* ceilz)
+{
+    int i;
+    for (i = 0; i < numsectors; i++)
+    {
+        const fixed_t f = sectors[i].floorheight;
+        const fixed_t c = sectors[i].ceilingheight;
+        sectors[i].floorheight   = floorz[i];
+        sectors[i].ceilingheight = ceilz[i];
+        floorz[i] = f;
+        ceilz[i]  = c;
+    }
+}
+
 int RB_SeepOpeningsChanged(void)
 {
     int i, changed = 0;

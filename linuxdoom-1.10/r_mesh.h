@@ -306,6 +306,11 @@ void       RB_FreeSeepField(rb_seep_t* field);
 // untouched) when the cell holds no air at all -- a wall, the void ring, or a shut door.
 // The fog-light bake uses it to place its sight-test sample inside real air.
 int RB_SeepCellAir(const rb_seep_t* field, int ix, int iy, float* fz, float* cz);
+// DOOM-0806: every sector's floor and ceiling height (fixed_t), one int each into
+// arrays of numsectors. Copy takes them; Swap trades them with the live map and, called
+// again, trades them back, so line-of-sight tests can run against a held state.
+void RB_CopySectorHeights(int* floorz, int* ceilz);
+void RB_SwapSectorHeights(int* floorz, int* ceilz);
 // DOOM-0652 B5: the same question for one world point: 1 with its sector's floor and
 // ceiling when (x, y) is in a room's air, 0 inside a wall, past the map or in a shut door.
 int RB_PointAir(float x, float y, float* fz, float* cz);
