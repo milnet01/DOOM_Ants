@@ -526,11 +526,11 @@ P_TryMove
 	    return false;	// mobj must lower itself to fit
 
 	if ( !(thing->flags&MF_TELEPORT)
-	     && tmfloorz - thing->z > 24*FRACUNIT )
+	     && tmfloorz - thing->z > MAXSTEPHEIGHT )
 	    return false;	// too big a step up
 
 	if ( !(thing->flags&(MF_DROPOFF|MF_FLOAT))
-	     && tmfloorz - tmdropoffz > 24*FRACUNIT )
+	     && tmfloorz - tmdropoffz > MAXSTEPHEIGHT )
 	    return false;	// don't stand over a dropoff
     }
     
@@ -710,7 +710,7 @@ boolean PTR_SlideTraverse (intercept_t* in)
     if (opentop - slidemo->z < slidemo->height)
 	goto isblocking;		// mobj is too high
 
-    if (openbottom - slidemo->z > 24*FRACUNIT )
+    if (openbottom - slidemo->z > MAXSTEPHEIGHT )
 	goto isblocking;		// too big a step up
 
     // this line doesn't block movement
@@ -874,6 +874,11 @@ static fixed_t	bottomslope;
 // ML_TWOSIDED on a line with no back sidedef (DOOM-0523); the backsector test
 // still keeps a NULL out of the callers' dereferences if anything sets the
 // flag again (DOOM-0399).
+//
+// Two other sites ask less, on purpose. PIT_CheckLine tests only for a back
+// sector: movement through a two sided line is stopped by ML_BLOCKING and
+// ML_BLOCKMONSTERS, not by this flag. PTR_SlideTraverse reads only the flag,
+// and lets a one sided line be passed from behind.
 static boolean P_LineIsWall (const line_t* li)
 {
     return !(li->flags & ML_TWOSIDED) || !li->backsector;

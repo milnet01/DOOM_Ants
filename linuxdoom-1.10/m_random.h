@@ -35,6 +35,9 @@ int M_Random (void);
 // As M_Random, but used only by the play simulation.
 int P_Random (void);
 
+// P_Random's place in its table. Read it to compare two runs.
+extern int prndindex;
+
 // P_Random() - P_Random(), the two draws in a fixed order.
 int P_SubRandom (void);
 

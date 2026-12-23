@@ -65,8 +65,8 @@ int main()
         body_has("p_saveg.c", "P_UnArchiveWorld",
                  "if(li->sidenum[1]==-1)li->flags&=~ML_TWOSIDED;", false,
                  "DOOM-0523: a loaded save cannot put ML_TWOSIDED back on such a line");
-        check(nows(scrape_strip_code(slurp("bot_play.c"))).find("staticintparent_line[") != std::string::npos,
-              "DOOM-0672: the bot's parent_line holds line indices above 32767");
+        check(nows(scrape_strip_code(slurp("bot_play.c"))).find("staticintentry_line[") != std::string::npos,
+              "DOOM-0672: the bot's entry_line holds line indices above 32767");
         const std::string mu = nows(scrape_strip_code(slurp("p_maputl.c")));
         check(mu.find("intercepts[FIRSTINTERCEPTS]") == std::string::npos,
               "DOOM-0522: the intercept list is not a fixed array");

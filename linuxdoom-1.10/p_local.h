@@ -33,6 +33,10 @@
 #define MAXHEALTH		100
 #define VIEWHEIGHT		(41*FRACUNIT)
 
+// The tallest step up a thing can take, and the deepest drop one without
+// MF_DROPOFF or MF_FLOAT will stand over.
+#define MAXSTEPHEIGHT		(24*FRACUNIT)
+
 // mapblocks are used to check movement
 // against lines and things
 #define MAPBLOCKUNITS	128

@@ -27,6 +27,7 @@
 #include "g_game.h"
 #include "m_argv.h"
 #include "m_bbox.h"
+#include "m_random.h"
 #include "p_local.h"
 #include "r_state.h"
 #include "tables.h"
@@ -56,7 +57,6 @@ extern fixed_t	sidemove[2];
 #define BOT_RAY_MAX		2048.0
 #define BOT_PI			3.14159265358979
 #define BOT_HEADROOM		(56*FRACUNIT)	// a player's height: less is a closed door
-#define BOT_STEP_UP		(24*FRACUNIT)	// the tallest step a player climbs
 #define BOT_ITEM_ABOVE		(24*FRACUNIT)	// a pickup higher than this is out of reach
 #define BOT_ITEM_ON		(24*FRACUNIT)	// this near a pickup it should have taken it
 #define BOT_CHASE_TICS		105		// tics to reach a pickup before giving up on it
@@ -69,8 +69,10 @@ extern fixed_t	sidemove[2];
 #define BOT_UNSTICK_TURN	1.2		// radians off straight back it backs away
 #define BOT_LOOK_DIRS		12		// directions BOT_LookFor tries, all the way round
 #define BOT_REPEL_DIRS		8		// directions tested for walls to keep off
-#define BOT_ROUTE_NONE		(-1)		// BOT_NextLine: nowhere new, or the map is too big
-#define BOT_ROUTE_START		(-2)		// parent_line of the sector the route starts in
+// BOT_NextLine returns this for nowhere new, or a map too big; entry_line also
+// holds it for a sector the search has not reached.
+#define BOT_ROUTE_NONE		(-1)
+#define BOT_ROUTE_START		(-2)		// entry_line of the sector the route starts in
 
 boolean		bot_active;
 
@@ -93,7 +95,7 @@ static int	win_wall, win_fight, win_sky, win_liquid, win_lit;
 static byte	visited[BOT_MAX_SECTORS];
 static int	sectors_seen;
 static int	blocked_until[BOT_MAX_LINES];
-static int	parent_line[BOT_MAX_SECTORS];	// a line index, so int like numlines
+static int	entry_line[BOT_MAX_SECTORS];	// the line each sector was entered by
 static short	bfs_queue[BOT_MAX_SECTORS];
 
 // Pickups given up on. Standing on a medikit at full health takes nothing, and the thing
@@ -186,7 +188,24 @@ static boolean BOT_Crossable (int lnum, const sector_t* from, const sector_t* to
     // still has to be climbable.
     if (BOT_TooLow (from, to) && !BOT_DoorOpens (ln, pl))
 	return false;
-    return to->floorheight - from->floorheight <= BOT_STEP_UP;
+    return to->floorheight - from->floorheight <= MAXSTEPHEIGHT;
+}
+
+// The first line of the route the search found to sector snum, walking entry_line back to
+// the start; BOT_ROUTE_NONE when snum is the start.
+static int BOT_FirstLine (int snum)
+{
+    int cur = snum;
+    int first = BOT_ROUTE_NONE;
+
+    while (entry_line[cur] != BOT_ROUTE_START)
+    {
+	const line_t* ln = &lines[entry_line[cur]];
+	first = entry_line[cur];
+	cur = (int)((ln->frontsector - sectors) == cur
+		    ? ln->backsector - sectors : ln->frontsector - sectors);
+    }
+    return first;
 }
 
 // Breadth first over sectors from where the player stands, to the nearest one not yet
@@ -202,8 +221,8 @@ static int BOT_NextLine (const player_t* pl)
     if (numsectors > BOT_MAX_SECTORS)
 	return BOT_ROUTE_NONE;
     for (i = 0; i < numsectors; i++)
-	parent_line[i] = BOT_ROUTE_NONE;	// not reached yet
-    parent_line[startnum] = BOT_ROUTE_START;
+	entry_line[i] = BOT_ROUTE_NONE;	// not reached yet
+    entry_line[startnum] = BOT_ROUTE_START;
     bfs_queue[tail++] = (short)startnum;
 
     while (head < tail)
@@ -212,19 +231,7 @@ static int BOT_NextLine (const player_t* pl)
 	const sector_t* sec = &sectors[snum];
 
 	if (!visited[snum])
-	{
-	    // Walk back to the first step of the route.
-	    int cur = snum;
-	    int first = BOT_ROUTE_NONE;
-	    while (parent_line[cur] != BOT_ROUTE_START)
-	    {
-		const line_t* ln = &lines[parent_line[cur]];
-		first = parent_line[cur];
-		cur = (int)((ln->frontsector - sectors) == cur
-			    ? ln->backsector - sectors : ln->frontsector - sectors);
-	    }
-	    return first;
-	}
+	    return BOT_FirstLine (snum);
 	for (i = 0; i < sec->linecount; i++)
 	{
 	    const line_t* ln = sec->lines[i];
@@ -235,11 +242,11 @@ static int BOT_NextLine (const player_t* pl)
 		continue;
 	    other = ln->frontsector == sec ? ln->backsector : ln->frontsector;
 	    onum = (int)(other - sectors);
-	    if (parent_line[onum] != BOT_ROUTE_NONE)
+	    if (entry_line[onum] != BOT_ROUTE_NONE)
 		continue;
 	    if (!BOT_Crossable ((int)(ln - lines), sec, other, pl))
 		continue;
-	    parent_line[onum] = (int)(ln - lines);
+	    entry_line[onum] = (int)(ln - lines);
 	    bfs_queue[tail++] = (short)onum;
 	}
     }
@@ -530,7 +537,7 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
     mobj_t*	enemy;
     mobj_t*	item;
     angle_t	face;
-    double	move_rad, speed = 0.0;
+    double	move_rad;
     int		forward, side;
     boolean	have_move = false;
 
@@ -572,8 +579,6 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
     }
     else
 	face = BOT_Explore (pl, cmd, &move_rad, &have_move);
-    if (have_move)
-	speed = 1.0;
 
     // Keep off walls: a run hugging one shows nothing else.
     if (have_move)
@@ -590,14 +595,13 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
     {
 	unstick_tics--;
 	move_rad = BOT_Rad (mo->angle) + BOT_PI + unstick_dir * BOT_UNSTICK_TURN;
-	speed = 1.0;
 	have_move = true;
     }
 
     cmd->angleturn += (short)BOT_TurnFor ((int)(face - mo->angle) >> 16);
     if (have_move)
     {
-	BOT_MoveFor (move_rad, BOT_Rad (mo->angle), speed,
+	BOT_MoveFor (move_rad, BOT_Rad (mo->angle), 1.0,
 		     forwardmove[1], sidemove[1], &forward, &side);
 	cmd->forwardmove += (signed char)forward;
 	cmd->sidemove += (signed char)side;
@@ -609,7 +613,6 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
 void BOT_Report (const char* what)
 {
     const player_t* pl = &players[consoleplayer];
-    extern int prndindex;
 
     if (!pl->mo)
 	return;
