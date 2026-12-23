@@ -14489,7 +14489,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0785] **Full review 2 batch 31: duplication, dead code and simpler code in the Vulkan renderer and mesh builder (part 3/3).**
+- ✅ [DOOM-0785] **Full review 2 batch 31: duplication, dead code and simpler code in the Vulkan renderer and mesh builder (part 3/3).**
   Review type: Debt, Codebase.
   Batch 31 of 42. 23 findings. Refactors last: they move code the fixes touch.
     - r_vulkan.cpp:8193 — The code and file name use "grunge" (`g.hdGrungeIdx`, `overlays/grunge.png`), the ta…
@@ -14509,6 +14509,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (9): r_mesh.c:2959, r_vulkan.cpp:3361, r_vulkan.cpp:2277, r_vulkan.cpp:5683, r_vulkan.cpp:12731, r_vulkan.cpp:2336, r_vulkan.cpp:3086, atlas_bounds.h:33, r_vulkan.cpp:7508
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 31, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments and adds test checks, so a player sees no
+  change. 18 of 23 findings fixed, 2 already fixed by DOOM-0783 and
+  DOOM-0784, 3 dismissed (R3, R338, R570). Commits 51cea5c to 29046d6.
+  Gate: build and make test pass, 8 of 8 old and new captures match
+  within run-to-run variation, no Vulkan validation lines, Windows
+  syntax check passes.
   **Layman:** Copies of the same code in the Vulkan renderer and mesh builder that can drift apart, code nothing uses, and code that could be simpler, so the Vulkan renderer and mesh builder is easier to change safely.
   Kind: refactor.
   Source: review.
