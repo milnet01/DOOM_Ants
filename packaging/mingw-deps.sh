@@ -20,13 +20,13 @@
 #
 set -euo pipefail
 
-# Latest stable within the SDL2 line at the last refresh (2026-08-05). The
+# Latest stable within the SDL2 line at the last refresh (2026-12-23). The
 # engine is SDL2, not SDL3, so "latest" here means latest 2.x. Bumping any of
 # these means re-running packaging/windows-smoke.sh before committing; see
 # docs/standards/dependencies.md.
 SDL2_VER=2.32.10
 SDL2_MIXER_VER=2.8.2
-VULKAN_VER=1.4.350.0
+VULKAN_VER=1.4.370.0
 
 # SHA-256 of each download at the versions above (DOOM-0413, user decision
 # 2026-09-25). A version tag can be moved; a fingerprint cannot. Bumping a version
@@ -35,7 +35,7 @@ VULKAN_VER=1.4.350.0
 # has been checked.
 SDL2_SHA256=83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2
 SDL2_MIXER_SHA256=6872029bcca09b12985750d38de8865c66fbef5567715f0e4d89533ccaf3a0f2
-VULKAN_HEADERS_SHA256=70270d10bf2c1e074a06ee37a50b75d332993d1b80a1d9526eeed2da6d82ed22
+VULKAN_HEADERS_SHA256=e5c30210ffe513138552c12f5e3cc98224c9982df6ed93a4b7c76e7a8524ac1e
 VULKAN_DEF_SHA256=9ba339b7f5ee2df28487698a6840ecf095fac58b415c2c89ad9f161e9d316378
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
