@@ -88,12 +88,6 @@ typedef enum
 //#define X11_DGA		1
 
 
-//
-// For resize of screen, at start of game.
-// It will not work dynamically, see visplanes.
-//
-#define	BASE_WIDTH		320
-
 // Resolution (DOOM-0027). The view renders at HIRES x the original 320x200.
 // UI art is authored for the 320x200 "logical" canvas (ORIGWIDTH x ORIGHEIGHT)
 // and scaled up to the physical buffer by the v_video primitives, which key

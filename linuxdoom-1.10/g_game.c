@@ -783,13 +783,6 @@ boolean G_Responder (event_t* ev)
  
     if (gamestate == GS_LEVEL) 
     { 
-#if 0 
-	if (devparm && ev->type == ev_keydown && ev->data1 == ';') 
-	{ 
-	    G_DeathMatchSpawnPlayer (0); 
-	    return true; 
-	} 
-#endif 
 	if (HU_Responder (ev)) 
 	    return true;	// chat ate the event 
 	if (ST_Responder (ev)) 
@@ -1459,8 +1452,11 @@ void G_LoadGame (char* name)
 
 // The fixed-size header: description, version, layout signature, then skill,
 // episode, map, one in-game flag per player and three bytes of leveltime.
+// Where the in-game flags start after the signature: past the skill, episode
+// and map bytes.
+#define SAVE_INGAME_OFFSET	3
 #define SAVE_HEADER_SIZE	(SAVESTRINGSIZE + VERSIONSIZE + SAVE_SIGNATURE_SIZE \
-				 + 3 + MAXPLAYERS + 3)
+				 + SAVE_INGAME_OFFSET + MAXPLAYERS + 3)
 
 //
 // G_SaveSignature
@@ -1586,7 +1582,7 @@ void G_DoLoadGame (void)
     // it, and the first rendered frame dereferences players[consoleplayer].mo.
     // Checked before any game state is overwritten, so the refusal can keep
     // the game instead of quitting.
-    if (!save_p[3 + consoleplayer])
+    if (!save_p[SAVE_INGAME_OFFSET + consoleplayer])
     {
 	printf ("G_DoLoadGame: %s has no player %d in it -- refusing it\n",
 		savename, consoleplayer + 1);
@@ -1865,17 +1861,9 @@ G_InitNew
     gamemap = map; 
     gameskill = skill; 
  
-    // set the sky map for the episode
-    if ( gamemode == commercial)
-    {
-	skytexture = R_TextureNumForName ("SKY3");
-	if (gamemap < 12)
-	    skytexture = R_TextureNumForName ("SKY1");
-	else
-	    if (gamemap < 21)
-		skytexture = R_TextureNumForName ("SKY2");
-    }
-    else
+    // set the sky map for the episode. DOOM 2's goes by map number and
+    // G_DoLoadLevel, called below, picks it.
+    if ( gamemode != commercial)
 	switch (episode) 
 	{ 
 	  case 1: 

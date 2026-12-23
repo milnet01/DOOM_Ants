@@ -287,7 +287,7 @@ void GetPackets (void)
 	    nodeingame[netnode] = false;
 	    playeringame[netconsole] = false;
 	    strcpy (exitmsg, "Player 1 left the game");
-	    exitmsg[7] += netconsole;
+	    exitmsg[7] += netconsole;	// [7] is the '1' of "Player 1"
 	    players[consoleplayer].message = exitmsg;
 	    if (demorecording)
 		G_CheckDemoStatus ();
@@ -679,16 +679,15 @@ void D_QuitNetGame (void)
 //
 // TryRunTics
 //
-int	frameon;
-int	frameskip[4];
-int	oldnettics;
-
 void TryRunTics (void)
 {
     int		i;
     int		lowtic;
     int		entertic;
     static int	oldentertics;
+    static int	frameon;
+    static int	frameskip[4];	// was this machine ahead, last four frames
+    static int	oldnettics;
     int		realtics;
     int		availabletics;
     int		counts;

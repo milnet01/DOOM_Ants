@@ -69,7 +69,8 @@ static inline int D_IwadIsFrench(const char* path)
 // and takes the first present per family, so this list IS the
 // preference order; tests/game_select_test.cpp reuses it so the order is verified
 // against the real data. NULL-terminated. (static const in a header -> one private
-// copy per translation unit; the array is tiny.)
+// copy per translation unit; the array is tiny.) d_main.c's IdentifyVersion keeps
+// its own search table of the same names; the test holds the two equal.
 static const char* const IWAD_CANDIDATES[] =
 {
     "doomu.wad", "doom.wad", "doom1.wad", "freedoom1.wad",
