@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=835 -->
+<!-- ants-roadmap-id-high-water: DOOM=836 -->
 
 # Roadmap
 
@@ -15215,6 +15215,25 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** A very quick mouse click can be missed, most likely when the frame rate is low.
   Kind: fix.
   Source: found by batch 44 lane C, 2026-12-23.
+
+- 📋 [DOOM-0836] **Stop a glowing ceiling or floor from blocking its own light at a slant.**
+  occluded() (pt_common.glsl) lifts the shadow ray's start off the surface
+  but keeps the direction and length measured from the surface itself. The
+  lifted ray meets the light's plane early, by lift * |n.nL| / |wi.nL|, and
+  stops only 2 * lift short, so the light hits its own face wherever
+  |wi.nL| < 0.5 * |n.nL|. For a floor under a glowing ceiling that is more
+  than 60 degrees off vertical. Checked on paper 2026-12-23, not rendered.
+  Walls at a right angle to the light and sprite lights are not affected.
+  Remedy: in occluded(), aim from the lifted start at the sampled point and
+  take the length again; return false when that length is within the lift
+  margin, so no zero-length direction reaches the ray query. The muzzle
+  flash and flashlight calls go through the same function. Prove it with
+  captures of a wide room under a glowing ceiling, and time it: the ray
+  count does not change. The traced view gets brighter there, so check it
+  against Classic. Tell the experirays session the commit.
+  **Layman:** In the ray-traced views, big glowing ceilings and floors light the far parts of a room less than they should.
+  Kind: fix.
+  Source: reported by the ExperiRays session, 2026-12-23.
 
 ## 0.9.0 — What a player meets is correct
 
