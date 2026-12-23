@@ -17,6 +17,7 @@
 // weapon test (the weapon is drawn after this chain, INV-2).
 //
 #include "formulas/formulas.glsl"
+#include "formulas/rt_hdr.glsl"   // RT_HDR_SKY_BELOW
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -64,7 +65,7 @@ void main()
         // sky texel contributes exactly zero — generation, not reception (rt_tonemap's own
         // sky arm handles the receiving half).
         // Alpha: 0 = sky, else the uncapped glow's peak over the shown one (DOOM-0666).
-        vec3 c = s.rgb * (s.a >= 0.5 ? s.a : 0.0);
+        vec3 c = s.rgb * (s.a >= RT_HDR_SKY_BELOW ? s.a : 0.0);
         // The same non-finite guard the raster chain carries (in sceneRecombineParts), and
         // for the same reason:
         // one NaN texel that gets past it is thresholded and then blurred into a
