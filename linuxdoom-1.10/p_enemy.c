@@ -1312,19 +1312,7 @@ boolean PIT_VileCheck (mobj_t*	thing)
 	corpsehit->height >>= 2;
     }
     else
-    {
-	// Test the fit at the size it will stand at once raised. A corpse
-	// crushed to gibs has height and radius 0 (PIT_ChangeSector), so its
-	// height times four is not that size.
-	fixed_t	height = corpsehit->height;
-	fixed_t	radius = corpsehit->radius;
-
-	corpsehit->height = thing->info->height;
-	corpsehit->radius = thing->info->radius;
-	check = P_CheckPosition (corpsehit, corpsehit->x, corpsehit->y);
-	corpsehit->height = height;
-	corpsehit->radius = radius;
-    }
+	check = P_CorpseFitsAlive (corpsehit, corpsehit->x, corpsehit->y);
 
     if (!check)
 	return true;		// doesn't fit here

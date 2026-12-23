@@ -412,7 +412,10 @@ P_NightmareRespawn (mobj_t* mobj)
     y = mobj->spawnpoint.y << FRACBITS; 
 
     // somthing is occupying it's position?
-    if (!P_CheckPosition (mobj, x, y) ) 
+    // A demo keeps id's test, which uses the body's own size: crushed to gibs
+    // that is 0, and the monster can appear stuck in a player.
+    if (!(DEMO_KEEPS_1997_RULES ? P_CheckPosition (mobj, x, y)
+				: P_CorpseFitsAlive (mobj, x, y)))
 	return;	// no respwan
 
     // spawn a teleport fog at old spot

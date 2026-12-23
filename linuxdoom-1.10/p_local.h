@@ -287,6 +287,23 @@ boolean P_CheckSightTrace (fixed_t x1, fixed_t y1, fixed_t z1,
 			   fixed_t x2, fixed_t y2, fixed_t zBot, fixed_t zTop);
 void 	P_UseLines (player_t* player);
 
+// Would this corpse fit at x,y at the size it has when alive? Crushing one to
+// gibs leaves it radius and height 0 (PIT_ChangeSector), and a dead one is
+// shorter. The corpse keeps the size it has.
+static inline boolean P_CorpseFitsAlive (mobj_t* corpse, fixed_t x, fixed_t y)
+{
+    fixed_t	height = corpse->height;
+    fixed_t	radius = corpse->radius;
+    boolean	fits;
+
+    corpse->height = corpse->info->height;
+    corpse->radius = corpse->info->radius;
+    fits = P_CheckPosition (corpse, x, y);
+    corpse->height = height;
+    corpse->radius = radius;
+    return fits;
+}
+
 boolean P_ChangeSector (sector_t* sector, boolean crunch);
 
 extern mobj_t*	linetarget;	// who got hit (or NULL)

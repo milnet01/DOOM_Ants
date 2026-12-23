@@ -3,6 +3,9 @@
 // zeros) for the rest. Play respawns only at starts the current map placed; a
 // demo keeps id's 1997 rule, which tries every entry (DEMO_KEEPS_1997_RULES).
 //
+// Also where a Nightmare monster may come back: play tests the spot at the size
+// the monster will have, a demo at its body's, which is 0 once crushed.
+//
 // Single-TU include of g_game.c and p_mobj.c: the map's things go through
 // P_SpawnMapThing and the respawn through G_DoReborn. Only what those paths
 // reach is stubbed; the link drops the rest of g_game.c.
@@ -83,8 +86,10 @@ void P_UnsetThingPosition (mobj_t*) {}
 // Every spot at one of these x positions is occupied.
 static int	blocked[4];
 static int	nblocked;
-boolean P_CheckPosition (mobj_t*, fixed_t x, fixed_t)
+static fixed_t	checked_radius;		// the size the last test was made at
+boolean P_CheckPosition (mobj_t* mo, fixed_t x, fixed_t)
 {
+    checked_radius = mo->radius;
     for (int i = 0; i < nblocked; i++)
 	if (x == blocked[i] * FRACUNIT)
 	    return false;
@@ -164,6 +169,27 @@ int main ()
 	check_eq_int (respawn (), demo ? -1 : 500,
 		      say (demo, "no spot free and no own start: a deathmatch spot in play, no body in a demo"));
     }
+
+    for (int d = 0; d < 2; d++)
+    {
+	const bool	demo = d;
+	mobj_t		gibs = {};
+
+	demoplayback = demo;
+	mobjinfo[MT_SERGEANT].radius = 30*FRACUNIT;
+	mobjinfo[MT_SERGEANT].height = 56*FRACUNIT;
+	gibs.type = (decltype (gibs.type)) MT_SERGEANT;
+	gibs.info = &mobjinfo[MT_SERGEANT];
+	gibs.subsector = R_PointInSubsector (0, 0);
+	gibs.spawnpoint.x = 700;
+	nblocked = 1;
+	blocked[0] = 700;		// taken: the monster does not come back
+	P_NightmareRespawn (&gibs);
+	check_eq_int (checked_radius, demo ? 0 : 30*FRACUNIT,
+		      say (demo, "a crushed Demon's respawn spot is tested at its full radius in play, 0 in a demo"));
+	check (gibs.radius == 0 && gibs.height == 0, say (demo, "the crushed body keeps its size"));
+    }
+    demoplayback = false;
 
     return check_summary ("respawn_start_test");
 }
