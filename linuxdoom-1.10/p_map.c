@@ -874,6 +874,11 @@ static fixed_t	bottomslope;
 // ML_TWOSIDED on a line with no back sidedef (DOOM-0523); the backsector test
 // still keeps a NULL out of the callers' dereferences if anything sets the
 // flag again (DOOM-0399).
+//
+// Two other sites ask less, on purpose. PIT_CheckLine tests only for a back
+// sector: movement through a two sided line is stopped by ML_BLOCKING and
+// ML_BLOCKMONSTERS, not by this flag. PTR_SlideTraverse reads only the flag,
+// and lets a one sided line be passed from behind.
 static boolean P_LineIsWall (const line_t* li)
 {
     return !(li->flags & ML_TWOSIDED) || !li->backsector;
