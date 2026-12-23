@@ -16,7 +16,6 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-// `s` with all whitespace removed, so a re-wrapped call still matches.
 static gfx_settings_t Settings(int mode, int shadows, int ao, int quality, int scale)
 {
     gfx_settings_t s = { mode, shadows, ao, quality, scale };

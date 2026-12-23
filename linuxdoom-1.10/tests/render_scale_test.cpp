@@ -13,7 +13,6 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-// `s` with all whitespace removed, so a re-wrapped call still matches.
 static int Width(int dispW, int dispH, int pct)
 {
     int w, h;

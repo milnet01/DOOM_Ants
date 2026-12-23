@@ -35,10 +35,6 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-namespace {
-
-} // namespace
-
 int main()
 {
     // ---- 1: nearest first ---------------------------------------------------

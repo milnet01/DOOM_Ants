@@ -19,7 +19,6 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-// `s` with all whitespace removed, so a re-wrapped call still matches.
 int main()
 {
     // 1.

@@ -1,6 +1,5 @@
-// wiring_util.h — the helpers the wiring tests share (bounds_wiring_test,
-// fix_wiring_test, review_wiring_test): read an engine source, cut out a
-// function's body, and find a call or a token in it. Search stripped text.
+// wiring_util.h — the helpers the wiring tests share: read an engine source, cut
+// out a function's body, and find a call or a token in it. Search stripped text.
 #ifndef DOOM_TESTS_WIRING_UTIL_H
 #define DOOM_TESTS_WIRING_UTIL_H
 
