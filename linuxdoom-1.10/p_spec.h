@@ -268,7 +268,7 @@ typedef struct
 #define MAXBUTTONS		16
 
  // 1 second, in ticks. 
-#define BUTTONTIME      35             
+#define BUTTONTIME      TICRATE
 
 extern button_t	buttonlist[MAXBUTTONS]; 
 

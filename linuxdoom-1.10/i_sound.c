@@ -70,7 +70,7 @@ char*	sndserver_filename = "./sndserver ";
 // WASAPI backend resamples an 11025 Hz device badly (near-silent effects; SDL bug
 // libsdl-org/SDL#1491). 44100 is the common native device rate (and matches the
 // music device), so WASAPI does no awkward resampling. The DOOM sound lumps are
-// SFXRATE (11025 Hz) sources; the step table below rescales them to this output
+// SFXRATE (11025 Hz) sources; I_BuildPitched converts them to this output
 // rate so pitch is unchanged. Linux was already fine and stays bit-identical.
 #define SAMPLERATE		44100	// Hz: the rate I_InitMusic asks the shared device for
 #define SFXRATE			11025	// Hz (DOOM sound-lump source rate)

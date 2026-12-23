@@ -1313,10 +1313,11 @@ void FindResponseFile (void)
 	    }
 			
 	    firstargv = myargv[0];
-	    myargv = malloc(sizeof(char *)*MAXARGVS);
+	    // One more than MAXARGVS: argv ends in a NULL, as the C runtime's does.
+	    myargv = malloc(sizeof(char *)*(MAXARGVS+1));
 	    if (!myargv)
 		I_Error ("FindResponseFile: out of memory rebuilding argv");
-	    memset(myargv,0,sizeof(char *)*MAXARGVS);
+	    memset(myargv,0,sizeof(char *)*(MAXARGVS+1));
 	    myargv[0] = firstargv;
 			
 	    infile = file;
@@ -1520,9 +1521,7 @@ static void D_AddCommandLineWads (void)
     // DOOM-0401: the same missing-operand deref -warp got bounded against, in
     // the twin that turns INTO -warp. The E/M form below reads myargv[p+1] AND
     // myargv[p+2], the commercial form only myargv[p+1], so each branch is
-    // bounded for what it reads. After a response file d_main.c leaves the argv
-    // tail unfilled, so the slot past the end is a wild pointer rather than the
-    // NULL the standard guarantees at argv[argc].
+    // bounded for what it reads.
     if (p)
     {
 	myargv[p][4] = 'p';     // big hack, change to -warp

@@ -1671,7 +1671,7 @@ static boolean PIT_SkullPathClear (line_t* ld)
 
     P_LineOpening (ld);
     return opentop - skullz >= mobjinfo[MT_SKULL].height
-	&& openbottom - skullz <= 24*FRACUNIT;
+	&& openbottom - skullz <= MAXSTEPHEIGHT;
 }
 
 static boolean

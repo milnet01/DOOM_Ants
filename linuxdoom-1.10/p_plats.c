@@ -132,10 +132,6 @@ void T_PlatRaise(plat_t* plat)
 }
 
 
-//
-// Do Platforms
-//  "amount" is only used for SOME platforms.
-//
 // Is there room in activeplats for one more moving plat?
 static boolean P_PlatSlotFree (void)
 {
@@ -147,6 +143,10 @@ static boolean P_PlatSlotFree (void)
     return false;
 }
 
+//
+// Do Platforms
+//  "amount" is only used for SOME platforms.
+//
 int
 EV_DoPlat
 ( line_t*	line,

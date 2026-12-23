@@ -859,7 +859,7 @@ S_AdjustSoundParams
     angle >>= ANGLETOFINESHIFT;
 
     // stereo separation
-    *sep = 128 - (FixedMul(S_STEREO_SWING,finesine[angle])>>FRACBITS);
+    *sep = NORM_SEP - (FixedMul(S_STEREO_SWING,finesine[angle])>>FRACBITS);
 
     // volume calculation
     if (approx_dist < S_CLOSE_DIST)
