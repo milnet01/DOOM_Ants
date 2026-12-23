@@ -381,6 +381,9 @@ void D_Display (void)
 
 
 extern  boolean         demorecording;
+extern  int             netupdatetime;	// d_net.c: the tic clock at the last NetUpdate
+extern  int             forwardmove[2];	// g_game.c, scaled by -turbo
+extern  int             sidemove[2];
 
 // DOOM-0203: >0 when the headless CI boot-smoke (`-bootsmoke [N]`) is armed; the
 // number of game tics to simulate before exiting 0. Set in D_ParseStartParms.
@@ -445,7 +448,6 @@ static void D_DriveInterpolation (boolean uncapped, int ticBefore)
 
     if (uncapped)
     {
-	extern int netupdatetime;	// d_net.c: the tic clock at the last NetUpdate
 	double now = I_GetTimeTics ();
 	if (!wasUncapped)
 	    RB_InterpReset (&players[consoleplayer]);
@@ -1460,8 +1462,6 @@ static void D_ParseCdromAndTurbo (void)
     if ( (p=M_CheckParm ("-turbo")) )
     {
 	int     scale = 200;
-	extern int forwardmove[2];
-	extern int sidemove[2];
 	
 	if (p<myargc-1)
 	    scale = atoi (myargv[p+1]);
