@@ -664,7 +664,7 @@ F_DrawPatchCol
 	    *dest = *source++;
 	    dest += ORIGWIDTH;
 	}
-	column = (column_t *)(  (byte *)column + column->length + 4 );
+	column = R_NextPost (column);
     }
 }
 

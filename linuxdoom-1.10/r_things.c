@@ -388,7 +388,7 @@ void R_DrawMaskedColumn (column_t* column)
 	    //  or (SHADOW) R_DrawFuzzColumn.
 	    colfunc ();	
 	}
-	column = (column_t *)(  (byte *)column + column->length + 4);
+	column = R_NextPost (column);
     }
 	
     dc_texturemid = basetexturemid;

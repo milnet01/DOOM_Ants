@@ -281,7 +281,7 @@ R_DrawColumnInCache
 	if (count > 0)
 	    memcpy (cache + position, source, count);
 		
-	patch = (column_t *)(  (byte *)patch + patch->length + 4); 
+	patch = R_NextPost (patch);
     }
 }
 
@@ -429,7 +429,7 @@ R_RenderTextureToAtlas
 			    covered[(oy + ty) * dstw + (ox + x)] = 1;
 		    }
 		}
-		col = (column_t *)((byte *)col + col->length + 4);
+		col = R_NextPost (col);
 	    }
 	}
     }
