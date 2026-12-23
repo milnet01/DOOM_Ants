@@ -23,14 +23,9 @@
 #include "formulas/formulas.glsl"
 #include "formulas/shown_emission.glsl"   // DOOM-0511: shadeSurface's visible glow
 #include "formulas/specular.glsl"         // DOOM-0103: specBrdf, specOn
+#include "formulas/mesh_flags.glsl"       // FLAG_*, meshSidedefFace
 
 const float PI            = 3.14159265358979323846;
-const int   FLAG_FLAT     = 0x1;     // matches RB_MESH_FLAT in r_mesh.h (flats vs walls)
-const int   FLAG_MASKED   = 0x2;     // matches RB_MESH_MASKED — two-sided grate/fence mid-wall
-const int   FLAG_SHADOW   = 0x200;   // matches RB_MESH_SHADOW — a partly invisible Thing (DOOM-0508)
-const int   FLAG_EMISSIVE = 0x20;    // matches RB_MESH_EMISSIVE — a fullbright light Thing
-const int   FLAG_SPRITE   = 0x4;     // matches RB_MESH_SPRITE
-const int   FLAG_MODEL    = 0x400;   // matches RB_MESH_MODEL — a triangle of a pickup's model (DOOM-0539)
 
 // INV-7 backfill: provisional inline scene-light constants (user-approved
 // 2026-06-27) pending the Vestige Formula Workbench export.
