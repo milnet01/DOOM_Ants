@@ -21,7 +21,7 @@ typedef enum {
     RB_ICON_PILL_LEFT, RB_ICON_PILL_RIGHT,      /* half discs: a pill's two ends */
     RB_ICON_CROSS, RB_ICON_CIRCLE, RB_ICON_SQUARE, RB_ICON_TRIANGLE,
     RB_ICON_DPAD,                               /* the whole D-pad */
-    RB_ICON_DPAD_UP, RB_ICON_DPAD_DOWN, RB_ICON_DPAD_LEFT, RB_ICON_DPAD_RIGHT,  /* one arm */
+    RB_ICON_DPAD_UP, RB_ICON_DPAD_DOWN, RB_ICON_DPAD_LEFT, RB_ICON_DPAD_RIGHT,  /* one arm, lit: bigger than the cross's */
     RB_ICON_COUNT
 } rb_icon_t;
 

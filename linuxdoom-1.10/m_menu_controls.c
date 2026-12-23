@@ -151,7 +151,8 @@ void M_ControlsCrispValue(int i, crispval_t* cv)
 // Drawing. Everything is placed from the row height, so it scales with the text.
 //
 static const unsigned	faintCol = 0x909090FFu;		// a fixed or an empty cell
-static const unsigned	rimCol   = 0x6A6E78FFu;		// a button's edge, and an unlit D-pad
+static const unsigned	rimCol   = 0x6A6E78FFu;		// a button's edge
+static const unsigned	dimArmCol = 0x7C828EFFu;	// the D-pad's other three arms
 
 // The atlas shape for a look that draws one.
 static rb_icon_t M_LookIcon(padlookkind_t kind)
@@ -215,28 +216,22 @@ static void M_DrawPadLook(const padlook_t* look, int x, int y, int rowH)
     const int rim = rowH / 24 + 1;
     const int top = y + M_CapsMiddle() - size / 2;
 
-    switch (look->kind)
+    if (look->kind == look_pill)
     {
-      case look_dpad_up:
-      case look_dpad_down:
-      case look_dpad_left:
-      case look_dpad_right:
-	rb_menu_draw_icon(RB_ICON_DPAD, x, top, size, size, rimCol);
-	rb_menu_draw_icon(M_LookIcon(look->kind), x, top, size, size, look->colour);
-	return;
-      case look_pill:
 	M_DrawPill(x, top, w, size, rimCol);
 	M_DrawPill(x + rim, top + rim, w - 2*rim, size - 2*rim, PAD_DISC_COLOUR);
-	break;
-      default:
+    }
+    else
+    {
 	rb_menu_draw_icon(RB_ICON_DISC, x, top, size, size, rimCol);
 	rb_menu_draw_icon(RB_ICON_DISC, x + rim, top + rim, size - 2*rim, size - 2*rim, PAD_DISC_COLOUR);
-	if (look->kind != look_letter)
-	{
-	    rb_menu_draw_icon(M_LookIcon(look->kind), x, top, size, size, look->colour);
-	    return;
-	}
-	break;
+    }
+    if (look->kind != look_letter && look->kind != look_pill)
+    {
+	if (look->kind >= look_dpad_up)
+	    rb_menu_draw_icon(RB_ICON_DPAD, x, top, size, size, dimArmCol);
+	rb_menu_draw_icon(M_LookIcon(look->kind), x, top, size, size, look->colour);
+	return;
     }
     rb_text_draw(look->text, x + (w - rb_text_width(look->text, crispScale)) / 2, y,
 		 crispScale, look->colour);

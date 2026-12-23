@@ -61,6 +61,18 @@ static void icons_clear(int px)
         check(sum > 0 && solid > 0, (what + " is drawn").c_str());
     }
 
+    // The lit D-pad arm is clearly bigger than a dim one: the share of the box the two
+    // shapes cover, the cross's four arms being alike.
+    auto covered = [&](int i) {
+        const rb_glyph_t& box = f.icons[i];
+        long sum = 0;
+        for (int y = box.y0; y < box.y1; y++)
+            for (int x = box.x0; x < box.x1; x++) sum += f.pixels[y * f.w + x];
+        return (double)sum / (255.0 * (box.x1 - box.x0) * (box.y1 - box.y0));
+    };
+    for (int arm : { RB_ICON_DPAD_UP, RB_ICON_DPAD_DOWN, RB_ICON_DPAD_LEFT, RB_ICON_DPAD_RIGHT })
+        check(covered(arm) > 1.5 * covered(RB_ICON_DPAD) / 4, ("a lit D-pad arm outweighs a dim one" + at).c_str());
+
     std::vector<unsigned char> plain((size_t)f.w * f.h);
     stbtt_bakedchar chars[RB_TEXT_GLYPHS];
     stbtt_BakeFontBitmap(oxanium_ttf, stbtt_GetFontOffsetForIndex(oxanium_ttf, 0), (float)px, plain.data(),

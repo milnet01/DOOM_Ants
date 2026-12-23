@@ -146,9 +146,43 @@ static void short_window()
     check(!queued().empty(), "a window tall enough draws both");
 }
 
+// --- the D-pad: on a disc, the full row, its lit arm the brightest thing -------------
+static double luminance(unsigned rgba)
+{
+    double sum = 0;
+    const double weight[] = { 0.2126, 0.7152, 0.0722 };
+    for (int i = 0; i < 3; i++)
+    {
+        const double v = ((rgba >> (24 - 8 * i)) & 0xFF) / 255.0;
+        sum += weight[i] * (v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4));
+    }
+    return sum;
+}
+static double contrast(unsigned a, unsigned b)
+{
+    const double x = luminance(a) + 0.05, y = luminance(b) + 0.05;
+    return x > y ? x / y : y / x;
+}
+
+static void dpad()
+{
+    style = padstyle_ps4;
+    const crisplayout_t lay = frame(1920, 1080);
+    CTL_Reset();
+    const std::vector<box> q = pad_cell(con_nextweapon, lay);	// rim, disc, cross, lit arm
+    check_eq_int((long)q.size(), 4, "a D-pad button is a rimmed disc, a cross and the lit arm");
+    if (q.size() != 4) return;
+    check(q[0].y1 - q[0].y0 >= (float)lay.rowH - 2, "it fills the row's height");
+    check_eq_int(q[1].rgba, PAD_DISC_COLOUR, "on the other buttons' dark disc");
+    check_eq_int(q[3].rgba, 0xFFFFFFFF, "the lit arm is white");
+    check(contrast(q[2].rgba, q[1].rgba) >= 3, "the dim arms show on the disc");
+    check(contrast(q[3].rgba, q[2].rgba) >= 3, "the lit arm stands out from the dim ones");
+}
+
 int main()
 {
     touchpad();
+    dpad();
     widest_pair();
     short_window();
     return check_summary("controls_menu");

@@ -61,7 +61,8 @@ static float rb_seg_dist(float x, float y, float ax, float ay, float bx, float b
 /* Whether (x,y) is inside an icon. The icon's square runs -1..1 both ways, y down. */
 static int rb_icon_covers(int icon, float x, float y) {
     const float pen = 0.10f;           /* half the stroke of the four shapes */
-    const float arm = 0.30f, tip = 0.92f, hub = 0.34f;     /* the D-pad's */
+    const float dim = 0.17f, dimtip = 0.72f;               /* the D-pad's cross */
+    const float lit = 0.38f, littip = 0.82f, hub = 0.10f;  /* and the lit arm over it */
     float ax = fabsf(x), ay = fabsf(y);
 
     switch (icon) {
@@ -79,11 +80,11 @@ static int rb_icon_covers(int icon, float x, float y) {
         return rb_seg_dist(ax, y, 0.0f, -0.60f, 0.58f, 0.38f) <= pen
             || rb_seg_dist(ax, y, 0.0f, 0.38f, 0.58f, 0.38f) <= pen;
     case RB_ICON_DPAD:
-        return (ax <= arm && ay <= tip) || (ay <= arm && ax <= tip);
-    case RB_ICON_DPAD_UP:    return ax <= arm && y <= -hub && y >= -tip;
-    case RB_ICON_DPAD_DOWN:  return ax <= arm && y >= hub && y <= tip;
-    case RB_ICON_DPAD_LEFT:  return ay <= arm && x <= -hub && x >= -tip;
-    case RB_ICON_DPAD_RIGHT: return ay <= arm && x >= hub && x <= tip;
+        return (ax <= dim && ay <= dimtip) || (ay <= dim && ax <= dimtip);
+    case RB_ICON_DPAD_UP:    return ax <= lit && y <= -hub && y >= -littip;
+    case RB_ICON_DPAD_DOWN:  return ax <= lit && y >= hub && y <= littip;
+    case RB_ICON_DPAD_LEFT:  return ay <= lit && x <= -hub && x >= -littip;
+    case RB_ICON_DPAD_RIGHT: return ay <= lit && x >= hub && x <= littip;
     }
     return 0;
 }

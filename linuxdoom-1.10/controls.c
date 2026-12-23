@@ -485,6 +485,8 @@ padlook_t CTL_PadLook (padstyle_t style, int input)
 	    look.colour = PAD_WHITE;
 	return look;
     }
+    if (input >= pad_dpad_up && input <= pad_dpad_right)
+	look.colour = 0xFFFFFFFFu;	// the lit arm, over dim ones
     if (input >= pad_shoulder_left && input <= pad_stick_right)
 	look.text = names->name[input - pad_shoulder_left];
     else
