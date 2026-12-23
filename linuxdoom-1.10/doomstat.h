@@ -227,6 +227,8 @@ extern  mapthing_t*	deathmatch_p;
 
 // Player spawn spots.
 extern  mapthing_t      playerstarts[MAXPLAYERS];
+// Which of them the current map placed.
+extern  boolean		playerstartplaced[MAXPLAYERS];
 
 // Intermission stats.
 // Parameters for world map / intermission.

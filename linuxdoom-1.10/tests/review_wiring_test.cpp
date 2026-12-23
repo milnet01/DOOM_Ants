@@ -67,6 +67,14 @@ static void doom_0672()
              "DOOM-0522: thing intercepts go through P_NewIntercept");
 }
 
+// DOOM-0802: the flags respawn_start_test clears by hand are cleared for real
+// before each map's things load.
+static void doom_0802()
+{
+    body_has("p_setup.c", "P_SetupLevel", "memset(playerstartplaced,0,sizeofplayerstartplaced);P_LoadThings(",
+             "DOOM-0802: a new map forgets which player starts were placed");
+}
+
 // DOOM-0673 (full-review batch 10): software-renderer and video-output fixes.
 static void doom_0673()
 {
@@ -354,6 +362,7 @@ static void doom_0676()
 int main()
 {
     doom_0672();
+    doom_0802();
     doom_0673();
     doom_0674();
     doom_0675();

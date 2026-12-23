@@ -973,7 +973,15 @@ void G_DeathMatchSpawnPlayer (int playernum)
 	} 
     } 
  
-    // no good spot, so the player will probably get stuck 
+    // no good spot, so the player will probably get stuck: at their own
+    // start, or, in play on a map with none, at the spot drawn last. A demo
+    // keeps id's 1997 rule, which uses the entry whether the map set it or not.
+    if (!DEMO_KEEPS_1997_RULES && !playerstartplaced[playernum])
+    {
+	deathmatchstarts[i].type = playernum+1;
+	P_SpawnPlayer (&deathmatchstarts[i]);
+	return;
+    }
     P_SpawnPlayer (&playerstarts[playernum]); 
 } 
 
@@ -1009,9 +1017,12 @@ void G_DoReborn (int playernum)
 	    return; 
 	}
 	
-	// try to spawn at one of the other players spots 
+	// try to spawn at one of the other players spots. Play takes only
+	// spots this map placed; a demo keeps id's 1997 rule and tries all.
 	for (i=0 ; i<MAXPLAYERS ; i++)
 	{
+	    if (!DEMO_KEEPS_1997_RULES && !playerstartplaced[i])
+		continue;
 	    if (G_CheckSpot (playernum, &playerstarts[i]) ) 
 	    { 
 		playerstarts[i].type = playernum+1;	// fake as other player 
