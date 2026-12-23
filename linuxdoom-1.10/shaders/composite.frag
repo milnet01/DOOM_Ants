@@ -58,6 +58,8 @@ void main()
     float spectreTint = 1.0;
     float spectreMask = texelFetch(ambientTex, min(ivec2(suv * srcSz),
                                    max(ivec2(pc.uvScale * srcSz) - 1, ivec2(0))), 0).a;
+    // bloom_extract_raster.comp's Spectre block is this one's twin, in texels where this works
+    // in uv: change the clamp or the tint in both, or the bloom parts from the screen.
     if (spectreMasked(spectreMask))
     {
         // Kept inside the rendered [0, uvScale] corner: below 100% render scale the target

@@ -66,6 +66,8 @@ void main()
 
         // DOOM-0550: inside a Spectre the composite shows the scene bent and darkened, so
         // threshold that texel at that tint. AO stays at the unbent uv, as the composite's.
+        // composite.frag's Spectre block is this one's twin, in uv where this works in texels:
+        // change the clamp or the tint in both, or the bloom parts from the screen.
         float mask = texelFetch(ambientTex, t, 0).a;
         float tint = 1.0;
         ivec2 ts   = t;
