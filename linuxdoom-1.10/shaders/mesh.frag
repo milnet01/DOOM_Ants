@@ -411,6 +411,8 @@ void addWorldLights(vec3 albedo, vec3 shadeN, inout vec3 ambient, inout vec3 dir
 #ifndef SINGLE_TARGET
         vec3 pspec  = vec3(0.0);   // DOOM-0103: every slot's highlight, beside plight
 #endif
+        // The same cell loop as mesh.vert's thingLight, which lights Things per vertex: keep
+        // the two in step. This one adds the highlight and keeps the muzzle flash.
         LightsRO L = pc.lights;
         if (L.u[RG_ON] != 0u)
         {
