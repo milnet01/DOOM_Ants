@@ -15556,6 +15556,9 @@ defect visible before a player finds it.
 
 - 📋 [DOOM-0234] **Add a crafted-WAD / malformed-packet fuzz + regression harness for the parse boundaries.**
   Follow-up to the W_AddFile/mus2mid/i_net/d_net hardening: build crafted-WAD fixtures + a packet-parse harness so the untrusted-input guards get regression coverage beyond the mus2mid unit test.
+  Decided 2026-12-23 by the session (a technical call): no open-ended fuzzer. Add one test
+  that flips bytes of a crafted WAD and of a packet from a fixed seed, under
+  the address checker, so it repeats exactly.
   **Layman:** Automated tests that throw deliberately-broken WADs and packets at the game to prove the new guards hold.
   Kind: test.
   Source: indie-review 2026-07-23 (follow-up to DOOM-0212..0215).
@@ -15615,6 +15618,8 @@ defect visible before a player finds it.
 
 - 📋 [DOOM-0249] **Decide a policy for the ~1000 cppcheck style findings on id Software's 1997 tree.**
   The full audit returned 2291 findings; ~1000 are cppcheck style on the original engine (316 staticLinkage, 219 variableScope, 93+68 constPointer, 64 unusedFunction). None were fixed in the debt sweep: mass-editing id's code violates the surgical-edit rule and would bury real signal in churn. Needs a deliberate policy — an .audit_allowlist.json baseline suppressing these rules on the pre-fork files so NEW findings stand out, versus a one-off cleanup sweep. Prefer the baseline.
+  Decided 2026-12-23 by the session (a technical call): a baseline, not a clean-up. Suppress
+  these style rules on id's original files only, so a new finding stands out.
   **Layman:** The bug-scanner raises a thousand minor style complaints about the original 1997 code, drowning out real problems.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
@@ -15633,6 +15638,11 @@ defect visible before a player finds it.
 
 - 📋 [DOOM-0261] **Decide whether to migrate SDL2 -> SDL3, or record the hold.**
   SDL3 is the current major and SDL2 is maintenance-only; SDL2_mixer 2.8.2 and the staged Windows deps are all SDL2-series. The dependencies standard requires latest-stable or a logged reason, and today there is neither a migration nor a ledger entry.
+  Waiting-on: user (stay on SDL2 for now, or move to SDL3?, 2026-12-23). Recommended: stay until 1.0.0
+  and record the hold in the dependencies standard, because the move touches
+  window, sound and controller code at once and gives players nothing new. The
+  standard allows an older version only when the newer one breaks something, so
+  this exception needs the user's word.
   **Layman:** The game uses the previous generation of the SDL library; we should decide whether to move.
   Kind: chore.
   Source: indie-review-2026-07-26 build-ci-packaging.
@@ -17046,6 +17056,9 @@ defect visible before a player finds it.
     - DOOM-0412 records that the shipped sprite design contradicts both DOOM-0008
       and DOOM-0009, and that DOOM-0009 contradicts itself 200 lines apart. That is
       the shape of a design that changed without an amendment.
+  Waiting-on: user (is a search for missing design documents wanted?, 2026-12-23). Recommended: no;
+  close it. Most work needs no spec, and the two gaps named here have their own
+  items.
   **Layman:** The review looked at whether the code is correct and whether the documents that exist are accurate. It did not check the third thing: whether a document that SHOULD exist is missing entirely. That needs a different pass.
   Kind: investigate.
   Source: review-code 2026-09-01 -- stated as a coverage gap, not a finding.
@@ -18877,11 +18890,14 @@ defect visible before a player finds it.
   P_AddActivePlat stops the game with I_Error. One implementation needs
   one full-list policy first: pick it (grow, or refuse with a warning),
   then share the code. DOOM-0699 row 135.
+  Decided 2026-12-23 by the session (a technical call): in play, a full list refuses the new
+  mover with a warning, as ceilings do now; the map plays on. A demo keeps
+  id's 1997 rule for each list.
   **Layman:** Two near-copies of the same bookkeeping behave differently when a map has very many moving ceilings or lifts.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
 
-- 📋 [DOOM-0732] **Decide whether to split p_spec.c, and by what seam.**
+- 🚫 [DOOM-0732] **Decide whether to split p_spec.c, and by what seam.**
   DOOM-0699 row 150 proposes a split; its premise (that the file is hard
   to navigate) was not checked, and a split moves every note that cites
   the file. Check the premise first: if a reader cannot find a special's
@@ -18890,6 +18906,9 @@ defect visible before a player finds it.
   2026-12-18: tests/tag_lists_test.cpp now includes p_spec.c to test the
   sector tag chains (DOOM-0757); a split must move that include with the
   code.
+  Closed 2026-12-23, by reading: the split is not needed. Each line special is a numbered case inside a
+  function named for its trigger (P_CrossSpecialLine, P_ShootSpecialLine here, P_UseSpecialLine in
+  p_switch.c), so a reader finds a handler by searching for its number.
   **Layman:** Possibly break one large file about map triggers into smaller ones, if that really helps.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
@@ -18901,6 +18920,9 @@ defect visible before a player finds it.
   would pin every setting and change what the golden shows, so it needs
   a decision: pin everything and re-bless, or tag the defaults rows that
   feed the RT image. DOOM-0693 row ra 70.
+  Decided 2026-12-23 by the session (a technical call): tag the rows of m_misc.c's defaults
+  table that feed the ray-traced image, and pin from the tags. Pinning every
+  setting would change what the golden pictures show.
   **Layman:** Make the automatic screenshot check immune to the player's own settings, without having to remember to add each new setting by hand.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
@@ -19043,6 +19065,9 @@ defect visible before a player finds it.
   first). Pick one order and matching rule, then share the list; it
   changes which game loads when several IWADs sit together, so the
   change needs a test over the shared fixture folders.
+  Decided 2026-12-23 by the session (a technical call): keep the order and matching that
+  IdentifyVersion uses, because it already picks the game that loads, and make
+  the other lists use it.
   **Layman:** Make the game agree with itself about which game data file to load.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
@@ -19054,6 +19079,8 @@ defect visible before a player finds it.
   which rule is right (rejecting non-finite weights is the safer), apply
   it to both, and prove with an emitter-list A/B over the IWAD maps that
   only maps with a non-finite weight change.
+  Decided 2026-12-23 by the session (a technical call): reject non-finite weights in both
+  tests, as the item recommends. Prove it on the emitter lists.
   **Layman:** Make two near-identical rules about which lamps cast light agree with each other.
   Kind: chore.
   Source: full-review-2026-11-28 (DOOM-0571 remainder, queued by DOOM-0695).
