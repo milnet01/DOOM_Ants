@@ -201,6 +201,22 @@ extern intercept_t*	intercept_p;
 typedef boolean (*traverser_t) (intercept_t *in);
 
 fixed_t P_AproxDistance (fixed_t dx, fixed_t dy);
+
+// How many tics something at this speed takes to cross the flat distance from
+// one mobj to another, at least 1. The missiles and the lost soul's charge
+// divide their height difference by it to aim up or down.
+static inline int P_FlightTics (mobj_t* from, mobj_t* to, fixed_t speed)
+{
+    int		dist;
+
+    dist = P_AproxDistance (to->x - from->x, to->y - from->y);
+    dist = dist / speed;
+
+    if (dist < 1)
+	dist = 1;
+
+    return dist;
+}
 int 	P_PointOnLineSide (fixed_t x, fixed_t y, line_t* line);
 int 	P_PointOnDivlineSide (fixed_t x, fixed_t y, divline_t* line);
 void 	P_MakeDivline (line_t* li, divline_t* dl);

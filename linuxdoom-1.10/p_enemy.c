@@ -1236,13 +1236,7 @@ void A_Tracer (mobj_t* actor)
     P_MissileMomFromAngle (actor);
     
     // change slope
-    dist = P_AproxDistance (dest->x - actor->x,
-			    dest->y - actor->y);
-    
-    dist = dist / actor->info->speed;
-
-    if (dist < 1)
-	dist = 1;
+    dist = P_FlightTics (actor, dest, actor->info->speed);
     slope = (dest->z+40*FRACUNIT - actor->z) / dist;
 
     if (slope < actor->momz)
@@ -1631,11 +1625,7 @@ void A_SkullAttack (mobj_t* actor)
     an = actor->angle >> ANGLETOFINESHIFT;
     actor->momx = FixedMul (SKULLSPEED, finecosine[an]);
     actor->momy = FixedMul (SKULLSPEED, finesine[an]);
-    dist = P_AproxDistance (dest->x - actor->x, dest->y - actor->y);
-    dist = dist / SKULLSPEED;
-    
-    if (dist < 1)
-	dist = 1;
+    dist = P_FlightTics (actor, dest, SKULLSPEED);
     actor->momz = (dest->z+(dest->height>>1) - actor->z) / dist;
 }
 

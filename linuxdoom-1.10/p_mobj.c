@@ -990,11 +990,7 @@ P_SpawnMissile
     th->angle = an;
     P_MissileMomFromAngle (th);
 	
-    dist = P_AproxDistance (dest->x - source->x, dest->y - source->y);
-    dist = dist / th->info->speed;
-
-    if (dist < 1)
-	dist = 1;
+    dist = P_FlightTics (source, dest, th->info->speed);
 
     th->momz = (dest->z - source->z) / dist;
     P_CheckMissileSpawn (th);
