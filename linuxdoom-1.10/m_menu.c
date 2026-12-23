@@ -128,7 +128,7 @@ char gammamsg[5][26] =
 boolean			inhelpscreens;
 boolean			menuactive;
 
-#define SKULLXOFF		-32
+#define SKULLXOFF		(-32)
 
 extern boolean		sendpause;
 
