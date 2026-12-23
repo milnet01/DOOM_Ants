@@ -15011,13 +15011,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: found during batch 19 (DOOM-0773) sweep, 2026-12-21.
 
-- 📋 [DOOM-0819] **Batch 21 next door: the Mancubus volley, leftover DOOM-0672 labels and a history comment.**
+- 📋 [DOOM-0819] **Batch 21 next door: the first shot of each Mancubus volley flies straight.**
   Found while closing DOOM-0775. (1) A_FatAttack1 and A_FatAttack2 in p_enemy.c turn actor->angle before the first P_SpawnMissile, but P_SpawnMissile aims from positions, so the first shot of each volley flies straight and the spread is lopsided. id's bug: fix for normal play, keep the 1997 rule in demos (ruling 2026-11-28, refined 2026-12-12). (2) The grab-bag label DOOM-0672 still opens comments in p_spec.c, p_ceilng.c, p_switch.c, bot_play.c, p_enemy.c, p_setup.c, p_floor.c and p_doors.c: cut each to its rule, as P_DivlineSide's was. (3) P_SpawnSectorThinker's comment in p_spec.c ends in history ("was once read as garbage"): cut to the rule.
   2026-12-21: parts (2) and (3) done in batch 22 (DOOM-0776): no
   "DOOM-0672:" label is left in the engine's comments, and
   P_SpawnSectorThinker's comment states its rule. Part (1), the Mancubus
   volley, is still open.
-  **Layman:** The Mancubus fires its twin fireballs off-centre because of an old id bug; and a few code comments still carry labels and history instead of saying what the code does.
+  **Layman:** The Mancubus fires its twin fireballs off-centre because of an old id bug.
   Kind: fix.
   Source: review.
 

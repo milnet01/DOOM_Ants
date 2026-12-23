@@ -328,8 +328,8 @@ and the exec-path fallback — `readlink`/`GetModuleFileNameA`, else `myargv[0]`
 
 ## Components / affected files
 
-The `d_main.c` line citations in this spec are of the code as it was when it was
-designed.
+The `d_main.c` and `m_menu.c` line citations in this spec are of the code as it was
+when it was designed.
 
 - **iwad_detect.h** — `D_IwadFamily(filename)` (new, pure classifier).
 - **d_iwad.c** — `D_DetectIwads()` (new, scans + records the DOOM1/DOOM2

@@ -101,7 +101,7 @@ single source of truth — no second menu system. The redesign is two layers:
   `hu_font` slot rows) need no row change. The **Main** menu is kept iconic as-is:
   its big-red item lumps stay (converting them would destroy the classic screen),
   and the pre-existing DOOM-0060 conditional "Game Select" `hu_font` row (shown
-  only when both DOOM 1 + 2 WADs are installed, `m_menu.c` `M_ReturnToGameSelect`)
+  only when both DOOM 1 + 2 WADs are installed, `m_menu_game.c` `M_ReturnToGameSelect`)
   is left untouched — a documented, accepted exception, not something this redesign
   converts. The one menu whose *editable* rows genuinely **mix** big-red
   graphic-lump labels (`M_ENDGAM`, `M_MESSG`, `M_DETAIL` [removed in v2, see §4.6],

@@ -1523,10 +1523,10 @@ colour-frozen.
   6. **Shared handler + name table:** `M_ChangeFog` mirroring `M_ChangeDetile`
      (`rb_fog = (rb_fog + 1) % 4`), used by both menus, plus a new name table
      `char fogNames[4][6] = {"Off","Low","Med","High"}` — matching
-     `detileNames`'s fixed 2-D form (`char detileNames[3][7]`, `m_menu.c:1229`), not a
+     `detileNames`'s fixed 2-D form (`char detileNames[3][7]`, `m_menu_video.c`), not a
      `const char*[]`.
   7. **Forward declaration:** `void M_ChangeFog(int choice);` beside
-     `void M_ChangeWet(int choice);` (`m_menu.c:224`). Without it the menuitem arrays
+     `void M_ChangeWet(int choice);` (`m_menu_local.h`). Without it the menuitem arrays
      reference an undeclared function and the file does not compile.
   So the "Strength" presentation Off/Low/Med/High maps to `rb_fog` 0..3. Placement =
   wherever `rb_wet` sits; mechanism = the `rb_detile` multi-value pattern.

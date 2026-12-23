@@ -549,10 +549,10 @@ config key and no menu row.**
 |---|---|---|
 | `rb_bloom` | `r_vulkan.cpp`, `extern "C"` alongside `rb_fog` | 0 Off / 1 Low / 2 Medium / 3 High |
 | `rt_bloom` | `m_misc.c` config table, default `2` | persisted to `~/.doomrc`. The `rt_` prefix is the convention every render-effect toggle uses (`rt_fog`, `rt_wet`, `rt_filth`, `rt_detile`, `rt_profile`) — and "follow the `rb_fog` precedent exactly" means this, since `rb_fog`'s key is `rt_fog` |
-| `vid_bloom` | `m_menu.c` `videoitem_e`, after `vid_fog` | row label `"Bloom"`, hotkey `'m'` |
-| `M_ChangeBloom` | `m_menu.c` | `rb_bloom = (rb_bloom + 1) % 4` |
-| `bloomNames` | `m_menu.c`, beside `fogNames` | `{"Off","Low","Med","High"}` — the **value** strings, indexed by `rb_bloom` |
-| `M_VideoCrispValue` | `m_menu.c`, a new `case vid_bloom:` | supplies this row's displayed value from `bloomNames` |
+| `vid_bloom` | `m_menu_video.c` `videoitem_e`, after `vid_fog` | row label `"Bloom"`, hotkey `'m'` |
+| `M_ChangeBloom` | `m_menu_video.c` | `rb_bloom = (rb_bloom + 1) % 4` |
+| `bloomNames` | `m_menu_video.c`, beside `fogNames` | `{"Off","Low","Med","High"}` — the **value** strings, indexed by `rb_bloom` |
+| `M_VideoCrispValue` | `m_menu_video.c`, a new `case vid_bloom:` | supplies this row's displayed value from `bloomNames` |
 | `kBloomPresets` | `r_vulkan.cpp`, one table | `{threshold, knee, intensity}` per level |
 
 **The knee lives in the preset table, not in the shaders.** It is a tuning

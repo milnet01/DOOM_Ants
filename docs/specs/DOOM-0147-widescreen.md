@@ -575,7 +575,7 @@ recomputes SDL's viewport/scale, which is legal at any time).
 #### Menu (Renderer sub-menu)
 
 Two text rows are added to `RendererMenu[]` and the `renderer_e` enum
-(`m_menu.c:397/407`), drawn by `M_DrawRendererMenu` (`:1055`) with `M_WriteText`
+(`m_menu_video.c`), drawn by `M_DrawRendererMenu` with `M_WriteText`
 (no menu-art lumps needed), placed **before** the Brightness thermo so the slider
 stays last:
 
@@ -589,7 +589,7 @@ rm_widescreen, rm_fillstretch, rm_brightness, rm_end
 - `M_ChangeFillScreen(choice)` → `fillstretch = fillstretch ? 0 : 1; I_SetAspect();`
   (live).
 
-Both follow the existing `M_ChangeDebugViews` On/Off idiom (`m_menu.c:1320`,
+Both follow the existing `M_ChangeDebugViews` On/Off idiom (`m_menu_video.c`,
 `x = x ? 0 : 1`; the nearby `M_ChangeUpscaler` uses a `(x+1)%2` form instead —
 either works, the proposal mirrors DebugViews). `m_menu.c` sees the `widescreen` /
 `fillstretch` externs via `doomdef.h` (already included) and gains
