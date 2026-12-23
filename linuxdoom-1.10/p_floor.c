@@ -275,6 +275,7 @@ EV_DoFloor
 	// new floor thinker
 	rtn = 1;
 	floor = P_SpawnSectorThinker (sizeof(*floor), sec, (actionf_p1) T_MoveFloor);
+	floor->sector = sec;
 	floor->type = floortype;
 	floor->crush = false;
 
@@ -282,7 +283,6 @@ EV_DoFloor
 	{
 	  case lowerFloor:
 	    floor->direction = -1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED;
 	    floor->floordestheight = 
 		P_FindHighestFloorSurrounding(sec);
@@ -290,7 +290,6 @@ EV_DoFloor
 
 	  case lowerFloorToLowest:
 	    floor->direction = -1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED;
 	    floor->floordestheight = 
 		P_FindLowestFloorSurrounding(sec);
@@ -298,7 +297,6 @@ EV_DoFloor
 
 	  case turboLower:
 	    floor->direction = -1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED * 4;
 	    floor->floordestheight = 
 		P_FindHighestFloorSurrounding(sec);
@@ -311,7 +309,6 @@ EV_DoFloor
 	    // fall through: it rises like raiseFloor, 8 units short
 	  case raiseFloor:
 	    floor->direction = 1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED;
 	    floor->floordestheight = 
 		P_FindLowestCeilingSurrounding(sec);
@@ -323,7 +320,6 @@ EV_DoFloor
 
 	  case raiseFloorTurbo:
 	    floor->direction = 1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED*4;
 	    floor->floordestheight = 
 		P_FindNextHighestFloor(sec,sec->floorheight);
@@ -331,7 +327,6 @@ EV_DoFloor
 
 	  case raiseFloorToNearest:
 	    floor->direction = 1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED;
 	    floor->floordestheight = 
 		P_FindNextHighestFloor(sec,sec->floorheight);
@@ -339,14 +334,12 @@ EV_DoFloor
 
 	  case raiseFloor24:
 	    floor->direction = 1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED;
 	    floor->floordestheight = floor->sector->floorheight +
 		24 * FRACUNIT;
 	    break;
 	  case raiseFloor512:
 	    floor->direction = 1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED;
 	    floor->floordestheight = floor->sector->floorheight +
 		512 * FRACUNIT;
@@ -354,7 +347,6 @@ EV_DoFloor
 
 	  case raiseFloor24AndChange:
 	    floor->direction = 1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED;
 	    floor->floordestheight = floor->sector->floorheight +
 		24 * FRACUNIT;
@@ -368,7 +360,6 @@ EV_DoFloor
 	      side_t*	side;
 				
 	      floor->direction = 1;
-	      floor->sector = sec;
 	      floor->speed = FLOORSPEED;
 	      for (i = 0; i < sec->linecount; i++)
 	      {
@@ -400,7 +391,6 @@ EV_DoFloor
 	  
 	  case lowerAndChange:
 	    floor->direction = -1;
-	    floor->sector = sec;
 	    floor->speed = FLOORSPEED;
 	    floor->floordestheight = 
 		P_FindLowestFloorSurrounding(sec);
@@ -443,8 +433,8 @@ EV_DoFloor
 	    break;
 
 	  default:
-	    // A type with no case here would leave floor->sector NULL for
-	    // T_MoveFloor to read, so undo the spawn (history:
+	    // A type with no case here would leave T_MoveFloor no direction,
+	    // speed or destination, so undo the spawn (history:
 	    // docs/history/playsim-movers.md).
 	    sec->specialdata = NULL;
 	    P_RemoveThinker (&floor->thinker);
