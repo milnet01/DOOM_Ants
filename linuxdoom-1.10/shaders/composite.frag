@@ -69,7 +69,7 @@ void main()
         spectreTint = kSpectreTint;
     }
     // DOOM-0455: the parts rather than the sum, for the sky's far depth (viewZ) that
-    // invulnerability's invert below must skip. sceneRecombine is this same call, summed.
+    // invulnerability's invert below must skip.
     // DIRECT's colour is filtered; its alpha, the viewZ tag, is a sentinel (sky, sprite,
     // weapon) and comes from one texel, as in ssao.frag: a blend of two tags is neither.
     vec4 directS = textureLod(directTex, suv, 0.0);

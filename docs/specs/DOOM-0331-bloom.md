@@ -773,19 +773,21 @@ because the extract runs at half res and the composite at full res, so their sce
 fetches and the 4-tap AO blur land on different sample positions. Formula identity
 is the contract; the sub-texel difference is accepted, and is why the halo is a
 blurred approximation of the final picture rather than an exact function of it.
-INV-2 and INV-4 both rest on those agreeing. So the include exposes one function,
-and **it must take the sample coordinate** — the two consumers do not share one,
+INV-2 and INV-4 both rest on those agreeing. So the include exposes one recombining
+function, `sceneRecombineParts`, and **it must take the sample coordinate** — the two
+consumers do not share one,
 because `composite.frag` has a `vUV` varying and the extract is compute and
 derives its own:
 
 ```glsl
 // formulas/scene_recombine.glsl
-vec3 sceneRecombine(sampler2D amb, sampler2D dir, sampler2D ao,
-                    vec2 uv, vec2 uvScale, float aoEnable);
-// samples the scene at uv*uvScale and AO at uv, exactly as composite.frag does today
+SceneParts sceneRecombineParts(vec3 ambient, vec4 directS, sampler2D ao,
+                               vec2 uv, float aoEnable);
+// the caller fetches the two scene samples; AO is read here, at uv
 ```
 
-Both consumers call it, and neither computes any part of `hdr` itself.
+Both consumers call it and add its `direct` and `ambient` terms; neither recombines the
+scene samples or reads AO itself.
 
 **The include fetches with `textureLod(..., 0.0)`, never `texture()`.** Its two
 consumers are different shader stages: `composite.frag` is fragment, where
@@ -1264,9 +1266,8 @@ h=int(a.shape[0]*0.805);print(numpy.abs(a[h:]-b[h:]).max())" on.png off.png
   invariant states outright that a heavily point-lit wall is expected to bloom. So
   the unit conversion belongs on DIRECT alone — `pk = sp.direct * chainScale +
   sp.ambient`, thresholded against the table's own numbers. `sceneRecombineParts()`
-  hands the extract the two terms separately; `sceneRecombine()` is defined as their
-  sum, so §5's one-derivation rule still holds and `composite.frag`'s compiled SPIR-V
-  is unchanged (opcode multiset identical; only two constant-pool entries reorder).
+  hands each consumer the two terms separately, so §5's one-derivation rule still holds and
+  `composite.frag`'s compiled SPIR-V is unchanged (opcode multiset identical; only two constant-pool entries reorder).
 
   Measured at E1M1 `1432 -3456 180`, Solid raster, bloom 2 vs 0, each arm against a
   same-build control: the wall goes from **0.60 mean / 5.1 % of pixels** (noise 0.16 /
@@ -1671,6 +1672,7 @@ checkable — with only one bucket added on this chain, "the format string names
 | 3-L3 | 2026-08-13 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from implementing L2 and L3, both built green and cleared their gates. Two edits, neither a design change but the second one status-bearing. **(1)** §7 L2 and §7 L3 gained their measured gate results, including why L2's `max ≤ 1.0` clause did not fit what the harness returned and why L3 substituted a SPIR-V identity proof for a capture. Those are records, not contract. **(2)** §10 Q5 is answered and §4.5's preset values **stop being provisional** — the measured ceiling is ~1.35, above two presets' ramp starts, and INV-4 nevertheless holds because the quadratic soft knee's ramp start is not where extraction becomes visible. That last clause changes the table's status from provisional to settled, which is contract. **Owed:** rule 14 wants a re-gate for it, and it has not been run — this row now carries that debt jointly with `3-impl`. |
 | 3-L4 | 2026-08-13 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from implementing L4, which built green, cleared INV-6's three greps and took §6's measurement. Three edits. **(1)** §7 L4 gained the measured result and the five-sites-not-six record, including why §5 site 6's `!bloomActive` dummy uses the wrong predicate and leaves slot 4 unwritten on a no-camera frame. A record of what was built, plus a correction to a site table the implementer has now superseded. **(2)** §6 gained the numerator the ≤ 5 % bound divides — the GPU-total delta between arms, not the bloom bucket, decided with the user after the two readings came back 2.8 points apart. **That is contract**: it changes what a future implementer measures and therefore what passes. **(3)** §7 L4 records that INV-5 was taken on a CPU-build-bound frame and re-arms if `fenceWait` climbs. **Owed:** rule 14 wants a re-gate for edit (2); the user chose 2026-08-13 to batch it with `3-impl` and `3-L3` rather than spend a pass per amendment, so all three land in one gate before the ROADMAP bullet flips. |
 | fix-0666 | 2026-11-28 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from the 2026-11-28 full review (DOOM-0666). INV-3 said the weapon is never bloomed over, but the weapon is drawn into the scene, so draw order could not keep a halo off it, and the combine added one. `composite.frag` now skips the combine on the weapon's viewZ tag through `sceneIsWeapon()`, shared with the extract; `bloom_threshold_test` was seen red with the skip removed. INV-3 gained one sentence saying so. |
+| fix-0786 | 2026-12-23 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — from the 2026-12-17 full review (DOOM-0786). §5 said both consumers call `sceneRecombine()`; both call `sceneRecombineParts()` and add its terms, and the sum function had no caller, so it is deleted. §5 and INV-4's note name the parts function. |
 
 **What the umbrella's review bought, kept here because the reasoning is load-bearing
 and the document it was written in is gone.** Three findings that would each have
