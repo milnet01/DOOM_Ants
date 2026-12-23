@@ -102,13 +102,9 @@ shipping DOOM-0255:
   Both runs go headless the usual way (`SDL_VIDEODRIVER=dummy`, a throwaway
   `-config` forcing `renderer 0`).
 
-  **Assert the world, not just the exit code.** A rejected save is loud, not
-  silent: `G_DoLoadGame` returns without loading anything, `-loadgame` has already
-  left `gameaction` at `ga_loadgame` so the title screen never starts either, and
-  the boot smoke ticks a level that was never loaded until it dies with SIGSEGV in
-  `P_PlayerThink` — exit 139, reproduced 2026-08-12 with a hand-edited version
-  field. But exit 0 still only proves *a* world ticked, not that it came from the
-  file. Save on a map the reload is *not* started on and check `gamemap` under
+  **Assert the world, not just the exit code.** A rejected `-loadgame` prints
+  the reason and goes to the title screen, so the boot smoke still exits 0. Exit
+  0 proves only that the game ticked, not that a world came from the file. Save on a map the reload is *not* started on and check `gamemap` under
   gdb: `-warp 1 -loadgame 5` observing `gamemap == 5` can only have come from the
   save. `save_end - save_p` is the sharper check — exactly 1 at that point, the
   unread `0x1d` marker, proving the file was consumed to the byte with no field

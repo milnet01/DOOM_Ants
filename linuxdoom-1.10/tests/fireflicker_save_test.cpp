@@ -6,6 +6,10 @@
 // one fire flicker, clears the thinker list as a load does, loads it back, and
 // runs the loaded thinkers to see the sector's light still change.
 //
+// It also loads crafted players and things (DOOM-0837): a state of the wrong
+// kind is refused, and the fields the status bar indexes tables with are put
+// in range.
+//
 // Single-TU include of p_saveg.c and p_lights.c, with everything else they link
 // against stubbed below.
 #include "check_util.h"
@@ -52,8 +56,11 @@ static VoidPtr P_UnArchiveSpecialConverted (size_t size, const char* what)
 #pragma GCC diagnostic pop
 
 // ---- Stubs for what the two files link against ----
+static bool	refusal_expected;	// I_Error throws instead of failing
 void I_Error (char* error, ...)
 {
+    if (refusal_expected)
+	throw 1;
     std::printf ("  FAIL: unexpected I_Error: %s\n", error);
     std::exit (1);
 }
@@ -114,6 +121,67 @@ static void run_thinkers (int tics)
 	    th->function.acp1 (th);
 }
 
+// Loads one thing whose saved state is number `state`; false when refused.
+static bool loads_thing (int state)
+{
+    static subsector_t	sub;
+    mobj_t		mo = mobj_t ();
+
+    sub.sector = &sectors[0];
+    mo.subsector = &sub;	// P_SetThingPosition is a stub
+    mo.state = (state_t*)(intptr_t)state;
+    save_p = (byte*)&mo;
+    save_end = save_p + sizeof mo;
+    refusal_expected = true;
+    try { P_UnArchiveMobj (); }
+    catch (int) { refusal_expected = false; return false; }
+    refusal_expected = false;
+    return true;
+}
+
+// Loads player 1 as `saved`; false when refused.
+static bool loads_player (player_t saved)
+{
+    playeringame[0] = true;
+    save_p = (byte*)&saved;
+    save_end = save_p + sizeof saved;
+    refusal_expected = true;
+    try { P_UnArchivePlayers (); }
+    catch (int) { refusal_expected = false; return false; }
+    refusal_expected = false;
+    return true;
+}
+
+static void check_crafted (void)
+{
+    player_t	p = player_t ();
+
+    check (loads_thing (S_NULL), "a thing with no state, a teleport spot, loads");
+    check (loads_thing (S_BLOOD1), "a thing in the first thing state loads");
+    check (loads_thing (NUMSTATES - 1), "a thing in the last state loads");
+    check (!loads_thing (S_PISTOL1), "a thing in a weapon state is refused");
+    check (!loads_thing (S_BFGFLASH2), "a thing in the last weapon state is refused");
+    check (!loads_thing (NUMSTATES), "a thing past the last state is refused");
+
+    p.pendingweapon = wp_nochange;
+    p.psprites[0].state = (state_t*)(intptr_t)S_BFGFLASH2;
+    p.health = 100;
+    p.damagecount = 5;
+    p.weaponowned[wp_pistol] = 1;
+    check (loads_player (p) && players[0].psprites[0].state == &states[S_BFGFLASH2]
+	   && players[0].health == 100 && players[0].damagecount == 5
+	   && players[0].weaponowned[wp_pistol] == 1 && !players[0].weaponowned[wp_bfg],
+	   "a player this engine saved loads as it was");
+    p.health = -50000;
+    p.damagecount = p.bonuscount = -50000;
+    p.weaponowned[wp_bfg] = 50000;
+    check (loads_player (p) && players[0].health == 0 && players[0].damagecount == 0
+	   && players[0].bonuscount == 0 && players[0].weaponowned[wp_bfg] == 1,
+	   "a crafted player's status bar fields are put in range");
+    p.psprites[0].state = (state_t*)(intptr_t)S_BLOOD1;
+    check (!loads_player (p), "a player's weapon in a thing state is refused");
+}
+
 int main()
 {
     sector_t	level[2];
@@ -167,5 +235,6 @@ int main()
 	   "a save with no specials, written before the fix, still loads");
 
     std::free (savebuffer);
+    check_crafted ();
     return check_summary ("fireflicker_save");
 }

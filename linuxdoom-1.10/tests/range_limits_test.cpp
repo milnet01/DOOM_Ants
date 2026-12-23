@@ -37,7 +37,8 @@ int main()
 
     // -turbo 400: forward 200, strafe 160.
     check((signed char)ClampTicMove(200) == 127, "a move of 200 stays forward");
-    check((signed char)ClampTicMove(-200) == -128, "a move of -200 stays backward");
+    check((signed char)ClampTicMove(-200) == -127,
+          "a move of -200 stays backward and is not the demo end marker");
     check(ClampTicMove(50) == 50 && ClampTicMove(-40) == -40, "an ordinary move is unchanged");
 
     check(!SpriteOffSide(0, 10000 * unit), "a thing 10000 units straight ahead is in view");
