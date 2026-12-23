@@ -1230,6 +1230,56 @@ void D_RelaunchWithIwad (const char* iwadpath)
 }
 
 //
+// The whole of response file `name`, its length in *sizep, with one spare byte
+// past the end for the caller's terminator. A file that cannot be read ends the
+// game.
+//
+static char* D_ReadResponseFile (const char* name, int* sizep)
+{
+    FILE *          handle;
+    int             size;
+    char    *file;
+
+    handle = fopen (name,"rb");
+    if (!handle)
+    {
+	printf ("\nNo such response file!");
+	exit(1);
+    }
+    printf("Found response file %s!\n",name);
+    // DOOM-0401: the response file is outside data and its length came
+    // from an unchecked ftell (security.md's "check return values"
+    // rule names ftell and fread by name). A failed ftell returns -1,
+    // which became the malloc size; an empty file gave a zero-byte
+    // block the token loop then read; and an unchecked fread left the
+    // tail of the buffer uninitialised, from where those bytes became
+    // myargv entries.
+    if (fseek (handle,0,SEEK_END) != 0)
+	I_Error ("FindResponseFile: cannot seek %s", name);
+    size = ftell (handle);
+    if (size <= 0)
+	I_Error ("FindResponseFile: %s is empty or its size is unknown",
+		 name);
+    if (fseek (handle,0,SEEK_SET) != 0)
+	I_Error ("FindResponseFile: cannot rewind %s", name);
+    // DOOM-0232: one byte more than the file. The token loop below
+    // writes a terminator at infile+k, and k reaches `size` when the
+    // last token runs to the end of a file with no trailing newline.
+    // Never freed: the rebuilt myargv points into it.
+    file = malloc (size + 1);
+    if (!file)
+	I_Error ("FindResponseFile: out of memory reading response file");
+    // One item of `size` bytes, so a short read returns 0 rather than a
+    // partial count -- there is no partially-filled buffer to accept.
+    if (fread (file,size,1,handle) != 1)
+	I_Error ("FindResponseFile: short read on %s", name);
+    fclose (handle);
+
+    *sizep = size;
+    return file;
+}
+
+//
 // Find a Response File
 //
 void FindResponseFile (void)
@@ -1240,7 +1290,6 @@ void FindResponseFile (void)
     for (i = 1;i < myargc;i++)
 	if (myargv[i][0] == '@')
 	{
-	    FILE *          handle;
 	    int             size;
 	    int             k;
 	    int             index;
@@ -1250,41 +1299,7 @@ void FindResponseFile (void)
 	    char    *moreargs[20];
 	    char    *firstargv;
 			
-	    // READ THE RESPONSE FILE INTO MEMORY
-	    handle = fopen (&myargv[i][1],"rb");
-	    if (!handle)
-	    {
-		printf ("\nNo such response file!");
-		exit(1);
-	    }
-	    printf("Found response file %s!\n",&myargv[i][1]);
-	    // DOOM-0401: the response file is outside data and its length came
-	    // from an unchecked ftell (security.md's "check return values"
-	    // rule names ftell and fread by name). A failed ftell returns -1,
-	    // which became the malloc size; an empty file gave a zero-byte
-	    // block the token loop then read; and an unchecked fread left the
-	    // tail of the buffer uninitialised, from where those bytes became
-	    // myargv entries.
-	    if (fseek (handle,0,SEEK_END) != 0)
-		I_Error ("FindResponseFile: cannot seek %s", &myargv[i][1]);
-	    size = ftell (handle);
-	    if (size <= 0)
-		I_Error ("FindResponseFile: %s is empty or its size is unknown",
-			 &myargv[i][1]);
-	    if (fseek (handle,0,SEEK_SET) != 0)
-		I_Error ("FindResponseFile: cannot rewind %s", &myargv[i][1]);
-	    // DOOM-0232: one byte more than the file. The token loop below
-	    // writes a terminator at infile+k, and k reaches `size` when the
-	    // last token runs to the end of a file with no trailing newline.
-	    // Never freed: the rebuilt myargv points into it.
-	    file = malloc (size + 1);
-	    if (!file)
-		I_Error ("FindResponseFile: out of memory reading response file");
-	    // One item of `size` bytes, so a short read returns 0 rather than a
-	    // partial count -- there is no partially-filled buffer to accept.
-	    if (fread (file,size,1,handle) != 1)
-		I_Error ("FindResponseFile: short read on %s", &myargv[i][1]);
-	    fclose (handle);
+	    file = D_ReadResponseFile (&myargv[i][1], &size);
 			
 	    // KEEP ALL CMDLINE ARGS FOLLOWING @RESPONSEFILE ARG
 	    // DOOM-0254: moreargs[] holds 20; vanilla filled it unbounded.

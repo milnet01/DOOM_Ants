@@ -235,10 +235,10 @@ int main()
                       nows(b).find("rb_fog>3?3") != std::string::npos,
                   "DOOM-0338: FogStrength clamps rb_fog below at 0 and above at 3");
 
-        // ---- DOOM-0232: FindResponseFile's file buffer has room for a terminator.
+        // ---- DOOM-0232: the response file's buffer has room for a terminator.
         {
             const std::string dmain = scrape_strip_code(slurp("d_main.c"));
-            if (get_body("d_main.c", dmain, "FindResponseFile", &b))
+            if (get_body("d_main.c", dmain, "D_ReadResponseFile", &b))
             {
                 bool seen = false, ok = false;
                 for (size_t at = 0; (at = b.find("malloc", at)) != std::string::npos; at += 6)
@@ -253,7 +253,7 @@ int main()
                     if (args.find("size + 1") != std::string::npos || args.find("size+1") != std::string::npos)
                         ok = true;
                 }
-                check(seen, "DOOM-0232: found the malloc that assigns FindResponseFile's `file`");
+                check(seen, "DOOM-0232: found the malloc that assigns D_ReadResponseFile's `file`");
                 check(ok, "DOOM-0232: that malloc allocates size + 1 (room for the terminator)");
             }
         }
