@@ -945,6 +945,8 @@ static void I_DevShotClassic (void)
     // actually centres on screen. Measured before this fix: a 4:3 Classic shot on a
     // 3840x2160 output filled columns 0..2879 and left a false 960 px right bar.
     //
+    // I_ClassicMenuRect does the same viewport-times-scale sum for the crisp menu.
+    //
     // Multiplying the two gives the pixel rectangle SDL will actually hand back. It
     // is also a no-op on the path that was already correct: with Fill Screen on,
     // I_SetAspect passes (0,0) to disable logical scaling, so viewport == output and
@@ -1383,6 +1385,15 @@ static SDL_Window* I_CreateWindow(Uint32 extraflags)
 }
 
 
+// Trap and hide the cursor so relative motion drives turn/look, the way the
+// original -grabmouse did. Not on a -noinput / capture run, which must leave the
+// pointer to whoever is using the desktop (DOOM-0287).
+static void I_GrabPointer(void)
+{
+    SDL_SetRelativeMouseMode(I_InputDisabled() ? SDL_FALSE : SDL_TRUE);
+}
+
+
 //
 // I_ShutdownGraphicsForVulkan  (DOOM-0008)
 //
@@ -1401,9 +1412,7 @@ void I_ShutdownGraphicsForVulkan(void)
 	I_Error("I_ShutdownGraphicsForVulkan: could not create Vulkan window: %s",
 		SDL_GetError());
 
-    // Same input grab as the Classic window -- except on a -noinput / capture run, which
-    // must leave the pointer to whoever is using the desktop (DOOM-0287).
-    SDL_SetRelativeMouseMode(I_InputDisabled() ? SDL_FALSE : SDL_TRUE);
+    I_GrabPointer();
 }
 
 
@@ -1461,10 +1470,7 @@ static void CreateSoftwareWindow(void)
 
     I_CreateClassicMenuText();	// DOOM-0211: the crisp menu's font, skull and logo
 
-    // Trap and hide the cursor so relative motion drives turn/look,
-    //  the way the original -grabmouse did. Not on a -noinput / capture run: that has no
-    //  business taking the pointer from the person at the desk (DOOM-0287).
-    SDL_SetRelativeMouseMode(I_InputDisabled() ? SDL_FALSE : SDL_TRUE);
+    I_GrabPointer();
 }
 
 
