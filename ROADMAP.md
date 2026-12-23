@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=841 -->
+<!-- ants-roadmap-id-high-water: DOOM=843 -->
 
 # Roadmap
 
@@ -15335,6 +15335,54 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   6. BuildSkyVis runs whole in one frame, with developer flags only.
   7. renderer.md names misc4.z numSectors; it is the REJECT dimension.
   **Layman:** On some graphics cards the ray-traced view could fail to start instead of falling back to the normal view.
+  Kind: fix.
+  Source: code review since 2026-12-17, run 2026-12-23.
+  Priority: 2.
+
+- 📋 [DOOM-0842] **Load Ultra art at the right moment and keep lights right after a view switch.**
+  Review of r_vulkan.cpp. 1 was checked by the lead; re-check the others.
+  1. Switching to Classic and back on one map keeps the moving-light cache
+     key while its lists are emptied, so lights go missing or a big map
+     reads past its buffer (the statics prevL2, prevGen, prevWallsGen).
+  2. Ultra loads its HD art once at the title screen, for no level, then
+     frees it and loads again at the first level (BuildHdSet's caller).
+  3. Leaving Ultra in the frame a level loads can keep the last level's HD
+     art in Solid's traced view: track whether the bound set is default.
+  4. Bounce light is baked before the level's lamp models load, so a map's
+     light depends on what was played before.
+  5. Past about 1024 lit sprites the lights are dropped in sector order,
+     silently, in the frame and in the bake. Keep the nearest.
+  6. A mover that never settles bakes the whole fog grid in one frame every
+     4 seconds (FogLightBakeRows).
+  7. A huge map's bounce pass is one submission; a driver watchdog could
+     end the game. Split it, or measure first.
+  8. SurfaceHasArea takes a lost surface for a minimised window and waits
+     for ever. A refused thread ends the game. The material array's barrier
+     misses the compute stage.
+  **Layman:** After switching between the classic and new looks, lights could go wrong. Ultra also starts more slowly than it needs to.
+  Kind: fix.
+  Source: code review since 2026-12-17, run 2026-12-23.
+  Priority: 2.
+
+- 📋 [DOOM-0843] **Fix the thing, lift and door faults the second review found in play.**
+  Review of the p_*.c files; re-check each first. Demos keep id's rules.
+  1. A freed thing stays named by target, tracer and soundtarget. An
+     arch-vile whose lost-soul target dies mid-attack reads and writes the
+     freed memory (P_RemoveMobj). Clear the names without a full scan.
+  2. On Nightmare a crushed monster respawns overlapping a player, and both
+     stick: P_NightmareRespawn tests with the corpse's zero radius.
+  3. EV_VerticalDoor's fix for a door owned by a lift has no demo gate: id
+     wrote the lift's wait. Old demos can lose step.
+  4. When all 30 lift or ceiling slots are taken, a one-shot line is spent
+     and nothing moves, so a big map can become impossible to finish. Grow
+     both lists in play.
+  5. The donut starts a mover on a ring that already has one.
+  6. In a net game every machine shows "secret found" for any player.
+  7. More than 32 boss-brain spots are lost silently.
+  8. In demos, lowerAndChange caps the neighbour's line count; id did not.
+  9. Only 64 scrolling walls move; a sealed fast door's height wraps; a PWAD
+     replacing one frame of an animated flat stops the game at start.
+  **Layman:** Rare crashes with arch-viles, monsters respawning inside you on Nightmare, and very large maps that cannot be finished.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 2.
