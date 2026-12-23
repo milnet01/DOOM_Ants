@@ -52,6 +52,8 @@ angle_t R_PointToAngle2 (fixed_t, fixed_t, fixed_t, fixed_t) { return 0; }
 fixed_t P_AproxDistance (fixed_t dx, fixed_t dy) { return std::abs (dx) + std::abs (dy); }
 boolean P_CheckSight (mobj_t*, mobj_t*) { return false; }
 boolean G_CheckDemoStatus (void) { return false; }
+boolean		demoplayback;
+void P_MobjThinker (mobj_t*) {}
 
 // ---- The map under test: one line between two sectors ----
 static line_t		the_line;
@@ -322,6 +324,23 @@ int main ()
 
     check_route ();
     check_nearest_way ();
+
+    reset ();
+    {
+	player_t	pl = {};
+
+	pl.playerstate = PST_LIVE;
+	tics_run = bot_tics;
+	check (!BOT_RunOver (&pl), "a recording goes on up to its length");
+	tics_run = bot_tics + 1;
+	check (BOT_RunOver (&pl), "a recording ends past its length");
+	demoplayback = true;
+	check (!BOT_RunOver (&pl), "a replay plays its whole demo, however long");
+	demoplayback = false;
+	tics_run = 1;
+	pl.playerstate = PST_DEAD;
+	check (BOT_RunOver (&pl), "a recording ends when the player dies");
+    }
 
     return check_summary ("bot_crossable_test");
 }
