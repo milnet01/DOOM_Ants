@@ -65,12 +65,6 @@ static const char* const kLanguages[] = {
     "english", "french", "german", "unknown",
 };
 
-// A file that cannot be opened counts as a failure (scrape_read).
-static std::string slurp(const char* path)
-{
-    return scrape_read(path);
-}
-
 static void skip_spaces(const std::string& s, size_t& i)
 {
     while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) i++;
@@ -184,7 +178,7 @@ int main()
     int offences = 0;
     for (const fs::path& p : sources)
     {
-        const std::string text = slurp(p.string().c_str());
+        const std::string text = scrape_read(p.string());
         size_t at = 0, lineno = 0;
         while (at <= text.size())
         {

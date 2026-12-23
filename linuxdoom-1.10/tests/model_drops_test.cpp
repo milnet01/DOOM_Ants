@@ -10,26 +10,19 @@
 //   2. The scrape found at least one pair, so contract 1 cannot pass on an empty match.
 //
 // A source scrape, because p_inter.c and r_mesh.c pull in most of the engine.
-#include <fstream>
-#include <iterator>
 #include <regex>
 #include <set>
 #include <string>
 #include <utility>
 
 #include "check_util.h"
+#include "scrape_util.h"
 
 #ifndef DOOM_TESTS_ROOT
 #define DOOM_TESTS_ROOT "."
 #endif
 
 namespace {
-
-std::string slurp(const std::string& path)
-{
-    std::ifstream f(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-}
 
 // The text between `from` and the next `to` after it, with // comments removed, so a row
 // commented out does not count. "" when either marker is missing.
@@ -54,7 +47,7 @@ int main()
     // P_KillMobj: case labels collect until an `item = MT_Y;` closes the group.
     std::set<Pair> killed;
     {
-        const std::string sw = between(slurp(root + "/p_inter.c"), "// Drop stuff.", "default:");
+        const std::string sw = between(scrape_read(root + "/p_inter.c"), "// Drop stuff.", "default:");
         check(!sw.empty(), "p_inter.c's drop switch is found");
         std::set<std::string> cases;
         const std::regex tok(R"(case\s+(MT_\w+)\s*:|item\s*=\s*(MT_\w+)\s*;)");
@@ -73,7 +66,7 @@ int main()
 
     std::set<Pair> table;
     {
-        const std::string t = between(slurp(root + "/r_mesh.c"), "model_drops[] = {", "};");
+        const std::string t = between(scrape_read(root + "/r_mesh.c"), "model_drops[] = {", "};");
         check(!t.empty(), "r_mesh.c's model_drops table is found");
         const std::regex row(R"(\{\s*(MT_\w+)\s*,\s*(MT_\w+)\s*\})");
         for (std::sregex_iterator it(t.begin(), t.end(), row), end; it != end; ++it)

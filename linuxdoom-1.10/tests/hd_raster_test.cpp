@@ -22,11 +22,6 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-// The file with comments blanked, so a mention in a comment is not code.
-static std::string slurp(const char* path)
-{
-    return scrape_strip_comments(scrape_read(path));
-}
 // Reads of an HD map through `fn` (texture, textureLod), however spaced.
 static int reads(const std::string& s, const char* fn)
 {
@@ -41,15 +36,15 @@ static int count(const std::string& s, const std::string& what)
 
 int main()
 {
-    const std::string pt = slurp(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
-    const std::string hs = slurp(DOOM_TESTS_ROOT "/shaders/formulas/hd_surface.glsl");
-    const std::string mf = slurp(DOOM_TESTS_ROOT "/shaders/mesh.frag");
-    const std::string vk = slurp(DOOM_TESTS_ROOT "/r_vulkan.cpp");
+    const std::string pt = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
+    const std::string hs = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/hd_surface.glsl");
+    const std::string mf = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/mesh.frag");
+    const std::string vk = scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp");
     check(!pt.empty() && !hs.empty() && !mf.empty() && !vk.empty(), "the sources are readable");
 
     // The zero-read counts below key on the name hdTex, so they go blind if it is renamed.
     // Hold the name where it is declared and in both shaders' sampling macros.
-    const std::string set = slurp(DOOM_TESTS_ROOT "/shaders/formulas/hd_set.glsl");
+    const std::string set = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/hd_set.glsl");
     check(scrape_count(set, std::regex("\\bsampler2D\\s+hdTex\\s*\\[\\s*\\]")) == 1,
           "hd_set.glsl declares the HD map array as hdTex[]");
     check(pt.find("#define HD_TEX(i, uv)           textureGrad(hdTex[") != std::string::npos

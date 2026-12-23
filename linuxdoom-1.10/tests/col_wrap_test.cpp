@@ -36,12 +36,6 @@ namespace {
 
 const int FRACBITS = 16;
 
-// The file with comments blanked, so a mention in a comment is not code.
-std::string slurp(const char* path)
-{
-    return scrape_strip_comments(scrape_read(path));
-}
-
 // A small deterministic generator, so a failure reproduces.
 uint32_t next(uint32_t& s)
 {
@@ -110,7 +104,7 @@ int main()
 
     // ---- 3: the engine draws through these (source scrape) ------------------
     {
-        const std::string src = slurp(DOOM_TESTS_ROOT "/r_draw.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_draw.c");
         check(scrape_call_pos(src, "R_StepFrac") != std::string::npos,
               "3: r_draw.c steps down the column with R_StepFrac");
         check(scrape_count(src, std::regex("&\\s*127\\s*\\]")) == 0,
@@ -137,7 +131,7 @@ int main()
               "4: 128- and 1-row columns take the mask path");
         check(!R_FracIsPow2(72u << FRACBITS) && !R_FracIsPow2(0),
               "4: a 72-row column and a zero height do not");
-        check(scrape_call_pos(slurp(DOOM_TESTS_ROOT "/r_draw.c"), "R_StepFracPow2") != std::string::npos,
+        check(scrape_call_pos(scrape_read_stripped(DOOM_TESTS_ROOT "/r_draw.c"), "R_StepFracPow2") != std::string::npos,
               "4: r_draw.c steps a power-of-two column with R_StepFracPow2");
     }
 
@@ -147,10 +141,10 @@ int main()
               "5: a row above the centre steps back from texturemid");
         check(R_ColumnStartFrac(0, 102, 100, (int)0xfffffff0u) == 2 * (int64_t)0xfffffff0u,
               "5: an iscale past INT_MAX is read as unsigned");
-        check(scrape_count(slurp(DOOM_TESTS_ROOT "/r_draw.c"),
+        check(scrape_count(scrape_read_stripped(DOOM_TESTS_ROOT "/r_draw.c"),
                            std::regex("R_ColumnStartFrac\\s*\\(")) == 2,
               "5: both wall drawers start from R_ColumnStartFrac");
-        check(scrape_call_pos(slurp(DOOM_TESTS_ROOT "/r_things.c"), "R_ColumnStartFrac") != std::string::npos,
+        check(scrape_call_pos(scrape_read_stripped(DOOM_TESTS_ROOT "/r_things.c"), "R_ColumnStartFrac") != std::string::npos,
               "5: the masked-post drawer starts from R_ColumnStartFrac");
     }
 
