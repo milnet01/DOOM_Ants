@@ -14,9 +14,9 @@
 // DOOM-0464: HU_Init and HU_Responder both say `if (french)`. `french` is an
 // enumerator of Language_t (doomdef.h), the second one, so it is the constant 1
 // and the test is always true — every player, in every language, gets the
-// French AZERTY key remap. HU_Init always loads french_shiftxform, and
-// HU_Responder always runs the incoming chat key through ForeignTranslation, so
-// typing 'a' in a chat message sends 'Q'. The correct form is `language ==
+// French AZERTY chat keys. HU_Init always loads french_shiftxform, and
+// HU_Responder always ran the chat key through an AZERTY letter map, so typing
+// 'a' in a chat message sent 'Q'. The correct form is `language ==
 // french` (the global is `language`, doomstat.h), which is exactly how
 // M_QuitDOOM's `language != english` is written — that one is a comparison,
 // not a bare condition, and must not trip this scrape.
