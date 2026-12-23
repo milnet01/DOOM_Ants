@@ -58,6 +58,8 @@ fixed_t*	textureheight;
 button_t	buttonlist[MAXBUTTONS];
 void P_ClearActiveCeilings (void) {}
 void P_ClearActivePlats (void) {}
+static const void*	active_plat;	// the one lift, for the busy-door cases
+boolean P_IsActivePlat (const void* thinker) { return thinker && thinker == active_plat; }
 int M_CheckParm (char*) { return 0; }
 int R_CheckTextureNumForName (char*) { return 0; }
 int R_TextureNumForName (char*) { return 0; }
@@ -370,23 +372,59 @@ static void test_busy_door ()
 		   "normal play's open press on a moving door starts nothing");
     }
 
-    // A lift owns the sector: neither mode writes through it as a door.
+    // A lift owns the sector, moving or stopped (no function). Play leaves it
+    // alone. id wrote the door's direction over the lift's wait, so a demo does:
+    // -1 from a player, back to 1 from anyone once it is -1.
     for (int demo = 0; demo < 2; demo++)
+	for (int stopped = 0; stopped < 2; stopped++)
+	{
+	    plat_t	lift = {};
+	    plat_t	want;
+	    mobj_t	monster = {};
+
+	    door_map (1);
+	    lift.thinker.function.acp1 = stopped ? NULL : (actionf_p1) T_PlatRaise;
+	    lift.wait = 105;
+	    sectors[0].specialdata = &lift;
+	    active_plat = &lift;
+	    std::memcpy (&want, &lift, sizeof (lift));
+	    set_mode (demo);
+	    EV_VerticalDoor (&lines[0], &monster);
+	    check (!std::memcmp (&want, &lift, sizeof (lift)),
+		   "a monster's press leaves a lift with a wait alone");
+	    EV_VerticalDoor (&lines[0], &thing);
+	    if (demo)
+		want.wait = -1;
+	    check (sectors[0].specialdata == &lift && !std::memcmp (&want, &lift, sizeof (lift)),
+		   demo ? "a demo's raise press on a lift's sector sets only its wait, to -1, as in 1997"
+			: "normal play's raise press on a lift's sector leaves the lift alone");
+	    EV_VerticalDoor (&lines[0], &monster);
+	    if (demo)
+		want.wait = 1;
+	    check (!std::memcmp (&want, &lift, sizeof (lift)),
+		   demo ? "a demo's second press sets the lift's wait to 1, as in 1997"
+			: "normal play's second press leaves the lift alone too");
+	    active_plat = NULL;
+	}
+
+    // A crusher owns the sector: play does not write through it as a door.
     {
-	plat_t	lift = {};
-	plat_t	before;
+	ceiling_t	crusher = {};
+	ceiling_t	before;
 
 	door_map (1);
-	lift.thinker.function.acp1 = (actionf_p1) T_PlatRaise;
-	sectors[0].specialdata = &lift;
-	std::memcpy (&before, &lift, sizeof (lift));
-	set_mode (demo);
+	crusher.thinker.function.acp1 = (actionf_p1) T_MoveCeiling;
+	crusher.speed = FRACUNIT;
+	sectors[0].specialdata = &crusher;
+	std::memcpy (&before, &crusher, sizeof (crusher));
+	set_mode (false);
 	EV_VerticalDoor (&lines[0], &thing);
-	check (sectors[0].specialdata == &lift && !std::memcmp (&before, &lift, sizeof (lift)),
-	       "a raise press on a lift's sector leaves the lift alone");
+	check (!std::memcmp (&before, &crusher, sizeof (crusher)),
+	       "normal play's raise press on a crusher's sector leaves the crusher alone");
     }
 }
 void T_PlatRaise (plat_t*) {}
+void T_MoveCeiling (ceiling_t*) {}
 
 int main ()
 {
