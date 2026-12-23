@@ -44,6 +44,8 @@ void main()
     // push field is needed. Round UP, so a tap is duplicated rather than a source texel
     // missed. Derived, never a hardcoded 2x2: at 50% a fixed 2x2 would read a neighbouring
     // output texel's source and smear the halo.
+    // The ratio, taps and base below are bloom_extract_raster.comp's too, from other inputs:
+    // change the round-up rule or its tolerance in both.
     vec2  ratio = 2.0 * vec2(pc.renderExtent) / vec2(imageSize(rtHdrImage));
     ivec2 taps  = max(ivec2(1), ivec2(ceil(ratio - 1e-3)));
     ivec2 base  = ivec2(vec2(px) * ratio);
