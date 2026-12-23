@@ -480,6 +480,8 @@ EV_BuildStairs
 	// new floor thinker
 	rtn = 1;
 	floor = P_SpawnSectorThinker (sizeof(*floor), sec, (actionf_p1) T_MoveFloor);
+	// A stair step has no floor_e of its own: type stays zeroed, which
+	// reads as lowerFloor on a rising floor. Do not test it for stairs.
 	floor->direction = 1;
 	floor->sector = sec;
 	// Both stair_e cases set these, but the switch has no default, so
