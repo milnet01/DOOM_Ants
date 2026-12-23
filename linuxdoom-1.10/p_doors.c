@@ -106,7 +106,7 @@ void T_VerticalDoor (vldoor_t* door)
 	res = T_MovePlane(door->sector,
 			  door->speed,
 			  door->sector->floorheight,
-			  false,1,door->direction);
+			  false,PLANE_CEILING,door->direction);
 	if (res == pastdest)
 	{
 	    switch(door->type)
@@ -156,7 +156,7 @@ void T_VerticalDoor (vldoor_t* door)
 	res = T_MovePlane(door->sector,
 			  door->speed,
 			  door->topheight,
-			  false,1,door->direction);
+			  false,PLANE_CEILING,door->direction);
 	
 	if (res == pastdest)
 	{
@@ -206,6 +206,17 @@ P_CheckKeyOrGrunt
     p->message = message;
     S_StartSound(NULL,sfx_oof);
     return false;
+}
+
+
+//
+// P_DoorTopHeight
+// How high a door on this sector opens: 4 units short of the lowest
+// neighbouring ceiling, leaving a lip of the door frame showing.
+//
+static fixed_t P_DoorTopHeight (sector_t* sec)
+{
+    return P_FindLowestCeilingSurrounding(sec) - 4*FRACUNIT;
 }
 
 
@@ -281,8 +292,7 @@ EV_DoDoor
 	switch(type)
 	{
 	  case blazeClose:
-	    door->topheight = P_FindLowestCeilingSurrounding(sec);
-	    door->topheight -= 4*FRACUNIT;
+	    door->topheight = P_DoorTopHeight(sec);
 	    door->direction = -1;
 	    door->speed = VDOORSPEED * 4;
 	    S_StartSound((mobj_t *)&door->sector->soundorg,
@@ -290,8 +300,7 @@ EV_DoDoor
 	    break;
 	    
 	  case closeDoor:
-	    door->topheight = P_FindLowestCeilingSurrounding(sec);
-	    door->topheight -= 4*FRACUNIT;
+	    door->topheight = P_DoorTopHeight(sec);
 	    door->direction = -1;
 	    S_StartSound((mobj_t *)&door->sector->soundorg,
 			 sfx_dorcls);
@@ -307,8 +316,7 @@ EV_DoDoor
 	  case blazeRaise:
 	  case blazeOpen:
 	    door->direction = 1;
-	    door->topheight = P_FindLowestCeilingSurrounding(sec);
-	    door->topheight -= 4*FRACUNIT;
+	    door->topheight = P_DoorTopHeight(sec);
 	    door->speed = VDOORSPEED * 4;
 	    if (door->topheight != sec->ceilingheight)
 		S_StartSound((mobj_t *)&door->sector->soundorg,
@@ -318,8 +326,7 @@ EV_DoDoor
 	  case normal:
 	  case openDoor:
 	    door->direction = 1;
-	    door->topheight = P_FindLowestCeilingSurrounding(sec);
-	    door->topheight -= 4*FRACUNIT;
+	    door->topheight = P_DoorTopHeight(sec);
 	    if (door->topheight != sec->ceilingheight)
 		S_StartSound((mobj_t *)&door->sector->soundorg,
 			     sfx_doropn);
@@ -336,6 +343,8 @@ EV_DoDoor
 
 //
 // EV_VerticalDoor : open a door manually, no tag value
+// A new manual-door special needs adding to the switches here and to
+// P_UseSpecialLine's list in p_switch.c, which is what calls this.
 //
 void
 EV_VerticalDoor
@@ -428,12 +437,7 @@ EV_VerticalDoor
 	S_StartSound((mobj_t *)&sec->soundorg,sfx_bdopn);
 	break;
 	
-      case 1:	// NORMAL DOOR SOUND
-      case 31:
-	S_StartSound((mobj_t *)&sec->soundorg,sfx_doropn);
-	break;
-	
-      default:	// LOCKED DOOR SOUND
+      default:	// NORMAL AND LOCKED DOORS SOUND THE SAME
 	S_StartSound((mobj_t *)&sec->soundorg,sfx_doropn);
 	break;
     }
@@ -475,8 +479,7 @@ EV_VerticalDoor
     }
     
     // find the top and bottom of the movement range
-    door->topheight = P_FindLowestCeilingSurrounding(sec);
-    door->topheight -= 4*FRACUNIT;
+    door->topheight = P_DoorTopHeight(sec);
 }
 
 
@@ -519,8 +522,7 @@ P_SpawnDoorRaiseIn5Mins
     door->direction = 2;
     door->type = raiseIn5Mins;
     door->speed = VDOORSPEED;
-    door->topheight = P_FindLowestCeilingSurrounding(sec);
-    door->topheight -= 4*FRACUNIT;
+    door->topheight = P_DoorTopHeight(sec);
     door->topwait = VDOORWAIT;
     door->topcountdown = 5 * 60 * TICRATE;
 }

@@ -31,9 +31,6 @@ struct VoidPtr { void* p; template<class T> operator T*() const { return (T*)p; 
 #include "../p_floor.c"
 #undef rcsid
 #define rcsid rcsid_doors
-// p_doors.c passes its plane as a plain int, which C++ will not convert.
-#define T_MovePlane(sec, speed, dest, crush, plane, dir) \
-    (T_MovePlane)(sec, speed, dest, crush, (plane_e)(plane), dir)
 #include "../p_doors.c"
 #undef rcsid
 #pragma GCC diagnostic pop
