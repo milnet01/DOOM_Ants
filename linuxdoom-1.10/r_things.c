@@ -41,6 +41,7 @@ rcsid[] __attribute__((used)) = "$Id: r_things.c,v 1.5 1997/02/03 16:47:56 b1 Ex
 
 #include "doomstat.h"
 #include "patch_bounds.h"	// SpriteLumpPick (DOOM-0665)
+#include "col_wrap.h"		// R_ColumnStartFrac
 
 
 
@@ -377,8 +378,8 @@ void R_DrawMaskedColumn (column_t* column)
 	    // short post, sometimes into memory never written. Move the post
 	    // down by that hair so the first row reads texel 0.
 	    {
-		const int64_t frac0 = dc_texturemid
-		    + (int64_t)(dc_yl-centery)*(uint32_t)dc_iscale;
+		const int64_t frac0 = R_ColumnStartFrac (dc_texturemid, dc_yl,
+							  centery, dc_iscale);
 		if (frac0 < 0)
 		    dc_texturemid -= (fixed_t)frac0;
 	    }

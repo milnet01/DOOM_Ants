@@ -133,7 +133,8 @@ void R_DrawColumn (void)
     // step is unsigned: r_segs.c divides 0xffffffffu by the scale.
     const unsigned hf = (unsigned)dc_texheight<<FRACBITS;
     fracstep = R_WrapFrac ((uint32_t)dc_iscale, hf);
-    frac = R_WrapFrac (dc_texturemid + (int64_t)(dc_yl-centery)*(uint32_t)dc_iscale, hf);
+    frac = R_WrapFrac (R_ColumnStartFrac (dc_texturemid, dc_yl, centery, dc_iscale),
+		       hf);
 
     // Inner loop that does the actual texture mapping,
     //  e.g. a DDA-lile scaling.
@@ -204,7 +205,8 @@ void R_DrawColumnLow (void)
     
     const unsigned hf = (unsigned)dc_texheight<<FRACBITS;   // DOOM-0481
     fracstep = R_WrapFrac ((uint32_t)dc_iscale, hf);
-    frac = R_WrapFrac (dc_texturemid + (int64_t)(dc_yl-centery)*(uint32_t)dc_iscale, hf);
+    frac = R_WrapFrac (R_ColumnStartFrac (dc_texturemid, dc_yl, centery, dc_iscale),
+		       hf);
     
     const int sw = SCREENWIDTH;   // DOOM-0445: see R_DrawColumn
     if (R_FracIsPow2 (hf))
@@ -221,7 +223,6 @@ void R_DrawColumnLow (void)
     }
     do 
     {
-	// Hack. Does not work corretly.
 	*dest2 = *dest = dc_colormap[dc_source[frac>>FRACBITS]];
 	dest += sw;
 	dest2 += sw;

@@ -19,6 +19,8 @@
 //      R_StepFrac's row for every frac and step in the column, and
 //      R_FracIsPow2 picks out exactly those heights. r_draw.c takes the mask
 //      path (source scrape).
+//   5. R_ColumnStartFrac is texturemid plus the rows from the centre times an
+//      unsigned iscale, and both wall drawers and the masked-post drawer use it.
 #include <cstdint>
 #include <string>
 
@@ -137,6 +139,19 @@ int main()
               "4: a 72-row column and a zero height do not");
         check(scrape_call_pos(slurp(DOOM_TESTS_ROOT "/r_draw.c"), "R_StepFracPow2") != std::string::npos,
               "4: r_draw.c steps a power-of-two column with R_StepFracPow2");
+    }
+
+    // ---- 5: the first row's texture position --------------------------------
+    {
+        check(R_ColumnStartFrac(1000, 90, 100, 65536) == 1000 - 10 * (int64_t)65536,
+              "5: a row above the centre steps back from texturemid");
+        check(R_ColumnStartFrac(0, 102, 100, (int)0xfffffff0u) == 2 * (int64_t)0xfffffff0u,
+              "5: an iscale past INT_MAX is read as unsigned");
+        check(scrape_count(slurp(DOOM_TESTS_ROOT "/r_draw.c"),
+                           std::regex("R_ColumnStartFrac\\s*\\(")) == 2,
+              "5: both wall drawers start from R_ColumnStartFrac");
+        check(scrape_call_pos(slurp(DOOM_TESTS_ROOT "/r_things.c"), "R_ColumnStartFrac") != std::string::npos,
+              "5: the masked-post drawer starts from R_ColumnStartFrac");
     }
 
     return check_summary("col_wrap_test");
