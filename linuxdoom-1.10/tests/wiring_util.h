@@ -42,6 +42,49 @@
     return true;
 }
 
+// The body of `fn` in the engine file `file` with comments and whitespace removed,
+// and string literals blanked unless `keep_literals`. False, a failure, when the
+// definition is not found.
+[[maybe_unused]] static bool body_nows(const char* file, const char* fn, std::string* body,
+                      bool keep_literals = false)
+{
+    const std::string raw = slurp(file);
+    std::string b;
+    if (!get_body(file, keep_literals ? scrape_strip_comments(raw) : scrape_strip_code(raw), fn, &b))
+        return false;
+    *body = nows(b);
+    return true;
+}
+
+// `fn` in `file` contains `want`. body_nows removed the body's whitespace, so
+// `want` is written without any.
+[[maybe_unused]] static void body_has(const char* file, const char* fn, const char* want, const char* what,
+                     bool keep_literals = false)
+{
+    std::string b;
+    if (body_nows(file, fn, &b, keep_literals))
+        check(b.find(want) != std::string::npos, what);
+}
+
+// The opposite: `fn` in `file` does not contain `want`.
+[[maybe_unused]] static void body_lacks(const char* file, const char* fn, const char* want, const char* what,
+                       bool keep_literals = false)
+{
+    std::string b;
+    if (body_nows(file, fn, &b, keep_literals))
+        check(b.find(want) == std::string::npos, what);
+}
+
+// `fn` in `file` contains both, the first occurrence of `first` ahead of `second`'s.
+[[maybe_unused]] static void in_order(const char* file, const char* fn, const char* first,
+                     const char* second, const char* what)
+{
+    std::string b;
+    if (!body_nows(file, fn, &b)) return;
+    const size_t a = b.find(first), z = b.find(second);
+    check(a != std::string::npos && z != std::string::npos && a < z, what);
+}
+
 // The call must exist in `body`, and precede the first occurrence of `guarded`
 // (a read it is meant to guard) when one is given. A missing guard FAILs, so the
 // order check cannot shrink into a presence check.
@@ -71,15 +114,6 @@
             g_failures++;
         }
     }
-}
-
-// `x` with every whitespace character removed, so a check can match an
-// expression however it is spaced.
-[[maybe_unused]] static std::string nows(const std::string& x)
-{
-    std::string c;
-    for (char ch : x) if (!std::isspace((unsigned char)ch)) c += ch;
-    return c;
 }
 
 // `name` as a whole token anywhere (call or not), or npos.

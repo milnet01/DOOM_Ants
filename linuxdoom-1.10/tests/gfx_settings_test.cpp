@@ -5,7 +5,6 @@
 // gfx_settings.h, which needs no GPU, so they are held here. B1 covers the
 // preset table, the Ray Tracing row and INV-6's settings half; B5 adds the
 // hardware test's decision.
-#include <cctype>
 #include <regex>
 #include <string>
 
@@ -18,13 +17,6 @@
 #include "scrape_util.h"
 
 // `s` with all whitespace removed, so a re-wrapped call still matches.
-static std::string nows(const std::string& s)
-{
-    std::string o;
-    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
-    return o;
-}
-
 static gfx_settings_t Settings(int mode, int shadows, int ao, int quality, int scale)
 {
     gfx_settings_t s = { mode, shadows, ao, quality, scale };

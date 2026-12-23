@@ -26,14 +26,6 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-// `s` with all whitespace removed.
-static std::string nows(const std::string& s)
-{
-    std::string o;
-    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
-    return o;
-}
-
 // The shader's gain 1 / (2^EV * k) at a slider position; k is its calibration constant.
 static double gain(int slider, double k)
 {

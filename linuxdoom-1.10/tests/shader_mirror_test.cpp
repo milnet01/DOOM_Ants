@@ -61,8 +61,6 @@
 #error "DOOM_TESTS_ROOT must be defined (the Makefile passes it)"
 #endif
 
-static bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
-
 // The value assigned at the first place `name` appears as a whole token followed by
 // a single `=`: a declaration, not a use or a comparison.
 static bool assigned(const std::string& src, const char* name, double* out)
@@ -70,9 +68,9 @@ static bool assigned(const std::string& src, const char* name, double* out)
     const std::string key(name);
     for (size_t p = src.find(key); p != std::string::npos; p = src.find(key, p + 1))
     {
-        if (p > 0 && isIdent(src[p - 1])) continue;
+        if (p > 0 && scrape_is_ident(src[p - 1])) continue;
         size_t q = p + key.size();
-        if (q < src.size() && isIdent(src[q])) continue;
+        if (q < src.size() && scrape_is_ident(src[q])) continue;
         while (q < src.size() && (src[q] == ' ' || src[q] == '\t')) ++q;
         if (q >= src.size() || src[q] != '=' || (q + 1 < src.size() && src[q + 1] == '='))
             continue;
@@ -94,7 +92,7 @@ static bool defined(const std::string& src, const char* name, double* out)
         while (q < src.size() && (src[q] == ' ' || src[q] == '\t')) ++q;
         if (src.compare(q, key.size(), key) != 0) continue;
         q += key.size();
-        if (q < src.size() && isIdent(src[q])) continue;
+        if (q < src.size() && scrape_is_ident(src[q])) continue;
         while (q < src.size() && (src[q] == ' ' || src[q] == '\t' || src[q] == '(')) ++q;
         char* end = nullptr;
         *out = std::strtod(src.c_str() + q, &end);
@@ -148,9 +146,9 @@ static std::vector<std::string> members(const std::string& src, const char* open
         const size_t br = stmt.find('[');
         if (br != std::string::npos) stmt.resize(br);
         size_t e = stmt.size();
-        while (e > 0 && !isIdent(stmt[e - 1])) --e;
+        while (e > 0 && !scrape_is_ident(stmt[e - 1])) --e;
         size_t b = e;
-        while (b > 0 && isIdent(stmt[b - 1])) --b;
+        while (b > 0 && scrape_is_ident(stmt[b - 1])) --b;
         out.push_back(stmt.substr(b, e - b));
         stmt.clear();
     }
@@ -223,9 +221,9 @@ int main()
         int word = 0, seen = 0;
         for (size_t p = at; at != std::string::npos && p < end; )
         {
-            while (p < end && !isIdent(vk[p])) ++p;
+            while (p < end && !scrape_is_ident(vk[p])) ++p;
             size_t q = p;
-            while (q < end && isIdent(vk[q])) ++q;
+            while (q < end && scrape_is_ident(vk[q])) ++q;
             if (q == p) break;
             const std::string name = vk.substr(p, q - p);
             double v = -1.0;

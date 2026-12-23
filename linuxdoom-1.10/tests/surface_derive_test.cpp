@@ -313,10 +313,10 @@ int main()
         // INV-6: every surf helper call is guarded by usePBR == 0u.
         int calls = 0, unguarded = 0;
         for (size_t p = pt.find("surf"); p != std::string::npos; p = pt.find("surf", p + 1)) {
-            if (p > 0 && (std::isalnum((unsigned char)pt[p - 1]) || pt[p - 1] == '_')) continue;
+            if (p > 0 && scrape_is_ident(pt[p - 1])) continue;
             size_t q = p + 4;
             if (q >= pt.size() || !std::isupper((unsigned char)pt[q])) continue;
-            while (q < pt.size() && (std::isalnum((unsigned char)pt[q]) || pt[q] == '_')) ++q;
+            while (q < pt.size() && scrape_is_ident(pt[q])) ++q;
             if (q >= pt.size() || pt[q] != '(') continue;
             calls++;
             if (guard_of(pt, p).find("usePBR == 0u") == std::string::npos) {

@@ -25,6 +25,7 @@
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU, no display.
 #include "../rb_materials.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 #include <cctype>
 #include <cmath>
@@ -129,31 +130,6 @@ static float shader(const D3& n, const D3& v, const D3& l, float rough)
     return shader3(n, v, l, rough, glsl::vec3(0.04f)).x;
 }
 
-static std::string slurp(const std::string& path)
-{
-    std::ifstream f(path, std::ios::binary);
-    std::stringstream s;
-    s << f.rdbuf();
-    return s.str();
-}
-
-// GLSL source with // and /* */ comments blanked, so a ; or brace in a comment cannot
-// move a statement boundary and a name in a comment is not a use.
-static std::string code(const std::string& src)
-{
-    std::string out = src;
-    for (size_t i = 0; i + 1 < out.size(); ++i) {
-        if (out[i] == '/' && out[i + 1] == '/') {
-            while (i < out.size() && out[i] != '\n') out[i++] = ' ';
-        } else if (out[i] == '/' && out[i + 1] == '*') {
-            size_t e = out.find("*/", i + 2);
-            e = (e == std::string::npos) ? out.size() : e + 2;
-            for (; i < e; ++i) if (out[i] != '\n') out[i] = ' ';
-        }
-    }
-    return out;
-}
-
 // The top-level, whitespace-trimmed arguments of the call whose '(' is at open.
 static std::vector<std::string> callArgs(const std::string& src, size_t open)
 {
@@ -172,8 +148,6 @@ static std::vector<std::string> callArgs(const std::string& src, size_t open)
 
 // A guard test: does this statement or block-header text hold the guard, the right way up?
 typedef bool (*GuardFn)(const std::string& text);
-
-static bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
 
 // Whether t[lo, hi) is the whole condition of an if or while, or an && part of it, at
 // every level of parentheses out to that header. A '!', '||', '?' or anything else around
@@ -213,7 +187,7 @@ static bool conditionPart(const std::string& t, size_t lo, size_t hi)
         while (k > 0 && std::isspace((unsigned char)t[k - 1])) --k;
         for (const char* kw : { "if", "while" }) {
             const size_t n = std::strlen(kw);
-            if (k >= n && t.compare(k - n, n, kw) == 0 && (k == n || !isIdent(t[k - n - 1])))
+            if (k >= n && t.compare(k - n, n, kw) == 0 && (k == n || !scrape_is_ident(t[k - n - 1])))
                 return true;
         }
         lo = open;
@@ -226,7 +200,7 @@ static bool conditionPart(const std::string& t, size_t lo, size_t hi)
 static bool specOnGuard(const std::string& t)
 {
     for (size_t at = t.find("specOn"); at != std::string::npos; at = t.find("specOn", at + 1)) {
-        if (at > 0 && isIdent(t[at - 1])) continue;
+        if (at > 0 && scrape_is_ident(t[at - 1])) continue;
         size_t e = at + 6;
         while (e < t.size() && std::isspace((unsigned char)t[e])) ++e;
         if (e >= t.size() || t[e] != '(') continue;
@@ -278,7 +252,7 @@ static int unguardedCalls(const std::string& src, int* calls)
     *calls = 0;
     const std::string tok = "specBrdf(";
     for (size_t at = src.find(tok); at != std::string::npos; at = src.find(tok, at + 1)) {
-        if (at > 0 && (std::isalnum((unsigned char)src[at - 1]) || src[at - 1] == '_')) continue;
+        if (at > 0 && scrape_is_ident(src[at - 1])) continue;
         if (at >= 5 && src.compare(at - 5, 5, "vec3 ") == 0) continue;   // the definition
         ++*calls;
         if (!guardedBy(src, at, specOnGuard)) ++bad;
@@ -379,7 +353,7 @@ int main()
     check_near(glsl::risTarget(matte, shine), 0.75f, 1e-6f,
           "risTarget is the max channel of matte plus specular");
     {
-        const std::string ptc = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/pt_common.glsl"));
+        const std::string ptc = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/pt_common.glsl");
         check(ptc.find("risTarget(refl, sguess)") != std::string::npos,
               "pt_common.glsl's RIS loop weighs each light by risTarget(refl, sguess)");
     }
@@ -414,7 +388,7 @@ int main()
           "the guard scrape flags a call after a closed specOn block");
 
     for (const char* rel : {"/shaders/pt_common.glsl", "/shaders/pathtrace.comp"}) {
-        std::string src = code(slurp(std::string(DOOM_TESTS_ROOT) + rel));
+        std::string src = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + rel);
         std::snprintf(what, sizeof what, "%s is readable", rel);
         check(!src.empty(), what);
         int bad = unguardedCalls(src, &calls);
@@ -429,7 +403,7 @@ int main()
     // INV-2: the bake passes a zero view direction to every shadeSurface call and never
     // calls specBrdf itself. Where v sits is read from shadeSurface's own definition.
     {
-        const std::string ptc = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/pt_common.glsl"));
+        const std::string ptc = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/pt_common.glsl");
         const std::string sig = "vec3 shadeSurface(";
         size_t d = ptc.find(sig);
         check(d != std::string::npos, "pt_common.glsl defines shadeSurface");
@@ -449,7 +423,7 @@ int main()
         check(countAt < params.size() && omniAt < params.size(),
               "shadeSurface takes `uint emitCount` and `uint omniStart`");
 
-        const std::string bake = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/bake.comp"));
+        const std::string bake = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/bake.comp");
         check(!bake.empty(), "bake.comp is readable");
         int n = 0, bad = 0, swapped = 0;
         // The view argument is compared as spelled (whitespace aside), not by value.
@@ -472,14 +446,14 @@ int main()
     // INV-3: gspec is stored undivided, the composite adds satrous without albedo, and the
     // a-trous passes never touch either.
     {
-        const std::string pt = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/pathtrace.comp"));
+        const std::string pt = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/pathtrace.comp");
         size_t at = pt.find("imageStore(gspec");
         check(at != std::string::npos, "pathtrace.comp stores gspec");
         std::string store = (at == std::string::npos) ? "" : pt.substr(at, pt.find(';', at) - at);
         check(store.find("albedo") == std::string::npos && store.find('/') == std::string::npos,
               "the gspec store holds no albedo and no division");
 
-        const std::string cs = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/svgf_composite.comp"));
+        const std::string cs = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/svgf_composite.comp");
         size_t ld = cs.find("imageLoad(satrous");
         check(ld != std::string::npos, "svgf_composite.comp reads the specular a-trous result");
         size_t s0 = (ld == std::string::npos) ? 0 : cs.find_last_of(";{}", ld) + 1;
@@ -488,7 +462,7 @@ int main()
         const std::regex mul("albedo\\s*\\*\\s*spec\\b|\\bspec\\s*\\*\\s*albedo");
         check(!std::regex_search(cs, mul), "the composite never multiplies spec by albedo");
 
-        const std::string atrous = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/svgf_atrous.comp"));
+        const std::string atrous = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/svgf_atrous.comp");
         check(!atrous.empty(), "svgf_atrous.comp is readable");
         // DOOM-0565: the highlight is filtered in its own images. It is never divided by
         // albedo there, and its sums take only its own samples, never the matte light's.
@@ -502,7 +476,7 @@ int main()
     // INV-6: in mesh.frag the highlight goes into direct, never ambient, takes its exponent
     // from specExponent, and each block holding it skips the weapon (FLAG_PSPRITE).
     {
-        const std::string mf = code(slurp(std::string(DOOM_TESTS_ROOT) + "/shaders/mesh.frag"));
+        const std::string mf = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/mesh.frag");
         check(!mf.empty(), "mesh.frag is readable");
         int adds = 0, badAdds = 0, terms = 0, unskipped = 0, ambientMix = 0;
         std::istringstream lines(mf);
