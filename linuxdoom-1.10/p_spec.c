@@ -1221,6 +1221,17 @@ void P_UpdateSpecials (void)
 
 
 
+// Is this sector a donut's ring, already rising?
+static boolean P_IsRisingRing (const sector_t* sec)
+{
+    const thinker_t*	mover = (const thinker_t *) sec->specialdata;
+
+    return mover
+	&& mover->function.acp1 == (actionf_p1) T_MoveFloor
+	&& ((const floormove_t *) mover)->type == donutRaise;
+}
+
+
 //
 // Special Stuff that can not be categorized
 // A donut is three sectors, each inside the next: s1, the tagged hole, is
@@ -1236,6 +1247,7 @@ int EV_DoDonut(line_t*	line)
     int			secnum;
     int			rtn;
     int			i;
+    boolean		ringbusy;
     floormove_t*	floor;
 	
     secnum = -1;
@@ -1258,6 +1270,13 @@ int EV_DoDonut(line_t*	line)
 	// returns NULL here -- skip rather than deref (every other caller guards this).
 	if (!s2)
 	    continue;
+	// The ring may have a mover: id gave it a second one, and the two
+	// fought over its floor, which demos keep. In play a lift or the like
+	// puts the donut off until a later press; a ring that another hole of
+	// this donut raises needs no second mover, so only this hole starts.
+	ringbusy = s2->specialdata && !DEMO_KEEPS_1997_RULES;
+	if (ringbusy && !P_IsRisingRing (s2))
+	    continue;
 	for (i = 0;i < s2->linecount;i++)
 	{
 	    // DOOM-0138: skip lines that aren't two-sided, or whose back sector is s1.
@@ -1270,15 +1289,18 @@ int EV_DoDonut(line_t*	line)
 	    s3 = s2->lines[i]->backsector;
 	    
 	    //	Spawn rising slime
-	    floor = (floormove_t*) P_SpawnSectorThinker (sizeof(*floor), s2, (actionf_p1) T_MoveFloor);
-	    floor->type = donutRaise;
-	    floor->crush = false;
-	    floor->direction = 1;
-	    floor->sector = s2;
-	    floor->speed = FLOORSPEED / 2;
-	    floor->texture = s3->floorpic;
-	    floor->newspecial = 0;
-	    floor->floordestheight = s3->floorheight;
+	    if (!ringbusy)
+	    {
+		floor = (floormove_t*) P_SpawnSectorThinker (sizeof(*floor), s2, (actionf_p1) T_MoveFloor);
+		floor->type = donutRaise;
+		floor->crush = false;
+		floor->direction = 1;
+		floor->sector = s2;
+		floor->speed = FLOORSPEED / 2;
+		floor->texture = s3->floorpic;
+		floor->newspecial = 0;
+		floor->floordestheight = s3->floorheight;
+	    }
 	    
 	    //	Spawn lowering donut-hole
 	    floor = (floormove_t*) P_SpawnSectorThinker (sizeof(*floor), s1, (actionf_p1) T_MoveFloor);

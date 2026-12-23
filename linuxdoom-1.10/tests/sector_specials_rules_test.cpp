@@ -65,7 +65,8 @@ int R_CheckTextureNumForName (char*) { return 0; }
 int R_TextureNumForName (char*) { return 0; }
 int W_CheckNumForName (char*) { return 0; }
 int R_FlatNumForName (char*) { return 0; }
-void P_AddThinker (thinker_t*) {}
+static int	thinkers;	// how many were added
+void P_AddThinker (thinker_t*) { thinkers++; }
 void P_RemoveThinker (thinker_t*) {}
 boolean P_ChangeSector (sector_t*, boolean) { return false; }
 int EV_Teleport (line_t*, int, mobj_t*) { return 0; }
@@ -201,6 +202,50 @@ static void test_donut ()
 	else
 	    check_eq_int (ring->floordestheight, 32 * FRACUNIT,
 			  "normal play's donut skips a line not flagged two-sided");
+    }
+}
+
+// A lift already moves the donut's ring: play leaves both sectors alone and the
+// switch unspent; a demo starts a second mover on the ring, as in 1997.
+static void test_donut_busy_ring ()
+{
+    for (int demo = 0; demo < 2; demo++)
+    {
+	line_t	trigger = {};
+	plat_t	lift = {};
+
+	donut (demo, false, true);		// builds the map; started once
+	lift.thinker.function.acp1 = (actionf_p1) T_PlatRaise;
+	sectors[0].specialdata = NULL;
+	sectors[1].specialdata = &lift;
+	trigger.tag = 1;
+	thinkers = 0;
+	int rtn = EV_DoDonut (&trigger);
+	check_eq_int (rtn, demo, "a donut switch whose ring is busy is spent only in a demo");
+	check_eq_int (thinkers, demo ? 2 : 0, "a busy ring gets a second mover only in a demo");
+	check ((sectors[1].specialdata == &lift) == !demo,
+	       "in play a busy ring stays with its own mover");
+    }
+
+    // Two tagged holes share one ring: each hole lowers, and in play the ring
+    // has one mover.
+    for (int demo = 0; demo < 2; demo++)
+    {
+	line_t	trigger = {};
+
+	new_map (4, 3);
+	join (0, 1, 3, true);			// ring to the outer sector
+	join (1, 1, 0, true);			// ring to the first hole
+	join (2, 1, 2, true);			// ring to the second hole
+	sectors[0].tag = sectors[2].tag = 1;
+	sectors[3].floorheight = 32 * FRACUNIT;
+	finish_map ();
+	set_mode (demo);
+	trigger.tag = 1;
+	thinkers = 0;
+	check_eq_int (EV_DoDonut (&trigger), 1, "a donut with two holes starts");
+	check (sectors[0].specialdata && sectors[2].specialdata, "both holes of one ring lower");
+	check_eq_int (thinkers, demo ? 4 : 3, "a ring with two holes gets one mover in play, two in a demo");
     }
 }
 
@@ -430,6 +475,7 @@ int main ()
 {
     textureheight = (fixed_t*) std::calloc (1, sizeof (fixed_t));
     test_donut ();
+    test_donut_busy_ring ();
     test_next_highest_floor ();
     test_raise_to_texture ();
     test_lower_and_change ();
