@@ -289,7 +289,7 @@ pspec += pow(ndh, specN) * specNorm * ndl * col * att;   // only where ndl > 0
 - **Config key `specular`**, 0 = off, 1 = on, default 1. It sits beside
   `surface_detail`, with a menu row in the same list.
 - **Traced view:** `misc7.y`, which DOOM-0273 reserves.
-- **Rasterised view:** `ShadowUbo.flags.y`, which DOOM-0273 reserves.
+- **Rasterised view:** `SceneUbo.flags.y`, which DOOM-0273 reserves.
 
 ### 4.5 Failure modes
 
@@ -327,7 +327,7 @@ pspec += pow(ndh, specN) * specNorm * ndl * col * att;   // only where ndl > 0
   history is a ping-ponged pair of the same size, `hspec[2]`, and its
   à-trous ping-pong another, `satrous[2]` (binding 12, DOOM-0565).
 - **Config:** one new key, `specular` (§4.4).
-- **Push constants and `ShadowUbo`:** no growth. The lanes DOOM-0273 adds
+- **Push constants and `SceneUbo`:** no growth. The lanes DOOM-0273 adds
   are used.
 - **Formulas:** a regenerated `formulas.glsl` (§4.1).
 - No new file format, save-game field, command-line flag or dependency.

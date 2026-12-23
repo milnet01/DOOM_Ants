@@ -17,6 +17,7 @@
 // weapon test (the weapon is drawn after this chain, INV-2).
 //
 #include "formulas/formulas.glsl"
+#include "formulas/rt_hdr.glsl"   // RT_HDR_SKY_BELOW
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -44,6 +45,8 @@ void main()
     // push field is needed. Round UP, so a tap is duplicated rather than a source texel
     // missed. Derived, never a hardcoded 2x2: at 50% a fixed 2x2 would read a neighbouring
     // output texel's source and smear the halo.
+    // The ratio, taps and base below are bloom_extract_raster.comp's too, from other inputs:
+    // change the round-up rule or its tolerance in both.
     vec2  ratio = 2.0 * vec2(pc.renderExtent) / vec2(imageSize(rtHdrImage));
     ivec2 taps  = max(ivec2(1), ivec2(ceil(ratio - 1e-3)));
     ivec2 base  = ivec2(vec2(px) * ratio);
@@ -62,7 +65,7 @@ void main()
         // sky texel contributes exactly zero — generation, not reception (rt_tonemap's own
         // sky arm handles the receiving half).
         // Alpha: 0 = sky, else the uncapped glow's peak over the shown one (DOOM-0666).
-        vec3 c = s.rgb * (s.a >= 0.5 ? s.a : 0.0);
+        vec3 c = s.rgb * (s.a >= RT_HDR_SKY_BELOW ? s.a : 0.0);
         // The same non-finite guard the raster chain carries (in sceneRecombineParts), and
         // for the same reason:
         // one NaN texel that gets past it is thresholded and then blurred into a

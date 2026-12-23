@@ -162,7 +162,10 @@ int main()
     check(!rtq.empty(), "bloom_extract_rt.comp is readable");
     check(has(vkq, "epush = { { w, h }, bp.threshold, bp.knee };"),
           "the traced extract is pushed the preset's threshold and knee unscaled");
-    check(has(rtq, "vec3 c = s.rgb * (s.a >= 0.5 ? s.a : 0.0);")
+    const std::string hdq = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/rt_hdr.glsl"));
+    check(has(hdq, "const float RT_HDR_SKY_ALPHA = 0.0;") && has(hdq, "const float RT_HDR_SKY_BELOW = 0.5;"),
+          "the sky's alpha is below the sky test and a glow gain (>= 1) is above it");
+    check(has(rtq, "vec3 c = s.rgb * (s.a >= RT_HDR_SKY_BELOW ? s.a : 0.0);")
               && has(rtq, "float peak = max(c.r, max(c.g, c.b));"),
           "the traced peak is max(r, g, b) of the radiance, sky zeroed, unscaled");
     check(has(rtq, "float w = bloomKneeQuadratic(peak, pc.threshold, pc.knee);"),

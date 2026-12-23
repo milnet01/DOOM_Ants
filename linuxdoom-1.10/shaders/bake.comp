@@ -200,7 +200,7 @@ void main()
             // hit; layout at VERT_FLOATS). Normal faced toward the probe.
             const int  prim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
             const uint i0   = uint(prim) * 3u * VERT_FLOATS;
-            vec3 n = normalize(vec3(pc.verts.v[i0 + 3u], pc.verts.v[i0 + 4u], pc.verts.v[i0 + 5u]));
+            vec3 n = normalize(vertNormal(pc.verts, i0, 0u));
             if (dot(n, wi) > 0.0) { n = -n; backHits++; }   // the mesh's normals face the air
             // DOOM-0652 B4: past the cap the probe is invalid whatever the other rays see,
             // so stop paying for them. Readers skip an invalid probe, so its SH can stay.

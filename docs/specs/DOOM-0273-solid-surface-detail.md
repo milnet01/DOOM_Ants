@@ -77,7 +77,7 @@ setting turns the feature off, and then every frame is as it was.
    ray-traced push value appends a `misc7 uvec4` (240 to 256 bytes). The
    mesh push block is full at 128 bytes (`r_vulkan.cpp`'s static_assert
    message), so `mesh.frag` already takes overflow data from a uniform
-   buffer, `ShadowUbo`.
+   buffer, `SceneUbo`.
 
 **Files this touches:** `surface_derive.h` (new), `r_vulkan.cpp`,
 `r_mesh.c`, `r_mesh.h` and `r_data.c` (a texture's name and mask, §4.1),
@@ -267,7 +267,7 @@ the `surf` code sits inside `#ifndef SINGLE_TARGET`, so that build has none.
   specular setting. `misc7.z` is the surface-map base,
   `RB_MaterialCount()`. `.w` is DOOM-0598's HD mip bias (amended 2026-12-12). Both places `renderer.md` names are
   updated: the `PC` struct comment and the lane table.
-- **Rasterised view:** `ShadowUbo` gains a `uvec4 flags` after `lightVP`.
+- **Rasterised view:** `SceneUbo` gains a `uvec4 flags` after `lightVP`.
   Today the buffer is written only while the flashlight is on. `flags` is
   written every frame, whatever the flashlight does.
   `flags.x` is the setting, 0 also when §4.2 skipped the maps. `flags.y` is
@@ -321,7 +321,7 @@ the `surf` code sits inside `#ifndef SINGLE_TARGET`, so that build has none.
 - **Images.** `materialTex[]` grows by numWall + numFlat images.
 - **Config.** One new key, `surface_detail` (§4.5).
 - **Push constants.** The traced block grows by 16 bytes to 256, the limit
-  `renderer.md` names. `ShadowUbo` grows by 16 bytes.
+  `renderer.md` names. `SceneUbo` grows by 16 bytes.
 - No new file format, save-game field, command-line flag or dependency.
 
 ## 6. Performance budget
@@ -439,7 +439,7 @@ of STONE2 walls and FLOOR5_2 floor leading to the REDWALL1 cross
   *Breaks when:* the change reaches the software renderer.
 
 - **INV-10** — The push-lane and setting values agree in C and GLSL: the
-  `misc7` and `ShadowUbo.flags` layouts, and `surface_detail`'s on value.
+  `misc7` and `SceneUbo.flags` layouts, and `surface_detail`'s on value.
   *Test:* `tests/shader_mirror_test.cpp` gains the pairs, scraped by name.
   *Breaks when:* one side moves a field alone.
 
@@ -505,7 +505,7 @@ Each scrape is run once against a mutated shader to see it fail. Rebuild with
 - `shaders/formulas/README.md` — a line for the new include.
 - `CHANGELOG.md` — an Added entry when this ships.
 - `docs/specs/DOOM-0103-specular-lobe.md` — reads `surfRoughness` and the
-  reserved `misc7.y` and `ShadowUbo.flags.y`.
+  reserved `misc7.y` and `SceneUbo.flags.y`.
 
 ## 13. Cold-eyes loop log
 

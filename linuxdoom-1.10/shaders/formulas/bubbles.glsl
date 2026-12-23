@@ -26,6 +26,8 @@ const vec3  kBubblePale   = vec3(0.85, 0.92, 1.0);
 const float kBubbleGlowLo = 0.02;   // the glow map's brightest channel, linear: below this is
 const float kBubbleGlowHi = 0.10;   // glass or wax, above it liquid
 
+// [0, 1], and 1.0 is possible: a state near 2^32 rounds up, which rnd() in pt_common.glsl
+// avoids. Harmless here, where every use stays inside its cell or only compares.
 float bubbleRand(uvec3 c, uint salt)
 {
     return float(pcgHash(c.x ^ pcgHash(c.y ^ pcgHash(c.z ^ salt)))) / 4294967295.0;

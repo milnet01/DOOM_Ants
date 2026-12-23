@@ -435,7 +435,7 @@ const uint kMaxPrimaryCandidates = 256u;
 // the only NON-opaque geometry, so every triangle candidate the trace yields is a
 // sprite: sample its texel at the candidate's barycentric UV and report whether the
 // ray should commit here. Mirrors the raster sprite alpha-test (mesh.frag) and the
-// world decode (same 18-float rb_vertex_t layout; UV at [6,7], material id at [8]).
+// world decode (same rb_vertex_t layout, read through the VERT_* offsets).
 // DOOM-0508: seeThrough is the ray already bent by a Spectre, which goes on through any
 // partly invisible Thing rather than meeting it again. So a second Spectre behind the
 // first is not drawn: the bent ray skips every Spectre, not only the one it met.
@@ -469,12 +469,6 @@ bool spriteCandidateOpaque(rayQueryEXT rq, bool seeThrough)
 // material by texnum direct (world walls, no atlas offset), matching the mode-3/4/6
 // decode. Only the primary ray sees this; shadow/NEE/muzzle/flashlight/bake rays force
 // gl_RayFlagsOpaqueEXT and treat the grate as solid.
-// DOOM-0267: bits that are NOT a sidedef face. Mirrors r_mesh.h -- FLAT 0x1,
-// SPRITE 0x4, PSPRITE 0x8, SKY 0x10, SKYDOME 0x40, BLOB 0x80. MASKED (0x2) is
-// deliberately NOT here: a two-sided midtexture is per-sidedef in DOOM, so it is a
-// one-sided face too (see mesh.frag for the E1M1 line-458 case this fixes).
-const int FLAG_NOT_SIDEDEF = 0x1 | 0x4 | 0x8 | 0x10 | 0x40 | 0x80;
-
 bool worldCandidateOpaque(rayQueryEXT rq)
 {
     int  prim  = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
@@ -485,9 +479,11 @@ bool worldCandidateOpaque(rayQueryEXT rq)
     // the primary ray reaches this function -- shadow/NEE/muzzle/flashlight/bake
     // rays force gl_RayFlagsOpaqueEXT and never call it -- so occlusion, GI and the
     // light transport are untouched and nothing can leak through a wall.
-    if ((flags & FLAG_NOT_SIDEDEF) == 0)
+    // A two-sided masked midtexture is per-sidedef in DOOM, so it counts as a face too
+    // (see mesh.frag for the E1M1 line-458 case this fixes).
+    if (meshSidedefFace(flags))
     {
-        vec3 wn = vec3(pc.verts.v[i0 + 3u], pc.verts.v[i0 + 4u], pc.verts.v[i0 + 5u]);
+        vec3 wn = vertNormal(pc.verts, i0, 0u);
         if (dot(wn, rayQueryGetWorldRayDirectionEXT(rq)) > 0.0) return false;
     }
     if ((flags & FLAG_MASKED) == 0) return true;     // opaque wall/flat: commit
@@ -983,29 +979,20 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
     // the raw phase would dim the fog 12.6x (measurements: docs/history/pathtrace-measurements.md).
     float sunGain    = sunPhaseGain(rd);
 
-    // DOOM-0011 L4: the area profiles (spec §4.5). Two of them add fog of their own on
-    // top of the sky-sourced haze, and each tints the medium:
-    //   goo  -- this pixel's PRIMARY HIT is nukage. A declared relaxation of "density at
-    //           a point cannot depend on what the ray hits" (§4.1): the room reads
-    //           goo-foggy when you are looking at or across the goo, and is blind to goo
-    //           behind you. Every pixel of a goo room keys the same way -- walls, floor
-    //           and pool are all inside it -- so the error only shows as a doorway edge.
-    //   hell -- a per-LEVEL flag, so a frame constant, not hit-keyed at all. Its density
-    //           is computed CPU-side (r_backend.c) and rides misc6.w.
-    // Both are hoisted OUT of the march: one is per-pixel and one is per-frame, so
-    // evaluating them per sample would buy nothing and cost a branch 24 times over.
-    //
-    // Densities ADD (below), but only the hell profile tints: goo adds density alone (the
-    // DOOM-0330 note below), so a goo room on a hell level takes both densities and
-    // kHellTint's colour. The colour dial is kHellTint (spec Q7/Q20).
+    // DOOM-0011 L4: the area profiles (spec §4.5). Each adds fog on top of the sky's haze.
+    // goo is keyed on this pixel's PRIMARY HIT being nukage: a declared relaxation of
+    // "density cannot depend on what the ray hits" (§4.1), so the room reads goo-foggy when
+    // you look at or across the goo. hell is a per-level frame constant, computed CPU-side
+    // (r_backend.c) into misc6.w. Both are settled before the march: neither varies along it.
+    // Densities add, but only hell tints (kHellTint): a goo room on a hell level takes both
+    // densities and that colour.
     float haze       = uintBitsToFloat(pc.misc6.w);   // hell profile; exactly 0 elsewhere
     vec3  mediumTint = vec3(1.0);                      // clear profile: EXACTLY 1, so the
                                                        // no-profile frame stays bit-identical
     float areaMult   = 0.0;                            // clear = 0, goo = 1.0 (spec §4.5)
-    // DOOM-0330: the goo profile keeps its density but not its tint. Keyed on the primary hit,
-    // the tint turned a pool's whole march green, so the pool faded into green rather than
-    // grey. Do not re-add kGooTint here: it returns as a property of the air, a per-cell
-    // goo grid sampled per march sample (A/B figures: docs/history/pathtrace-measurements.md).
+    // DOOM-0330: goo adds density and no tint. Keyed on the primary hit, a tint turned the
+    // pool's whole march green; kGooTint returns only as a property of the air, sampled per
+    // march sample (docs/history/pathtrace-measurements.md).
     if ((h.ctrlFlags & LIQUID_NUKAGE) != 0u) {
         areaMult = 1.0;                                // MatCtrl bit, NOT h.matFlags
     }
@@ -1017,22 +1004,21 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
 
     // DOOM-0011 L3: the cloud's ground height is chosen per SAMPLE POSITION, never from the
     // primary hit, since the air at a point cannot depend on what the ray hits:
-    //   - open sky  -> pc.fogFloorZ, one altitude for the whole level (RB_BuildLevelMesh:
-    //                  the lowest floor under open sky).
-    //   - roofed air -> the floor under the CAMERA, a per-frame constant; one global altitude
-    //                  would be wrong indoors, where rooms sit far above and below the ground.
-    // The defect this replaced: docs/history/pathtrace-measurements.md.
+    //   - open sky  -> pc.fogFloorZ, one altitude for the whole level (the lowest floor
+    //                  under open sky, RB_BuildLevelMesh).
+    //   - roofed air -> the floor under the CAMERA; one global altitude would be wrong
+    //                  indoors, where rooms sit far above and below the ground.
+    // (docs/history/pathtrace-measurements.md)
     float outdoorBase = uintBitsToFloat(pc.fogFloorZ);
     float indoorBase  = ro.z - kEyeAboveFloor;
 
     // DOOM-0011 Q26: the march is NOT uniform. Sample i sits at t = tMax * s^2 with
-    // s = (i + jitter)/N, bunching the samples near the camera where the floor layer lives, and
-    // carries the Jacobian dt = 2 * tMax * s / N. Drop the Jacobian and the whole fog silently
-    // rescales. Error figures: docs/history/pathtrace-measurements.md.
+    // s = (i + jitter)/N, bunching samples near the camera where the floor layer lives, and
+    // carries the Jacobian dt = 2 * tMax * s / N; without it the whole fog silently rescales
+    // (docs/history/pathtrace-measurements.md).
     //
-    // DOOM-0295: the torch term (L3) is the one part of the loop NOT evaluated per sample.
-    // It is computed once per PAIR of samples and spent on both -- see the `i & 1` block
-    // below -- so this carries it across the odd sample.
+    // DOOM-0295: the torch term (L3) is computed once per PAIR of samples and spent on both
+    // (the `i & 1` block below), so this carries it across the odd sample.
     vec3 torchPair = vec3(0.0);
     vec3 wispO1, wispO2;
     wispOffsets(rippleTime(), wispO1, wispO2);
@@ -1041,149 +1027,97 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
         float t     = tMax * s * s;
         float dt    = 2.0 * tMax * s * invN;
         vec3  p     = ro + rd * t;
-        // §4.3a open-sky exposure standard. Both facts this sample needs -- IS there sky
-        // above it, and how far is it from outdoor air -- ride the seep field: ONE bilinear
-        // tap, no rays (DOOM-0276; vanilla DOOM is flat-mapped, so "sky above" is a function
-        // of XY). The roofline follows the 64-unit grid, within half a cell of the wall.
-        //
-        // The mask MUST be its own channel. `d == 0` does mean outdoor, but a ROOFED cell
-        // one step inside a doorway also carries a near-zero `d` (the portal it walks to
-        // is seeded at zero), so any `d < eps` test would put the full outdoor bank inside
-        // the first room behind every door.
-        //
-        // The local is `fld`, not `seep`, which would shadow the SeepXform block (DOOM-0289).
-        // Cost history: docs/history/pathtrace-measurements.md.
+        // §4.3a open-sky exposure. Is there sky above this sample, and how far is it from
+        // outdoor air: both ride the seep field, one bilinear tap and no rays (DOOM-0276; DOOM
+        // is flat-mapped, so "sky above" is a function of XY, and the roofline follows the
+        // 64-unit grid). The sky mask must be its own channel: a roofed cell just inside a
+        // doorway also has d near 0, so a test on d would put the outdoor bank behind every door.
+        // `fld`, not `seep`, which is the SeepXform block. (docs/history/pathtrace-measurements.md)
         vec4  fld     = texture(uSeepField, worldToSeepUV(p.xy));
         bool  openSky = fld.g > 0.5;
-        // DOOM-0011 L1d: the open-sky branch is still exactly 1.0 -- only roofed air
-        // changes. Instead of the flat kIndoorFogScale floor, roofed air is graded by
-        // how far it sits from outdoor air THROUGH OPEN SPACE, so mist drifts in at a
-        // doorway and thins as you go deeper, while a sealed room that merely shares a
-        // wall with the courtyard reads dMax and so stays at exactly the old floor
-        // (INV-12).
-        //
-        // DOOM-0292 hoisted the grade itself out of the density line: it now has a SECOND
-        // consumer (the ambient sky share, below), and evaluating the same exp() at two
-        // sites is how the two silently drift apart under a later edit. 1 right at an
-        // opening, 0 deep inside, and exactly 1 under open sky so both consumers reduce to
-        // their outdoor form by construction.
+        // DOOM-0011 L1d: open sky is exactly 1. Roofed air is graded by how far it sits from
+        // outdoor air through OPEN space, so mist drifts in at a doorway and thins deeper in,
+        // while a sealed room that only shares a wall with the courtyard reads dMax and stays at
+        // kIndoorFogScale (INV-12).
+        // DOOM-0292: the grade is computed once here because the ambient sky share below uses
+        // it too.
         float seepT       = openSky ? 1.0 : exp(-fld.r / kSeepFalloff);
         float skyExposure = openSky ? 1.0 : mix(kIndoorFogScale, kSeepMax, seepT);
-        // Outdoor air is a tall bank on the level's fog altitude; roofed air keeps the
-        // shallow knee-height cloud. Both references are per-frame constants, so `sigma`
-        // is a function of `p` alone -- see fogDensity()'s contract.
-        // The bank's height follows the seep grade too. A step here cut the fog off in a
-        // straight wall under every roof edge, because density at eye height differs about
-        // sevenfold between the two heights. Graded, the bank spreads under the roof and
-        // settles to the shallow cloud deep inside; a sealed room reads dMax, so seepT is
-        // about 0 and it keeps that cloud (INV-12). Squared so the height falls twice as
-        // fast as the density's own grade: with plain seepT a whole roofed room next to
-        // an opening washed out.
+        // Outdoor air is a tall bank on the level's fog altitude; roofed air keeps the shallow
+        // knee-height cloud. Both references are per-frame constants, so `sigma` is a function
+        // of `p` alone -- see fogDensity()'s contract.
+        // The bank's height follows the seep grade too: a step would cut the fog off in a
+        // straight wall under every roof edge. Squared, so the height falls twice as fast as
+        // the density's grade, or a roofed room next to an opening washes out. A sealed room
+        // keeps the shallow cloud (INV-12).
         float bankT = seepT * seepT;
         float baseZ = mix(indoorBase,     outdoorBase,    bankT);
         float poolH = mix(kFogIndoorPool, kFogPoolHeight, bankT);
-        // DOOM-0011 L1e (§4.3c): the floor layer is a SECOND addend, and it sits on the
-        // skyExposure-gated side with the aerial term (INV-9). That is what makes "thicker
-        // outside" free -- no second up-ray, no fourth constant -- and it keeps roofed air on
-        // the seep grade: a sealed room gets kIndoorFogScale (5%) of the bank, not a bank at
-        // your feet.
-        // DOOM-0011 L1c: the billows MULTIPLY the whole medium -- aerial layer and floor
-        // layer alike -- reusing DOOM-0183's ripple clock as the drift time, so no new push
-        // lane (INV-5). Multiplicative is what makes kWispAmp = 0 the exact identity (INV-11).
-        // DOOM-0011 L4: the profile sum is a THIRD addend and it sits OUTSIDE the
-        // skyExposure gate (INV-9). Goo rooms and hell interiors are roofed, so gating it
-        // would drive them to kIndoorFogScale (5%) and silently cancel the feature -- the
-        // play-test would still pass weakly, as a thin tint, which is why this is a
-        // code-level rule and not something to eyeball. `strength` is distributed onto the
-        // new term rather than factored out, so every existing operation keeps its shipped
-        // ORDER and a frame with no profile in view is bit-identical, not merely equal
-        // (x + 0.0 == x exactly, and sigma is always finite and non-negative).
+        // DOOM-0011 L1e/L1c/L4 (§4.3c): what adds and what multiplies.
+        //   - The floor layer adds to the aerial layer, both gated by skyExposure (INV-9): that
+        //     makes the fog thicker outside and keeps roofed air on the seep grade.
+        //   - The wisps MULTIPLY the whole medium, so kWispAmp = 0 is the exact identity
+        //     (INV-11). Their drift time is the ripple clock, so no push lane (INV-5).
+        //   - The area profile adds OUTSIDE the skyExposure gate: goo and hell rooms are roofed,
+        //     and gating it would leave a thin tint that a play-test can pass (INV-9).
+        // `strength` is distributed onto each term, not factored out, so a frame with no
+        // profile in view is bit-identical (x + 0.0 == x).
         float sigma = ( (fogDensity(p, baseZ, poolH) + floorFogDensity(p, baseZ, t))
                           * strength * skyExposure
                         + areaSigma * strength )
                       * wisp(p, wispO1, wispO2);
-        // DOOM-0011 L2: the sky term gains a DIRECTION. Whether the sun reaches this
-        // sample decides whether it gets the directional share on top of the ambient; the
-        // two shares sum to 1, so this REPLACES L1's flat ambient (spec §4.4(a) -- adding
-        // a second full-strength term would in-scatter the sky twice) while still leaving
-        // shadowed air lit, which is what an overcast sky does. See kSkyAmbientFrac.
-        // L3 adds torch contributions to Ls here.
+        // DOOM-0011 L2: the sky term has a direction. A sample the sun reaches gets the
+        // directional share on top of the ambient one; the two sum to 1 (spec §4.4(a), see
+        // kSkyAmbientFrac), so shadowed air stays lit, as under an overcast sky.
         //
-        // DOOM-0289: visibility is the clearance INTERVAL baked at level load (spec §4.4,
-        // INV-13), read from the same tap as openSky -- an interval because roofed air
-        // inside a doorway clears the wall ahead but meets the ceiling above.
-        //
-        // The `|| openSky` is NOT slack. zHi is clamped at build time to the cell's own
-        // ceiling to keep the field's dynamic range bounded, and in an OPEN-SKY cell that
-        // ceiling is a sky plane, not a barrier -- a ray toward a distant wall passes
-        // hundreds of units above a courtyard's sky flat. Without this term every such
-        // sample fails the test and a horizontal seam appears across outdoor fog at the
-        // sky-plane height.
+        // DOOM-0289: sun visibility is the clearance INTERVAL baked at level load (spec §4.4,
+        // INV-13), from the same tap as openSky: an interval, because roofed air in a doorway
+        // clears the wall ahead but meets the ceiling above. `|| openSky` is needed: zHi is
+        // clamped to the cell's ceiling, which under open sky is no barrier, and without it a
+        // seam crosses outdoor fog at the sky-plane height.
         bool  sunSeen = (p.z >= fld.b) && (p.z <= fld.a || openSky);
         float sunLit  = (skyExists && kSkyAmbientFrac < 1.0 && sunSeen) ? sunGain : 0.0;
-        // DOOM-0536: sunlit air lights the air beside it, and a single-scatter march has no
-        // such path. Without this the fog stops at a bright straight edge under a roof
-        // line, however thick the roofed air is. Open sky is untouched, and a sealed room
-        // reads dMax, so its spill is about zero (INV-12).
-        // DOOM-0651: with only sourced light, the sky reaches roofed air only as far as the
-        // air can SEE outdoors. seepT follows open space round corners, so on its own it
-        // lit a corridor that bends away from every door. The default look keeps seepT
-        // alone until DOOM-0642's B7 (its INV-6: no stage darkens the default look).
+        // DOOM-0536: sunlit air lights the air beside it, which a single-scatter march cannot,
+        // so without this the fog ends in a bright straight edge under a roof line. Open sky is
+        // untouched, and a sealed room's spill is about zero (INV-12).
+        // DOOM-0651: with only sourced light, the sky reaches roofed air only as far as that air
+        // can SEE outdoors; seepT alone follows open space round corners and lit a corridor that
+        // bends away from every door. The default look keeps seepT alone until DOOM-0642's B7
+        // (its INV-6: no stage darkens the default look).
         float skyT = (sourcedLightOnly() && !openSky)
                    ? seepT * texture(uSkyVis, worldToSeepUV(p.xy)).r : seepT;
         if (skyExists && kSkyAmbientFrac < 1.0 && !openSky)
             sunLit = max(sunLit, sunGain * kSunSpill * skyT * skyT);
-        // DOOM-0292: the AMBIENT share is gated on sky exposure as well. Both shares are
-        // the sky's light, so both must ask whether this air can see any -- the difference
-        // is only in what "see" means. The directional share asks a geometric question and
-        // DOOM-0289's interval answers it exactly; the ambient share is a dome, reaching
-        // air the sun misses, so its question is one of degree and the seep grade is the
-        // right answer: full under open sky, most of it in a doorway, a floor deep inside.
-        //
-        // `sunLit` is deliberately NOT scaled by skyLight. If the interval says the sun
-        // reaches this sample then it reaches it -- a shaft through a roof light is bright
-        // BECAUSE the room around it is not, and dimming the beam with the room would
-        // destroy exactly the contrast L2 exists to produce.
-        // DOOM-0650: kIndoorSkyLight lights sealed air that sees no sky, so it is light
-        // with no source and goes with the sector light under sourcedLightOnly().
+        // DOOM-0292: the ambient share is gated on sky exposure too. The directional share asks
+        // whether the sun reaches this air (DOOM-0289's interval); the ambient share is a dome
+        // that also reaches air the sun misses, so it follows the seep grade.
+        // `sunLit` is not scaled by skyLight: a shaft through a roof light is bright because the
+        // room around it is not.
+        // DOOM-0650: kIndoorSkyLight lights sealed air that sees no sky, so it has no source and
+        // is dropped under sourcedLightOnly().
         float skyLight = mix(sourcedLightOnly() ? 0.0 : kIndoorSkyLight, 1.0, skyT);
-        // DOOM-0011 L4: mediumTint multiplies the SKY term only -- colour = light x medium
-        // -- and it covers BOTH sky shares, so a shadowed hell interior tints the same as a
-        // sunlit one, which is what a coloured medium does. Before kSkyShaftStrength, so
-        // hue and brightness stay independently tunable (DOOM-0310 §4.6). The torch addend
-        // below is deliberately NOT tinted (user, 2026-08-03): a flame keeps its emitter's
-        // own Le and reads warm THROUGH green air, and the room's colour comes from the fog
-        // around it rather than from the shaft.
+        // DOOM-0011 L4: mediumTint colours BOTH sky shares and only them (DOOM-0310 §4.6). The
+        // torches below are not tinted (user, 2026-08-03): a flame keeps its own Le and reads
+        // warm through coloured air. kSkyShaftStrength stays outside, so hue and brightness
+        // tune apart.
         vec3  Ls    = kFogColor * mediumTint * kSkyShaftStrength
                     * (kSkyAmbientFrac * skyLight + (1.0 - kSkyAmbientFrac) * sunLit);
-        // DOOM-0011 L3: the torches. A plain ADDEND, with no indoor weighting of any kind
-        // -- see kFogLightsPerCell on why the "faint outdoors, strong indoors" the user
-        // asked for is a consequence of this line being an addition rather than a curve
-        // written into it. Unlike the sky term this one is NOT tinted by kFogColor: a
-        // torch has its own colour (the emitter's Le) and painting it near-white would
-        // throw that away.
+        // DOOM-0011 L3: the torches, a plain addend: no indoor weighting (see
+        // kFogLightsPerCell) and no kFogColor tint, since a torch has its own colour (Le).
         //
         // DOOM-0295: evaluated once per PAIR of samples, at the pair's MIDPOINT, and spent on
-        // both: its cost is plain issue cost, so paying it fewer times is the only lever.
-        // Halving the rate is safe for this term alone: it is the SMOOTH one (a windowed
-        // inverse square capped by kTorchSoftR2), while the density it multiplies carries
-        // every sharp feature and still gets every sample.
-        //
-        // MIDPOINT, not the pair's first sample: holding the even sample's value would shift
-        // every torch shaft half a step toward the camera. The midpoint rule is second order
-        // in s; the index-space midpoint (i + 0.5), not the midpoint in t, because the
-        // quadrature lives in s and the Jacobian above converts it. Measurements and the
-        // full argument: docs/history/pathtrace-measurements.md.
+        // both, to halve its cost. Safe for this term alone: it is the smooth one, while the
+        // density it multiplies still gets every sample. The first sample's value instead would
+        // shift every torch shaft toward the camera. The midpoint is in index space (i + 0.5),
+        // not in t, because the quadrature lives in s (docs/history/pathtrace-measurements.md).
         if ((i & 1) == 0) {
-            // The +0.5 is the pair's midpoint. On an ODD kFogSteps the final even index has no
-            // partner, and offsetting it would sample half a step PAST tMax. It evaluates at itself instead,
-            // so this stays correct for any kFogSteps rather than depending on a comment.
+            // The +0.5 is the pair's midpoint. On an odd kFogSteps the last even index has no
+            // partner, and offsetting it would sample past tMax, so it evaluates at itself.
             float sMid = (float(i) + (i + 1 < kFogSteps ? 0.5 : 0.0) + jitter) * invN;
             torchPair  = torchInscatter(ro + rd * (tMax * sMid * sMid), rd);
         }
-        // Spent on both samples of the pair -- except where `trans` breaks out below on an even
-        // i, which spends that last midpoint once. Harmless by construction: the break fires
-        // only once transmittance is under 0.003, so the sample it truncates is worth ~0.3%.
+        // Where `trans` breaks out below on an even i, the midpoint is spent once; by then the
+        // sample it cuts is worth almost nothing.
         Ls += torchPair;
         inscatter += trans * sigma * Ls * dt;
         trans     *= exp(-sigma * dt);
@@ -1554,6 +1488,112 @@ void verifyAccumulate(rayQueryEXT rq, Verts vb, uint i0, bool isSprite, vec2 hit
     imageStore(accumImg, ivec2(px), prev + vec4(sum, float(spp)));
 }
 
+// Mode 6's primary hit: the denoise feed (build step 6a). Writes the G-buffer only, never
+// outImg. Same shading as mode 4 but DEMODULATED: albedo is factored out (stored separately so the spatial filter never
+// blurs texture detail) and self-emission is excluded (re-added crisp in
+// the composite). Writes the SVGF G-buffer instead of a display pixel.
+// HD emissive is NOT added here; the composite keeps DOOM's per-material
+// fullbright emission (see hdEmissive).
+void shadeFeed(rayQueryEXT rq, Verts vb, uint i0, int prim, bool isSprite, vec2 hitUV, vec3 n,
+               vec3 p0, vec3 p1, vec3 p2, vec2 uv0, vec2 uv1, vec2 uv2,
+               vec3 origin, vec3 dir, vec3 eye, float spectreTint, float spectreT, uvec2 px)
+{
+    PrimaryHit h = primaryHitSurface(vb, i0, isSprite, hitUV, n, p0, p1, p2,
+                                     uv0, uv1, uv2, origin, dir,
+                                     rayQueryGetIntersectionTEXT(rq, true));
+    h.albedo *= spectreTint;   // DOOM-0508
+
+    // build step 6c (half-resolution lighting): the G-buffer (position /
+    // normal / albedo) is written at FULL resolution for EVERY pixel — it
+    // carries the sharp edges the denoiser upsample and demodulation lean on.
+    // The expensive part — the live direct/NEE shadow rays + the muzzle-flash
+    // shadow ray — is the half-res lever: only the even/even pixel of each 2x2
+    // block casts it. The other three pixels are reconstructed in the temporal
+    // pass from these grid samples, guided by this full-res G-buffer. gillum.a
+    // flags a real sample (1) vs a pixel to reconstruct (0).
+    uint par = pc.misc3.w;
+    imageStore(gpos[par],  ivec2(px), vec4(h.hitP, float(h.id)));
+    // DOOM-0302: galbedo.a carries the full emission WEIGHT, not a 0/1 enable
+    // -- the enable times the per-texel mask. The mask used to be recomputed in
+    // svgf_composite.comp from this same albedo, which meant two shaders had to
+    // keep one smoothstep in step; it also put the decision where the material
+    // flags are NOT visible, so a liquid could not be excepted. Deciding it here
+    // makes that impossible to get wrong, and the composite hands it to
+    // shownEmission, sign and all (DOOM-0511).
+    imageStore(galbedo,    ivec2(px), vec4(h.albedo, h.addEmis ? h.emisW : 0.0));
+    // DOOM-0597: every pixel traces NEE, for its own highlight. A highlight
+    // hangs on the normal-map texel under the pixel, so one shared per 2x2 block
+    // jumped as the TAAU jitter moved the grid sample to another texel: far
+    // floors shimmered at render scale 50 (2026-11-11). The matte light still
+    // comes from the grid pixel alone (gillum.a), since per-pixel matte noise
+    // doubled close flicker; the other three pixels' matte sum is discarded, so
+    // they skip the matte-only terms (DOOM-0678, primaryHitAddTerms' matte).
+    const bool gridPx = ((px.x | px.y) & 1u) == 0u;
+
+    // DOOM-0011 L1: half-res fog march, one sample per 2x2 grid block, at the
+    // grid pixel. rb_fog-gated (INV-8); when off, store the neutral no-fog value
+    // so the composite fetch is a byte-identical no-op.
+    if (!gridPx) {
+        // the grid pixel marches this block's fog texel
+    } else if (pc.misc6.z != 0u) {
+        FogHit fh = FogHit(h.hitP, n, uint(h.flags), h.mc.flags);
+        vec4 fog = marchFog(eye, dir, h.tHit + spectreT, fh);
+        imageStore(fogImg, ivec2(px) / 2, fog);
+    } else {
+        imageStore(fogImg, ivec2(px) / 2, vec4(0.0, 0.0, 0.0, 1.0));
+    }
+
+    // Direct NEE with albedo 1 + no emission -> the pure incident/PI direct
+    // irradiance; baked GI irradiance is already albedo-free; the muzzle
+    // flash term likewise without albedo. albedo/emission ride separately.
+    // DOOM-0517: the direct terms take 1 - metal in place of 1, so a metal's
+    // direct light is all specular; its GI keeps full weight.
+    // Seed folds in the frame counter (misc3.x) so each frame is an
+    // INDEPENDENT sample -> temporal accumulation converges and the SVGF
+    // variance estimate is non-zero (a frozen seed defeats the denoiser).
+    uint seed  = pixelSeed(px, pc.misc3.x);
+    // Lighting uses the normal-mapped, rippled shading normal; the G-buffer normal
+    // (gnorm.xyz) stays GEOMETRIC (the SVGF edge-stopping wants low-frequency normals, not
+    // the high-frequency map detail, or it treats bumps as edges and under-denoises),
+    // and gpos stored the TRUE hitP, so only the shadow rays use the lifted point.
+    SpecIn sp = primarySpecIn(h, dir, n);
+    // With the lobe off there is no highlight to trace, so the other three
+    // pixels skip NEE as they did before DOOM-0597. DOOM-0678: and the shading
+    // normal too: gnorm.w stores no tilt, which only the highlight's filter reads.
+    if (!gridPx && !specOn(sp.setting, sp.ctrlFlags)) {
+        imageStore(gnorm[par], ivec2(px), vec4(n, 0.0));
+        imageStore(gillum, ivec2(px), vec4(0.0));
+        imageStore(gspec,  ivec2(px), vec4(vec3(0.0), sp.rough));
+        return;
+    }
+    PrimaryLight s = primaryHitLighting(h, isSprite, prim, n);
+    {   // DOOM-0603: gnorm.xyz stays geometric; gnorm.w carries the shading normal's
+        // tilt in n's tangent plane, 5 bits a component (exact in fp16), plus 1 so
+        // 0 means "no tilt stored". Only the specular filter's bump stop reads it.
+        vec3 t0 = stableTangent(n);
+        vec3 b0 = cross(n, t0);
+        vec2 d  = clamp(vec2(dot(s.shadeN, t0), dot(s.shadeN, b0)), -0.5, 0.5);
+        vec2 qd = floor((d + 0.5) * 31.0 + 0.5);
+        imageStore(gnorm[par], ivec2(px), vec4(n, qd.x * 32.0 + qd.y + 1.0));
+    }
+    vec3 spec;
+    vec3 illum = shadeSurface(s.shadeP, s.shadeN, vec3(sp.diffW), h.id, pc.misc2.x, pc.misc4.y,
+                              pc.emit, pc.matEmis, NEE_SAMPLES, false,
+                              1.0,   // addEmission is false here: the composite
+                                     // re-adds emission from galbedo.a instead
+                              s.hitSec, pc.misc4.z, pc.emitSec, pc.reject,
+                              NeeLists(seep.neeAddr), neeCellAt(s.shadeP), sp.v, sp.rough, sp.f0, sp.setting, sp.ctrlFlags, spec, seed);
+    // Demodulated: the composite re-applies albedo, so modAlbedo is vec3(1.0).
+    illum = primaryHitAddTerms(illum, h, s, n, vb.v[i0 + VERT_LIGHT], vec3(1.0), sp, gridPx, spec);
+
+    if (any(isnan(illum)) || any(isinf(illum))) illum = vec3(0.0);
+    imageStore(gillum, ivec2(px), vec4(illum, gridPx ? 1.0 : 0.0));
+    // DOOM-0103: the specular sum, never divided by albedo (INV-3). DOOM-0565: .a
+    // carries the lobe's roughness, which sets how long its history may run.
+    if (any(isnan(spec)) || any(isinf(spec))) spec = vec3(0.0);
+    imageStore(gspec, ivec2(px), vec4(spec, sp.rough));
+}
+
 void main()
 {
     const uvec2 px = gl_GlobalInvocationID.xy;
@@ -1598,8 +1638,7 @@ void main()
         {
             spectreT = rayQueryGetIntersectionTEXT(rq, true);
             const vec3 sp = origin + dir * spectreT;
-            const vec3 sn = normalize(vec3(pc.spriteVerts.v[si0 + 3u], pc.spriteVerts.v[si0 + 4u],
-                                           pc.spriteVerts.v[si0 + 5u]));
+            const vec3 sn = normalize(vertNormal(pc.spriteVerts, si0, 0u));
             const vec2 wave = vec2(dot(sp.xy, vec2(-sn.y, sn.x)), sp.z) * kSpectreWaveScale;
             origin = sp;
             dir = normalize(dir + kSpectreBend * (rippleNormal(sn, wave, rippleTime() * kSpectreWaveSpeed) - sn));
@@ -1631,7 +1670,7 @@ void main()
         // normal). Non-indexed soup, so vertex 0 of triangle p is at p*3.
         const int  prim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
         const uint i0   = uint(prim) * 3u * VERT_FLOATS;
-        vec3 n = vec3(vb.v[i0 + 3u], vb.v[i0 + 4u], vb.v[i0 + 5u]);
+        vec3 n = vertNormal(vb, i0, 0u);
         n = normalize(n);
         if (dot(n, dir) > 0.0) n = -n;             // face the viewer
 
@@ -1640,28 +1679,28 @@ void main()
         // surface's UVs VARY per vertex — sampling only vertex 0's UV for the whole
         // triangle (as the normal is shared) paints each face a single flat colour
         // (no texture). The rasteriser interpolates UVs for free; the tracer must do
-        // it explicitly from the hit barycentrics. 18 floats/vertex, UV at [6,7].
+        // it explicitly from the hit barycentrics.
         vec2 bc = rayQueryGetIntersectionBarycentricsEXT(rq, true);
-        vec2 uv0 = vec2(vb.v[i0 +  6u], vb.v[i0 +  7u]);
-        vec2 uv1 = vec2(vb.v[i0 + 24u], vb.v[i0 + 25u]);
-        vec2 uv2 = vec2(vb.v[i0 + 42u], vb.v[i0 + 43u]);
+        vec2 uv0 = vertUV(vb, i0, 0u);
+        vec2 uv1 = vertUV(vb, i0, 1u);
+        vec2 uv2 = vertUV(vb, i0, 2u);
         vec2 hitUV = (1.0 - bc.x - bc.y) * uv0 + bc.x * uv1 + bc.y * uv2;
 
         // DOOM-0539: a model is smooth, so its normal varies across the triangle as the
         // rasterised view's does. Not turned to face the viewer: a shell's edge would flip.
         if (isSprite && (floatBitsToInt(vb.v[i0 + VERT_FLAGS]) & FLAG_MODEL) != 0)
-            n = normalize((1.0 - bc.x - bc.y) * vec3(vb.v[i0 +  3u], vb.v[i0 +  4u], vb.v[i0 +  5u])
-                        +          bc.x        * vec3(vb.v[i0 + 21u], vb.v[i0 + 22u], vb.v[i0 + 23u])
-                        +          bc.y        * vec3(vb.v[i0 + 39u], vb.v[i0 + 40u], vb.v[i0 + 41u]));
+            n = normalize((1.0 - bc.x - bc.y) * vertNormal(vb, i0, 0u)
+                        +          bc.x        * vertNormal(vb, i0, 1u)
+                        +          bc.y        * vertNormal(vb, i0, 2u));
 
         // DOOM-0042 (Task 11): the hit triangle's three world-space vertex positions, for
-        // the normal-map tangent frame (dP/dU, dP/dV) built in hdTangentFrame. Positions
-        // are floats [0,1,2] of each 18-float vertex. Unused in the mode variants that never
+        // the normal-map tangent frame (dP/dU, dP/dV) built in hdTangentFrame. Unused in
+        // the mode variants that never
         // shade an HD normal (2/3/5) — `mode` is a spec constant, so each pipeline is
         // specialised at creation and the driver dead-strips the branches it can't reach.
-        vec3 p0 = vec3(vb.v[i0 +  0u], vb.v[i0 +  1u], vb.v[i0 +  2u]);
-        vec3 p1 = vec3(vb.v[i0 + 18u], vb.v[i0 + 19u], vb.v[i0 + 20u]);
-        vec3 p2 = vec3(vb.v[i0 + 36u], vb.v[i0 + 37u], vb.v[i0 + 38u]);
+        vec3 p0 = vertPos(vb, i0, 0u);
+        vec3 p1 = vertPos(vb, i0, 1u);
+        vec3 p2 = vertPos(vb, i0, 2u);
 
         if (mode == 2u)
         {
@@ -1743,106 +1782,8 @@ void main()
         }
         else if (mode == 6u)
         {
-            // Denoise feed (build step 6a). Same shading as mode 4 but DEMODULATED:
-            // albedo is factored out (stored separately so the spatial filter never
-            // blurs texture detail) and self-emission is excluded (re-added crisp in
-            // the composite). Writes the SVGF G-buffer instead of a display pixel.
-            // HD emissive is NOT added here; the composite keeps DOOM's per-material
-            // fullbright emission (see hdEmissive).
-            PrimaryHit h = primaryHitSurface(vb, i0, isSprite, hitUV, n, p0, p1, p2,
-                                             uv0, uv1, uv2, origin, dir,
-                                             rayQueryGetIntersectionTEXT(rq, true));
-            h.albedo *= spectreTint;   // DOOM-0508
-
-            // build step 6c (half-resolution lighting): the G-buffer (position /
-            // normal / albedo) is written at FULL resolution for EVERY pixel — it
-            // carries the sharp edges the denoiser upsample and demodulation lean on.
-            // The expensive part — the live direct/NEE shadow rays + the muzzle-flash
-            // shadow ray — is the half-res lever: only the even/even pixel of each 2x2
-            // block casts it. The other three pixels are reconstructed in the temporal
-            // pass from these grid samples, guided by this full-res G-buffer. gillum.a
-            // flags a real sample (1) vs a pixel to reconstruct (0).
-            uint par = pc.misc3.w;
-            imageStore(gpos[par],  ivec2(px), vec4(h.hitP, float(h.id)));
-            // DOOM-0302: galbedo.a carries the full emission WEIGHT, not a 0/1 enable
-            // -- the enable times the per-texel mask. The mask used to be recomputed in
-            // svgf_composite.comp from this same albedo, which meant two shaders had to
-            // keep one smoothstep in step; it also put the decision where the material
-            // flags are NOT visible, so a liquid could not be excepted. Deciding it here
-            // makes that impossible to get wrong, and the composite hands it to
-            // shownEmission, sign and all (DOOM-0511).
-            imageStore(galbedo,    ivec2(px), vec4(h.albedo, h.addEmis ? h.emisW : 0.0));
-            // DOOM-0597: every pixel traces NEE, for its own highlight. A highlight
-            // hangs on the normal-map texel under the pixel, so one shared per 2x2 block
-            // jumped as the TAAU jitter moved the grid sample to another texel: far
-            // floors shimmered at render scale 50 (2026-11-11). The matte light still
-            // comes from the grid pixel alone (gillum.a), since per-pixel matte noise
-            // doubled close flicker; the other three pixels' matte sum is discarded, so
-            // they skip the matte-only terms (DOOM-0678, primaryHitAddTerms' matte).
-            const bool gridPx = ((px.x | px.y) & 1u) == 0u;
-
-            // DOOM-0011 L1: half-res fog march, one sample per 2x2 grid block, at the
-            // grid pixel. rb_fog-gated (INV-8); when off, store the neutral no-fog value
-            // so the composite fetch is a byte-identical no-op.
-            if (!gridPx) {
-                // the grid pixel marches this block's fog texel
-            } else if (pc.misc6.z != 0u) {
-                FogHit fh = FogHit(h.hitP, n, uint(h.flags), h.mc.flags);
-                vec4 fog = marchFog(eye, dir, h.tHit + spectreT, fh);
-                imageStore(fogImg, ivec2(px) / 2, fog);
-            } else {
-                imageStore(fogImg, ivec2(px) / 2, vec4(0.0, 0.0, 0.0, 1.0));
-            }
-
-            // Direct NEE with albedo 1 + no emission -> the pure incident/PI direct
-            // irradiance; baked GI irradiance is already albedo-free; the muzzle
-            // flash term likewise without albedo. albedo/emission ride separately.
-            // DOOM-0517: the direct terms take 1 - metal in place of 1, so a metal's
-            // direct light is all specular; its GI keeps full weight.
-            // Seed folds in the frame counter (misc3.x) so each frame is an
-            // INDEPENDENT sample -> temporal accumulation converges and the SVGF
-            // variance estimate is non-zero (a frozen seed defeats the denoiser).
-            uint seed  = pixelSeed(px, pc.misc3.x);
-            // Lighting uses the normal-mapped, rippled shading normal; the G-buffer normal
-            // (gnorm.xyz) stays GEOMETRIC (the SVGF edge-stopping wants low-frequency normals, not
-            // the high-frequency map detail, or it treats bumps as edges and under-denoises),
-            // and gpos stored the TRUE hitP, so only the shadow rays use the lifted point.
-            SpecIn sp = primarySpecIn(h, dir, n);
-            // With the lobe off there is no highlight to trace, so the other three
-            // pixels skip NEE as they did before DOOM-0597. DOOM-0678: and the shading
-            // normal too: gnorm.w stores no tilt, which only the highlight's filter reads.
-            if (!gridPx && !specOn(sp.setting, sp.ctrlFlags)) {
-                imageStore(gnorm[par], ivec2(px), vec4(n, 0.0));
-                imageStore(gillum, ivec2(px), vec4(0.0));
-                imageStore(gspec,  ivec2(px), vec4(vec3(0.0), sp.rough));
-                return;
-            }
-            PrimaryLight s = primaryHitLighting(h, isSprite, prim, n);
-            {   // DOOM-0603: gnorm.xyz stays geometric; gnorm.w carries the shading normal's
-                // tilt in n's tangent plane, 5 bits a component (exact in fp16), plus 1 so
-                // 0 means "no tilt stored". Only the specular filter's bump stop reads it.
-                vec3 t0 = stableTangent(n);
-                vec3 b0 = cross(n, t0);
-                vec2 d  = clamp(vec2(dot(s.shadeN, t0), dot(s.shadeN, b0)), -0.5, 0.5);
-                vec2 qd = floor((d + 0.5) * 31.0 + 0.5);
-                imageStore(gnorm[par], ivec2(px), vec4(n, qd.x * 32.0 + qd.y + 1.0));
-            }
-            vec3 spec;
-            vec3 illum = shadeSurface(s.shadeP, s.shadeN, vec3(sp.diffW), h.id, pc.misc2.x, pc.misc4.y,
-                                      pc.emit, pc.matEmis, NEE_SAMPLES, false,
-                                      1.0,   // addEmission is false here: the composite
-                                             // re-adds emission from galbedo.a instead
-                                      s.hitSec, pc.misc4.z, pc.emitSec, pc.reject,
-                                      NeeLists(seep.neeAddr), neeCellAt(s.shadeP), sp.v, sp.rough, sp.f0, sp.setting, sp.ctrlFlags, spec, seed);
-            // Demodulated: the composite re-applies albedo, so modAlbedo is vec3(1.0).
-            illum = primaryHitAddTerms(illum, h, s, n, vb.v[i0 + VERT_LIGHT], vec3(1.0), sp, gridPx, spec);
-
-            if (any(isnan(illum)) || any(isinf(illum))) illum = vec3(0.0);
-            imageStore(gillum, ivec2(px), vec4(illum, gridPx ? 1.0 : 0.0));
-            // DOOM-0103: the specular sum, never divided by albedo (INV-3). DOOM-0565: .a
-            // carries the lobe's roughness, which sets how long its history may run.
-            if (any(isnan(spec)) || any(isinf(spec))) spec = vec3(0.0);
-            imageStore(gspec, ivec2(px), vec4(spec, sp.rough));
+            shadeFeed(rq, vb, i0, prim, isSprite, hitUV, n, p0, p1, p2, uv0, uv1, uv2,
+                      origin, dir, eye, spectreTint, spectreT, px);
             return;                                 // feed writes the G-buffer only
         }
         else
