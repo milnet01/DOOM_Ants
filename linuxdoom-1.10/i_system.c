@@ -86,8 +86,21 @@ byte* I_ZoneBase (int*	size)
 
 
 // I_GetTime and I_GetTimeTics share this base, so a tic number from one and a
-// fraction from the other describe the same clock (DOOM-0359).
+// fraction from the other describe the same clock (DOOM-0359). I_GetTimeMS and
+// I_GetTimeUS each keep their own.
 static time_t	ticbasetime = 0;
+
+// The monotonic clock, with tv_sec counted from *base, which the first good
+// read sets. False, and *tp is not to be used, if the clock cannot be read.
+static boolean I_ReadClock (struct timespec* tp, time_t* base)
+{
+    if (clock_gettime(CLOCK_MONOTONIC, tp) != 0)
+	return false;
+    if (!*base)
+	*base = tp->tv_sec;
+    tp->tv_sec -= *base;
+    return true;
+}
 
 //
 // I_GetTime
@@ -106,14 +119,12 @@ int  I_GetTime (void)
     // what paces the whole game. CLOCK_MONOTONIC is mandatory on every platform
     // this builds for, so a failure is not a case to recover from; stop instead
     // of running on a garbage clock.
-    if (clock_gettime(CLOCK_MONOTONIC, &tp) != 0)
+    if (!I_ReadClock (&tp, &ticbasetime))
 	I_Error ("I_GetTime: CLOCK_MONOTONIC is unavailable");
-    if (!ticbasetime)
-	ticbasetime = tp.tv_sec;
     // DOOM-0350: the arithmetic lives in tic_time.h so it can be unit tested,
     // and is 64-bit there because `long` is 32 bits on Windows -- the overflow
     // that made this function step backwards, and hang a launch in the melt.
-    newtics = I_TicsFrom (tp.tv_sec - ticbasetime, tp.tv_nsec, TICRATE);
+    newtics = I_TicsFrom (tp.tv_sec, tp.tv_nsec, TICRATE);
     return newtics;
 }
 
@@ -127,11 +138,9 @@ double I_GetTimeTics (void)
 {
     struct timespec	tp;
 
-    if (clock_gettime(CLOCK_MONOTONIC, &tp) != 0)
+    if (!I_ReadClock (&tp, &ticbasetime))
 	I_Error ("I_GetTimeTics: CLOCK_MONOTONIC is unavailable");
-    if (!ticbasetime)
-	ticbasetime = tp.tv_sec;
-    return (double)(tp.tv_sec - ticbasetime) * TICRATE
+    return (double)tp.tv_sec * TICRATE
 	   + (double)tp.tv_nsec * TICRATE / 1e9;
 }
 
@@ -148,14 +157,12 @@ int  I_GetTimeMS (void)
     struct timespec	tp;
     static time_t	basetime=0;
 
-    // DOOM-0404: same unchecked read as I_GetTime. This one only drives the FPS
-    // counter's rolling average, so a failure need not be fatal -- but it must
-    // not return the uninitialised tp either. Report 0; the average absorbs it.
-    if (clock_gettime(CLOCK_MONOTONIC, &tp) != 0)
+    // DOOM-0404: this one only drives the FPS counter's rolling average, so a
+    // failure need not be fatal -- but it must not return the uninitialised tp
+    // either. Report 0; the average absorbs it.
+    if (!I_ReadClock (&tp, &basetime))
 	return 0;
-    if (!basetime)
-	basetime = tp.tv_sec;
-    return (int)((tp.tv_sec-basetime)*1000 + tp.tv_nsec/1000000L);
+    return (int)(tp.tv_sec*1000 + tp.tv_nsec/1000000L);
 }
 
 //
@@ -171,11 +178,9 @@ int64_t I_GetTimeUS (void)
 
     // A failed read reports 0, as I_GetTimeMS does. The counter then sees one
     // gap of a whole window and starts a fresh one.
-    if (clock_gettime(CLOCK_MONOTONIC, &tp) != 0)
+    if (!I_ReadClock (&tp, &basetime))
 	return 0;
-    if (!basetime)
-	basetime = tp.tv_sec;
-    return (int64_t)(tp.tv_sec - basetime) * 1000000 + tp.tv_nsec / 1000;
+    return (int64_t)tp.tv_sec * 1000000 + tp.tv_nsec / 1000;
 }
 
 
