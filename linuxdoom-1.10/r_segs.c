@@ -17,7 +17,7 @@
 // $Log:$
 //
 // DESCRIPTION:
-//	All the clipping: columns, horizontal spans, sky columns.
+//	Wall segments: sets each one up and draws its columns, masked ones included.
 //
 //-----------------------------------------------------------------------------
 
@@ -595,11 +595,10 @@ static void R_SetTwoSidedTextures (void)
 
 	if (linedef->flags & ML_DONTPEGBOTTOM )
 	{
-	    // bottom of texture at bottom
-	    // top of texture at top
+	    // texture runs down from the front ceiling, in line with the wall beside it
 	    rw_bottomtexturemid = worldtop;
 	}
-	else	// top of texture at top
+	else	// top of texture at the top of the step
 	    rw_bottomtexturemid = worldlow;
     }
     rw_toptexturemid += sidedef->rowoffset;

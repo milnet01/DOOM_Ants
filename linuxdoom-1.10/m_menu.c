@@ -521,7 +521,7 @@ static unsigned char* M_DecodePatchRGBA(const char* lump, int brightPct, int* ou
 		}
 		d[3] = 255;
 	    }
-	    col = (const column_t*)((const byte*)col + col->length + 4);
+	    col = R_NextPost (col);
 	}
     }
     *out_w = w; *out_h = h;
