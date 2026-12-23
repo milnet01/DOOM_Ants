@@ -185,9 +185,9 @@ static void check_merge_ordering()
     for (int i = 0; i < dynN;    i++) if (out[(staticN + i) * S + 0] != 200.0f + (float)i) orderOk = false;
     check(orderOk, "static records fill [0,staticN), sprites fill [staticN,n) (omniStart split)");
 
-    bool cdfOk = (n > 0) && std::fabs(out[(n - 1) * S + 12] - 1.0f) < 1e-6f;
-    for (int i = 1; i < n; i++) if (out[i * S + 12] < out[(i - 1) * S + 12]) cdfOk = false;
-    check(cdfOk, "merged cdf (slot 12) is monotone and ends at exactly 1");
+    bool cdfOk = (n > 0) && std::fabs(out[(n - 1) * S + NEE_EMIT_CDF] - 1.0f) < 1e-6f;
+    for (int i = 1; i < n; i++) if (out[i * S + NEE_EMIT_CDF] < out[(i - 1) * S + NEE_EMIT_CDF]) cdfOk = false;
+    check(cdfOk, "merged cdf (slot NEE_EMIT_CDF) is monotone and ends at exactly 1");
 
     // Cap below the total: n is capped and the STATIC set survives intact — overflow
     // only ever drops sprites, never a static wall/flat light.
@@ -199,7 +199,8 @@ static void check_merge_ordering()
     for (int i = 0; i < staticN; i++) if (out2[i * S + 0] != 100.0f + (float)i) capOk = false;
     check(capOk, "cap drops excess sprites, keeps every static emitter");
 
-    std::printf("  [merge] n=%d (3 static + 2 sprite), capped n=%d (sprites dropped)\n", n, n2);
+    std::printf("  [merge] n=%d (%d static + %d sprite), capped n=%d (sprites dropped)\n",
+                n, staticN, dynN, n2);
 }
 
 // nee_omni_start (security review F-D). r_vulkan.cpp pushed g.staticWgt.size() as
@@ -539,7 +540,7 @@ static void check_mixture()
             const int ka = nee_pick_mixture(cdf.data(), pdf.data(), omniStart, buf.data(), cells[ci],
                                             one, one, &pa);
             const int kb = nee_pick_static(cdf.data(), pdf.data(), omniStart, one, &pb);
-            if (one != 1.0f || ka != kb || pa != pb) same = false;
+            if (ka != kb || pa != pb) same = false;
         }
         const char* what[4] = { "no cell", "a cell outside the grid", "an empty list",
                                 "lists for another static set" };
