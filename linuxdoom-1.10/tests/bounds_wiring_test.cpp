@@ -44,40 +44,6 @@
 #include <string>
 #include <vector>
 
-// Bounds of the DEFINITION of `name` (same match rule as body_of): [*lo, *hi) is
-// the text between its braces.
-static bool body_span(const std::string& src, const char* name, size_t* lo, size_t* hi)
-{
-    const std::string key(name);
-    size_t at = 0;
-    while ((at = src.find(key, at)) != std::string::npos)
-    {
-        const size_t end = at + key.size();
-        const bool whole = (at == 0 || !scrape_is_ident(src[at - 1])) &&
-                           (end >= src.size() || !scrape_is_ident(src[end]));
-        at = end;
-        if (!whole) continue;
-        size_t i = scrape_skipws(src, end);
-        if (i >= src.size() || src[i] != '(') continue;
-        int depth = 0;
-        for (; i < src.size(); i++)
-        {
-            if (src[i] == '(') depth++;
-            else if (src[i] == ')' && --depth == 0) { i++; break; }
-        }
-        i = scrape_skipws(src, i);
-        if (i >= src.size() || src[i] != '{') continue;
-        const size_t open = i;
-        depth = 0;
-        for (; i < src.size(); i++)
-        {
-            if (src[i] == '{') depth++;
-            else if (src[i] == '}' && --depth == 0) { *lo = open + 1; *hi = i; return true; }
-        }
-    }
-    return false;
-}
-
 // The call at `c` must be the negated test of an if whose branch refuses:
 // `if (... !CALL (...) ...) return;`, or continue, break, goto or I_Error, or a
 // braced branch holding one. A verdict that is stored, discarded or joined to
@@ -311,8 +277,8 @@ int main()
                 std::vector<std::pair<size_t, size_t>> spans;
                 for (const char* r : kReaders)
                 {
-                    size_t lo, hi;
-                    if (body_span(src, r, &lo, &hi)) spans.push_back({lo, hi});
+                    size_t open, close;
+                    if (scrape_def_braces(src, r, 0, &open, &close)) spans.push_back({open + 1, close});
                 }
                 size_t at = 0;
                 while ((at = src.find(kCol, at)) != std::string::npos)

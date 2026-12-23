@@ -73,15 +73,6 @@
     }
 }
 
-// `x` with every whitespace character removed, so a check can match an
-// expression however it is spaced.
-[[maybe_unused]] static std::string nows(const std::string& x)
-{
-    std::string c;
-    for (char ch : x) if (!std::isspace((unsigned char)ch)) c += ch;
-    return c;
-}
-
 // `name` as a whole token anywhere (call or not), or npos.
 [[maybe_unused]] static size_t whole_tok(const std::string& s, const char* name)
 {

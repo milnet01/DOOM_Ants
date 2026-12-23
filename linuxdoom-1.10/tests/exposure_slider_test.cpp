@@ -27,13 +27,6 @@
 #include "scrape_util.h"
 
 // `s` with all whitespace removed.
-static std::string nows(const std::string& s)
-{
-    std::string o;
-    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
-    return o;
-}
-
 // The calibration constant k in the shader's gain 1 / (2^EV * k), or 0 when the
 // shader no longer has that shape.
 static double g_k = 0.0;

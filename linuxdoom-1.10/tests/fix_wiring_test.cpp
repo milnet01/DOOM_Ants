@@ -24,6 +24,20 @@
 #include <string>
 #include <vector>
 
+// The ';'-ended statements of `c`.
+static std::vector<std::string> statements(const std::string& c)
+{
+    std::vector<std::string> v;
+    for (size_t st = 0; st < c.size();)
+    {
+        size_t semi = c.find(';', st);
+        if (semi == std::string::npos) semi = c.size();
+        v.push_back(c.substr(st, semi - st));
+        st = semi + 1;
+    }
+    return v;
+}
+
 int main()
 {
     const std::string vkRaw = slurp("r_vulkan.cpp");
@@ -382,15 +396,10 @@ int main()
             const std::string ptc = scrape_strip_code(slurp("shaders/pt_common.glsl"));
             if (get_body("pt_common.glsl", ptc, "shadeSurface", &b))
             {
-                std::string compact;                       // whitespace removed: spacing-proof
-                for (char ch : b) if (!std::isspace((unsigned char)ch)) compact += ch;
+                const std::string compact = nows(b);       // whitespace removed: spacing-proof
                 bool cdfMaxRead = false, named = false, passed = false;
-                for (size_t st = 0; st < compact.size();)
+                for (const std::string& stmt : statements(compact))
                 {
-                    size_t semi = compact.find(';', st);
-                    if (semi == std::string::npos) semi = compact.size();
-                    const std::string stmt = compact.substr(st, semi - st);
-                    st = semi + 1;
                     if (stmt.find("cdfMax") != std::string::npos) named = true;
                     if (stmt.find("cdfMax=") != std::string::npos &&
                         stmt.find("omniStart-1u") != std::string::npos &&
@@ -409,15 +418,10 @@ int main()
             // by cdfMax and divides the slot-13 pdf by it.
             if (get_body("pt_common.glsl", ptc, "neePickStatic", &b))
             {
-                std::string compact;
-                for (char ch : b) if (!std::isspace((unsigned char)ch)) compact += ch;
+                const std::string compact = nows(b);
                 bool uDraw = false, pdfDiv = false;
-                for (size_t st = 0; st < compact.size();)
+                for (const std::string& stmt : statements(compact))
                 {
-                    size_t semi = compact.find(';', st);
-                    if (semi == std::string::npos) semi = compact.size();
-                    const std::string stmt = compact.substr(st, semi - st);
-                    st = semi + 1;
                     if (stmt.find("u=(u0/a)*cdfMax") != std::string::npos)
                         uDraw = true;
                     if (stmt.find("pg=") != std::string::npos &&
@@ -437,27 +441,9 @@ int main()
         // nearest occluder), bloom scaled sprites' sector shade as if it were light,
         // and the DIRECT clear left an uncovered pixel reading as a surface 1 unit away.
         {
-            auto compact = [](const std::string& in) {
-                std::string o;
-                for (char ch : in) if (!std::isspace((unsigned char)ch)) o += ch;
-                return o;
-            };
-            auto statements = [](const std::string& c) {
-                std::vector<std::string> v;
-                size_t st = 0;
-                while (st < c.size())
-                {
-                    size_t semi = c.find(';', st);
-                    if (semi == std::string::npos) semi = c.size();
-                    v.push_back(c.substr(st, semi - st));
-                    st = semi + 1;
-                }
-                return v;
-            };
-
             // 1. mesh.frag: the weapon's viewZ is a negative tag, and +1.0 is gone.
             {
-                const std::string mf = compact(scrape_strip_code(slurp("shaders/mesh.frag")));
+                const std::string mf = nows(scrape_strip_code(slurp("shaders/mesh.frag")));
                 bool found = false, negative = false;
                 const std::string key = "FLAG_PSPRITE)!=0)";
                 for (size_t at = 0; (at = mf.find(key, at)) != std::string::npos; at += key.size())
@@ -469,7 +455,7 @@ int main()
                     const size_t semi = mf.find(';', i);
                     negative = mf.substr(i, semi == std::string::npos ? std::string::npos : semi - i) == "viewZ=VIEWZ_WEAPON";
                 }
-                const std::string vd = compact(scrape_strip_code(slurp("shaders/formulas/view_depth.glsl")));
+                const std::string vd = nows(scrape_strip_code(slurp("shaders/formulas/view_depth.glsl")));
                 negative = negative && vd.find("constfloatVIEWZ_WEAPON=-0.5;") != std::string::npos;
                 check(found, "DOOM-0378: mesh.frag assigns viewZ under the FLAG_PSPRITE test");
                 check(found && negative, "DOOM-0378: the weapon overlay writes viewZ=-0.5 (a negative tag), not a positive depth");
@@ -479,7 +465,7 @@ int main()
 
             // 2 and 3. bloom_extract_raster.comp.
             {
-                const std::string bc = compact(scrape_strip_code(slurp("shaders/bloom_extract_raster.comp")));
+                const std::string bc = nows(scrape_strip_code(slurp("shaders/bloom_extract_raster.comp")));
                 const std::vector<std::string> sts = statements(bc);
                 bool pkFound = false, pkOk = false, spriteDecl = false;
                 for (const std::string& st : sts)
@@ -516,8 +502,8 @@ int main()
                 // the raster combine shares (DOOM-0666).
                 check(conds.find("sceneIsWeapon(sp.viewZ)") != std::string::npos,
                       "DOOM-0378: the weapon test (sceneIsWeapon) gives w = 0.0");
-                const std::string rc = compact(scrape_strip_code(slurp("shaders/formulas/scene_recombine.glsl")));
-                const std::string vdc = compact(scrape_strip_code(slurp("shaders/formulas/view_depth.glsl")));
+                const std::string rc = nows(scrape_strip_code(slurp("shaders/formulas/scene_recombine.glsl")));
+                const std::string vdc = nows(scrape_strip_code(slurp("shaders/formulas/view_depth.glsl")));
                 check(rc.find("returnviewZ>VIEWZ_SPRITE_MAX&&viewZ<0.0;") != std::string::npos
                           && vdc.find("constfloatVIEWZ_SPRITE_MAX=-1.0;") != std::string::npos,
                       "DOOM-0378: sceneIsWeapon is the weapon band (-1.0, 0.0)");
@@ -525,7 +511,7 @@ int main()
 
             // 4. r_vulkan.cpp: DIRECT clears to the far/sky tag.
             {
-                const std::string vc = compact(vk);
+                const std::string vc = nows(vk);
                 const std::string key = "clears[1].color=";
                 bool ok = false, found = false;
                 for (size_t at = 0; (at = vc.find(key, at)) != std::string::npos; at += key.size())
@@ -621,8 +607,7 @@ int main()
             // 5. emit_wall itself is unchanged: an untextured step is still not drawn as a wall.
             if (get_body("r_mesh.c", mesh, "emit_wall", &b))
             {
-                std::string c;
-                for (char ch : b) if (!std::isspace((unsigned char)ch)) c += ch;
+                const std::string c = nows(b);
                 check(c.find("texnum<=0") != std::string::npos,
                       "DOOM-0142: emit_wall still returns on texnum <= 0 (the fill is a separate function)");
             }
@@ -635,8 +620,7 @@ int main()
         {
             const std::string beRaw = slurp("r_backend.c");
             check(has_include(beRaw, "render_bounds.h"), "DOOM-0364: r_backend.c includes render_bounds.h");
-            std::string be;
-            for (char ch : scrape_strip_code(beRaw)) if (!std::isspace((unsigned char)ch)) be += ch;
+            const std::string be = nows(scrape_strip_code(beRaw));
             int reads = 0, wrapped = 0;
             for (size_t at = 0; (at = be.find("p->viewz", at)) != std::string::npos; at += 8)
             {
@@ -653,8 +637,7 @@ int main()
 
             if (get_body("p_user.c", scrape_strip_code(slurp("p_user.c")), "P_CalcHeight", &b))
             {
-                std::string c;
-                for (char ch : b) if (!std::isspace((unsigned char)ch)) c += ch;
+                const std::string c = nows(b);
                 check(c.find("player->viewz=player->mo->z+player->viewheight;return;") != std::string::npos,
                       "DOOM-0364: P_CalcHeight's airborne branch still sets viewz unclamped (Classic unchanged)");
             }

@@ -3,7 +3,6 @@
 //
 // The menu and the renderer both reach these decisions through render_scale.h,
 // which needs no GPU, so they are held here.
-#include <cctype>
 #include <string>
 
 #ifndef DOOM_TESTS_ROOT
@@ -15,13 +14,6 @@
 #include "scrape_util.h"
 
 // `s` with all whitespace removed, so a re-wrapped call still matches.
-static std::string nows(const std::string& s)
-{
-    std::string o;
-    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
-    return o;
-}
-
 static int Width(int dispW, int dispH, int pct)
 {
     int w, h;

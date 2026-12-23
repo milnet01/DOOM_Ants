@@ -8,7 +8,6 @@
 //   2. Every step right is stronger, and the ends are the measured strengths
 //      (step 1 = 2 stops, step 5 = 0.4 stops).
 //   3. A value outside the slider's range acts as its nearest end.
-#include <cctype>
 #include <cmath>
 #include <string>
 
@@ -21,13 +20,6 @@
 #include "scrape_util.h"
 
 // `s` with all whitespace removed, so a re-wrapped call still matches.
-static std::string nows(const std::string& s)
-{
-    std::string o;
-    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
-    return o;
-}
-
 int main()
 {
     // 1.

@@ -137,6 +137,15 @@ static std::string scrape_blank(const std::string& s, bool literals)
     return i;
 }
 
+// `x` with every whitespace character removed, so a check can match an
+// expression however it is spaced.
+[[maybe_unused]] static std::string nows(const std::string& x)
+{
+    std::string c;
+    for (char ch : x) if (!std::isspace((unsigned char)ch)) c += ch;
+    return c;
+}
+
 // Braces of the first DEFINITION of `name` at or after `from`: the occurrence whose
 // next token is '(' and whose parameter list is followed by '{'. A call or a prototype
 // does not match. *open and *close are the two braces.
