@@ -1506,11 +1506,11 @@ void shadeFeed(rayQueryEXT rq, Verts vb, uint i0, int prim, bool isSprite, vec2 
     // build step 6c (half-resolution lighting): the G-buffer (position /
     // normal / albedo) is written at FULL resolution for EVERY pixel — it
     // carries the sharp edges the denoiser upsample and demodulation lean on.
-    // The expensive part — the live direct/NEE shadow rays + the muzzle-flash
-    // shadow ray — is the half-res lever: only the even/even pixel of each 2x2
-    // block casts it. The other three pixels are reconstructed in the temporal
-    // pass from these grid samples, guided by this full-res G-buffer. gillum.a
-    // flags a real sample (1) vs a pixel to reconstruct (0).
+    // The matte light is the half-res lever: only the even/even pixel of each
+    // 2x2 block supplies it. The other three pixels are reconstructed in the
+    // temporal pass from these grid samples, guided by this full-res G-buffer,
+    // and skip the shadow rays too unless the highlight is on (DOOM-0597 below).
+    // gillum.a flags a real sample (1) vs a pixel to reconstruct (0).
     uint par = pc.misc3.w;
     imageStore(gpos[par],  ivec2(px), vec4(h.hitP, float(h.id)));
     // DOOM-0302: galbedo.a carries the full emission WEIGHT, not a 0/1 enable

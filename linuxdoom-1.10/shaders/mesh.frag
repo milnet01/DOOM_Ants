@@ -339,7 +339,7 @@ vec3  specV;
 
 // DOOM-0044 player flashlight (Solid tier / ray tracing OFF): an additive
 // raster spotlight at the eye, aimed along the view yaw. Cast shadows come from
-// the L2c shadow map (flashlightShadow). Skips the sky (returned above) and the
+// the L2c shadow map (flashlightShadow). Skips the sky (main() returns first) and the
 // NDC weapon psprite (vWorldPos is meaningless there). The cone cosines match
 // the path tracer's so both tiers feel like the same lamp. It is a DIRECT term.
 // The additive amount is capped at (1 - sect) so a fully-lit surface still tops out

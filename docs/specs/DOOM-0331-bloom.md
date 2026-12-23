@@ -753,7 +753,7 @@ two set layouts and their pool allocations: `g.bloomExtractRasterPipeline` and
 
 Two new compiled shaders, added to `SHADER_SRCS` in `linuxdoom-1.10/Makefile`,
 plus one shared include, which is **not** in `SHADER_SRCS` (it is `#include`d,
-never compiled on its own) and instead needs an explicit dependency line:
+never compiled on its own):
 
 | File | Stage | Job |
 |---|---|---|

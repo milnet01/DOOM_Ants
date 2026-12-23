@@ -75,7 +75,7 @@ int main()
     const std::string common = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
     check(common.find("#include \"formulas/mesh_flags.glsl\"") != std::string::npos
           && common.find("FLAG_SHADOW") == std::string::npos,
-          "pt_common.glsl includes mesh_flags.glsl and declares no bit of its own");
+          "pt_common.glsl includes mesh_flags.glsl and declares no FLAG_SHADOW of its own");
 
     return check_summary("sprite_flags_test");
 }

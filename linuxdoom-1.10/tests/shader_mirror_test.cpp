@@ -39,7 +39,7 @@
 //     points the sun's shafts and their shadows in different directions.
 //   - DOOM-0273 INV-10: the members of the RT push block (pathtrace.comp's PC
 //     against r_vulkan.cpp's RtPushConstants) end misc6, misc7 on both sides, and
-//     SceneUbo (mesh.frag) and SceneUboData (r_vulkan.cpp) are lightVP, flags, hd,
+//     SceneUbo (mesh.frag) and SceneUboData (r_vulkan.cpp) are lightVP, flags, hd, misc,
 //     and the setting's on value, SURF_DETAIL_ON against kSurfaceDetailOn.
 //     A field moved on one side alone shifts every lane after it.
 //
