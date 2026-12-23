@@ -112,9 +112,14 @@ if [ "$REBUILD" = 1 ]; then
   make -C "$REPO/linuxdoom-1.10" clean
 fi
 
+# shellcheck source=packaging/progress.sh
+source "$REPO/packaging/progress.sh"
+if [ "$PUBLISH" = 1 ]; then progress_total 7; else progress_total 4; fi
+
 # ---- 1. test gate ----
 echo "==> Running unit tests (make test)..."
 make -C "$REPO/linuxdoom-1.10" test
+progress_step
 
 # ---- 2. Linux AppImage ----
 if artifact_is_fresh "$APPIMAGE"; then
@@ -125,6 +130,7 @@ else
   [ -f "$APPIMAGE" ] || { echo "release.sh: AppImage was not produced" >&2; exit 1; }
   stamp_artifact "$APPIMAGE"
 fi
+progress_step
 
 # ---- 3. Windows build + zip ----
 if artifact_is_fresh "$WINZIP"; then
@@ -138,6 +144,7 @@ else
   [ -f "$WINZIP" ] || { echo "release.sh: Windows zip was not produced" >&2; exit 1; }
   stamp_artifact "$WINZIP"
 fi
+progress_step
 
 # ---- each artifact carries the HD art (DOOM-0498) ----
 # Looks inside the finished files, so a reused artifact is checked as well.
@@ -155,6 +162,7 @@ check_ultra_art "$ART_DIR/zip/doom_ants-$VERSION-windows-x86_64/assets/ultra"
 check_lz4_notice "$ART_DIR/zip/doom_ants-$VERSION-windows-x86_64/LICENSE-LZ4.txt"
 rm -rf "$ART_DIR"
 trap - EXIT
+progress_step
 
 echo
 echo "Artifacts:"
@@ -285,6 +293,7 @@ echo "==> Tagging $TAG and pushing..."
 [ "$TAG_EXISTS" = 1 ] || git tag -a "$TAG" -m "$VERSION"
 git push origin HEAD
 git push origin "$TAG"
+progress_step
 
 echo "==> Creating GitHub release $TAG..."
 TITLE="DOOM_Ants $VERSION"
@@ -296,6 +305,7 @@ gh release create "$TAG" -R "$SLUG" \
   "$LATEST_FLAG" \
   --notes "$NOTES" \
   "$APPIMAGE" "$WINZIP"
+progress_step
 
 # Post-publish assertion (DOOM-0356). The stamp above proves the local artifacts
 # were built from HEAD; this proves the published assets are those artifacts. A
@@ -313,6 +323,7 @@ for f in "$APPIMAGE" "$WINZIP"; do
 done
 rm -rf "$VERIFY_DIR"
 trap - EXIT
+progress_step
 # HEAD_SHA is what the binaries were built from. If a release commit was made
 # above, the tag sits on its child, which touches only CHANGELOG.md and
 # README.md; say both rather than name the parent as if it were the tag

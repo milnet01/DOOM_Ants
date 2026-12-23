@@ -246,8 +246,10 @@ native_linux_job() {
   echo "    (APPROXIMATES CI; use the default container mode for an exact match)"
   echo "==> Build (Linux): make"
   make -C "$WORK/linuxdoom-1.10"
+  progress_step
   echo "==> Unit tests: make test"
   make -C "$WORK/linuxdoom-1.10" test
+  progress_step
   # windows-smoke.sh has its own IWAD search list, which is not the same as this
   # one. When adding a place to look, check both.
   for w in "$REPO/wads/doom.wad" "$REPO/wads/doom1.wad" \
@@ -263,6 +265,7 @@ native_linux_job() {
     echo "==> Headless boot smoke SKIPPED (no IWAD found; CI runs it against Freedoom)"
     SKIPPED_JOBS+=("linux: headless boot smoke -- no IWAD found")
   fi
+  progress_step
 }
 
 # --- native job 2 of 2: windows-syntax -- with this machine's cross-compiler -------
@@ -317,7 +320,7 @@ container_jobs() {
   run_job() {  # <tree> <apt cache> <script>
     mkdir -p "$2"
     "$ENGINE" run --rm --name "${WORK_ROOT##*/}-${1##*/}" -v "$1":/src:Z -v "$2":/var/cache/apt/archives:Z \
-        -w /src "$CI_IMAGE" bash -euc "$APT_SETUP$3"
+        -w /src "$CI_IMAGE" bash -euc "$APT_SETUP$3" && progress_step
   }
 
   # Job 1 of 2: linux -- step-for-step mirror of build.yml's `linux` job: the
@@ -415,10 +418,15 @@ report() {
   fi
 }
 
+# shellcheck source=packaging/progress.sh
+source "$REPO/packaging/progress.sh"
 if [ "$MODE" = "native" ]; then
+  progress_total 4   # build, unit tests, boot smoke, Windows check
   native_linux_job
   native_windows_job
+  progress_step
 else
+  progress_total 2   # the two containers
   container_jobs
 fi
 report
