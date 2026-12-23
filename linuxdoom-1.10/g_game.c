@@ -1452,8 +1452,11 @@ void G_LoadGame (char* name)
 
 // The fixed-size header: description, version, layout signature, then skill,
 // episode, map, one in-game flag per player and three bytes of leveltime.
+// Where the in-game flags start after the signature: past the skill, episode
+// and map bytes.
+#define SAVE_INGAME_OFFSET	3
 #define SAVE_HEADER_SIZE	(SAVESTRINGSIZE + VERSIONSIZE + SAVE_SIGNATURE_SIZE \
-				 + 3 + MAXPLAYERS + 3)
+				 + SAVE_INGAME_OFFSET + MAXPLAYERS + 3)
 
 //
 // G_SaveSignature
@@ -1579,7 +1582,7 @@ void G_DoLoadGame (void)
     // it, and the first rendered frame dereferences players[consoleplayer].mo.
     // Checked before any game state is overwritten, so the refusal can keep
     // the game instead of quitting.
-    if (!save_p[3 + consoleplayer])
+    if (!save_p[SAVE_INGAME_OFFSET + consoleplayer])
     {
 	printf ("G_DoLoadGame: %s has no player %d in it -- refusing it\n",
 		savename, consoleplayer + 1);
