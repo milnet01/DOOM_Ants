@@ -182,9 +182,9 @@ sub-Makefile is not built by CI or the default `make`, so it's out of scope):
   SHA-256 `e3fde3fa1f356b049534afbc08e53189049e07ee9769c2b267345468f72beee4`. Nothing
   in CI runs the analyser, so `packaging/ci-deps.txt` needs no Python for it. Bump on
   the dependency sweep.
-- `scripts/requirements.txt` — numpy and Pillow for the offline art tools, at the
-  versions they were last run with. Nothing in the build or CI uses them. Raise them when
-  the tools have been run with newer ones.
+- `scripts/requirements.txt` — numpy and Pillow for the offline art tools: the oldest
+  versions they are known to run with. Nothing in the build or CI uses them. Raise them
+  when the tools have been run with newer ones.
 - `linuxdoom-1.10/assets/Oxanium-SemiBold.ttf` v2.000 (SemiBold weight) — bundled OFL
   font for the crisp Solid/Ultra menu text (DOOM-0206). Fetched from the canonical
   upstream `github.com/sevmeyer/oxanium` (tag `2.000`); ships with its licence at

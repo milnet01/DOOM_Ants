@@ -1,5 +1,5 @@
-# What the art tools in this folder need beyond Python itself, at the versions they
-# were last run with. Nothing in the game's build or CI uses them.
+# What the art tools in this folder need beyond Python itself: the oldest versions
+# they are known to run with. Nothing in the game's build or CI uses them.
 # Install: python3 -m pip install -r scripts/requirements.txt
 numpy>=2.4.5
 Pillow>=13.0.0

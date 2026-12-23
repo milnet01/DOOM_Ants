@@ -44,7 +44,7 @@ static void* rb_stbi_realloc(void* p, size_t n) {
 /* DOOM-0202: PNG *writer* (stbi_write_png), used by the -shotverify headless
    screenshot / visual-regression capture in r_vulkan.cpp. Same vendored-stb
    pattern as the loader above (ADR docs/decisions/0002). Implementation lives
-   here so the 1.7k-line header is compiled once in this small C TU, not in the
+   here so the header is compiled once in this small C TU, not in the
    big r_vulkan.cpp. r_vulkan.cpp and i_video.c include the header for its
    declarations, so a changed signature reaches them. */
 #define STB_IMAGE_WRITE_IMPLEMENTATION
