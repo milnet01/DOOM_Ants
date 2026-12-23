@@ -43,7 +43,6 @@ extern short		ceilingclip[MAXWIDTH];
 extern fixed_t		yslope[SCREENHEIGHT];
 extern fixed_t		distscale[MAXWIDTH];
 
-void R_InitPlanes (void);
 void R_ClearPlanes (void);
 
 void
