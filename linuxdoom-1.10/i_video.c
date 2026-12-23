@@ -67,7 +67,7 @@ static void I_ClassicMenuRect(void);   // DOOM-0211: defined above I_FinishUpdat
 // carries turn, forward and the four joyb* buttons to G_Responder and
 // M_Responder. What it cannot carry, I_PollGamepad posts as engine keys (strafe,
 // menu, automap) or sets directly (weapon steps, flashlight, debug views).
-// The layout is in I_PollGamepad, beside each button.
+// The layout is in I_PollGamepad and I_PadViewToggles, beside each button.
 static SDL_GameController*	gamepad;
 
 // The strafe keycodes live in g_game.c; gamepad strafe is posted through them
@@ -266,6 +266,70 @@ static boolean I_InputDisabled(void)
     return cached ? true : false;
 }
 
+// What I_PadViewToggles flipped on last tic, so one press is one action.
+// I_PollGamepad clears it when the pad goes away.
+static struct
+{
+    boolean	share, touchpad, dpad_up, dpad_l, dpad_r;
+} toggled;
+
+// The pad buttons that change the view or the weapon directly, posting no key.
+// The D-pad states are I_PollGamepad's one read of them.
+static void I_PadViewToggles(boolean dp_u, boolean dp_l, boolean dp_r)
+{
+    // Share (PS4 "Back") toggles the 3D wireframe debug view on its press edge.
+    // Not a DOOM key, so flip the renderer flag directly rather than post an
+    // event; harmless in Classic (no Vulkan path reads it).
+    {
+	boolean share = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_BACK);
+	if (share && !toggled.share)
+	    rb_wireframe = !rb_wireframe;
+	toggled.share = share;
+    }
+
+    // DOOM-0153 / user gamepad remap: in play, the D-pad is the weapon + flashlight
+    // pad. UP toggles the flashlight (DOOM-0044); RIGHT/LEFT cycle to the next/prev
+    // owned weapon (fed into g_game.c's weaponcycle, consumed by G_BuildTiccmd like
+    // a number key -- demo/net safe). Edge-detected so one press = one action, and
+    // suppressed unless we're in actual gameplay (while a menu is up the D-pad
+    // navigates it; in intermission/finale it does nothing).
+    {
+	extern int	weaponcycle;		// g_game.c
+	boolean		live = (gamestate == GS_LEVEL) && !menuactive;
+	boolean		up    = live && dp_u;
+	boolean		left  = live && dp_l;
+	boolean		right = live && dp_r;
+
+	if (up && !toggled.dpad_up)
+	    rb_flashlight = !rb_flashlight;
+	if (right && !toggled.dpad_r)
+	    weaponcycle += 1;			// next weapon
+	if (left && !toggled.dpad_l)
+	    weaponcycle -= 1;			// previous weapon
+
+	toggled.dpad_up = up;
+	toggled.dpad_r  = right;
+	toggled.dpad_l  = left;
+    }
+
+    // DOOM-0136: clicking the RIGHT half of the touchpad toggles the path-tracer
+    // view -- the gamepad equivalent of the `~` key. The whole-pad click is
+    // BUTTON_TOUCHPAD; the finger position (SDL 2.0.14+) picks the half (x in
+    // [0,1], so >= 0.5 is the right side). Edge-detected so one press = one toggle.
+    // PS4/PS5 pads only; a controller with no touchpad never reports the button.
+    {
+	boolean tp = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_TOUCHPAD);
+	if (tp && !toggled.touchpad)
+	{
+	    Uint8 fstate = 0; float fx = 0.0f, fy = 0.0f, fpres = 0.0f;
+	    if (SDL_GameControllerGetTouchpadFinger(gamepad, 0, 0, &fstate, &fx, &fy, &fpres) == 0
+		&& fstate && fx >= 0.5f)
+		I_ToggleRtView();
+	}
+	toggled.touchpad = tp;
+    }
+}
+
 // Reads the open gamepad once per tic and feeds DOOM's input: an ev_joystick
 // for buttons + turn + forward (reused for menu navigation), plus synthetic
 // strafe / Escape key edges for what the two-axis contract can't carry.
@@ -276,12 +340,11 @@ static void I_PollGamepad(void)
     int		lx, ly, rx, lt, rt;
     int		buttons = 0;
     boolean	b_pressed;
-    // What the last read left held, for the press edges below. One struct, so
-    // an unplugged pad clears all of it at once.
+    // The keys the last read left held, for the press edges below; an unplugged
+    // pad releases all of them.
     static struct
     {
 	boolean	strafe_r, strafe_l, esc, back, map;	// posted as DOOM key edges
-	boolean	share, touchpad, dpad_up, dpad_l, dpad_r;	// flipped here directly
     } held;
     static boolean polled;	// a pad was read last tic, so its state may be held
 
@@ -300,6 +363,7 @@ static void I_PollGamepad(void)
 	    I_PostKeyEdge(false, &held.map, KEY_TAB);
 	    I_PostKeyEdge(false, &held.back, KEY_BACKSPACE);
 	    memset(&held, 0, sizeof(held));
+	    memset(&toggled, 0, sizeof(toggled));
 	    polled = false;
 	}
 	return;
@@ -326,7 +390,7 @@ static void I_PollGamepad(void)
 
     // Read the D-pad once. It drives menu navigation (turn/forward channels) ONLY
     // while a menu is open; in play it is the weapon/flashlight pad handled by the
-    // edge block lower down (LEFT/RIGHT cycle weapons, UP toggles the flashlight).
+    // I_PadViewToggles (LEFT/RIGHT cycle weapons, UP toggles the flashlight).
     boolean	dp_l = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
     boolean	dp_r = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
     boolean	dp_u = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_UP);
@@ -373,57 +437,7 @@ static void I_PollGamepad(void)
 	SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_START),
 	&held.esc, KEY_ESCAPE);
 
-    // Share (PS4 "Back") toggles the 3D wireframe debug view on its press edge.
-    // Not a DOOM key, so flip the renderer flag directly rather than post an
-    // event; harmless in Classic (no Vulkan path reads it).
-    {
-	boolean share = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_BACK);
-	if (share && !held.share)
-	    rb_wireframe = !rb_wireframe;
-	held.share = share;
-    }
-
-    // DOOM-0153 / user gamepad remap: in play, the D-pad is the weapon + flashlight
-    // pad. UP toggles the flashlight (DOOM-0044); RIGHT/LEFT cycle to the next/prev
-    // owned weapon (fed into g_game.c's weaponcycle, consumed by G_BuildTiccmd like
-    // a number key -- demo/net safe). Edge-detected so one press = one action, and
-    // suppressed unless we're in actual gameplay (while a menu is up the D-pad
-    // navigates it; in intermission/finale it does nothing).
-    {
-	extern int	weaponcycle;		// g_game.c
-	boolean		live = (gamestate == GS_LEVEL) && !menuactive;
-	boolean		up    = live && dp_u;
-	boolean		left  = live && dp_l;
-	boolean		right = live && dp_r;
-
-	if (up && !held.dpad_up)
-	    rb_flashlight = !rb_flashlight;
-	if (right && !held.dpad_r)
-	    weaponcycle += 1;			// next weapon
-	if (left && !held.dpad_l)
-	    weaponcycle -= 1;			// previous weapon
-
-	held.dpad_up = up;
-	held.dpad_r  = right;
-	held.dpad_l  = left;
-    }
-
-    // DOOM-0136: clicking the RIGHT half of the touchpad toggles the path-tracer
-    // view -- the gamepad equivalent of the `~` key. The whole-pad click is
-    // BUTTON_TOUCHPAD; the finger position (SDL 2.0.14+) picks the half (x in
-    // [0,1], so >= 0.5 is the right side). Edge-detected so one press = one toggle.
-    // PS4/PS5 pads only; a controller with no touchpad never reports the button.
-    {
-	boolean tp = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_TOUCHPAD);
-	if (tp && !held.touchpad)
-	{
-	    Uint8 fstate = 0; float fx = 0.0f, fy = 0.0f, fpres = 0.0f;
-	    if (SDL_GameControllerGetTouchpadFinger(gamepad, 0, 0, &fstate, &fx, &fy, &fpres) == 0
-		&& fstate && fx >= 0.5f)
-		I_ToggleRtView();
-	}
-	held.touchpad = tp;
-    }
+    I_PadViewToggles(dp_u, dp_l, dp_r);
 
     // Triangle (Y) toggles the automap. KEY_TAB is the engine's automap key
     // (AM_STARTKEY/AM_ENDKEY in am_map.c); posting it as an edge means one press
@@ -579,7 +593,7 @@ static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
 {
     static const SDL_Keycode hotkeys[] = {
 	SDLK_f, SDLK_BACKQUOTE, SDLK_BACKSLASH, SDLK_RIGHTBRACKET,
-	SDLK_LEFTBRACKET, SDLK_QUOTE, SDLK_SEMICOLON, SDLK_SLASH
+	SDLK_LEFTBRACKET, SDLK_QUOTE, SDLK_SEMICOLON
     };
     extern boolean chat_on;             // hu_stuff.c
     int i;
@@ -605,98 +619,13 @@ static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
 //
 static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 {
+    SDL_Keycode sym;
+
     // A held debug key's auto-repeats are eaten: they neither fire it again nor reach
     // the game as a DOOM key (F is automap follow there, digits switch weapons).
     if (sdlevent->key.repeat)
 	return I_IsDebugKey(&sdlevent->key);
 
-    // F toggles the player flashlight (DOOM-0044) on its press edge, like the
-    // `~` debug cycle below. Not a DOOM key, so flip the renderer flag directly.
-    // Gated by I_HotkeyLive so F still types normally in a save name or chat.
-    if (sdlevent->key.keysym.sym == SDLK_f && I_HotkeyLive(&sdlevent->key))
-    {
-	rb_flashlight = !rb_flashlight;
-	return true;
-    }
-    // DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
-    if (lightlab && I_HotkeyLive(&sdlevent->key))
-    {
-	int digit = I_LightLabDigit(&sdlevent->key.keysym);
-
-	if (digit >= 0)
-	{
-	    I_LightLabKey(digit);
-	    return true;
-	}
-    }
-    // Backquote/tilde (`~`) controls the path-tracer view (DOOM-0009). DOOM-0135:
-    // with the "Debug Views" menu toggle OFF (the default, rb_rtdebug_menu==0) it
-    // is a plain ray-tracing on/off switch (denoised SVGF <-> raster). With it ON
-    // it cycles the full diagnostic set: off -> intersection -> white-furnace ->
-    // textured (3a) -> NEE direct (3c, mode 4) -> SVGF denoised (step 6, mode 6);
-    // mode 5 (headless -rtverify) is skipped. Not a DOOM key, so flip the renderer
-    // flag directly instead of posting an event; the Vulkan present path reads it,
-    // no-op without RT.
-    if (sdlevent->key.keysym.sym == SDLK_BACKQUOTE && I_HotkeyLive(&sdlevent->key))
-    {
-	I_ToggleRtView();           // DOOM-0135/0136: shared with the touchpad
-	return true;
-    }
-    // Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints each
-    // pass's GPU cost to the terminal once a second, in the rasterised and the traced
-    // view alike. Classic has no GPU passes, so there it prints nothing.
-    if (sdlevent->key.keysym.sym == SDLK_BACKSLASH && I_HotkeyLive(&sdlevent->key))
-    {
-	rb_profile = !rb_profile;
-	I_DebugKeyMessage(rb_profile ? "Per-pass GPU profiler ON"
-				     : "Per-pass GPU profiler OFF");
-	return true;
-    }
-    // Right-bracket (`]`) cycles the Ultra RT de-tile quality (DOOM-0181): off ->
-    // 2-tap -> 4-tap -> off. Lets the de-tiling be A/B'd live for the perf pass.
-    // Ultra RT + HD-materials only; a no-op elsewhere (the populate site forces 0).
-    if (sdlevent->key.keysym.sym == SDLK_RIGHTBRACKET && I_HotkeyLive(&sdlevent->key))
-    {
-	static const char* det_name[3] = { "OFF", "2-tap", "4-tap" };
-	rb_detile = (rb_detile + 1) % 3;
-	printf("Ultra de-tile %s (Ultra RT only)\n", det_name[rb_detile]);
-	fflush(stdout);
-	return true;
-    }
-    // Left-bracket (`[`) toggles the Ultra RT dirt-stain filth on/off (DOOM-0187).
-    // Lets the stain layer be A/B'd live for the perf pass; also a standing perf option.
-    // Ultra RT only; a no-op elsewhere.
-    if (sdlevent->key.keysym.sym == SDLK_LEFTBRACKET && I_HotkeyLive(&sdlevent->key))
-    {
-	rb_filth = !rb_filth;
-	printf("Ultra filth %s (Ultra RT only)\n", rb_filth ? "ON" : "OFF");
-	fflush(stdout);
-	return true;
-    }
-    // Apostrophe (`'`) toggles the Ultra RT wet-liquid layers on/off (DOOM-0183):
-    // the sheen, nukage ripples, and goo-puddle wet. The glow/cast-light is permanent
-    // (CPU-built), so this is a sheen/ripple/puddle A/B, not a whole-feature switch.
-    // Ultra RT only; a no-op elsewhere.
-    if (sdlevent->key.keysym.sym == SDLK_QUOTE && I_HotkeyLive(&sdlevent->key))
-    {
-	rb_wet = !rb_wet;
-	printf("Ultra wet-liquid %s (Ultra RT only)\n", rb_wet ? "ON" : "OFF");
-	fflush(stdout);
-	return true;
-    }
-    // Semicolon (`;`) cycles the volumetric-fog strength (DOOM-0011): Off -> Low ->
-    // Med -> High -> Off. Lets the fog be A/B'd live for the per-layer look + perf pass.
-    // RT engaged only (modes 4/6, either tier); a no-op on the raster/Classic path.
-    if (sdlevent->key.keysym.sym == SDLK_SEMICOLON && I_HotkeyLive(&sdlevent->key))
-    {
-	static const char* fog_msg[4] = { "Volumetric fog: OFF",
-					  "Volumetric fog: Low",
-					  "Volumetric fog: Med",
-					  "Volumetric fog: High" };
-	rb_fog = (rb_fog + 1) % 4;
-	I_DebugKeyMessage(fog_msg[rb_fog]);
-	return true;
-    }
 #ifdef DOOM_DEV
     // DOOM-0294 (developer builds only): F12 saves the current frame to
     // dev-shots/shot-NNNN.png. Handled here, ahead of the game, so it works
@@ -721,44 +650,95 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 	return true;
     }
 #endif
-    // TEMPORARY DIAGNOSTIC (DOOM-0267) -- slash (`/`) dumps where the player is
-    // standing and every linedef of the sector they are in, with both sides'
-    // live heights and textures. Lets a geometry bug that only reproduces at one
-    // spot be analysed offline against the WAD. REMOVE once DOOM-0267 is closed.
-    if (sdlevent->key.keysym.sym == SDLK_SLASH && I_HotkeyLive(&sdlevent->key))
+    // DOOM-0673: every key from here down is typed in save names and chat too.
+    if (!I_HotkeyLive(&sdlevent->key))
+	return false;
+    sym = sdlevent->key.keysym.sym;
+
+    // F toggles the player flashlight (DOOM-0044) on its press edge, like the
+    // `~` debug cycle below. Not a DOOM key, so flip the renderer flag directly.
+    if (sym == SDLK_f)
     {
-	mobj_t*   pm = players[consoleplayer].mo;
-	if (pm)
+	rb_flashlight = !rb_flashlight;
+	return true;
+    }
+    // DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
+    if (lightlab)
+    {
+	int digit = I_LightLabDigit(&sdlevent->key.keysym);
+
+	if (digit >= 0)
 	{
-	    sector_t* sec = pm->subsector->sector;
-	    int       si  = (int)(sec - sectors);
-	    int       i;
-	    printf("\n[DOOM-0267] pos=(%d,%d,%d) angle=%u  sector=%d "
-		   "floor=%d ceil=%d type=%d tag=%d\n",
-		   pm->x >> FRACBITS, pm->y >> FRACBITS, pm->z >> FRACBITS,
-		   (unsigned)(pm->angle >> 24), si,
-		   sec->floorheight >> FRACBITS, sec->ceilingheight >> FRACBITS,
-		   sec->special, sec->tag);
-	    for (i = 0; i < sec->linecount; i++)
-	    {
-		line_t*   ld = sec->lines[i];
-		sector_t* fr = ld->frontsector;
-		sector_t* bk = ld->backsector;
-		printf("  line %4d flags=0x%03x special=%3d tag=%2d  ",
-		       (int)(ld - lines), ld->flags, ld->special, ld->tag);
-		if (!bk)
-		    printf("ONE-SIDED front sec %d f=%d c=%d\n",
-			   (int)(fr - sectors),
-			   fr->floorheight >> FRACBITS, fr->ceilingheight >> FRACBITS);
-		else
-		    printf("front sec %d f=%d c=%d | back sec %d f=%d c=%d\n",
-			   (int)(fr - sectors),
-			   fr->floorheight >> FRACBITS, fr->ceilingheight >> FRACBITS,
-			   (int)(bk - sectors),
-			   bk->floorheight >> FRACBITS, bk->ceilingheight >> FRACBITS);
-	    }
-	    fflush(stdout);
+	    I_LightLabKey(digit);
+	    return true;
 	}
+    }
+    // Backquote/tilde (`~`) controls the path-tracer view (DOOM-0009). DOOM-0135:
+    // with the "Debug Views" menu toggle OFF (the default, rb_rtdebug_menu==0) it
+    // is a plain ray-tracing on/off switch (denoised SVGF <-> raster). With it ON
+    // it cycles the full diagnostic set: off -> intersection -> white-furnace ->
+    // textured (3a) -> NEE direct (3c, mode 4) -> SVGF denoised (step 6, mode 6);
+    // mode 5 (headless -rtverify) is skipped. Not a DOOM key, so flip the renderer
+    // flag directly instead of posting an event; the Vulkan present path reads it,
+    // no-op without RT.
+    if (sym == SDLK_BACKQUOTE)
+    {
+	I_ToggleRtView();           // DOOM-0135/0136: shared with the touchpad
+	return true;
+    }
+    // Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints each
+    // pass's GPU cost to the terminal once a second, in the rasterised and the traced
+    // view alike. Classic has no GPU passes, so there it prints nothing.
+    if (sym == SDLK_BACKSLASH)
+    {
+	rb_profile = !rb_profile;
+	I_DebugKeyMessage(rb_profile ? "Per-pass GPU profiler ON"
+				     : "Per-pass GPU profiler OFF");
+	return true;
+    }
+    // Right-bracket (`]`) cycles the Ultra RT de-tile quality (DOOM-0181): off ->
+    // 2-tap -> 4-tap -> off. Lets the de-tiling be A/B'd live for the perf pass.
+    // Ultra RT + HD-materials only; a no-op elsewhere (the populate site forces 0).
+    if (sym == SDLK_RIGHTBRACKET)
+    {
+	static const char* det_name[3] = { "OFF", "2-tap", "4-tap" };
+	rb_detile = (rb_detile + 1) % 3;
+	printf("Ultra de-tile %s (Ultra RT only)\n", det_name[rb_detile]);
+	fflush(stdout);
+	return true;
+    }
+    // Left-bracket (`[`) toggles the Ultra RT dirt-stain filth on/off (DOOM-0187).
+    // Lets the stain layer be A/B'd live for the perf pass; also a standing perf option.
+    // Ultra RT only; a no-op elsewhere.
+    if (sym == SDLK_LEFTBRACKET)
+    {
+	rb_filth = !rb_filth;
+	printf("Ultra filth %s (Ultra RT only)\n", rb_filth ? "ON" : "OFF");
+	fflush(stdout);
+	return true;
+    }
+    // Apostrophe (`'`) toggles the Ultra RT wet-liquid layers on/off (DOOM-0183):
+    // the sheen, nukage ripples, and goo-puddle wet. The glow/cast-light is permanent
+    // (CPU-built), so this is a sheen/ripple/puddle A/B, not a whole-feature switch.
+    // Ultra RT only; a no-op elsewhere.
+    if (sym == SDLK_QUOTE)
+    {
+	rb_wet = !rb_wet;
+	printf("Ultra wet-liquid %s (Ultra RT only)\n", rb_wet ? "ON" : "OFF");
+	fflush(stdout);
+	return true;
+    }
+    // Semicolon (`;`) cycles the volumetric-fog strength (DOOM-0011): Off -> Low ->
+    // Med -> High -> Off. Lets the fog be A/B'd live for the per-layer look + perf pass.
+    // RT engaged only (modes 4/6, either tier); a no-op on the raster/Classic path.
+    if (sym == SDLK_SEMICOLON)
+    {
+	static const char* fog_msg[4] = { "Volumetric fog: OFF",
+					  "Volumetric fog: Low",
+					  "Volumetric fog: Med",
+					  "Volumetric fog: High" };
+	rb_fog = (rb_fog + 1) % 4;
+	I_DebugKeyMessage(fog_msg[rb_fog]);
 	return true;
     }
     return false;
@@ -978,6 +958,8 @@ static void I_DevShotClassic (void)
     // viewport unwritten -- which is a black bar down one side of a picture SDL
     // actually centres on screen. Measured before this fix: a 4:3 Classic shot on a
     // 3840x2160 output filled columns 0..2879 and left a false 960 px right bar.
+    //
+    // I_ClassicMenuRect does the same viewport-times-scale sum for the crisp menu.
     //
     // Multiplying the two gives the pixel rectangle SDL will actually hand back. It
     // is also a no-op on the path that was already correct: with Fill Screen on,
@@ -1417,6 +1399,15 @@ static SDL_Window* I_CreateWindow(Uint32 extraflags)
 }
 
 
+// Trap and hide the cursor so relative motion drives turn/look, the way the
+// original -grabmouse did. Not on a -noinput / capture run, which must leave the
+// pointer to whoever is using the desktop (DOOM-0287).
+static void I_GrabPointer(void)
+{
+    SDL_SetRelativeMouseMode(I_InputDisabled() ? SDL_FALSE : SDL_TRUE);
+}
+
+
 //
 // I_ShutdownGraphicsForVulkan  (DOOM-0008)
 //
@@ -1435,9 +1426,7 @@ void I_ShutdownGraphicsForVulkan(void)
 	I_Error("I_ShutdownGraphicsForVulkan: could not create Vulkan window: %s",
 		SDL_GetError());
 
-    // Same input grab as the Classic window -- except on a -noinput / capture run, which
-    // must leave the pointer to whoever is using the desktop (DOOM-0287).
-    SDL_SetRelativeMouseMode(I_InputDisabled() ? SDL_FALSE : SDL_TRUE);
+    I_GrabPointer();
 }
 
 
@@ -1495,10 +1484,7 @@ static void CreateSoftwareWindow(void)
 
     I_CreateClassicMenuText();	// DOOM-0211: the crisp menu's font, skull and logo
 
-    // Trap and hide the cursor so relative motion drives turn/look,
-    //  the way the original -grabmouse did. Not on a -noinput / capture run: that has no
-    //  business taking the pointer from the person at the desk (DOOM-0287).
-    SDL_SetRelativeMouseMode(I_InputDisabled() ? SDL_FALSE : SDL_TRUE);
+    I_GrabPointer();
 }
 
 

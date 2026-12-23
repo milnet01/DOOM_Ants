@@ -618,6 +618,8 @@ void M_LoadDefaults (void)
     // gammatable[5] during I_SetPalette, screenblocks drives R_SetViewSize,
     // detailLevel picks a column function, snd_channels sizes the channel table.
     M_ClampSetting (&usegamma, 0, 4);
+    // To the nearest bound, not the default as M_ClampSetting would: a size out
+    // of range still says which way it was meant. M_Init brings 11 down to 10.
     if (screenblocks < 3)
 	screenblocks = 3;
     if (screenblocks > 11)

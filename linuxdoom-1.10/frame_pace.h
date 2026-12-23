@@ -16,26 +16,28 @@
 #define FP_FLOOR_FPS	30.0	// the traced view's floor (docs/standards/performance.md)
 #define FP_MARGIN_MS	1.0	// hand a frame over this long after a refresh, not on it
 
+// The display's rate, or 60 Hz when it reported none that makes sense.
+static inline double FpSaneHz (double hz)
+{
+    return hz >= 20.0 && hz <= 1000.0 ? hz : 60.0;
+}
+
 // How many refreshes each traced frame stays on screen: the most that still
 // shows at least FP_FLOOR_FPS frames a second. 60 Hz -> 2, 120 -> 4, 144 -> 4
 // (36 a second), 50 -> 1. A rate a little under a whole multiple, like 59.94,
-// counts as that multiple. A rate the display did not report reads as 60 Hz.
+// counts as that multiple.
 static inline int FpRefreshes (double hz)
 {
     int n;
 
-    if (!(hz >= 20.0 && hz <= 1000.0))
-	hz = 60.0;
-    n = (int) (hz / FP_FLOOR_FPS + 0.05);
+    n = (int) (FpSaneHz (hz) / FP_FLOOR_FPS + 0.05);
     return n < 1 ? 1 : n;
 }
 
-// The milliseconds of one refresh at that rate, on the same reading of hz.
+// The milliseconds of one refresh at that rate.
 static inline double FpRefreshMs (double hz)
 {
-    if (!(hz >= 20.0 && hz <= 1000.0))
-	hz = 60.0;
-    return 1000.0 / hz;
+    return 1000.0 / FpSaneHz (hz);
 }
 
 // When to hand the next frame to the display, on the caller's clock in ms.

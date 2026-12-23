@@ -132,8 +132,9 @@ void D_LedgerInit (void)
     gpu_busy_start = D_ReadGpuBusy ();
 }
 
-// The header's inputs: every WAD, by name, hash and size, so two runs can prove
-// they ran the same game data.
+// The header's inputs: the WADs by name, hash and size, so two runs can prove
+// they ran the same game data. The list can be short, with no message: a WAD
+// that cannot be hashed is left out, and it stops when out is nearly full.
 static void D_BuildInputs (char* out, size_t n)
 {
     size_t used = 0;
