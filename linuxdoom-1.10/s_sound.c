@@ -664,6 +664,7 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
     // get lumpnum if neccessary. DOOM-0675: a PWAD or IWAD without this
     // song's lump plays no music, under DOOM-0016's rule that sound is never
     // fatal; W_GetNumForName I_Error'd.
+    // 0 is "not looked up yet": S_music starts with it in every entry.
     if (!music->lumpnum)
     {
 	int	lump;
@@ -699,7 +700,7 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
     // play it
     I_PlaySong(music->handle, looping);
 
-    if (music->handle && I_QrySongPlaying(music->handle))
+    if (I_QrySongPlaying(music->handle))
     {
 	// started cleanly
 	mus_playing = music;
@@ -708,12 +709,9 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
     }
 
     // Cold-start failure: undo the half-done start so a retry is clean.
-    if (music->handle)
-    {
-	I_StopSong(music->handle);
-	I_UnRegisterSong(music->handle);
-	music->handle = 0;
-    }
+    I_StopSong(music->handle);
+    I_UnRegisterSong(music->handle);
+    music->handle = 0;
     if (music->data)
     {
 	Z_ChangeTag(music->data, PU_CACHE);
