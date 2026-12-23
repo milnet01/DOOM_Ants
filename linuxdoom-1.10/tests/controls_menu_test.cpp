@@ -89,8 +89,34 @@ static void touchpad()
     }
 }
 
+// --- the widest pair of buttons fits (the text shrinks to make room) ----------------
+static void widest_pair()
+{
+    int from;
+    for (int s = 0; s < NUMPADSTYLES; s++)
+        for (int w : { 1066, 1280, 1440, 1920 })
+        {
+            style = (padstyle_t)s;
+            const crisplayout_t lay = frame(w, w * 9 / 16);
+            float right = 0;
+            for (int a = 1; a < NUMPADINPUTS; a++)
+                for (int b = 1; b < NUMPADINPUTS; b++)
+                {
+                    if (a == b || CTL_PadReserved(a) || CTL_PadReserved(b)) continue;
+                    CTL_Reset();
+                    CTL_BindPad(ctl_fire, a, &from);
+                    CTL_BindPad(ctl_fire, b, &from);
+                    for (const box& q : pad_cell(con_fire, lay)) right = std::max(right, q.x1);
+                }
+            check(right <= (float)w, ("style " + std::to_string(s) + " at " + std::to_string(w)
+                                      + " wide: the widest pair ends at " + std::to_string((int)right)).c_str());
+        }
+    CTL_Reset();
+}
+
 int main()
 {
     touchpad();
+    widest_pair();
     return check_summary("controls_menu");
 }

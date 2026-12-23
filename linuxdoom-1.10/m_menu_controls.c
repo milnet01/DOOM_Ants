@@ -279,8 +279,39 @@ static void M_DrawControlsHint(int y, const crisplayout_t* lay)
     rb_text_draw(text, x + padW, y, crispScale, note.kind ? crispSelCol : crispLabelCol);
 }
 
+// A pad cell's gap between its two buttons.
+static int M_PadGap(int rowH)
+{
+    return rowH / 3;
+}
+
+// The pad column's width: its prompt, or the widest two buttons the pad in use has.
+static int M_PadColumnWidth(int rowH)
+{
+    const padstyle_t style = I_PadStyle();
+    int widest = 0, second = 0, prompt, input;
+
+    for (input = 1 ; input < NUMPADINPUTS ; input++)
+	if (!CTL_PadReserved(input) && CTL_PadStyleHas(style, input))
+	{
+	    const padlook_t look = CTL_PadLook(style, input);
+	    const int w = M_PadWidth(&look, rowH);
+
+	    if (w > widest)
+	    {
+		second = widest;
+		widest = w;
+	    }
+	    else if (w > second)
+		second = w;
+	}
+    prompt = rb_text_width("or a button...", crispScale);
+    widest += M_PadGap(rowH) + second;
+    return prompt > widest ? prompt : widest;
+}
+
 // Where the key and pad columns start, from the label column's left edge, and where the
-// pad column ends. Measured on fixed words, so rebinding shifts nothing.
+// pad column ends. Measured on fixed words and the pad in use, so rebinding shifts nothing.
 static void M_ControlsColumns(int rowH, int* keyX, int* padX, int* end)
 {
     int labelW = 0, i;
@@ -292,7 +323,7 @@ static void M_ControlsColumns(int rowH, int* keyX, int* padX, int* end)
     }
     *keyX = labelW + rowH;
     *padX = *keyX + rb_text_width("Full stop, Comma", crispScale) + rowH;	// the widest usual pair
-    *end = *padX + rb_text_width("or a button...", crispScale);
+    *end = *padX + M_PadColumnWidth(rowH);
 }
 
 // The columns, with room for the skull at the left and a margin at the right.
@@ -366,7 +397,7 @@ void M_ControlsCells(int i, int sel, int y, const crisplayout_t* lay)
 	    const padlook_t look = CTL_PadLook(I_PadStyle(), pad[place]);
 
 	    M_DrawPadLook(&look, x, y, lay->rowH);
-	    x += M_PadWidth(&look, lay->rowH) + lay->rowH / 3;
+	    x += M_PadWidth(&look, lay->rowH) + M_PadGap(lay->rowH);
 	    shown++;
 	}
     if (!shown && !CTL_ButtonsFixed(action))
