@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=833 -->
+<!-- ants-roadmap-id-high-water: DOOM=834 -->
 
 # Roadmap
 
@@ -15025,6 +15025,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   "DOOM-0672:" label is left in the engine's comments, and
   P_SpawnSectorThinker's comment states its rule. Part (1), the Mancubus
   volley, is still open.
+  Waiting-on: user (should the Mancubus's second attack be evened out?, 2026-12-23). The first and third
+  attacks fire at 0 and +1 step, and at half a step either side; the second at 0 and -2 steps, where one
+  step is 11.25 degrees. Recommended: leave it. It is how the monster has always fought, players dodge by
+  it, and evening it out makes the monster harder to dodge.
   **Layman:** The Mancubus fires its twin fireballs off-centre because of an old id bug.
   Kind: fix.
   Source: review.
@@ -15184,6 +15188,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** In Ultra, bumps on some HD walls may be lit as if they were dents.
   Kind: fix.
   Source: triage of DOOM-0555 (e), 2026-12-23.
+
+- 📋 [DOOM-0834] **Check whether a net game drifts apart when only one machine records a demo.**
+  DEMO_KEEPS_1997_RULES is true on a machine that records or plays a demo.
+  In a net game where one machine records, that machine would follow id's
+  1997 rules and the others the fixed ones, so their games could stop
+  matching. By reading only. If real: choose the rules once at the start of
+  the game, the same on every machine.
+  **Layman:** In a network game, one player recording a demo might make the players' games stop matching each other.
+  Kind: fix.
+  Source: found while closing DOOM-0799, 2026-12-23.
 
 ## 0.9.0 — What a player meets is correct
 
