@@ -362,6 +362,13 @@ static void inv6()
 static void mouse_wait()
 {
     CTL_CancelWait();
+    check_eq_int(CTL_MousePresses(1), 1, "a mouse button going down is a press");
+    check_eq_int(CTL_MousePresses(1), 0, "held, it is not pressed again");
+    check_eq_int(CTL_MousePresses(1 | 2), 2, "a second button is its own press");
+    check_eq_int(CTL_MousePresses(0), 0, "a release is no press");
+    check_eq_int(CTL_MousePresses(1), 1, "and down again is a press");
+    CTL_MousePresses(0);
+
     CTL_MouseButtons(0);
     CTL_MouseButtons(1);				// held in play as the menu opens
     CTL_StartWait(ctl_fire);

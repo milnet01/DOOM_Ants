@@ -89,6 +89,9 @@ int main()
              "a released key works the menu again");
     in_order("m_menu.c", "M_Responder", "if(ev->type==ev_mouse)ev->data1=CTL_MouseButtons(ev->data1);", "M_EventToKey(ev)",
              "a mouse button pressed during the wait is held back from the menu and the game");
+    body_has("m_menu.c", "M_EventToKey", "intpressed=CTL_MousePresses(ev->data1);if(mousewait<I_GetTime())",
+             "every mouse event is read for presses, outside the steps' delay");
+    body_lacks("m_menu.c", "M_EventToKey", "ev->data1&1", "a held mouse button does not select again");
     in_order("m_menu.c", "M_Responder", "if(CTL_WaitingFor()>=0)returnev->type==ev_mousewheel;", "if(ch==-1)",
              "during the wait the mouse and sticks move nothing, and a mouse button's release goes on");
     body_has("g_game.c", "G_Responder",

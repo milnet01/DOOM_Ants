@@ -192,6 +192,9 @@ void		CTL_KeyRelease (int key);
 // Every read of the mouse buttons goes through this: held is the buttons down now.
 // Returns them without the ones pressed during a wait, until those are released.
 int		CTL_MouseButtons (int held);
+// The buttons that went down since the last call: the menu and its prompts act on
+// a press, never again while the button stays down.
+int		CTL_MousePresses (int held);
 
 //
 // How inputs are shown

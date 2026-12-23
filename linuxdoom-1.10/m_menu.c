@@ -1273,8 +1273,9 @@ void M_WriteTextScaled(int x, int y, char* string, int scale)
 //
 // An input event as the menu key it stands for, or -1. The pad's stick and the
 // mouse step like the arrow keys, each held back by its own repeat delay; pad
-// and mouse buttons select and go back. Call it once per event: it keeps the
-// repeat delays, the pad's buttons and the mouse's motion between calls.
+// and mouse buttons select and go back, once per press. Call it once per event:
+// it keeps the repeat delays, the buttons held and the mouse's motion between
+// calls.
 //
 static int M_EventToKey(event_t* ev)
 {
@@ -1337,49 +1338,54 @@ static int M_EventToKey(event_t* ev)
     }
     else
     {
-	if (ev->type == ev_mouse && mousewait < I_GetTime())
+	if (ev->type == ev_mouse)
 	{
-	    // mousey/mousex sum the motion; lasty/lastx hold the sum the next step
-	    // is measured from. A step moves both on together, which drops any
-	    // motion past the step instead of counting it toward the next one.
-	    mousey += ev->data3;
-	    if (mousey < lasty-30)
+	    // Every ev_mouse carries the button state. Read outside the mousewait
+	    // gate, so a press just after a step is not lost.
+	    int	pressed = CTL_MousePresses (ev->data1);
+
+	    if (mousewait < I_GetTime())
 	    {
-		ch = KEY_DOWNARROW;
-		mousewait = I_GetTime() + 5;
-		mousey = lasty -= 30;
+		// mousey/mousex sum the motion; lasty/lastx hold the sum the next step
+		// is measured from. A step moves both on together, which drops any
+		// motion past the step instead of counting it toward the next one.
+		mousey += ev->data3;
+		if (mousey < lasty-30)
+		{
+		    ch = KEY_DOWNARROW;
+		    mousewait = I_GetTime() + 5;
+		    mousey = lasty -= 30;
+		}
+		else if (mousey > lasty+30)
+		{
+		    ch = KEY_UPARROW;
+		    mousewait = I_GetTime() + 5;
+		    mousey = lasty += 30;
+		}
+
+		mousex += ev->data2;
+		if (mousex < lastx-30)
+		{
+		    ch = KEY_LEFTARROW;
+		    mousewait = I_GetTime() + 5;
+		    mousex = lastx -= 30;
+		}
+		else if (mousex > lastx+30)
+		{
+		    ch = KEY_RIGHTARROW;
+		    mousewait = I_GetTime() + 5;
+		    mousex = lastx += 30;
+		}
 	    }
-	    else if (mousey > lasty+30)
-	    {
-		ch = KEY_UPARROW;
-		mousewait = I_GetTime() + 5;
-		mousey = lasty += 30;
-	    }
-		
-	    mousex += ev->data2;
-	    if (mousex < lastx-30)
-	    {
-		ch = KEY_LEFTARROW;
-		mousewait = I_GetTime() + 5;
-		mousex = lastx -= 30;
-	    }
-	    else if (mousex > lastx+30)
-	    {
-		ch = KEY_RIGHTARROW;
-		mousewait = I_GetTime() + 5;
-		mousex = lastx += 30;
-	    }
-		
-	    // Every ev_mouse carries the button state, so a held button acts again
-	    // once mousewait runs out, unlike the pad's. i_video.c posts ev_mouse
-	    // only on motion or a button change, so one held still does not repeat.
-	    if (ev->data1&1)
+
+	    // A click also holds the steps back, so the hand's jerk does not move
+	    // the cursor.
+	    if (pressed&1)
 	    {
 		ch = KEY_ENTER;
 		mousewait = I_GetTime() + 15;
 	    }
-			
-	    if (ev->data1&2)
+	    if (pressed&2)
 	    {
 		ch = KEY_BACKSPACE;
 		mousewait = I_GetTime() + 15;

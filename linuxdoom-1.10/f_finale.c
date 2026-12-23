@@ -705,19 +705,21 @@ void F_BunnyScroll (void)
 	    F_DrawPatchCol (x, rightpic, x+scrolled - PFUBWIDTH);
     }
 
-    // Scale the scratch onto the physical screen (each pixel -> a HIRES x HIRES block).
+    // Scale the scratch onto the physical screen (each pixel -> a HIRES x HIRES
+    // block), centred in a widescreen frame, then fill the strips either side.
     {
 	int	sx, sy, rx, ry;
 	for (sy=0 ; sy<ORIGHEIGHT ; sy++)
 	    for (sx=0 ; sx<ORIGWIDTH ; sx++)
 	    {
 		byte px = bunnyscreen[sy*ORIGWIDTH+sx];
-		byte* d = screens[0] + (sy*HIRES)*SCREENWIDTH + sx*HIRES;
+		byte* d = screens[0] + (sy*HIRES)*SCREENWIDTH + (sx+WIDESCREENDELTA)*HIRES;
 		for (ry=0 ; ry<HIRES ; ry++, d+=SCREENWIDTH)
 		    for (rx=0 ; rx<HIRES ; rx++)
 			d[rx] = px;
 	    }
     }
+    V_ExtendSides (0);
 
     // The "THE END" cards draw on top, AFTER the scene-blit, via the standard
     // scaling V_DrawPatch in logical coords (DOOM-0027).

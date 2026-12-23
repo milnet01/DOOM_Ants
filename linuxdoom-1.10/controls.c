@@ -354,6 +354,15 @@ int CTL_MouseButtons (int held)
     return held & ~swallowed;
 }
 
+int CTL_MousePresses (int held)
+{
+    static int	lastheld;
+    int		pressed = held & ~lastheld;
+
+    lastheld = held;
+    return pressed;
+}
+
 unsigned CTL_PadPoll (unsigned held, boolean menuopen)
 {
     unsigned	pressed = held & ~padheld;
