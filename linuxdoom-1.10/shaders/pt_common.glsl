@@ -629,6 +629,7 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
 
 // DOOM-0722: the tail's draw from the sprite lights' table at s[tab, tab + 2n): a sprite light
 // (counted from omniStart) by power, pdfSel its chance. nee_spr_pick mirrors it for the tests.
+// The search is a lower bound, as neePickStatic's are.
 uint neePickOmni(EmitSec emitSec, uint tab, uint n, float u01, out float pdfSel)
 {
     uint a = 0u, b = n - 1u;
@@ -642,7 +643,8 @@ uint neePickOmni(EmitSec emitSec, uint tab, uint n, float u01, out float pdfSel)
     return a;
 }
 
-// DOOM-0722: whether a cell's ascending sprite list s[at, at + count) holds light i.
+// DOOM-0722: whether a cell's ascending sprite list s[at, at + count) holds light i, by a
+// lower bound as neePickStatic's searches.
 bool sprListHas(EmitSec emitSec, uint at, uint count, uint i)
 {
     uint a = 0u, b = count;
