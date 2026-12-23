@@ -1861,17 +1861,9 @@ G_InitNew
     gamemap = map; 
     gameskill = skill; 
  
-    // set the sky map for the episode
-    if ( gamemode == commercial)
-    {
-	skytexture = R_TextureNumForName ("SKY3");
-	if (gamemap < 12)
-	    skytexture = R_TextureNumForName ("SKY1");
-	else
-	    if (gamemap < 21)
-		skytexture = R_TextureNumForName ("SKY2");
-    }
-    else
+    // set the sky map for the episode. DOOM 2's goes by map number and
+    // G_DoLoadLevel, called below, picks it.
+    if ( gamemode != commercial)
 	switch (episode) 
 	{ 
 	  case 1: 
