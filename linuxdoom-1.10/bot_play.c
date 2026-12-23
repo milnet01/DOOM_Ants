@@ -1,7 +1,9 @@
 // bot_play.c — DOOM-0529: a player for recording demo runs, with nobody at the controls.
 //
-//   -botplay SEED    fill each ticcmd from the game's state; use with -record NAME
+//   -botplay SEED    fill each ticcmd from the game's state; -record NAME keeps the run
 //   -bottics N       end the run after N tics (default BOT_DEFAULT_TICS)
+//
+// The game quits when the run is over.
 //
 // Every BOT_WINDOW tics it prints a [botw] line of what the camera had in those tics, so a
 // harness can pick the stretch of a long run worth filming.
@@ -26,6 +28,7 @@
 #include "d_event.h"
 #include "d_ticcmd.h"
 #include "g_game.h"
+#include "i_system.h"
 #include "m_argv.h"
 #include "m_bbox.h"
 #include "m_random.h"
@@ -622,7 +625,8 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
     if (BOT_RunOver (pl))
     {
 	BOT_Report ("run");
-	G_CheckDemoStatus ();
+	G_CheckDemoStatus ();	// writes a recording and ends the program
+	I_Quit ();		// with no recording, nothing else ends it
 	return;
     }
 

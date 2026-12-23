@@ -52,6 +52,8 @@ angle_t R_PointToAngle2 (fixed_t, fixed_t, fixed_t, fixed_t) { return 0; }
 fixed_t P_AproxDistance (fixed_t dx, fixed_t dy) { return std::abs (dx) + std::abs (dy); }
 boolean P_CheckSight (mobj_t*, mobj_t*) { return false; }
 boolean G_CheckDemoStatus (void) { return false; }
+static int	quits;
+void I_Quit (void) { quits++; }	// the real one ends the program
 boolean		demoplayback;
 void P_MobjThinker (mobj_t*) {}
 
@@ -340,6 +342,19 @@ int main ()
 	tics_run = 1;
 	pl.playerstate = PST_DEAD;
 	check (BOT_RunOver (&pl), "a recording ends when the player dies");
+    }
+
+    // With no recording to end, the bot quits the game itself.
+    {
+	static mobj_t	mo;
+
+	players[0].mo = &mo;
+	players[0].playerstate = PST_DEAD;
+	gamestate = GS_LEVEL;
+	ticcmd_t cmd = {};
+	quits = 0;
+	BOT_BuildTiccmd (&cmd);
+	check_eq_int (quits, 1, "a run with no recording quits when it is over");
     }
 
     return check_summary ("bot_crossable_test");
