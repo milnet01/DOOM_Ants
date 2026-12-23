@@ -153,6 +153,15 @@ void 	P_SpawnBlood (fixed_t x, fixed_t y, fixed_t z, int damage);
 mobj_t* P_SpawnMissile (mobj_t* source, mobj_t* dest, mobjtype_t type);
 void	P_SpawnPlayerMissile (mobj_t* source, mobjtype_t type);
 
+// Points a missile's horizontal momentum along its angle, at its own speed.
+static inline void P_MissileMomFromAngle (mobj_t* mo)
+{
+    unsigned	an = mo->angle >> ANGLETOFINESHIFT;
+
+    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
+    mo->momy = FixedMul (mo->info->speed, finesine[an]);
+}
+
 
 //
 // P_ENEMY

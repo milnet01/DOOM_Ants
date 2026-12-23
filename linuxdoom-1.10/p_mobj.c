@@ -988,9 +988,7 @@ P_SpawnMissile
 	an += P_SubRandom()<<20;	
 
     th->angle = an;
-    an >>= ANGLETOFINESHIFT;
-    th->momx = FixedMul (th->info->speed, finecosine[an]);
-    th->momy = FixedMul (th->info->speed, finesine[an]);
+    P_MissileMomFromAngle (th);
 	
     dist = P_AproxDistance (dest->x - source->x, dest->y - source->y);
     dist = dist / th->info->speed;
@@ -1055,10 +1053,7 @@ P_SpawnPlayerMissile
 
     th->target = source;
     th->angle = an;
-    th->momx = FixedMul( th->info->speed,
-			 finecosine[an>>ANGLETOFINESHIFT]);
-    th->momy = FixedMul( th->info->speed,
-			 finesine[an>>ANGLETOFINESHIFT]);
+    P_MissileMomFromAngle (th);
     th->momz = FixedMul( th->info->speed, slope);
 
     P_CheckMissileSpawn (th);

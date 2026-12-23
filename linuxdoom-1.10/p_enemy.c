@@ -1178,19 +1178,6 @@ void A_SkelMissile (mobj_t* actor)
     mo->tracer = actor->target;
 }
 
-//
-// P_MissileMomFromAngle
-// Points a missile's horizontal momentum along its angle, at its own
-// speed, after the angle has been changed.
-//
-static void P_MissileMomFromAngle (mobj_t* mo)
-{
-    unsigned	an = mo->angle >> ANGLETOFINESHIFT;
-
-    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
-    mo->momy = FixedMul (mo->info->speed, finesine[an]);
-}
-
 int	TRACEANGLE = 0xc000000;
 
 void A_Tracer (mobj_t* actor)
