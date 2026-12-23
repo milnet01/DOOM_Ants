@@ -68,6 +68,7 @@ rcsid[] __attribute__((used)) = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp 
 #include "st_stuff.h"    // ST_Y: 320x200 status-bar top, the classic HUD-safe bound (DOOM-0206 L6)
 #include "ui_map.h"      // UI x to display x through the widescreen offset (DOOM-0676)
 #include "menu_text.h"   // the crisp menu's draw queue (rb_text_*, rb_menu_*, rb_display_*)
+#include "weapon_wheel.h" // DOOM-0804: the controller's weapon wheel
 #include "menu_slider.h" // MenuSliderFill: a slider's filled width
 
 
@@ -1871,6 +1872,66 @@ static void M_DrawClassicMenu(void)
 }
 
 //
+// DOOM-0804: the weapon wheel's pictures, one sheet (weapon_wheel.h) built from the
+// WAD's pickups; the fist and pistol have none, so theirs are the first-person ones.
+// Both presenters upload it. NULL when there is no memory for it.
+const unsigned char* M_WheelSheetRGBA(int* out_w, int* out_h)
+{
+    static const char* const lumps[NUMWEAPONS] =
+    {
+	"PUNGA0", "PISGA0", "SHOTA0", "MGUNA0", "LAUNA0",
+	"PLASA0", "BFUGA0", "CSAWA0", "SGN2A0"
+    };
+    static unsigned char* sheet;
+
+    if (!sheet)
+    {
+	sheet = (unsigned char*)calloc((size_t)WW_SHEET_W * WW_SHEET_H, 4);
+	if (!sheet)
+	    return NULL;
+	for (int i = 0; i < NUMWEAPONS; i++)
+	{
+	    int			w = 0, h = 0;
+	    unsigned char*	pic = M_DecodePatchRGBA(lumps[i], 100, &w, &h);
+
+	    WW_SheetAdd(sheet, i, pic, w, h);
+	    free(pic);
+	}
+    }
+    *out_w = WW_SHEET_W; *out_h = WW_SHEET_H;
+    return sheet;
+}
+
+
+// DOOM-0804: queue the weapon wheel while it is open.
+static void M_DrawWeaponWheel(void)
+{
+    ww_view_t	view;
+    int		forced = 0;	// -devwheel's place + 1 (1: nothing pointed); 0: not asked for
+
+#ifdef DOOM_DEV
+    // -devwheel N draws it with place N pointed at (0: none), with no pad, for captures.
+    const int	p = M_CheckParm("-devwheel");
+
+    if (p && p < myargc - 1 && gamestate == GS_LEVEL)
+    {
+	forced = atoi(myargv[p + 1]) + 1;
+	if (forced < 1 || forced > WW_PLACES + 1)
+	    forced = 1;
+    }
+#endif
+    if ((!WW_Open() && !forced) || !mt_font_ready())
+	return;
+    G_WheelView(&view);
+    rb_text_begin();
+    rb_menu_text_active = 1;
+    if (forced)
+	WW_DrawPointed(&view, forced - 2);
+    else
+	WW_Draw(&view);
+}
+
+
 // M_Drawer
 // Called after the view has been rendered,
 // but before it has been blitted.
@@ -1893,7 +1954,10 @@ void M_Drawer (void)
     }
 
     if (!menuactive)
+    {
+	M_DrawWeaponWheel();
 	return;
+    }
 
     // DOOM-0206 (v2 §4.6): a crisp menu (any tier; M_MenuIsCrisp) draws itself in display pixels --
     // dim, title, rows, values, sliders AND skull -- via M_DrawCrispMenu, which doesn't align

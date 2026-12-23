@@ -16,7 +16,7 @@ typedef struct { float x, y, u, v; unsigned char r, g, b, a; } mt_vertex_t;
 
 /* List capacities in vertices. A frame queuing more drops the tail. */
 #define MT_TEXT_CAP   (4096 * 6)   /* up to ~4096 glyphs a frame, 6 verts each */
-#define MT_SPRITE_CAP (64 * 6)     /* the skull and logo queue one quad each */
+#define MT_SPRITE_CAP (64 * 6)     /* the skull and logo queue one quad each, the wheel nine */
 
 /* Set by m_menu.c on a frame it queued crisp draws; the presenter resets it
    after drawing. */
@@ -37,6 +37,7 @@ void mt_set_font_ready(int ready);
 int  mt_font_ready(void);
 void mt_set_cursor(int ready, int w, int h);
 void mt_set_logo(int ready, int w, int h);
+void mt_set_wheel(int ready);   /* the weapon wheel's picture sheet */
 void mt_set_display(int w, int h);
 void mt_reset(void);
 
@@ -44,6 +45,7 @@ void mt_reset(void);
 const mt_vertex_t* mt_text_verts(int* n);
 const mt_vertex_t* mt_cursor_verts(int* n);
 const mt_vertex_t* mt_logo_verts(int* n);
+const mt_vertex_t* mt_wheel_verts(int* n);
 
 /* m_menu.c's half. */
 void rb_text_begin(void);           /* empties the queue; call first, once a frame */
@@ -61,6 +63,10 @@ int  rb_menu_logo_ready(void);      /* 1 once the M_DOOM logo is baked */
 int  rb_menu_logo_width(int h);
 void rb_menu_draw_logo(int x, int y, int h);
 void rb_menu_draw_icon(rb_icon_t icon, int x, int y, int w, int h, unsigned rgba);  /* a pad-button shape */
+void rb_menu_fill4(const float xy[8], const unsigned rgba[4]);  /* four corners, a colour each */
+int  rb_menu_wheel_ready(void);     /* 1 once the wheel's pictures are baked */
+void rb_menu_draw_wheel(float x, float y, float w, float h,
+                        float u0, float v0, float u1, float v1, unsigned rgba);
 void rb_menu_dim(void);             /* dims the view down to rb_menu_safe_bottom() */
 
 #ifdef __cplusplus

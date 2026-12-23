@@ -34,6 +34,7 @@ rcsid[] __attribute__((used)) = "$Id: p_user.c,v 1.3 1997/01/28 22:08:29 b1 Exp 
 #include "p_local.h"
 
 #include "doomstat.h"
+#include "weapon_slot.h"	// WeaponForSlot
 
 
 
@@ -245,36 +246,14 @@ static void P_PlayerChangeWeapon (player_t* player, ticcmd_t* cmd)
 	// The actual changing of the weapon is done
 	//  when the weapon psprite can do it
 	//  (read: not in the middle of an attack).
-	newweapon = (cmd->buttons&BT_WEAPONMASK)>>BT_WEAPONSHIFT;
-	
-	if (newweapon == wp_fist
-	    && player->weaponowned[wp_chainsaw]
-	    && !(player->readyweapon == wp_chainsaw
-		 && player->powers[pw_strength]))
-	{
-	    newweapon = wp_chainsaw;
-	}
-	
-	if ( (gamemode == commercial)
-	    && newweapon == wp_shotgun 
-	    && player->weaponowned[wp_supershotgun]
-	    && player->readyweapon != wp_supershotgun)
-	{
-	    newweapon = wp_supershotgun;
-	}
-	
+	newweapon = WeaponForSlot (player->weaponowned, player->readyweapon,
+				   player->powers[pw_strength] != 0, gamemode,
+				   (cmd->buttons&BT_WEAPONMASK)>>BT_WEAPONSHIFT);
 
-	if (player->weaponowned[newweapon]
+	if (newweapon != wp_nochange
 	    && newweapon != player->readyweapon)
 	{
-	    // Do not go to plasma or BFG in shareware,
-	    //  even if cheated.
-	    if ((newweapon != wp_plasma
-		 && newweapon != wp_bfg)
-		|| (gamemode != shareware) )
-	    {
-		player->pendingweapon = newweapon;
-	    }
+	    player->pendingweapon = newweapon;
 	}
     }
 }

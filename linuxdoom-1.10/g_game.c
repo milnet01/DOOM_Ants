@@ -79,6 +79,9 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "save_signature.h"
 #include "demo_bounds.h"
 #include "weapon_slot.h"
+#include "weapon_wheel.h"	// DOOM-0804: the controller's weapon wheel
+#include "d_items.h"	// weaponinfo: which ammo each weapon uses
+#include "menu_text.h"	// mt_font_ready
 #include "fast_monsters.h"
 #include "save_name.h"
 #include "range_limits.h"	// ClampTicMove
@@ -251,6 +254,35 @@ G_DoubleClicked
     return false;
 }
 
+// DOOM-0804: what the weapon wheel is told about the game.
+void G_WheelView (ww_view_t* v)
+{
+    extern boolean	chat_on;	// hu_stuff.c
+    const player_t*	p = &players[consoleplayer];
+    int			i;
+
+    memset (v, 0, sizeof *v);
+    v->notinlevel = gamestate != GS_LEVEL;
+    v->loading = gameaction != ga_nothing;
+    v->menu = menuactive;
+    v->paused = paused;
+    v->dead = p->playerstate != PST_LIVE;
+    v->demo = demoplayback;
+    v->automap = automapactive;
+    v->chat = chat_on;
+    v->nofont = !mt_font_ready ();
+    v->inhand = p->readyweapon;
+    v->berserk = p->powers[pw_strength] != 0;
+    v->mode = gamemode;
+    for (i=0 ; i<NUMWEAPONS ; i++)
+    {
+	const ammotype_t	ammo = weaponinfo[i].ammo;
+
+	v->owned[i] = p->weaponowned[i];
+	v->ammo[i] = ammo == am_noammo ? -1 : p->ammo[ammo];
+    }
+}
+
 //
 // G_BuildTiccmd
 // Builds a ticcmd from all of the available inputs. Demo playback and
@@ -281,13 +313,22 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 
     strafe = CTL_Down (ctl_strafe, gamekeydown) || mousebuttons[mousebstrafe];
     speed = CTL_Down (ctl_speed, gamekeydown);
+
+    // DOOM-0804: step the weapon wheel. While it has the right stick, the stick
+    // does not turn.
+    ww_view_t		view;
+    G_WheelView (&view);
+    const int		wheelpick =
+	WW_Tic (&view, CTL_Down (ctl_weaponwheel, gamekeydown),
+		CTL_KeyDown (ctl_weaponwheel, gamekeydown) || CTL_PadHeld (ctl_weaponwheel));
+    const int		turn = WW_OwnsStick () ? 0 : joyxmove;
  
     forward = side = 0;
     
     // use two stage accelerative turning
     // on the keyboard and joystick
-    if (joyxmove < 0
-	|| joyxmove > 0  
+    if (turn < 0
+	|| turn > 0  
 	|| turnright
 	|| turnleft) 
 	turnheld += ticdup; 
@@ -312,9 +353,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    //	fprintf(stderr, "strafe left\n");
 	    side -= sidemove[speed]; 
 	}
-	if (joyxmove > 0) 
+	if (turn > 0) 
 	    side += sidemove[speed]; 
-	if (joyxmove < 0) 
+	if (turn < 0) 
 	    side -= sidemove[speed]; 
  
     } 
@@ -324,9 +365,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    cmd->angleturn -= angleturn[tspeed]; 
 	if (turnleft) 
 	    cmd->angleturn += angleturn[tspeed]; 
-	if (joyxmove > 0) 
+	if (turn > 0) 
 	    cmd->angleturn -= angleturn[tspeed]; 
-	if (joyxmove < 0) 
+	if (turn < 0) 
 	    cmd->angleturn += angleturn[tspeed]; 
     } 
  
@@ -372,6 +413,15 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    cmd->buttons |= i<<BT_WEAPONSHIFT;
 	    break;
 	}
+
+    // DOOM-0804: the wheel's pick goes out like a number key, unless a weapon key won.
+    // Pending cycle steps would step off the weapon just picked.
+    if (wheelpick >= 0 && !(cmd->buttons & BT_CHANGE))
+    {
+	cmd->buttons |= BT_CHANGE;
+	cmd->buttons |= wheelpick<<BT_WEAPONSHIFT;
+	weaponcycle = 0;
+    }
 
     // DOOM-0153: next / previous weapon, if a weapon's own key or button didn't already
     // pick a weapon this tic. Consume one step per tic so a fast scroll switches one
@@ -522,6 +572,7 @@ void G_DoLoadLevel (void)
     // clear cmd building stuff
     memset (gamekeydown, 0, sizeof(gamekeydown)); 
     joyxmove = joyymove = 0; 
+    WW_Reset ();	// DOOM-0804: its button must be pressed again in this level
     mousex = mousey = 0; 
     sendpause = sendsave = paused = false; 
     memset (mousearray, 0, sizeof(mousearray));

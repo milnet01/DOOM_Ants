@@ -72,6 +72,7 @@ typedef enum
 #define CONTROLS_WEAPON_ROWS(X) \
     X(nextweapon, "Next weapon",	0, 0,		pad_dpad_right, 0) \
     X(prevweapon, "Previous weapon",	0, 0,		pad_dpad_left, 0) \
+    X(weaponwheel, "Weapon wheel (hold)", 0, 0,	pad_shoulder_left, 0) \
     X(weapon1,	"Weapon 1 - Fist",	'1', 0,		0, 0) \
     X(weapon2,	"Weapon 2 - Pistol",	'2', 0,		0, 0) \
     X(weapon3,	"Weapon 3 - Shotgun",	'3', 0,		0, 0) \
@@ -148,6 +149,7 @@ boolean		CTL_KeyPassesOn (int key, boolean inlevel, boolean demo, boolean automa
 // The automap's own letters: true when the key is an action's, not the map's.
 boolean		CTL_TakesMapLetter (int key);
 boolean		CTL_PadDown (int action);
+boolean		CTL_PadHeld (int action);	// physically down, in a menu too
 boolean		CTL_Down (int action, const boolean* keydown);	// either
 boolean		CTL_PadPressed (int action);	// went down at the last CTL_PadPoll
 int		CTL_StickSide (void);		// left stick: -1 left, 1 right, 0 neither

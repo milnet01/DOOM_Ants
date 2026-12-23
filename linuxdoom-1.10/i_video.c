@@ -40,6 +40,7 @@
 #include "g_game.h"      // G_ScreenShot: the Classic tier's half of that key
 #include "rb_image.h"    // rb_devshot_path: shared -devshot naming (DOOM-0294)
 #include "menu_text.h"   // DOOM-0211: the crisp menu queue this file draws under Classic
+#include "weapon_wheel.h" // DOOM-0804: the wheel reads the right stick
 #include "rb_vulkan.h"   // the rb_* settings the hotkeys flip, and the light lab's LAB_* bits
 
 // stbi_write_png: declarations only here; rb_image.c compiles the code.
@@ -70,7 +71,7 @@ static void I_ClassicMenuRect(void);   // DOOM-0211: defined above I_FinishUpdat
 // menu and the demo screens. Start and the menu's back are posted as engine keys.
 static SDL_GameController*	gamepad;
 
-#define GP_AXIS_DEADZONE	8000	// ~25% of the 32767 stick range
+#define GP_AXIS_DEADZONE	WW_TURN_DEADZONE	// ~25% of the 32767 stick range
 #define GP_TRIGGER_THRESH	16000	// half-pull on a 0..32767 trigger
 
 
@@ -359,14 +360,14 @@ static void I_PadActions(unsigned usable)
 }
 
 // Reads the open gamepad once per tic and feeds DOOM's input: the buttons to
-// controls.c, an ev_joystick for turn and forward (reused for menu navigation),
+// controls.c, the right stick to the weapon wheel, an ev_joystick for turn and forward (reused for menu navigation),
 // and Escape / Backspace key edges for the menu.
 // Reads nothing while I_InputDisabled() is true.
 static void I_PollGamepad(void)
 {
     event_t	event;
-    int		lx, ly, rx;
-    unsigned	usable;
+    int		lx, ly, rx, ry;
+    unsigned	buttons, usable;
     boolean	back;
     // The keys the last read left held, for the press edges below; an unplugged
     // pad releases all of them.
@@ -386,6 +387,7 @@ static void I_PollGamepad(void)
 	    event.data1 = event.data2 = event.data3 = 0;
 	    D_PostEvent(&event);
 	    CTL_SetStickSide(0);
+	    WW_SetPad(false, 0, 0, false);
 	    I_PadActions(CTL_PadPoll(0, menuactive));
 	    I_PostKeyEdge(false, &held.esc, KEY_ESCAPE);
 	    I_PostKeyEdge(false, &held.back, KEY_BACKSPACE);
@@ -403,10 +405,15 @@ static void I_PollGamepad(void)
     lx = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTX);
     ly = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTY);
     rx = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_RIGHTX);
+    ry = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_RIGHTY);
 
     // The left stick's sideways push has no ev_joystick channel.
     CTL_SetStickSide(lx > GP_AXIS_DEADZONE ? 1 : lx < -GP_AXIS_DEADZONE ? -1 : 0);
-    usable = CTL_PadPoll(I_PadHeld(), menuactive);
+    buttons = I_PadHeld();
+    usable = CTL_PadPoll(buttons, menuactive);
+    // The right face button cancels the wheel, unless it is what holds it open.
+    WW_SetPad(true, rx, ry, (buttons & CTL_PAD(pad_face_right))
+			    && CTL_PadOwner(pad_face_right) != ctl_weaponwheel);
 
     // data2 = turn (right stick X, or d-pad L/R in a menu),
     // data3 = forward/back (left stick Y, or d-pad U/D in a menu); SDL's Y is up-negative,
@@ -1075,10 +1082,12 @@ extern unsigned char	oxanium_ttf[];		// r_vulkan.cpp, from assets/Oxanium-SemiBo
 extern unsigned int	oxanium_ttf_len;
 extern const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h);	// m_menu.c
 extern const unsigned char* M_MenuLogoRGBA(int* out_w, int* out_h);	// m_menu.c
+extern const unsigned char* M_WheelSheetRGBA(int* out_w, int* out_h);	// m_menu.c
 
 static SDL_Texture*	menuFontTex;
 static SDL_Texture*	menuCursorTex;
 static SDL_Texture*	menuLogoTex;
+static SDL_Texture*	menuWheelTex;		// DOOM-0804: the weapon wheel's pictures
 static SDL_Rect		menuRect;		// the image rectangle, in output pixels
 static float		menuScaleX = 1.0f, menuScaleY = 1.0f;
 static SDL_Vertex	menuGeom[MT_TEXT_CAP];
@@ -1186,7 +1195,7 @@ static void I_BakeClassicMenuFont(void)
     mt_set_font_ready(1);
 }
 
-// Bake the font, then the skull and logo. A failure leaves its ready flag
+// Bake the font, then the skull, logo and weapon pictures. A failure leaves its ready flag
 // clear, so the menu falls back to the bitmap skin (no font) or to the
 // paletted skull and the text title (no skull, no logo).
 static void I_CreateClassicMenuText(void)
@@ -1209,6 +1218,9 @@ static void I_CreateClassicMenuText(void)
     src = M_MenuLogoRGBA(&w, &h);
     if (src && w > 0 && h > 0 && (menuLogoTex = I_MenuTexture(src, w, h)))
 	mt_set_logo(1, w, h);
+    src = M_WheelSheetRGBA(&w, &h);
+    if (src && (menuWheelTex = I_MenuTexture(src, w, h)))
+	mt_set_wheel(1);
 }
 
 // Destroy the textures and clear the queue's state, so its ready flags never
@@ -1220,7 +1232,8 @@ static void I_DestroyClassicMenuText(void)
     if (menuFontTex)	SDL_DestroyTexture(menuFontTex);
     if (menuCursorTex)	SDL_DestroyTexture(menuCursorTex);
     if (menuLogoTex)	SDL_DestroyTexture(menuLogoTex);
-    menuFontTex = menuCursorTex = menuLogoTex = NULL;
+    if (menuWheelTex)	SDL_DestroyTexture(menuWheelTex);
+    menuFontTex = menuCursorTex = menuLogoTex = menuWheelTex = NULL;
     mt_reset();
 }
 
@@ -1245,15 +1258,16 @@ static int I_MenuGeometry(SDL_Texture* t, const mt_vertex_t* v, int n)
     return SDL_RenderGeometry(renderer, t, menuGeom, n, NULL, 0) == 0;
 }
 
-// Draw this frame's queue over the game frame: text and dim, then skull, then
-// logo. Only on a frame the menu queued something, as FlushMenuText; a list SDL
+// Draw this frame's queue over the game frame: text and dim, then skull, logo and
+// weapon pictures. Only on a frame the menu queued something, as FlushMenuText; a list SDL
 // refuses clears its ready flag until the window is rebuilt.
 static void I_FlushClassicMenuText(void)
 {
-    int			nText = 0, nCursor = 0, nLogo = 0;
+    int			nText = 0, nCursor = 0, nLogo = 0, nWheel = 0;
     const mt_vertex_t*	text   = mt_text_verts(&nText);
     const mt_vertex_t*	cursor = mt_cursor_verts(&nCursor);
     const mt_vertex_t*	logo   = mt_logo_verts(&nLogo);
+    const mt_vertex_t*	wheel  = mt_wheel_verts(&nWheel);
 
     if (!mt_font_ready() || !rb_menu_text_active || (nText == 0 && nCursor == 0 && nLogo == 0))
 	return;
@@ -1266,6 +1280,8 @@ static void I_FlushClassicMenuText(void)
 	mt_set_cursor(0, 0, 0);
     if (rb_menu_logo_ready() && !I_MenuGeometry(menuLogoTex, logo, nLogo))
 	mt_set_logo(0, 0, 0);
+    if (rb_menu_wheel_ready() && !I_MenuGeometry(menuWheelTex, wheel, nWheel))
+	mt_set_wheel(0);
     rb_menu_text_active = 0;
 }
 
