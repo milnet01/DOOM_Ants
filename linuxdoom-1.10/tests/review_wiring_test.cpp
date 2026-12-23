@@ -102,7 +102,7 @@ int main()
         check(nows(scrape_strip_code(slurp("i_video.c"))).find("!key->repeat&&!menuactive&&!chat_on") != std::string::npos,
               "DOOM-0673: debug keys are dead while the menu or chat takes keys");
         for (const char* k : { "f", "BACKQUOTE", "BACKSLASH", "RIGHTBRACKET", "LEFTBRACKET",
-                               "QUOTE", "SEMICOLON", "SLASH" })
+                               "QUOTE", "SEMICOLON" })
             body_has("i_video.c", "I_HandleDebugKey",
                      (std::string("sdlevent->key.keysym.sym==SDLK_") + k + "&&I_HotkeyLive(&sdlevent->key)").c_str(),
                      false, (std::string("DOOM-0673: the SDLK_") + k + " debug key asks I_HotkeyLive").c_str());

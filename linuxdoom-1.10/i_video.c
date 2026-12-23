@@ -579,7 +579,7 @@ static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
 {
     static const SDL_Keycode hotkeys[] = {
 	SDLK_f, SDLK_BACKQUOTE, SDLK_BACKSLASH, SDLK_RIGHTBRACKET,
-	SDLK_LEFTBRACKET, SDLK_QUOTE, SDLK_SEMICOLON, SDLK_SLASH
+	SDLK_LEFTBRACKET, SDLK_QUOTE, SDLK_SEMICOLON
     };
     extern boolean chat_on;             // hu_stuff.c
     int i;
@@ -721,46 +721,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 	return true;
     }
 #endif
-    // TEMPORARY DIAGNOSTIC (DOOM-0267) -- slash (`/`) dumps where the player is
-    // standing and every linedef of the sector they are in, with both sides'
-    // live heights and textures. Lets a geometry bug that only reproduces at one
-    // spot be analysed offline against the WAD. REMOVE once DOOM-0267 is closed.
-    if (sdlevent->key.keysym.sym == SDLK_SLASH && I_HotkeyLive(&sdlevent->key))
-    {
-	mobj_t*   pm = players[consoleplayer].mo;
-	if (pm)
-	{
-	    sector_t* sec = pm->subsector->sector;
-	    int       si  = (int)(sec - sectors);
-	    int       i;
-	    printf("\n[DOOM-0267] pos=(%d,%d,%d) angle=%u  sector=%d "
-		   "floor=%d ceil=%d type=%d tag=%d\n",
-		   pm->x >> FRACBITS, pm->y >> FRACBITS, pm->z >> FRACBITS,
-		   (unsigned)(pm->angle >> 24), si,
-		   sec->floorheight >> FRACBITS, sec->ceilingheight >> FRACBITS,
-		   sec->special, sec->tag);
-	    for (i = 0; i < sec->linecount; i++)
-	    {
-		line_t*   ld = sec->lines[i];
-		sector_t* fr = ld->frontsector;
-		sector_t* bk = ld->backsector;
-		printf("  line %4d flags=0x%03x special=%3d tag=%2d  ",
-		       (int)(ld - lines), ld->flags, ld->special, ld->tag);
-		if (!bk)
-		    printf("ONE-SIDED front sec %d f=%d c=%d\n",
-			   (int)(fr - sectors),
-			   fr->floorheight >> FRACBITS, fr->ceilingheight >> FRACBITS);
-		else
-		    printf("front sec %d f=%d c=%d | back sec %d f=%d c=%d\n",
-			   (int)(fr - sectors),
-			   fr->floorheight >> FRACBITS, fr->ceilingheight >> FRACBITS,
-			   (int)(bk - sectors),
-			   bk->floorheight >> FRACBITS, bk->ceilingheight >> FRACBITS);
-	    }
-	    fflush(stdout);
-	}
-	return true;
-    }
     return false;
 }
 
