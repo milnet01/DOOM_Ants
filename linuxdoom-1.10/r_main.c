@@ -405,29 +405,6 @@ R_PointToDist
 
 
 //
-// R_InitPointToAngle
-//
-void R_InitPointToAngle (void)
-{
-    // UNUSED - now getting from tables.c
-#if 0
-    int	i;
-    long	t;
-    float	f;
-//
-// slope (tangent) to angle lookup
-//
-    for (i=0 ; i<=SLOPERANGE ; i++)
-    {
-	f = atan( (float)i/SLOPERANGE )/(3.141592657*2);
-	t = 0xffffffff*f;
-	tantoangle[i] = t;
-    }
-#endif
-}
-
-
-//
 // R_ScaleFromGlobalAngle
 // Returns the texture mapping scale
 //  for the current line (horizontal span)
@@ -490,41 +467,6 @@ fixed_t R_ScaleFromGlobalAngle (angle_t visangle)
 	scale = 64*FRACUNIT;
 	
     return scale;
-}
-
-
-
-//
-// R_InitTables
-//
-void R_InitTables (void)
-{
-    // UNUSED: now getting from tables.c
-#if 0
-    int		i;
-    float	a;
-    float	fv;
-    int		t;
-    
-    // viewangle tangent table
-    for (i=0 ; i<FINEANGLES/2 ; i++)
-    {
-	a = (i-FINEANGLES/4+0.5)*PI*2/FINEANGLES;
-	fv = FRACUNIT*tan (a);
-	t = fv;
-	finetangent[i] = t;
-    }
-    
-    // finesine table
-    for (i=0 ; i<5*FINEANGLES/4 ; i++)
-    {
-	// OPTIMIZE: mirror...
-	a = (i+0.5)*PI*2/FINEANGLES;
-	t = FRACUNIT*sin (a);
-	finesine[i] = t;
-    }
-#endif
-
 }
 
 
@@ -593,25 +535,44 @@ void R_InitTextureMapping (void)
 
 
 //
+// R_DimmedColormap
+// The colormap for light level lightnum: the level's starting map, less the
+// dimming maps that nearness brightens it by, kept inside the NUMCOLORMAPS
+// table.
+//
+#define DISTMAP		2
+
+static lighttable_t* R_DimmedColormap (int lightnum, int dimming)
+{
+    int		level;
+
+    level = ((LIGHTLEVELS-1-lightnum)*2)*NUMCOLORMAPS/LIGHTLEVELS - dimming;
+
+    if (level < 0)
+	level = 0;
+
+    if (level >= NUMCOLORMAPS)
+	level = NUMCOLORMAPS-1;
+
+    return colormaps + level*256;
+}
+
+
+//
 // R_InitLightTables
 // Only inits the zlight table,
 //  because the scalelight table changes with view size.
 //
-#define DISTMAP		2
-
 void R_InitLightTables (void)
 {
     int		i;
     int		j;
-    int		level;
-    int		startmap; 	
     int		scale;
     
     // Calculate the light levels to use
     //  for each level / distance combination.
     for (i=0 ; i< LIGHTLEVELS ; i++)
     {
-	startmap = ((LIGHTLEVELS-1-i)*2)*NUMCOLORMAPS/LIGHTLEVELS;
 	for (j=0 ; j<MAXLIGHTZ ; j++)
 	{
 	    // The 4:3 width, not SCREENWIDTH: walls are projected with the
@@ -619,15 +580,7 @@ void R_InitLightTables (void)
 	    // floors and ceilings darkening with distance at the walls' rate.
 	    scale = FixedDiv ((NONWIDEWIDTH*HIRES/2*FRACUNIT), (j+1)<<LIGHTZSHIFT);
 	    scale >>= LIGHTSCALESHIFT;
-	    level = startmap - scale/DISTMAP;
-	    
-	    if (level < 0)
-		level = 0;
-
-	    if (level >= NUMCOLORMAPS)
-		level = NUMCOLORMAPS-1;
-
-	    zlight[i][j] = colormaps + level*256;
+	    zlight[i][j] = R_DimmedColormap (i, scale/DISTMAP);
 	}
     }
 }
@@ -652,26 +605,16 @@ static void R_InitScaleLight (void)
 {
     int		i;
     int		j;
-    int		level;
-    int		startmap;
 
     for (i=0 ; i< LIGHTLEVELS ; i++)
     {
-	startmap = ((LIGHTLEVELS-1-i)*2)*NUMCOLORMAPS/LIGHTLEVELS;
 	for (j=0 ; j<MAXLIGHTSCALE ; j++)
 	{
 	    // A smaller view projects a wall at a smaller scale. Scaling j by
 	    // SCREENWIDTH over the view's full width gives it the light the
 	    // same wall gets at full screen size.
-	    level = startmap - j*SCREENWIDTH/(viewwidth<<detailshift)/DISTMAP;
-	    
-	    if (level < 0)
-		level = 0;
-
-	    if (level >= NUMCOLORMAPS)
-		level = NUMCOLORMAPS-1;
-
-	    scalelight[i][j] = colormaps + level*256;
+	    scalelight[i][j] = R_DimmedColormap (
+		i, j*SCREENWIDTH/(viewwidth<<detailshift)/DISTMAP);
 	}
     }
 }
@@ -828,10 +771,6 @@ void R_Init (void)
 {
     R_InitData ();
     printf ("\nR_InitData");
-    // DOOM-0450: R_InitPointToAngle, R_InitTables and R_InitPlanes are empty --
-    // id's own #if 0 markers record that tables.c superseded the first two -- so
-    // they are no longer called, and the startup log no longer claims them. The
-    // functions stay, as the 1997 record.
     // viewwidth / viewheight / detailLevel are set by the defaults
     R_SetViewSize (screenblocks, detailLevel);
     R_InitLightTables ();

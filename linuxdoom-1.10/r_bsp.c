@@ -99,12 +99,67 @@ cliprange_t	solidsegs[MAXSEGS];
 
 
 //
+// R_FindClipPost
+// The first post that touches the columns from first onward (adjacent
+// pixels are touching). The right sentinel stops the walk.
+//
+static cliprange_t* R_FindClipPost (int first)
+{
+    cliprange_t*	start;
+
+    start = solidsegs;
+    while (start->last < first-1)
+	start++;
+    return start;
+}
+
+
+
+//
+// R_StoreOpenFragments
+// Draws the parts of first..last that no post covers: above start, between
+// the posts and after the last one. start is R_FindClipPost's answer, and
+// the range is not entirely above it. Returns the last post the range
+// reaches. The clip list is not changed.
+//
+static cliprange_t*
+R_StoreOpenFragments
+( cliprange_t*		start,
+  int			first,
+  int			last )
+{
+    if (first < start->first)
+    {
+	// There is a fragment above *start.
+	R_StoreWallRange (first, start->first - 1);
+    }
+
+    // Bottom contained in start?
+    if (last <= start->last)
+	return start;
+
+    while (last >= (start+1)->first-1)
+    {
+	// There is a fragment between two posts.
+	R_StoreWallRange (start->last + 1, (start+1)->first - 1);
+	start++;
+
+	if (last <= start->last)
+	    return start;
+    }
+
+    // There is a fragment after *start.
+    R_StoreWallRange (start->last + 1, last);
+    return start;
+}
+
+
+
+//
 // R_ClipSolidWallSegment
 // Does handle solid walls,
 //  e.g. single sided LineDefs (middle texture)
 //  that entirely block the view.
-// Its walk over the clip list (the fragments above, between and after the
-//  posts) is the same as R_ClipPassWallSegment's: keep the two in step.
 // 
 void
 R_ClipSolidWallSegment
@@ -114,70 +169,39 @@ R_ClipSolidWallSegment
     cliprange_t*	next;
     cliprange_t*	start;
 
-    // Find the first range that touches the range
-    //  (adjacent pixels are touching).
-    start = solidsegs;
-    while (start->last < first-1)
-	start++;
+    start = R_FindClipPost (first);
 
-    if (first < start->first)
+    if (first < start->first && last < start->first-1)
     {
-	if (last < start->first-1)
-	{
-	    // Post is entirely visible (above start),
-	    //  so insert a new clippost.
-	    R_StoreWallRange (first, last);
-	    // Backstop: a pathological map could still fill the list. Drop the
-	    // clippost rather than write past solidsegs[].
-	    if (newend >= solidsegs + MAXSEGS)
-		return;
-	    next = newend;
-	    newend++;
-	    
-	    while (next != start)
-	    {
-		*next = *(next-1);
-		next--;
-	    }
-	    next->first = first;
-	    next->last = last;
+	// Post is entirely visible (above start),
+	//  so insert a new clippost.
+	R_StoreWallRange (first, last);
+	// Backstop: a pathological map could still fill the list. Drop the
+	// clippost rather than write past solidsegs[].
+	if (newend >= solidsegs + MAXSEGS)
 	    return;
+	next = newend;
+	newend++;
+	
+	while (next != start)
+	{
+	    *next = *(next-1);
+	    next--;
 	}
-		
-	// There is a fragment above *start.
-	R_StoreWallRange (first, start->first - 1);
-	// Now adjust the clip size.
-	start->first = first;	
+	next->first = first;
+	next->last = last;
+	return;
     }
 
-    // Bottom contained in start?
-    if (last <= start->last)
-	return;			
-		
-    next = start;
-    while (last >= (next+1)->first-1)
-    {
-	// There is a fragment between two posts.
-	R_StoreWallRange (next->last + 1, (next+1)->first - 1);
-	next++;
-	
-	if (last <= next->last)
-	{
-	    // Bottom is contained in next.
-	    // Adjust the clip size.
-	    start->last = next->last;	
-	    goto crunch;
-	}
-    }
-	
-    // There is a fragment after *next.
-    R_StoreWallRange (next->last + 1, last);
-    // Adjust the clip size.
-    start->last = last;
-	
+    next = R_StoreOpenFragments (start, first, last);
+
+    // start now covers the range and every post it reached.
+    if (first < start->first)
+	start->first = first;
+    start->last = last > next->last ? last : next->last;
+
     // Remove start+1 to next from the clip list,
     // because start now covers their area.
-  crunch:
     if (next == start)
     {
 	// Post just extended past the bottom of one post.
@@ -212,41 +236,16 @@ R_ClipPassWallSegment
 {
     cliprange_t*	start;
 
-    // Find the first range that touches the range
-    //  (adjacent pixels are touching).
-    start = solidsegs;
-    while (start->last < first-1)
-	start++;
+    start = R_FindClipPost (first);
 
-    if (first < start->first)
+    if (first < start->first && last < start->first-1)
     {
-	if (last < start->first-1)
-	{
-	    // Post is entirely visible (above start).
-	    R_StoreWallRange (first, last);
-	    return;
-	}
-		
-	// There is a fragment above *start.
-	R_StoreWallRange (first, start->first - 1);
+	// Post is entirely visible (above start).
+	R_StoreWallRange (first, last);
+	return;
     }
 
-    // Bottom contained in start?
-    if (last <= start->last)
-	return;			
-		
-    while (last >= (start+1)->first-1)
-    {
-	// There is a fragment between two posts.
-	R_StoreWallRange (start->last + 1, (start+1)->first - 1);
-	start++;
-	
-	if (last <= start->last)
-	    return;
-    }
-	
-    // There is a fragment after *next.
-    R_StoreWallRange (start->last + 1, last);
+    R_StoreOpenFragments (start, first, last);
 }
 
 
@@ -524,38 +523,29 @@ void R_Subsector (int num)
     // seg walk runs so each visible linedef gets ML_MAPPED in R_StoreWallRange.
     // Skip the floor/ceiling visplane and sprite setup -- nothing is drawn, and
     // R_FindPlane would burn a visplane every frame for no reason (DOOM-0064).
+    if (!rb_mapmarkonly)
     {
-	if (rb_mapmarkonly)
+	if (frontsector->floorheight < viewz)
 	{
-	    while (count--)
-	    {
-		R_AddLine (line);
-		line++;
-	    }
-	    return;
+	    floorplane = R_FindPlane (frontsector->floorheight,
+				      frontsector->floorpic,
+				      frontsector->lightlevel);
 	}
-    }
+	else
+	    floorplane = NULL;
 
-    if (frontsector->floorheight < viewz)
-    {
-	floorplane = R_FindPlane (frontsector->floorheight,
-				  frontsector->floorpic,
-				  frontsector->lightlevel);
+	if (frontsector->ceilingheight > viewz 
+	    || frontsector->ceilingpic == skyflatnum)
+	{
+	    ceilingplane = R_FindPlane (frontsector->ceilingheight,
+					frontsector->ceilingpic,
+					frontsector->lightlevel);
+	}
+	else
+	    ceilingplane = NULL;
+
+	R_AddSprites (frontsector);
     }
-    else
-	floorplane = NULL;
-    
-    if (frontsector->ceilingheight > viewz 
-	|| frontsector->ceilingpic == skyflatnum)
-    {
-	ceilingplane = R_FindPlane (frontsector->ceilingheight,
-				    frontsector->ceilingpic,
-				    frontsector->lightlevel);
-    }
-    else
-	ceilingplane = NULL;
-		
-    R_AddSprites (frontsector);	
 
     while (count--)
     {

@@ -122,7 +122,7 @@ changes which pixels are sky, never what colour a sky pixel is.
   chain of three sky areas of rising height it can hide the third area's walls
   where a true 3D view shows them. And from the taller side it clips at the
   lower ceiling only where the two sectors' light levels differ, because
-  `R_StoreWallRange` sets `markceiling` on a light change. The design below
+  `R_SetPlaneMarks` sets `markceiling` on a light change. The design below
   shows what lies beyond in every one of these cases. Decided by the
   author, not the user: the bullet's goal is "where Classic draws it", and this
   shows at least what Classic shows. Recorded so the divergence is not
