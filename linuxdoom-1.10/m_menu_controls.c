@@ -150,18 +150,22 @@ void M_ControlsCrispValue(int i, crispval_t* cv)
 static const unsigned	faintCol = 0x909090FFu;		// a fixed or an empty cell
 static const unsigned	rimCol   = 0x6A6E78FFu;		// a button's edge, and an unlit D-pad
 
-// The atlas shape for a look that has one on a disc, in padlookkind_t order.
-static const rb_icon_t	shapeIcon[] =
+// The atlas shape for a look that draws one.
+static rb_icon_t M_LookIcon(padlookkind_t kind)
 {
-    [look_cross]	= RB_ICON_CROSS,
-    [look_circle]	= RB_ICON_CIRCLE,
-    [look_square]	= RB_ICON_SQUARE,
-    [look_triangle]	= RB_ICON_TRIANGLE,
-    [look_dpad_up]	= RB_ICON_DPAD_UP,
-    [look_dpad_down]	= RB_ICON_DPAD_DOWN,
-    [look_dpad_left]	= RB_ICON_DPAD_LEFT,
-    [look_dpad_right]	= RB_ICON_DPAD_RIGHT
-};
+    switch (kind)
+    {
+      case look_cross:		return RB_ICON_CROSS;
+      case look_circle:		return RB_ICON_CIRCLE;
+      case look_square:		return RB_ICON_SQUARE;
+      case look_triangle:	return RB_ICON_TRIANGLE;
+      case look_dpad_up:	return RB_ICON_DPAD_UP;
+      case look_dpad_down:	return RB_ICON_DPAD_DOWN;
+      case look_dpad_left:	return RB_ICON_DPAD_LEFT;
+      case look_dpad_right:	return RB_ICON_DPAD_RIGHT;
+      default:			return RB_ICON_DISC;
+    }
+}
 
 // A round button's side, or a pill's height. Even, so a pill's ends are half of it.
 static int M_PadSize(const padlook_t* look, int rowH)
@@ -215,7 +219,7 @@ static void M_DrawPadLook(const padlook_t* look, int x, int y, int rowH)
       case look_dpad_left:
       case look_dpad_right:
 	rb_menu_draw_icon(RB_ICON_DPAD, x, top, size, size, rimCol);
-	rb_menu_draw_icon(shapeIcon[look->kind], x, top, size, size, look->colour);
+	rb_menu_draw_icon(M_LookIcon(look->kind), x, top, size, size, look->colour);
 	return;
       case look_pill:
 	M_DrawPill(x, top, w, size, rimCol);
@@ -226,7 +230,7 @@ static void M_DrawPadLook(const padlook_t* look, int x, int y, int rowH)
 	rb_menu_draw_icon(RB_ICON_DISC, x + rim, top + rim, size - 2*rim, size - 2*rim, PAD_DISC_COLOUR);
 	if (look->kind != look_letter)
 	{
-	    rb_menu_draw_icon(shapeIcon[look->kind], x, top, size, size, look->colour);
+	    rb_menu_draw_icon(M_LookIcon(look->kind), x, top, size, size, look->colour);
 	    return;
 	}
 	break;
@@ -332,7 +336,7 @@ void M_ControlsCells(int i, int sel, int y, const crisplayout_t* lay)
     const int*	key;
     const int*	pad;
     char	text[48];
-    int		x = lay->padX, place;
+    int		x = lay->padX, place, shown = 0;
 
     if (action < 0)
 	return;
@@ -356,14 +360,15 @@ void M_ControlsCells(int i, int sel, int y, const crisplayout_t* lay)
     if (CTL_ButtonsFixed(action))
 	rb_text_draw(action == ctl_left || action == ctl_right ? "Right stick" : "Left stick",
 		     x, y, crispScale, faintCol);
-    else if (!pad[0])
-	rb_text_draw("-", x, y, crispScale, faintCol);
     for (place = 1 ; place >= 0 ; place--)
-	if (pad[place])
+	if (pad[place] && CTL_PadStyleHas(I_PadStyle(), pad[place]))
 	{
 	    const padlook_t look = CTL_PadLook(I_PadStyle(), pad[place]);
 
 	    M_DrawPadLook(&look, x, y, lay->rowH);
 	    x += M_PadWidth(&look, lay->rowH) + lay->rowH / 3;
+	    shown++;
 	}
+    if (!shown && !CTL_ButtonsFixed(action))
+	rb_text_draw("-", x, y, crispScale, faintCol);
 }

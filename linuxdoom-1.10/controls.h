@@ -224,6 +224,7 @@ typedef struct
 
 #define PAD_DISC_COLOUR		0x1C1E24FFu	// what a face button is drawn on
 
+boolean		CTL_PadStyleHas (padstyle_t style, int input);	// false: the pad has no such button
 padlook_t	CTL_PadLook (padstyle_t style, int input);
 
 #ifdef __cplusplus

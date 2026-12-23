@@ -393,7 +393,7 @@ static void inv8_9()
         std::set<std::string> seen;
         for (int input = 1; input < NUMPADINPUTS; input++)
         {
-            if (CTL_PadReserved(input)) continue;
+            if (CTL_PadReserved(input) || !CTL_PadStyleHas((padstyle_t)s, input)) continue;
             const padlook_t look = CTL_PadLook((padstyle_t)s, input);
             const std::string what = "style " + std::to_string(s) + " input " + std::to_string(input);
             const bool shape = look.kind != look_letter && look.kind != look_pill;
@@ -406,6 +406,10 @@ static void inv8_9()
                 check((a + 0.05) / (b + 0.05) >= 4.5, ("INV-9: contrast of 4.5 for " + what).c_str());
             }
         }
+        const bool touch = s == padstyle_ps4 || s == padstyle_ps5;
+        for (int input = 1; input < NUMPADINPUTS; input++)
+            check(CTL_PadStyleHas((padstyle_t)s, input) == (input != pad_touch_right || touch),
+                  "only the PS4 and PS5 pads have a touchpad; every pad has the rest");
         check(CTL_PadLook((padstyle_t)s, pad_start).text[0] != 0, "Start has a name in every style");
     }
     check(CTL_PadLook(padstyle_ps5, pad_face_bottom).kind == look_cross

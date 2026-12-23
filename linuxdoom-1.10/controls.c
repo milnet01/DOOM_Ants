@@ -463,6 +463,12 @@ static const padnames_t	padnames[NUMPADSTYLES] =
     { { "LB", "RB", "LT", "RT", "LS", "RS" }, "Back", "Start" }		// neutral
 };
 
+// Of the makes that name themselves to SDL, only the PS4 and PS5 pads have a touchpad.
+boolean CTL_PadStyleHas (padstyle_t style, int input)
+{
+    return input != pad_touch_right || style == padstyle_ps4 || style == padstyle_ps5;
+}
+
 padlook_t CTL_PadLook (padstyle_t style, int input)
 {
     const padnames_t*	names = &padnames[style];
