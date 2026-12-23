@@ -18,8 +18,11 @@
 // header (origin xyz, cell, dz, nx, ny, nz), index (record number or -1 per lattice point),
 // then 24-float records: pos[3], valid, channel-major radiance SH R[4] G[4] B[4], reach
 // +x -x +y -y +z -z, map start, pad, then the probes' polar wall maps (B5). TriSs maps a hit triangle's primitive index to its subsector.
+// tests/light_glsl_test.cpp compiles this file as C++ and declares ProbesRO itself.
+#ifndef GLSL_AS_CPP
 layout(buffer_reference, scalar) readonly buffer ProbesRO { float p[]; };
 layout(buffer_reference, scalar) readonly buffer TriSs    { uint  s[]; };
+#endif
 
 // MUST equal light_grid.h's PROBE_HDR, PROBE_REC, PROBE_MAP, RB_PROBE_POLAR_BINS,
 // RB_PROBE_NBIAS and RB_PROBE_SLACK (shader_mirror_test.cpp).
