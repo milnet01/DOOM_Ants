@@ -14785,7 +14785,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: review.
 
-- 💭 [DOOM-0796] **Full review 2 batch 42: findings that need a run or a measurement to settle.**
+- 🚧 [DOOM-0796] **Full review 2 batch 42: findings that need a run or a measurement to settle.**
   Review type: Codebase, Test, Document.
   Batch 42 of 42. 29 findings the checkers could not settle by reading; each names the probe that would.
     - bot_play.c:120 — The developer bot (DOOM-0529, "demo runs that look like real play") walks out on E1M…
@@ -14804,6 +14804,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - many — class: bugprone-implicit-widening-of-multiplication-result 100 hits — triage needed
     - Not listed above (15): many, many, many, many, many, many, many, many, many, many, many, many, many, many, many
   Details in docs/private/full-review-2026-12-17/unsettled.jsonl (local only).
+  In progress 2026-12-23: 24 of 29 settled, with four real bugs fixed; the
+  rest are being worked on, and the pitch steps need the user's ear.
   **Layman:** Possible problems the review could not prove or rule out without running the game or timing it; each needs one test run to decide.
   Kind: review-fix.
   Source: review.
@@ -14847,8 +14849,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, finding C56 (DOOM-0768).
 
-- 💭 [DOOM-0806] **Spread the cap-path fog-light bake over several frames while a crusher runs.**
+- 📋 [DOOM-0806] **Spread the cap-path fog-light bake over several frames while a crusher runs.**
   When a mover never settles (a crusher), the cap path re-runs the whole fog-light bake in one call every 4 s: measured 6.5-6.6 ms on MAP24 (Ultra traced, scale 50); the spec figure for E3M6 is 9.5 ms. A bake sliced across frames would hold each frame to about 2-5 ms. DOOM-0011 spec 4.4 (the DOOM-0359 note) says level load and the cap path bake in one call, so this needs a spec amendment before any build.
+  Planned 2026-12-23 (user asked for every considered item that could be
+  done now). The sliced bake it needs already runs on the settle path
+  (DOOM-0359); this extends it to the cap path. Amend DOOM-0011 spec 4.4
+  in the same change.
   **Layman:** A slight stutter every few seconds near crushers could be smoothed out, but the design document has to change first.
   Kind: perf.
   Source: full review 2026-12-17, finding C17 (DOOM-0769).
@@ -27130,8 +27136,11 @@ controls they expect to rebind.
   Source: user-request-2026-12-19.
   Lanes: menu, engine.
 
-- 💭 [DOOM-0801] **Switch between fullscreen and a window while playing**
+- 📋 [DOOM-0801] **Switch between fullscreen and a window while playing**
   DOOM-0014 promised a resizable, fullscreen-capable window; it holds only as two launch-time modes (i_video.c, `I_WantFullscreen() ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_RESIZABLE`), and nothing calls SDL_SetWindowFullscreen. Queued, not fixed in batch 11: it is new behaviour, not a bug. Likely shape: Alt+Enter plus a Video menu row, saved to the config; the Vulkan swapchain must be rebuilt on the switch.
+  Planned 2026-12-23 (user asked for every considered item that could be
+  done now). Nothing blocks it: the swapchain already rebuilds when the
+  window changes size (RecreateSwapchain).
   **Layman:** Today the game picks fullscreen or windowed only when it starts. This would add a key (and a menu row) to switch while playing.
   Kind: feature.
   Source: full review 2026-12-17, finding D15 (DOOM-0765).
