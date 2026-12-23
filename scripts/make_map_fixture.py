@@ -45,22 +45,22 @@ The IWAD is read, never written. doom2.wad supplies MAP01; a doom.wad map group
 is named E1M1 and this script does not look for it.
 """
 
+import math
 import struct
 import sys
 
-from wad import read_directory, write_pwad
+from wad import MAP_LUMPS, read_directory, write_pwad
 
 # p_spec.c. Exceeding it is what DOOM-0369's guard refuses.
 MAXLINEANIMS = 64
 # Linedef special 48: "EFFECT FIRSTCOL SCROLL+", the one P_SpawnSpecials collects.
 SCROLL_SPECIAL = 48
-# The lump group P_SetupLevel loads, in the order a map marker is followed by.
-MAP_LUMPS = ["THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS",
-             "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP"]
 LINEDEF_SIZE = 14       # v1 v2 flags special tag sidenum[0] sidenum[1]
 SIDEDEF_SIZE = 30       # textureoffset rowoffset top[8] bottom[8] mid[8] sector
 SECTOR_SIZE = 26        # floorheight ceilingheight floorpic[8] ceilingpic[8] ...
 SECTOR_TAG_OFF = 24     # last field of the sector record
+SECTOR_SPECIAL_OFF = 22 # sector record: ... lightlevel special tag
+SECTOR_LIGHT_OFF = 20
 NO_SIDE = 0xFFFF        # stored as -1
 ML_TWOSIDED = 4         # doomdata.h
 # Linedef special 30: "W1 Raise Floor to Shortest Lower Texture", the walkover
@@ -75,8 +75,6 @@ MANUAL_DOOR = 1
 # Linedef special 37: "W1 Lower Floor to Lowest and Change", one of the two
 # walkovers that reach EV_DoFloor(lowerAndChange). Special 84 is the other.
 LOWER_AND_CHANGE = 37
-SECTOR_SPECIAL_OFF = 22 # sector record: ... lightlevel special tag
-SECTOR_LIGHT_OFF = 20
 NODE_SIZE = 28          # x y dx dy bbox[2][4] children[2]
 NODE_CHILDREN_OFF = 24  # the two child indices end the node record
 THING_SIZE = 10         # x y angle type options
@@ -418,7 +416,6 @@ def mutate_stackedtrees(group):
     the cheapest map content that makes one ray cost thousands of texture
     reads (DOOM-0479). Nothing is mutated, only appended.
     """
-    import math
     things = dict(group)["THINGS"]
     start = player1_start(things)
     if start is None:

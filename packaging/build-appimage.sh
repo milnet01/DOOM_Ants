@@ -91,6 +91,8 @@ stage_lz4_notice "$APPDIR/usr/share/licenses/doom_ants/LICENSE-LZ4.txt"
 # to the .AppImage file (so dropping a WAD beside it and double-clicking works,
 # regardless of the launcher's working directory). Both respect a user override.
 SF_NAME="$(basename "$SOUNDFONT")"
+# The here-document is unquoted: a plain $NAME is filled in now, at build time,
+# and \$NAME is written out for the AppImage to read when it runs.
 cat > "$APPDIR/apprun-hooks/doom_ants-env.sh" <<HOOK
 if [ -z "\$DOOM_SOUNDFONT" ]; then
     export DOOM_SOUNDFONT="\$APPDIR/usr/share/soundfonts/$SF_NAME"

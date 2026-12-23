@@ -8,6 +8,10 @@ emit a MALFORMED directory, which this module refuses to read.
 """
 import struct
 
+# The lumps that follow a map marker, in the order a WAD lists them.
+MAP_LUMPS = ["THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS",
+             "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP"]
+
 
 def read_directory(path):
     """Return (data, [(name, offset, size)]) in directory order.
