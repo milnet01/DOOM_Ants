@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=829 -->
+<!-- ants-roadmap-id-high-water: DOOM=830 -->
 
 # Roadmap
 
@@ -20841,6 +20841,19 @@ against.
   Kind: implement.
   Source: in-session-2026-12-17 (frameledger FLED-0133).
   Lanes: tooling.
+
+- 📋 [DOOM-0830] **Speed records name the effect settings they were taken with.**
+  The run file's header (run_ledger.c) gives the tier, ray tracing and
+  render scale, not the effect settings. The DOOM-0279 runs with one
+  effect off each carry the same settings in their headers as the runs
+  with every effect on, so only the file name tells them apart.
+  Write the settings under the header's extra and name them in
+  must_match, which FrameLedger's compare then refuses to mix
+  (FLED-0131, on its main at 1ab90a3, not yet released).
+  Priority: 4 — the file names have been enough so far.
+  **Layman:** A speed recording says which effects were switched on, so two recordings with different effects cannot be compared by mistake.
+  Kind: enhancement.
+  Source: frameledger-trial-2026-12-23.
 
 ## 0.12.0 — Light and materials
 
