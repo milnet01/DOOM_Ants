@@ -13,11 +13,24 @@ typedef struct { unsigned short x0,y0,x1,y1; float xoff,yoff,xadvance; } rb_glyp
 #define RB_TEXT_FIRST_CHAR 32
 #define RB_TEXT_GLYPHS     96
 
+/* DOOM-0803: the pad-button shapes baked beside the letters, white like them, so a quad's
+   colour tints them. Each is a square twice the glyph height, but a pill end is half as wide.
+   They are our own drawings of plain geometry. */
+typedef enum {
+    RB_ICON_DISC,                               /* what a face button is drawn on */
+    RB_ICON_PILL_LEFT, RB_ICON_PILL_RIGHT,      /* half discs: a pill's two ends */
+    RB_ICON_CROSS, RB_ICON_CIRCLE, RB_ICON_SQUARE, RB_ICON_TRIANGLE,
+    RB_ICON_DPAD,                               /* the whole D-pad */
+    RB_ICON_DPAD_UP, RB_ICON_DPAD_DOWN, RB_ICON_DPAD_LEFT, RB_ICON_DPAD_RIGHT,  /* one arm */
+    RB_ICON_COUNT
+} rb_icon_t;
+
 /* R8 (single-channel) atlas bitmap + metrics for that range. */
 typedef struct {
     unsigned char* pixels;   /* w*h bytes, R8; caller frees via rb_text_free_font */
     int w, h;
     rb_glyph_t glyphs[RB_TEXT_GLYPHS];
+    rb_glyph_t icons[RB_ICON_COUNT];    /* only x0..y1 are set */
     int px_height;
     int ascent, descent, line_gap;
 } rb_atlas_font_t;

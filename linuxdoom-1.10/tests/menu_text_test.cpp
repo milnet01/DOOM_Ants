@@ -94,5 +94,14 @@ int main()
     mt_text_verts(&count);
     check_eq_int(count, 0, "rb_text_begin empties the text list");
 
+    // --- a pad-button shape (DOOM-0803) queues one quad over its own atlas box ---------
+    mt_font()->icons[RB_ICON_CROSS] = { 16, 32, 48, 64, 0, 0, 0 };
+    rb_menu_draw_icon(RB_ICON_CROSS, 10, 20, 30, 40, 0x11223344u);
+    text = mt_text_verts(&count);
+    check_eq_int(count, 6, "a shape queues one quad");
+    check(same_vertex(text[0], 10, 20, 0.25f, 0.5f, 0x11, 0x22, 0x33, 0x44)
+              && same_vertex(text[2], 40, 60, 0.75f, 1.0f, 0x11, 0x22, 0x33, 0x44),
+          "it covers x..x+w, y..y+h, from the shape's box, in the colour asked for");
+
     return check_summary("menu_text");
 }

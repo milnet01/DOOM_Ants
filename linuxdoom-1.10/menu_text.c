@@ -169,6 +169,20 @@ void rb_menu_fill(int x, int y, int w, int h, unsigned rgba)
              (unsigned char)((rgba >>  8) & 0xFF), (unsigned char)( rgba        & 0xFF));
 }
 
+/* DOOM-0803: one of the atlas's pad-button shapes (rb_text.h), stretched to w x h and tinted.
+   Queued into the text list, so it draws over what was queued before it. */
+void rb_menu_draw_icon(rb_icon_t icon, int x, int y, int w, int h, unsigned rgba)
+{
+    const rb_glyph_t* box = &font.icons[icon];
+    const float aw = (float)font.w, ah = (float)font.h;
+    if (!fontReady) return;
+    PushQuad(textVerts, &nText, MT_TEXT_CAP,
+             (float)x, (float)y, (float)(x+w), (float)(y+h),
+             (float)box->x0 / aw, (float)box->y0 / ah, (float)box->x1 / aw, (float)box->y1 / ah,
+             (unsigned char)((rgba >> 24) & 0xFF), (unsigned char)((rgba >> 16) & 0xFF),
+             (unsigned char)((rgba >>  8) & 0xFF), (unsigned char)( rgba        & 0xFF));
+}
+
 /* DOOM-0206 v2: the crisp menu cursor -- the real WAD skull M_SKULL1, decoded to RGBA and
    brightened by the presenter, sized to a text row. Its own list, because it draws with an RGBA
    texture rather than the glyph atlas. Ready only if the presenter made the texture; m_menu

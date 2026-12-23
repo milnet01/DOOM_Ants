@@ -452,10 +452,27 @@ static void I_PollGamepad(void)
 }
 
 
+padstyle_t I_PadStyle(void)
+{
+    switch (gamepad ? SDL_GameControllerGetType(gamepad) : SDL_CONTROLLER_TYPE_UNKNOWN)
+    {
+      case SDL_CONTROLLER_TYPE_PS3:	return padstyle_ps3;
+      case SDL_CONTROLLER_TYPE_PS4:	return padstyle_ps4;
+      case SDL_CONTROLLER_TYPE_PS5:	return padstyle_ps5;
+      case SDL_CONTROLLER_TYPE_XBOX360:	return padstyle_xbox360;
+      case SDL_CONTROLLER_TYPE_XBOXONE:	return padstyle_xboxone;
+      case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+      case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+      case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+      case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+	return padstyle_nintendo;
+      default:				return padstyle_neutral;
+    }
+}
+
 // DOOM-0161: name of the face button that confirms menu selections and yes/no
 // prompts on the connected pad, for on-screen text (e.g. the Quit dialog). The
-// engine's confirm is always SDL's BUTTON_A -- the bottom face button -- so we
-// just label it the way the player's hardware does. SDL already classifies the
+// engine's confirm is always SDL's BUTTON_A, so we just label it the way the player's hardware does. SDL already classifies the
 // controller family (SDL_GameControllerGetType), so no per-device database is
 // needed. Returns NULL when no pad is connected; the label is uppercase to suit
 // DOOM's uppercase-only menu font. Unknown pads fall back to "A": the vast
@@ -471,10 +488,9 @@ const char* I_ControllerConfirmLabel(void)
       case SDL_CONTROLLER_TYPE_PS4:
       case SDL_CONTROLLER_TYPE_PS5:
 	return "X";		// PlayStation: the X-shaped bottom button (gamers call it X, not "Cross")
-      case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
-	return "B";		// Nintendo: the bottom face button is labelled B
       default:
-	return "A";		// Xbox + generic XInput default
+	return "A";		// Xbox, generic XInput, and Nintendo: SDL reports its
+				// buttons by label, so its A is the button marked A
     }
 }
 

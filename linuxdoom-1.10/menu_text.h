@@ -60,6 +60,7 @@ void rb_menu_draw_cursor(int x, int y, int h);
 int  rb_menu_logo_ready(void);      /* 1 once the M_DOOM logo is baked */
 int  rb_menu_logo_width(int h);
 void rb_menu_draw_logo(int x, int y, int h);
+void rb_menu_draw_icon(rb_icon_t icon, int x, int y, int w, int h, unsigned rgba);  /* a pad-button shape */
 void rb_menu_dim(void);             /* dims the view down to rb_menu_safe_bottom() */
 
 #ifdef __cplusplus

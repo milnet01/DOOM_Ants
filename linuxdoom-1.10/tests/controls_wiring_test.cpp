@@ -74,5 +74,23 @@ int main()
     body_has("i_video.c", "I_PollGamepad", "usable=CTL_PadPoll(I_PadHeld(),menuactive);",
              "every read of the pad goes through CTL_PadPoll");
 
+    // --- whose buttons are drawn (§ 4.5) ----------------------------------------------
+    const struct { const char* sdl; const char* style; } makes[] = {
+        { "PS3", "ps3" }, { "PS4", "ps4" }, { "PS5", "ps5" }, { "XBOX360", "xbox360" }, { "XBOXONE", "xboxone" },
+        { "NINTENDO_SWITCH_PRO", "nintendo" }, { "NINTENDO_SWITCH_JOYCON_LEFT", "nintendo" },
+        { "NINTENDO_SWITCH_JOYCON_RIGHT", "nintendo" }, { "NINTENDO_SWITCH_JOYCON_PAIR", "nintendo" } };
+    if (body_nows("i_video.c", "I_PadStyle", &b))
+        for (const auto& m : makes)
+        {
+            const size_t at = b.find(std::string("caseSDL_CONTROLLER_TYPE_") + m.sdl + ":");
+            const size_t ret = at == std::string::npos ? at : b.find("return", at);
+            check(ret != std::string::npos && b.compare(ret, std::string(m.style).size() + 16,
+                                                        std::string("returnpadstyle_") + m.style + ";") == 0,
+                  (std::string("SDL's ") + m.sdl + " draws as " + m.style).c_str());
+        }
+    body_has("i_video.c", "I_PadStyle", "default:returnpadstyle_neutral;", "any other pad draws as neutral");
+    body_lacks("i_video.c", "I_ControllerConfirmLabel", "SWITCH_PRO",
+               "a Nintendo pad confirms with the button SDL calls A, which is marked A");
+
     return check_summary("controls_wiring");
 }

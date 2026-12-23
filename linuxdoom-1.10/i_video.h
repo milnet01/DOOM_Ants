@@ -25,11 +25,16 @@
 
 
 #include "doomtype.h"
+#include "controls.h"	// padstyle_t
 
 #ifdef __GNUG__
 #pragma interface
 #endif
 
+
+// DOOM-0803: whose buttons the menu draws -- the connected pad's make as SDL reports
+// it, or neutral. Read it each frame: another pad can be plugged in at any time.
+padstyle_t I_PadStyle (void);
 
 // DOOM-0161: uppercase label of the pad's confirm/menu-select face button
 // (A / X / B by controller family), or NULL when no gamepad is connected.

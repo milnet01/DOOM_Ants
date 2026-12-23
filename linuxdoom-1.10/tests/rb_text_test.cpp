@@ -13,11 +13,67 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 #include <sys/mman.h>
 #include <unistd.h>
 #include "../rb_text.c"                     // single-TU: pulls in the stb impl + wrappers.
                                             // (rb_text.h self-guards its decls with extern "C".)
 #include "../assets/Oxanium-SemiBold.ttf.h" // generated: oxanium_ttf[] / oxanium_ttf_len
+
+// True when boxes a and b share a texel, or touch: the atlas is sampled with linear
+// filtering, so a clear texel must part them.
+static bool meet(const rb_glyph_t& a, const rb_glyph_t& b)
+{
+    return a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+}
+
+// At one glyph height: every shape's box is inside the atlas, clear of texel (0,0), of
+// every letter and of every other shape; it is drawn; and the letters' texels are the
+// ones stb_truetype alone bakes.
+static void icons_clear(int px)
+{
+    const std::string at = " at " + std::to_string(px) + " px";
+    rb_atlas_font_t f;
+    check(rb_text_bake(oxanium_ttf, (int)oxanium_ttf_len, px, &f) == 1, ("bakes" + at).c_str());
+    const rb_glyph_t corner = { 0, 0, 0, 0, 0, 0, 0 };
+    for (int i = 0; i < RB_ICON_COUNT; i++)
+    {
+        const rb_glyph_t& box = f.icons[i];
+        const std::string what = "shape " + std::to_string(i) + at;
+        const bool inside = box.x1 > box.x0 && box.y1 > box.y0 && box.x1 < f.w && box.y1 < f.h;
+        check(inside, (what + " is inside the atlas").c_str());
+        if (!inside) continue;
+        check_eq_int(box.y1 - box.y0, px * 2, (what + " is twice the glyph height").c_str());
+        check(!meet(box, corner), (what + " is clear of the solid corner texel").c_str());
+        for (int g = 0; g < RB_TEXT_GLYPHS; g++)
+            if (f.glyphs[g].x1 > f.glyphs[g].x0)	// a space has no box
+                check(!meet(box, f.glyphs[g]), (what + " is clear of glyph " + std::to_string(g)).c_str());
+        for (int j = 0; j < i; j++)
+            check(!meet(box, f.icons[j]), (what + " is clear of shape " + std::to_string(j)).c_str());
+        long sum = 0, solid = 0;
+        for (int y = box.y0; y < box.y1; y++)
+            for (int x = box.x0; x < box.x1; x++)
+            {
+                sum += f.pixels[y * f.w + x];
+                solid += f.pixels[y * f.w + x] == 255;
+            }
+        check(sum > 0 && solid > 0, (what + " is drawn").c_str());
+    }
+
+    std::vector<unsigned char> plain((size_t)f.w * f.h);
+    stbtt_bakedchar chars[RB_TEXT_GLYPHS];
+    stbtt_BakeFontBitmap(oxanium_ttf, stbtt_GetFontOffsetForIndex(oxanium_ttf, 0), (float)px, plain.data(),
+                         f.w, f.h, RB_TEXT_FIRST_CHAR, RB_TEXT_GLYPHS, chars);
+    bool same = true;
+    for (const rb_glyph_t& g : f.glyphs)
+        for (int y = g.y0; y < g.y1; y++)
+            for (int x = g.x0; x < g.x1; x++)
+                same = same && plain[(size_t)y * f.w + x] == f.pixels[y * f.w + x];
+    check(same, ("INV-10: the letters are unchanged by the shapes" + at).c_str());
+    std::printf("  [%dpx]  shapes in a %dx%d atlas\n", px, f.w, f.h);
+    rb_text_free_font(&f);
+}
 
 int main()
 {
@@ -102,6 +158,10 @@ int main()
                 font.w, font.h, font.ascent, font.descent, font.line_gap);
     rb_text_free_font(&font);
     check(font.pixels == NULL, "freeing the font clears its pixel pointer");
+
+    // --- the pad-button shapes (DOOM-0803 INV-10) ------------------------------------
+    for (int px : { 24, 48, 96 })	// the menu's smallest glyph, 4K's, and 8K's
+        icons_clear(px);
 
     // --- the atlas-doubling retry ---------------------------------------------------
     // 96 glyphs at 48px fit the initial RB_ATLAS_START (512) square. At 96px they do
