@@ -358,6 +358,23 @@ static void inv6()
           "the note says which key moved and what lost it");
 }
 
+// --- a mouse button during the wait -----------------------------------------------------
+static void mouse_wait()
+{
+    CTL_CancelWait();
+    CTL_MouseButtons(0);
+    CTL_MouseButtons(1);				// held in play as the menu opens
+    CTL_StartWait(ctl_fire);
+    check_eq_int(CTL_MouseButtons(1), 1, "a button held since before the wait is still held");
+    check_eq_int(CTL_MouseButtons(1 | 2), 1, "one pressed during the wait is held back");
+    check_eq_int(CTL_MouseButtons(2), 0, "the first one's release gets through");
+    CTL_CancelWait();
+    check_eq_int(CTL_MouseButtons(2), 0, "after the wait it is held back until released");
+    check_eq_int(CTL_MouseButtons(0), 0, "released");
+    check_eq_int(CTL_MouseButtons(2), 2, "and pressed again it works");
+    CTL_MouseButtons(0);
+}
+
 // --- INV-8, INV-9: the pictures -----------------------------------------------------
 static double channel(unsigned c)
 {
@@ -425,6 +442,7 @@ int main()
     inv1();
     bind_rule();
     passing_on();
+    mouse_wait();
     inv2();
     inv3();
     inv4();

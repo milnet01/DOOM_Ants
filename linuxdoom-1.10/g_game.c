@@ -610,6 +610,15 @@ boolean G_Responder (event_t* ev)
 	return false;   // always let key up events filter down 
 		 
       case ev_mouse: 
+	// While the Controls menu waits for an input, a release counts and nothing else:
+	// the click that chose the row is still down.
+	if (CTL_WaitingFor () >= 0)
+	{
+	    if (!(ev->data1 & 1)) mousebuttons[0] = false;
+	    if (!(ev->data1 & 2)) mousebuttons[1] = false;
+	    if (!(ev->data1 & 4)) mousebuttons[2] = false;
+	    return true;
+	}
 	mousebuttons[0] = ev->data1 & 1; 
 	mousebuttons[1] = ev->data1 & 2; 
 	mousebuttons[2] = ev->data1 & 4; 

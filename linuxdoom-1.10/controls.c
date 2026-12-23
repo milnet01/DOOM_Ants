@@ -343,6 +343,17 @@ void CTL_KeyRelease (int key)
 	keyswallowed[key] = false;
 }
 
+int CTL_MouseButtons (int held)
+{
+    static int	lastheld, swallowed;
+
+    if (waiting >= 0)
+	swallowed |= held & ~lastheld;
+    swallowed &= held;
+    lastheld = held;
+    return held & ~swallowed;
+}
+
 unsigned CTL_PadPoll (unsigned held, boolean menuopen)
 {
     unsigned	pressed = held & ~padheld;

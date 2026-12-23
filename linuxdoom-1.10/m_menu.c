@@ -1529,11 +1529,14 @@ boolean M_Responder (event_t* ev)
 	CTL_KeyRelease (ev->data1);
     else if (ev->type == ev_keydown && CTL_KeyPress (ev->data1))
 	return true;
+    if (ev->type == ev_mouse)
+	ev->data1 = CTL_MouseButtons (ev->data1);
 
     ch = M_EventToKey(ev);
-    // During the wait the mouse and the sticks move nothing.
+    // During the wait the mouse and the sticks move nothing. A mouse event still goes
+    // on: G_Responder takes a button's release from it.
     if (CTL_WaitingFor () >= 0)
-	return ev->type == ev_mouse || ev->type == ev_mousewheel;
+	return ev->type == ev_mousewheel;
     if (ch == -1)
 	return false;
 

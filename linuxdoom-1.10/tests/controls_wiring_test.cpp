@@ -85,8 +85,14 @@ int main()
              "a key that answers the wait stops there, before anything else reads it");
     body_has("m_menu.c", "M_Responder", "if(ev->type==ev_keyup)CTL_KeyRelease(ev->data1);",
              "a released key works the menu again");
-    in_order("m_menu.c", "M_Responder", "if(CTL_WaitingFor()>=0)", "if(ch==-1)",
-             "during the wait the mouse and sticks move nothing");
+    in_order("m_menu.c", "M_Responder", "if(ev->type==ev_mouse)ev->data1=CTL_MouseButtons(ev->data1);", "M_EventToKey(ev)",
+             "a mouse button pressed during the wait is held back from the menu and the game");
+    in_order("m_menu.c", "M_Responder", "if(CTL_WaitingFor()>=0)returnev->type==ev_mousewheel;", "if(ch==-1)",
+             "during the wait the mouse and sticks move nothing, and a mouse button's release goes on");
+    body_has("g_game.c", "G_Responder",
+             "if(CTL_WaitingFor()>=0){if(!(ev->data1&1))mousebuttons[0]=false;if(!(ev->data1&2))mousebuttons[1]=false;"
+             "if(!(ev->data1&4))mousebuttons[2]=false;returntrue;}",
+             "and the game takes only releases from it");
     body_has("m_menu.c", "M_ClearMenus", "CTL_CancelWait();", "a menu that closes ends the wait");
     const std::string menu = nows(scrape_strip_code(slurp("m_menu.c")));
     check(menu.find("opt_controls,soundvol,opt_end") != std::string::npos,

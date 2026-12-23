@@ -189,6 +189,10 @@ void		CTL_ClearNote (void);
 boolean		CTL_KeyPress (int key);
 void		CTL_KeyRelease (int key);
 
+// Every read of the mouse buttons goes through this: held is the buttons down now.
+// Returns them without the ones pressed during a wait, until those are released.
+int		CTL_MouseButtons (int held);
+
 //
 // How inputs are shown
 //
