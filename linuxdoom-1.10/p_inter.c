@@ -50,6 +50,10 @@ rcsid[] __attribute__((used)) = "$Id: p_inter.c,v 1.4 1997/02/03 22:45:11 b1 Exp
 
 #define BONUSADD	6
 
+// The cap on health from bonuses and the soulsphere, and on armour from
+// armour bonuses; the megasphere sets health to it.
+#define MAXBONUS	200
+
 
 
 
@@ -57,9 +61,6 @@ rcsid[] __attribute__((used)) = "$Id: p_inter.c,v 1.4 1997/02/03 22:45:11 b1 Exp
 // a big item has five clip loads
 int	maxammo[NUMAMMO] = {200, 50, 300, 50};
 
-// The cap on health from bonuses and the soulsphere, and on armour from
-// armour bonuses; the megasphere sets health to it.
-#define MAXBONUS	200
 int	clipammo[NUMAMMO] = {10, 4, 20, 1};
 
 
