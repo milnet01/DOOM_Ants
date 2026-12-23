@@ -587,6 +587,93 @@ static int emit_relief_wall(builder_t* bld, const seg_t* seg, int texnum, int fl
     return 1;
 }
 
+// Where a wall's texture sits: the texel V at the quad's top edge, and the sector plane
+// the texture is pegged to, with row 0's height above that plane (rb_vertex_t.vtexoff).
+typedef struct
+{
+    float vtop, vtexoff;
+    int   anchorsec, anchorplane;
+} wall_peg_t;
+
+// V (vertical) origin of an emit_wall quad: faithfully port DOOM's wall
+// pegging (r_segs.c). The texture's top row sits at a world height that depends on the wall kind and
+// the linedef's ML_DONTPEG* flags. Without this every default upper texture
+// (DOOM bottom-pegs them) and every DONTPEGBOTTOM switch/step face samples
+// the wrong rows, sliding its art out of the visible band -- e.g. a wall
+// switch whose button graphic scrolls off. vtop is the texel V at the quad's
+// top edge; 1 world unit == 1 texel, and the shader REPEAT-wraps the rest.
+static wall_peg_t peg_wall_texture(const seg_t* seg, fixed_t bottomz, fixed_t topz,
+                                   int texnum, int pegkind,
+                                   int botsec, int botplane, int topsec, int topplane)
+{
+    wall_peg_t out;
+    float vtop, vtexoff;
+    int   anchorsec, anchorplane;
+    const float zt = topz / (float)FRACUNIT;
+    float texH = textureheight[texnum] / (float)FRACUNIT;
+    // The edges the texture pegs to: a step's far edge is built clamped, but
+    // Classic pegs the art to the other sector's own plane (step_wall.h). The
+    // same as zb/zt wherever the step shows at load.
+    const float zbPeg = RB_StepPegEdge(bottomz, botplane == RB_PLANE_CEIL_STEP,
+                                       sectors[botsec].ceilingheight) / (float)FRACUNIT;
+    const float ztPeg = RB_StepPegEdge(topz, topplane == RB_PLANE_FLOOR_STEP,
+                                       sectors[topsec].floorheight) / (float)FRACUNIT;
+    float h    = ztPeg - zbPeg;
+    int   lf   = seg->linedef->flags;
+    float rowz;
+    // vtop = texel V at the top edge; anchorsec/anchorplane = the sector
+    // plane the texture is pegged to (the top edge, the bottom edge, or --
+    // for a DONTPEGBOTTOM lower -- a ceiling). On a door/lift that
+    // anchor plane slides and the texture rides with it (DOOM-0067).
+    switch (pegkind)
+    {
+      case PEG_UPPER:   // default: texture bottom at the lower (back) ceiling
+        if (lf & ML_DONTPEGTOP) { vtop = 0.0f;     anchorsec = topsec; anchorplane = topplane; }
+        else                    { vtop = texH - h; anchorsec = botsec; anchorplane = botplane; }
+        break;
+      case PEG_LOWER:   // default: texture top at the step top (back floor)
+        if (lf & ML_DONTPEGBOTTOM)
+        {
+            // The front ceiling, or the back one under two skies (step_wall.h).
+            const sector_t* peg = seg->backsector
+                && RB_LowerPegFromBack(seg->frontsector->ceilingpic == skyflatnum,
+                                       seg->backsector->ceilingpic == skyflatnum)
+                ? seg->backsector : seg->frontsector;
+            vtop = peg->ceilingheight / (float)FRACUNIT - ztPeg;
+            anchorsec = (int)(peg - sectors); anchorplane = RB_PLANE_CEIL;
+        }
+        else { vtop = 0.0f; anchorsec = topsec; anchorplane = topplane; }
+        break;
+      default:          // PEG_ONESIDED / PEG_MID: default texture top at top
+        if (lf & ML_DONTPEGBOTTOM) { vtop = texH - h; anchorsec = botsec; anchorplane = botplane; }
+        else                       { vtop = 0.0f;     anchorsec = topsec; anchorplane = topplane; }
+        break;
+    }
+    vtop += seg->sidedef->rowoffset / (float)FRACUNIT;
+    // DOOM-0500: a step's far edge is clamped, but its texture pegs to the
+    // other sector's own plane, as Classic's does.
+    if (anchorplane == RB_PLANE_FLOOR_STEP)     anchorplane = RB_PLANE_FLOOR;
+    else if (anchorplane == RB_PLANE_CEIL_STEP) anchorplane = RB_PLANE_CEIL;
+    // Texture row 0 sits at world height rowz in texels(==world units); store
+    // it relative to the anchor plane's build height so RB_UpdateMeshHeights
+    // can re-derive v from the live anchor height. vtop is then the texel V at
+    // the quad's built top edge, which a hidden step has clamped.
+    rowz = vtop + ztPeg;
+    if (ztPeg != zt)
+        vtop = rowz - zt;
+    {
+        float anchorz = (anchorplane == RB_PLANE_CEIL
+                         ? sectors[anchorsec].ceilingheight
+                         : sectors[anchorsec].floorheight) / (float)FRACUNIT;
+        vtexoff = rowz - anchorz;
+    }
+    out.vtop = vtop;
+    out.vtexoff = vtexoff;
+    out.anchorsec = anchorsec;
+    out.anchorplane = anchorplane;
+    return out;
+}
+
 //
 // One vertical wall quad between bottomz and topz along the seg.
 //
@@ -600,8 +687,8 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
 {
     float x1, y1, x2, y2, zb, zt;
     float len, nx, ny;
-    float u0, u1, vtop, vbot, light, vtexoff;
-    int   anchorsec, anchorplane;
+    float u0, u1, vtop, vbot, light;
+    wall_peg_t peg;
     // The sidedef and texture slot this wall draws, for the relief walls and the
     // per-frame live-texture refresh (DOOM-0066).
     const int side = (int)(seg->sidedef - sides);
@@ -627,72 +714,8 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
        + wall_span_tiles(seg) * (float)(texturewidthmask[texnum] + 1);
     u1 = u0 + len;
 
-    // V (vertical) origin: faithfully port DOOM's wall pegging (r_segs.c). The
-    // texture's top row sits at a world height that depends on the wall kind and
-    // the linedef's ML_DONTPEG* flags. Without this every default upper texture
-    // (DOOM bottom-pegs them) and every DONTPEGBOTTOM switch/step face samples
-    // the wrong rows, sliding its art out of the visible band -- e.g. a wall
-    // switch whose button graphic scrolls off. vtop is the texel V at the quad's
-    // top edge; 1 world unit == 1 texel, and the shader REPEAT-wraps the rest.
-    {
-        float texH = textureheight[texnum] / (float)FRACUNIT;
-        // The edges the texture pegs to: a step's far edge is built clamped, but
-        // Classic pegs the art to the other sector's own plane (step_wall.h). The
-        // same as zb/zt wherever the step shows at load.
-        const float zbPeg = RB_StepPegEdge(bottomz, botplane == RB_PLANE_CEIL_STEP,
-                                           sectors[botsec].ceilingheight) / (float)FRACUNIT;
-        const float ztPeg = RB_StepPegEdge(topz, topplane == RB_PLANE_FLOOR_STEP,
-                                           sectors[topsec].floorheight) / (float)FRACUNIT;
-        float h    = ztPeg - zbPeg;
-        int   lf   = seg->linedef->flags;
-        float rowz;
-        // vtop = texel V at the top edge; anchorsec/anchorplane = the sector
-        // plane the texture is pegged to (the top edge, the bottom edge, or --
-        // for a DONTPEGBOTTOM lower -- a ceiling). On a door/lift that
-        // anchor plane slides and the texture rides with it (DOOM-0067).
-        switch (pegkind)
-        {
-          case PEG_UPPER:   // default: texture bottom at the lower (back) ceiling
-            if (lf & ML_DONTPEGTOP) { vtop = 0.0f;     anchorsec = topsec; anchorplane = topplane; }
-            else                    { vtop = texH - h; anchorsec = botsec; anchorplane = botplane; }
-            break;
-          case PEG_LOWER:   // default: texture top at the step top (back floor)
-            if (lf & ML_DONTPEGBOTTOM)
-            {
-                // The front ceiling, or the back one under two skies (step_wall.h).
-                const sector_t* peg = seg->backsector
-                    && RB_LowerPegFromBack(seg->frontsector->ceilingpic == skyflatnum,
-                                           seg->backsector->ceilingpic == skyflatnum)
-                    ? seg->backsector : seg->frontsector;
-                vtop = peg->ceilingheight / (float)FRACUNIT - ztPeg;
-                anchorsec = (int)(peg - sectors); anchorplane = RB_PLANE_CEIL;
-            }
-            else { vtop = 0.0f; anchorsec = topsec; anchorplane = topplane; }
-            break;
-          default:          // PEG_ONESIDED / PEG_MID: default texture top at top
-            if (lf & ML_DONTPEGBOTTOM) { vtop = texH - h; anchorsec = botsec; anchorplane = botplane; }
-            else                       { vtop = 0.0f;     anchorsec = topsec; anchorplane = topplane; }
-            break;
-        }
-        vtop += seg->sidedef->rowoffset / (float)FRACUNIT;
-        // DOOM-0500: a step's far edge is clamped, but its texture pegs to the
-        // other sector's own plane, as Classic's does.
-        if (anchorplane == RB_PLANE_FLOOR_STEP)     anchorplane = RB_PLANE_FLOOR;
-        else if (anchorplane == RB_PLANE_CEIL_STEP) anchorplane = RB_PLANE_CEIL;
-        // Texture row 0 sits at world height rowz in texels(==world units); store
-        // it relative to the anchor plane's build height so RB_UpdateMeshHeights
-        // can re-derive v from the live anchor height. vtop is then the texel V at
-        // the quad's built top edge, which a hidden step has clamped.
-        rowz = vtop + ztPeg;
-        if (ztPeg != zt)
-            vtop = rowz - zt;
-        {
-            float anchorz = (anchorplane == RB_PLANE_CEIL
-                             ? sectors[anchorsec].ceilingheight
-                             : sectors[anchorsec].floorheight) / (float)FRACUNIT;
-            vtexoff = rowz - anchorz;
-        }
-    }
+    peg = peg_wall_texture(seg, bottomz, topz, texnum, pegkind, botsec, botplane, topsec, topplane);
+    vtop = peg.vtop;
     vbot = vtop + (zt - zb);
     light = RB_LevelLight(seg->frontsector->lightlevel);   // DOOM-0406 clamp
 
@@ -714,9 +737,9 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
     // Bottom edge follows botsec/botplane, top edge follows topsec/topplane.
     bl.vsector = br.vsector = botsec; bl.vplane = br.vplane = botplane;
     tr.vsector = tl.vsector = topsec; tr.vplane = tl.vplane = topplane;
-    bl.vtexsec   = br.vtexsec   = tr.vtexsec   = tl.vtexsec   = anchorsec;
-    bl.vtexplane = br.vtexplane = tr.vtexplane = tl.vtexplane = anchorplane;
-    bl.vtexoff   = br.vtexoff   = tr.vtexoff   = tl.vtexoff   = vtexoff;
+    bl.vtexsec   = br.vtexsec   = tr.vtexsec   = tl.vtexsec   = peg.anchorsec;
+    bl.vtexplane = br.vtexplane = tr.vtexplane = tl.vtexplane = peg.anchorplane;
+    bl.vtexoff   = br.vtexoff   = tr.vtexoff   = tl.vtexoff   = peg.vtexoff;
     // Tag the live-texture source so switches/animations refresh per frame
     // (DOOM-0066). The slot follows the pegkind (peg_texslot).
     bl.vtexside = br.vtexside = tr.vtexside = tl.vtexside = side;
@@ -2259,6 +2282,12 @@ static int update_static_run(const rb_vertex_t* v, int first, int end,
     return refresh_tex_light(v, first, end, wall_live_tex(v, shadow[first].texnum), dst, shadow);
 }
 
+// Brings a built mesh up to date with the running game; r_mesh.h has the contract. Despite
+// its name it does three jobs for each vertex, in this order:
+//   1. the live texture id: switches and animated textures (refresh_tex_light)
+//   2. the live sector light, in the same call
+//   3. the height of a vertex on a moving plane, then the wall's V, so the texture rides
+//      with the plane it is pegged to
 int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* shadow)
 {
     int i;

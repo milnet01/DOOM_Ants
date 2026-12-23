@@ -15,7 +15,7 @@
 //      the two helpers above. (Source scrape: the moving case needs a level.)
 //   3  RB_LowerPegFromBack picks the ceiling a lower-unpegged step hangs from.
 //   4  A step's texture pegs to the other side's own plane, not the clamped edge:
-//      RB_StepPegEdge, called by emit_wall for both edges. A step hidden at load
+//      RB_StepPegEdge, called by peg_wall_texture (which emit_wall calls) for both edges. A step hidden at load
 //      pegged to the near side's plane, so its art was shifted by the difference
 //      once a plane moved and the step showed (full review 2026-11-28).
 //
@@ -125,10 +125,14 @@ int main()
         std::string body;
         check(scrape_body_of(src, "emit_wall", &body),
               "4: r_mesh.c defines emit_wall");
+        check(scrape_call_pos(body, "peg_wall_texture") != std::string::npos,
+              "4: emit_wall places its texture with peg_wall_texture");
+        check(scrape_body_of(src, "peg_wall_texture", &body),
+              "4: r_mesh.c defines peg_wall_texture");
         check(body.find("RB_StepPegEdge(bottomz, botplane == RB_PLANE_CEIL_STEP") != std::string::npos,
-              "4: emit_wall pegs an upper step's bottom edge with RB_StepPegEdge");
+              "4: peg_wall_texture pegs an upper step's bottom edge with RB_StepPegEdge");
         check(body.find("RB_StepPegEdge(topz, topplane == RB_PLANE_FLOOR_STEP") != std::string::npos,
-              "4: emit_wall pegs a lower step's top edge with RB_StepPegEdge");
+              "4: peg_wall_texture pegs a lower step's top edge with RB_StepPegEdge");
     }
 
     return check_summary("step_wall_test");

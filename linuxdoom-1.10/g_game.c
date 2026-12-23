@@ -71,6 +71,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "r_data.h"
 #include "r_sky.h"
 #include "r_backend.h"		// DOOM-0501: rendermode, RB_ModeName for the shot note
+#include "rb_vulkan.h"		// rb_rtdebug, rb_lightlab, rb_flashlight for the shot note
 
 
 
@@ -631,7 +632,6 @@ void G_WarpToSpot (void)
 //
 void G_DevShotInfo (const char* pngpath, int w, int h)
 {
-    extern int	rb_rtdebug;		// r_vulkan.cpp: 6 = ray tracing on
     char	path[256];
     size_t	n = strlen (pngpath);
     FILE*	f;
@@ -673,7 +673,6 @@ void G_DevShotInfo (const char* pngpath, int w, int h)
     // DOOM-0650: in the light lab, which kinds of light were on.
     if (lightlab)
     {
-	extern int	rb_lightlab, rb_flashlight;	// r_vulkan.cpp
 	char		lab[64];
 
 	I_LightLabSummary (lab, (int)sizeof lab);
@@ -692,7 +691,6 @@ void G_DevShotInfo (const char* pngpath, int w, int h)
 	     mo->x >> FRACBITS, mo->y >> FRACBITS, deg);
     if (lightlab)
     {
-	extern int	rb_lightlab;
 	fprintf (f, " -lightlab %d", rb_lightlab);
     }
     fprintf (f, "\n");

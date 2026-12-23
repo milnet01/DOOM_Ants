@@ -479,13 +479,6 @@ int RB_GfxPreset(void)
     return GfxMatchPreset(&s, RB_RtCapable());
 }
 
-// A path-tracer view the `~` cycle can show: 0-4 and 6. 5 is -rtverify's headless
-// path, not a view. -rtview and RB_Init's sanitiser both test with this.
-static int RB_ViewIsValid(int v)
-{
-    return v >= 0 && v <= 6 && v != 5;
-}
-
 // At boot and on each tier change: hold rt_mode to what this machine can do
 // (INV-6) and apply it, then let -rtview pin the view over it.
 static void RB_ApplyTierRt(void)
@@ -497,7 +490,7 @@ static void RB_ApplyTierRt(void)
     // `-rtview N` pins the path-tracer view for a headless run (DOOM-0351). It is applied
     // after the rt_mode view so it wins, and it pins nothing else, so it can A/B one
     // toggle (-shotverify, by contrast, loads the whole golden config). Accepted: what
-    // RB_ViewIsValid accepts, as RB_Init's sanitiser. A refused value
+    // GfxRtViewIsValid accepts, as RB_Init's sanitiser. A refused value
     // is printed and ignored, never clamped and never fatal (DOOM-0026 INV-3): the
     // message is what tells a headless capture it rendered the tier default instead.
     {
@@ -510,7 +503,7 @@ static void RB_ApplyTierRt(void)
             else if (!RB_ParseIntArg(myargv[p + 1], &v))
                 printf("-rtview: \"%s\" is not a whole number; view stays %d.\n",
                        myargv[p + 1], rb_rtdebug);
-            else if (!RB_ViewIsValid(v))
+            else if (!GfxRtViewIsValid(v))
                 printf("-rtview: %d is not a view (want 0-4 or 6; 5 is -rtverify); "
                        "view stays %d.\n", v, rb_rtdebug);
             else
@@ -536,11 +529,11 @@ void RB_Init(void)
         rendermode = RB_BestAvailableAtOrBelow(rendermode);
 
     // Sanitise the persisted Ultra path-tracer view (DOOM-0116): the `~` cycle
-    // only ever yields {0,1,2,3,4,6} (mode 5 is the headless verify path), so a
+    // only ever yields a GfxRtViewIsValid view (5 is the headless verify path), so a
     // hand-edited config that picks 5 or an out-of-range value snaps to 6 (the
     // denoised SVGF view, also the default for a fresh config).
     {
-        if (!RB_ViewIsValid(rb_rtdebug))
+        if (!GfxRtViewIsValid(rb_rtdebug))
             rb_rtdebug = 6;
     }
 

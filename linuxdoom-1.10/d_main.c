@@ -474,7 +474,6 @@ static void D_DriveInterpolation (boolean uncapped, int ticBefore)
 // -dumpfrom N and -dumpto N keep only that stretch of the demo, and -dumpto ends it.
 static void D_FrameDump (void)
 {
-    extern int rb_devshot;	// r_vulkan.cpp, read by both presenters
     static int framedump = -1, dumpfrom = 1, dumpto = 0;
     if (framedump < 0)
     {

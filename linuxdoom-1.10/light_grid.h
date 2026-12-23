@@ -86,6 +86,13 @@ struct Grid {
     int   w = 0, h = 0;
 };
 
+// The column (or row) of g whose centre is nearest coordinate v, for a grid origin o on that
+// axis, held to 0 .. hi.
+inline int CellOf(const Grid& g, float v, float o, int hi)
+{
+    return std::min(std::max((int)std::floor((v - o) / g.cell + 0.5f), 0), hi);
+}
+
 // The 2D distance from (x, y) to cell (ix, iy)'s box. A light reaches the cell when
 // this is under its range; 2D is conservative, since a fragment's 3D distance is never
 // shorter.
@@ -671,6 +678,169 @@ static const int      NEE_BLOCK       = 8;
 
 inline uint32_t NeeBits(float f) { uint32_t u; std::memcpy(&u, &f, sizeof u); return u; }
 
+// One estimate in a cell's list: its value and the cluster it is of.
+typedef std::pair<float, uint32_t> NeeEstimate;
+
+// a before b: the larger estimate, ties to the lower id. A std heap keeps the element that
+// sorts LAST under its order at the front, so a heap in this order has its worst there.
+struct NeeBetter
+{
+    bool operator()(const NeeEstimate& a, const NeeEstimate& b) const
+    {
+        return a.first != b.first ? a.first > b.first : a.second < b.second;
+    }
+};
+
+// The emitters grouped by cluster: cluster c's are member[first[c] .. first[c + 1]), in
+// emitter order.
+struct NeeClusters
+{
+    std::vector<uint32_t> first, member;
+    std::vector<double>   power;    // per cluster: the sum of its emitters' powers
+    std::vector<float>    triCdf;   // per member: the cdf inside its cluster
+    std::vector<float>    inPdf;    // per emitter: its share of its cluster's power
+};
+
+inline NeeClusters NeeGroupClusters(int nc, const int32_t* emitCluster, const float* emitW, int ne)
+{
+    NeeClusters cl;
+    std::vector<uint32_t>& first  = cl.first;
+    std::vector<double>&   power  = cl.power;
+    std::vector<uint32_t>& member = cl.member;
+    std::vector<float>&    triCdf = cl.triCdf;
+    std::vector<float>&    inPdf  = cl.inPdf;
+    first.assign((size_t)nc + 1, 0u);
+    power.assign((size_t)nc, 0.0);
+    for (int e = 0; e < ne; e++)
+    {
+        const int32_t c = emitCluster[e];
+        if (c < 0 || c >= nc) continue;
+        first[(size_t)c + 1]++;
+        power[(size_t)c] += (double)std::max(emitW[e], 0.0f);
+    }
+    for (int c = 0; c < nc; c++) first[(size_t)c + 1] += first[(size_t)c];
+    member.resize(first[(size_t)nc]);
+    {
+        std::vector<uint32_t> fill(first.begin(), first.end() - 1);
+        for (int e = 0; e < ne; e++)
+        {
+            const int32_t c = emitCluster[e];
+            if (c >= 0 && c < nc) member[fill[(size_t)c]++] = (uint32_t)e;
+        }
+    }
+    triCdf.resize(member.size());
+    inPdf.assign((size_t)ne, 0.0f);
+    std::vector<float> w, cdf, pdf;
+    for (int c = 0; c < nc; c++)
+    {
+        const uint32_t a = first[(size_t)c], n = first[(size_t)c + 1] - a;
+        if (n == 0) continue;
+        w.resize(n); cdf.resize(n); pdf.resize(n);
+        for (uint32_t k = 0; k < n; k++) w[k] = std::max(emitW[member[a + k]], 0.0f);
+        nee_build_cdf(w.data(), (int)n, cdf.data(), pdf.data());
+        for (uint32_t k = 0; k < n; k++)
+        {
+            triCdf[a + k]            = cdf[k];
+            inPdf[member[a + k]]     = pdf[k];
+        }
+    }
+    return cl;
+}
+
+// Fill `order` with the clusters of `live` in range of the block of cells bx0..bx1 by
+// by0..by1, sorted by the largest estimate any of its cells could get.
+inline void NeeRankBlock(const Grid& g, int bx0, int by0, int bx1, int by1,
+                         const float* cx, const float* cy, const std::vector<double>& power,
+                         const std::vector<int>& live, std::vector<NeeEstimate>& order)
+{
+    const float near2 = NEE_NEAR * NEE_NEAR, range2 = NEE_LIST_RANGE * NEE_LIST_RANGE;
+    const float hc = 0.5f * g.cell;
+    const float lx = g.ox + bx0 * g.cell - hc, hx = g.ox + bx1 * g.cell + hc;
+    const float ly = g.oy + by0 * g.cell - hc, hy = g.oy + by1 * g.cell + hc;
+    order.clear();
+    for (int c : live)
+    {
+        const float dx = std::max(std::max(lx - cx[c], cx[c] - hx), 0.0f);
+        const float dy = std::max(std::max(ly - cy[c], cy[c] - hy), 0.0f);
+        const float d2 = dx * dx + dy * dy;
+        if (!(d2 < range2)) continue;
+        order.emplace_back((float)(power[(size_t)c] / std::max(d2, near2)), (uint32_t)c);
+    }
+    std::sort(order.begin(), order.end(), NeeBetter());
+}
+
+// Fill `l` with the cap best estimates at one cell, unsorted. `order` is its block's, so
+// the walk stops once no cluster left can beat the list's worst. While it runs `l` is a
+// NeeBetter heap: l.front() is the worst entry kept.
+template <class See>
+inline void NeeRankCell(const Grid& g, size_t cell, int ix, int iy,
+                        const float* cx, const float* cy, const std::vector<double>& power,
+                        const std::vector<NeeEstimate>& order, uint32_t cap, const See& see,
+                        std::vector<NeeEstimate>& l)
+{
+    const NeeBetter better{};
+    const float near2 = NEE_NEAR * NEE_NEAR, range2 = NEE_LIST_RANGE * NEE_LIST_RANGE;
+    const float hc = 0.5f * g.cell;
+    const float cellX = g.ox + ix * g.cell, cellY = g.oy + iy * g.cell;   // the cell's centre
+    l.clear();
+    for (const auto& o : order)
+    {
+        if (cap == 0) break;
+        // o.first bounds every estimate after it: once the list is full and its
+        // worst beats that bound, nothing later gets in.
+        if (l.size() >= cap && o.first < l.front().first) break;
+        const uint32_t c = o.second;
+        const float dx = std::max(std::fabs(cx[c] - cellX) - hc, 0.0f);
+        const float dy = std::max(std::fabs(cy[c] - cellY) - hc, 0.0f);
+        const float d2 = dx * dx + dy * dy;
+        if (!(d2 < range2)) continue;
+        const NeeEstimate e((float)(power[c] / std::max(d2, near2)), c);
+        if (!(e.first > 0.0f)) continue;
+        const bool full = l.size() >= cap;
+        if (full && !better(e, l.front())) continue;
+        if (!see(cell, c)) continue;     // the wall cull, only for a keeper
+        if (!full)
+        {
+            l.push_back(e);
+            std::push_heap(l.begin(), l.end(), better);
+        }
+        else
+        {
+            std::pop_heap(l.begin(), l.end(), better);
+            l.back() = e;
+            std::push_heap(l.begin(), l.end(), better);
+        }
+    }
+}
+
+// Append the cells' entries and the cluster, member and emitter tables, and say in the
+// header where each starts.
+inline void NeeAppendTables(std::vector<uint32_t>& out, const std::vector<uint32_t>& entries,
+                            const NeeClusters& cl, int nc, const int32_t* emitCluster, int ne)
+{
+    out[NEE_HDR_ENTRY_AT] = (uint32_t)out.size();
+    out.insert(out.end(), entries.begin(), entries.end());
+    out[NEE_HDR_CLUSTER_AT] = (uint32_t)out.size();
+    for (int c = 0; c < nc; c++)
+    {
+        out.push_back(cl.first[(size_t)c]);
+        out.push_back(cl.first[(size_t)c + 1] - cl.first[(size_t)c]);
+    }
+    out[NEE_HDR_TRI_AT] = (uint32_t)out.size();
+    for (size_t k = 0; k < cl.member.size(); k++)
+    {
+        out.push_back(cl.member[k]);
+        out.push_back(NeeBits(cl.triCdf[k]));
+    }
+    out[NEE_HDR_EMIT_AT] = (uint32_t)out.size();
+    for (int e = 0; e < ne; e++)
+    {
+        const int32_t c = emitCluster[e];
+        out.push_back(c >= 0 && c < nc ? (uint32_t)c : NEE_NO_CLUSTER);
+        out.push_back(NeeBits(cl.inPdf[(size_t)e]));
+    }
+}
+
 // Fill `out` with the lists' buffer (nee_sampling.h's layout) for grid g. Cluster ci's
 // centre is (cx[ci], cy[ci]); static emitter e belongs to cluster emitCluster[e] (-1 for
 // none) and has power emitW[e], the weight the global cdf uses. A cluster's power is the
@@ -690,44 +860,8 @@ inline ListStats BuildNeeCellLists(const Grid& g, const float* cx, const float* 
     const size_t cells = (g.cell > 0.0f) ? (size_t)std::max(g.w, 0) * (size_t)std::max(g.h, 0) : 0;
     nc = std::max(nc, 0);
     ne = std::max(ne, 0);
+    const NeeClusters cl = NeeGroupClusters(nc, emitCluster, emitW, ne);
 
-    // Clusters' members, grouped by cluster in emitter order, with their in-cluster cdf.
-    std::vector<uint32_t> first((size_t)nc + 1, 0u);
-    std::vector<double>   power((size_t)nc, 0.0);
-    for (int e = 0; e < ne; e++)
-    {
-        const int32_t c = emitCluster[e];
-        if (c < 0 || c >= nc) continue;
-        first[(size_t)c + 1]++;
-        power[(size_t)c] += (double)std::max(emitW[e], 0.0f);
-    }
-    for (int c = 0; c < nc; c++) first[(size_t)c + 1] += first[(size_t)c];
-    std::vector<uint32_t> member(first[(size_t)nc]);
-    {
-        std::vector<uint32_t> fill(first.begin(), first.end() - 1);
-        for (int e = 0; e < ne; e++)
-        {
-            const int32_t c = emitCluster[e];
-            if (c >= 0 && c < nc) member[fill[(size_t)c]++] = (uint32_t)e;
-        }
-    }
-    std::vector<float> triCdf(member.size()), inPdf((size_t)ne, 0.0f), w, cdf, pdf;
-    for (int c = 0; c < nc; c++)
-    {
-        const uint32_t a = first[(size_t)c], n = first[(size_t)c + 1] - a;
-        if (n == 0) continue;
-        w.resize(n); cdf.resize(n); pdf.resize(n);
-        for (uint32_t k = 0; k < n; k++) w[k] = std::max(emitW[member[a + k]], 0.0f);
-        nee_build_cdf(w.data(), (int)n, cdf.data(), pdf.data());
-        for (uint32_t k = 0; k < n; k++)
-        {
-            triCdf[a + k]            = cdf[k];
-            inPdf[member[a + k]]     = pdf[k];
-        }
-    }
-
-    // Lay the buffer out. A heap keeps each cell's cap best estimates so far, its worst at
-    // the front.
     out.assign(NEE_HDR_WORDS, 0u);
     out[NEE_HDR_CELLS]    = (uint32_t)cells;
     out[NEE_HDR_EMITTERS] = (uint32_t)ne;
@@ -736,77 +870,28 @@ inline ListStats BuildNeeCellLists(const Grid& g, const float* cx, const float* 
     out.resize(out.size() + 2 * cells, 0u);
     std::vector<uint32_t> entries;
     std::vector<int> live;                       // clusters with power
-    for (int c = 0; c < nc; c++) if (power[(size_t)c] > 0.0) live.push_back(c);
+    for (int c = 0; c < nc; c++) if (cl.power[(size_t)c] > 0.0) live.push_back(c);
     entries.reserve(cells * std::min<size_t>(cap, live.size()) * NEE_ENTRY_WORDS);
-    const float near2 = NEE_NEAR * NEE_NEAR, range2 = NEE_LIST_RANGE * NEE_LIST_RANGE;
-    // a before b: the larger estimate, ties to the lower id. As a heap order it puts the
-    // worst kept entry at the front.
-    auto better = [](const std::pair<float, uint32_t>& a, const std::pair<float, uint32_t>& b) {
-        return a.first != b.first ? a.first > b.first : a.second < b.second;
-    };
-    // Cells are ranked a block at a time. A block sorts its clusters by the largest
-    // estimate any of its cells could get, and each cell stops walking that order once no
-    // cluster left can beat its list's worst: the lists come out as a full scan would
-    // make them, at a fraction of the scan.
+    // Cells are ranked a block at a time (NeeRankBlock, then NeeRankCell for each cell):
+    // the lists come out as a full scan would make them, at a fraction of the scan.
     const int B = NEE_BLOCK;
-    std::vector<std::pair<float, uint32_t>> l, order;
+    std::vector<NeeEstimate> l, order;
+    std::vector<float> w, cdf, pdf;
     for (int by0 = 0; cells && by0 < g.h; by0 += B)
     for (int bx0 = 0; bx0 < g.w; bx0 += B)
     {
         const int bx1 = std::min(bx0 + B, g.w) - 1, by1 = std::min(by0 + B, g.h) - 1;
-        const float hc = 0.5f * g.cell;
-        const float lx = g.ox + bx0 * g.cell - hc, hx = g.ox + bx1 * g.cell + hc;
-        const float ly = g.oy + by0 * g.cell - hc, hy = g.oy + by1 * g.cell + hc;
-        order.clear();
-        for (int c : live)
-        {
-            const float dx = std::max(std::max(lx - cx[c], cx[c] - hx), 0.0f);
-            const float dy = std::max(std::max(ly - cy[c], cy[c] - hy), 0.0f);
-            const float d2 = dx * dx + dy * dy;
-            if (!(d2 < range2)) continue;
-            order.emplace_back((float)(power[(size_t)c] / std::max(d2, near2)), (uint32_t)c);
-        }
-        std::sort(order.begin(), order.end(), better);
+        NeeRankBlock(g, bx0, by0, bx1, by1, cx, cy, cl.power, live, order);
         // The stats: clusters in range of the block, an upper bound for each of its cells.
         const uint32_t inBlock = (uint32_t)order.size();
+        if (inBlock > st.worst) { st.worst = inBlock; st.worstCell = (size_t)by0 * g.w + bx0; }
+        if (inBlock > cap) st.overflow += (uint32_t)((bx1 - bx0 + 1) * (by1 - by0 + 1));
         for (int iy = by0; iy <= by1; iy++)
         for (int ix = bx0; ix <= bx1; ix++)
         {
             const size_t cell = (size_t)iy * g.w + ix;
-            if (inBlock > st.worst) { st.worst = inBlock; st.worstCell = cell; }
-            if (inBlock > cap) st.overflow++;
-            const float cellX = g.ox + ix * g.cell, cellY = g.oy + iy * g.cell;   // the cell's centre
-            l.clear();
-            for (const auto& o : order)
-            {
-                if (cap == 0) break;
-                // o.first bounds every estimate after it: once the list is full and its
-                // worst beats that bound, nothing later gets in.
-                if (l.size() >= cap && o.first < l.front().first) break;
-                const uint32_t c = o.second;
-                const float dx = std::max(std::fabs(cx[c] - cellX) - hc, 0.0f);
-                const float dy = std::max(std::fabs(cy[c] - cellY) - hc, 0.0f);
-                const float d2 = dx * dx + dy * dy;
-                if (!(d2 < range2)) continue;
-                const std::pair<float, uint32_t> e((float)(power[c] / std::max(d2, near2)), c);
-                if (!(e.first > 0.0f)) continue;
-                const bool full = l.size() >= cap;
-                if (full && !better(e, l.front())) continue;
-                if (!see(cell, c)) continue;     // the wall cull, only for a keeper
-                if (!full)
-                {
-                    l.push_back(e);
-                    std::push_heap(l.begin(), l.end(), better);
-                }
-                else
-                {
-                    std::pop_heap(l.begin(), l.end(), better);
-                    l.back() = e;
-                    std::push_heap(l.begin(), l.end(), better);
-                }
-            }
-            std::sort(l.begin(), l.end(), [](const std::pair<float, uint32_t>& a,
-                                             const std::pair<float, uint32_t>& b) {
+            NeeRankCell(g, cell, ix, iy, cx, cy, cl.power, order, cap, see, l);
+            std::sort(l.begin(), l.end(), [](const NeeEstimate& a, const NeeEstimate& b) {
                 return a.second < b.second;
             });
             if (l.empty()) continue;
@@ -825,27 +910,7 @@ inline ListStats BuildNeeCellLists(const Grid& g, const float* cx, const float* 
             }
         }
     }
-    out[NEE_HDR_ENTRY_AT] = (uint32_t)out.size();
-    out.insert(out.end(), entries.begin(), entries.end());
-    out[NEE_HDR_CLUSTER_AT] = (uint32_t)out.size();
-    for (int c = 0; c < nc; c++)
-    {
-        out.push_back(first[(size_t)c]);
-        out.push_back(first[(size_t)c + 1] - first[(size_t)c]);
-    }
-    out[NEE_HDR_TRI_AT] = (uint32_t)out.size();
-    for (size_t k = 0; k < member.size(); k++)
-    {
-        out.push_back(member[k]);
-        out.push_back(NeeBits(triCdf[k]));
-    }
-    out[NEE_HDR_EMIT_AT] = (uint32_t)out.size();
-    for (int e = 0; e < ne; e++)
-    {
-        const int32_t c = emitCluster[e];
-        out.push_back(c >= 0 && c < nc ? (uint32_t)c : NEE_NO_CLUSTER);
-        out.push_back(NeeBits(inPdf[(size_t)e]));
-    }
+    NeeAppendTables(out, entries, cl, nc, emitCluster, ne);
     return st;
 }
 
@@ -862,18 +927,15 @@ inline bool IndexWallsByCell(const Grid& gr, const std::vector<Wall2D>& walls,
 {
     const int n = (int)walls.size();
     const size_t cells = (size_t)gr.w * gr.h;
-    auto cellOf = [&](float v, float o, int hi) {
-        return std::min(std::max((int)std::floor((v - o) / gr.cell + 0.5f), 0), hi);
-    };
     at.assign(cells + 1, 0u);
     idx.clear();
-    if (cells == 0) return true;   // no grid: cellOf's bound would be -1
+    if (cells == 0) return true;   // no grid: CellOf's bound would be -1
     size_t total = 0;
     for (int i = 0; i < n; i++)
     {
         const Wall2D& w = walls[(size_t)i];
-        const int x0 = cellOf(std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = cellOf(std::max(w.x1, w.x2), gr.ox, gr.w - 1);
-        const int y0 = cellOf(std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = cellOf(std::max(w.y1, w.y2), gr.oy, gr.h - 1);
+        const int x0 = CellOf(gr, std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = CellOf(gr, std::max(w.x1, w.x2), gr.ox, gr.w - 1);
+        const int y0 = CellOf(gr, std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = CellOf(gr, std::max(w.y1, w.y2), gr.oy, gr.h - 1);
         total += (size_t)(x1 - x0 + 1) * (size_t)(y1 - y0 + 1);
         if (total > kMaxWallCellEntries) return false;
     }
@@ -888,8 +950,8 @@ inline bool IndexWallsByCell(const Grid& gr, const std::vector<Wall2D>& walls,
         for (int i = 0; i < n; i++)
         {
             const Wall2D& w = walls[(size_t)i];
-            const int x0 = cellOf(std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = cellOf(std::max(w.x1, w.x2), gr.ox, gr.w - 1);
-            const int y0 = cellOf(std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = cellOf(std::max(w.y1, w.y2), gr.oy, gr.h - 1);
+            const int x0 = CellOf(gr, std::min(w.x1, w.x2), gr.ox, gr.w - 1), x1 = CellOf(gr, std::max(w.x1, w.x2), gr.ox, gr.w - 1);
+            const int y0 = CellOf(gr, std::min(w.y1, w.y2), gr.oy, gr.h - 1), y1 = CellOf(gr, std::max(w.y1, w.y2), gr.oy, gr.h - 1);
             for (int iy = y0; iy <= y1; iy++)
             for (int ix = x0; ix <= x1; ix++)
             {

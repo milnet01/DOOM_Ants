@@ -31,12 +31,14 @@
 //    r_mesh.h and run_ledger.h, neither of which pulls in a DOOM header. Keep it that way: anything added here that drags in
 //    a DOOM header puts r_vulkan.cpp back on its own hand-written copies.
 //
-//    Two symbols r_vulkan.cpp exports are deliberately NOT here, because a
-//    header cannot check them. `rendermode` and `gamemode` are mirrored inside
-//    r_vulkan.cpp as plain ints with the reasoning written at the mirror site;
-//    gamemode is an enum whose width this relies on. They are the same class of
-//    unchecked copy and they need the type, not a declaration, so they are
-//    untouched here.
+//    The settings r_vulkan.cpp defines and the C side reads or writes are declared
+//    here too, for the same reason.
+//
+//    What r_vulkan.cpp IMPORTS from the C side is deliberately NOT here: those names
+//    are defined in C, and their own headers are the ones that are not C++-clean.
+//    r_vulkan.cpp mirrors them near its top, with the reasoning at the mirror site;
+//    `gamemode` is an enum there mirrored as a plain int, whose width this relies on.
+//    They stay unchecked copies.
 //
 //-----------------------------------------------------------------------------
 
@@ -108,6 +110,26 @@ extern int rb_lightlab;    // LAB_* bits; read only under -lightlab
 extern int rb_rtdebug;     // the path tracer's view: 0 = off (raster), 6 = denoised, 1-4 diagnostics
 extern int rb_rtdebug_menu;   // DOOM-0135: 1 = the `~` key cycles the diagnostic views
 extern int rb_renderscale; // the traced view's render size, percent of the display
+
+// The settings the menu, the config file and the hotkeys change. Each one's meaning and
+// range is written at its definition, in r_vulkan.cpp beside rb_lightlab.
+extern int rb_wireframe;
+extern int rb_flashlight;
+extern int rb_upscaler, rb_exposure, rb_sharpness;
+extern int rb_drs;
+extern int rt_pace;
+extern int rb_ssao;
+extern int rb_profile;
+extern int rb_detile;
+extern int rb_surface_detail;
+extern int rb_specular;
+extern int rb_filth;
+extern int rb_wet;
+extern int rb_fog;
+extern int rb_bloom;
+#ifdef DOOM_DEV
+extern int rb_devshot;     // the developer screenshot request, in presents
+#endif
 
 #ifdef __cplusplus
 }

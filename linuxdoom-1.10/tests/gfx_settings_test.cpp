@@ -164,5 +164,27 @@ int main()
               "the top of each gfx/rt range is kept");
     }
 
+    // ---- R172 (2026-12-17 review): one list of path-tracer views ----
+    //
+    // The `~` key and the Developer menu step through GfxStepRtView; -rtview and
+    // RB_Init's sanitiser ask GfxRtViewIsValid. 5 is -rtverify's pass, never a view.
+    {
+        for (int v = -2; v <= 8; v++)
+            check(GfxRtViewIsValid(v) == (v == 0 || v == 1 || v == 2 || v == 3 || v == 4 || v == 6),
+                  "the valid views are 0-4 and 6");
+        const int cycle[] = { 0, 1, 2, 3, 4, 6 };
+        for (int i = 0; i < 6; i++)
+        {
+            check(GfxStepRtView(cycle[i], 1) == cycle[(i + 1) % 6], "a step forward skips 5 and wraps to 0");
+            check(GfxStepRtView(cycle[i], -1) == cycle[(i + 5) % 6], "a step back skips 5 and wraps to 6");
+        }
+        const std::string dev = scrape_read_stripped(DOOM_TESTS_ROOT "/m_menu_dev.c");
+        const std::string vid = scrape_read_stripped(DOOM_TESTS_ROOT "/i_video.c");
+        check(dev.find("GfxStepRtView(rb_rtdebug, choice ? 1 : -1)") != std::string::npos,
+              "the Developer menu's RT View row steps with GfxStepRtView");
+        check(vid.find("GfxStepRtView(rb_rtdebug, 1)") != std::string::npos,
+              "the ~ key steps with GfxStepRtView");
+    }
+
     return check_summary("gfx_settings");
 }

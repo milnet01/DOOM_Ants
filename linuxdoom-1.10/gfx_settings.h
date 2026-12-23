@@ -135,4 +135,25 @@ static inline int GfxRtView (int rtMode)
     return rtMode == RTM_FULL ? 6 : 0;
 }
 
+// Is `view` a path-tracer view a player or developer can choose? 0 (the rasterised
+// frame), the diagnostics 1-4, and 6 (denoised). 5 is -rtverify's headless pass,
+// not a view.
+static inline int GfxRtViewIsValid (int view)
+{
+    return view >= 0 && view <= 6 && view != 5;
+}
+
+// The view after (step 1) or before (step -1) `view`, wrapping at both ends. The
+// `~` key's cycle and the Developer menu's RT View row both step with it. From a
+// value that is not a view it steps from 0.
+static inline int GfxStepRtView (int view, int step)
+{
+    if (!GfxRtViewIsValid (view))
+	view = 0;
+    do
+	view = (view + step + 7) % 7;
+    while (!GfxRtViewIsValid (view));
+    return view;
+}
+
 #endif // GFX_SETTINGS_H

@@ -81,6 +81,7 @@ rcsid[] __attribute__((used)) = "$Id: m_misc.c,v 1.6 1997/02/03 22:45:10 b1 Exp 
 
 // Renderer back-end selection (DOOM-0026) — persisted via defaults[] below.
 #include "r_backend.h"
+#include "rb_vulkan.h"      // the renderer settings saved below
 #include "gfx_settings.h"   // GfxClampSettings (DOOM-0617)
 #include "rb_exposure.h"    // RB_EXPOSURE_MIN/MAX, the Brightness slider's range
 #include "rb_sharpness.h"   // RB_SHARPNESS_MIN/MAX, the Sharpness slider's range
@@ -313,24 +314,6 @@ extern int	viewheight;
 extern int	mouseSensitivity;
 extern int	showMessages;
 extern int	fpsCorner;
-extern int	rb_upscaler;	// DOOM-0009 6-d temporal upscaler (0 Off, 1 TAAU)
-extern int	rb_renderscale;	// the Render Scale row's fixed size, percent (render_scale.h)
-extern int	rb_drs;		// DOOM-0596: the row's Dynamic choice (0, 1)
-extern int	rt_pace;	// DOOM-0277: the Traced Frame Pacing row (0, 1)
-extern int	rb_exposure;	// DOOM-0096 Ultra/denoiser brightness slider (0..15)
-extern int	rb_sharpness;	// DOOM-0599 RCAS sharpening after TAAU (0 Off .. 5)
-extern int	rb_flashlight;	// DOOM-0044 player flashlight on/off (persisted)
-extern int	rb_ssao;	// DOOM-0170 L2b raster SSAO (contact shadows) on/off (persisted)
-extern int	rb_rtdebug;	// DOOM-0116 Ultra path-tracer view (6 = denoised; persisted)
-extern int	rb_rtdebug_menu;// DOOM-0135 Debug Views toggle (0 = ~ is RT on/off; 1 = ~ cycles diagnostics)
-extern int	rb_profile;	// DOOM-0090 per-pass GPU profiler toggle (0 Off; `\` key)
-extern int	rb_detile;	// DOOM-0181 Ultra RT de-tile quality (0 off/1 2-tap/2 4-tap; `]` key)
-extern int	rb_surface_detail;	// DOOM-0273 derived surface maps, Solid and Ultra (1 on/0 off)
-extern int	rb_specular;	// DOOM-0103 specular highlights, Solid and Ultra (1 on/0 off)
-extern int	rb_filth;	// DOOM-0187 Ultra RT dirt-stain filth master (1 on/0 off; `[` key)
-extern int	rb_wet;		// DOOM-0183 Ultra RT wet-liquid layers (sheen/ripple/puddle; 1 on/0 off; `'` key)
-extern int	rb_fog;		// DOOM-0011 RT volumetric fog strength (0 off / 1 Low / 2 Med / 3 High; `;` key)
-extern int	rb_bloom;	// DOOM-0331 bloom strength (0 off / 1 Low / 2 Med / 3 High; menu row, no hotkey)
 
 extern int	detailLevel;
 

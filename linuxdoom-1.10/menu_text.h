@@ -22,6 +22,13 @@ typedef struct { float x, y, u, v; unsigned char r, g, b, a; } mt_vertex_t;
    after drawing. */
 extern int rb_menu_text_active;
 
+/* The font's glyph height for a view `height` pixels tall. Every presenter bakes at this size,
+   so the menu is laid out the same under Classic as in the 3D tiers. */
+static inline int mt_glyph_px(int height)
+{
+    return height / 45 < 24 ? 24 : height / 45;
+}
+
 /* The presenter's half. mt_font is the module's font: the presenter bakes into
    it, uploads the pixels, frees them, then calls mt_set_font_ready. mt_reset
    clears everything a presenter set, and runs when that presenter shuts down. */
