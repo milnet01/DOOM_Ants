@@ -15,7 +15,10 @@
 #ifndef SND_HANDLE_H
 #define SND_HANDLE_H
 
-// More than SDL2_mixer is ever asked for; the channel lives in the low byte.
+// The channel lives in a handle's low byte. This must stay at least as large
+// as what I_SetChannels (i_sound.c) asks the mixer for: its mixing slots, or
+// snd_channels up to the clamp M_LoadDefaults (m_misc.c) puts on it. A channel
+// past the table gets no handle, and I_StartSound halts that sound silently.
 #define SND_HANDLE_CHANNELS	64
 
 // Generations run 1..SND_HANDLE_GENMAX and wrap to 1. Zero means "no handle

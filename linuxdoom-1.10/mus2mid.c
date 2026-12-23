@@ -34,7 +34,7 @@
 
 #include "mus2mid.h"
 
-#define NUM_CHANNELS         16
+#define MIDI_CHANNELS         16
 #define MIDI_PERCUSSION_CHAN  9
 #define MUS_PERCUSSION_CHAN  15
 
@@ -91,8 +91,8 @@ typedef struct
     int            error;  // set on OOM
     unsigned int   tracksize;
     unsigned int   queuedtime;
-    unsigned char  channelvelocities[NUM_CHANNELS];
-    int            channel_map[NUM_CHANNELS];
+    unsigned char  channelvelocities[MIDI_CHANNELS];
+    int            channel_map[MIDI_CHANNELS];
 } musconv;
 
 // Append n bytes to the growable output buffer. On OOM, sets error and
@@ -253,7 +253,7 @@ static int allocate_midichannel(musconv *c)
     int max = -1;
     int i;
 
-    for (i = 0; i < NUM_CHANNELS; ++i)
+    for (i = 0; i < MIDI_CHANNELS; ++i)
         if (c->channel_map[i] > max)
             max = c->channel_map[i];
 
@@ -304,7 +304,7 @@ int mus2mid(const unsigned char *mus, size_t muslen_real, unsigned char **mid_ou
     pos = scorestart;
 
     memset(&c, 0, sizeof c);
-    for (i = 0; i < NUM_CHANNELS; ++i)
+    for (i = 0; i < MIDI_CHANNELS; ++i)
     {
         c.channel_map[i] = -1;
         c.channelvelocities[i] = 127;
@@ -346,6 +346,7 @@ int mus2mid(const unsigned char *mus, size_t muslen_real, unsigned char **mid_ou
 
                 case mus_presskey:
                     READ_BYTE(key);
+                    // Top bit: a velocity byte follows the key.
                     if (key & 0x80)
                     {
                         READ_BYTE(c.channelvelocities[channel]);
@@ -368,6 +369,9 @@ int mus2mid(const unsigned char *mus, size_t muslen_real, unsigned char **mid_ou
                 // no entry for it, and a lump that says it is garbled once
                 // cannot be trusted for the rest. The song is skipped
                 // (I_RegisterSong) and the game plays on.
+                // controller_map's last entries, 10-14, are the system
+                // events; 1-9 are the controllers that take a value (0 is
+                // the patch change).
                 case mus_systemevent:
                     READ_BYTE(controllernumber);
                     if (controllernumber < 10 || controllernumber > 14)
@@ -405,6 +409,7 @@ int mus2mid(const unsigned char *mus, size_t muslen_real, unsigned char **mid_ou
                     goto fail;
             }
 
+            // Top bit: the last event of the block, so a time delay follows.
             if (eventdescriptor & 0x80)
                 break;
         }

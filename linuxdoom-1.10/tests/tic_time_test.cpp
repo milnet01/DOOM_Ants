@@ -121,11 +121,20 @@ void case_i_gettime_uses_tics_from ()
     check (scrape_body_of (src, "I_GetTime", &body), "i_system.c defines I_GetTime");
     std::string b;
     for (char c : body) if (!std::isspace ((unsigned char)c)) b += c;
-    check (b.find ("clock_gettime(CLOCK_MONOTONIC,&tp)") != std::string::npos,
-	   "I_GetTime reads CLOCK_MONOTONIC");
-    check (b.find ("newtics=I_TicsFrom(tp.tv_sec-ticbasetime,tp.tv_nsec,TICRATE);returnnewtics;")
+    check (b.find ("I_ReadClock(&tp,&ticbasetime)") != std::string::npos,
+	   "I_GetTime reads the clock from the tic base");
+    check (b.find ("newtics=I_TicsFrom(tp.tv_sec,tp.tv_nsec,TICRATE);returnnewtics;")
 	       != std::string::npos,
 	   "I_GetTime returns I_TicsFrom of the time since its base");
+
+    std::string read;
+    check (scrape_body_of (src, "I_ReadClock", &read), "i_system.c defines I_ReadClock");
+    std::string r;
+    for (char c : read) if (!std::isspace ((unsigned char)c)) r += c;
+    check (r.find ("clock_gettime(CLOCK_MONOTONIC,tp)") != std::string::npos,
+	   "I_ReadClock reads CLOCK_MONOTONIC");
+    check (r.find ("tp->tv_sec-=*base;") != std::string::npos,
+	   "I_ReadClock counts the seconds from the base");
 }
 
 }  // namespace
