@@ -181,6 +181,7 @@ config file still sets the bindings.
   but the flashlight holds them. The bound action wins. The arrows still pan as today.
 - **Chat and Q.** The chat keys in a netgame, and Q while a demo is being recorded, keep their jobs
   even when an action holds them, as today.
+- **The light lab's digits** (`-lightlab`) win over an action bound to them.
 - **The wireframe view** stays on the pad's Back button only while no action holds that button.
 - **The menu.** `ev_joystick`'s button mask keeps today's fixed buttons, for the menu's confirm and
   for the demo screens, where any of them opens the menu. Back in a menu stays the `KEY_BACKSPACE`
@@ -203,7 +204,8 @@ pictures at once.
 
 - A face button is a dark disc with its shape or letter in colour. A shoulder, trigger, stick or
   Back button is its name on a dark pill. The D-pad is a cross with the arm in question lit. The
-  touchpad is the word.
+  touchpad is the word, on PlayStation styles alone: another style has no touchpad, so a binding to
+  it stays saved and shows as an empty place.
 - **SDL reports Nintendo buttons by label**, not by place, unless told otherwise
   (`SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS`, default "1" in SDL_hints.h). The game does not set
   that hint, so SDL's A is the button marked A. `I_ControllerConfirmLabel` returns "B" for a Switch
@@ -296,7 +298,7 @@ this menu. The atlas may double once, a one-byte-per-pixel image.
 - **INV-7** — A demo plays back the same as before this item. Breaks if reading the bindings
   touches a tic command that came from a demo.
   *Test:* the per-tic comparison used for the review batches, over the demo set, base against built.
-- **INV-8** — Each controller style names every `pad_input_t` that can be bound, and no two inputs of a
+- **INV-8** — Each controller style names every `pad_input_t` that can be bound and that the style has, and no two inputs of a
   style share a picture and a text. Breaks if a style's row is left half filled.
   *Test:* `tests/controls_test.cpp` walks every style and input.
 - **INV-9** — Every face-button colour stands out from its disc by a contrast of at least 4.5 to 1.
