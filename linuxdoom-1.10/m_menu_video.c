@@ -74,7 +74,7 @@ menu_t  RendererDef =
 //
 // DOOM-0206 (L3): the consolidated crisp VIDEO menu for the 3D tiers (Solid/Ultra).
 // A single column (the DOOM cursor is one-dimensional) grouping every render toggle
-// plus the new Ray Tracing row, drawn crisp (display-pixel font) by M_DrawVideoMenu —
+// plus the new Ray Tracing row, drawn crisp (display-pixel font) by M_DrawCrispMenu —
 // which owns the dim, all rows, values, headings AND the skull, so M_Drawer skips its
 // generic patch/skull loop for this menu (M_MenuIsCrisp). Reuses the DOOM-0205
 // M_Change* handlers, so menu / hotkey / ~/.doomrc stay in lockstep. Entry is
@@ -155,7 +155,7 @@ menu_t  VideoDef =
     vid_end,
     &OptionsDef,
     VideoMenu,
-    M_DrawVideoMenu,
+    NULL,		// no bitmap draw: M_Drawer calls M_DrawCrispMenu
     60,40,
     0
 };
@@ -190,7 +190,7 @@ void M_RendererMenu(int choice)
 
 // DOOM-0206 (L3): the Video menu's rows as display strings, for the crisp
 // renderer (M_DrawCrispMenu), in videoitem_e order.
-const char* videoLabels[vid_end] =
+const char* videoLabels[] =
 {
     "Renderer", "Preset", "Ray Tracing", "Traced Shadows", "Traced Corner Shading",
     "Trace Quality", "Upscaler", "Render Scale", "Brightness", "Sharpness",
@@ -205,13 +205,15 @@ const char* videoLabels[vid_end] =
 };
 
 // DOOM-0211: Classic's Video menu (RendererDef), drawn crisp under Classic.
-const char* rendererLabels[rm_end] =
+const char* rendererLabels[] =
 {
     "Renderer", "Widescreen", "Fill Screen", "FPS Counter", "Back"
 };
 
 _Static_assert (vid_end <= MAXCRISPROWS, "VideoDef exceeds MAXCRISPROWS");
 _Static_assert (rm_end <= MAXCRISPROWS, "RendererDef exceeds MAXCRISPROWS");
+ASSERT_MENU_TABLES (VideoMenu, videoLabels, vid_end);
+ASSERT_MENU_TABLES (RendererMenu, rendererLabels, rm_end);
 
 
 // DOOM-0622: the Render Scale row says what size the world is drawn at, read from
@@ -343,17 +345,6 @@ void M_DrawRendererMenu(void)
 	    M_WriteText(RendererDef.x, y, (char *)rendererLabels[i]);
     }
 }
-
-// VideoDef.routine still points here (defensive). The crisp path calls
-// M_DrawCrispMenu(currentMenu) directly from M_Drawer, never routine(), so this
-// forwarder only runs if VideoDef were ever drawn via the classic path — which it
-// isn't (VideoDef is 3D-only). Kept so the routine pointer stays valid.
-void M_DrawVideoMenu(void)
-{
-    M_DrawCrispMenu(&VideoDef);
-}
-
-
 
 //
 // Cycle the renderer back-end (DOOM-0026). Advances to the next available mode

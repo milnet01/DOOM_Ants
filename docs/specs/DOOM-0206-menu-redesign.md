@@ -211,7 +211,7 @@ at a crisp, readable size on a 4:3-height budget. So the skin supports a
 **scrolling viewport**. The *approach* — an `itemOn`-derived, draw-time scroll —
 is shared by any menu in any tier that exceeds the safe region, but it is
 implemented **per tier in its own coordinate space**: the crisp path scrolls in
-display pixels inside `M_DrawVideoMenu`, and a tall Classic menu gets a *parallel*
+display pixels inside `M_DrawCrispMenu`, and a tall Classic menu gets a *parallel*
 320×200 implementation of the same approach (§L6), not a literal reuse of the
 crisp code:
 
@@ -356,8 +356,8 @@ crisp). The Classic *tier* is unaffected (see below).
 - **What changes:** in Solid/Ultra, *all* menus draw through a **generic crisp
   renderer** `M_DrawCrispMenu(menu_t*)` — the same display-res Oxanium glyph pass,
   dim backdrop, `rb_menu_fill` sliders, `itemOn`-derived scroll, and skull cursor
-  that `M_DrawVideoMenu` already uses (`M_DrawVideoMenu` is refactored into it — it
-  becomes `M_DrawCrispMenu(&VideoDef)` with VideoDef's label table + value-getter).
+  that the Video menu already uses, drawn as `M_DrawCrispMenu(&VideoDef)` with
+  VideoDef's label table + value-getter.
   `M_MenuIsCrisp()` returns true for any **row-list** menu when
   `rendermode != RB_CLASSIC`, not just `VideoDef`. **Carve-out — bespoke
   fullscreen menus stay classic:** `ReadDef1`/`ReadDef2` (the HELP/HELP1 help

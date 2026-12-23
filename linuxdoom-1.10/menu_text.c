@@ -8,6 +8,7 @@
 
 #include "doomstat.h"     /* gamestate */
 #include "menu_text.h"
+#include "st_stuff.h"     /* ST_Y */
 
 extern int screenblocks;  /* m_menu.c: HUD size 0-10 (DOOM-0148 clamp) */
 
@@ -131,13 +132,13 @@ void rb_text_draw(const char* s, int x, int y, float scale, unsigned rgba)
 
    screenblocks < 11 is DOOM-0148's always-true-in-game invariant (M_Init clamps screenblocks
    to <= 10, so 11's fullscreen-no-HUD view is currently unreachable) -- checked anyway so this
-   stays correct if that clamp is ever lifted. 200/32 are ORIGHEIGHT/ST_HEIGHT. */
+   stays correct if that clamp is ever lifted. */
 int rb_menu_safe_bottom(void)
 {
     static int logged = 0;
     int safeBottom = dispH;
     if (gamestate == GS_LEVEL && screenblocks < 11)
-        safeBottom = dispH * (200 - 32) / 200;   /* 200=ORIGHEIGHT, 32=ST_HEIGHT */
+        safeBottom = dispH * ST_Y / ORIGHEIGHT;
     if (!logged)
     {
         printf("RB_Vulkan: rb_menu_safe_bottom = %d (dispH=%d, gamestate=%d, screenblocks=%d)\n",

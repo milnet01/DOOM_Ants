@@ -128,7 +128,7 @@ char gammamsg[5][26] =
 boolean			inhelpscreens;
 boolean			menuactive;
 
-#define SKULLXOFF		-32
+#define SKULLXOFF		(-32)
 
 extern boolean		sendpause;
 
@@ -433,10 +433,10 @@ void M_MusicVol(int choice)
 // M_DrawMainMenu
 //
 // Display-string labels for the main-menu rows, in item order. Also feeds the
-// crisp 3D-tier registry (crispMenus[]). Sized main_end+1: MainDef gets a +1 for
+// crisp 3D-tier registry (crispMenus[]). One longer than main_end: MainDef gets a +1 for
 // the spliced "Game Select" row (DOOM-0060), drawn only when M_Init bumps
 // MainDef.numitems. M_Init keeps this in item order across the DOOM-II reshuffle.
-static const char* mainLabels[main_end + 1] =
+static const char* mainLabels[] =
 {
     "New Game", "Options", "Load Game", "Save Game", "Read This!", "About",
     "Quit Game", "Game Select"
@@ -469,12 +469,13 @@ void M_DrawMainMenu(void)
 // text instead of the oversized big-red M_GD*/M_MSG* graphic lumps. Indices:
 // showMessages 0=Off/1=On (the original patch truth). (detailValueNames removed
 // with the Graphic Detail row -- DOOM-0206 v2 §4.6; detailLevel var itself stays.)
-static const char* msgValueNames[2]	= {"Off","On"};
+static const char* msgValueNames[]	= {"Off","On"};
+#define NUM_MSG_VALUES	MENU_ROWS(msgValueNames)
 
 // The Messages row's value name; out of range (a hand-edited config) reads as Off.
 static const char* M_MessagesName(void)
 {
-    return msgValueNames[(showMessages >= 0 && showMessages <= 1) ? showMessages : 0];
+    return msgValueNames[(showMessages >= 0 && showMessages < NUM_MSG_VALUES) ? showMessages : 0];
 }
 
 // Decode a WAD patch lump to a straight-alpha RGBA buffer via PLAYPAL, optionally
@@ -528,35 +529,40 @@ static unsigned char* M_DecodePatchRGBA(const char* lump, int brightPct, int* ou
     return rgba;
 }
 
-// The crisp menu cursor: M_SKULL1 decoded once, brightened, and cached.
-// i_video.c and r_vulkan.cpp upload it as the cursor texture; r_vulkan.cpp
-// declares it extern "C" (this file is compiled as C).
-const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h)
+// A menu picture decoded once and kept.
+typedef struct { unsigned char* rgba; int w, h; } menuart_t;
+
+// Decode the lump into art on first use, then hand out the kept copy. A failed
+// decode keeps nothing, so the next call tries again.
+static const unsigned char* M_CachedArtRGBA(menuart_t* art, const char* lump, int brightPct,
+					    int* out_w, int* out_h)
 {
-    static unsigned char* cache = NULL;
-    static int cw = 0, ch = 0;
-    if (cache) { *out_w = cw; *out_h = ch; return cache; }
-    // Brighten ~1.35x so the skull reads bright over the dim menu.
-    unsigned char* rgba = M_DecodePatchRGBA("M_SKULL1", 135, &cw, &ch);
-    if (!rgba) return NULL;
-    cache = rgba;
-    *out_w = cw; *out_h = ch;
-    return cache;
+    if (!art->rgba)
+    {
+	art->rgba = M_DecodePatchRGBA(lump, brightPct, &art->w, &art->h);
+	if (!art->rgba)
+	    return NULL;
+    }
+    *out_w = art->w; *out_h = art->h;
+    return art->rgba;
 }
 
-// DOOM-0206: decode the real M_DOOM logo lump to RGBA for the crisp main-menu title.
-// brightPct=100 — the logo already carries its own DOOM colours, so no brighten.
-// Cached like the skull; r_vulkan uploads it as a second RGBA menu sprite.
+// The crisp menu cursor: M_SKULL1, brightened. i_video.c and r_vulkan.cpp upload
+// it as the cursor texture; r_vulkan.cpp declares it extern "C" (this file is
+// compiled as C).
+const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h)
+{
+    static menuart_t skull;
+    // Brightened so the skull reads bright over the dim menu.
+    return M_CachedArtRGBA(&skull, "M_SKULL1", 135, out_w, out_h);
+}
+
+// DOOM-0206: the M_DOOM logo for the crisp main-menu title, in its own colours
+// (100 = no brighten).
 const unsigned char* M_MenuLogoRGBA(int* out_w, int* out_h)
 {
-    static unsigned char* cache = NULL;
-    static int cw = 0, ch = 0;
-    if (cache) { *out_w = cw; *out_h = ch; return cache; }
-    unsigned char* rgba = M_DecodePatchRGBA("M_DOOM", 100, &cw, &ch);
-    if (!rgba) return NULL;
-    cache = rgba;
-    *out_w = cw; *out_h = ch;
-    return cache;
+    static menuart_t logo;
+    return M_CachedArtRGBA(&logo, "M_DOOM", 100, out_w, out_h);
 }
 
 
@@ -565,11 +571,7 @@ const unsigned char* M_MenuLogoRGBA(int* out_w, int* out_h)
 // 3D tiers the same table feeds the crisp renderer (M_DrawCrispMenu). Spacer
 // rows (option_empty*) carry "". "Video" (renderer row) shows the active tier
 // name beside it; its value comes from the value provider.
-#ifdef DOOM_DEV
-static const char* optionsLabels[opt_end + 1] =
-#else
-static const char* optionsLabels[opt_end] =
-#endif
+static const char* optionsLabels[] =
 {
     "End Game",           // endgame
     "Messages",           // messages
@@ -623,7 +625,7 @@ void M_Options(int choice)
     M_SetupNextMenu(&OptionsDef);
 }
 
-static const char* soundLabels[sound_end] =
+static const char* soundLabels[] =
 {
     "Sound Volume", "", "Music Volume", ""
 };
@@ -655,6 +657,13 @@ static void M_SoundCrispValue(int i, crispval_t* cv)
 _Static_assert (main_end + 1 <= MAXCRISPROWS, "MainDef (with Game Select) exceeds MAXCRISPROWS");
 _Static_assert (opt_end + 1 <= MAXCRISPROWS, "OptionsDef (with Developer) exceeds MAXCRISPROWS");
 _Static_assert (sound_end <= MAXCRISPROWS, "SoundDef exceeds MAXCRISPROWS");
+ASSERT_MENU_TABLES (MainMenu, mainLabels, main_end + 1);
+#ifdef DOOM_DEV
+ASSERT_MENU_TABLES (OptionsMenu, optionsLabels, opt_dev + 1);
+#else
+ASSERT_MENU_TABLES (OptionsMenu, optionsLabels, opt_end);
+#endif
+ASSERT_MENU_TABLES (SoundMenu, soundLabels, sound_end);
 
 typedef struct
 {
@@ -724,177 +733,241 @@ void M_ScrollWindow(int maxRows, int nRows, int selPos,
     }
 }
 
-//
-// DOOM-0206 (v2 §4.6): draw ANY registered row-list menu crisp — display-pixel font
-// (rb_text_*), ONE glyph size for every row (INV-7; headings get CAPS + colour, never a
-// bigger size). Generalised from the L3 Video-menu draw: the title, labels and per-row
-// values now come from the registry (M_FindCrispMenu) rather than being hard-coded to
-// VideoDef. Self-contained: queues the dim backdrop, the title, every label + right-aligned
-// value (or slider bar), and the skull cursor. M_Drawer routes here via M_MenuIsCrisp and
-// skips its generic patch/skull loop. The font is a fixed size (INV-7); when the list is
-// taller than the HUD-safe band an itemOn-derived scroll window with up/down arrows keeps the
-// selection visible and every element above the bound (INV-2): M_ScrollWindow.
-//
-void M_DrawCrispMenu(menu_t* menu)
+// The crisp menu's one glyph size (INV-7: headings get CAPS and colour, never a
+// bigger size) and its colours.
+static const float	crispScale    = 1.7f;
+static const unsigned	crispLabelCol = 0xE0E0E0FFu;
+static const unsigned	crispValCol   = 0xB0B0B0FFu;
+static const unsigned	crispSelCol   = 0xFFF060FFu;   // the cursor's row, alongside the skull
+static const unsigned	crispHeadCol  = 0xE0A040FFu;   // section headings and scroll arrows
+
+// Where a crisp menu's rows go, in display pixels.
+typedef struct
 {
-    const unsigned labelCol = 0xE0E0E0FFu;
-    const unsigned valCol   = 0xB0B0B0FFu;
-    const unsigned selCol   = 0xFFF060FFu;   // highlight the cursor row (alongside the skull)
-    const unsigned headCol  = 0xE0A040FFu;   // section headings (CAPS + gold, same size)
+    int		dispW, dispH;
+    int		bottom;		// nothing draws below this (the HUD-safe bound)
+    int		rowH;		// one row of glyphs
+    int		rowStride;	// from one row's top to the next
+    int		rowsTopY;	// the first row drawn
+    int		colX;		// the label column
+    int		valRightX;	// right edge of the value column
+} crisplayout_t;
 
-    const crispmenu_t* d = M_FindCrispMenu(menu);
-    int dispW  = rb_display_width();
-    int dispH  = rb_display_height();
-    int bottom = rb_menu_safe_bottom();
-    int nItems = menu->numitems;
-    int rowH, rowStride, rowsTopY, titleY, marginX, valRightX, colX, labelOnly;
-    int availH, maxRows, winRows, scrollTop, arrowRoom, v;
-    int vis[MAXCRISPROWS], nVis, selPos, k;   // the rows drawn, and the cursor's place among them
-    float scale = 1.7f;   // INV-7: one comfortable, fixed glyph size for the whole menu
+// DOOM-0617: rows come and go (rowHidden). vis[] lists the rows drawn now, in
+// order, and the scroll window and row positions run over it, so a hidden row
+// takes no space. Returns their count; *selPos is the cursor's place among them.
+static int M_CrispShownRows(const crispmenu_t* d, int nItems, int* vis, int* selPos)
+{
+    int k, nVis = 0;
 
-    // Menu backdrop (dim to the HUD-safe bound). Nothing else draws if the font never baked
-    // or the menu isn't registered (defensive; M_MenuIsCrisp only lets registered menus here).
-    rb_menu_dim();
-    rowH = rb_text_line_height(scale);
-    if (rowH < 1 || !d)
-	return;
-
-    // DOOM-0617: rows that come and go (rowHidden). vis[] lists the rows drawn, in
-    // order, and the scroll window and row positions run over it, so a hidden row
-    // takes no space.
     if (d->syncRows)
 	d->syncRows();
-    nVis = 0;
-    selPos = 0;
+    *selPos = 0;
     for (k = 0 ; k < nItems && nVis < MAXCRISPROWS ; k++)
     {
 	if (d->rowHidden && d->rowHidden(k))
 	    continue;
 	if (k == itemOn)
-	    selPos = nVis;
+	    *selPos = nVis;
 	vis[nVis++] = k;
     }
+    return nVis;
+}
 
-    marginX   = dispW / 4;           // value menus: label column (narrower than v1 -> less "too wide")
-    valRightX = dispW - dispW / 4;   // value menus: right-aligned value column
-    titleY    = rowH;
-    rowsTopY  = titleY + rowH * 2;   // title + one blank row of breathing space
-
+// Fill in lay's columns and row positions from its dispW and rowH.
+static void M_CrispPlaceRows(const crispmenu_t* d, int nItems, crisplayout_t* lay)
+{
     // A label-only menu (main / episode / skill — no value column) reads unbalanced
     // hugging the left margin, so centre its label column as a block: every row shares
     // the left edge that centres the WIDEST label (a clean aligned column sitting in the
     // screen centre, not ragged per-row centring). Menus with a value column keep the
-    // left-label / right-value span (marginX .. valRightX), which already fills the width.
-    labelOnly = (d->valueFn == NULL);
-    colX = marginX;
+    // left-label / right-value span, which already fills the width.
+    int labelOnly = (d->valueFn == NULL);
+
+    lay->colX      = lay->dispW / 4;               // label column of a value menu
+    lay->valRightX = lay->dispW - lay->dispW / 4;  // right-aligned value column
+    lay->rowsTopY  = lay->rowH * 3;                // the title, then one blank row
     if (labelOnly)
     {
 	int maxW = 0, j;
 	for (j = 0 ; j < nItems ; j++)
 	{
-	    int w = rb_text_width(d->labels[j], scale);
+	    int w = rb_text_width(d->labels[j], crispScale);
 	    if (w > maxW) maxW = w;
 	}
-	colX = (dispW - maxW) / 2;
-	if (colX < 0) colX = 0;
+	lay->colX = (lay->dispW - maxW) / 2;
+	if (lay->colX < 0) lay->colX = 0;
     }
 
-    // Row pitch. Label-only menus (few rows: main / episode / skill) get extra
-    // vertical breathing space so rows aren't cramped and the skull cursor clears its
-    // neighbours; value menus (e.g. the long Video list) stay tight so the whole
-    // list still fits above the HUD without scrolling.
-    rowStride = labelOnly ? rowH + rowH / 2 : rowH;
+    // Row pitch. Label-only menus (few rows) get extra vertical breathing space so
+    // rows aren't cramped and the skull cursor clears its neighbours; value menus
+    // (e.g. the long Video list) stay tight so the whole list still fits above the
+    // HUD without scrolling.
+    lay->rowStride = labelOnly ? lay->rowH + lay->rowH / 2 : lay->rowH;
+}
+
+// The title, centred and in the rows' glyph size (INV-7). It replaces the bitmap
+// banner (M_DOOM/M_OPTTTL/...), so there is no red-on-red overlap. The main menu
+// draws the real M_DOOM logo lump instead, once that picture is ready.
+static void M_DrawCrispTitle(const menu_t* menu, const crispmenu_t* d,
+			     const crisplayout_t* lay)
+{
+    int titleY = lay->rowH;
+
+    if (menu == &MainDef && rb_menu_logo_ready())
+    {
+	int lh = lay->rowH * 2;                    // the title row and the blank one
+	int lw = rb_menu_logo_width(lh);
+	rb_menu_draw_logo((lay->dispW - lw) / 2, titleY, lh);
+    }
+    else
+    {
+	int tw = rb_text_width(d->title, crispScale);
+	rb_text_draw(d->title, (lay->dispW - tw) / 2, titleY, crispScale, crispLabelCol);
+    }
+}
+
+// Row i of the menu at height y; status is its menuitem's, sel the cursor's row.
+static void M_DrawCrispRow(const crispmenu_t* d, int i, int status, int sel, int y,
+			   const crisplayout_t* lay)
+{
+    const char* label = d->labels[i];
+    unsigned lc = sel ? crispSelCol : crispLabelCol;
+    crispval_t cv;
+
+    cv.str = ""; cv.slider = 0; cv.num = 0; cv.den = 1; cv.centered = 0; cv.valcol = 0;
+    if (d->valueFn)
+	d->valueFn(i, &cv);
+
+    if (status == -1)
+    {
+	// Section heading: CAPS + colour, no value (INV-7 keeps the size).
+	rb_text_draw(label, lay->colX, y, crispScale, crispHeadCol);
+    }
+    else if (cv.centered)
+    {
+	// Centred label, no value (e.g. the Video menu's "Back" row).
+	int w = rb_text_width(label, crispScale);
+	rb_text_draw(label, (lay->dispW - w) / 2, y, crispScale, lc);
+    }
+    else if (cv.slider)
+    {
+	// Slider: label left, a crisp bar filling with num/den (each row supplies
+	// its own scale).
+	int barW = lay->dispW / 5;
+	int barX = lay->valRightX - barW;
+	int barH = lay->rowH / 3;
+	int barY, fillW;
+	if (barH < 2) barH = 2;
+	barY = y + (lay->rowH - barH) / 2;
+	if (barY + barH > lay->bottom) barY = lay->bottom - barH;   // INV-2 clamp
+	rb_text_draw(label, lay->colX, y, crispScale, lc);
+	rb_menu_fill(barX, barY, barW, barH, 0x303030FFu);            // track
+	fillW = MenuSliderFill(barW, cv.num, cv.den);
+	if (fillW > 0)
+	    rb_menu_fill(barX, barY, fillW, barH, sel ? crispSelCol : 0xC0C0C0FFu);
+    }
+    else
+    {
+	// Label left + optional right-aligned value string. A label-only menu (NULL
+	// provider) leaves cv.str "" and just draws the left label.
+	rb_text_draw(label, lay->colX, y, crispScale, lc);
+	if (cv.str && cv.str[0])
+	{
+	    unsigned vc = cv.valcol ? cv.valcol : crispValCol;
+	    int w = rb_text_width(cv.str, crispScale);
+	    rb_text_draw(cv.str, lay->valRightX - w, y, crispScale, vc);
+	}
+    }
+}
+
+// The skull beside the row whose top is rowTopY, left of the label column.
+static void M_DrawCrispCursor(int rowTopY, const crisplayout_t* lay)
+{
+    if (rb_menu_cursor_ready())
+    {
+	// Crisp skull cursor: display-res, bright, sized to one text row. Sit it fully
+	// left of the (maybe centred) label column with a small gap. Drawn in the crisp
+	// layer (over the dim, hence bright).
+	int ch = lay->rowH;
+	int cw = rb_menu_cursor_width(ch);
+	int cx = lay->colX - cw - lay->rowH / 3;
+	if (cx < 0) cx = 0;
+	rb_menu_draw_cursor(cx, rowTopY, ch);
+    }
+    else
+    {
+	// Fallback (crisp cursor sprite didn't bake): the original paletted skull in the
+	// 320x200 overlay. Chunkier + dimmer, but keeps a cursor. Map the row centre back to
+	// the virtual canvas, centre by the skull's real height, sit it left of the column.
+	patch_t* skp = (patch_t*)W_CacheLumpName(skullName[whichSkull], PU_CACHE);
+	int rowCenter = rowTopY + lay->rowH / 2;
+	int vy = (int)((double)rowCenter * (double)ORIGHEIGHT / (double)lay->dispH) - SHORT(skp->height) / 2;
+	int vx = UI_FromDisplayX(lay->colX, WIDESCREENDELTA, SCREENWIDTH / HIRES, lay->dispW)
+		 - SHORT(skp->width) - 4;
+	V_DrawPatchDirect(vx, vy, 0, skp);
+    }
+}
+
+//
+// DOOM-0206 (v2 §4.6): draw ANY registered row-list menu crisp, in the display-pixel
+// font (rb_text_*): the dim backdrop, the title, every label with its right-aligned
+// value or slider bar, and the skull cursor. The title, labels and values come from
+// the registry (M_FindCrispMenu). M_Drawer routes here via M_MenuIsCrisp and skips
+// its generic patch/skull loop. The font is a fixed size (INV-7); when the list is
+// taller than the HUD-safe band an itemOn-derived scroll window with up/down arrows
+// keeps the selection visible and every element above the bound (INV-2):
+// M_ScrollWindow.
+//
+void M_DrawCrispMenu(menu_t* menu)
+{
+    const crispmenu_t* d = M_FindCrispMenu(menu);
+    crisplayout_t lay;
+    int maxRows, nVis, selPos, winRows, scrollTop, arrowRoom, v;
+    int vis[MAXCRISPROWS];
+
+    lay.dispW  = rb_display_width();
+    lay.dispH  = rb_display_height();
+    lay.bottom = rb_menu_safe_bottom();
+
+    // Menu backdrop (dim to the HUD-safe bound). Nothing else draws if the font never baked
+    // or the menu isn't registered (defensive; M_MenuIsCrisp only lets registered menus here).
+    rb_menu_dim();
+    lay.rowH = rb_text_line_height(crispScale);
+    if (lay.rowH < 1 || !d)
+	return;
+
+    nVis = M_CrispShownRows(d, menu->numitems, vis, &selPos);
+    M_CrispPlaceRows(d, menu->numitems, &lay);
 
     // The rows that fit between the title and the HUD-safe bound. The window is
     // live-resizable with no minimum height and rowH is measured once, so the band
     // can be shorter than one row: M_ScrollWindow then shows none.
-    availH  = bottom - rowsTopY;
-    maxRows = availH / rowStride;
+    maxRows = (lay.bottom - lay.rowsTopY) / lay.rowStride;
     M_ScrollWindow(maxRows, nVis, selPos, &winRows, &scrollTop, &arrowRoom);
 
-    // Title — centred, CAPS, same glyph size as the rows (INV-7). Replaces the bitmap
-    // banner (M_DOOM/M_OPTTTL/...) in the 3D tiers, so there is no red-on-red overlap.
-    // Main menu only: draw the real M_DOOM logo lump bright in the crisp layer instead
-    // of the "DOOM" crisp text; every other menu keeps its crisp text title.
-    if (menu == &MainDef && rb_menu_logo_ready())
-    {
-	int lh = rowH * 2;                         // logo occupies the title band (title..rowsTopY)
-	int lw = rb_menu_logo_width(lh);
-	rb_menu_draw_logo((dispW - lw) / 2, titleY, lh);
-    }
-    else
-    {
-	int tw = rb_text_width(d->title, scale);
-	rb_text_draw(d->title, (dispW - tw) / 2, titleY, scale, labelCol);
-    }
+    M_DrawCrispTitle(menu, d, &lay);
 
     // Up/down scroll arrows (same glyph size, INV-7), both inside the HUD-safe bound by
     // construction: up in the gap above the list, down in the reserved bottom slot.
     if (scrollTop > 0)
     {
-	int aw = rb_text_width("^", scale);
-	rb_text_draw("^", (dispW - aw) / 2, rowsTopY - rowH, scale, headCol);
+	int aw = rb_text_width("^", crispScale);
+	rb_text_draw("^", (lay.dispW - aw) / 2, lay.rowsTopY - lay.rowH,
+		     crispScale, crispHeadCol);
     }
     if (arrowRoom && scrollTop + winRows < nVis)
     {
-	int aw = rb_text_width("v", scale);
-	rb_text_draw("v", (dispW - aw) / 2, rowsTopY + winRows * rowStride, scale, headCol);
+	int aw = rb_text_width("v", crispScale);
+	rb_text_draw("v", (lay.dispW - aw) / 2, lay.rowsTopY + winRows * lay.rowStride,
+		     crispScale, crispHeadCol);
     }
 
     for (v = 0 ; v < winRows ; v++)
     {
-	int i   = vis[scrollTop + v];
-	int y   = rowsTopY + v * rowStride;
-	int st  = menu->menuitems[i].status;
-	int sel = (i == itemOn);
-	const char* label = d->labels[i];
-	unsigned lc = sel ? selCol : labelCol;
-	crispval_t cv;
-
-	cv.str = ""; cv.slider = 0; cv.num = 0; cv.den = 1; cv.centered = 0; cv.valcol = 0;
-	if (d->valueFn)
-	    d->valueFn(i, &cv);
-
-	if (st == -1)
-	{
-	    // Section heading: CAPS + colour, no value (INV-7 keeps the size).
-	    rb_text_draw(label, colX, y, scale, headCol);
-	}
-	else if (cv.centered)
-	{
-	    // Centred label, no value (e.g. the Video menu's "Back" row).
-	    int w = rb_text_width(label, scale);
-	    rb_text_draw(label, (dispW - w) / 2, y, scale, lc);
-	}
-	else if (cv.slider)
-	{
-	    // Slider: label left, a crisp bar filling with num/den (Brightness, Screen
-	    // Size, Mouse Sensitivity, Sfx/Music Volume — each supplies its own scale).
-	    int barW = dispW / 5;
-	    int barX = valRightX - barW;
-	    int barH = rowH / 3;
-	    int barY, fillW;
-	    if (barH < 2) barH = 2;
-	    barY = y + (rowH - barH) / 2;
-	    if (barY + barH > bottom) barY = bottom - barH;   // INV-2 clamp
-	    rb_text_draw(label, colX, y, scale, lc);
-	    rb_menu_fill(barX, barY, barW, barH, 0x303030FFu);            // track
-	    fillW = MenuSliderFill(barW, cv.num, cv.den);
-	    if (fillW > 0)
-		rb_menu_fill(barX, barY, fillW, barH, sel ? selCol : 0xC0C0C0FFu);
-	}
-	else
-	{
-	    // Label left + optional right-aligned value string. A label-only menu (NULL
-	    // provider) leaves cv.str "" and just draws the left label.
-	    rb_text_draw(label, colX, y, scale, lc);
-	    if (cv.str && cv.str[0])
-	    {
-		unsigned vc = cv.valcol ? cv.valcol : valCol;
-		int w = rb_text_width(cv.str, scale);
-		rb_text_draw(cv.str, valRightX - w, y, scale, vc);
-	    }
-	}
+	int i = vis[scrollTop + v];
+	M_DrawCrispRow(d, i, menu->menuitems[i].status, i == itemOn,
+		       lay.rowsTopY + v * lay.rowStride, &lay);
     }
 
     // Skull cursor, only when a row was drawn for it to sit on: winRows == 0
@@ -902,33 +975,7 @@ void M_DrawCrispMenu(menu_t* menu)
     // selPos - scrollTop, inside [0, winRows) because scrollTop is clamped from
     // selPos.
     if (winRows > 0)
-    {
-	int rowTopY = rowsTopY + (selPos - scrollTop) * rowStride;
-
-	if (rb_menu_cursor_ready())
-	{
-	    // Crisp skull cursor: display-res, bright, sized to one text row. Sit it fully
-	    // left of the (maybe centred) label column with a small gap; the selCol tint ties
-	    // it to the highlighted row. Drawn in the crisp layer (over the dim, hence bright).
-	    int ch = rowH;
-	    int cw = rb_menu_cursor_width(ch);
-	    int cx = colX - cw - rowH / 3;
-	    if (cx < 0) cx = 0;
-	    rb_menu_draw_cursor(cx, rowTopY, ch);
-	}
-	else
-	{
-	    // Fallback (crisp cursor sprite didn't bake): the original paletted skull in the
-	    // 320x200 overlay. Chunkier + dimmer, but keeps a cursor. Map the row centre back to
-	    // the virtual canvas, centre by the skull's real height, sit it left of the column.
-	    patch_t* skp = (patch_t*)W_CacheLumpName(skullName[whichSkull], PU_CACHE);
-	    int rowCenter = rowTopY + rowH / 2;
-	    int vy = (int)((double)rowCenter * (double)ORIGHEIGHT / (double)dispH) - SHORT(skp->height) / 2;
-	    int vx = UI_FromDisplayX(colX, WIDESCREENDELTA, SCREENWIDTH / HIRES, dispW)
-		     - SHORT(skp->width) - 4;
-	    V_DrawPatchDirect(vx, vy, 0, skp);
-	}
-    }
+	M_DrawCrispCursor(lay.rowsTopY + (selPos - scrollTop) * lay.rowStride, &lay);
 }
 
 //
@@ -1189,7 +1236,8 @@ void M_WriteTextScaled(int x, int y, char* string, int scale)
 //
 // An input event as the menu key it stands for, or -1. The pad's stick and the
 // mouse step like the arrow keys, each held back by its own repeat delay; pad
-// and mouse buttons select and go back.
+// and mouse buttons select and go back. Call it once per event: it keeps the
+// repeat delays, the pad's buttons and the mouse's motion between calls.
 //
 static int M_EventToKey(event_t* ev)
 {
@@ -1317,6 +1365,7 @@ static int M_EventToKey(event_t* ev)
 static boolean M_MenuKey(int ch)
 {
     int             i;
+    int             k;
 
     // DOOM-0676: bring hidden rows up to date before a key moves the cursor. The
     // draw does this too, but a key can arrive first (`~` hides rows mid-frame).
@@ -1409,8 +1458,12 @@ static boolean M_MenuKey(int ch)
 	return true;
 	
       default:
-	// A hidden row or a spacer (status -1) is never a jump target.
-	for (i = itemOn+1;i < currentMenu->numitems;i++)
+	// Jump to the next row with this key: from the row below the cursor,
+	// round to the cursor's own. A hidden row or a spacer (status -1) is
+	// never a target.
+	for (k = 1;k <= currentMenu->numitems;k++)
+	{
+	    i = (itemOn + k) % currentMenu->numitems;
 	    if (currentMenu->menuitems[i].status != -1
 		&& currentMenu->menuitems[i].alphaKey == ch)
 	    {
@@ -1418,14 +1471,7 @@ static boolean M_MenuKey(int ch)
 		S_StartSound(NULL,sfx_pstop);
 		return true;
 	    }
-	for (i = 0;i <= itemOn;i++)
-	    if (currentMenu->menuitems[i].status != -1
-		&& currentMenu->menuitems[i].alphaKey == ch)
-	    {
-		itemOn = i;
-		S_StartSound(NULL,sfx_pstop);
-		return true;
-	    }
+	}
 	break;
 	
     }
@@ -1502,6 +1548,8 @@ boolean M_Responder (event_t* ev)
 	  case KEY_F1:            // Help key
 	    M_StartControlPanel ();
 
+	    // Retail opens the second page, which M_DrawReadThis2 draws as
+	    // the CREDIT screen; the other games open the first help page.
 	    if ( gamemode == retail )
 	      currentMenu = &ReadDef2;
 	    else
