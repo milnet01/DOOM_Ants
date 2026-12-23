@@ -50,6 +50,8 @@ int		numlines;
 int		myargc;
 char**		myargv;
 int		leveltime, totalsecret;
+player_t	players[MAXPLAYERS];
+int		consoleplayer;
 boolean		deathmatch;
 boolean		demoplayback, demorecording, netkeeps1997;
 int*		texturetranslation;
@@ -77,10 +79,12 @@ void EV_StopPlat (line_t*) {}
 void EV_StartLightStrobing (line_t*) {}
 void EV_TurnTagLightsOff (line_t*) {}
 int EV_CeilingCrushStop (line_t*) { return 0; }
-void HU_TriggerSecret (void) {}
+static int	popups;		// secrets announced on this screen
+void HU_TriggerSecret (void) { popups++; }
 void P_DamageMobj (mobj_t*, mobj_t*, mobj_t*, int) {}
 int P_Random (void) { return 0; }
-void S_StartSound (void*, int) {}
+static int	secretchimes;
+void S_StartSound (void*, int sound) { secretchimes += sound == sfx_itmbk; }
 void G_ExitLevel (void) {}
 void G_SecretExitLevel (void) {}
 void P_SpawnLightFlash (sector_t*) {}
@@ -468,6 +472,31 @@ static void test_busy_door ()
 	       "normal play's raise press on a crusher's sector leaves the crusher alone");
     }
 }
+
+// ---- P_PlayerInSpecialSector: a secret, in a net game ----
+static void test_secret ()
+{
+    for (int finder = 0; finder < 2; finder++)
+    {
+	static subsector_t	sub;
+	mobj_t			body = {};
+
+	new_map (1, 1);
+	join (0, 0, -1, false);
+	finish_map ();
+	sectors[0].special = 9;
+	sub.sector = &sectors[0];
+	body.subsector = &sub;
+	players[finder] = player_t ();
+	players[finder].mo = &body;
+	consoleplayer = 0;
+	popups = secretchimes = 0;
+	P_PlayerInSpecialSector (&players[finder]);
+	check_eq_int (players[finder].secretcount, 1, "whoever finds the secret is credited");
+	check_eq_int (popups, finder == 0, "only the finder's own screen says a secret was found");
+	check_eq_int (secretchimes, finder == 0, "only the finder's own machine plays the chime");
+    }
+}
 void T_PlatRaise (plat_t*) {}
 void T_MoveCeiling (ceiling_t*) {}
 
@@ -480,5 +509,6 @@ int main ()
     test_raise_to_texture ();
     test_lower_and_change ();
     test_busy_door ();
+    test_secret ();
     return check_summary ("sector_specials_rules_test");
 }

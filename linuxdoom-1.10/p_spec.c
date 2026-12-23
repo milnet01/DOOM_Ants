@@ -1106,9 +1106,13 @@ void P_PlayerInSpecialSector (player_t* player)
 	// DOOM-0158: announce the find with a centred gold HUD popup + a distinct
 	// chime. HU_TriggerSecret draws the message itself (separate from the
 	// top-left plr->message feed); the sound is global (S_StartSound(NULL,...)).
-	// Both surface in Classic, Solid and Ultra.
-	HU_TriggerSecret();
-	S_StartSound(NULL, sfx_itmbk);
+	// Both surface in Classic, Solid and Ultra. Every machine in a net game
+	// runs this for each player, so only the finder's own announces it.
+	if (player == &players[consoleplayer])
+	{
+	    HU_TriggerSecret();
+	    S_StartSound(NULL, sfx_itmbk);
+	}
 	break;
 			
       case 11:

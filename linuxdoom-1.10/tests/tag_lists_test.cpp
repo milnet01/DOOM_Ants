@@ -41,6 +41,8 @@ int		numlines;
 int		myargc;
 char**		myargv;
 int		leveltime, totalsecret;
+player_t	players[MAXPLAYERS];
+int		consoleplayer;
 boolean		deathmatch;
 boolean		demoplayback, demorecording, netkeeps1997;
 int*		texturetranslation;
