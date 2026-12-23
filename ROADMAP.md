@@ -15097,6 +15097,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   one that is when this is built, and again at each release, since the
   answer moves as releases age out. The README's stated limit changes with
   it.
+  Progress 2026-12-24: branch b44-b-0823 (c56c038) builds the AppImage in an Ubuntu 22.04 container and
+  fails the build when a bundled file needs a newer glibc. No AppImage has been built from it yet. Not
+  to be merged as it stands: it bundles 22.04's own SDL 2.0.20 and SDL_mixer 2.0.4, older than today's
+  release, so Wayland, new controllers and Joy-Con names would get worse, and the dependency standard
+  asks for the latest stable. Decided: build the current SDL2 or sdl2-compat with SDL3, and SDL_mixer,
+  from source inside that container, then drop the Joy-Con guards.
   **Layman:** The Linux download refuses to start on most Linux systems that are not brand new, because it was built on a very new one.
   Kind: package.
   Source: review.
