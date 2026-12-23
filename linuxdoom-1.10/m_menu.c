@@ -529,35 +529,40 @@ static unsigned char* M_DecodePatchRGBA(const char* lump, int brightPct, int* ou
     return rgba;
 }
 
-// The crisp menu cursor: M_SKULL1 decoded once, brightened, and cached.
-// i_video.c and r_vulkan.cpp upload it as the cursor texture; r_vulkan.cpp
-// declares it extern "C" (this file is compiled as C).
-const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h)
+// A menu picture decoded once and kept.
+typedef struct { unsigned char* rgba; int w, h; } menuart_t;
+
+// Decode the lump into art on first use, then hand out the kept copy. A failed
+// decode keeps nothing, so the next call tries again.
+static const unsigned char* M_CachedArtRGBA(menuart_t* art, const char* lump, int brightPct,
+					    int* out_w, int* out_h)
 {
-    static unsigned char* cache = NULL;
-    static int cw = 0, ch = 0;
-    if (cache) { *out_w = cw; *out_h = ch; return cache; }
-    // Brighten ~1.35x so the skull reads bright over the dim menu.
-    unsigned char* rgba = M_DecodePatchRGBA("M_SKULL1", 135, &cw, &ch);
-    if (!rgba) return NULL;
-    cache = rgba;
-    *out_w = cw; *out_h = ch;
-    return cache;
+    if (!art->rgba)
+    {
+	art->rgba = M_DecodePatchRGBA(lump, brightPct, &art->w, &art->h);
+	if (!art->rgba)
+	    return NULL;
+    }
+    *out_w = art->w; *out_h = art->h;
+    return art->rgba;
 }
 
-// DOOM-0206: decode the real M_DOOM logo lump to RGBA for the crisp main-menu title.
-// brightPct=100 — the logo already carries its own DOOM colours, so no brighten.
-// Cached like the skull; r_vulkan uploads it as a second RGBA menu sprite.
+// The crisp menu cursor: M_SKULL1, brightened. i_video.c and r_vulkan.cpp upload
+// it as the cursor texture; r_vulkan.cpp declares it extern "C" (this file is
+// compiled as C).
+const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h)
+{
+    static menuart_t skull;
+    // Brightened so the skull reads bright over the dim menu.
+    return M_CachedArtRGBA(&skull, "M_SKULL1", 135, out_w, out_h);
+}
+
+// DOOM-0206: the M_DOOM logo for the crisp main-menu title, in its own colours
+// (100 = no brighten).
 const unsigned char* M_MenuLogoRGBA(int* out_w, int* out_h)
 {
-    static unsigned char* cache = NULL;
-    static int cw = 0, ch = 0;
-    if (cache) { *out_w = cw; *out_h = ch; return cache; }
-    unsigned char* rgba = M_DecodePatchRGBA("M_DOOM", 100, &cw, &ch);
-    if (!rgba) return NULL;
-    cache = rgba;
-    *out_w = cw; *out_h = ch;
-    return cache;
+    static menuart_t logo;
+    return M_CachedArtRGBA(&logo, "M_DOOM", 100, out_w, out_h);
 }
 
 
