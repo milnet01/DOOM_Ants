@@ -1547,12 +1547,7 @@ boolean M_Responder (event_t* ev)
 	  case KEY_F1:            // Help key
 	    M_StartControlPanel ();
 
-	    // Retail opens the second page, which M_DrawReadThis2 draws as
-	    // the CREDIT screen; the other games open the first help page.
-	    if ( gamemode == retail )
-	      currentMenu = &ReadDef2;
-	    else
-	      currentMenu = &ReadDef1;
+	    currentMenu = &ReadDef1;
 	    
 	    itemOn = 0;
 	    S_StartSound(NULL,sfx_swtchn);
