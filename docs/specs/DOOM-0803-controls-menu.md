@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # DOOM-0803 — A Controls menu for the keyboard and the controller
 
-**Status:** spec draft (2026-12-23).
+**Status:** accepted (2026-12-23).
 **Kind:** feature.
 **Source:** ROADMAP DOOM-0803 (user request 2026-12-19; layout and button pictures agreed 2026-12-23).
 **Pairs with:** DOOM-0804 (the weapon wheel, which takes the button this leaves free).
@@ -89,29 +89,29 @@ A new file pair, `controls.h` and `controls.c`, owns the actions, their bindings
 changing them. It includes no SDL header and calls no other engine file, so a test can include it
 as is.
 
-| Section | Row | Default keys | Default buttons |
-|---|---|---|---|
-| MOVE | Forward | W, Up | left stick, fixed |
-| | Back | S, Down | left stick, fixed |
-| | Step left | A, comma | left stick, fixed |
-| | Step right | D, full stop | left stick, fixed |
-| | Turn left | Left | right stick, fixed |
-| | Turn right | Right | right stick, fixed |
-| | Run (hold) | Shift | right shoulder, left trigger |
-| | Turn keys sidestep (hold) | Alt | right face button |
-| ACTION | Fire | Ctrl | bottom face button, right trigger |
-| | Use / open | Space | left face button |
-| | Flashlight | F | D-pad up |
-| | Automap | Tab | top face button |
-| | Ray tracing on/off | backquote | touchpad, right half |
-| WEAPONS | Next weapon | none | D-pad right |
-| | Previous weapon | none | D-pad left |
-| | Weapon 1 to Weapon 8, a row each, with the weapon's name | 1 to 8 | none |
-| | Reset to defaults | | |
-| | Back | | |
+| Section | Row | Setting | Default keys | Default buttons |
+|---|---|---|---|---|
+| MOVE | Forward | `up` | W, Up | left stick, fixed |
+| | Back | `down` | S, Down | left stick, fixed |
+| | Step left | `strafeleft` | A, comma | left stick, fixed |
+| | Step right | `straferight` | D, full stop | left stick, fixed |
+| | Turn left | `left` | Left | right stick, fixed |
+| | Turn right | `right` | Right | right stick, fixed |
+| | Run (hold) | `speed` | Shift | right shoulder, left trigger |
+| | Turn keys sidestep (hold) | `strafe` | Alt | right face button |
+| ACTION | Fire | `fire` | Ctrl | bottom face button, right trigger |
+| | Use / open | `use` | Space | left face button |
+| | Flashlight | `flashlight` | F | D-pad up |
+| | Automap | `automap` | Tab | top face button |
+| | Ray tracing on/off | `raytracing` | backquote | touchpad, right half |
+| WEAPONS | Next weapon | `nextweapon` | none | D-pad right |
+| | Previous weapon | `prevweapon` | none | D-pad left |
+| | Weapon 1 to Weapon 8, a row each, with the weapon's name | `weapon1` to `weapon8` | 1 to 8 | none |
+| | Reset to defaults | | | |
+| | Back | | | |
 
-A "fixed" cell is drawn grey and takes no button. The face buttons are SDL's A, B, X and Y as SDL
-reports them.
+A cell with two defaults lists the newest first, as the menu does. A "fixed" cell is drawn grey and
+takes no button. The face buttons are SDL's A, B, X and Y as SDL reports them.
 
 ### 4.2 Binding rules
 
@@ -149,8 +149,9 @@ Choosing a row waits for an input. Its two cells read "Press a key..." and "or a
   Use / open".
 
 **The press that binds does nothing else.** `M_Responder` swallows that key until it is released,
-repeats included. The pad's confirm and back presses do not count again until the button has been
-up. While waiting, `I_PollGamepad` posts no `KEY_BACKSPACE`.
+repeats included. A pad button that was down during the wait, the D-pad included, gives no menu key
+until it has been up. While waiting, `I_PollGamepad` posts no `KEY_BACKSPACE`. The wait state, and
+what it swallows, live in controls.c, so a test can drive them.
 
 Where the menu font did not bake, Options hides the Controls row (DOOM-0211 INV-5's fallback). The
 config file still sets the bindings.
@@ -163,19 +164,24 @@ config file still sets the bindings.
 - **Held actions.** `G_BuildTiccmd` asks controls.c whether an action is down, for its keys, its
   buttons or both, in place of every `key_*`, `joyb_*` and literal test. The strafe double-click
   still counts the mouse and pad only, for the reason its comment gives.
-- **Sticks.** Left stick sideways becomes a value the tic command adds, where it posted strafe key
-  edges. Those would stick if the key were rebound while held.
+- **Sticks.** Left stick sideways becomes a value the tic command tests beside the Step left and
+  Step right keys, so stick and key together step no faster than one, as today. It posted strafe key
+  edges, which would stick if the key were rebound while held.
 - **Press actions.** A press of the flashlight or ray-tracing key acts in `I_HandleDebugKey` as
-  now, but on the bound key. The flashlight's key is also passed on, so cheats can be typed. The
-  next and previous weapon keys add to `weaponcycle`.
+  now, but on the bound key. In a level, unless a demo is playing back, either key is also passed
+  on, so cheats can be typed. The next and previous weapon keys add to `weaponcycle`.
 - **The automap.** `AM_Responder` opens and closes the map on the bound keys. A bound button posts
   a new event type, `ev_action`, carrying the action, which `AM_Responder` also takes. `G_Responder`
-  counts it as a key where any key opens the menu.
+  counts it as a key where any key opens the menu, and so does `F_CastResponder`, where any key
+  kills the monster on show.
 - **The map's own letters** (follow, grid, mark, clear marks, full view) work only while no action
   holds them. The bound action wins. The arrows still pan as today.
+- **Chat and Q.** The chat keys in a netgame, and Q while a demo is being recorded, keep their jobs
+  even when an action holds them, as today.
 - **The wireframe view** stays on the pad's Back button only while no action holds that button.
-- **The menu.** `ev_joystick` keeps its confirm and back bits, fixed to the bottom and right face
-  buttons and the right trigger. The game no longer reads them.
+- **The menu.** `ev_joystick`'s button mask keeps today's fixed buttons, for the menu's confirm and
+  for the demo screens, where any of them opens the menu. Back in a menu stays the `KEY_BACKSPACE`
+  edge of the right face button. `G_BuildTiccmd` no longer reads the mask.
 
 Every action reaches the simulation through the tic command, as today, so demos and netgames are
 unaffected.
@@ -198,7 +204,7 @@ pictures at once.
 - **SDL reports Nintendo buttons by label**, not by place, unless told otherwise
   (`SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS`, default "1" in SDL_hints.h). The game does not set
   that hint, so SDL's A is the button marked A. `I_ControllerConfirmLabel` returns "B" for a Switch
-  Pro pad, which contradicts this; it takes its answer from the same table instead.
+  Pro pad, which contradicts this; it returns "A" there instead.
 - Colour is never the only sign: every picture also differs in shape or letter.
 - A pad that reports itself as another make, as a remapping tool may present one, is drawn as what
   it reports. SDL offers nothing better.
@@ -218,26 +224,29 @@ forces a style, so each can be captured with no pad plugged in.
 **Config keys.** Everything is a number in the existing file.
 
 - The ten `key_*` settings keep their names and defaults, and are the oldest place of their action.
+- `<action>` below is the Setting column of § 4.1.
 - Every other key place is new: `key_<action>` where an action had none, and `key_<action>2` for the
   newest place. Zero means empty.
-- `pad_<action>` and `pad_<action>2` hold a `pad_input_t`.
+- `pad_<action>` and `pad_<action>2` hold a `pad_input_t`. An action with fixed buttons has neither.
 - `joyb_fire`, `joyb_strafe`, `joyb_use` and `joyb_speed` are retired. An old file that has them
   still loads: `ConfigSetDefault` ignores a name it does not know.
 
-**`pad_input_t` numbers are permanent**, because they are in players' files. The header lists each
-with its number: 0 is none, and a new input takes the next free number. They are the game's own,
-not SDL's.
+**`pad_input_t` numbers are permanent**, because they are in players' files. 0 is none. From 1, in
+this order: the bottom, right, left and top face buttons; left and right shoulder; left and right
+trigger; left and right stick click; D-pad up, down, left and right; Back; Start; Guide; and the
+right half of the touchpad. A new input takes the next free number. Any other pad input, such as a
+paddle, does nothing. The numbers are the game's own, not SDL's.
 
 **On load**, after the file is read:
 
-1. A key outside 0 to `NUMKEYS`-1, or a button number that is not listed, goes back to that
-   setting's default.
+1. A key outside 0 to `NUMKEYS`-1, or a button number that is not listed or is reserved, goes back
+   to that setting's default.
 2. An input held twice is kept once. The oldest place beats the newest, then the higher row wins.
    So an old file with `key_fire` set to W keeps W on Fire, and Forward's default W gives way.
 
 **Files touched:** controls.h and controls.c (new), m_menu_controls.c (new), g_game.c, i_video.c,
-i_video.h, d_event.h, am_map.c, m_misc.c, m_menu.c, m_menu_local.h, m_menu_game.c, m_menu_dev.c,
-rb_text.c, rb_text.h, menu_text.c, menu_text.h, the Makefile, README.md, CHANGELOG.md.
+i_video.h, d_event.h, am_map.c, f_finale.c, m_misc.c, m_menu.c, m_menu_local.h, m_menu_game.c,
+m_menu_dev.c, rb_text.c, rb_text.h, menu_text.c, menu_text.h, the Makefile, README.md, CHANGELOG.md.
 
 ## 6. Performance budget
 
@@ -267,7 +276,7 @@ this menu. The atlas may double once, a one-byte-per-pixel image.
 - **INV-3** — A reserved input is never bound through the menu, and Esc and Start always reach the
   menu. Breaks if the refusal is in the menu's drawing and not in the bind rule.
   *Test:* `tests/controls_test.cpp` tries to bind each reserved input to each action and checks
-  nothing changed.
+  nothing changed. By hand: with rows rebound, Esc and Start each still open and close the menu.
 - **INV-4** — Bindings survive a save and a load, and an old config file with no new settings loads
   to its own `key_*` values plus the new defaults that do not clash. Breaks if a place is missing
   from `defaults[]`.
@@ -279,12 +288,13 @@ this menu. The atlas may double once, a one-byte-per-pixel image.
 - **INV-6** — The press that binds an input does nothing else. Breaks if a held button reads as a
   new press once the wait ends, which would open the wait again or leave the menu.
   *Test:* `tests/controls_test.cpp` feeds the wait state a press, repeats and a release, for the
-  confirm button, the back button and an arrow key, and counts the menu keys that come out.
+  confirm button, the back button, a D-pad direction and an arrow key, and counts the menu
+  keys that come out.
 - **INV-7** — A demo plays back the same as before this item. Breaks if reading the bindings
   touches a tic command that came from a demo.
   *Test:* the per-tic comparison used for the review batches, over the demo set, base against built.
-- **INV-8** — Each controller style names every `pad_input_t`, and no two inputs of a style share a
-  picture and a text. Breaks if a style's row is left half filled.
+- **INV-8** — Each controller style names every `pad_input_t` that can be bound, and no two inputs of a
+  style share a picture and a text. Breaks if a style's row is left half filled.
   *Test:* `tests/controls_test.cpp` walks every style and input.
 - **INV-9** — Every face-button colour stands out from its disc by a contrast of at least 4.5 to 1.
   Breaks if a colour is darkened to taste.
@@ -317,6 +327,7 @@ been tried here.
 | Claim | Caught by |
 |---|---|
 | INV-1 to INV-6, INV-8, INV-9 | `tests/controls_test.cpp` |
+| INV-3, Esc and Start reach the menu | a manual run with rows rebound |
 | INV-7 | the demo comparison, run by hand before the merge |
 | INV-10 | `tests/rb_text_test.cpp` |
 | INV-11 | captures, by eye |
