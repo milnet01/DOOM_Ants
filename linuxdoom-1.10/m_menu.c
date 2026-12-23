@@ -1327,6 +1327,7 @@ static int M_EventToKey(event_t* ev)
 static boolean M_MenuKey(int ch)
 {
     int             i;
+    int             k;
 
     // DOOM-0676: bring hidden rows up to date before a key moves the cursor. The
     // draw does this too, but a key can arrive first (`~` hides rows mid-frame).
@@ -1419,8 +1420,12 @@ static boolean M_MenuKey(int ch)
 	return true;
 	
       default:
-	// A hidden row or a spacer (status -1) is never a jump target.
-	for (i = itemOn+1;i < currentMenu->numitems;i++)
+	// Jump to the next row with this key: from the row below the cursor,
+	// round to the cursor's own. A hidden row or a spacer (status -1) is
+	// never a target.
+	for (k = 1;k <= currentMenu->numitems;k++)
+	{
+	    i = (itemOn + k) % currentMenu->numitems;
 	    if (currentMenu->menuitems[i].status != -1
 		&& currentMenu->menuitems[i].alphaKey == ch)
 	    {
@@ -1428,14 +1433,7 @@ static boolean M_MenuKey(int ch)
 		S_StartSound(NULL,sfx_pstop);
 		return true;
 	    }
-	for (i = 0;i <= itemOn;i++)
-	    if (currentMenu->menuitems[i].status != -1
-		&& currentMenu->menuitems[i].alphaKey == ch)
-	    {
-		itemOn = i;
-		S_StartSound(NULL,sfx_pstop);
-		return true;
-	    }
+	}
 	break;
 	
     }

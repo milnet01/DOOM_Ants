@@ -373,9 +373,8 @@ int main()
             if (get_body("m_menu.c", scrape_strip_code(slurp("m_menu.c")), "M_MenuKey", &r))
             {
                 const std::string n = nows(r), k = "menuitems[i].status!=-1&&currentMenu->menuitems[i].alphaKey==ch";
-                const size_t a = n.find(k);
-                check(a != std::string::npos && n.find(k, a + 1) != std::string::npos,
-                      "DOOM-0676: both jump-key searches skip hidden rows and spacers");
+                check(n.find(k) != std::string::npos,
+                      "DOOM-0676: the jump-key search skips hidden rows and spacers");
             }
         }
         {
