@@ -926,30 +926,17 @@ void R_DrawSprite (vissprite_t* spr)
 	if (spr->gzt <= ds->tsilheight)
 	    silhouette &= ~SIL_TOP;
 			
-	if (silhouette == SIL_BOTTOM)
+	if (silhouette & SIL_BOTTOM)
 	{
-	    // bottom sil
 	    for (x=r1 ; x<=r2 ; x++)
 		if (clipbot[x] == SPRCLIP_UNSET)
 		    clipbot[x] = ds->sprbottomclip[x];
 	}
-	else if (silhouette == SIL_TOP)
+	if (silhouette & SIL_TOP)
 	{
-	    // top sil
 	    for (x=r1 ; x<=r2 ; x++)
 		if (cliptop[x] == SPRCLIP_UNSET)
 		    cliptop[x] = ds->sprtopclip[x];
-	}
-	else if (silhouette == SIL_BOTH)
-	{
-	    // both
-	    for (x=r1 ; x<=r2 ; x++)
-	    {
-		if (clipbot[x] == SPRCLIP_UNSET)
-		    clipbot[x] = ds->sprbottomclip[x];
-		if (cliptop[x] == SPRCLIP_UNSET)
-		    cliptop[x] = ds->sprtopclip[x];
-	    }
 	}
 		
     }
