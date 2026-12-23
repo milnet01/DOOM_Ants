@@ -319,7 +319,7 @@ int main()
                  "DOOM-0676: the Game Select skull maps through the widescreen offset");
         body_has("m_menu.c", "M_DrawClassicMenu", "vx*dW/ORIGWIDTH", true,
                  "DOOM-0676: the Game Select skull no longer scales 320 to the display blind");
-        body_has("m_menu.c", "M_DrawCrispMenu", "UI_FromDisplayX(colX", false,
+        body_has("m_menu.c", "M_DrawCrispCursor", "UI_FromDisplayX(lay->colX", false,
                  "DOOM-0676: the fallback skull maps back through the widescreen offset");
         body_has("am_map.c", "AM_drawMarks", "V_DrawPatchAbs(", false,
                  "DOOM-0676: automap marks draw in the frame's own space");
