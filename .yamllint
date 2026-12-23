@@ -1,0 +1,16 @@
+# The YAML style this project uses, for yamllint. The workflow and funding files
+# are the only YAML here.
+extends: default
+
+rules:
+  # Comments in the workflow run past the default width.
+  line-length:
+    max: 100
+  # Neither file opens with "---".
+  document-start: disable
+  # "on:" is the key GitHub Actions requires, so keys are not checked.
+  truthy:
+    check-keys: false
+  # "branches: [ master ]"
+  brackets:
+    max-spaces-inside: 1
