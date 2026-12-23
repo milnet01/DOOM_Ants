@@ -87,7 +87,7 @@ layout(set = 1, binding = 0) uniform sampler2DShadow shadowMap;
 layout(set = 1, binding = 1) uniform ShadowUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } shadow;
 
 // Both builds light with the flashlight, whose cone is formulas.glsl's doomFlashlightCone
-// (DOOM-0388). Its functions are guarded, so the second include below adds nothing.
+// (DOOM-0388). It also gives the world build srgbToLinear and linearToSrgb.
 #include "formulas/formulas.glsl"
 
 // DOOM-0273: derived surface detail on walls and flats (one-sample parallax + the derived
@@ -109,7 +109,6 @@ layout(constant_id = 1) const bool kSpectreMask = false;
 // DOOM-0680: on in g.noSpecPipeline and g.hdNoSpecPipeline, drawn while Specular is off.
 // specLit is then false at compile time and the light loop carries no highlight.
 layout(constant_id = 2) const bool kNoSpecular = false;
-#include "formulas/formulas.glsl"         // srgbToLinear, linearToSrgb
 #include "formulas/specular.glsl"         // DOOM-0103: specExponent
 #include "formulas/pcg_hash.glsl"
 #define HD_SET 2
