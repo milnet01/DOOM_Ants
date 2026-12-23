@@ -21,6 +21,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -131,7 +132,8 @@ static void doom_0479()
             g_failures++;
         }
     }
-    const size_t cap = whole_tok(lb, "kMaxPrimaryCandidates");
+    const char* const kCap = "kMaxPrimaryCandidates";
+    const size_t cap = whole_tok(lb, kCap);
     check(cap != std::string::npos,
           "DOOM-0479: the primary candidate loop names kMaxPrimaryCandidates");
     check(scrape_call_pos(lb, "rayQueryTerminateEXT") != std::string::npos &&
@@ -141,7 +143,7 @@ static void doom_0479()
     bool cmp = false;
     if (cap != std::string::npos)
     {
-        const size_t after = scrape_skipws(lb, cap + 21);
+        const size_t after = scrape_skipws(lb, cap + std::strlen(kCap));
         size_t before = cap;
         while (before > 0 && std::isspace((unsigned char)lb[before - 1])) before--;
         const char a = after < lb.size() ? lb[after] : 0;
@@ -181,12 +183,13 @@ static void doom_0428()
     if (get_body("w_wad.c", wad, "W_AddFile", &ab))
     {
         int uses = 0, bare = 0;
-        for (size_t base = 0, r; (r = whole_tok(ab.substr(base), "reloadname")) != std::string::npos; base += r + 1)
+        const std::string key = "reloadname", own = "filename";
+        for (size_t base = 0, r; (r = whole_tok(ab.substr(base), key.c_str())) != std::string::npos; base += r + 1)
         {
-            const size_t i = scrape_skipws(ab, base + r + 10);
+            const size_t i = scrape_skipws(ab, base + r + key.size());
             const bool assign = i + 1 < ab.size() && ab[i] == '=' && ab[i + 1] != '=';
             const bool cmp = ab.compare(i, 2, "==") == 0 &&
-                             ab.compare(scrape_skipws(ab, i + 2), 8, "filename") == 0;
+                             ab.compare(scrape_skipws(ab, i + 2), own.size(), own) == 0;
             uses++;
             if (!assign && !cmp) bare++;
         }
@@ -266,7 +269,8 @@ static void doom_0232()
     if (get_body("d_main.c", dmain, "D_ReadResponseFile", &b))
     {
         bool seen = false, ok = false;
-        for (size_t at = 0; (at = b.find("malloc", at)) != std::string::npos; at += 6)
+        const std::string key = "malloc";
+        for (size_t at = 0; (at = b.find(key, at)) != std::string::npos; at += key.size())
         {
             size_t ls = b.find_last_of(";{}", at);
             ls = ls == std::string::npos ? 0 : ls + 1;
@@ -353,11 +357,12 @@ static void doom_0257()
     std::string b;
 
     auto has_return_false = [](const std::string& body) {
-        for (size_t at = 0; (at = body.find("return", at)) != std::string::npos; at += 6)
+        const std::string key = "return", no = "false";
+        for (size_t at = 0; (at = body.find(key, at)) != std::string::npos; at += key.size())
         {
-            if ((at > 0 && scrape_is_ident(body[at - 1])) || scrape_is_ident(body[at + 6])) continue;
-            const size_t f = scrape_skipws(body, at + 6);
-            if (body.compare(f, 5, "false") == 0 && !(f + 5 < body.size() && scrape_is_ident(body[f + 5])))
+            if ((at > 0 && scrape_is_ident(body[at - 1])) || scrape_is_ident(body[at + key.size()])) continue;
+            const size_t f = scrape_skipws(body, at + key.size());
+            if (body.compare(f, no.size(), no) == 0 && !(f + no.size() < body.size() && scrape_is_ident(body[f + no.size()])))
                 return true;
         }
         return false;
@@ -397,7 +402,8 @@ static void doom_0257()
     if (get_body("r_vulkan.cpp", vk, "LoadHdMaterials", &b))
     {
         bool negated = false;
-        for (size_t at = 0; (at = b.find("BuildHdSet", at)) != std::string::npos; at += 10)
+        const std::string key = "BuildHdSet";
+        for (size_t at = 0; (at = b.find(key, at)) != std::string::npos; at += key.size())
         {
             if (at > 0 && scrape_is_ident(b[at - 1])) continue;
             size_t before = at;
@@ -581,15 +587,15 @@ static void doom_0142()
     for (const char* nm : { "RB_TEXSLOT_FLOORPIC", "RB_TEXSLOT_CEILPIC" })
     {
         bool found = false, distinct = false;
-        const std::string key = std::string("#define ") + nm;
+        const std::string define = "define", name = nm;
         for (size_t at = 0; (at = mh.find('#', at)) != std::string::npos; at += 1)
         {
             size_t i = scrape_skipws(mh, at + 1);
-            if (mh.compare(i, 6, "define") != 0) continue;
-            i = scrape_skipws(mh, i + 6);
-            if (mh.compare(i, std::string(nm).size(), nm) != 0 ||
-                scrape_is_ident(mh[i + std::string(nm).size()])) continue;
-            i = scrape_skipws(mh, i + std::string(nm).size());
+            if (mh.compare(i, define.size(), define) != 0) continue;
+            i = scrape_skipws(mh, i + define.size());
+            if (mh.compare(i, name.size(), nm) != 0 ||
+                scrape_is_ident(mh[i + name.size()])) continue;
+            i = scrape_skipws(mh, i + name.size());
             if (i < mh.size() && (std::isdigit((unsigned char)mh[i]) || mh[i] == '-'))
             {
                 found = true;
@@ -598,7 +604,6 @@ static void doom_0142()
             }
             break;
         }
-        (void)key;
         check(found, (std::string("DOOM-0142: r_mesh.h defines ") + nm + " as a number").c_str());
         check(found && distinct,
               (std::string("DOOM-0142: ") + nm + " is not one of the wall slots 0, 1, 2").c_str());
@@ -616,9 +621,10 @@ static void doom_0142()
     if (get_body("r_mesh.c", mesh, "emit_seg_walls", &b))
     {
         int calls = 0;
-        for (size_t at = 0; (at = b.find("emit_flat_wall", at)) != std::string::npos; at += 14)
+        const std::string key = "emit_flat_wall";
+        for (size_t at = 0; (at = b.find(key, at)) != std::string::npos; at += key.size())
         {
-            const size_t end = at + 14;
+            const size_t end = at + key.size();
             if ((at > 0 && scrape_is_ident(b[at - 1])) || scrape_is_ident(b[end])) continue;
             const size_t p = scrape_skipws(b, end);
             if (p < b.size() && b[p] == '(') calls++;
@@ -659,12 +665,14 @@ static void doom_0364()
     check(has_include(beRaw, "render_bounds.h"), "DOOM-0364: r_backend.c includes render_bounds.h");
     const std::string be = nows(scrape_strip_code(beRaw));
     int reads = 0, wrapped = 0;
-    for (size_t at = 0; (at = be.find("p->viewz", at)) != std::string::npos; at += 8)
+    const std::string read = "p->viewz";
+    for (size_t at = 0; (at = be.find(read, at)) != std::string::npos; at += read.size())
     {
         if (at > 0 && scrape_is_ident(be[at - 1])) continue;       // not e.g. sp->viewz
         reads++;
     }
-    for (size_t at = 0; (at = be.find("RenderEyeZ(p->viewz", at)) != std::string::npos; at += 19)
+    const std::string wrap = "RenderEyeZ(p->viewz";
+    for (size_t at = 0; (at = be.find(wrap, at)) != std::string::npos; at += wrap.size())
         wrapped++;
     char msg[200];
     std::snprintf(msg, sizeof msg,

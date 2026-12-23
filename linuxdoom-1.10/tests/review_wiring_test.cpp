@@ -125,6 +125,7 @@ static void doom_0674()
 
     in_order("d_main.c", "IdentifyVersion", "char*doomwaddir", "#ifdefNORMALUNIX",
              "DOOM-0674: doomwaddir is set on every build, since the no-IWAD message names it");
+    // The source reads > ' '; removing whitespace joins the quotes.
     body_has("d_main.c", "FindResponseFile", "(unsignedchar)infile[k]>''",
              "DOOM-0674: a response-file token runs over every byte above a space", true);
     body_lacks("d_main.c", "FindResponseFile", "'z'",

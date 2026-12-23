@@ -371,10 +371,11 @@ static void doom_0432_patch_readers()
         check(rd != std::string::npos && pre.find("->width") != std::string::npos,
               "DOOM-0432 INV-8: F_DrawPatchCol reads the patch width ahead of ->columnofs[");
         bool cmp = false;
-        for (size_t at = 0; (at = pre.find("col", at)) != std::string::npos; at += 3)
+        const std::string key = "col";
+        for (size_t at = 0; (at = pre.find(key, at)) != std::string::npos; at += key.size())
         {
-            if ((at > 0 && scrape_is_ident(pre[at - 1])) || scrape_is_ident(pre[at + 3])) continue;
-            const size_t after = scrape_skipws(pre, at + 3);
+            if ((at > 0 && scrape_is_ident(pre[at - 1])) || scrape_is_ident(pre[at + key.size()])) continue;
+            const size_t after = scrape_skipws(pre, at + key.size());
             size_t before = at;
             while (before > 0 && std::isspace((unsigned char)pre[before - 1])) before--;
             const char a = after < pre.size() ? pre[after] : 0;
@@ -389,9 +390,10 @@ static void doom_0432_patch_readers()
         int decls = 0;
         bool tableDecl = false;
         size_t at = 0;
-        while ((at = data.find("colofs", at)) != std::string::npos)
+        const std::string local = "colofs", table = "texturecolumnofs", entry = table + "[i]";
+        while ((at = data.find(local, at)) != std::string::npos)
         {
-            const size_t end = at + 6;
+            const size_t end = at + local.size();
             const bool whole = (at == 0 || !scrape_is_ident(data[at - 1])) && !scrape_is_ident(data[end]);
             const size_t nx = scrape_skipws(data, end);
             if (whole && nx < data.size() && data[nx] == ';')
@@ -404,9 +406,9 @@ static void doom_0432_patch_readers()
             at = end;
         }
         check(decls >= 2, "DOOM-0432 INV-9: found both colofs local declarations");
-        for (at = 0; (at = data.find("texturecolumnofs", at)) != std::string::npos; at += 16)
+        for (at = 0; (at = data.find(table, at)) != std::string::npos; at += table.size())
         {
-            const size_t end = at + 16;
+            const size_t end = at + table.size();
             if (scrape_is_ident(data[end]) || (at > 0 && scrape_is_ident(data[at - 1]))) continue;
             const size_t nx = scrape_skipws(data, end);
             if (nx < data.size() && data[nx] == ';')
@@ -419,9 +421,9 @@ static void doom_0432_patch_readers()
         }
         check(tableDecl, "DOOM-0432 INV-9: found the texturecolumnofs declaration");
         bool alloc = false;
-        for (at = 0; (at = data.find("texturecolumnofs[i]", at)) != std::string::npos; at += 19)
+        for (at = 0; (at = data.find(entry, at)) != std::string::npos; at += entry.size())
         {
-            const size_t nx = scrape_skipws(data, at + 19);
+            const size_t nx = scrape_skipws(data, at + entry.size());
             if (nx + 1 < data.size() && data[nx] == '=' && data[nx + 1] != '=')
             {
                 alloc = true;
