@@ -48,7 +48,7 @@ typedef struct menu_s
     short		numitems;	// # of menu items
     struct menu_s*	prevMenu;	// previous menu
     menuitem_t*		menuitems;	// menu items
-    void		(*routine)();	// draw routine
+    void		(*routine)();	// bitmap draw routine, or NULL for none
     short		x;
     short		y;		// x,y of menu
     short		lastOn;		// last item user was on in menu
@@ -154,7 +154,6 @@ void M_ChangeRtShadows(int choice);
 void M_ChangeRtAo(int choice);
 void M_ChangeRtQuality(int choice);
 void M_VideoBack(int choice);
-void M_DrawVideoMenu(void);
 void M_SizeDisplay(int choice);
 void M_StartGame(int choice);
 void M_Sound(int choice);
