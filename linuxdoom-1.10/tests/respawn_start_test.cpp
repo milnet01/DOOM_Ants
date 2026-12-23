@@ -74,6 +74,7 @@ int		maxammo[NUMAMMO];
 fixed_t FixedMul (fixed_t a, fixed_t b) { return (fixed_t)(((long long) a * b) >> FRACBITS); }
 fixed_t P_AproxDistance (fixed_t dx, fixed_t dy) { return abs (dx) + abs (dy); }
 void P_RemoveThinker (thinker_t*) {}
+void P_SweepRemovedMobj (void) {}
 void P_SlideMove (mobj_t*) {}
 void P_TeleportMenChanged (void) {}
 boolean P_TryMove (mobj_t*, fixed_t, fixed_t) { return false; }

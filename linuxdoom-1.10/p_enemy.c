@@ -1442,8 +1442,9 @@ void A_Fire (mobj_t* actor)
     mobj_t*	dest;
     unsigned	an;
 		
+    // Either may have been removed: P_FreeRemoved then clears the pointer.
     dest = actor->tracer;
-    if (!dest)
+    if (!dest || !actor->target)
 	return;
 		
     // don't move it if the vile lost sight

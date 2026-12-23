@@ -70,7 +70,11 @@ int P_SubRandom (void) { return 0; }
 subsector_t* R_PointInSubsector (fixed_t, fixed_t) { return NULL; }
 angle_t R_PointToAngle2 (fixed_t, fixed_t, fixed_t, fixed_t) { return 0; }
 void S_StartSound (void*, int) {}
-boolean P_CheckSight (mobj_t*, mobj_t*) { return false; }
+boolean P_CheckSight (mobj_t* t1, mobj_t* t2)
+{
+    check (t1 && t2, "P_CheckSight is asked about two things that exist");
+    return false;
+}
 boolean P_SetMobjState (mobj_t* mo, statenum_t st) { mo->state = &states[st]; return true; }
 void P_JitterTics (mobj_t*, int) {}
 boolean P_TryMove (mobj_t*, fixed_t, fixed_t) { return true; }
@@ -307,6 +311,16 @@ int main ()
 	    A_VileTarget (&vile);
 	    check (!spawned.empty () && spawned[0].y == (demo ? 100 : 200)*FRACUNIT,
 		   say (demo, "C141: the vile's fire spawns at the target's y in play, its x in a demo"));
+	}
+
+	// DOOM-0843: a flame whose vile was removed, but not its victim
+	{
+	    mobj_t	flame = {};
+	    mobj_t	victim = {};
+
+	    flame.tracer = &victim;
+	    set_mode (demo);
+	    A_Fire (&flame);
 	}
 
 	// C142: a crushed corpse (height and radius 0)

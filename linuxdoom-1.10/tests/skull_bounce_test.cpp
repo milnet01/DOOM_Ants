@@ -69,6 +69,7 @@ fixed_t P_AproxDistance (fixed_t, fixed_t) { return 0; }
 boolean P_CheckPosition (mobj_t*, fixed_t, fixed_t) { return true; }
 int P_Random (void) { return 0; }
 void P_RemoveThinker (thinker_t*) {}
+void P_SweepRemovedMobj (void) {}
 void P_SetThingPosition (mobj_t*) {}
 void P_SetupPsprites (player_t*) {}
 void P_SlideMove (mobj_t*) {}

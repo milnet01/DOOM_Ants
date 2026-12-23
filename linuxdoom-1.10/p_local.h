@@ -83,6 +83,7 @@ extern int	p_skullcount;
 void P_TeleportMenChanged (void);
 void P_AddThinker (thinker_t* thinker);
 void P_RemoveThinker (thinker_t* thinker);
+void P_SweepRemovedMobj (void);	// P_RemoveMobj: a target or the like may name it
 
 // The next mobj in the thinker list after mo, or the first when mo is NULL;
 // NULL at the end. Walks every mobj: for (mo = P_NextMobj (NULL); mo;
