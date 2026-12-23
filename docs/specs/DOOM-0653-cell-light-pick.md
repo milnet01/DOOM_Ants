@@ -31,8 +31,8 @@ today, with the expected brightness of every pixel unchanged.
 
 - **Static emitters** (wall and flat triangles, `[0, omniStart)`). Each of `nSamples` samples
   binary-searches the merged emitter table's cdf over the static prefix, so a triangle is
-  picked in proportion to its luminance times area over the whole map. `nee_pick_static`
-  (`nee_sampling.h`) mirrors the draw.
+  picked in proportion to its luminance times area over the whole map. `neePickStatic`
+  (`shaders/formulas/light_pick.glsl`) makes the draw.
 - **Sprite lights** (`[omniStart, emitCount)`). A RIS loop over every sprite, weighted by its
   unshadowed contribution at the point, culled by REJECT. Not changed here.
 
@@ -239,12 +239,12 @@ Each stage ends with `make`, `make test` and the § 8 checks.
 - **INV-3** The mixture pdf sums to 1 over the static emitters, and the realised pick
   frequencies match it. *Breaks when:* a cluster's in-cluster cdf or a cell's cdf is not
   normalised, or the pick and the pdf disagree on a cluster. *Test:*
-  `tests/nee_sampling_test.cpp` draws a million picks through the mirrored pick and compares
-  each emitter's count with `p(t)`, as the existing `nee_pick` test does.
+  `tests/nee_sampling_test.cpp` draws a million picks through the shipped pick, compiled as
+  C++, and compares each emitter's count with `p(t)`, as the existing static-pick test does.
 - **INV-4** A hit with no cell, or a cell with an empty list, picks exactly as today.
   *Breaks when:* the empty case still splits the draw. *Test:* `tests/nee_sampling_test.cpp`
-  compares the mixture pick with `nee_pick_static` for the same `u` sequence; every pick and
-  pdf is equal.
+  compares the pick with the global draw alone, a lower bound on the cdf, for the same `u`
+  sequence; every pick and pdf is equal.
 - **INV-5** Dim areas speckle at most half as much. *Breaks when:* the lists rank by global
   power instead of the estimate at the cell, or the global share is too large. *Test:*
   `d0653/cap.sh 3 1056 -3616 90 4 in_static` and `cap.sh 3 1833 -3622 107 4 s1_static`, then
