@@ -76,6 +76,12 @@ typedef void (*crispValFn)(int i, crispval_t* cv);
 // each menu's file asserts its own length against this.
 #define MAXCRISPROWS	64
 
+// A crisp menu's item table and label table are both indexed by its row enum,
+// so each must hold exactly that enum's rows.
+#define ASSERT_MENU_TABLES(items, labels, rows) \
+    _Static_assert (MENU_ROWS(items) == (rows) && MENU_ROWS(labels) == (rows), \
+		    #items " and " #labels " must each list " #rows " rows")
+
 // The menus one file defines and another opens, lists or draws.
 extern menu_t		MainDef;
 extern menu_t		OptionsDef;

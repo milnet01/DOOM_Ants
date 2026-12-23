@@ -433,10 +433,10 @@ void M_MusicVol(int choice)
 // M_DrawMainMenu
 //
 // Display-string labels for the main-menu rows, in item order. Also feeds the
-// crisp 3D-tier registry (crispMenus[]). Sized main_end+1: MainDef gets a +1 for
+// crisp 3D-tier registry (crispMenus[]). One longer than main_end: MainDef gets a +1 for
 // the spliced "Game Select" row (DOOM-0060), drawn only when M_Init bumps
 // MainDef.numitems. M_Init keeps this in item order across the DOOM-II reshuffle.
-static const char* mainLabels[main_end + 1] =
+static const char* mainLabels[] =
 {
     "New Game", "Options", "Load Game", "Save Game", "Read This!", "About",
     "Quit Game", "Game Select"
@@ -566,11 +566,7 @@ const unsigned char* M_MenuLogoRGBA(int* out_w, int* out_h)
 // 3D tiers the same table feeds the crisp renderer (M_DrawCrispMenu). Spacer
 // rows (option_empty*) carry "". "Video" (renderer row) shows the active tier
 // name beside it; its value comes from the value provider.
-#ifdef DOOM_DEV
-static const char* optionsLabels[opt_end + 1] =
-#else
-static const char* optionsLabels[opt_end] =
-#endif
+static const char* optionsLabels[] =
 {
     "End Game",           // endgame
     "Messages",           // messages
@@ -624,7 +620,7 @@ void M_Options(int choice)
     M_SetupNextMenu(&OptionsDef);
 }
 
-static const char* soundLabels[sound_end] =
+static const char* soundLabels[] =
 {
     "Sound Volume", "", "Music Volume", ""
 };
@@ -656,6 +652,13 @@ static void M_SoundCrispValue(int i, crispval_t* cv)
 _Static_assert (main_end + 1 <= MAXCRISPROWS, "MainDef (with Game Select) exceeds MAXCRISPROWS");
 _Static_assert (opt_end + 1 <= MAXCRISPROWS, "OptionsDef (with Developer) exceeds MAXCRISPROWS");
 _Static_assert (sound_end <= MAXCRISPROWS, "SoundDef exceeds MAXCRISPROWS");
+ASSERT_MENU_TABLES (MainMenu, mainLabels, main_end + 1);
+#ifdef DOOM_DEV
+ASSERT_MENU_TABLES (OptionsMenu, optionsLabels, opt_dev + 1);
+#else
+ASSERT_MENU_TABLES (OptionsMenu, optionsLabels, opt_end);
+#endif
+ASSERT_MENU_TABLES (SoundMenu, soundLabels, sound_end);
 
 typedef struct
 {

@@ -123,7 +123,7 @@ menu_t  DeveloperDef =
     60,32,
     0
 };
-const char* developerLabels[dev_end] =
+const char* developerLabels[] =
 {
     "Mode",
     "-  WORLD  -",
@@ -219,6 +219,7 @@ static const char* M_DevRtViewName(void)
 }
 
 _Static_assert (dev_end <= MAXCRISPROWS, "DeveloperDef exceeds MAXCRISPROWS");
+ASSERT_MENU_TABLES (DeveloperMenu, developerLabels, dev_end);
 // DOOM-0294. "Monsters Notice You" is phrased as the state of the WORLD, not of
 // a cheat flag, so the row reads the way the user asked for it -- Yes is normal
 // play, No is the testing state (CF_NOTARGET set).

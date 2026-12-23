@@ -190,7 +190,7 @@ void M_RendererMenu(int choice)
 
 // DOOM-0206 (L3): the Video menu's rows as display strings, for the crisp
 // renderer (M_DrawCrispMenu), in videoitem_e order.
-const char* videoLabels[vid_end] =
+const char* videoLabels[] =
 {
     "Renderer", "Preset", "Ray Tracing", "Traced Shadows", "Traced Corner Shading",
     "Trace Quality", "Upscaler", "Render Scale", "Brightness", "Sharpness",
@@ -205,13 +205,15 @@ const char* videoLabels[vid_end] =
 };
 
 // DOOM-0211: Classic's Video menu (RendererDef), drawn crisp under Classic.
-const char* rendererLabels[rm_end] =
+const char* rendererLabels[] =
 {
     "Renderer", "Widescreen", "Fill Screen", "FPS Counter", "Back"
 };
 
 _Static_assert (vid_end <= MAXCRISPROWS, "VideoDef exceeds MAXCRISPROWS");
 _Static_assert (rm_end <= MAXCRISPROWS, "RendererDef exceeds MAXCRISPROWS");
+ASSERT_MENU_TABLES (VideoMenu, videoLabels, vid_end);
+ASSERT_MENU_TABLES (RendererMenu, rendererLabels, rm_end);
 
 
 // DOOM-0622: the Render Scale row says what size the world is drawn at, read from
