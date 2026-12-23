@@ -191,6 +191,23 @@ static boolean BOT_Crossable (int lnum, const sector_t* from, const sector_t* to
     return to->floorheight - from->floorheight <= MAXSTEPHEIGHT;
 }
 
+// The first line of the route the search found to sector snum, walking entry_line back to
+// the start; BOT_ROUTE_NONE when snum is the start.
+static int BOT_FirstLine (int snum)
+{
+    int cur = snum;
+    int first = BOT_ROUTE_NONE;
+
+    while (entry_line[cur] != BOT_ROUTE_START)
+    {
+	const line_t* ln = &lines[entry_line[cur]];
+	first = entry_line[cur];
+	cur = (int)((ln->frontsector - sectors) == cur
+		    ? ln->backsector - sectors : ln->frontsector - sectors);
+    }
+    return first;
+}
+
 // Breadth first over sectors from where the player stands, to the nearest one not yet
 // walked in. Returns the first line to cross, or BOT_ROUTE_NONE when nowhere new is
 // reachable. A map of more than BOT_MAX_SECTORS sectors also gets BOT_ROUTE_NONE, so
@@ -214,19 +231,7 @@ static int BOT_NextLine (const player_t* pl)
 	const sector_t* sec = &sectors[snum];
 
 	if (!visited[snum])
-	{
-	    // Walk back to the first step of the route.
-	    int cur = snum;
-	    int first = BOT_ROUTE_NONE;
-	    while (entry_line[cur] != BOT_ROUTE_START)
-	    {
-		const line_t* ln = &lines[entry_line[cur]];
-		first = entry_line[cur];
-		cur = (int)((ln->frontsector - sectors) == cur
-			    ? ln->backsector - sectors : ln->frontsector - sectors);
-	    }
-	    return first;
-	}
+	    return BOT_FirstLine (snum);
 	for (i = 0; i < sec->linecount; i++)
 	{
 	    const line_t* ln = sec->lines[i];
