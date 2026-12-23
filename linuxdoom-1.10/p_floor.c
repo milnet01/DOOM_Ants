@@ -63,7 +63,7 @@ T_MovePlane
   plane_e	floorOrCeiling,
   int		direction )
 {
-    boolean	flag;
+    boolean	blocked;	// a thing no longer fits
     fixed_t	lastpos;
 	
     switch(floorOrCeiling)
@@ -78,8 +78,8 @@ T_MovePlane
 	    {
 		lastpos = sector->floorheight;
 		sector->floorheight = dest;
-		flag = P_ChangeSector(sector,crush);
-		if (flag == true)
+		blocked = P_ChangeSector(sector,crush);
+		if (blocked == true)
 		{
 		    sector->floorheight =lastpos;
 		    P_ChangeSector(sector,crush);
@@ -90,8 +90,8 @@ T_MovePlane
 	    {
 		lastpos = sector->floorheight;
 		sector->floorheight -= speed;
-		flag = P_ChangeSector(sector,crush);
-		if (flag == true)
+		blocked = P_ChangeSector(sector,crush);
+		if (blocked == true)
 		{
 		    sector->floorheight = lastpos;
 		    P_ChangeSector(sector,crush);
@@ -106,8 +106,8 @@ T_MovePlane
 	    {
 		lastpos = sector->floorheight;
 		sector->floorheight = dest;
-		flag = P_ChangeSector(sector,crush);
-		if (flag == true)
+		blocked = P_ChangeSector(sector,crush);
+		if (blocked == true)
 		{
 		    sector->floorheight = lastpos;
 		    P_ChangeSector(sector,crush);
@@ -119,8 +119,8 @@ T_MovePlane
 		// COULD GET CRUSHED
 		lastpos = sector->floorheight;
 		sector->floorheight += speed;
-		flag = P_ChangeSector(sector,crush);
-		if (flag == true)
+		blocked = P_ChangeSector(sector,crush);
+		if (blocked == true)
 		{
 		    if (crush == true)
 			return crushed;
@@ -143,9 +143,9 @@ T_MovePlane
 	    {
 		lastpos = sector->ceilingheight;
 		sector->ceilingheight = dest;
-		flag = P_ChangeSector(sector,crush);
+		blocked = P_ChangeSector(sector,crush);
 
-		if (flag == true)
+		if (blocked == true)
 		{
 		    sector->ceilingheight = lastpos;
 		    P_ChangeSector(sector,crush);
@@ -157,9 +157,9 @@ T_MovePlane
 		// COULD GET CRUSHED
 		lastpos = sector->ceilingheight;
 		sector->ceilingheight -= speed;
-		flag = P_ChangeSector(sector,crush);
+		blocked = P_ChangeSector(sector,crush);
 
-		if (flag == true)
+		if (blocked == true)
 		{
 		    if (crush == true)
 			return crushed;
@@ -176,8 +176,8 @@ T_MovePlane
 	    {
 		lastpos = sector->ceilingheight;
 		sector->ceilingheight = dest;
-		flag = P_ChangeSector(sector,crush);
-		if (flag == true)
+		blocked = P_ChangeSector(sector,crush);
+		if (blocked == true)
 		{
 		    sector->ceilingheight = lastpos;
 		    P_ChangeSector(sector,crush);
