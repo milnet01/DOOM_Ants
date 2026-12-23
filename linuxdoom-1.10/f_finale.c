@@ -705,14 +705,15 @@ void F_BunnyScroll (void)
 	    F_DrawPatchCol (x, rightpic, x+scrolled - PFUBWIDTH);
     }
 
-    // Scale the scratch onto the physical screen (each pixel -> a HIRES x HIRES block).
+    // Scale the scratch onto the physical screen (each pixel -> a HIRES x HIRES
+    // block), centred in a widescreen frame.
     {
 	int	sx, sy, rx, ry;
 	for (sy=0 ; sy<ORIGHEIGHT ; sy++)
 	    for (sx=0 ; sx<ORIGWIDTH ; sx++)
 	    {
 		byte px = bunnyscreen[sy*ORIGWIDTH+sx];
-		byte* d = screens[0] + (sy*HIRES)*SCREENWIDTH + sx*HIRES;
+		byte* d = screens[0] + (sy*HIRES)*SCREENWIDTH + (sx+WIDESCREENDELTA)*HIRES;
 		for (ry=0 ; ry<HIRES ; ry++, d+=SCREENWIDTH)
 		    for (rx=0 ; rx<HIRES ; rx++)
 			d[rx] = px;
@@ -752,6 +753,7 @@ void F_Drawer (void)
     if (finalestage == 2)
     {
 	F_CastDrawer ();
+	V_ExtendSides (0);	// an ending picture is narrower than a wide frame
 	return;
     }
 
@@ -781,6 +783,7 @@ void F_Drawer (void)
 			 W_CacheLumpName("ENDPIC",PU_CACHE));
 	    break;
 	}
+	V_ExtendSides (0);
     }
 			
 }

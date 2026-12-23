@@ -71,7 +71,7 @@ rcsid[] __attribute__((used)) = "$Id: wi_stuff.c,v 1.7 1997/02/03 22:45:13 b1 Ex
 #define WI_TITLEY		2
 #define WI_SPACINGY    		33
 
-// SINGPLE-PLAYER STUFF
+// SINGLE-PLAYER STUFF
 #define SP_STATSX		50
 #define SP_STATSY		50
 
@@ -282,7 +282,6 @@ static anim_t *anims[NUMEPISODES] =
 #define SP_SECRET		4
 #define SP_FRAGS		6 
 #define SP_TIME			8 
-#define SP_PAR			ST_TIME
 
 #define SP_PAUSE		1
 

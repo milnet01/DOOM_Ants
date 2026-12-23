@@ -20,6 +20,7 @@
 #include "../hu_lib.c"
 #undef rcsid
 #include "../hu_stuff.c"
+#include "../r_backend.h"
 #pragma GCC diagnostic pop
 
 // ---- Stubs for what they link against ----
@@ -34,6 +35,7 @@ int		SCREENWIDTH;
 int		viewwidth, viewheight, viewwindowx, viewwindowy;
 int		showMessages;
 int		fpsCorner;
+int		rendermode;
 GameMode_t	gamemode;
 GameMission_t	gamemission;
 Language_t	language;
