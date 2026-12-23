@@ -14914,8 +14914,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: full review 2026-12-17, finding C110 (DOOM-0765).
 
-- 💭 [DOOM-0805] **Decide whether non-grid pixels in the traced view may skip shadow-ray lighting**
+- 📋 [DOOM-0805] **Decide whether non-grid pixels in the traced view may skip shadow-ray lighting**
   pathtrace.comp: with Specular on, the three non-grid pixels of each 2x2 block run full `shadeSurface` NEE (shadow rays) only for their own highlight; the matte result is thrown away. Measured upper bound with NEE skipped on those pixels (scratch build, batch 14): trace 13.60 -> 10.84 ms median, about -2.8 ms (-20%), render scale 50 (2135x1000), E1M1 start, Ultra traced. Both remedies (skip NEE where a pixel has no per-texel tilt and upsample its highlight, or fewer samples off the grid) change the look, and DOOM-0103's spec says every pixel traces NEE for its own highlight because a shared highlight shimmered (DOOM-0597). Needs the user's look call, then a spec amendment, before any build. Patch and captures: Scratchpad/DOOM_Ants/b14/laneA/patches (local only).
+  Planned 2026-12-23 by the user: faster ray tracing is a goal, and
+  ExperiRays is the project built for it. Look for the answer there
+  first. The look call and the DOOM-0103 spec amendment still come
+  before any build here.
   **Layman:** The ray-traced view could run about a fifth faster by tracing fewer shadow rays for shine on three of every four pixels, but highlights may shimmer more. This is a look decision for you.
   Kind: perf.
   Source: full review 2026-12-17, finding C56 (DOOM-0768).
@@ -14930,8 +14934,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, finding C17 (DOOM-0769).
 
-- 💭 [DOOM-0807] **Decide whether the per-tic moved-surface scan may skip static floors and ceilings.**
+- 📋 [DOOM-0807] **Decide whether the per-tic moved-surface scan may skip static floors and ceilings.**
   r_mesh.c: the per-tic scan checks each cap-fan vertex separately; static runs today cover walls only, per the 2026-11-14 ruling. Upper bound of the gain, the whole scan: Solid E1M1 0.069 ms, MAP24 0.20 ms; Ultra mixmap 0.059 ms per tic. Extending the runs to flats needs the user's agreement first.
+  Planned 2026-12-23 by the user, which gives the agreement this item
+  waited for: the runs may cover floors and ceilings.
   **Layman:** A tiny speed-up for maps with many floors; it changes an earlier decision of yours, so it waits for your say.
   Kind: perf.
   Source: full review 2026-12-17, finding C85 (DOOM-0769).
@@ -27170,8 +27176,9 @@ controls they expect to rebind.
   Source: user-request-2026-10-26.
   Lanes: hud, input.
 
-- 💭 [DOOM-0531] **The 3D views centre the picture on the whole screen, Classic above the status bar, so the horizon differs.**
+- 📋 [DOOM-0531] **The 3D views centre the picture on the whole screen, Classic above the status bar, so the horizon differs.**
   Seen 2026-10-30 in the trailer sample, E1M2: with the same position and angle recorded, the 3D views sit the horizon lower than Classic, and a corpse on the floor near the player is in Classic's view and below the 3D view's bottom edge, behind the status bar. Not a sync fault. Whether to change it is the user's call: the 3D views would match Classic's framing, and would change for everyone who plays them.
+  Planned 2026-12-23 by the user.
   **Layman:** With the status bar showing, the 3D views show a little less floor than Classic does.
   Kind: ux.
   Source: found-2026-10-30-doom-0339-sample.
