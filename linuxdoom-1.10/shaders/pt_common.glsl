@@ -299,7 +299,7 @@ float fogPhaseHG(float cosTheta, float g) {
     float g2 = g * g;
     float denom = 1.0 + g2 - 2.0 * g * cosTheta;
     float s = inversesqrt(max(denom, 1e-4));      // denom^-0.5
-    return (1.0 - g2) * (s * s * s) * (1.0 / (4.0 * 3.14159265));
+    return (1.0 - g2) * (s * s * s) * (1.0 / (4.0 * PI));
 }
 
 // L1: base density only (height pooling + profiles arrive at L3/L4).
@@ -513,10 +513,10 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
         // global draw, a binary search on cluster id finds it (ids are unique in a list).
         uint  em = nee.w[NEE_HDR_EMIT_AT] + 2u * k;
         uint  ck = nee.w[em];
-        float pc = 0.0;
+        float cellShare = 0.0;
         if (entry != NEE_NO_CLUSTER)
-            pc = uintBitsToFloat(nee.w[nee.w[NEE_HDR_ENTRY_AT] + entry * NEE_ENTRY_WORDS + 2u])
-               * uintBitsToFloat(nee.w[em + 1u]);
+            cellShare = uintBitsToFloat(nee.w[nee.w[NEE_HDR_ENTRY_AT] + entry * NEE_ENTRY_WORDS + 2u])
+                      * uintBitsToFloat(nee.w[em + 1u]);
         else if (ck != NEE_NO_CLUSTER)
         {
             uint en = nee.w[NEE_HDR_ENTRY_AT];
@@ -528,10 +528,10 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
                 else                                        hi = mid;
             }
             if (lo < first + count && nee.w[en + lo * NEE_ENTRY_WORDS] == ck)
-                pc = uintBitsToFloat(nee.w[en + lo * NEE_ENTRY_WORDS + 2u])
-                   * uintBitsToFloat(nee.w[em + 1u]);
+                cellShare = uintBitsToFloat(nee.w[en + lo * NEE_ENTRY_WORDS + 2u])
+                          * uintBitsToFloat(nee.w[em + 1u]);
         }
-        pdf = NEE_GLOBAL_FRAC * pg + (1.0 - NEE_GLOBAL_FRAC) * pc;
+        pdf = NEE_GLOBAL_FRAC * pg + (1.0 - NEE_GLOBAL_FRAC) * cellShare;
     }
     return k;
 }
