@@ -96,9 +96,9 @@ const vec3  kSunDir          = normalize(vec3(0.30, 0.30, 1.0)); // world; +z is
                                  // MIRRORED C-SIDE as RB_SUN_DIR_X/Y/Z in r_mesh.h, for
                                  // DOOM-0289's load-time clearance field -- change both
                                  // together, or the beam and its shadows point in different
-                                 // directions. Nothing fails to build if they drift; the
-                                 // symptom is shafts landing in the wrong place. This
-                                 // declaration is the authoritative one.
+                                 // directions (shafts land in the wrong place), which
+                                 // shader_mirror_test.cpp catches. This declaration is
+                                 // the authoritative one.
 // DOOM-0330: currently UNREFERENCED, and deliberately kept rather than deleted. L4 applied
 // it to every pixel whose primary hit was nukage, which tinted the whole march green and hid
 // the pool's fade (see marchFog's comment for the measurements). It comes back the moment
@@ -147,7 +147,8 @@ const float kTorchShaftStrength = 0.047;
 // contrast twice.
 const int   kFogLightsPerCell = 2;     // torches kept per grid cell, best bake score first. MUST
                                  // match RB_FOG_LIGHTS_PER_CELL (r_vulkan.cpp) -- the
-                                 // buffer's stride is a function of it on both sides.
+                                 // buffer's stride is a function of it on both sides
+                                 // (shader_mirror_test.cpp).
 // The softening radius, SQUARED. Brightness/distance^2 blows up when a fog sample sits
 // inside the light, and a march that steps through a torch would return a single white
 // pixel-worth of energy on one sample. Adding r0^2 to the denominator caps the peak at

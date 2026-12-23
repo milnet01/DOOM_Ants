@@ -29,6 +29,9 @@
 //     against FogLightBakeRows' kSoftR2 in r_vulkan.cpp. Both are written r * r and
 //     the scrape reads the first factor. A mismatch ranks the fog's torches by a
 //     different curve than the shader draws them with.
+//   - the fog torch list's lights per cell, pt_common.glsl's kFogLightsPerCell
+//     against RB_FOG_LIGHTS_PER_CELL in r_vulkan.cpp. A mismatch reads every cell
+//     after the first from the wrong offset.
 //   - DOOM-0785: r_mesh.h's copies of pt_common.glsl's fog constants. RB_SEEP_FALLOFF
 //     against kSeepFalloff, and RB_SEEP_DMAX against dMax: both are written as a
 //     number times the falloff; the scrape reads that number and checks the second
@@ -273,6 +276,8 @@ int main()
     {
         const std::string ptc = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
         same(ptc, "kTorchSoftR2", vk, "kSoftR2");
+        // The fog torch list's stride, on both sides of the buffer.
+        same(ptc, "kFogLightsPerCell", vk, "RB_FOG_LIGHTS_PER_CELL");
 
         // DOOM-0785: r_mesh.h's copies of the seep and sun constants.
         const std::string mh = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.h");
