@@ -1190,7 +1190,8 @@ void M_WriteTextScaled(int x, int y, char* string, int scale)
 //
 // An input event as the menu key it stands for, or -1. The pad's stick and the
 // mouse step like the arrow keys, each held back by its own repeat delay; pad
-// and mouse buttons select and go back.
+// and mouse buttons select and go back. Call it once per event: it keeps the
+// repeat delays, the pad's buttons and the mouse's motion between calls.
 //
 static int M_EventToKey(event_t* ev)
 {
