@@ -14618,7 +14618,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0789] **Full review 2 batch 35: duplication, dead code and simpler code in the gameplay code (part 2/2).**
+- ✅ [DOOM-0789] **Full review 2 batch 35: duplication, dead code and simpler code in the gameplay code (part 2/2).**
   Review type: Debt.
   Batch 35 of 42. 19 findings. Refactors last: they move code the fixes touch.
     - p_pspr.c:628 — The attack boilerplate repeats across the pistol, the shotgun and the chaingun, and …
@@ -14638,11 +14638,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (5): p_plats.c:89, p_plats.c:73, p_switch.c:48, p_spec.c:1199, p_spec.c:1343
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 35, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  Closes the gameplay tidy-up, part 2.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the gameplay code that can drift apart, code nothing uses, and code that could be simpler, so the gameplay code is easier to change safely.
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0790] **Full review 2 batch 36: duplication, dead code and simpler code in the game loop, netgame and startup.**
+- ✅ [DOOM-0790] **Full review 2 batch 36: duplication, dead code and simpler code in the game loop, netgame and startup.**
   Review type: Codebase, Debt.
   Batch 36 of 42. 16 findings. Refactors last: they move code the fixes touch.
     - d_main.c:466 — `extern` declarations inside function bodies (`netupdatetime`, `rb_devshot`, `forwar…
@@ -14662,11 +14670,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (2): g_game.c:823, d_net.c:314
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 36, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  Closes the game loop, netgame and startup tidy-up.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the game loop, netgame and startup that can drift apart, code nothing uses, and code that could be simpler, so the game loop, netgame and startup is easier to change safely.
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0791] **Full review 2 batch 37: duplication, dead code and simpler code in the files, config, saves, sound and input.**
+- ✅ [DOOM-0791] **Full review 2 batch 37: duplication, dead code and simpler code in the files, config, saves, sound and input.**
   Review type: Debt, Codebase.
   Batch 37 of 42. 23 findings. Refactors last: they move code the fixes touch.
     - m_misc.c:292 — A stranger adding or retyping a renderer setting (such as `rb_fog`) must edit hand-w… (MEDIUM)
@@ -14686,11 +14702,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (9): snd_handle.h:19, s_sound.c:693, frame_pace.h:27, m_misc.c:186, w_wad.c:350, m_misc.c:570, d_ledger.c:142, i_sound.c:396, i_system.c:64
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 37, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  Closes the files, config, saves, sound and input tidy-up.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the files, config, saves, sound and input that can drift apart, code nothing uses, and code that could be simpler, so the files, config, saves, sound and input is easier to change safely.
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0792] **Full review 2 batch 38: duplication, dead code and simpler code in the menus, HUD, automap and intermission (part 1/2).**
+- ✅ [DOOM-0792] **Full review 2 batch 38: duplication, dead code and simpler code in the menus, HUD, automap and intermission (part 1/2).**
   Review type: Debt.
   Batch 38 of 42. 25 findings. Refactors last: they move code the fixes touch.
     - f_finale.c:330 — The rule "uppercase it, and a character the font lacks is a 4-pixel gap" is copied i… (MEDIUM)
@@ -14710,11 +14734,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (11): m_menu_save.c:194, am_map.c:596, am_map.c:408, am_map.c:215, hu_stuff.c:906, hu_lib.c:44, hu_lib.c:111, st_stuff.c:575, st_stuff.c:992, st_stuff.c:1226, hu_lib.h:29
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 38, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  Closes the menus and HUD tidy-up, part 1.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the menus, HUD, automap and intermission that can drift apart, code nothing uses, and code that could be simpler, so the menus, HUD, automap and intermission is easier to change safely.
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0793] **Full review 2 batch 39: duplication, dead code and simpler code in the menus, HUD, automap and intermission (part 2/2).**
+- ✅ [DOOM-0793] **Full review 2 batch 39: duplication, dead code and simpler code in the menus, HUD, automap and intermission (part 2/2).**
   Review type: Debt, Codebase.
   Batch 39 of 42. 24 findings. Refactors last: they move code the fixes touch.
     - st_lib.h:186 — accurate and useful; this is a missing-rule-free case. But `STlib_updatePercent` tak…
@@ -14734,11 +14766,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (10): wi_stuff.c:314, m_menu.c:474, hu_stuff.c:746, st_stuff.h:43, am_map.c:825, m_menu.c:1190, am_map.c:705, am_map.c:1108, m_menu.c:128, st_lib.c:102
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 39, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  Closes the menus and HUD tidy-up, part 2.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the menus, HUD, automap and intermission that can drift apart, code nothing uses, and code that could be simpler, so the menus, HUD, automap and intermission is easier to change safely.
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0794] **Full review 2 batch 40: duplication, dead code and simpler code in the build, release and Python tools.**
+- ✅ [DOOM-0794] **Full review 2 batch 40: duplication, dead code and simpler code in the build, release and Python tools.**
   Review type: Debt, Codebase.
   Batch 40 of 42. 14 findings. Refactors last: they move code the fixes touch.
     - stage_hero.py:189 — The row is built by position as an 11-item list. `materials_csv.py` exists to hold t…
@@ -14757,11 +14797,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - make_wad_fixture.py:77 — This import sits inside the function. `stage_hero.py:63` also imports numpy, PIL and…
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 40, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  Closes the build and release tools tidy-up.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the build, release and Python tools that can drift apart, code nothing uses, and code that could be simpler, so the build, release and Python tools is easier to change safely.
   Kind: refactor.
   Source: review.
 
-- 📋 [DOOM-0795] **Full review 2 batch 41: duplication, dead code and simpler code in the test harness.**
+- ✅ [DOOM-0795] **Full review 2 batch 41: duplication, dead code and simpler code in the test harness.**
   Review type: Debt, Codebase.
   Batch 41 of 42. 33 findings. Refactors last: they move code the fixes touch.
     - classic_menu_test.cpp:29 — This is a hand copy of `scrape_blank`, and it has diverged. The copy runs a quote th…
@@ -14781,6 +14829,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (19): fps_window_test.cpp:70, bc4_test.cpp:61, exposure_slider_test.cpp:39, nee_sampling_test.cpp:491, light_grid_test.cpp:300, nee_sampling_test.cpp:186, net_bounds_test.cpp:24, rb_model_test.cpp:143, hd_raster_test.cpp:52, level_bounds_test.cpp:22, specular_test.cpp:141, specular_test.cpp:179, shader_mirror_test.cpp:172, shader_mirror_test.cpp:284, sprite_cap_test.cpp:41, save_bounds_test.cpp:52, surface_derive_test.cpp:322, fps_window_test.cpp:57, bounds_wiring_test.cpp:1048
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 41, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch reorganises
+  code, names and comments, so a player sees no change.
+  Closes the test harness tidy-up.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Copies of the same code in the test harness that can drift apart, code nothing uses, and code that could be simpler, so the test harness is easier to change safely.
   Kind: refactor.
   Source: review.
@@ -14810,7 +14866,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0797] **Full review 2 batch 43: bring the vendored libraries and build headers up to date.**
+- ✅ [DOOM-0797] **Full review 2 batch 43: bring the vendored libraries and build headers up to date.**
   Review type: Codebase.
   Batch 43 of 43 (from check-dependencies). No security advisory applies to any shipped version.
     - stb_image.h v2.30 → v2.34
@@ -14821,6 +14877,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not checked: frameledger.h against its latest release; the Ubuntu CI package versions
   Update hashes and notes in docs/standards/dependencies.md; make, make test and windows-smoke.sh stay green.
   Details: docs/private/full-review-2026-12-17/check-dependencies.md (local only).
+  Release note (2026-12-23): no CHANGELOG entry; no library change shows
+  in the game. stb_image 2.34, stb_image_write 1.19, stb_truetype 1.28,
+  frameledger.h 0.9.0, Vulkan-Headers 1.4.370.0, scripts/requirements.txt.
+  677 pictures and 153 font sizes decode the same as before, and 720
+  damaged pictures are handled cleanly.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** Some bundled libraries are a few versions behind; updating them picks up upstream fixes, as the dependencies rule asks.
   Kind: audit-fix.
   Source: review.
@@ -15037,20 +15103,34 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 🚧 [DOOM-0825] **Respawning in multiplayer at a spot facing 180 degrees or more reads far outside the sine table.**
+- ✅ [DOOM-0825] **Respawning in multiplayer at a spot facing 180 degrees or more reads far outside the sine table.**
   G_CheckSpot (g_game.c) places the teleport fog with finecosine[an] and
   finesine[an]. The angle is a signed int, so 180 to 315 degrees shift to a
   negative number and an unsigned index of about 4.29 billion. An id bug:
   on 64-bit it can crash. Fix: make the angle unsigned (angle_t) before the
   shift, in P_MapThingAngle.
+  Release note (2026-12-23): in CHANGELOG, Fixed. map_thing_angle_test
+  failed before the fix and passes after.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** In a multiplayer game, coming back to life at some start points could crash the game or put the teleport flash in the wrong place.
   Kind: fix.
   Source: found beside batches 34 and 38 (DOOM-0788, DOOM-0792), 2026-12-23.
 
-- 🚧 [DOOM-0826] **F1 in The Ultimate DOOM opens the credits page instead of the help page.**
+- ✅ [DOOM-0826] **F1 in The Ultimate DOOM opens the credits page instead of the help page.**
   M_Responder (m_menu.c) sends F1 to ReadDef2 when gamemode is retail, and
   M_DrawReadThis2 draws CREDIT there. HELP1 is on ReadDef1, which the other
   games open. An id bug. Fix: open ReadDef1 in every game.
+  Release note (2026-12-23): in CHANGELOG, Fixed. help_screen_shift_test
+  failed before the fix and passes after.
+  Gate: build
+  and make test pass, 8 of 8 old and new captures match within
+  run-to-run variation, 15 demos identical frame by frame and tic by
+  tic, all 68 maps start, no Vulkan validation lines, Windows syntax
+  check passes.
   **Layman:** In The Ultimate DOOM, the help key showed the credits. It now shows the list of controls.
   Kind: fix.
   Source: found beside batches 34 and 38 (DOOM-0788, DOOM-0792), 2026-12-23.

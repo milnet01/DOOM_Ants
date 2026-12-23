@@ -214,6 +214,27 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Coming back to life in multiplayer no longer risks a crash** (DOOM-0825)
+  At a start point facing west or south, the game looked up the
+  teleport flash's place far outside its table. The flash now
+  appears in front of the player at every start point.
+
+- **F1 shows the controls in The Ultimate DOOM** (DOOM-0826)
+  It opened the credits page instead. The credits still follow it.
+
+- **Things far away are drawn in Classic** (DOOM-0796)
+  A monster or item more than 8192 map units ahead was left out,
+  which showed on very large maps.
+
+- **Very large -turbo and -timer values work** (DOOM-0796)
+  A -turbo above 255 made the player run backwards, and a huge
+  -timer never ended the level. The -timer message now gives the
+  limit the level will use.
+
+- **A WAD with too many textures, flats or sprites is refused with a message** (DOOM-0796)
+  Above 32768 of any one kind, the game used to read outside its
+  own tables.
+
 - **On crowded maps, the nearest monsters keep their soft shadows** (DOOM-0557)
   When there were more shadows than the game could draw, a nearby one
   could be left out while distant ones stayed.
