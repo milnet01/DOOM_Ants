@@ -315,6 +315,9 @@ static void P_PlayerTickPowers (player_t* player)
 // P_PlayerColormap
 // The whole-view colormap a power up asks for: invulnerability's inverse map
 // or the light amplification visor's full bright, blinking as it runs out.
+// Both stay on until the power's last 4*32 tics, then go on and off every 8.
+// r_things.c (invisibility) and st_stuff.c (radiation suit) blink the same
+// way, so change the four together. The durations are in doomdef.h.
 //
 static void P_PlayerColormap (player_t* player)
 {
