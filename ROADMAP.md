@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=831 -->
+<!-- ants-roadmap-id-high-water: DOOM=832 -->
 
 # Roadmap
 
@@ -14920,6 +14920,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   ExperiRays is the project built for it. Look for the answer there
   first. The look call and the DOOM-0103 spec amendment still come
   before any build here.
+  Waiting-on: user (is a little more shimmer on shiny surfaces worth about a fifth less trace time?,
+  2026-12-23). Recommended: look for an answer in ExperiRays first, then judge captures.
   **Layman:** The ray-traced view could run about a fifth faster by tracing fewer shadow rays for shine on three of every four pixels, but highlights may shimmer more. This is a look decision for you.
   Kind: perf.
   Source: full review 2026-12-17, finding C56 (DOOM-0768).
@@ -15160,6 +15162,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: measured while settling C60 of batch 42 (DOOM-0796), 2026-12-23.
 
+- 📋 [DOOM-0832] **Keep Ultra's filth and puddles off every liquid, not only green ones.**
+  applyGrime (shaders/formulas/hd_surface.glsl) skips only surfaces whose
+  green clearly leads, so lava, and any red or blue liquid, can take filth.
+  DOOM-0181 INV-10, and INV-8's "liquids never do", say otherwise. By
+  reading, a lava floor may also get gooWet, and with it the wet sheen and
+  green puddle glow in pathtrace.comp. Not yet seen on screen: capture first.
+  Also settle INV-6: the clamp comes before the stain colour is mixed in, so
+  it does not bound it, and it names the wrong file; and section 4.3's
+  kStainOpacity value, which is not the code's.
+  **Layman:** In Ultra, lava can look dirty or have green puddles on it, because the game only recognises green liquid as liquid.
+  Kind: fix.
+  Source: found while closing DOOM-0824, 2026-12-23.
+
 ## 0.9.0 — What a player meets is correct
 
 Defects a player can actually hit: crashes, hangs, lost saves, wrong pixels,
@@ -15189,6 +15204,8 @@ stay in their phase sections; this heading holds only work still to come.
   release there in Ultra at Render Scale 50% before this can close.
   Decision (user, 2026-09-30): ask Charl to run the current release in Ultra at
   Render Scale 50% on the GTX 2060 laptop; the item stays open until he reports.
+  Waiting-on: user (has Charl run v0.8.0 in Ultra at Render Scale 50%?, 2026-12-23). Recommended: ask
+  Charl for one session that covers this and DOOM-0480.
 
 - 📋 [DOOM-0458] **Ultra's HD textures have no mip chain, so distant surfaces shimmer.**
   Split from DOOM-0410. BuildHdSet creates every HD image with
@@ -15281,6 +15298,8 @@ stay in their phase sections; this heading holds only work still to come.
   clean quit, 0 errors. Third trap for this harness: re-read
   MainWindowHandle after the 3D window opens. Ultra half still needs
   an RT machine (Charl's).
+  Waiting-on: user (one run on Charl's laptop, 2026-12-23): in Ultra with ray tracing on, minimise for
+  15 seconds and restore. Recommended: the same session as DOOM-0145.
   **Layman:** Minimising the game window on Windows should pause drawing and come back cleanly; that has been fixed by reading the code and not yet tried on a Windows machine.
   Kind: test.
   Source: in-session-2026-09-30 (DOOM-0390 closed without a Windows run).
@@ -27281,6 +27300,9 @@ controls they expect to rebind.
   in every tier, HUD-safe like the menus. Which button opens it should
   follow DOOM-0803's rebinding. Taken after the 2026-12-17 review fix
   batches, per the user.
+  Decided by the user 2026-12-23: seven places, like the number keys, picked with the right stick, on the
+  lead's recommendation; "if it needs to be changed later, we will". The design is in
+  docs/specs/DOOM-0804-weapon-wheel.md.
   **Layman:** Hold a controller button to bring up a ring of your weapons, point the stick at one and let go to switch to it.
   Kind: feature.
   Source: user-request-2026-12-19.
