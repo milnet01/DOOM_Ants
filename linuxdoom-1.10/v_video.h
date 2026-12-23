@@ -81,6 +81,14 @@ V_DrawPatch
   int		scrn,
   patch_t*	patch);
 
+// As V_DrawPatch, but mirrored left to right.
+void
+V_DrawPatchFlipped
+( int		x,
+  int		y,
+  int		scrn,
+  patch_t*	patch);
+
 // DOOM-0402: as V_DrawPatch, but x and y are logical coordinates in the DESTINATION
 // BUFFER's own space rather than the 320-wide UI canvas -- so no WIDESCREENDELTA
 // re-centring, and x is bounded by that buffer's logical width. For art positioned
