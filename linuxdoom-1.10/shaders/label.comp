@@ -18,10 +18,10 @@ layout(push_constant) uniform PC {
     uint chars[12];        // glyph indices (see FONT order), `count` valid
 } pc;
 
-// 18 glyphs in a fixed order shared with the host: 0=space, then
-// A C D E F H I N O R S T U X Y, then P L (DOOM-0090, for the PROFILER line).
+// The glyphs, in a fixed order shared with the host's kLabelFont (r_vulkan.cpp): 0=space,
+// then A C D E F H I N O R S T U X Y, then P L (DOOM-0090, for the PROFILER line).
 // Each glyph is 7 rows top->bottom, each row a 5-bit column mask (bit 4 = leftmost).
-const uint FONT[126] = uint[126](
+const uint FONT[] = uint[](
     0x00,0x00,0x00,0x00,0x00,0x00,0x00,   // space
     0x0E,0x11,0x11,0x1F,0x11,0x11,0x11,   // A
     0x0E,0x11,0x10,0x10,0x10,0x11,0x0E,   // C
