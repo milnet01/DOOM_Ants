@@ -395,19 +395,15 @@ EV_DoFloor
 	    floor->floordestheight = 
 		P_FindLowestFloorSurrounding(sec);
 	    floor->texture = sec->floorpic;
-	    // DOOM-0398: texture and newspecial are copied together into the
-	    // sector when the move finishes, but only texture had a value for
-	    // the case where no neighbour matches the destination height --
-	    // Z_Malloc does not zero, so the sector took a garbage special and
-	    // P_PlayerInSpecialSector aborted the game on it. Seed both from
-	    // the sector's own state; the loop below overwrites both or neither.
+	    // Texture and newspecial are copied into the sector together when
+	    // the move finishes. Seed both from the sector: the loop below
+	    // overwrites both, or neither when no neighbour is at the
+	    // destination height.
 	    floor->newspecial = sec->special;
 
-	    // DOOM-0665: id reassigned `sec` to the neighbour here, so the loop
-	    // bound became the neighbour's line count while twoSided and getSide
-	    // still walked this sector's lines -- past their end when the
-	    // neighbour had more. The neighbour is `other`; `sec` stays put.
-	    // Demos keep id's bound, capped at this sector's own lines.
+	    // The neighbour is `other`, so `sec` and its lines stay put. A
+	    // demo keeps id's 1997 rule, which takes the loop bound from the
+	    // neighbour, capped here at this sector's own lines.
 	    linebound = sec->linecount;
 	    for (i = 0; i < linebound; i++)
 	    {
