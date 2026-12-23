@@ -936,8 +936,8 @@ static void D_WriteLastGame (const char* iwadpath)
     fclose(f);
 }
 
-// Set by IdentifyVersion when a flag chose the IWAD, which keeps the game-select
-// chooser hidden.
+// Set by IdentifyVersion when an IWAD flag is given, even -iwad with no name
+// after it, which keeps the game-select chooser hidden.
 static boolean iwadFromFlag;
 
 //
@@ -1262,9 +1262,9 @@ static char* D_ReadResponseFile (const char* name, int* sizep)
 		 name);
     if (fseek (handle,0,SEEK_SET) != 0)
 	I_Error ("FindResponseFile: cannot rewind %s", name);
-    // DOOM-0232: one byte more than the file. The token loop below
-    // writes a terminator at infile+k, and k reaches `size` when the
-    // last token runs to the end of a file with no trailing newline.
+    // DOOM-0232: one byte more than the file. FindResponseFile's token
+    // loop writes a terminator just past each token, and the last one can
+    // run to the end of a file with no trailing newline.
     // Never freed: the rebuilt myargv points into it.
     file = malloc (size + 1);
     if (!file)

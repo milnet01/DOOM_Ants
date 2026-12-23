@@ -266,7 +266,8 @@ static boolean I_InputDisabled(void)
     return cached ? true : false;
 }
 
-// What I_PadViewToggles flipped on last tic, so one press is one action.
+// The buttons I_PadViewToggles found down at its last read, so one press is
+// one action.
 // I_PollGamepad clears it when the pad goes away.
 static struct
 {
@@ -389,7 +390,7 @@ static void I_PollGamepad(void)
     event.data3 = 0;
 
     // Read the D-pad once. It drives menu navigation (turn/forward channels) ONLY
-    // while a menu is open; in play it is the weapon/flashlight pad handled by the
+    // while a menu is open; in play it is the weapon/flashlight pad handled by
     // I_PadViewToggles (LEFT/RIGHT cycle weapons, UP toggles the flashlight).
     boolean	dp_l = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
     boolean	dp_r = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);

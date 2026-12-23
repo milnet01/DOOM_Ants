@@ -124,8 +124,10 @@ int main()
 
     // --- (d) the hand-kept name lists agree --------------------------------------
     // IdentifyVersion's search table (d_main.c), IWAD_CANDIDATES and D_IwadFamily
-    // each name the recognised IWADs. A name added to one only would load but
-    // never reach the chooser, or the other way round.
+    // each name the recognised IWADs. A name the search or the candidates lack
+    // would load but never reach the chooser, or the other way round. Every
+    // candidate must also have a family; a family name that is no candidate
+    // is not checked.
     std::set<std::string> candidates;
     for (int i = 0; IWAD_CANDIDATES[i]; i++)
     {
