@@ -1,0 +1,13 @@
+{
+  "project": "DOOM_Ants",
+  "scope_file": "tools/audit/scope.txt",
+  "tools": {
+    "typos": {
+      "command": "typos",
+      "flags": [
+        "--config",
+        "tools/audit/typos.toml"
+      ]
+    }
+  }
+}

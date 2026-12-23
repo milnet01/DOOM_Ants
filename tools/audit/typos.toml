@@ -1,0 +1,50 @@
+# typos settings: run as  typos --config tools/audit/typos.toml
+
+[files]
+extend-exclude = [
+    # Third-party code, and id's never-built DOS helpers.
+    "linuxdoom-1.10/stb_*.h",
+    "linuxdoom-1.10/lz4*",
+    "linuxdoom-1.10/bc7enc.*",
+    "linuxdoom-1.10/frameledger.h",
+    "ipx/",
+    "sersrc/",
+    "sndserv/",
+    "mingw-deps/",
+    # id's release notes, kept verbatim.
+    "README.TXT",
+    # Recorded false positives quote the words they were about.
+    ".ants_review_falsepos.jsonl",
+    # id's assembler notes and sound-name tables.
+    "linuxdoom-1.10/README.asm",
+    "linuxdoom-1.10/sounds.[ch]",
+    # id's release-era notes, and the French strings.
+    "linuxdoom-1.10/ChangeLog",
+    "linuxdoom-1.10/README.*",
+    "linuxdoom-1.10/FILES*",
+    "linuxdoom-1.10/d_french.h",
+    "CVS/",
+    # Binary art and data.
+    "*.png",
+    "*.jpg",
+    "*.ico",
+    "*.ttf",
+]
+
+[default.extend-words]
+# Multiple Importance Sampling.
+mis = "mis"
+# Level of detail.
+lod = "lod"
+# id's own 1993 names.
+parm = "parm"
+parms = "parms"
+ststr = "ststr"
+vertexes = "vertexes"
+iy = "iy"
+defered = "defered"
+aprox = "aprox"
+# Local names: a pair of normals, "2nd", and the relief table's rows.
+pn = "pn"
+nd = "nd"
+shal = "shal"

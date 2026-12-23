@@ -1,0 +1,24 @@
+# Path prefixes the static-analysis run leaves out, one per line.
+
+# Third-party code, not patched here.
+linuxdoom-1.10/stb_image.h
+linuxdoom-1.10/stb_image_write.h
+linuxdoom-1.10/stb_truetype.h
+linuxdoom-1.10/lz4.c
+linuxdoom-1.10/lz4.h
+linuxdoom-1.10/lz4hc.c
+linuxdoom-1.10/lz4hc.h
+linuxdoom-1.10/bc7enc.cpp
+linuxdoom-1.10/bc7enc.h
+linuxdoom-1.10/frameledger.h
+
+# id's DOS-era helpers, which nothing builds.
+ipx/
+sersrc/
+sndserv/
+
+# Untracked downloads and local data.
+mingw-deps/
+wads/
+scratch/
+dev-shots/

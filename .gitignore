@@ -6,7 +6,7 @@
 *.a
 linuxdoom
 linuxxdoom
-doom
+/linuxdoom-1.10/doom
 /packaging/build/
 cmake-build-*/
 # DOOM Makefile object dirs (O=linux native, O=mingw Windows cross-build)
