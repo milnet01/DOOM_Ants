@@ -391,11 +391,15 @@ int main()
             }
             if (line.find("shadeN") != std::string::npos) {
                 // readSurface takes shadeN inout only to bend it; its body writes and never reads it.
+                // addFlashlight and addWorldLights are handed it and hold the four reads, so
+                // their parameter lists and calls are not reads themselves.
                 // The double spaces below match mesh.frag's alignment on purpose.
                 const bool def = line.find("shadeN  =") != std::string::npos
                               || line.find("vec3  shadeN") != std::string::npos
-                              || line.find("inout vec3 shadeN") != std::string::npos
-                              || line.find("readSurface(id,") != std::string::npos;
+                              || line.find("vec3 shadeN,") != std::string::npos
+                              || line.find("readSurface(id,") != std::string::npos
+                              || line.find("addFlashlight(albedo, shadeN,") != std::string::npos
+                              || line.find("addWorldLights(albedo, shadeN,") != std::string::npos;
                 if (def) continue;
                 shadeUses++;
                 if (line.find("facing") == std::string::npos && line.find("ndl") == std::string::npos
