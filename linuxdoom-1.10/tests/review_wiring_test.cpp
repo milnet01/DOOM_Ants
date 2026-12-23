@@ -20,8 +20,6 @@ static void doom_0672()
              "DOOM-0672: A_VileTarget spawns the fire at the target's y");
     body_has("p_enemy.c", "A_BrainExplode", "z=128*FRACUNIT+",
              "DOOM-0672: A_BrainExplode's base height is 128 map units, not 128/65536");
-    body_has("p_enemy.c", "A_PainShootSkull", "if(count>=20)return;",
-             "DOOM-0672: a pain elemental stops at 20 lost souls");
     body_has("p_enemy.c", "A_KeenDie", "line_tjunk={0};",
              "DOOM-0672: A_KeenDie's line is zeroed");
     body_has("p_enemy.c", "P_BossDeathSpecial", "line_tjunk={0};",
@@ -67,6 +65,14 @@ static void doom_0672()
              "DOOM-0522: line intercepts go through P_NewIntercept");
     body_has("p_maputl.c", "PIT_AddThingIntercepts", "in=P_NewIntercept(",
              "DOOM-0522: thing intercepts go through P_NewIntercept");
+}
+
+// DOOM-0802: the flags respawn_start_test clears by hand are cleared for real
+// before each map's things load.
+static void doom_0802()
+{
+    body_has("p_setup.c", "P_SetupLevel", "memset(playerstartplaced,0,sizeofplayerstartplaced);P_LoadThings(",
+             "DOOM-0802: a new map forgets which player starts were placed");
 }
 
 // DOOM-0673 (full-review batch 10): software-renderer and video-output fixes.
@@ -356,6 +362,7 @@ static void doom_0676()
 int main()
 {
     doom_0672();
+    doom_0802();
     doom_0673();
     doom_0674();
     doom_0675();

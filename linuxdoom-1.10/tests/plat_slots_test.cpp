@@ -131,8 +131,31 @@ static void check_overflow (plattype_e type, const char* name)
     check_eq_int (EV_DoPlat (&other, type, 24), 0, msg);
 }
 
+// A lift turned back by a crush waits a count of 0 at the bottom: the "and
+// change" types' wait. Play starts it up again; a demo keeps id's rule, which
+// counts past 0 and leaves it waiting.
+static void check_zero_wait (boolean demo)
+{
+    sector_t	sec = {};
+    plat_t	plat = {};
+    char	msg[200];
+
+    demoplayback = demo;
+    plat.sector = &sec;
+    plat.type = raiseAndChange;
+    plat.status = waiting;
+    plat.count = 0;
+    T_PlatRaise (&plat);
+    std::snprintf (msg, sizeof msg, "%s: a lift with a zero wait %s", demo ? "demo" : "play",
+		   demo ? "goes on waiting, as in 1997" : "starts up again");
+    check_eq_int (plat.status, demo ? waiting : up, msg);
+    demoplayback = false;
+}
+
 int main ()
 {
+    check_zero_wait (false);
+    check_zero_wait (true);
     check_overflow (downWaitUpStay, "downWaitUpStay");
     check_overflow (raiseToNearestAndChange, "raiseToNearestAndChange");
     check_overflow (perpetualRaise, "perpetualRaise");

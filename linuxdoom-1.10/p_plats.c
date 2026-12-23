@@ -116,8 +116,10 @@ void T_PlatRaise(plat_t* plat)
 	break;
 	
       case	waiting:
-	// <= 0, not == 0: the "and change" types enter waiting with count 0.
-	if (--plat->count <= 0)
+	// The "and change" types enter waiting with count 0, so play tests
+	// <= 0. A demo keeps id's == 0, which counts past it and leaves the
+	// lift waiting.
+	if (DEMO_KEEPS_1997_RULES ? !--plat->count : --plat->count <= 0)
 	{
 	    if (plat->sector->floorheight == plat->low)
 		plat->status = up;

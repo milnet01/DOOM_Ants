@@ -115,6 +115,7 @@ byte*		rejectmatrix;
 mapthing_t	deathmatchstarts[MAX_DM_STARTS];
 mapthing_t*	deathmatch_p;
 mapthing_t	playerstarts[MAXPLAYERS];
+boolean		playerstartplaced[MAXPLAYERS];
 // DOOM-0399: allocate one per-level array, refusing a count whose byte size
 // Z_Malloc's int parameter cannot hold. The product is computed in size_t and
 // does not overflow -- it is the CALL that truncates, returning a small block
@@ -196,6 +197,22 @@ static int P_WadIndex (int value, int count, const char* what)
     return value;
 }
 
+// A map's vertex, line, sidedef and seg numbers and counts are the format's 16
+// bits read unsigned, so a map can pass 32767 of each. Every index made from
+// one is still range-checked.
+static int P_MapNumber (short value)
+{
+    return (unsigned short) SHORT(value);
+}
+
+// A linedef's sidedef number, where 0xFFFF means "no side" (-1).
+static int P_SideNumber (short value)
+{
+    const int	n = P_MapNumber (value);
+
+    return n == 0xFFFF ? -1 : n;
+}
+
 //
 // P_LoadSegs
 //
@@ -217,12 +234,14 @@ void P_LoadSegs (int lump)
     li = segs;
     for (i=0 ; i<numsegs ; i++, li++, ml++)
     {
-	li->v1 = &vertexes[P_WadIndex (SHORT(ml->v1), numvertexes, "seg vertex")];
-	li->v2 = &vertexes[P_WadIndex (SHORT(ml->v2), numvertexes, "seg vertex")];
+	li->v1 = &vertexes[P_WadIndex (P_MapNumber (ml->v1), numvertexes,
+				       "seg vertex")];
+	li->v2 = &vertexes[P_WadIndex (P_MapNumber (ml->v2), numvertexes,
+				       "seg vertex")];
 
 	li->angle = (SHORT(ml->angle))<<16;
 	li->offset = (SHORT(ml->offset))<<16;
-	linedef = P_WadIndex (SHORT(ml->linedef), numlines, "seg linedef");
+	linedef = P_WadIndex (P_MapNumber (ml->linedef), numlines, "seg linedef");
 	ldef = &lines[linedef];
 	li->linedef = ldef;
 	// A seg's side selector is 0 or 1; any other value would read past
@@ -294,8 +313,8 @@ void P_LoadSubsectors (int lump)
     
     for (i=0 ; i<numsubsectors ; i++, ss++, ms++)
     {
-	ss->numlines = SHORT(ms->numsegs);
-	ss->firstline = SHORT(ms->firstseg);
+	ss->numlines = P_MapNumber (ms->numsegs);
+	ss->firstline = P_MapNumber (ms->firstseg);
     }
 	
     Z_Free (data);
@@ -504,9 +523,9 @@ void P_LoadLineDefs (int lump)
 	// DOOM-0254 completion: these two were the one pair of WAD-supplied indices
 	// the original hardening pass missed. P_LoadSegs already guards its vertex
 	// indices the same way (see above); a linedef's are no more trustworthy.
-	v1 = ld->v1 = &vertexes[P_WadIndex (SHORT(mld->v1), numvertexes,
+	v1 = ld->v1 = &vertexes[P_WadIndex (P_MapNumber (mld->v1), numvertexes,
 					    "linedef vertex")];
-	v2 = ld->v2 = &vertexes[P_WadIndex (SHORT(mld->v2), numvertexes,
+	v2 = ld->v2 = &vertexes[P_WadIndex (P_MapNumber (mld->v2), numvertexes,
 					    "linedef vertex")];
 	ld->dx = v2->x - v1->x;
 	ld->dy = v2->y - v1->y;
@@ -545,8 +564,8 @@ void P_LoadLineDefs (int lump)
 	    ld->bbox[BOXTOP] = v1->y;
 	}
 
-	ld->sidenum[0] = SHORT(mld->sidenum[0]);
-	ld->sidenum[1] = SHORT(mld->sidenum[1]);
+	ld->sidenum[0] = P_SideNumber (mld->sidenum[0]);
+	ld->sidenum[1] = P_SideNumber (mld->sidenum[1]);
 
 	// -1 means "no side"; anything else must name a real sidedef.
 	// DOOM-0422: the index is bounds-checked below, but -1 -- "no sidedef at
@@ -911,6 +930,8 @@ P_SetupLevel
 
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;
+    // playerstarts[] keeps the last map's entries: only the flags are cleared.
+    memset (playerstartplaced, 0, sizeof playerstartplaced);
     P_LoadThings (lumpnum+ML_THINGS);
     
     // if deathmatch, randomly spawn the active players

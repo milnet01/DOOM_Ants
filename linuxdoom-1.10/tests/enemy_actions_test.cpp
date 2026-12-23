@@ -226,8 +226,9 @@ static void build_wall (wall_e kind)
 }
 
 // A pain elemental at (20,64) facing +x; the soul's spot is 74.5 units on,
-// past the wall. Returns how many lost souls it spawned.
-static int souls_spat (bool demo, wall_e kind)
+// past the wall. Returns how many lost souls it spawned, with 'alive' on the
+// level already.
+static int souls_spat (bool demo, wall_e kind, int alive = 0)
 {
     mobj_t	pe = {};
     mobj_t	player = {};
@@ -235,7 +236,7 @@ static int souls_spat (bool demo, wall_e kind)
 
     build_wall (kind);
     set_mode (demo);
-    p_skullcount = 0;
+    p_skullcount = alive;
     pe.x = 20*FRACUNIT;
     pe.y = 64*FRACUNIT;
     pe.type = MT_PAIN;
@@ -358,6 +359,14 @@ int main ()
 		      say (demo, "C144: no soul spawns past a one-sided wall in play; a demo spawns it"));
 	check_eq_int (souls_spat (demo, NO_WALL), 1,
 		      say (demo, "C144: with no wall the soul spawns"));
+
+	// The lost soul limit
+	check_eq_int (souls_spat (demo, NO_WALL, 19), 1,
+		      say (demo, "a 20th lost soul spawns"));
+	check_eq_int (souls_spat (demo, NO_WALL, 20), demo ? 1 : 0,
+		      say (demo, "no 21st lost soul in play; a demo keeps id's 21st"));
+	check_eq_int (souls_spat (demo, NO_WALL, 21), 0,
+		      say (demo, "no 22nd lost soul"));
     }
 
     // P_SkullPathClear itself, which only normal play calls.

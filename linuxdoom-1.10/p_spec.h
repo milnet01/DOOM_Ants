@@ -467,7 +467,7 @@ EV_DoCeiling
   ceiling_e	type );
 
 void    T_MoveCeiling (ceiling_t* ceiling);
-boolean P_AddActiveCeiling(ceiling_t* c);	// false: no slot, c removed
+boolean P_AddActiveCeiling(ceiling_t* c);	// false: no slot, c removed (play only)
 void    P_RemoveActiveCeiling(ceiling_t* c);
 int	EV_CeilingCrushStop(line_t* line);
 void    P_ActivateInStasisCeiling(line_t* line);

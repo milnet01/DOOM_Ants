@@ -198,8 +198,9 @@ typedef struct line_s
     short	tag;
 
     // Visual appearance: SideDefs.
-    //  sidenum[1] will be -1 if one sided
-    short	sidenum[2];			
+    //  sidenum[1] will be -1 if one sided. int: a map's sidedef numbers
+    //  run past a short.
+    int		sidenum[2];
 
     // Neat. Another bounding box, for the extent
     //  of the LineDef.
@@ -233,8 +234,8 @@ typedef struct line_s
 typedef struct subsector_s
 {
     sector_t*	sector;
-    short	numlines;
-    short	firstline;
+    int		numlines;	// int: seg numbers run past a short
+    int		firstline;
     
 } subsector_t;
 

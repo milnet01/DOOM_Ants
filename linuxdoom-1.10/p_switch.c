@@ -232,8 +232,7 @@ P_ChangeSwitchTexture
     sd = &sides[line->sidenum[0]];
 
     // The exit switch (11) is one-shot, so its special is cleared just
-    // below; test it first. id tested after the clear, so the exit switch
-    // clicked like any other (DOOM-0730).
+    // below, so test for it first.
     sound = line->special == 11 ? sfx_swtchx : sfx_swtchn;
 
     if (!useAgain)

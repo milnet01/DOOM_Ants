@@ -716,6 +716,10 @@ void P_SpawnPlayer (mapthing_t* mthing)
 
     int			i;
 
+    // An entry no map has placed has type 0: it names no player.
+    if (mthing->type < 1 || mthing->type > MAXPLAYERS)
+	return;
+
     // not playing?
     if (!playeringame[mthing->type-1])
 	return;					
@@ -797,6 +801,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
     {
 	// save spots for respawning in network games
 	playerstarts[mthing->type-1] = *mthing;
+	playerstartplaced[mthing->type-1] = true;
 	if (!deathmatch)
 	    P_SpawnPlayer (mthing);
 
