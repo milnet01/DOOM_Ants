@@ -311,6 +311,10 @@ $(O)/%_test:	tests/%_test.cpp | $(O) $(ASSET_HDRS)
 # deleted from RB_HdPackParse reads past a table, which a plain build may not notice.
 $(O)/hd_pack_test:	TEST_CXXFLAGS += -fsanitize=address,undefined -fno-sanitize-recover=all
 
+# It includes p_setup.c, a C file that takes void* without a cast. -w silences
+# only that test's compile; the engine build still warns on p_setup.c.
+$(O)/big_map_index_test:	TEST_CXXFLAGS += -fpermissive -w
+
 # Build all tests (parallel-friendly: the binaries are prerequisites, so -j builds
 # them concurrently) then run every one, even after a failure, and list each failing
 # binary at the end; any failure fails the target. Each run is capped at TEST_TIMEOUT
