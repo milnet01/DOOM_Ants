@@ -362,6 +362,7 @@ layout(buffer_reference, scalar) readonly buffer Verts    { float v[]; };
 // Verts holds rb_vertex_t (r_mesh.h), VERT_FLOATS floats a vertex. The mesh is non-indexed,
 // so triangle p's vertex 0 starts at p * 3u * VERT_FLOATS. Field offsets in a vertex:
 const uint VERT_FLOATS = 18u;
+const uint VERT_POS    = 0u;    // x, y, z
 const uint VERT_NORMAL = 3u;    // nx, ny, nz
 const uint VERT_UV     = 6u;    // u, v in texels
 const uint VERT_TEX    = 8u;    // texnum (int bits)
@@ -369,7 +370,19 @@ const uint VERT_FLAGS  = 9u;    // RB_MESH_* bits (int bits)
 const uint VERT_LIGHT  = 10u;   // sector light, 0..1
 const uint VERT_SECTOR = 11u;   // a sprite or model's Thing subsector (int bits)
 
-// Vertex k (0..2) of the triangle starting at i0: its texel UV.
+// Vertex k (0..2) of the triangle starting at i0: its position, its normal, its texel UV.
+vec3 vertPos(Verts vb, uint i0, uint k)
+{
+    uint o = i0 + k * VERT_FLOATS + VERT_POS;
+    return vec3(vb.v[o], vb.v[o + 1u], vb.v[o + 2u]);
+}
+
+vec3 vertNormal(Verts vb, uint i0, uint k)
+{
+    uint o = i0 + k * VERT_FLOATS + VERT_NORMAL;
+    return vec3(vb.v[o], vb.v[o + 1u], vb.v[o + 2u]);
+}
+
 vec2 vertUV(Verts vb, uint i0, uint k)
 {
     uint o = i0 + k * VERT_FLOATS + VERT_UV;

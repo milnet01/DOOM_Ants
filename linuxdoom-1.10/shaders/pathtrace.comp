@@ -483,7 +483,7 @@ bool worldCandidateOpaque(rayQueryEXT rq)
     // (see mesh.frag for the E1M1 line-458 case this fixes).
     if (meshSidedefFace(flags))
     {
-        vec3 wn = vec3(pc.verts.v[i0 + 3u], pc.verts.v[i0 + 4u], pc.verts.v[i0 + 5u]);
+        vec3 wn = vertNormal(pc.verts, i0, 0u);
         if (dot(wn, rayQueryGetWorldRayDirectionEXT(rq)) > 0.0) return false;
     }
     if ((flags & FLAG_MASKED) == 0) return true;     // opaque wall/flat: commit
@@ -1594,8 +1594,7 @@ void main()
         {
             spectreT = rayQueryGetIntersectionTEXT(rq, true);
             const vec3 sp = origin + dir * spectreT;
-            const vec3 sn = normalize(vec3(pc.spriteVerts.v[si0 + 3u], pc.spriteVerts.v[si0 + 4u],
-                                           pc.spriteVerts.v[si0 + 5u]));
+            const vec3 sn = normalize(vertNormal(pc.spriteVerts, si0, 0u));
             const vec2 wave = vec2(dot(sp.xy, vec2(-sn.y, sn.x)), sp.z) * kSpectreWaveScale;
             origin = sp;
             dir = normalize(dir + kSpectreBend * (rippleNormal(sn, wave, rippleTime() * kSpectreWaveSpeed) - sn));
@@ -1627,7 +1626,7 @@ void main()
         // normal). Non-indexed soup, so vertex 0 of triangle p is at p*3.
         const int  prim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
         const uint i0   = uint(prim) * 3u * VERT_FLOATS;
-        vec3 n = vec3(vb.v[i0 + 3u], vb.v[i0 + 4u], vb.v[i0 + 5u]);
+        vec3 n = vertNormal(vb, i0, 0u);
         n = normalize(n);
         if (dot(n, dir) > 0.0) n = -n;             // face the viewer
 
@@ -1636,28 +1635,28 @@ void main()
         // surface's UVs VARY per vertex — sampling only vertex 0's UV for the whole
         // triangle (as the normal is shared) paints each face a single flat colour
         // (no texture). The rasteriser interpolates UVs for free; the tracer must do
-        // it explicitly from the hit barycentrics. 18 floats/vertex, UV at [6,7].
+        // it explicitly from the hit barycentrics.
         vec2 bc = rayQueryGetIntersectionBarycentricsEXT(rq, true);
-        vec2 uv0 = vec2(vb.v[i0 +  6u], vb.v[i0 +  7u]);
-        vec2 uv1 = vec2(vb.v[i0 + 24u], vb.v[i0 + 25u]);
-        vec2 uv2 = vec2(vb.v[i0 + 42u], vb.v[i0 + 43u]);
+        vec2 uv0 = vertUV(vb, i0, 0u);
+        vec2 uv1 = vertUV(vb, i0, 1u);
+        vec2 uv2 = vertUV(vb, i0, 2u);
         vec2 hitUV = (1.0 - bc.x - bc.y) * uv0 + bc.x * uv1 + bc.y * uv2;
 
         // DOOM-0539: a model is smooth, so its normal varies across the triangle as the
         // rasterised view's does. Not turned to face the viewer: a shell's edge would flip.
         if (isSprite && (floatBitsToInt(vb.v[i0 + VERT_FLAGS]) & FLAG_MODEL) != 0)
-            n = normalize((1.0 - bc.x - bc.y) * vec3(vb.v[i0 +  3u], vb.v[i0 +  4u], vb.v[i0 +  5u])
-                        +          bc.x        * vec3(vb.v[i0 + 21u], vb.v[i0 + 22u], vb.v[i0 + 23u])
-                        +          bc.y        * vec3(vb.v[i0 + 39u], vb.v[i0 + 40u], vb.v[i0 + 41u]));
+            n = normalize((1.0 - bc.x - bc.y) * vertNormal(vb, i0, 0u)
+                        +          bc.x        * vertNormal(vb, i0, 1u)
+                        +          bc.y        * vertNormal(vb, i0, 2u));
 
         // DOOM-0042 (Task 11): the hit triangle's three world-space vertex positions, for
-        // the normal-map tangent frame (dP/dU, dP/dV) built in hdTangentFrame. Positions
-        // are floats [0,1,2] of each 18-float vertex. Unused in the mode variants that never
+        // the normal-map tangent frame (dP/dU, dP/dV) built in hdTangentFrame. Unused in
+        // the mode variants that never
         // shade an HD normal (2/3/5) — `mode` is a spec constant, so each pipeline is
         // specialised at creation and the driver dead-strips the branches it can't reach.
-        vec3 p0 = vec3(vb.v[i0 +  0u], vb.v[i0 +  1u], vb.v[i0 +  2u]);
-        vec3 p1 = vec3(vb.v[i0 + 18u], vb.v[i0 + 19u], vb.v[i0 + 20u]);
-        vec3 p2 = vec3(vb.v[i0 + 36u], vb.v[i0 + 37u], vb.v[i0 + 38u]);
+        vec3 p0 = vertPos(vb, i0, 0u);
+        vec3 p1 = vertPos(vb, i0, 1u);
+        vec3 p2 = vertPos(vb, i0, 2u);
 
         if (mode == 2u)
         {
