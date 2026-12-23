@@ -33,26 +33,46 @@ static inline const char* iwad_base(const char* path)
     return base;
 }
 
-// Classify an IWAD path or bare filename into DOOM 1 / DOOM 2 / none by exact
-// (case-insensitive) basename match against the names IdentifyVersion recognises.
-// DOOM 2 family: doom2, doom2f (French), plutonia, tnt, freedoom2. DOOM 1 family:
-// doomu (retail/Ultimate), doom (registered), doom1 (shareware), freedoom1.
-// Anything else -> none. Freedoom is the free stand-in data (DOOM-0494).
+// Every IWAD the engine looks for and its family, in the order it looks: French
+// DOOM II, DOOM 2, Plutonia, TNT, then retail (doomu), registered and shareware
+// DOOM, then Freedoom, the free stand-in data, after id's own. IdentifyVersion
+// loads the first one present; the game-select chooser offers the first present
+// of each family. NULL-terminated. (static const in a header -> one private copy
+// per translation unit; the array is tiny.)
+typedef struct
+{
+    const char* name;
+    int         family;
+} iwad_name_t;
+
+static const iwad_name_t IWAD_CANDIDATES[] =
+{
+    { "doom2f.wad",    IWAD_DOOM2 },
+    { "doom2.wad",     IWAD_DOOM2 },
+    { "plutonia.wad",  IWAD_DOOM2 },
+    { "tnt.wad",       IWAD_DOOM2 },
+    { "doomu.wad",     IWAD_DOOM1 },
+    { "doom.wad",      IWAD_DOOM1 },
+    { "doom1.wad",     IWAD_DOOM1 },
+    { "freedoom2.wad", IWAD_DOOM2 },
+    { "freedoom1.wad", IWAD_DOOM1 },
+    { (const char*)0,  IWAD_NONE }
+};
+
+// The family of an IWAD path or bare filename, by exact (case-insensitive)
+// basename match against IWAD_CANDIDATES. Any other name -> none.
 static inline int D_IwadFamily(const char* path)
 {
     const char* base;
+    int         i;
 
     if (!path)
         return IWAD_NONE;
     base = iwad_base(path);
 
-    if (iwad_streqi(base, "doom2.wad") || iwad_streqi(base, "doom2f.wad")
-        || iwad_streqi(base, "plutonia.wad") || iwad_streqi(base, "tnt.wad")
-        || iwad_streqi(base, "freedoom2.wad"))
-        return IWAD_DOOM2;
-    if (iwad_streqi(base, "doomu.wad") || iwad_streqi(base, "doom.wad")
-        || iwad_streqi(base, "doom1.wad") || iwad_streqi(base, "freedoom1.wad"))
-        return IWAD_DOOM1;
+    for (i = 0; IWAD_CANDIDATES[i].name; i++)
+        if (iwad_streqi(base, IWAD_CANDIDATES[i].name))
+            return IWAD_CANDIDATES[i].family;
     return IWAD_NONE;
 }
 
@@ -62,27 +82,11 @@ static inline int D_IwadIsFrench(const char* path)
     return path && iwad_streqi(iwad_base(path), "doom2f.wad");
 }
 
-// Preference-ordered IWAD candidate basenames — within each family id's own data
-// first, best/most-complete first, then Freedoom: DOOM 1 retail (doomu, episode
-// 4) -> registered (doom) -> shareware (doom1) -> Freedoom; DOOM 2 English retail
-// -> French -> Plutonia -> TNT -> Freedoom. D_DetectIwads scans these in order
-// and takes the first present per family, so this list IS the
-// preference order; tests/game_select_test.cpp reuses it so the order is verified
-// against the real data. NULL-terminated. (static const in a header -> one private
-// copy per translation unit; the array is tiny.) d_iwad.c's IdentifyVersion keeps
-// its own search table of the same names; the test holds the two equal.
-static const char* const IWAD_CANDIDATES[] =
-{
-    "doomu.wad", "doom.wad", "doom1.wad", "freedoom1.wad",
-    "doom2.wad", "doom2f.wad", "plutonia.wad", "tnt.wad", "freedoom2.wad",
-    (const char*)0
-};
-
 // "Is this candidate basename actually installed?" — supplied by the caller so the
 // selection loop below stays free of I/O. `ctx` is passed through untouched.
 typedef int (*iwad_present_fn)(const char* name, void* ctx);
 
-// Walk IWAD_CANDIDATES in preference order and take the FIRST present member of
+// Walk IWAD_CANDIDATES in order and take the FIRST present member of
 // each family. Writes the winning candidate's index into *doom1 / *doom2, or -1
 // when that family has no installed member.
 //
@@ -97,15 +101,15 @@ static inline void iwad_select_reps(iwad_present_fn present, void* ctx,
     int i;
 
     *doom1 = *doom2 = -1;
-    for (i = 0; IWAD_CANDIDATES[i]; i++)
+    for (i = 0; IWAD_CANDIDATES[i].name; i++)
     {
-        int  fam  = D_IwadFamily(IWAD_CANDIDATES[i]);
+        int  fam  = IWAD_CANDIDATES[i].family;
         int* slot = (fam == IWAD_DOOM2) ? doom2
                   : (fam == IWAD_DOOM1) ? doom1 : (int*)0;
 
         if (!slot || *slot >= 0)        // unknown family, or family already found
             continue;
-        if (present(IWAD_CANDIDATES[i], ctx))
+        if (present(IWAD_CANDIDATES[i].name, ctx))
             *slot = i;
     }
 }
