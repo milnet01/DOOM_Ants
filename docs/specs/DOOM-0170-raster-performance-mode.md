@@ -112,20 +112,21 @@ buffer when `rtActive` is false:
 
 [every RT-off frame]
   Pass A  Key-light shadow map   depth-only render from the dominant light (the "key light") (§4.4)
-  Pass B  Main geometry pass     mesh.frag extended → THREE offscreen targets:
-                                   • DIRECT   (HDR): albedo × sector-light × dist
-                                              + Σ nearest point lights       (§4.1)
+  Pass B  Main geometry pass     mesh.frag extended → TWO offscreen targets:
+                                   • DIRECT   (HDR): Σ nearest point lights  (§4.1)
                                               + dominant light × Pass-A shadow (§4.4)
-                                   • INDIRECT (HDR): baked-probe bounce / ambient (§4.2)
+                                              + the whole shade of sprites and the weapon
+                                   • AMBIENT  (HDR): world albedo × sector-light × dist
+                                              + baked-probe bounce (§4.2)
                                    • NORMAL+SHINE (packed): view normal + shine bit (§4.6; planned, L3)
                                  (+ the existing depth attachment)
-                                 The direct/indirect split lets Pass E apply AO fully to
-                                 the indirect term and partly to the direct (§4.3).
+                                 The direct/ambient split lets Pass E apply AO fully to
+                                 the ambient term and partly to the direct (§4.3).
   Pass B′ Blob shadows           soft dark oval decals under things, composited into
-                                 DIRECT and INDIRECT before the screen passes read it (§4.5)
+                                 DIRECT and AMBIENT before the screen passes read it (§4.5)
   Pass C  SSAO (half-res)        from the depth in DIRECT's alpha → AO texture       (§4.3)
   Pass D  Scoped SSR (half-res)  shine-flagged texels ray-march depth/DIRECT        (§4.6)
-  Pass E  Composite → swapchain  AOd×DIRECT + AO×INDIRECT + shine·reflection, tonemap;
+  Pass E  Composite → swapchain  AOd×DIRECT + AO×AMBIENT + shine·reflection, tonemap;
                                  (AOd = mix(1, AO, AO_DIRECT_WEIGHT), §4.3)
                                  then the existing 2D overlay (HUD/menu) on top
 ```
@@ -137,10 +138,10 @@ as the raster path draws them today, DOOM-0008). Their silhouettes additionally 
 anchor, §4.5). No separate sprite pass is added.
 
 **Why offscreen targets are new.** Passes C–E read what Pass B wrote, so Pass B
-must render into off-screen images (a DIRECT and an INDIRECT HDR target + a
-normal/shine target, sharing the existing depth attachment) rather than straight to
+must render into off-screen images (a DIRECT and an AMBIENT HDR target, plus a
+planned normal/shine target, sharing the existing depth attachment) rather than straight to
 the swapchain; Pass E is the one that writes the swapchain image and hands it to the
-overlay. Splitting direct from indirect is what lets §4.3 darken ambient fully and direct
+overlay. Splitting direct from ambient is what lets §4.3 darken ambient fully and direct
 light only partly — a single combined colour target could not. This
 is the one structural change; each individual effect below is small.
 
@@ -313,13 +314,13 @@ resolution**. It rebuilds each pixel's view-space position from the forward dept
 Pass B packs into the DIRECT target's alpha, takes the normal from that position's
 screen-space derivatives, samples a hemisphere of `KERNEL` depth taps, and writes a
 single-channel AO factor. Pass E removes the noise with a 4-tap bilinear box blur
-as it reads the AO (`formulas/scene_recombine.glsl`). Pass E multiplies the **INDIRECT** target
+as it reads the AO (`formulas/scene_recombine.glsl`). Pass E multiplies the **AMBIENT** target
 (the §4.2 ambient/bounce term) by AO, and the DIRECT target by a partial AO,
 `mix(1, AO, AO_DIRECT_WEIGHT)` with the weight 0.5 (`formulas/scene_recombine.glsl`).
 The partial term makes contact shadows read on point-lit floors, where DIRECT
 dominates, while lamp beams, sprites and the weapon (pure DIRECT, AO near 1) stay
 bright. Amended 2026-12-12: this section first kept AO off DIRECT entirely, which
-left AO nearly invisible on DOOM's emitter-lit floors. This is exactly why Pass B keeps direct and indirect in separate targets
+left AO nearly invisible on DOOM's emitter-lit floors. This is exactly why Pass B keeps direct and ambient in separate targets
 (§3): AO on a single combined colour would be physically wrong. No per-light cost;
 cost is a fixed fraction of the frame.
 
@@ -344,7 +345,7 @@ direction/colour in its map data — deriving one is deferred; see §9 Q2.)
 
 Independent of the key light, each monster / barrel / dropped item gets a soft dark
 oval decal projected onto the floor beneath it (a cheap textured quad, built
-alongside the Pass-B billboard draw). It darkens the **DIRECT** and **INDIRECT** targets
+alongside the Pass-B billboard draw). It darkens the **DIRECT** and **AMBIENT** targets
 by the same alpha (`blob.frag`; the thing blocks light from every source) in
 **Pass B′** (§3), after
 the geometry pass and before the screen-space passes read it, so SSAO and SSR see a
@@ -353,7 +354,7 @@ Pass A is skipped), so nothing floats. Radius scales with the thing's size; the
 decal fades with the sector light so it never reads as a hard black spot.
 
 - **Blob and SSAO stack (§4.3).** Both darken the same contact patch: the blob
-  darkens both targets, AO darkens INDIRECT fully and DIRECT at `AO_DIRECT_WEIGHT`.
+  darkens both targets, AO darkens AMBIENT fully and DIRECT at `AO_DIRECT_WEIGHT`.
   Amended 2026-12-12: the first design kept them on different targets; darkening
   ambient only made blobs vanish on emitter-lit floors.
 
@@ -375,19 +376,19 @@ back to the probe/sky colour so edges never go black. All other surfaces are mat
 `g.probeBuf`/`g.triSsBuf` (§4.2), `g.subSecBuf` + the REJECT matrix (§4.1), the
 existing depth attachment, the `mesh.vert`/`mesh.frag` pipeline and material atlas.
 
-**New per-frame GPU resources:** a DIRECT and an INDIRECT HDR colour target + a
+**New per-frame GPU resources:** a DIRECT and an AMBIENT HDR colour target + a
 packed NORMAL+SHINE target for Pass B (planned, L3; RGBA16F: view-normal in rgb, shine flag in
 alpha); a 2048² depth shadow map (Pass A); half-res
 AO and SSR targets (Pass C/D). Full-res targets are sized to the render-scale
 resolution, half-res to half of it; all allocated once and resized with the
-swapchain. **Rough VRAM at 1080p (RGBA16F full-res):** DIRECT+INDIRECT ≈ 2×16 MB,
+swapchain. **Rough VRAM at 1080p (RGBA16F full-res):** DIRECT+AMBIENT ≈ 2×16 MB,
 NORMAL+SHINE ≈ 16 MB, shadow map (D32) ≈ 16 MB, half-res AO (R8) ≈ 1 MB + SSR
 (RGBA16F) ≈ 4 MB → **≈ 69 MB**, comfortably within the reference GPU's 8 GB. Plus one new per-frame SSBO: the
 per-subsector light list (§4.1), ≈ `numSubsectors × N × 32 B` (≈ 1 MB on a large map).
 
 **New shaders:** `shadow_depth.vert/.frag` (Pass A), `ssao.frag` (Pass C; its blur runs in Pass E),
 `ssr.comp` (Pass D), `composite.comp` or `.frag` (Pass E); `mesh.frag` extended
-(§4.1/4.2/4.4 shading + the three-target output). New descriptor bindings on the
+(§4.1/4.2/4.4 shading + the two-target output). New descriptor bindings on the
 raster set for the per-subsector light list, `probeBuf`, `subSec`, and the shadow map.
 
 **New per-vertex attribute:** flat subsector id (§4.2). **New per-material bit:**
