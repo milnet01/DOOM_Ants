@@ -98,6 +98,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_main.c,v 1.8 1997/02/0
 #include "d_ledger.h"
 #include "run_ledger.h"	// RL_Ext: the view_lag row (DOOM-0359)
 #include "bot_play.h"
+#include "range_limits.h"	// LevelTimerTics
 
 void D_DoomLoop (void);
 
@@ -1632,12 +1633,12 @@ static void D_ParseStartParms (void)
     p = D_ParmWithOperands ("-timer", 1);
     if (p && deathmatch)
     {
-	int     time;
-	time = atoi(myargv[p+1]);
-	printf("Levels will end after %d minute",time);
-	if (time>1)
-	    printf("s");
-	printf(".\n");
+	const int minutes = LevelTimerTics (strtol (myargv[p+1], NULL, 10), TICRATE)
+			  / (60 * TICRATE);
+	if (minutes)
+	    printf("Levels will end after %d minute%s.\n", minutes, minutes > 1 ? "s" : "");
+	else
+	    printf("-timer %s: no time limit.\n", myargv[p+1]);
     }
 
     p = M_CheckParm ("-avg");

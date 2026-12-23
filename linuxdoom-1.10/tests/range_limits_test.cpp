@@ -50,6 +50,8 @@ int main()
     check(LevelTimerTics(LONG_MAX, 35) > 0, "the longest time limit stays positive");
     check(LevelTimerTics(0, 35) == 0 && LevelTimerTics(-5, 35) == 0, "no minutes is no limit");
 
+    check((short)(MAXPICS - 1) == MAXPICS - 1, "the last allowed picture number fits a short");
+
     const std::string cmd = body("g_game.c", "G_BuildTiccmd");
     check(has(cmd, "ClampTicMove (forward)") && has(cmd, "ClampTicMove (side)"),
           "G_BuildTiccmd clamps both moves");
