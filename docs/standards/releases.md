@@ -79,6 +79,11 @@ set the GitHub release title: that is always `DOOM_Ants <ver>`, with the theme
 appended after an em dash. Without it the commit reads `<ver>: release` and the
 title is unsuffixed.
 
+Before a release, read Ubuntu's release table
+(<https://ubuntu.com/about/release-cycle>). The AppImage is built on the oldest
+Ubuntu LTS still in free standard support. When that has moved on, change
+`packaging/appimage-floor.sh` and README's glibc line together.
+
 In order, `release.sh`:
 
 1. runs `make test` as a gate — a failing test stops the release before anything
@@ -95,7 +100,8 @@ In order, `release.sh`:
    it built.
 
 Requirements: the mingw-w64 cross toolchain + staged libs (`mingw-deps/`), the
-AppImage toolchain (auto-fetched), `zip`, and an authenticated `gh`.
+AppImage toolchain (auto-fetched), podman or docker, `zip`, and an
+authenticated `gh`.
 
 > **A release can ship a binary that is not what you tagged, and almost nothing
 > catches it.** `release.sh` used to decide an artifact was already built by

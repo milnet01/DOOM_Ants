@@ -24,9 +24,10 @@ DOOM Ants includes none of them.
   `doom_ants.exe`, and run `doom_ants.exe`. Keep the other files beside it. It
   needs `vulkan-1.dll`, which comes with your graphics driver.
 - **Linux:** put your `.wad` in the same folder as the `.AppImage` file, mark
-  that file as executable (`chmod +x`), and run it. It needs a recent Linux
-  system, with glibc 2.43 or newer (`ldd --version` shows yours). On an older
-  one, [build it yourself](#building-from-source).
+  that file as executable (`chmod +x`), and run it. It needs a system with
+  glibc 2.35 or newer, which is Ubuntu 22.04 or anything of its age or later
+  (`ldd --version` shows yours). On an older one,
+  [build it yourself](#building-from-source).
 
 The game starts full screen; add `-windowed` for a window. A mouse and keyboard
 or a game controller both work. If it finds both DOOM and DOOM 2, it asks which

@@ -491,9 +491,12 @@ padstyle_t I_PadStyle(void)
       case SDL_CONTROLLER_TYPE_XBOX360:	return padstyle_xbox360;
       case SDL_CONTROLLER_TYPE_XBOXONE:	return padstyle_xboxone;
       case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+// The AppImage is built with an SDL that does not name the Joy-Cons.
+#if SDL_VERSION_ATLEAST(2, 24, 0)
       case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
       case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
       case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+#endif
 	return padstyle_nintendo;
       default:				return padstyle_neutral;
     }
