@@ -77,7 +77,8 @@ typedef void (*crispValFn)(int i, crispval_t* cv);
 #define MAXCRISPROWS	64
 
 // A crisp menu's item table and label table are both indexed by its row enum,
-// so each must hold exactly that enum's rows.
+// so each must hold exactly `rows` entries: the enum's count, and for the main
+// menu one more, for its Game Select row.
 #define ASSERT_MENU_TABLES(items, labels, rows) \
     _Static_assert (MENU_ROWS(items) == (rows) && MENU_ROWS(labels) == (rows), \
 		    #items " and " #labels " must each list " #rows " rows")
