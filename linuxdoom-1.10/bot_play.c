@@ -592,7 +592,7 @@ static angle_t BOT_Explore (const player_t* pl, ticcmd_t* cmd, double* move_rad,
 // ends where its demo does.
 static boolean BOT_RunOver (const player_t* pl)
 {
-    return !demoplayback && (pl->playerstate != PST_LIVE || tics_run > bot_tics);
+    return !demoplayback && (pl->playerstate != PST_LIVE || tics_run >= bot_tics);
 }
 
 // Each tic: fight what it can see, else fetch a pickup it can see, else go somewhere
@@ -618,10 +618,6 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
 	last_health = pl->health;
     }
 
-    // The tic count advances only while the player lives, so the report of a run that
-    // reached its length says bot_tics + 1.
-    if (pl->playerstate == PST_LIVE)
-	tics_run++;
     if (BOT_RunOver (pl))
     {
 	BOT_Report ("run");
@@ -629,6 +625,7 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
 	I_Quit ();		// with no recording, nothing else ends it
 	return;
     }
+    tics_run++;		// a tic played
 
     BOT_TrackRun (pl);
     BOT_Look (pl, &enemy, &item);

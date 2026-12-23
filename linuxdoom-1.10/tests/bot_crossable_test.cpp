@@ -332,10 +332,10 @@ int main ()
 	player_t	pl = {};
 
 	pl.playerstate = PST_LIVE;
-	tics_run = bot_tics;
+	tics_run = bot_tics - 1;
 	check (!BOT_RunOver (&pl), "a recording goes on up to its length");
-	tics_run = bot_tics + 1;
-	check (BOT_RunOver (&pl), "a recording ends past its length");
+	tics_run = bot_tics;
+	check (BOT_RunOver (&pl), "a recording ends at its length");
 	demoplayback = true;
 	check (!BOT_RunOver (&pl), "a replay plays its whole demo, however long");
 	demoplayback = false;
@@ -355,6 +355,11 @@ int main ()
 	quits = 0;
 	BOT_BuildTiccmd (&cmd);
 	check_eq_int (quits, 1, "a run with no recording quits when it is over");
+
+	players[0].playerstate = PST_LIVE;
+	tics_run = bot_tics;
+	BOT_BuildTiccmd (&cmd);
+	check_eq_int (tics_run, bot_tics, "the report counts the tics played, and no more");
     }
 
     return check_summary ("bot_crossable_test");
