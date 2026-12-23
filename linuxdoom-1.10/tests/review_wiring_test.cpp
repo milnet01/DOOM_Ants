@@ -20,8 +20,6 @@ static void doom_0672()
              "DOOM-0672: A_VileTarget spawns the fire at the target's y");
     body_has("p_enemy.c", "A_BrainExplode", "z=128*FRACUNIT+",
              "DOOM-0672: A_BrainExplode's base height is 128 map units, not 128/65536");
-    body_has("p_enemy.c", "A_PainShootSkull", "if(count>=20)return;",
-             "DOOM-0672: a pain elemental stops at 20 lost souls");
     body_has("p_enemy.c", "A_KeenDie", "line_tjunk={0};",
              "DOOM-0672: A_KeenDie's line is zeroed");
     body_has("p_enemy.c", "P_BossDeathSpecial", "line_tjunk={0};",

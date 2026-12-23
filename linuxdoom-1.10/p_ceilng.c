@@ -266,12 +266,14 @@ boolean P_AddActiveCeiling(ceiling_t* c)
 	}
     }
 
-    // DOOM-0398: no free slot. Falling off the end left the caller's sector
-    // owning a ceiling P_RemoveActiveCeiling can never find, so the sector
-    // was unusable for the rest of the level and its thinker ran forever.
-    // The sibling P_AddActivePlat I_Errors here, but how many ceilings a map
-    // opens at once is WAD data, and aborting the game on it is worse than
-    // declining the ceiling. Undo the registration EV_DoCeiling made instead.
+    // No free slot. A demo keeps id's 1997 rule: the ceiling moves although
+    // no slot tracks it, and the line counts as acted.
+    if (DEMO_KEEPS_1997_RULES)
+	return true;
+
+    // In play, an untracked ceiling would hold its sector for the rest of the
+    // level, so undo EV_DoCeiling's claim. How many ceilings a map opens at
+    // once is WAD data: declining one beats quitting the game.
     c->sector->specialdata = NULL;
     P_RemoveThinker (&c->thinker);
     return false;

@@ -30,6 +30,7 @@ rcsid[] __attribute__((used)) = "$Id: p_lights.c,v 1.5 1997/02/03 22:45:11 b1 Ex
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "doomstat.h"
 
 
 // State.
@@ -296,6 +297,10 @@ EV_LightTurnOn
 		}
 	    }
 	    sector-> lightlevel = level;
+	    // A demo keeps id's 1997 rule, which searched into bright itself:
+	    // this sector's level carries to the later tagged ones.
+	    if (DEMO_KEEPS_1997_RULES)
+		bright = level;
 	}
     }
 }

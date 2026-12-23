@@ -1750,8 +1750,9 @@ A_PainShootSkull
 #endif
 
     // if there are already 20 skulls on the level,
-    // don't spit another one.
-    if (count >= 20)
+    // don't spit another one. A demo keeps id's count > 20, which lets a
+    // 21st through.
+    if (count >= (DEMO_KEEPS_1997_RULES ? 21 : 20))
 	return;
 
 

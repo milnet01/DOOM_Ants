@@ -100,5 +100,15 @@ int main ()
     reset_map (2);
     check_eq_int (EV_DoCeiling (&line, lowerToFloor), 1, "both sectors moved: the line reports it acted");
 
+    // A demo keeps id's 1997 rule: the ceiling over the limit moves, untracked.
+    demoplayback = true;
+    reset_map (0);
+    check_eq_int (EV_DoCeiling (&line, lowerToFloor), 1,
+		  "demo, every slot taken: the line reports it acted");
+    check (mapsectors[0].specialdata != NULL && mapsectors[1].specialdata != NULL,
+	   "demo, every slot taken: both sectors are claimed");
+    check_eq_int (thinkers, 2, "demo, every slot taken: both thinkers run");
+    demoplayback = false;
+
     return check_summary ("ceiling_activate_test");
 }
