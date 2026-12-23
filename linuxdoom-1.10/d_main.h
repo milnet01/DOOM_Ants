@@ -26,6 +26,7 @@
 #define __D_MAIN__
 
 #include "d_event.h"
+#include "doomtype.h"
 
 #ifdef __GNUG__
 #pragma interface
@@ -66,6 +67,11 @@ void D_StartTitle (void);
 // DOOM-0060 game-select (see docs/specs/DOOM-0060-game-select.md).
 // Family codes (IWAD_DOOM1 / IWAD_DOOM2) come from iwad_detect.h.
 //
+// The IWAD, gamemode and gamemission; remembers the game and notes which are
+// installed. Call once at boot.
+void D_IdentifyGame (void);
+// Set when an IWAD flag named the game, which keeps the chooser hidden.
+extern boolean iwadFromFlag;
 void D_DetectIwads (void);              // scan for installed IWADs (call once at boot)
 int  D_BothGamesPresent (void);         // 1 iff a DOOM 1 and a DOOM 2 IWAD were found
 const char* D_IwadPathForFamily (int family);   // recorded path for IWAD_DOOM1/DOOM2

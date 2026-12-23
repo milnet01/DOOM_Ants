@@ -11,7 +11,7 @@
 //   3. argv[0] is never read as a flag.
 //   4. Every flag in D_TEST_RUN_FLAGS is one the engine reads with M_CheckParm
 //      (source scrape), so the list holds no dead names.
-//   5. d_main.c writes the remembered game only when D_IsTestRun is false
+//   5. d_iwad.c writes the remembered game only when D_IsTestRun is false
 //      (source scrape), so the function tested here is the one that decides.
 #include <regex>
 #include <string>
@@ -86,18 +86,18 @@ int main()
     }
 
     // 5. The write is guarded.
-    const std::string dmain = slurp(DOOM_TESTS_ROOT "/d_main.c");
+    const std::string iwad = slurp(DOOM_TESTS_ROOT "/d_iwad.c");
     // Every call, not one: count the calls (the definition excluded) and the guarded ones.
-    const int calls = scrape_count(dmain, std::regex("\\bD_WriteLastGame\\s*\\("))
-                    - scrape_count(dmain, std::regex("\\bvoid\\s+D_WriteLastGame\\s*\\("));
-    const int guarded = scrape_count(dmain, std::regex(
+    const int calls = scrape_count(iwad, std::regex("\\bD_WriteLastGame\\s*\\("))
+                    - scrape_count(iwad, std::regex("\\bvoid\\s+D_WriteLastGame\\s*\\("));
+    const int guarded = scrape_count(iwad, std::regex(
         "!\\s*D_IsTestRun\\s*\\(\\s*myargc\\s*,\\s*myargv\\s*\\)\\s*\\)\\s*D_WriteLastGame\\s*\\("));
-    check(calls >= 1, "d_main.c calls D_WriteLastGame");
-    check_eq_int(guarded, calls, "d_main.c skips every D_WriteLastGame call on a test run");
+    check(calls >= 1, "d_iwad.c calls D_WriteLastGame");
+    check_eq_int(guarded, calls, "d_iwad.c skips every D_WriteLastGame call on a test run");
 
     // 6. What is written: the resolved absolute path alone, the line D_ReadLastGame reads.
     std::string body;
-    check(scrape_body_of(dmain, "D_WriteLastGame", &body)
+    check(scrape_body_of(iwad, "D_WriteLastGame", &body)
               && std::regex_search(body, std::regex("fprintf\\s*\\(\\s*f\\s*,\\s*\"%s\\\\n\"\\s*,\\s*abspath\\s*\\)"))
               && body.find("iwadpath)") == std::string::npos,
           "D_WriteLastGame writes the absolute path and nothing else");

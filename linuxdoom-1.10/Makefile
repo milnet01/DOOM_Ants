@@ -141,6 +141,7 @@ OBJS=				\
 		$(O)/f_finale.o		\
 		$(O)/f_wipe.o 		\
 		$(O)/d_main.o			\
+		$(O)/d_iwad.o			\
 		$(O)/d_ledger.o		\
 		$(O)/bot_play.o		\
 		$(O)/run_ledger.o		\

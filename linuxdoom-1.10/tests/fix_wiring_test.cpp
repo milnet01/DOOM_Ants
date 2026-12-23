@@ -297,11 +297,11 @@ int main()
         // resolve from another working directory and the launch fell back to a
         // different game.
         {
-            const std::string dm = scrape_strip_code(slurp("d_main.c"));
-            if (get_body("d_main.c", dm, "D_WriteLastGame", &b))
+            const std::string dm = scrape_strip_code(slurp("d_iwad.c"));
+            if (get_body("d_iwad.c", dm, "D_WriteLastGame", &b))
                 check(scrape_call_pos(b, "D_AbsolutePath") != std::string::npos,
                       "DOOM-0280: D_WriteLastGame calls D_AbsolutePath");
-            if (get_body("d_main.c", dm, "D_AbsolutePath", &b))
+            if (get_body("d_iwad.c", dm, "D_AbsolutePath", &b))
             {
                 check(whole_tok(b, "realpath") != std::string::npos,
                       "DOOM-0280: D_AbsolutePath uses realpath (POSIX)");

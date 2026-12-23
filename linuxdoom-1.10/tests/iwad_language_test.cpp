@@ -26,7 +26,7 @@ int main()
     check_eq_int(D_IwadFamily("/x/doom2f.wad"), IWAD_DOOM2, "doom2f.wad is still DOOM 2");
     check_eq_int(D_IwadFamily("C:\\x\\DOOM.WAD"), IWAD_DOOM1, "DOOM.WAD is still DOOM 1");
 
-    const std::string src = scrape_strip_code(scrape_read(DOOM_TESTS_ROOT "/d_main.c"));
+    const std::string src = scrape_strip_code(scrape_read(DOOM_TESTS_ROOT "/d_iwad.c"));
     std::string body;
     if (scrape_body_of(src, "IdentifyVersion", &body))
     {
@@ -41,14 +41,14 @@ int main()
               "IdentifyVersion sets the language only through D_SetLanguageFromIwad");
     }
     else
-        check(false, "d_main.c defines IdentifyVersion");
+        check(false, "d_iwad.c defines IdentifyVersion");
 
     std::string helper;
     if (scrape_body_of(src, "D_SetLanguageFromIwad", &helper))
         check(helper.find("D_IwadIsFrench") != std::string::npos && helper.find("french") != std::string::npos,
               "D_SetLanguageFromIwad sets French from D_IwadIsFrench");
     else
-        check(false, "d_main.c defines D_SetLanguageFromIwad");
+        check(false, "d_iwad.c defines D_SetLanguageFromIwad");
 
     return check_summary("iwad_language_test");
 }
