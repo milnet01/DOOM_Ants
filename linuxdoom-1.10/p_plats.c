@@ -167,7 +167,7 @@ EV_DoPlat
     switch(type)
     {
       case perpetualRaise:
-	P_ActivateInStasis(line->tag);
+	P_ActivatePlatsInStasis(line->tag);
 	break;
 	
       default:
@@ -262,7 +262,7 @@ EV_DoPlat
 
 
 
-void P_ActivateInStasis(int tag)
+void P_ActivatePlatsInStasis(int tag)
 {
     int		i;
 	
@@ -289,7 +289,7 @@ void EV_StopPlat(line_t* line)
 	    (activeplats[j])->oldstatus = (activeplats[j])->status;
 	    (activeplats[j])->status = in_stasis;
 	    // Frozen the way EV_CeilingCrushStop freezes a ceiling: a NULL
-	    // function, kept in activeplats for P_ActivateInStasis.
+	    // function, kept in activeplats for P_ActivatePlatsInStasis.
 	    (activeplats[j])->thinker.function.acv = (actionf_v)NULL;
 	}
 }
