@@ -679,16 +679,15 @@ void D_QuitNetGame (void)
 //
 // TryRunTics
 //
-int	frameon;
-int	frameskip[4];
-int	oldnettics;
-
 void TryRunTics (void)
 {
     int		i;
     int		lowtic;
     int		entertic;
     static int	oldentertics;
+    static int	frameon;
+    static int	frameskip[4];	// was this machine ahead, last four frames
+    static int	oldnettics;
     int		realtics;
     int		availabletics;
     int		counts;
