@@ -736,7 +736,7 @@ void HU_Ticker(void)
 	    message_forced = 0;
 	}
 
-    } // else message_on = false;
+    }
 
     // check for incoming chat characters
     if (netgame)
