@@ -537,16 +537,16 @@ void R_InitTextureMapping (void)
 //
 // R_DimmedColormap
 // The colormap for light level lightnum: the level's starting map, less the
-// dimming maps that nearness brightens it by, kept inside the NUMCOLORMAPS
-// table.
+// brighten maps that nearness takes off it, kept inside the NUMCOLORMAPS
+// table. A lower map is brighter.
 //
 #define DISTMAP		2
 
-static lighttable_t* R_DimmedColormap (int lightnum, int dimming)
+static lighttable_t* R_DimmedColormap (int lightnum, int brighten)
 {
     int		level;
 
-    level = ((LIGHTLEVELS-1-lightnum)*2)*NUMCOLORMAPS/LIGHTLEVELS - dimming;
+    level = ((LIGHTLEVELS-1-lightnum)*2)*NUMCOLORMAPS/LIGHTLEVELS - brighten;
 
     if (level < 0)
 	level = 0;

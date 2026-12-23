@@ -238,10 +238,10 @@ R_DrawWallTier
 //
 // The clip arrays bound what farther walls may still draw in a column:
 // ceilingclip[x] is the last row closed from the top, floorclip[x] the first
-// row closed from the bottom. A tier that draws closes its own rows; an
-// edge with no visible tier closes only up to the wall's end (yl-1, yh+1),
-// and only if this wall marks that plane. Unmarked, the same plane carries
-// on behind, so the column stays open.
+// row closed from the bottom. A tier that draws closes its own rows. A
+// textured edge with no visible row closes up to the wall's end (yl-1, yh+1).
+// An edge with no texture does so only if this wall marks that plane;
+// unmarked, the column stays open.
 //
 void R_RenderSegLoop (void)
 {
@@ -595,7 +595,8 @@ static void R_SetTwoSidedTextures (void)
 
 	if (linedef->flags & ML_DONTPEGBOTTOM )
 	{
-	    // texture runs down from the front ceiling, in line with the wall beside it
+	    // texture runs down from the front ceiling (the back one between
+	    // two skies), in line with the wall beside it
 	    rw_bottomtexturemid = worldtop;
 	}
 	else	// top of texture at the top of the step
