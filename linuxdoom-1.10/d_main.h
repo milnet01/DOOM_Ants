@@ -70,7 +70,7 @@ void D_StartTitle (void);
 // The IWAD, gamemode and gamemission; remembers the game and notes which are
 // installed. Call once at boot.
 void D_IdentifyGame (void);
-// Set when an IWAD flag named the game, which keeps the chooser hidden.
+// Set when an IWAD flag is given, even -iwad with no name; keeps the chooser hidden.
 extern boolean iwadFromFlag;
 void D_DetectIwads (void);              // scan for installed IWADs (call once at boot)
 int  D_BothGamesPresent (void);         // 1 iff a DOOM 1 and a DOOM 2 IWAD were found
