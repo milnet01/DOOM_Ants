@@ -149,15 +149,16 @@ void I_SetChannels()
 // above -- I_InitMusic opens that one device for both. A second device for music
 // went near-silent on Windows, which is why CLAUDE.md forbids that shape by name;
 // do not reintroduce it. MUS
-// lumps are converted to MIDI in memory (mus2mid) and rendered by SDL2_mixer
-// through FluidSynth + a General-MIDI soundfont. Music is non-essential: any
+// lumps are converted to MIDI in memory (mus2mid) and rendered by SDL2_mixer:
+// through FluidSynth and a General-MIDI soundfont on Linux, and through Windows'
+// own MIDI synth there, whose DLL has no FluidSynth. Music is non-essential: any
 // failure logs a warning, disables music, and lets the game run with effects
 // only. See docs/specs/DOOM-0016-music.md -- its two-device approach is
 // superseded by DOOM-0047, and the amendment at that spec's head says so.
 //
 
 // Default General-MIDI soundfont (openSUSE path); overridable via
-// $DOOM_SOUNDFONT for other distros and the future Windows build (DOOM-0006).
+// $DOOM_SOUNDFONT for other distros.
 #define DEFAULT_SOUNDFONT "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 
 // DOOM only ever has one song registered at a time, but a tiny table keeps
