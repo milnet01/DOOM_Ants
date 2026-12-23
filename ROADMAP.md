@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=843 -->
+<!-- ants-roadmap-id-high-water: DOOM=844 -->
 
 # Roadmap
 
@@ -15386,6 +15386,20 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 2.
+
+- 📋 [DOOM-0844] **Stop a golden-image run from saving its test settings, and show the true render size.**
+  Review of r_vulkan.cpp's frame code; re-check each first.
+  1. Closing the window during -shotverify or -shotcompare saves the pinned
+     test settings over the player's config. Set M_NoSaveDefaults there.
+  2. The Render Scale row shows a size the traced view is not drawn at when
+     its upscaler is off: it is then drawn at the full size.
+  3. Developer only: SvgfDumpFree leaves its pending flag set, so a renderer
+     switch during -svgfdump crashes.
+  4. Frame timings ignore the GPU counter's valid bits, so one can wrap.
+  **Layman:** The Render Scale setting can show the wrong size, and closing a test run early could change your settings.
+  Kind: fix.
+  Source: code review since 2026-12-17, run 2026-12-23.
+  Priority: 3.
 
 ## 0.9.0 — What a player meets is correct
 
