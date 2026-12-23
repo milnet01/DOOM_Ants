@@ -274,7 +274,6 @@ static anim_t *anims[NUMEPISODES] =
 //
 // Locally used stuff.
 //
-#define FB 0
 
 
 // States for single-player
@@ -405,13 +404,13 @@ void WI_drawLF(void)
 
     // draw <LevelName> 
     V_DrawPatch((ORIGWIDTH - SHORT(lnames[wbs->last]->width))/2,
-		y, FB, lnames[wbs->last]);
+		y, SCREEN_FG, lnames[wbs->last]);
 
     // draw "Finished!"
     y += (5*SHORT(lnames[wbs->last]->height))/4;
 
     V_DrawPatch((ORIGWIDTH - SHORT(finished->width))/2,
-		y, FB, finished);
+		y, SCREEN_FG, finished);
 }
 
 
@@ -423,13 +422,13 @@ void WI_drawEL(void)
 
     // draw "Entering"
     V_DrawPatch((ORIGWIDTH - SHORT(entering->width))/2,
-		y, FB, entering);
+		y, SCREEN_FG, entering);
 
     // draw level
     y += (5*SHORT(lnames[wbs->next]->height))/4;
 
     V_DrawPatch((ORIGWIDTH - SHORT(lnames[wbs->next]->width))/2,
-		y, FB, lnames[wbs->next]);
+		y, SCREEN_FG, lnames[wbs->next]);
 
 }
 
@@ -471,7 +470,7 @@ WI_drawOnLnode
     if (fits && i<nc)
     {
 	V_DrawPatch(lnodes[wbs->epsd][n].x, lnodes[wbs->epsd][n].y,
-		    FB, c[i]);
+		    SCREEN_FG, c[i]);
     }
     else
     {
@@ -577,7 +576,7 @@ void WI_drawAnimatedBack(void)
 	a = &anims[wbs->epsd][i];
 
 	if (a->ctr >= 0)
-	    V_DrawPatch(a->loc.x, a->loc.y, FB, a->p[a->ctr]);
+	    V_DrawPatch(a->loc.x, a->loc.y, SCREEN_FG, a->p[a->ctr]);
     }
 
 }
@@ -634,13 +633,13 @@ WI_drawNum
     while (digits--)
     {
 	x -= fontwidth;
-	V_DrawPatch(x, y, FB, num[ n % 10 ]);
+	V_DrawPatch(x, y, SCREEN_FG, num[ n % 10 ]);
 	n /= 10;
     }
 
     // draw a minus sign if necessary
     if (neg)
-	V_DrawPatch(x-=8, y, FB, wiminus);
+	V_DrawPatch(x-=8, y, SCREEN_FG, wiminus);
 
     return x;
 
@@ -655,7 +654,7 @@ WI_drawPercent
     if (value < 0)
 	return;
 
-    V_DrawPatch(x, y, FB, percent);
+    V_DrawPatch(x, y, SCREEN_FG, percent);
     WI_drawNum(x, y, value, -1);
 }
 
@@ -692,14 +691,14 @@ WI_drawTime
 
 	    // draw
 	    if (div==60 || t / div)
-		V_DrawPatch(x, y, FB, colon);
+		V_DrawPatch(x, y, SCREEN_FG, colon);
 	    
 	} while (t / div);
     }
     else
     {
 	// "sucks"
-	V_DrawPatch(x - SHORT(sucks->width), y, FB, sucks); 
+	V_DrawPatch(x - SHORT(sucks->width), y, SCREEN_FG, sucks); 
     }
 }
 
@@ -963,10 +962,10 @@ void WI_updateDeathmatchStats(void)
 // over it for the console player.
 static void WI_drawDMLabel(int x, int y, int i, patch_t* mark)
 {
-    V_DrawPatch(x-SHORT(p[i]->width)/2, y, FB, p[i]);
+    V_DrawPatch(x-SHORT(p[i]->width)/2, y, SCREEN_FG, p[i]);
 
     if (i == me)
-	V_DrawPatch(x-SHORT(p[i]->width)/2, y, FB, mark);
+	V_DrawPatch(x-SHORT(p[i]->width)/2, y, SCREEN_FG, mark);
 }
 
 void WI_drawDeathmatchStats(void)
@@ -989,11 +988,11 @@ void WI_drawDeathmatchStats(void)
     // draw stat titles (top line)
     V_DrawPatch(DM_TOTALSX-SHORT(total->width)/2,
 		DM_MATRIXY-WI_SPACINGY+10,
-		FB,
+		SCREEN_FG,
 		total);
     
-    V_DrawPatch(DM_KILLERSX, DM_KILLERSY, FB, killers);
-    V_DrawPatch(DM_VICTIMSX, DM_VICTIMSY, FB, victims);
+    V_DrawPatch(DM_KILLERSX, DM_KILLERSY, SCREEN_FG, killers);
+    V_DrawPatch(DM_VICTIMSX, DM_VICTIMSY, SCREEN_FG, victims);
 
     // draw P?
     x = DM_MATRIXX + DM_SPACINGX;
@@ -1009,9 +1008,9 @@ void WI_drawDeathmatchStats(void)
 	else
 	{
 	    // V_DrawPatch(x-SHORT(bp[i]->width)/2,
-	    //   DM_MATRIXY - WI_SPACINGY, FB, bp[i]);
+	    //   DM_MATRIXY - WI_SPACINGY, SCREEN_FG, bp[i]);
 	    // V_DrawPatch(DM_MATRIXX-SHORT(bp[i]->width)/2,
-	    //   y, FB, bp[i]);
+	    //   y, SCREEN_FG, bp[i]);
 	}
 	x += DM_SPACINGX;
 	y += WI_SPACINGY;
@@ -1201,17 +1200,17 @@ void WI_drawNetgameStats(void)
 
     // draw stat titles (top line)
     V_DrawPatch(statsx+NG_SPACINGX-SHORT(kills->width),
-		NG_STATSY, FB, kills);
+		NG_STATSY, SCREEN_FG, kills);
 
     V_DrawPatch(statsx+2*NG_SPACINGX-SHORT(items->width),
-		NG_STATSY, FB, items);
+		NG_STATSY, SCREEN_FG, items);
 
     V_DrawPatch(statsx+3*NG_SPACINGX-SHORT(secret->width),
-		NG_STATSY, FB, secret);
+		NG_STATSY, SCREEN_FG, secret);
     
     if (dofrags)
 	V_DrawPatch(statsx+4*NG_SPACINGX-SHORT(frags->width),
-		    NG_STATSY, FB, frags);
+		    NG_STATSY, SCREEN_FG, frags);
 
     // draw stats
     y = NG_STATSY + SHORT(kills->height);
@@ -1222,10 +1221,10 @@ void WI_drawNetgameStats(void)
 	    continue;
 
 	x = statsx;
-	V_DrawPatch(x-SHORT(p[i]->width), y, FB, p[i]);
+	V_DrawPatch(x-SHORT(p[i]->width), y, SCREEN_FG, p[i]);
 
 	if (i == me)
-	    V_DrawPatch(x-SHORT(p[i]->width), y, FB, star);
+	    V_DrawPatch(x-SHORT(p[i]->width), y, SCREEN_FG, star);
 
 	x += NG_SPACINGX;
 	WI_drawPercent(x-pwidth, y+10, cnt_kills[i]);	x += NG_SPACINGX;
@@ -1346,22 +1345,22 @@ void WI_drawStats(void)
     
     WI_drawLF();
 
-    V_DrawPatch(SP_STATSX, SP_STATSY, FB, kills);
+    V_DrawPatch(SP_STATSX, SP_STATSY, SCREEN_FG, kills);
     WI_drawPercent(ORIGWIDTH - SP_STATSX, SP_STATSY, cnt_kills[0]);
 
-    V_DrawPatch(SP_STATSX, SP_STATSY+lh, FB, items);
+    V_DrawPatch(SP_STATSX, SP_STATSY+lh, SCREEN_FG, items);
     WI_drawPercent(ORIGWIDTH - SP_STATSX, SP_STATSY+lh, cnt_items[0]);
 
-    V_DrawPatch(SP_STATSX, SP_STATSY+2*lh, FB, sp_secret);
+    V_DrawPatch(SP_STATSX, SP_STATSY+2*lh, SCREEN_FG, sp_secret);
     WI_drawPercent(ORIGWIDTH - SP_STATSX, SP_STATSY+2*lh, cnt_secret[0]);
 
-    V_DrawPatch(SP_TIMEX, SP_TIMEY, FB, timelabel);
+    V_DrawPatch(SP_TIMEX, SP_TIMEY, SCREEN_FG, timelabel);
     WI_drawTime(ORIGWIDTH/2 - SP_TIMEX, SP_TIMEY, cnt_time);
 
     // Episode 4 shows no par time.
     if (wbs->epsd < 3)
     {
-	V_DrawPatch(ORIGWIDTH/2 + SP_TIMEX, SP_TIMEY, FB, par);
+	V_DrawPatch(ORIGWIDTH/2 + SP_TIMEX, SP_TIMEY, SCREEN_FG, par);
 	WI_drawTime(ORIGWIDTH - SP_TIMEX, SP_TIMEY, cnt_par);
     }
 
