@@ -65,7 +65,7 @@ standard) as a correctness guard.
 
 ## When you find a hole
 
-1. **Roadmap it** as `Kind: security` (or `audit-fix`) so it is tracked, even if
+1. **Roadmap it** as `Kind: security` so it is tracked, even if
    you fix it immediately.
 2. **Add a regression test** proving the crafted input is now rejected, not
    read out of bounds (see the testing standard).
