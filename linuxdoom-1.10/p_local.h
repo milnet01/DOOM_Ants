@@ -112,6 +112,14 @@ void	P_PlayerThink (player_t* player);
 //
 // P_MOBJ
 //
+// A map thing's facing, in degrees, as an engine angle: the eighth of a circle
+// it falls in, rounded toward zero. Signed on purpose: G_CheckSpot shifts the
+// result arithmetically, so angle_t here would change where its fog appears.
+static inline int P_MapThingAngle (short degrees)
+{
+    return ANG45 * (degrees/45);
+}
+
 #define ONFLOORZ		MININT
 #define ONCEILINGZ		MAXINT
 
