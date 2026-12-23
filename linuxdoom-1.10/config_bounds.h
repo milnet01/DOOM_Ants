@@ -11,9 +11,9 @@
 //      settings that are used as array indices.
 //
 //   2. The value parsed but is out of range. DOOM-0254 clamped four of these;
-//      DOOM-0383 is the rest of the table. Ten key_* settings index
-//      gamekeydown[NUMKEYS] every tic, mouseb_*/joyb_* index four- and
-//      five-entry arrays, and the two volumes reach an I_Error that refuses to
+//      DOOM-0383 is the rest of the table. The key_* settings index
+//      gamekeydown[NUMKEYS] every tic (controls.c checks those), mouseb_* index
+//      a four-entry array, and the two volumes reach an I_Error that refuses to
 //      start the game -- which is unrecoverable from a text file, because the
 //      menu is how you would have fixed it.
 //

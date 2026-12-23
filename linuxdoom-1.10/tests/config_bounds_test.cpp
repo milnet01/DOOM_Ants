@@ -7,9 +7,9 @@
 //   return into an uninitialised `parm`, so a malformed line kept the previous
 //   line's number, or stack garbage on the first line of the file.
 //
-//   ConfigClamp -- is the value in range? The key_* settings index
-//   gamekeydown[NUMKEYS] every tic, mouseb_*/joyb_* index small arrays, and the
-//   volumes reach an I_Error that refuses to start the game.
+//   ConfigClamp -- is the value in range? mouseb_* index a small array, and the
+//   volumes reach an I_Error that refuses to start the game. The key_* and pad_*
+//   settings are checked by controls.c, and tested in controls_test.cpp.
 //
 //   ConfigUnquote -- strips the quotes off a string value.
 //
@@ -84,7 +84,7 @@ int main()
     check_eq_int(ConfigClamp(999, 0, 15, 15), 15,
                  "the value that would have refused to launch falls back");
 
-    // Keys: 0..NUMKEYS-1, since they index gamekeydown[NUMKEYS].
+    // A range as wide as the key codes.
     const int kMaxKey = 255;
     check_eq_int(ConfigClamp(0, 0, kMaxKey, 0x1d), 0, "key 0 is a legal index");
     check_eq_int(ConfigClamp(kMaxKey, 0, kMaxKey, 0x1d), kMaxKey,
@@ -94,8 +94,8 @@ int main()
     check_eq_int(ConfigClamp(-1, 0, kMaxKey, 0x1d), 0x1d,
                  "a negative key index falls back");
 
-    // Mouse and joystick buttons: the arrays are deliberately offset by one so
-    // that -1 is legal, so the low bound is -1 and NOT 0.
+    // Mouse buttons: the array is deliberately offset by one so that -1 is
+    // legal, so the low bound is -1 and NOT 0.
     check_eq_int(ConfigClamp(-1, -1, 2, 0), -1,
                  "-1 is a legal mouse button -- it means unbound");
     check_eq_int(ConfigClamp(2, -1, 2, 0), 2, "the last mouse button is legal");
@@ -103,8 +103,6 @@ int main()
                  "one past the mouse array falls back");
     check_eq_int(ConfigClamp(-2, -1, 2, 0), 0,
                  "one below the offset falls back");
-    check_eq_int(ConfigClamp(3, -1, 3, 0), 3,
-                 "the joystick array is one longer, so 3 is legal there");
 
     // ---- The ranges m_misc.c passes ----
     //
@@ -136,13 +134,7 @@ int main()
         }
         const struct { const char* setting; const char* lohi; } want[] = {
             { "snd_SfxVolume", "0,15" }, { "snd_MusicVolume", "0,15" },
-            { "key_right", "0,NUMKEYS-1" }, { "key_left", "0,NUMKEYS-1" },
-            { "key_up", "0,NUMKEYS-1" }, { "key_down", "0,NUMKEYS-1" },
-            { "key_strafeleft", "0,NUMKEYS-1" }, { "key_straferight", "0,NUMKEYS-1" },
-            { "key_fire", "0,NUMKEYS-1" }, { "key_use", "0,NUMKEYS-1" },
-            { "key_strafe", "0,NUMKEYS-1" }, { "key_speed", "0,NUMKEYS-1" },
             { "mousebfire", "-1,2" }, { "mousebstrafe", "-1,2" }, { "mousebforward", "-1,2" },
-            { "joybfire", "-1,3" }, { "joybstrafe", "-1,3" }, { "joybuse", "-1,3" }, { "joybspeed", "-1,3" },
             // The menu-stepped settings, each to the range its menu row and its
             // reader use.
             { "showMessages", "0,1" },

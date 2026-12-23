@@ -46,6 +46,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: am_map.c,v 1.4 1997/02/0
 #include "dstrings.h"
 
 #include "am_map.h"
+#include "controls.h"
 #include "am_geom.h"
 
 
@@ -93,8 +94,6 @@ static const char rcsid[] __attribute__((used)) = "$Id: am_map.c,v 1.4 1997/02/0
 #define AM_PANLEFTKEY	KEY_LEFTARROW
 #define AM_ZOOMINKEY	'='
 #define AM_ZOOMOUTKEY	'-'
-#define AM_STARTKEY	KEY_TAB
-#define AM_ENDKEY	KEY_TAB
 #define AM_GOBIGKEY	'0'
 #define AM_FOLLOWKEY	'f'
 #define AM_GRIDKEY	'g'
@@ -589,6 +588,13 @@ void AM_zoomFullyIn(void)
 }
 
 
+// The map's own letters. An action that holds one wins it, but for the flashlight's.
+static boolean AM_IsLetter (int key)
+{
+    return key == AM_GOBIGKEY || key == AM_FOLLOWKEY || key == AM_GRIDKEY
+	|| key == AM_MARKKEY || key == AM_CLEARMARKKEY;
+}
+
 //
 // Handle events (user inputs) in automap mode
 //
@@ -601,11 +607,16 @@ AM_Responder
     static int bigstate=0;
     static char buffer[20];
 
+    // The Automap action's keys come as key presses, its pad buttons as ev_action.
+    const boolean toggle =
+	(ev->type == ev_keydown && CTL_KeyIs (ctl_automap, ev->data1))
+	|| (ev->type == ev_action && ev->data1 == ctl_automap);
+
     rc = false;
 
     if (!automapactive)
     {
-	if (ev->type == ev_keydown && ev->data1 == AM_STARTKEY)
+	if (toggle)
 	{
 	    AM_Start ();
 	    viewactive = false;
@@ -613,11 +624,19 @@ AM_Responder
 	}
     }
 
+    else if (toggle)
+    {
+	bigstate = 0;
+	viewactive = true;
+	AM_Stop ();
+	rc = true;
+    }
+
     else if (ev->type == ev_keydown)
     {
 
 	rc = true;
-	switch(ev->data1)
+	switch(AM_IsLetter (ev->data1) && CTL_TakesMapLetter (ev->data1) ? 0 : ev->data1)
 	{
 	  case AM_PANRIGHTKEY: // pan right
 	    if (!followplayer) m_paninc.x = FTOM(F_PANINC);
@@ -642,11 +661,6 @@ AM_Responder
 	  case AM_ZOOMINKEY: // zoom in
 	    mtof_zoommul = M_ZOOMIN;
 	    ftom_zoommul = M_ZOOMOUT;
-	    break;
-	  case AM_ENDKEY:
-	    bigstate = 0;
-	    viewactive = true;
-	    AM_Stop ();
 	    break;
 	  case AM_GOBIGKEY:
 	    bigstate = !bigstate;

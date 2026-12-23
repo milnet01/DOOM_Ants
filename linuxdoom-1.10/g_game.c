@@ -51,6 +51,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "hu_stuff.h"
 #include "st_stuff.h"
 #include "am_map.h"
+#include "controls.h"
 
 // Needs access to LFB.
 #include "v_video.h"
@@ -161,26 +162,10 @@ byte*		savebuffer;
 // 
 // controls (have defaults) 
 // 
-int             key_right;
-int		key_left;
-
-int		key_up;
-int		key_down; 
-int             key_strafeleft;
-int		key_straferight; 
-int             key_fire;
-int		key_use;
-int		key_strafe;
-int		key_speed; 
- 
+// The keys and pad buttons are controls.c's.
 int             mousebfire; 
 int             mousebstrafe; 
 int             mousebforward; 
- 
-int             joybfire; 
-int             joybstrafe; 
-int             joybuse; 
-int             joybspeed; 
  
  
  
@@ -204,7 +189,7 @@ boolean*	mousebuttons = &mousearray[1];		// allow [-1]
 // mouse values are used once
 int             mousex;
 int		mousey;
-int		weaponcycle;	// DOOM-0153: pending weapon-cycle steps (+next/-prev): mouse wheel + D-pad
+int		weaponcycle;	// DOOM-0153: pending weapon-cycle steps (+next/-prev): wheel, keys, pad
 
 int             dclicktime;
 int		dclickstate;
@@ -216,8 +201,6 @@ int		dclicks2;
 // joystick values are repeated 
 int             joyxmove;
 int		joyymove;
-boolean         joyarray[5]; 
-boolean*	joybuttons = &joyarray[1];		// allow [-1] 
  
 int		savegameslot; 
 char		savedescription[32]; 
@@ -291,9 +274,12 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	consistancy[consoleplayer][maketic%BACKUPTICS]; 
 
  
-    strafe = gamekeydown[key_strafe] || mousebuttons[mousebstrafe] 
-	|| joybuttons[joybstrafe]; 
-    speed = gamekeydown[key_speed] || joybuttons[joybspeed];
+    // DOOM-0803: controls.c says which keys and pad buttons drive each action.
+    const boolean	turnright = CTL_Down (ctl_right, gamekeydown);
+    const boolean	turnleft = CTL_Down (ctl_left, gamekeydown);
+
+    strafe = CTL_Down (ctl_strafe, gamekeydown) || mousebuttons[mousebstrafe];
+    speed = CTL_Down (ctl_speed, gamekeydown);
  
     forward = side = 0;
     
@@ -301,8 +287,8 @@ void G_BuildTiccmd (ticcmd_t* cmd)
     // on the keyboard and joystick
     if (joyxmove < 0
 	|| joyxmove > 0  
-	|| gamekeydown[key_right]
-	|| gamekeydown[key_left]) 
+	|| turnright
+	|| turnleft) 
 	turnheld += ticdup; 
     else 
 	turnheld = 0; 
@@ -315,12 +301,12 @@ void G_BuildTiccmd (ticcmd_t* cmd)
     // let movement keys cancel each other out
     if (strafe) 
     { 
-	if (gamekeydown[key_right]) 
+	if (turnright) 
 	{
 	    // fprintf(stderr, "strafe right\n");
 	    side += sidemove[speed]; 
 	}
-	if (gamekeydown[key_left]) 
+	if (turnleft) 
 	{
 	    //	fprintf(stderr, "strafe left\n");
 	    side -= sidemove[speed]; 
@@ -333,9 +319,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
     } 
     else 
     { 
-	if (gamekeydown[key_right]) 
+	if (turnright) 
 	    cmd->angleturn -= angleturn[tspeed]; 
-	if (gamekeydown[key_left]) 
+	if (turnleft) 
 	    cmd->angleturn += angleturn[tspeed]; 
 	if (joyxmove > 0) 
 	    cmd->angleturn -= angleturn[tspeed]; 
@@ -343,13 +329,12 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    cmd->angleturn += angleturn[tspeed]; 
     } 
  
-    // WASD is wired in alongside the arrow keys: W/S move, A/D strafe.
-    if (gamekeydown[key_up] || gamekeydown['w'])
+    if (CTL_Down (ctl_up, gamekeydown))
     {
 	// fprintf(stderr, "up\n");
 	forward += forwardmove[speed];
     }
-    if (gamekeydown[key_down] || gamekeydown['s'])
+    if (CTL_Down (ctl_down, gamekeydown))
     {
 	// fprintf(stderr, "down\n");
 	forward -= forwardmove[speed];
@@ -358,36 +343,36 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	forward += forwardmove[speed];
     if (joyymove > 0)
 	forward -= forwardmove[speed];
-    if (gamekeydown[key_straferight] || gamekeydown['d'])
+    // The left stick's sideways push counts as the key, so both together step no faster.
+    if (CTL_Down (ctl_straferight, gamekeydown) || CTL_StickSide () > 0)
 	side += sidemove[speed];
-    if (gamekeydown[key_strafeleft] || gamekeydown['a'])
+    if (CTL_Down (ctl_strafeleft, gamekeydown) || CTL_StickSide () < 0)
 	side -= sidemove[speed];
     
     // buttons
     cmd->chatchar = HU_dequeueChatChar(); 
  
-    if (gamekeydown[key_fire] || mousebuttons[mousebfire] 
-	|| joybuttons[joybfire]) 
+    if (CTL_Down (ctl_fire, gamekeydown) || mousebuttons[mousebfire]) 
 	cmd->buttons |= BT_ATTACK; 
  
-    if (gamekeydown[key_use] || joybuttons[joybuse] ) 
+    if (CTL_Down (ctl_use, gamekeydown)) 
     { 
 	cmd->buttons |= BT_USE;
 	// clear double clicks if hit use button 
 	dclicks = 0;                   
     } 
 
-    // Number key N asks for weapontype_t N-1; P_PlayerThink may swap in
+    // Action ctl_weapon1 + N asks for weapontype_t N; P_PlayerThink may swap in
     // the chainsaw or the super shotgun.
     for (i=0 ; i<NUMWEAPONS-1 ; i++)
-	if (gamekeydown['1'+i])
+	if (CTL_Down (ctl_weapon1 + i, gamekeydown))
 	{
 	    cmd->buttons |= BT_CHANGE;
 	    cmd->buttons |= i<<BT_WEAPONSHIFT;
 	    break;
 	}
 
-    // DOOM-0153: mouse-wheel / D-pad weapon cycling, if a number key didn't already
+    // DOOM-0153: next / previous weapon, if a weapon's own key or button didn't already
     // pick a weapon this tic. Consume one step per tic so a fast scroll switches one
     // weapon at a time (can't outrun the switch animation); leftovers carry over.
     if (weaponcycle && !(cmd->buttons & BT_CHANGE))
@@ -413,12 +398,12 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 			 &dclickstate, &dclicks, &dclicktime))
 	cmd->buttons |= BT_USE;
     
-    // strafe double click. Only the mouse and joystick buttons count: id left
+    // strafe double click. Only the mouse and pad buttons count: id left
     // the keyboard strafe key out, and the code shows no reason. Adding it
     // makes a double-tapped strafe key a use, so not without a demo check.
     bstrafe =
 	mousebuttons[mousebstrafe] 
-	|| joybuttons[joybstrafe]; 
+	|| CTL_PadDown (ctl_strafe); 
     if (G_DoubleClicked (bstrafe, &dclickstate2, &dclicks2, &dclicktime2))
 	cmd->buttons |= BT_USE;
  
@@ -537,7 +522,6 @@ void G_DoLoadLevel (void)
     mousex = mousey = 0; 
     sendpause = sendsave = paused = false; 
     memset (mousearray, 0, sizeof(mousearray));
-    memset (joyarray, 0, sizeof(joyarray));
 } 
  
  
@@ -566,7 +550,7 @@ boolean G_Responder (event_t* ev)
 	(demoplayback || gamestate == GS_DEMOSCREEN) 
 	) 
     { 
-	if (ev->type == ev_keydown ||  
+	if (ev->type == ev_keydown || ev->type == ev_action ||
 	    (ev->type == ev_mouse && ev->data1) || 
 	    (ev->type == ev_joystick && ev->data1) ) 
 	{ 
@@ -576,10 +560,16 @@ boolean G_Responder (event_t* ev)
 	return false; 
     } 
  
+    if (gamestate == GS_LEVEL && HU_Responder (ev))
+	return true;	// chat ate the event 
+
+    // Q ends a recording even when an action holds it, so it is noted before the
+    // automap can take it. G_WriteDemoTiccmd reads it.
+    if (demorecording && ev->type == ev_keydown && ev->data1 == 'q')
+	gamekeydown['q'] = true;
+
     if (gamestate == GS_LEVEL) 
     { 
-	if (HU_Responder (ev)) 
-	    return true;	// chat ate the event 
 	if (ST_Responder (ev)) 
 	    return true;	// status window ate it 
 	if (AM_Responder (ev)) 
@@ -601,7 +591,17 @@ boolean G_Responder (event_t* ev)
 	    return true; 
 	} 
 	if (ev->data1 <NUMKEYS) 
+	{
+	    // A held key repeats its press, so only the first one steps the weapon.
+	    if (!gamekeydown[ev->data1] && gamestate == GS_LEVEL && !menuactive)
+	    {
+		if (CTL_KeyIs (ctl_nextweapon, ev->data1))
+		    weaponcycle++;
+		else if (CTL_KeyIs (ctl_prevweapon, ev->data1))
+		    weaponcycle--;
+	    }
 	    gamekeydown[ev->data1] = true; 
+	}
 	return true;    // eat key down events 
  
       case ev_keyup: 
@@ -610,6 +610,15 @@ boolean G_Responder (event_t* ev)
 	return false;   // always let key up events filter down 
 		 
       case ev_mouse: 
+	// While the Controls menu waits for an input, a release counts and nothing else:
+	// the click that chose the row is still down.
+	if (CTL_WaitingFor () >= 0)
+	{
+	    if (!(ev->data1 & 1)) mousebuttons[0] = false;
+	    if (!(ev->data1 & 2)) mousebuttons[1] = false;
+	    if (!(ev->data1 & 4)) mousebuttons[2] = false;
+	    return true;
+	}
 	mousebuttons[0] = ev->data1 & 1; 
 	mousebuttons[1] = ev->data1 & 2; 
 	mousebuttons[2] = ev->data1 & 4; 
@@ -618,10 +627,7 @@ boolean G_Responder (event_t* ev)
 	return true;    // eat events 
  
       case ev_joystick:
-	joybuttons[0] = ev->data1 & 1;
-	joybuttons[1] = ev->data1 & 2;
-	joybuttons[2] = ev->data1 & 4;
-	joybuttons[3] = ev->data1 & 8;
+	// The buttons in data1 are the menu's; G_BuildTiccmd asks controls.c.
 	joyxmove = ev->data2;
 	joyymove = ev->data3;
 	return true;    // eat events

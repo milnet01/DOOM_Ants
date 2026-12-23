@@ -8,6 +8,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **A Controls menu lets you choose your own keys and buttons** (DOOM-0803)
+  Open Options, then Controls. Pick an action and press a key or a
+  controller button. Each action keeps its newest two of each, and the
+  menu draws the buttons as they look on a PlayStation, Xbox or Nintendo
+  controller. A row at the end puts every default back.
+
 - **The ray-traced view has a new Sharpness slider** (DOOM-0599)
   It sits under Brightness in the Video menu and is off by default.
   Sharper settings also shimmer more.
@@ -85,6 +91,9 @@ All notable changes to DOOM_Ants are documented here. The format follows
   Its recesses, niches and bars used to be painted-on depth that smeared when seen from the side. They are now built as real geometry, set into the wall. Walls on moving sectors stay flat.
 
 ### Changed
+
+- **The left shoulder button no longer runs** (DOOM-0803)
+  It is free, to give to any action. The old `joyb_*` settings are gone.
 
 - **Glowing pickups and objects cost far less speed in the ray-traced view** (DOOM-0722)
   A light far away no longer adds work to every pixel. On E1M1 the
@@ -213,6 +222,14 @@ All notable changes to DOOM_Ants are documented here. The format follows
   before, 0.06 ms after.
 
 ### Fixed
+
+- **Cheats with an F in them can be typed, and F works on the map** (DOOM-0803)
+  The flashlight key swallowed every F, so IDKFA and IDFA never worked and
+  the automap's follow switch did nothing. With the map open, F now
+  switches follow and leaves the flashlight alone.
+
+- **Nintendo controllers are told the right button to press** (DOOM-0803)
+  Messages such as the Quit question named B; it is A.
 
 - **Chat in the French DOOM II types the letters you press** (DOOM-0796)
   In a multiplayer game, A and Q, and W and Z, came out swapped.

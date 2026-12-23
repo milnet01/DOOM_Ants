@@ -57,6 +57,7 @@ rcsid[] __attribute__((used)) = "$Id: m_misc.c,v 1.6 1997/02/03 22:45:10 b1 Exp 
 #include "doomtype.h"	// O_BINARY (DOOM-0403)
 
 #include "config_bounds.h"
+#include "controls.h"
 
 #include "z_zone.h"
 
@@ -286,27 +287,9 @@ M_ReadFile
 int		usemouse;
 int		usejoystick;
 
-extern int	key_right;
-extern int	key_left;
-extern int	key_up;
-extern int	key_down;
-
-extern int	key_strafeleft;
-extern int	key_straferight;
-
-extern int	key_fire;
-extern int	key_use;
-extern int	key_strafe;
-extern int	key_speed;
-
 extern int	mousebfire;
 extern int	mousebstrafe;
 extern int	mousebforward;
-
-extern int	joybfire;
-extern int	joybstrafe;
-extern int	joybuse;
-extern int	joybspeed;
 
 extern int	viewwidth;
 extern int	viewheight;
@@ -373,17 +356,7 @@ default_t	defaults[] =
 
 
 #ifdef NORMALUNIX
-    {"key_right",&key_right, KEY_RIGHTARROW},
-    {"key_left",&key_left, KEY_LEFTARROW},
-    {"key_up",&key_up, KEY_UPARROW},
-    {"key_down",&key_down, KEY_DOWNARROW},
-    {"key_strafeleft",&key_strafeleft, ','},
-    {"key_straferight",&key_straferight, '.'},
-
-    {"key_fire",&key_fire, KEY_RCTRL},
-    {"key_use",&key_use, ' '},
-    {"key_strafe",&key_strafe, KEY_RALT},
-    {"key_speed",&key_speed, KEY_RSHIFT},
+    CONTROLS_DEFAULTS				// controls.h: key_<action>, pad_<action>
 
 // UNIX hack, to be removed. 
 #ifdef SNDSERV
@@ -400,10 +373,6 @@ default_t	defaults[] =
     {"mouseb_forward",&mousebforward,2},
 
     {"use_joystick",&usejoystick, 0},
-    {"joyb_fire",&joybfire,0},
-    {"joyb_strafe",&joybstrafe,1},
-    {"joyb_use",&joybuse,3},
-    {"joyb_speed",&joybspeed,2},
 
     /* DOOM-0285: 9 is vanilla's bordered view -- a shrunken play area inside a
      * decorative wall-texture frame. Nobody wants that here (user, 2026-07-30):
@@ -634,31 +603,15 @@ void M_LoadDefaults (void)
     M_ClampSetting (&snd_SfxVolume, 0, 15);
     M_ClampSetting (&snd_MusicVolume, 0, 15);
 
-    // Every key_* indexes gamekeydown[NUMKEYS] in G_BuildTiccmd, once per tic.
-    // The WRITE side is already guarded (g_game.c, `if (ev->data1 < NUMKEYS)`);
-    // this is the config-fed READ, which was not.
-    M_ClampSetting (&key_right, 0, NUMKEYS-1);
-    M_ClampSetting (&key_left, 0, NUMKEYS-1);
-    M_ClampSetting (&key_up, 0, NUMKEYS-1);
-    M_ClampSetting (&key_down, 0, NUMKEYS-1);
-    M_ClampSetting (&key_strafeleft, 0, NUMKEYS-1);
-    M_ClampSetting (&key_straferight, 0, NUMKEYS-1);
-    M_ClampSetting (&key_fire, 0, NUMKEYS-1);
-    M_ClampSetting (&key_use, 0, NUMKEYS-1);
-    M_ClampSetting (&key_strafe, 0, NUMKEYS-1);
-    M_ClampSetting (&key_speed, 0, NUMKEYS-1);
+    // The keys and pad buttons: a bad number goes back to its default, and an input
+    // held twice is kept once (DOOM-0803).
+    CTL_CheckLoaded ();
 
-    // mousebuttons is &mousearray[1] over boolean[4] and joybuttons is
-    // &joyarray[1] over boolean[5] -- the offset is deliberate, so that -1
-    // ("unbound") is a legal index. That makes the ranges -1..2 and -1..3.
+    // mousebuttons is &mousearray[1] over boolean[4] -- the offset is deliberate,
+    // so that -1 ("unbound") is a legal index. That makes the range -1..2.
     M_ClampSetting (&mousebfire, -1, 2);
     M_ClampSetting (&mousebstrafe, -1, 2);
     M_ClampSetting (&mousebforward, -1, 2);
-
-    M_ClampSetting (&joybfire, -1, 3);
-    M_ClampSetting (&joybstrafe, -1, 3);
-    M_ClampSetting (&joybuse, -1, 3);
-    M_ClampSetting (&joybspeed, -1, 3);
 
     // The cycling render settings. Their hotkeys step them with `(v + 1) % n`,
     // and C's % keeps the sign, so a negative value from the file stays

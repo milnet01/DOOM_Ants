@@ -534,6 +534,7 @@ void M_DevMenuFromArgv (void)
 	{ "renderer",  &RendererDef  },
 	{ "video",     &VideoDef     },
 	{ "sound",     &SoundDef     },
+	{ "controls",  &ControlsDef  },
 	{ "developer", &DeveloperDef },
     };
     int	p = M_CheckParm ("-devmenu");
@@ -559,6 +560,8 @@ void M_DevMenuFromArgv (void)
 	menuactive = 1;
 	currentMenu = lut[i].def;
 	itemOn = 0;
+	while (currentMenu->menuitems[itemOn].status == -1)	// a heading takes no cursor
+	    itemOn++;
 	// A new game's G_PlayerReborn leaves viewz 0, over P_SetupLevel's
 	// "no tic yet" mark, so the menu would pause the level before its first
 	// tic and the view would sit at map height 0. Put the mark back.
