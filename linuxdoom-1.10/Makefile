@@ -149,6 +149,7 @@ OBJS=				\
 		$(O)/d_items.o		\
 		$(O)/g_game.o			\
 		$(O)/g_devtools.o		\
+		$(O)/controls.o		\
 		$(O)/m_menu.o			\
 		$(O)/m_menu_game.o		\
 		$(O)/m_menu_save.o		\
