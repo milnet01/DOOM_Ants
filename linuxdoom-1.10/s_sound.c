@@ -560,8 +560,9 @@ void S_UpdateSounds(void* listener_p)
 		}
 
 		// check non-local sounds for distance clipping
-		//  or modify their params
-		if (c->origin && listener_p != c->origin)
+		//  or modify their params. A demo that has just ended may
+		//  leave no body to listen.
+		if (listener && c->origin && listener_p != c->origin)
 		{
 		    audible = S_AdjustSoundParams(listener,
 						  c->origin,

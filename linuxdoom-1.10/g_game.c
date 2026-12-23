@@ -28,6 +28,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include <stdlib.h>
 #include <stdint.h>
 #include <limits.h>
+#include <unistd.h>	// access
 
 #include "doomdef.h" 
 #include "doomstat.h"
@@ -380,7 +381,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	player_t*	p = &players[consoleplayer];
 	int		dir = (weaponcycle > 0) ? 1 : -1;
 	int		slot = WeaponCycleSlot (p->weaponowned,
-						WeaponSlot (p->readyweapon), dir);
+						WeaponSlot (p->pendingweapon == wp_nochange
+							    ? p->readyweapon
+							    : p->pendingweapon), dir);
 
 	cmd->buttons |= BT_CHANGE;
 	cmd->buttons |= (slot << BT_WEAPONSHIFT) & BT_WEAPONMASK;
@@ -659,6 +662,7 @@ void G_Ticker (void)
     int		i;
     int		buf; 
     ticcmd_t*	cmd;
+    boolean	playing;
     
     // do player reborns if needed
     for (i=0 ; i<MAXPLAYERS ; i++) 
@@ -707,6 +711,7 @@ void G_Ticker (void)
     // get commands, check consistancy,
     // and build new consistancy check
     buf = (gametic/ticdup)%BACKUPTICS; 
+    playing = demoplayback;
  
     for (i=0 ; i<MAXPLAYERS ; i++)
     {
@@ -747,6 +752,11 @@ void G_Ticker (void)
 	}
     }
     
+    // The demo ended in this tic. Its level must not run on: the players may
+    // all have left it, and P_LookForPlayers needs one.
+    if (playing && !demoplayback)
+	return;
+
     // check for special buttons
     for (i=0 ; i<MAXPLAYERS ; i++)
     {
@@ -766,6 +776,10 @@ void G_Ticker (void)
 					 
 		  case BTS_SAVEGAME: 
 		  {
+		    // A demo is a lump of any WAD, and the save slots are the
+		    // player's. Saving changes nothing in the level.
+		    if (demoplayback)
+			break;
 		    // The mask carries 0-7, and a peer's packet can carry any of
 		    // them, but the menu has SAVEGAME_SLOTS: a save to slot 6 or 7
 		    // could never be loaded.
@@ -1304,19 +1318,28 @@ static void G_SaveSignature (char* out)
 // segfaulted. gamestate moves here, not in D_StartTitle, which only raises a
 // flag D_DoomLoop reads on its NEXT pass, after this call has reached P_Ticker.
 // The test is the body, not gamestate: GS_LEVEL is the first enumerator, so
-// an untouched gamestate already reads as "in a level".
+// an untouched gamestate already reads as "in a level". The players' messages
+// show only in a level, so outside one the reason goes in a menu box.
 //
-static void G_RefuseLoad (void)
+static void G_RefuseLoad (char* why)
 {
+    static char	box[80];
+
     free (savebuffer);
     savebuffer = NULL;
-
-    players[consoleplayer].message = GGLOADFAIL;
 
     if (!players[consoleplayer].mo)
     {
         gamestate = GS_DEMOSCREEN;
         D_StartTitle ();
+    }
+
+    if (gamestate == GS_LEVEL)
+	players[consoleplayer].message = why;
+    else
+    {
+	snprintf (box, sizeof(box), "%s\n\n%s", why, PRESSKEY);
+	M_StartMessage (box, NULL, false);
     }
 }
 
@@ -1329,6 +1352,15 @@ void G_DoLoadGame (void)
     char	vcheck[VERSIONSIZE];
 
     gameaction = ga_nothing;
+
+    // M_ReadFile quits the game on a file it cannot open, and a quickload can
+    // name a slot whose first save failed.
+    if (access (savename, R_OK))
+    {
+	printf ("G_DoLoadGame: cannot read %s\n", savename);
+	G_RefuseLoad (GGLOADMISSING);
+	return;
+    }
 
     // DOOM-0255: vanilla discarded this length, so nothing downstream knew where
     // the file ended and every read below walked the heap on faith. A .dsg is
@@ -1346,7 +1378,7 @@ void G_DoLoadGame (void)
     if (length < SAVE_HEADER_SIZE)
     {
 	printf ("G_DoLoadGame: %s is too short to be a save\n", savename);
-	G_RefuseLoad ();
+	G_RefuseLoad (GGLOADFAIL);
 	return;
     }
     // skip the description field
@@ -1361,7 +1393,7 @@ void G_DoLoadGame (void)
 	// nothing to tell it apart from a load that worked. DOOM-0400: and with
 	// -loadgame it left the game with no level, which G_RefuseLoad handles.
 	printf ("G_DoLoadGame: %s is not a \"%s\" save\n", savename, vcheck);
-	G_RefuseLoad ();
+	G_RefuseLoad (GGLOADFAIL);
 	return;
     }
     save_p += VERSIONSIZE;
@@ -1383,7 +1415,7 @@ void G_DoLoadGame (void)
 	    printf ("G_DoLoadGame: %s was written by a build whose data layout "
 		    "differs from this one -- refusing it rather than reading "
 		    "it as this build's structs\n", savename);
-	    G_RefuseLoad ();
+	    G_RefuseLoad (GGLOADFAIL);
 	    return;
 	}
     }
@@ -1398,7 +1430,7 @@ void G_DoLoadGame (void)
     {
 	printf ("G_DoLoadGame: %s has no player %d in it -- refusing it\n",
 		savename, consoleplayer + 1);
-	G_RefuseLoad ();
+	G_RefuseLoad (GGLOADFAIL);
 	return;
     }
 
@@ -1407,6 +1439,15 @@ void G_DoLoadGame (void)
     gamemap = *save_p++;
     for (i=0 ; i<MAXPLAYERS ; i++)
 	playeringame[i] = *save_p++;
+
+    // A demo playing behind the menu set these from its own header.
+    if (demoplayback)
+    {
+	respawnparm = false;
+	fastparm = false;
+	nomonsters = false;
+	deathmatch = false;
+    }
 
     // load a base level 
     G_InitNew (gameskill, gameepisode, gamemap); 

@@ -8,10 +8,12 @@
 #include <stdint.h>
 
 // A tic command stores its moves in signed chars. -turbo scales a move past
-// that, and a wrapped one runs the player the other way.
+// that, and a wrapped one runs the player the other way. SCHAR_MIN is left
+// out: a demo's first byte of a tic is the forward move, and that value is
+// DEMOMARKER, the end of the demo.
 static inline int ClampTicMove (int move)
 {
-    return move > SCHAR_MAX ? SCHAR_MAX : move < SCHAR_MIN ? SCHAR_MIN : move;
+    return move > SCHAR_MAX ? SCHAR_MAX : move < -SCHAR_MAX ? -SCHAR_MAX : move;
 }
 
 // -timer's minutes as tics, at most what an int holds; 0 for no time limit.

@@ -359,6 +359,37 @@ static void doom_0676()
              "DOOM-0676: idclev hands cht_GetParam its buffer size");
 }
 
+// DOOM-0837: what a demo lump or a broken save may not do. G_Ticker and the load
+// need a level, so these read the source; fireflicker_save_test runs the save checks.
+static void doom_0837()
+{
+    in_order("g_game.c", "G_Ticker", "caseBTS_SAVEGAME:{if(demoplayback)break;", "gameaction=ga_savegame;",
+             "DOOM-0837: a demo cannot write the player's save slots");
+    in_order("g_game.c", "G_Ticker", "playing=demoplayback;", "G_ReadDemoTiccmd(cmd);",
+             "DOOM-0837: the tic notes that a demo plays before it reads the demo");
+    in_order("g_game.c", "G_Ticker", "if(playing&&!demoplayback)return;", "P_Ticker();",
+             "DOOM-0837: the level does not run on once its demo has ended");
+    body_has("s_sound.c", "S_UpdateSounds", "if(listener&&c->origin&&",
+             "DOOM-0837: positional sounds need a listener's body");
+    in_order("g_game.c", "G_DoLoadGame", "G_RefuseLoad(GGLOADMISSING);return;", "M_ReadFile(",
+             "DOOM-0837: a save that cannot be read is refused before M_ReadFile quits on it");
+    body_has("g_game.c", "G_RefuseLoad", "M_StartMessage(box,NULL,false);",
+             "DOOM-0837: outside a level the refusal shows in a menu box");
+    in_order("g_game.c", "G_DoLoadGame", "if(demoplayback){respawnparm=false;", "G_InitNew(",
+             "DOOM-0837: a loaded save does not keep a title demo's rules");
+    body_has("g_game.c", "G_BuildTiccmd", "WeaponSlot(p->pendingweapon==wp_nochange?p->readyweapon:p->pendingweapon)",
+             "DOOM-0837: a second wheel notch steps on from the weapon being raised");
+}
+
+// DOOM-0842: the renderer's caches live in VulkanState, which a shutdown resets.
+static void doom_0842()
+{
+    body_has("r_vulkan.cpp", "BuildRasterPointLights", "g.rasterPrevGridGen==g.rasterGridGen",
+             "DOOM-0842: the moving lights' cache key is reset with the lists it describes");
+    body_lacks("r_vulkan.cpp", "BuildRasterPointLights", "staticstd::vector",
+               "DOOM-0842: no moving-light cache outlives a renderer shutdown");
+}
+
 int main()
 {
     doom_0672();
@@ -367,6 +398,8 @@ int main()
     doom_0674();
     doom_0675();
     doom_0676();
+    doom_0837();
+    doom_0842();
 
     return check_summary("review_wiring");
 }

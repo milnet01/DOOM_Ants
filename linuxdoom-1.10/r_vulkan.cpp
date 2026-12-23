@@ -1408,6 +1408,11 @@ struct VulkanState
     std::vector<uint32_t>       rasterDynRec, rasterDynCells, rasterDynIdx, rasterDynTouched;
     std::vector<lgrid::Light2D> rasterDynL2;
     std::vector<float>          rasterDynPolar;  // RASTER_POLAR_BINS per moving light
+    // What the moving lights' lists were last built from, and that build's counts. Kept
+    // here so that a renderer shutdown clears them with the lists they describe.
+    std::vector<lgrid::Light2D> rasterPrevL2;
+    uint32_t                    rasterPrevGridGen = ~0u, rasterPrevWallsGen = ~0u;
+    lgrid::ListStats            rasterPrevStats;
     bool                    staticLightsDirty = true;  // static emitter set changed -> rebuild
     // DOOM-0436: an animated flat or a switch swap changes an emitter's Le but moves no
     // vertex. BuildStaticEmitterSet then raises only this flag, and the grid rewrites
@@ -10081,13 +10086,12 @@ void BuildRasterPointLights(bool withFlash)
     // Their polar wall maps (spec 4.4) and cell lists. Both follow only the lights, the
     // walls and the static lists, and frames outnumber tics while the lights move once a
     // tic, so a frame whose lights match the last one's keeps its answer (DOOM-0679).
-    static std::vector<lgrid::Light2D> prevL2;
-    static uint32_t        prevGen = ~0u, prevWallsGen = ~0u;
-    static lgrid::ListStats prevSt;
-    const bool same = prevGen == g.rasterGridGen && prevWallsGen == g.rasterWallsGen &&
-                      prevL2.size() == g.rasterDynL2.size() &&
-                      (prevL2.empty() || std::memcmp(prevL2.data(), g.rasterDynL2.data(),
-                                                     prevL2.size() * sizeof(lgrid::Light2D)) == 0);
+    const bool same = g.rasterPrevGridGen == g.rasterGridGen &&
+                      g.rasterPrevWallsGen == g.rasterWallsGen &&
+                      g.rasterPrevL2.size() == g.rasterDynL2.size() &&
+                      (g.rasterPrevL2.empty() ||
+                       std::memcmp(g.rasterPrevL2.data(), g.rasterDynL2.data(),
+                                   g.rasterPrevL2.size() * sizeof(lgrid::Light2D)) == 0);
     if (!same)
     {
         lgrid::ClearDynLists(g.rasterDynCells, g.rasterDynTouched);
@@ -10098,19 +10102,19 @@ void BuildRasterPointLights(bool withFlash)
             const lgrid::Light2D& l = g.rasterDynL2[i];
             DrawRasterPolar(l.x, l.y, l.range, &g.rasterDynPolar[i * B]);
         }
-        prevSt = lgrid::BuildDynLists(g.rasterGrid, g.rasterDynL2.data(),
+        g.rasterPrevStats = lgrid::BuildDynLists(g.rasterGrid, g.rasterDynL2.data(),
             (int)g.rasterDynL2.size(), g.rasterCells, lgrid::RASTER_CELL_LIGHTS,
             g.rasterDynCells, g.rasterDynIdx, g.rasterDynTouched,
             [](size_t c, uint32_t i) {
                 return RasterCellMaySee(c, &g.rasterDynPolar[(size_t)i * lgrid::RASTER_POLAR_BINS],
                                         g.rasterDynL2[i]);
             });
-        prevL2 = g.rasterDynL2;
+        g.rasterPrevL2 = g.rasterDynL2;
         g.rasterDynGen++;
-        prevGen = g.rasterGridGen;
-        prevWallsGen = g.rasterWallsGen;
+        g.rasterPrevGridGen = g.rasterGridGen;
+        g.rasterPrevWallsGen = g.rasterWallsGen;
     }
-    const lgrid::ListStats st = prevSt;
+    const lgrid::ListStats st = g.rasterPrevStats;
     // An overflow drops a light at a cell edge, so it is reported -- once a second at
     // most, since this runs every frame.
     static uint32_t lastOverMs = 0;
