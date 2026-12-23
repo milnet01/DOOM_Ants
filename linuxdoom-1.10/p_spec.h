@@ -231,7 +231,9 @@ typedef struct
 {
     char	name1[9];
     char	name2[9];
-    short	episode;
+    // The lowest game tier that has both textures: 1 shareware, 2 registered
+    // and retail, 3 commercial. Not an episode number. 0 ends the table.
+    short	tier;
     
 } switchlist_t;
 
@@ -341,7 +343,7 @@ EV_DoPlat
 void    P_AddActivePlat(plat_t* plat);
 void    P_RemoveActivePlat(plat_t* plat);
 void    EV_StopPlat(line_t* line);
-void    P_ActivateInStasis(int tag);
+void    P_ActivatePlatsInStasis(int tag);
 
 
 //

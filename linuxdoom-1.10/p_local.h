@@ -194,7 +194,7 @@ typedef struct
     }			d;
 } intercept_t;
 
-#define MAXINTERCEPTS	128	// the list's first size; it grows (DOOM-0522)
+#define FIRSTINTERCEPTS	128	// the list's first size; it grows (DOOM-0522)
 
 extern intercept_t*	intercept_p;
 

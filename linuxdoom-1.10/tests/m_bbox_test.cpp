@@ -1,6 +1,6 @@
 // m_bbox_test.cpp — M_ClearBox and M_AddToBox, the fixed-point bounding box.
 //
-// P_GroupLines builds each sector's box from its lines' vertices (the box sets
+// P_SetSectorBoxes builds each sector's box from its lines' vertices (the box sets
 // the sector's sound origin and the blockmap cells P_ChangeSector checks), and
 // V_MarkRect builds the screen's dirty box from two corners.
 //
@@ -9,7 +9,7 @@
 // right, so the first point added to a cleared box sets only left and bottom,
 // and right and top stay at MININT until a later point exceeds them. This is
 // intended and pinned: the sector boxes feed the playsim, so changing it would
-// break demo playback. P_GroupLines adds both ends of every line round a closed
+// break demo playback. P_SetSectorBoxes adds both ends of every line round a closed
 // sector, so each vertex arrives twice and the box comes out whole there.
 //
 // The .c is included rather than linked, as m_swap_test.cpp does.

@@ -619,6 +619,26 @@ P_GunShot
 }
 
 
+// The steps every bullet weapon takes after its sound, in this order: the
+// player's firing frame, the ammo spent, the muzzle flash (flashframe past the
+// weapon's first one) and the aim slope.
+static void
+P_StartBulletShot
+( player_t*	player,
+  int		rounds,
+  int		flashframe )
+{
+    P_SetMobjState (player->mo, S_PLAY_ATK2);
+    player->ammo[weaponinfo[player->readyweapon].ammo] -= rounds;
+
+    P_SetPsprite (player,
+		  ps_flash,
+		  weaponinfo[player->readyweapon].flashstate + flashframe);
+
+    P_BulletSlope (player->mo);
+}
+
+
 //
 // A_FirePistol
 //
@@ -628,15 +648,7 @@ A_FirePistol
   pspdef_t*	psp ) 
 {
     S_StartSound (player->mo, sfx_pistol);
-
-    P_SetMobjState (player->mo, S_PLAY_ATK2);
-    player->ammo[weaponinfo[player->readyweapon].ammo]--;
-
-    P_SetPsprite (player,
-		  ps_flash,
-		  weaponinfo[player->readyweapon].flashstate);
-
-    P_BulletSlope (player->mo);
+    P_StartBulletShot (player, 1, 0);
     P_GunShot (player->mo, !player->refire);
 }
 
@@ -652,15 +664,7 @@ A_FireShotgun
     int		i;
 	
     S_StartSound (player->mo, sfx_shotgn);
-    P_SetMobjState (player->mo, S_PLAY_ATK2);
-
-    player->ammo[weaponinfo[player->readyweapon].ammo]--;
-
-    P_SetPsprite (player,
-		  ps_flash,
-		  weaponinfo[player->readyweapon].flashstate);
-
-    P_BulletSlope (player->mo);
+    P_StartBulletShot (player, 1, 0);
 	
     for (i=0 ; i<7 ; i++)
 	P_GunShot (player->mo, false);
@@ -682,15 +686,7 @@ A_FireShotgun2
 		
 	
     S_StartSound (player->mo, sfx_dshtgn);
-    P_SetMobjState (player->mo, S_PLAY_ATK2);
-
-    player->ammo[weaponinfo[player->readyweapon].ammo]-=2;
-
-    P_SetPsprite (player,
-		  ps_flash,
-		  weaponinfo[player->readyweapon].flashstate);
-
-    P_BulletSlope (player->mo);
+    P_StartBulletShot (player, 2, 0);
 	
     for (i=0 ; i<20 ; i++)
     {
@@ -718,19 +714,9 @@ A_FireCGun
 	return;
 
     S_StartSound (player->mo, sfx_pistol);
-    P_SetMobjState (player->mo, S_PLAY_ATK2);
-    player->ammo[weaponinfo[player->readyweapon].ammo]--;
-
     // The flash matching this gun frame: S_CHAIN1 shows the first flash
     // frame, S_CHAIN2 the second.
-    P_SetPsprite (player,
-		  ps_flash,
-		  weaponinfo[player->readyweapon].flashstate
-		  + psp->state
-		  - &states[S_CHAIN1] );
-
-    P_BulletSlope (player->mo);
-	
+    P_StartBulletShot (player, 1, psp->state - &states[S_CHAIN1]);
     P_GunShot (player->mo, !player->refire);
 }
 

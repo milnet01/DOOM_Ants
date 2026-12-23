@@ -1,6 +1,6 @@
 // Behaviour test for the growing intercept list in p_maputl.c (DOOM-0522):
 // P_InterceptRoom and P_NewIntercept. Every hitscan shot, use press and sight
-// trace lists what it crosses here. The list starts at MAXINTERCEPTS and
+// trace lists what it crosses here. The list starts at FIRSTINTERCEPTS and
 // doubles; each growth may move the block, so intercept_p must be rebased onto
 // the new one, and a failed growth must hand back NULL and keep what is listed.
 //
@@ -106,20 +106,20 @@ static bool entries_intact (int count, fixed_t first, fixed_t step)
 
 int main ()
 {
-    const int	big = MAXINTERCEPTS*8 + 3;	// past three doublings
+    const int	big = FIRSTINTERCEPTS*8 + 3;	// past three doublings
 
     // The first trace: no list yet, so the first intercept allocates one.
     intercept_p = intercepts;
     check (append (1, 0, 0), "the first intercept of the first trace is listed");
     check_eq_int (realloc_calls, 1, "the first intercept allocates the list once");
-    check_eq_int (maxintercepts, MAXINTERCEPTS, "the first list holds MAXINTERCEPTS");
+    check_eq_int (maxintercepts, FIRSTINTERCEPTS, "the first list holds FIRSTINTERCEPTS");
 
-    // A crowded trace: grow past MAXINTERCEPTS several times.
+    // A crowded trace: grow past FIRSTINTERCEPTS several times.
     intercept_p = intercepts;
     check (append (big, 1000, 7), "every intercept of a crowded trace is listed in place");
     check_eq_int (intercept_p - intercepts, big, "intercept_p ends one past the last entry, on the grown list");
     check (entries_intact (big, 1000, 7), "entries listed before each growth survive the move");
-    check_eq_int (maxintercepts, MAXINTERCEPTS*16, "the list doubled to the first size past the count");
+    check_eq_int (maxintercepts, FIRSTINTERCEPTS*16, "the list doubled to the first size past the count");
     check_eq_int (realloc_calls, 5, "the list grew four more times, once per doubling");
 
     // The next trace reuses the grown list without growing it.
