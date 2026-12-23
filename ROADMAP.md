@@ -27250,7 +27250,7 @@ controls they expect to rebind.
   Kind: feature.
   Source: full review 2026-12-17, finding D15 (DOOM-0765).
 
-- 📋 [DOOM-0803] **Let the player redefine the keyboard keys and remap the controller buttons.**
+- ✅ [DOOM-0803] **Let the player redefine the keyboard keys and remap the controller buttons.**
   A Controls menu listing each game action (move, turn, strafe, fire,
   use, weapons, automap, flashlight, RT toggle, menu) with its key and
   its controller button. Selecting a row waits for the next key or
@@ -27261,6 +27261,12 @@ controls they expect to rebind.
   Spec reviewed 2026-12-23: docs/specs/DOOM-0803-controls-menu.md is
   accepted and ready to build. One review loop, 12 findings, all fixed;
   no deferred tail.
+  Shipped 2026-12-23, merge e16e5b4. Contract:
+  docs/specs/DOOM-0803-controls-menu.md. Two cold code reviewers found
+  four small faults, all fixed. 15 demos match the old build in picture
+  and in play, and 68 maps start. The Windows build starts and plays under
+  Wine, then hangs on exit (DOOM-0325). Not yet tried with a real
+  controller.
   **Layman:** Add a Controls menu where you choose which key or controller button does each action, saved between games.
   Kind: feature.
   Source: user-request-2026-12-19.
