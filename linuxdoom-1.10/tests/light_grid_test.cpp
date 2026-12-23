@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "../light_grid.h"
+#include "nee_glsl.h"
 #include "check_util.h"
 
 using namespace lgrid;
@@ -489,7 +490,7 @@ int main()
             std::sort(ids.begin(), ids.end());
 
             uint32_t first;
-            const uint32_t count = nee_cell_list(nee.data(), (int)cell, (int)ec.size(), &first);
+            const uint32_t count = nee_glsl::neeCellList({ nee.data() }, (int)cell, (uint32_t)ec.size(), first);
             std::vector<uint32_t> got;
             const uint32_t* en = nee.data() + nee[NEE_HDR_ENTRY_AT];
             bool sorted = true, positive = true;

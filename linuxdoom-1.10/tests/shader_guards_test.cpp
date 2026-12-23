@@ -70,9 +70,10 @@ int main()
     check(scrape_call_pos(body(pt, "verifyAccumulate"), "pixelSeed") != std::string::npos,
           "the verify path (verifyAccumulate) seeds with pixelSeed");
 
-    // DOOM-0671: with no sprite lights, directNEEVerify never reaches the sprite search.
-    check(has(body(pc, "directNEEVerify"), "u < cdfMax || omniStart >= emitCount"),
-          "directNEEVerify takes the static pick when every emitter is static");
+    // DOOM-0671: with no sprite lights, directNEEVerify never draws one, so it cannot read
+    // a record past the table.
+    check(has(body(pc, "directNEEVerify"), "if (emitCount > omniStart)"),
+          "directNEEVerify draws a sprite light only where there is one");
 
     // DOOM-0671: both sky closed forms use open-sky air's in-scatter gain, sun share included.
     check(!has(pt, "kFogColor * kSkyShaftStrength * (1.0 - trans)"),

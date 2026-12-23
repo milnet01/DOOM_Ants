@@ -449,7 +449,8 @@ static void doom_0377()
     }
     // DOOM-0653 moved the draw itself into neePickStatic: its global draw scales u
     // by cdfMax and divides the slot-13 pdf by it.
-    if (get_body("pt_common.glsl", ptc, "neePickStatic", &b))
+    const std::string lp = scrape_strip_code(slurp("shaders/formulas/light_pick.glsl"));
+    if (get_body("light_pick.glsl", lp, "neePickStatic", &b))
     {
         const std::string compact = nows(b);
         bool uDraw = false, pdfDiv = false;
@@ -466,7 +467,7 @@ static void doom_0377()
         check(pdfDiv, "DOOM-0377: the pdf read from slot 13u is divided by cdfMax");
     }
     else
-        check(false, "DOOM-0377: pt_common.glsl still defines neePickStatic");
+        check(false, "DOOM-0377: light_pick.glsl still defines neePickStatic");
 }
 
 // ---- DOOM-0378: the packed view depth (DIRECT alpha) tells sprites, the weapon
