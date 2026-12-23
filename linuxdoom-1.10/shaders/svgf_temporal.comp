@@ -63,6 +63,18 @@ layout(push_constant) uniform PC {
 // variances the same way while history is short.
 const float kHalfCeil = 65000.0;
 
+// The variance the a-trous pass filters by, for the matte light and for the highlight, from
+// the two temporal moments. A fresh or disoccluded pixel has no reliable temporal estimate,
+// so it is flagged large and the pass leans on its spatial neighbourhood (still
+// edge-stopped); so is a pixel with no sample.
+float historyVariance(float m1, float m2, bool valid, float newHist, bool noSample)
+{
+    float var = valid ? max(0.0, m2 - m1 * m1) : 1.0e3;
+    if (newHist < 4.0) var = max(var, 4.0 - newHist);
+    if (noSample) var = max(var, 1.0e3);
+    return min(var, kHalfCeil);
+}
+
 void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -203,6 +215,15 @@ void main()
                                                // convergence on still surfaces. The anti-ghost
                                                // reset above handles real lighting changes.
     vec3  outC = valid ? mix(histC, illum, alpha) : illum;
+    float nm1  = valid ? mix(m1, l,     alpha) : l;
+    // A carried pixel keeps its second moment too: l * l there is m1 squared, not a reading.
+    float nm2  = (noSample && valid) ? m2 : valid ? mix(m2, l * l, alpha) : l * l;
+
+    float var = historyVariance(nm1, nm2, valid, newHist, noSample);
+
+    imageStore(hmom[cur], p, vec4(nm1, nm2, newHist, 0.0));
+    imageStore(atrous[0], p, vec4(outC, var));
+
     // DOOM-0103 §4.2: a highlight moves with the view while history is reprojected by
     // surface position, so it blends faster than the matte light: a 0.2 floor, not the
     // 0.03 above. newHist already carries the disocclusion and
@@ -225,25 +246,8 @@ void main()
         float ls   = lum(spec);
         float nm1s = lum(outS);
         float nm2s = min(valid ? mix(m2s, ls * ls, specAlpha) : ls * ls, kHalfCeil);
-        float varS = valid ? max(0.0, nm2s - nm1s * nm1s) : 1.0e3;
-        if (newHist < 4.0) varS = max(varS, 4.0 - newHist);
-        if (noSample) varS = max(varS, 1.0e3);
-        varS = min(varS, kHalfCeil);
+        float varS = historyVariance(nm1s, nm2s, valid, newHist, noSample);
         imageStore(hspec[cur], p, vec4(outS, nm2s));
         imageStore(satrous[0], p, vec4(outS, varS));
     }
-    float nm1  = valid ? mix(m1, l,     alpha) : l;
-    // A carried pixel keeps its second moment too: l * l there is m1 squared, not a reading.
-    float nm2  = (noSample && valid) ? m2 : valid ? mix(m2, l * l, alpha) : l * l;
-
-    // Variance from the temporal moments once enough history exists. A fresh or
-    // disoccluded pixel has no reliable temporal estimate, so flag it large — the
-    // a-trous pass then leans on its spatial neighbourhood (still edge-stopped).
-    float var = valid ? max(0.0, nm2 - nm1 * nm1) : 1.0e3;
-    if (newHist < 4.0) var = max(var, 4.0 - newHist);
-    if (noSample) var = max(var, 1.0e3);        // no estimate: lean on the neighbours
-    var = min(var, kHalfCeil);
-
-    imageStore(hmom[cur], p, vec4(nm1, nm2, newHist, 0.0));
-    imageStore(atrous[0], p, vec4(outC, var));
 }
