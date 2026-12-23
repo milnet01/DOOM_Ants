@@ -559,6 +559,11 @@ void M_DevMenuFromArgv (void)
 	menuactive = 1;
 	currentMenu = lut[i].def;
 	itemOn = 0;
+	// A new game's G_PlayerReborn leaves viewz 0, over P_SetupLevel's
+	// "no tic yet" mark, so the menu would pause the level before its first
+	// tic and the view would sit on the floor. Put the mark back.
+	if (!players[consoleplayer].viewz)
+	    players[consoleplayer].viewz = 1;
 	printf ("-devmenu: opened '%s'\n", lut[i].name);
 	fflush (stdout);
 	return;
