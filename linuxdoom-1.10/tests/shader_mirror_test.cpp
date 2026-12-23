@@ -173,11 +173,12 @@ int main()
     // The PCF step is written `texel = 1.0 / <size>`, so the size is the divisor.
     double shadowDim = 0.0;
     check(assigned(vk, "kShadowDim", &shadowDim), "kShadowDim is still an assigned constant");
-    const size_t t = ms.find("texel = 1.0 /");
+    const char* const kStep = "texel = 1.0 /";
+    const size_t t = ms.find(kStep);
     check(t != std::string::npos, "mesh.frag still writes its PCF step as texel = 1.0 / <size>");
     if (t != std::string::npos && shadowDim > 0.0)
     {
-        const double divisor = std::strtod(ms.c_str() + t + 13, nullptr);
+        const double divisor = std::strtod(ms.c_str() + t + std::strlen(kStep), nullptr);
         char what[160];
         std::snprintf(what, sizeof what,
                       "mesh.frag's PCF texel step matches kShadowDim (1/%g vs 1/%g)",
@@ -307,6 +308,8 @@ int main()
                 tail(glslPc, 2).c_str(), tail(cPc, 2).c_str());
     check_eq_str(tail(glslPc, 2), "misc6 misc7 ", "pathtrace.comp's PC block ends misc6, misc7");
     check_eq_str(tail(cPc, 2), "misc6 misc7 ", "RtPushConstants ends misc6, misc7");
+    // tail() is asked for more members than the block has, so a member added anywhere
+    // shows in the text it returns.
     const auto glslUbo = members(ms, "uniform SceneUbo");
     const auto cUbo    = members(vk, "struct SceneUboData");
     check_eq_str(tail(glslUbo, 9), "lightVP flags hd misc ", "mesh.frag's SceneUbo is lightVP, flags, hd, misc");
