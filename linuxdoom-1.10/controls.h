@@ -138,8 +138,15 @@ bindresult_t	CTL_BindPad (int action, int input, int* from);
 // What the game reads
 //
 int		CTL_KeyOwner (int key);		// the action the key drives, or -1
+int		CTL_PadOwner (int input);	// the action the button drives, or -1
 boolean		CTL_KeyIs (int action, int key);
 boolean		CTL_KeyDown (int action, const boolean* keydown);	// keydown[NUMKEYS]
+
+// The flashlight and ray-tracing keys act before the game sees them. True when the
+// press goes on to the game as well.
+boolean		CTL_KeyPassesOn (int key, boolean inlevel, boolean demo, boolean automap);
+// The automap's own letters: true when the key is an action's, not the map's.
+boolean		CTL_TakesMapLetter (int key);
 boolean		CTL_PadDown (int action);
 boolean		CTL_Down (int action, const boolean* keydown);	// either
 boolean		CTL_PadPressed (int action);	// went down at the last CTL_PadPoll

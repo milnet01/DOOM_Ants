@@ -401,10 +401,28 @@ static void inv8_9()
           "Xbox and Nintendo: the letter SDL reports");
 }
 
+// --- § 4.4: the flashlight and ray-tracing keys, and the map's own letters ----------
+static void passing_on()
+{
+    load({});
+    check(CTL_KeyPassesOn('f', true, false, false), "in a level F goes on to the game, so IDKFA can be typed");
+    check(CTL_KeyPassesOn('f', true, false, true), "with the map open F goes on, to switch map-follow");
+    check(CTL_KeyPassesOn('f', true, true, true), "and so it does in a demo played by name");
+    check(!CTL_KeyPassesOn('f', true, true, false), "a demo does not see it, or it would open the menu");
+    check(!CTL_KeyPassesOn('f', false, false, false), "nor does the title screen");
+    check(CTL_KeyPassesOn(KEY_ESCAPE, false, false, false), "Esc always goes on, whatever the config file says");
+
+    int from;
+    check(!CTL_TakesMapLetter('f') && !CTL_TakesMapLetter('g'), "the map keeps F and G by default");
+    CTL_BindKey(ctl_use, 'g', &from);
+    check(CTL_TakesMapLetter('g'), "a letter an action holds is the action's");
+}
+
 int main()
 {
     inv1();
     bind_rule();
+    passing_on();
     inv2();
     inv3();
     inv4();

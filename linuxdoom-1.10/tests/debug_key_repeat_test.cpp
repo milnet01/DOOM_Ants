@@ -43,6 +43,10 @@ int main()
     for (const std::string& k : acted)
         check(recognised.count(k) == 1, ("I_IsDebugKey recognises " + k).c_str());
     check(!acted.empty(), "I_HandleDebugKey names its keys");
+    // The flashlight and ray-tracing keys are the player's choice (DOOM-0803).
+    for (const char* a : { "CTL_KeyIs(ctl_flashlight,", "CTL_KeyIs(ctl_raytracing," })
+        check(nows(handle).find(a) != std::string::npos && nows(known).find(a) != std::string::npos,
+              (std::string("I_HandleDebugKey acts on and I_IsDebugKey recognises ") + a + "key)").c_str());
 
     return check_summary("debug_key_repeat");
 }

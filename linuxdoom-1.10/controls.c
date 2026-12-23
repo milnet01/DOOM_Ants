@@ -185,6 +185,28 @@ int CTL_KeyOwner (int key)
     return OwnerIn (ctl_key, key);
 }
 
+int CTL_PadOwner (int input)
+{
+    return OwnerIn (ctl_pad, input);
+}
+
+// Cheats are typed in a level, and with the map open F is its follow key. A running
+// demo keeps the press, because there any key opens the menu; its map can be open
+// only in a demo played by name, where none does. A reserved key, which only a
+// hand-edited config file can put here, always goes on, so Esc still opens the menu.
+boolean CTL_KeyPassesOn (int key, boolean inlevel, boolean demo, boolean automap)
+{
+    return CTL_KeyReserved (key) || (inlevel && (!demo || automap));
+}
+
+// The flashlight does nothing while the map is open, so its key stays the map's.
+boolean CTL_TakesMapLetter (int key)
+{
+    int		owner = CTL_KeyOwner (key);
+
+    return owner >= 0 && owner != ctl_flashlight;
+}
+
 boolean CTL_KeyIs (int action, int key)
 {
     return key && (ctl_key[action][0] == key || ctl_key[action][1] == key);

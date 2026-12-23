@@ -95,8 +95,10 @@ static void doom_0673()
         const size_t at = n.find(want);
         check(gate != std::string::npos && at != std::string::npos && gate < at, what.c_str());
     };
-    for (const char* k : { "f", "BACKQUOTE", "BACKSLASH", "RIGHTBRACKET", "LEFTBRACKET",
-                           "QUOTE", "SEMICOLON" })
+    for (const char* a : { "flashlight", "raytracing" })	// the player's own keys (DOOM-0803)
+        in_order_after_gate(std::string("CTL_KeyIs(ctl_") + a + ",key)",
+                            std::string("DOOM-0673: the ") + a + " key asks I_HotkeyLive");
+    for (const char* k : { "BACKSLASH", "RIGHTBRACKET", "LEFTBRACKET", "QUOTE", "SEMICOLON" })
         in_order_after_gate(std::string("sym==SDLK_") + k,
                             std::string("DOOM-0673: the SDLK_") + k + " debug key asks I_HotkeyLive");
     in_order_after_gate("if(lightlab)", "DOOM-0673: the light-lab number keys ask I_HotkeyLive");

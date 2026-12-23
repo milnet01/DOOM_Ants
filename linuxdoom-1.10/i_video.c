@@ -30,6 +30,7 @@
 #include <SDL.h>
 
 #include "doomstat.h"
+#include "controls.h"    // which keys and pad buttons drive which action (DOOM-0803)
 #include "i_system.h"
 #include "v_video.h"
 #include "m_argv.h"
@@ -62,17 +63,12 @@ static void I_ClassicMenuRect(void);   // DOOM-0211: defined above I_FinishUpdat
 
 // --- Gamepad (DOOM-0038) ----------------------------------------------------
 //
-// Feeds SDL2's GameController API into DOOM's input. One ev_joystick event
-// carries turn, forward and the four joyb* buttons to G_Responder and
-// M_Responder. What it cannot carry, I_PollGamepad posts as engine keys (strafe,
-// menu, automap) or sets directly (weapon steps, flashlight, debug views).
-// The layout is in I_PollGamepad and I_PadViewToggles, beside each button.
+// Feeds SDL2's GameController API into DOOM's input. I_PollGamepad hands the
+// buttons to controls.c, which knows what each one drives: G_BuildTiccmd asks it
+// for the held actions, and I_PadActions does the ones that act on a press. One
+// ev_joystick event carries turn and forward, and a fixed set of buttons for the
+// menu and the demo screens. Start and the menu's back are posted as engine keys.
 static SDL_GameController*	gamepad;
-
-// The strafe keycodes live in g_game.c; gamepad strafe is posted through them
-// so it honours any rebind and reuses the existing movement path.
-extern int	key_straferight;
-extern int	key_strafeleft;
 
 #define GP_AXIS_DEADZONE	8000	// ~25% of the 32767 stick range
 #define GP_TRIGGER_THRESH	16000	// half-pull on a 0..32767 trigger
@@ -81,7 +77,7 @@ extern int	key_strafeleft;
 //
 // Translates an SDL key event into a DOOM key code.
 //
-static int xlatekey(SDL_Keysym* sym)
+static int xlatekey(const SDL_Keysym* sym)
 {
     int rc = sym->sym;
 
@@ -265,105 +261,134 @@ static boolean I_InputDisabled(void)
     return cached ? true : false;
 }
 
-// The buttons I_PadViewToggles found down at its last read, so one press is
-// one action.
-// I_PollGamepad clears it when the pad goes away.
-static struct
+// Every pad button SDL names, as the config file numbers it (controls.h). The
+// triggers and the touchpad are read apart, in I_PadHeld.
+static const struct
 {
-    boolean	share, touchpad, dpad_up, dpad_l, dpad_r;
-} toggled;
+    SDL_GameControllerButton	button;
+    pad_input_t			input;
+} padbuttons[] =
+{
+    { SDL_CONTROLLER_BUTTON_A,			pad_face_bottom },
+    { SDL_CONTROLLER_BUTTON_B,			pad_face_right },
+    { SDL_CONTROLLER_BUTTON_X,			pad_face_left },
+    { SDL_CONTROLLER_BUTTON_Y,			pad_face_top },
+    { SDL_CONTROLLER_BUTTON_LEFTSHOULDER,	pad_shoulder_left },
+    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,	pad_shoulder_right },
+    { SDL_CONTROLLER_BUTTON_LEFTSTICK,		pad_stick_left },
+    { SDL_CONTROLLER_BUTTON_RIGHTSTICK,		pad_stick_right },
+    { SDL_CONTROLLER_BUTTON_DPAD_UP,		pad_dpad_up },
+    { SDL_CONTROLLER_BUTTON_DPAD_DOWN,		pad_dpad_down },
+    { SDL_CONTROLLER_BUTTON_DPAD_LEFT,		pad_dpad_left },
+    { SDL_CONTROLLER_BUTTON_DPAD_RIGHT,		pad_dpad_right },
+    { SDL_CONTROLLER_BUTTON_BACK,		pad_back },
+    { SDL_CONTROLLER_BUTTON_START,		pad_start },
+    { SDL_CONTROLLER_BUTTON_GUIDE,		pad_guide }
+};
 
-// The pad buttons that change the view or the weapon directly, posting no key.
-// The D-pad states are I_PollGamepad's one read of them.
-static void I_PadViewToggles(boolean dp_u, boolean dp_l, boolean dp_r)
+// DOOM-0136: whether a finger is on the right half of the touchpad (x runs 0 to 1).
+// PS4 and PS5 pads only; a controller with no touchpad never reports its button.
+static boolean I_TouchRight(void)
 {
-    // Share (PS4 "Back") toggles the 3D wireframe debug view on its press edge.
+    Uint8	state = 0;
+    float	x = 0.0f, y = 0.0f, pressure = 0.0f;
+
+    return SDL_GameControllerGetTouchpadFinger(gamepad, 0, 0, &state, &x, &y, &pressure) == 0
+	&& state && x >= 0.5f;
+}
+
+// The buttons held on the open gamepad, as a CTL_PAD set.
+static unsigned I_PadHeld(void)
+{
+    static boolean	touchdown, touchright;	// the half is read once, as the click lands
+    boolean		touch;
+    unsigned		held = 0;
+    int			i;
+
+    for (i = 0; i < (int)(sizeof padbuttons / sizeof padbuttons[0]); i++)
+	if (SDL_GameControllerGetButton(gamepad, padbuttons[i].button))
+	    held |= CTL_PAD(padbuttons[i].input);
+    if (SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > GP_TRIGGER_THRESH)
+	held |= CTL_PAD(pad_trigger_left);
+    if (SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > GP_TRIGGER_THRESH)
+	held |= CTL_PAD(pad_trigger_right);
+
+    touch = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_TOUCHPAD);
+    if (touch && !touchdown)
+	touchright = I_TouchRight();
+    touchdown = touch;
+    if (touch && touchright)
+	held |= CTL_PAD(pad_touch_right);
+    return held;
+}
+
+// The actions a pad button does on its press. usable is CTL_PadPoll's answer.
+static void I_PadActions(unsigned usable)
+{
+    extern int		weaponcycle;		// g_game.c
+    static boolean	backheld;
+    const boolean	back = (usable & CTL_PAD(pad_back)) != 0;
+
+    // Share (Back) toggles the 3D wireframe debug view while no action holds it.
     // Not a DOOM key, so flip the renderer flag directly rather than post an
     // event; harmless in Classic (no Vulkan path reads it).
-    {
-	boolean share = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_BACK);
-	if (share && !toggled.share)
-	    rb_wireframe = !rb_wireframe;
-	toggled.share = share;
-    }
+    if (back && !backheld && CTL_PadOwner(pad_back) < 0)
+	rb_wireframe = !rb_wireframe;
+    backheld = back;
 
-    // DOOM-0153 / user gamepad remap: in play, the D-pad is the weapon + flashlight
-    // pad. UP toggles the flashlight (DOOM-0044); RIGHT/LEFT cycle to the next/prev
-    // owned weapon (fed into g_game.c's weaponcycle, consumed by G_BuildTiccmd like
-    // a number key -- demo/net safe). Edge-detected so one press = one action, and
-    // suppressed unless we're in actual gameplay (while a menu is up the D-pad
-    // navigates it; in intermission/finale it does nothing).
+    // DOOM-0153: the weapon steps go through G_BuildTiccmd like a number key, so
+    // they are demo and net safe. Outside a level these do nothing.
+    if (gamestate == GS_LEVEL)
     {
-	extern int	weaponcycle;		// g_game.c
-	boolean		live = (gamestate == GS_LEVEL) && !menuactive;
-	boolean		up    = live && dp_u;
-	boolean		left  = live && dp_l;
-	boolean		right = live && dp_r;
-
-	if (up && !toggled.dpad_up)
+	// The torch cannot be seen with the map open.
+	if (CTL_PadPressed(ctl_flashlight) && !automapactive)
 	    rb_flashlight = !rb_flashlight;
-	if (right && !toggled.dpad_r)
-	    weaponcycle += 1;			// next weapon
-	if (left && !toggled.dpad_l)
-	    weaponcycle -= 1;			// previous weapon
-
-	toggled.dpad_up = up;
-	toggled.dpad_r  = right;
-	toggled.dpad_l  = left;
+	if (CTL_PadPressed(ctl_nextweapon))
+	    weaponcycle += 1;
+	if (CTL_PadPressed(ctl_prevweapon))
+	    weaponcycle -= 1;
     }
-
-    // DOOM-0136: clicking the RIGHT half of the touchpad toggles the path-tracer
-    // view -- the gamepad equivalent of the `~` key. The whole-pad click is
-    // BUTTON_TOUCHPAD; the finger position (SDL 2.0.14+) picks the half (x in
-    // [0,1], so >= 0.5 is the right side). Edge-detected so one press = one toggle.
-    // PS4/PS5 pads only; a controller with no touchpad never reports the button.
+    if (CTL_PadPressed(ctl_raytracing))
+	I_ToggleRtView();
+    if (CTL_PadPressed(ctl_automap))
     {
-	boolean tp = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_TOUCHPAD);
-	if (tp && !toggled.touchpad)
-	{
-	    Uint8 fstate = 0; float fx = 0.0f, fy = 0.0f, fpres = 0.0f;
-	    if (SDL_GameControllerGetTouchpadFinger(gamepad, 0, 0, &fstate, &fx, &fy, &fpres) == 0
-		&& fstate && fx >= 0.5f)
-		I_ToggleRtView();
-	}
-	toggled.touchpad = tp;
+	event_t event = { ev_action, ctl_automap, 0, 0 };
+
+	D_PostEvent(&event);
     }
 }
 
-// Reads the open gamepad once per tic and feeds DOOM's input: an ev_joystick
-// for buttons + turn + forward (reused for menu navigation), plus synthetic
-// strafe / Escape key edges for what the two-axis contract can't carry.
+// Reads the open gamepad once per tic and feeds DOOM's input: the buttons to
+// controls.c, an ev_joystick for turn and forward (reused for menu navigation),
+// and Escape / Backspace key edges for the menu.
 // Reads nothing while I_InputDisabled() is true.
 static void I_PollGamepad(void)
 {
     event_t	event;
-    int		lx, ly, rx, lt, rt;
-    int		buttons = 0;
-    boolean	b_pressed;
+    int		lx, ly, rx;
+    unsigned	usable;
+    boolean	back;
     // The keys the last read left held, for the press edges below; an unplugged
     // pad releases all of them.
     static struct
     {
-	boolean	strafe_r, strafe_l, esc, back, map;	// posted as DOOM key edges
+	boolean	esc, back;	// posted as DOOM key edges
     } held;
     static boolean polled;	// a pad was read last tic, so its state may be held
 
     if (!gamepad)
     {
 	// Unplugged with no pad to hand over to: release everything the last
-	// read left held, or G_Responder keeps firing and turning on it.
+	// read left held, or the game keeps firing and turning on it.
 	if (polled)
 	{
 	    event.type = ev_joystick;
 	    event.data1 = event.data2 = event.data3 = 0;
 	    D_PostEvent(&event);
-	    I_PostKeyEdge(false, &held.strafe_r, key_straferight);
-	    I_PostKeyEdge(false, &held.strafe_l, key_strafeleft);
+	    CTL_SetStickSide(0);
+	    I_PadActions(CTL_PadPoll(0, menuactive));
 	    I_PostKeyEdge(false, &held.esc, KEY_ESCAPE);
-	    I_PostKeyEdge(false, &held.map, KEY_TAB);
 	    I_PostKeyEdge(false, &held.back, KEY_BACKSPACE);
-	    memset(&held, 0, sizeof(held));
-	    memset(&toggled, 0, sizeof(toggled));
 	    polled = false;
 	}
 	return;
@@ -375,11 +400,13 @@ static void I_PollGamepad(void)
 	return;
     polled = true;
 
-    lx =SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTX);
+    lx = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTX);
     ly = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTY);
     rx = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_RIGHTX);
-    lt = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
-    rt = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+
+    // The left stick's sideways push has no ev_joystick channel.
+    CTL_SetStickSide(lx > GP_AXIS_DEADZONE ? 1 : lx < -GP_AXIS_DEADZONE ? -1 : 0);
+    usable = CTL_PadPoll(I_PadHeld(), menuactive);
 
     // data2 = turn (right stick X, or d-pad L/R in a menu),
     // data3 = forward/back (left stick Y, or d-pad U/D in a menu); SDL's Y is up-negative,
@@ -388,67 +415,40 @@ static void I_PollGamepad(void)
     event.data2 = 0;
     event.data3 = 0;
 
-    // Read the D-pad once. It drives menu navigation (turn/forward channels) ONLY
-    // while a menu is open; in play it is the weapon/flashlight pad handled by
-    // I_PadViewToggles (LEFT/RIGHT cycle weapons, UP toggles the flashlight).
-    boolean	dp_l = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-    boolean	dp_r = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-    boolean	dp_u = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_UP);
-    boolean	dp_d = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
-
-    if (rx > GP_AXIS_DEADZONE || (menuactive && dp_r))
+    if (rx > GP_AXIS_DEADZONE || (menuactive && (usable & CTL_PAD(pad_dpad_right))))
 	event.data2 = 1;
-    else if (rx < -GP_AXIS_DEADZONE || (menuactive && dp_l))
+    else if (rx < -GP_AXIS_DEADZONE || (menuactive && (usable & CTL_PAD(pad_dpad_left))))
 	event.data2 = -1;
 
-    if (ly < -GP_AXIS_DEADZONE || (menuactive && dp_u))
+    if (ly < -GP_AXIS_DEADZONE || (menuactive && (usable & CTL_PAD(pad_dpad_up))))
 	event.data3 = -1;
-    else if (ly > GP_AXIS_DEADZONE || (menuactive && dp_d))
+    else if (ly > GP_AXIS_DEADZONE || (menuactive && (usable & CTL_PAD(pad_dpad_down))))
 	event.data3 = 1;
 
-    // data1 button mask, matching the joyb* defaults: bit0 fire (menu select),
-    // bit1 strafe modifier, bit2 speed/run, bit3 use.
-    if (SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_A)
-	|| rt > GP_TRIGGER_THRESH)
-	buttons |= 1;
-    // B (Circle): the strafe modifier in play, "back" while a menu is open. Only
-    // feed bit1 when no menu is up; the KEY_BACKSPACE edge below covers the menu.
-    b_pressed = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_B);
-    if (b_pressed && !menuactive)
-	buttons |= 2;
-    // Run (speed): R1, L1 or the left trigger.
-    if (SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
-	|| SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)
-	|| lt > GP_TRIGGER_THRESH)
-	buttons |= 4;
-    // Square (X) = use/open.
-    if (SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_X))
-	buttons |= 8;
-    event.data1 = buttons;
-
+    // data1 is for the menu, which reads bit0 as select and bit1 as back, and for the
+    // demo screens, where any bit opens the menu. So its buttons are fixed, whatever
+    // actions they drive. The right face button reaches an open menu as the
+    // KEY_BACKSPACE edge below instead of bit1.
+    back = (usable & CTL_PAD(pad_face_right)) != 0;
+    event.data1 = 0;
+    if (usable & (CTL_PAD(pad_face_bottom) | CTL_PAD(pad_trigger_right)))
+	event.data1 |= 1;
+    if (back && !menuactive)
+	event.data1 |= 2;
+    if (usable & (CTL_PAD(pad_shoulder_left) | CTL_PAD(pad_shoulder_right) | CTL_PAD(pad_trigger_left)))
+	event.data1 |= 4;
+    if (usable & CTL_PAD(pad_face_left))
+	event.data1 |= 8;
     D_PostEvent(&event);
 
-    // Left stick X has no ev_joystick channel; drive the engine's strafe keys.
-    I_PostKeyEdge(lx >  GP_AXIS_DEADZONE, &held.strafe_r, key_straferight);
-    I_PostKeyEdge(lx < -GP_AXIS_DEADZONE, &held.strafe_l, key_strafeleft);
-
     // Start toggles the menu (open from play, close from anywhere) via Escape.
-    I_PostKeyEdge(
-	SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_START),
-	&held.esc, KEY_ESCAPE);
+    I_PostKeyEdge((usable & CTL_PAD(pad_start)) != 0, &held.esc, KEY_ESCAPE);
 
-    I_PadViewToggles(dp_u, dp_l, dp_r);
+    I_PadActions(usable);
 
-    // Triangle (Y) toggles the automap. KEY_TAB is the engine's automap key
-    // (AM_STARTKEY/AM_ENDKEY in am_map.c); posting it as an edge means one press
-    // opens the map and the next closes it -- same open/close toggle as Escape.
-    I_PostKeyEdge(
-	SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_Y),
-	&held.map, KEY_TAB);
-
-    // B (Circle) is "back" while a menu is open: M_Responder backs out one level
-    // and closes when there is none left. In play (no menu) B stays strafe (bit1).
-    I_PostKeyEdge(b_pressed && menuactive, &held.back, KEY_BACKSPACE);
+    // The right face button is "back" while a menu is open: M_Responder backs out one
+    // level and closes when there is none left.
+    I_PostKeyEdge(back && menuactive, &held.back, KEY_BACKSPACE);
 }
 
 
@@ -592,9 +592,10 @@ static int I_LightLabDigit(const SDL_Keysym* keysym)
 static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
 {
     static const SDL_Keycode hotkeys[] = {
-	SDLK_f, SDLK_BACKQUOTE, SDLK_BACKSLASH, SDLK_RIGHTBRACKET,
-	SDLK_LEFTBRACKET, SDLK_QUOTE, SDLK_SEMICOLON
+	SDLK_BACKSLASH, SDLK_RIGHTBRACKET, SDLK_LEFTBRACKET,
+	SDLK_QUOTE, SDLK_SEMICOLON
     };
+    const int doomkey = xlatekey(&key->keysym);
     extern boolean chat_on;             // hu_stuff.c
     int i;
 
@@ -604,6 +605,8 @@ static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
 #endif
     if (menuactive || chat_on)
 	return false;
+    if (CTL_KeyIs(ctl_flashlight, doomkey) || CTL_KeyIs(ctl_raytracing, doomkey))
+	return true;
     if (lightlab && I_LightLabDigit(&key->keysym) >= 0)
 	return true;
     for (i = 0; i < (int)(sizeof hotkeys / sizeof hotkeys[0]); i++)
@@ -614,12 +617,13 @@ static boolean I_IsDebugKey(const SDL_KeyboardEvent* key)
 
 //
 // I_HandleDebugKey
-// The developer and debug hotkeys. Returns true when the key press was one of
-// them, so I_GetEvent does not also hand it to the game.
+// The flashlight and ray-tracing keys, and the developer and debug hotkeys. Returns
+// true when I_GetEvent is not to hand the key press to the game as well.
 //
 static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 {
     SDL_Keycode sym;
+    int key;                            // the DOOM key code
 
     // A held debug key's auto-repeats are eaten: they neither fire it again nor reach
     // the game as a DOOM key (F is automap follow there, digits switch weapons).
@@ -654,13 +658,20 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     if (!I_HotkeyLive(&sdlevent->key))
 	return false;
     sym = sdlevent->key.keysym.sym;
+    key = xlatekey(&sdlevent->key.keysym);
 
-    // F toggles the player flashlight (DOOM-0044) on its press edge, like the
-    // `~` debug cycle below. Not a DOOM key, so flip the renderer flag directly.
-    if (sym == SDLK_f)
+    // The flashlight (DOOM-0044) and the ray-tracing switch, on the keys the Controls
+    // menu gives them, F and backquote/tilde by default (DOOM-0803). Neither reaches
+    // the simulation, so the renderer flag is flipped here and no event posted for it.
+    // DOOM-0135: the ray-tracing key switches the path-tracer view (DOOM-0009) on and
+    // off, or steps through the diagnostic views while Debug Views is on.
+    if (CTL_KeyIs(ctl_flashlight, key) || CTL_KeyIs(ctl_raytracing, key))
     {
-	rb_flashlight = !rb_flashlight;
-	return true;
+	if (CTL_KeyIs(ctl_raytracing, key))
+	    I_ToggleRtView();
+	else if (!automapactive)	// it cannot be seen with the map open
+	    rb_flashlight = !rb_flashlight;
+	return !CTL_KeyPassesOn(key, gamestate == GS_LEVEL, demoplayback, automapactive);
     }
     // DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
     if (lightlab)
@@ -672,19 +683,6 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 	    I_LightLabKey(digit);
 	    return true;
 	}
-    }
-    // Backquote/tilde (`~`) controls the path-tracer view (DOOM-0009). DOOM-0135:
-    // with the "Debug Views" menu toggle OFF (the default, rb_rtdebug_menu==0) it
-    // is a plain ray-tracing on/off switch (denoised SVGF <-> raster). With it ON
-    // it cycles the full diagnostic set: off -> intersection -> white-furnace ->
-    // textured (3a) -> NEE direct (3c, mode 4) -> SVGF denoised (step 6, mode 6);
-    // mode 5 (headless -rtverify) is skipped. Not a DOOM key, so flip the renderer
-    // flag directly instead of posting an event; the Vulkan present path reads it,
-    // no-op without RT.
-    if (sym == SDLK_BACKQUOTE)
-    {
-	I_ToggleRtView();           // DOOM-0135/0136: shared with the touchpad
-	return true;
     }
     // Backslash (`\`) toggles the per-pass GPU profiler (DOOM-0090): prints each
     // pass's GPU cost to the terminal once a second, in the rasterised and the traced
