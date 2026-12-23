@@ -214,6 +214,9 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Chat in the French DOOM II types the letters you press** (DOOM-0796)
+  In a multiplayer game, A and Q, and W and Z, came out swapped.
+
 - **Coming back to life in multiplayer no longer risks a crash** (DOOM-0825)
   At a start point facing west or south, the game looked up the
   teleport flash's place far outside its table. The flash now

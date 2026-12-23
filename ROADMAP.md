@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=828 -->
+<!-- ants-roadmap-id-high-water: DOOM=829 -->
 
 # Roadmap
 
@@ -14841,7 +14841,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: refactor.
   Source: review.
 
-- 🚧 [DOOM-0796] **Full review 2 batch 42: findings that need a run or a measurement to settle.**
+- ✅ [DOOM-0796] **Full review 2 batch 42: findings that need a run or a measurement to settle.**
   Review type: Codebase, Test, Document.
   Batch 42 of 42. 29 findings the checkers could not settle by reading; each names the probe that would.
     - bot_play.c:120 — The developer bot (DOOM-0529, "demo runs that look like real play") walks out on E1M…
@@ -14862,6 +14862,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Details in docs/private/full-review-2026-12-17/unsettled.jsonl (local only).
   In progress 2026-12-23: 24 of 29 settled, with four real bugs fixed; the
   rest are being worked on, and the pitch steps need the user's ear.
+  Release note (2026-12-23): in CHANGELOG, Fixed (far things in Classic,
+  -turbo and -timer, oversized WADs, French chat). The pitch steps moved
+  to DOOM-0829, which needs the user's ear.
+  Gate: build and make test pass, 15 demos identical frame by frame and
+  tic by tic, all 68 maps start, the Windows build compiles and links.
   **Layman:** Possible problems the review could not prove or rule out without running the game or timing it; each needs one test run to decide.
   Kind: review-fix.
   Source: review.
@@ -27264,6 +27269,17 @@ controls they expect to rebind.
   **Layman:** In a multiplayer game, players with non-English keyboards cannot type some letters and numbers in chat.
   Kind: fix.
   Source: found while settling C178 of batch 42 (DOOM-0796), 2026-12-23.
+
+- 📋 [DOOM-0829] **Judge by ear whether the sound effects' pitch steps can be heard.**
+  DOOM-0156 brought back the 1993 game's small random pitch changes.
+  i_sound.c rounds each pitch to one of a few steps, so a repeated sound
+  may seem to jump between fixed notes. Reading the code cannot settle
+  whether that is audible. Play the same effect many times with the steps
+  and with exact pitches, for the user to judge. Keep the steps if they
+  sound the same; otherwise make them finer.
+  **Layman:** Sound effects vary slightly in pitch each time. This checks by listening whether that variation sounds natural or jumps in steps.
+  Kind: fix.
+  Source: D13 of review batch 42 (DOOM-0796), 2026-12-23.
 
 ## 1.0.0 — Other people can run it
 
