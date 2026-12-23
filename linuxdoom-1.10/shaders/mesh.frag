@@ -79,12 +79,14 @@ layout(set = 1, binding = 0) uniform sampler2DShadow shadowMap;
 // specular setting (1 on), flags.z = the surface-map base in materialTex[], flags.w = a 35 Hz count
 // for the Spectre's fuzz (DOOM-0508). Written
 // every frame; lightVP only while the torch is on. r_vulkan.cpp's ShadowUboData mirrors it.
+// The block carries lightVP, the shadow map's matrix, and is named for it; the other lanes are
+// the whole scene's, so the instance is `scene`.
 // DOOM-0182: hd.x = the grime overlay's slot in hdTex[], hd.y = the de-tile dial, hd.z = the
 // dirt overlay's slot, hd.w = filth on.
 // misc.x = seconds on the trace's ripple clock, for the bubbles (DOOM-0619). misc.y holds two
 // bits as a float (r_vulkan.cpp's RoomLightOff and GlowOff): 1 drops the sector light
 // (-sourcedlight, DOOM-0642), 2 drops every surface's own glow; -skyonly sets both.
-layout(set = 1, binding = 1) uniform ShadowUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } shadow;
+layout(set = 1, binding = 1) uniform ShadowUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } scene;
 
 // Both builds light with the flashlight, whose cone is formulas.glsl's doomFlashlightCone
 // (DOOM-0388). It also gives the world build srgbToLinear and linearToSrgb.
@@ -94,8 +96,8 @@ layout(set = 1, binding = 1) uniform ShadowUbo { mat4 lightVP; uvec4 flags; uvec
 // normal for the flashlight and point lights). Not in the weapon overlay build, which
 // draws only the psprite.
 #ifndef SINGLE_TARGET
-#define SURF_LANE        shadow.flags.x
-#define SURF_BASE        shadow.flags.z
+#define SURF_LANE        scene.flags.x
+#define SURF_BASE        scene.flags.z
 #define SURF_SPRITE_BASE uint(pc.numWall + pc.numFlat)
 #include "formulas/surface_detail.glsl"
 
@@ -123,10 +125,10 @@ vec2 hdWDx, hdWDy;   // the world coordinate's
 #define HD_TEX(i, uv)           textureGrad(hdTex[nonuniformEXT(i)], (uv), hdDx, hdDy)
 #define HD_TEX_W(i, w, k, off)  textureGrad(hdTex[nonuniformEXT(i)], (w) * (k) + (off), \
                                             hdWDx * (k), hdWDy * (k))
-#define HD_DETILE_DIAL shadow.hd.y
-#define HD_GRIME_ID    shadow.hd.x
-#define HD_DIRT_ID     shadow.hd.z
-#define HD_FILTH_ON    (shadow.hd.w != 0u)
+#define HD_DETILE_DIAL scene.hd.y
+#define HD_GRIME_ID    scene.hd.x
+#define HD_DIRT_ID     scene.hd.z
+#define HD_FILTH_ON    (scene.hd.w != 0u)
 
 // The trace's march with fewer steps. One height sample tore thin raised detail and doubled
 // box edges (DOOM-0537), so baked walls need the march here too.
@@ -169,7 +171,7 @@ const float BASE_SECTOR_DIM      = 0.75;
 // already limit where the beam reaches, so "no shadow data" means "not occluded").
 float flashlightShadow(vec3 worldPos)
 {
-    vec4 lc = shadow.lightVP * vec4(worldPos, 1.0);
+    vec4 lc = scene.lightVP * vec4(worldPos, 1.0);
     if (lc.w <= 0.0)
         return 1.0;
     vec3 ndc = lc.xyz / lc.w;                 // Vulkan clip: z already in [0,1]
@@ -268,7 +270,7 @@ void readSurface(int id, vec2 sz, bool worldSurf, inout vec2 uv01, inout vec3 sh
         // DOOM-0619: rising bubbles in a marked model's liquid, pale in colour and in glow.
         if ((mc.flags & kCtrlBubbles) != 0u)
         {
-            const float b = bubbleAt(vWorldPos, shadow.misc.x, hdGlow);
+            const float b = bubbleAt(vWorldPos, scene.misc.x, hdGlow);
             hdCol  = mix(hdCol, kBubblePale, b);
             hdGlow = mix(hdGlow, kBubblePale * max(hdGlow.r, max(hdGlow.g, hdGlow.b)), b);
         }
@@ -420,7 +422,7 @@ void main()
         // The pipeline writes alpha alone, blended by MAX (r_vulkan.cpp), so the mark
         // (2 + phase) beats any alpha behind it, and the -1.0 leaves the depth tag behind
         // it in place: the sky keeps VIEWZ_SKY, so invulnerability does not invert it.
-        outAmbient = vec4(0.0, 0.0, 0.0, 2.0 + float(shadow.flags.w % 64u) / 64.0);
+        outAmbient = vec4(0.0, 0.0, 0.0, 2.0 + float(scene.flags.w % 64u) / 64.0);
         outDirect  = vec4(0.0, 0.0, 0.0, -1.0);
         return;
     }
@@ -464,7 +466,7 @@ void main()
     float sect = horrorSectorShade(vLight) * distLight * BASE_SECTOR_DIM;
     // DOOM-0642's test switch: no sector light, except on the weapon, which keeps it until
     // stage 3, and on a sprite that is itself a light, unless its glow is off too.
-    const uint lightOff = uint(shadow.misc.y + 0.5);
+    const uint lightOff = uint(scene.misc.y + 0.5);
     const bool glowOff  = (lightOff & 2u) != 0u;
     const int  keepSect = glowOff ? FLAG_PSPRITE : (FLAG_PSPRITE | FLAG_EMISSIVE);
     if ((lightOff & 1u) != 0u && (vFlags & keepSect) == 0)
@@ -484,7 +486,7 @@ void main()
     // then has no matte part) and by the normalised lobe's (n + 8) / 8, so a broad highlight
     // is faint and a tight one bright. With the setting off, metal is matte as before.
 #ifndef SINGLE_TARGET
-    const bool  specLit  = !kNoSpecular && shadow.flags.y != 0u && worldSurf;
+    const bool  specLit  = !kNoSpecular && scene.flags.y != 0u && worldSurf;
     const float diffW    = specLit ? 1.0 - metal : 1.0;
     const vec3  specCol  = specLit ? specF0(albedo, metal) : vec3(0.0);
     const float specN    = specExponent(specR);
