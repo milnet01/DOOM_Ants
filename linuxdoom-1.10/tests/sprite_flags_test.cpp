@@ -68,9 +68,14 @@ int main()
     // 5.
     char want[32];
     snprintf(want, sizeof want, "FLAG_SHADOW *= *0x%x\\b", RB_MESH_SHADOW);
-    for (const char* shader : {"shaders/formulas/mesh_flags.glsl", "shaders/pt_common.glsl"})
-        check(std::regex_search(scrape_read_stripped(DOOM_TESTS_ROOT + std::string("/") + shader), std::regex(want)),
-              (std::string("the shader agrees on the bit: ") + shader).c_str());
+    check(std::regex_search(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/mesh_flags.glsl"),
+                            std::regex(want)),
+          "mesh_flags.glsl agrees on the bit");
+    // The path tracer and the bake take their bits from that file, not a copy.
+    const std::string common = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
+    check(common.find("#include \"formulas/mesh_flags.glsl\"") != std::string::npos
+          && common.find("FLAG_SHADOW") == std::string::npos,
+          "pt_common.glsl includes mesh_flags.glsl and declares no bit of its own");
 
     return check_summary("sprite_flags_test");
 }

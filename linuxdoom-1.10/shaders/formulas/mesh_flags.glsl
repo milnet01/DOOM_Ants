@@ -1,6 +1,6 @@
-// mesh_flags.glsl — the level mesh's per-vertex flag bits, r_mesh.h's RB_MESH_* (one copy for
-// mesh.vert, mesh.frag, shadow.vert and shadow.frag; model_fade.glsl holds the fade bits), and
-// the draw-or-cast rules mesh.frag and the flashlight's shadow pass (shadow.frag) share.
+// mesh_flags.glsl — the level mesh's per-vertex flag bits, r_mesh.h's RB_MESH_* (one copy, for the
+// raster shaders, the flashlight's shadow pass, and pt_common.glsl's includers; model_fade.glsl
+// holds the fade bits), and the face, draw-or-cast and alpha-test rules they share.
 #ifndef MESH_FLAGS_GLSL
 #define MESH_FLAGS_GLSL
 
