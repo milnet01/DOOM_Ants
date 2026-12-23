@@ -26,7 +26,7 @@ int main ()
 
     b = nows (b);			// spacing is not the point
 
-    const size_t guard = b.find ("(unsigned)scrn>4");
+    const size_t guard = b.find ("(unsigned)scrn>4)");
     const size_t read = b.find ("bufferwidth[scrn]");
     check (guard != std::string::npos, "V_BlitPatch tests its screen index");
     check (read != std::string::npos, "V_BlitPatch reads bufferwidth[scrn]");
