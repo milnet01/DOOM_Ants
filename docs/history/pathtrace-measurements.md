@@ -282,3 +282,15 @@ const float kSkyAmbientFrac  = 0.65;             // DOOM-0011 L2: how much of th
 // a sealed room stays exactly 8 e-folds out, i.e. at the kIndoorFogScale floor,
 // whatever this number becomes.
 ```
+
+## The fog bank's height at a roof edge (marchFog)
+
+```glsl
+        // The bank's height follows the seep grade too. A step here cut the fog off in a
+        // straight wall under every roof edge, because density at eye height differs about
+        // sevenfold between the two heights. Graded, the bank spreads under the roof and
+        // settles to the shallow cloud deep inside; a sealed room reads dMax, so seepT is
+        // about 0 and it keeps that cloud (INV-12). Squared so the height falls twice as
+        // fast as the density's own grade: with plain seepT a whole roofed room next to
+        // an opening washed out.
+```
