@@ -396,9 +396,9 @@ int main()
                  "DOOM-0676: the marker walk stops at the 0xff end");
         body_has("m_cheat.c", "cht_GetParam", "while(*p!=0xff&&*p&&n<size-1)", false,
                  "DOOM-0676: the parameter copy stops at the end marker and the buffer size");
-        body_has("st_stuff.c", "ST_Responder", "cht_GetParam(&cheat_mus,buf,sizeofbuf)", false,
+        body_has("st_stuff.c", "ST_cheatMusic", "cht_GetParam(&cheat_mus,buf,sizeofbuf)", false,
                  "DOOM-0676: idmus hands cht_GetParam its buffer size");
-        body_has("st_stuff.c", "ST_Responder", "cht_GetParam(&cheat_clev,buf,sizeofbuf)", false,
+        body_has("st_stuff.c", "ST_cheatWarp", "cht_GetParam(&cheat_clev,buf,sizeofbuf)", false,
                  "DOOM-0676: idclev hands cht_GetParam its buffer size");
     }
 
