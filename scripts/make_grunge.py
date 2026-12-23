@@ -27,6 +27,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT  = os.path.join(ROOT, "assets", "ultra", "overlays", "grunge.png")
 
 
+# Deliberately not make_dirt.py's fractal: this one gives every frequency a random
+# phase and drops the DC term. Changing either generator changes its baked image,
+# so keep them apart, and carry a tiling fix to both.
 def fractal_field(n, beta, rng):
     """Periodic fractal noise: random-phase spectrum with a 1/f^beta amplitude falloff,
     inverse-FFT'd to a real NxN field. Periodic (seamless) because the DFT basis is."""

@@ -23,6 +23,7 @@ import sys
 import math
 import argparse
 
+from materials_csv import NAME, SOURCE
 from wad import read_directory
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -391,8 +392,8 @@ def parse_derive_rows(csv_path):
             if not line or line.startswith("#"):
                 continue
             cols = line.split(",")
-            if len(cols) >= 2 and cols[1].strip() == "derive":
-                names.append(cols[0].strip())
+            if len(cols) > SOURCE and cols[SOURCE].strip() == "derive":
+                names.append(cols[NAME].strip())
     return names
 
 

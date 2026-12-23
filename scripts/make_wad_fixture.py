@@ -59,6 +59,8 @@ mean anything.
 import struct
 import sys
 
+from wad import read_directory
+
 HEADER_SIZE = 12
 DIRENT_SIZE = 16
 
@@ -74,7 +76,6 @@ def first_pname(data, directory):
 def read_iwad(mode, iwad, why):
     if not iwad:
         raise SystemExit("%s needs the IWAD %s" % (mode, why))
-    from wad import read_directory
     try:
         return read_directory(iwad)
     except ValueError as err:
@@ -208,6 +209,7 @@ def sfxrate_lumps(mode, iwad):
     return [("DSPISTOL", struct.pack("<HHI", 3, 1, samples) + b"\x80" * samples)]
 
 
+# The edits below change the finished directory: a dirents row is [pos, size, name].
 def hugesize(dirents, total):
     dirents[0][1] = 0x7000000          # ~112 MB claimed inside a tiny file
 

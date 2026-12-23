@@ -23,6 +23,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", 
 OUT = os.path.join(ROOT, "overlays", "dirt.png")
 
 
+# Deliberately not make_grunge.py's fractal_field: this one shapes white noise,
+# keeps the DC term and can stretch each axis. Changing either generator changes
+# its baked image, so keep them apart, and carry a tiling fix to both.
 def fractal(rng, beta, av=1.0, ah=1.0):
     """Seamless fractal field in [0,1]: white noise shaped by 1/f**beta in the
     frequency domain. av and ah scale the vertical (down the rows) and horizontal

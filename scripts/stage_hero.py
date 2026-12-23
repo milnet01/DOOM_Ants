@@ -31,6 +31,9 @@ import tempfile
 import zipfile
 import glob
 
+from materials_csv import (ALBEDO, AO, COLUMNS, FLAGS, HEIGHT, NAME, NORMAL, SOURCE,
+                           UV_SCALE)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEROES = os.path.join(ROOT, "assets", "ultra", "heroes")
 MAXPX = 1024
@@ -67,11 +70,13 @@ def tint_to_doom(alb_path, wad_path, doom_name, chroma_keep=0.12):
     hue (STARTAN tan, FLAT14 blue, BROWNGRN green). A saturated DOOM colour gives one channel a
     large factor, so a bright texel can pass 255 there; the final clip then shifts its hue. A little of the HD map's own chroma is blended back so metals
     don't go dead-flat. Only the albedo is tinted; normal/height/AO are structure, left as-is."""
+    # Imported here: only --tint-wad needs numpy and PIL, and the rest of staging
+    # runs on a machine without them.
     import numpy as np
     from PIL import Image
-    from pbr_derive import Wad
+    from pbr_derive import Wad, _LUM
     rgb, (w, h) = Wad(wad_path).image_rgb(doom_name)
-    W = np.array([0.299, 0.587, 0.114], np.float32)
+    W = np.array(_LUM, np.float32)
     ref = np.asarray(Image.frombytes("RGB", (w, h), bytes(rgb)), np.float32).reshape(-1, 3)
     doom_mean = ref.mean(0)                             # DOOM average colour (r,g,b)
     doom_lum = max(float(doom_mean @ W), 1e-3)
@@ -195,9 +200,11 @@ def stage(args, srcs):
     if args.tint_wad:
         tint_to_doom(os.path.join(ROOT, "assets", "ultra", rel["alb"]), args.tint_wad, args.name)
 
-    # materials.csv column order: name,source,albedo,normal,roughness,metallic,ao,emissive,height,uv,flags
-    row = [args.name, "hero", rel.get("alb", ""), rel.get("nrm", ""), "", "",
-           rel.get("ao", ""), "", rel.get("hgt", ""), args.uvscale, args.flags]
+    row = [""] * COLUMNS            # the unset columns stay empty
+    row[NAME], row[SOURCE] = args.name, "hero"
+    row[ALBEDO], row[NORMAL] = rel.get("alb", ""), rel.get("nrm", "")
+    row[AO], row[HEIGHT] = rel.get("ao", ""), rel.get("hgt", "")
+    row[UV_SCALE], row[FLAGS] = args.uvscale, args.flags
     print("\nCSV row:\n" + ",".join(row))
     print("\nLICENSES lines:")
     for suffix in ("alb", "nrm", "ao", "hgt"):
