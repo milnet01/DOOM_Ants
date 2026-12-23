@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=844 -->
+<!-- ants-roadmap-id-high-water: DOOM=845 -->
 
 # Roadmap
 
@@ -15406,6 +15406,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 3.
+
+- 📋 [DOOM-0845] **Keep the fog light updating when frames are slow and a plane keeps moving.**
+  RecordSeepRefresh (r_vulkan.cpp) calls a plane settled after 0.15 s still.
+  When each frame takes longer than that while a plane moves, the settle
+  path fires every frame; the next frame drops the bake it began, so no
+  bake ever finishes and the cap path is never reached. By reading and from
+  lane F's logs on a loaded machine. Count still frames as well as time.
+  **Layman:** On a very slow computer, the glow in the fog can stop updating while a crusher or lift moves.
+  Kind: fix.
+  Source: found by batch 44 lane F, 2026-12-24.
+  Priority: 4.
 
 ## 0.9.0 — What a player meets is correct
 
