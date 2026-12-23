@@ -83,6 +83,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "weapon_slot.h"
 #include "fast_monsters.h"
 #include "save_name.h"
+#include "range_limits.h"	// ClampTicMove
 
 
 // 512 KiB: the save buffer's STARTING size. id's 0x2c000 (176 KiB) was sized
@@ -443,8 +444,8 @@ void G_BuildTiccmd (ticcmd_t* cmd)
     else if (side < -MAXPLMOVE) 
 	side = -MAXPLMOVE; 
  
-    cmd->forwardmove += forward; 
-    cmd->sidemove += side;
+    cmd->forwardmove += ClampTicMove (forward);
+    cmd->sidemove += ClampTicMove (side);
 
 #ifdef DOOM_DEV
     if (bot_active)

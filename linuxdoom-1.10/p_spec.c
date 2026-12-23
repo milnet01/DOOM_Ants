@@ -53,6 +53,7 @@ rcsid[] __attribute__((used)) = "$Id: p_spec.c,v 1.6 1997/02/03 22:45:12 b1 Exp 
 // Data.
 #include "sounds.h"
 
+#include "range_limits.h"	// LevelTimerTics
 #include "hu_stuff.h"	// DOOM-0158: HU_TriggerSecret (centred secret popup)
 
 
@@ -1335,10 +1336,8 @@ void P_SpawnSpecials (void)
     i = M_CheckParm("-timer");
     if (i && i < myargc-1 && deathmatch)	// -timer needs its minutes
     {
-	int	time;
-	time = atoi(myargv[i+1]) * 60 * TICRATE;
-	levelTimer = true;
-	levelTimeCount = time;
+	levelTimeCount = LevelTimerTics (strtol (myargv[i+1], NULL, 10), TICRATE);
+	levelTimer = levelTimeCount > 0;
     }
     
     //	Init special SECTORs.
