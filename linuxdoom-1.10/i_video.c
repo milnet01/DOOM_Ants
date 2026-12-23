@@ -41,9 +41,8 @@
 #include "menu_text.h"   // DOOM-0211: the crisp menu queue this file draws under Classic
 #include "rb_vulkan.h"   // the rb_* settings the hotkeys flip, and the light lab's LAB_* bits
 
-// Implemented in rb_image.c (vendored stb), same declaration r_vulkan.cpp uses.
-extern int stbi_write_png(const char* filename, int w, int h, int comp,
-			  const void* data, int stride_bytes);
+// stbi_write_png: declarations only here; rb_image.c compiles the code.
+#include "stb_image_write.h"
 
 #include "doomdef.h"
 
