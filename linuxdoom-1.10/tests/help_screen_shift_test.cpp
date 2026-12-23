@@ -37,5 +37,21 @@ int main()
     check(found && (size_t)m.position(0) < body.find("bottom ="),
           "the help-screen exemption runs before the shift is computed");
 
+    // DOOM-0826: F1 opens the first help page in every game. ReadDef2 shows the
+    // credits in The Ultimate DOOM, so F1 must not start there.
+    std::string responder;
+    check(scrape_body_of(src, "M_Responder", &responder), "m_menu.c defines M_Responder");
+    const size_t f1 = responder.find("case KEY_F1:");
+    const size_t f2 = responder.find("case KEY_F2:");
+    check(f1 != std::string::npos && f2 != std::string::npos && f1 < f2,
+          "M_Responder handles KEY_F1 before KEY_F2");
+    if (f1 != std::string::npos && f2 != std::string::npos && f1 < f2)
+    {
+        const std::string help = responder.substr(f1, f2 - f1);
+        check(help.find("ReadDef1") != std::string::npos
+              && help.find("ReadDef2") == std::string::npos,
+              "F1 opens ReadDef1, the help page, in every game");
+    }
+
     return check_summary("help_screen_shift");
 }

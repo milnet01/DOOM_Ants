@@ -15,7 +15,6 @@
 //      in none.
 //   3  Runs shorter than minlen are left out; the count pass (out NULL) and
 //      the fill pass agree.
-#include <cctype>
 #include <cstdio>
 #include <string>
 
@@ -37,14 +36,6 @@ rb_vertex_t wallv(int side, int slot, int tex)
     v.texnum   = tex;
     v.vplane   = RB_PLANE_NONE;
     return v;
-}
-
-// `s` with all whitespace removed, so a re-wrapped call still matches.
-static std::string nows(const std::string& s)
-{
-    std::string o;
-    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
-    return o;
 }
 
 } // namespace

@@ -100,15 +100,15 @@ static inline int NetResendStart (int resendto, int maketic, int backuptics)
 // bound to the first player it names, and a player to the first node naming
 // it; after that a packet breaking either binding is dropped. -1 is unbound.
 // The caller checks both indices are in range first.
-static inline int NetNodeSpeaksFor (int* playerfornode, int* nodeforplayer,
+static inline int NetNodeSpeaksFor (int* boundplayer, int* boundnode,
 				    int node, int player)
 {
-    if (playerfornode[node] != -1)
-	return playerfornode[node] == player;
-    if (nodeforplayer[player] != -1)
+    if (boundplayer[node] != -1)
+	return boundplayer[node] == player;
+    if (boundnode[player] != -1)
 	return 0;
-    playerfornode[node] = player;
-    nodeforplayer[player] = node;
+    boundplayer[node] = player;
+    boundnode[player] = node;
     return 1;
 }
 

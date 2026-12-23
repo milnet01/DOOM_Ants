@@ -264,8 +264,8 @@ handled.
 **`SCREEN_MUL` is retired.** It was `1` (`doomdef.h`) and its only live
 use is `ST_HEIGHT 32*SCREEN_MUL` (`st_stuff.h`), which Component C rewrites in
 logical terms. Remove the `SCREEN_MUL` define and that one use in the same
-change (leaving a `*1` factor dangling would rot). `BASE_WIDTH` and
-`INV_ASPECT_RATIO` are unreferenced by this change and left untouched.
+change (leaving a `*1` factor dangling would rot). `INV_ASPECT_RATIO` is
+unreferenced by this change and left untouched.
 
 **B. `v_video.c` — the scaler (the bulk of the new logic).**
 Add `int bufferwidth[5]` and initialise **all five entries in `V_Init`** —

@@ -34,16 +34,6 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-#include <cctype>
-
-// `s` with all whitespace removed, so a re-wrapped call still matches.
-static std::string nows(const std::string& s)
-{
-    std::string o;
-    for (char c : s) if (!std::isspace((unsigned char)c)) o += c;
-    return o;
-}
-
 namespace {
 
 int fx(int mapUnits) { return mapUnits << 16; }

@@ -71,7 +71,12 @@ wipe_toColumnMajor
 
 }
 
-static int*	y;
+// How far the melt has moved each column down, in rows. Below zero: the column
+// waits that many more tics before it starts. Every column starts 0 to 15 tics
+// back and one tic at most from its neighbour (wipe_initMelt); it then moves
+// one row more than it already has, and 8 rows a tic once it has moved 16
+// (wipe_doMelt).
+static int*	melt_offsets;
 static int	meltcols;	// DOOM-0379: two-pixel columns the melt moves
 
 int
@@ -91,17 +96,17 @@ wipe_initMelt
     wipe_toColumnMajor((short*)wipe_scr_end, width/2, height);
     
     // setup initial column positions
-    // (y<0 => not ready to scroll yet)
+    // (below zero => not ready to scroll yet)
     // One entry per moving column: the melt moves two-pixel columns.
     meltcols = width/2;
-    y = (int *) Z_Malloc(meltcols*sizeof(int), PU_STATIC, 0);
-    y[0] = -(M_Random()%16);
+    melt_offsets = (int *) Z_Malloc(meltcols*sizeof(int), PU_STATIC, 0);
+    melt_offsets[0] = -(M_Random()%16);
     for (i=1;i<meltcols;i++)
     {
 	r = (M_Random()%3) - 1;
-	y[i] = y[i-1] + r;
-	if (y[i] > 0) y[i] = 0;
-	else if (y[i] == -16) y[i] = -15;
+	melt_offsets[i] = melt_offsets[i-1] + r;
+	if (melt_offsets[i] > 0) melt_offsets[i] = 0;
+	else if (melt_offsets[i] == -16) melt_offsets[i] = -15;
     }
 
     return 0;
@@ -131,27 +136,27 @@ wipe_doMelt
     {
 	for (i=0;i<width;i++)
 	{
-	    if (y[i]<0)
+	    if (melt_offsets[i]<0)
 	    {
-		y[i]++; done = false;
+		melt_offsets[i]++; done = false;
 	    }
-	    else if (y[i] < height)
+	    else if (melt_offsets[i] < height)
 	    {
-		dy = (y[i] < 16) ? y[i]+1 : 8;
-		if (y[i]+dy >= height) dy = height - y[i];
-		s = &((short *)wipe_scr_end)[i*height+y[i]];
-		d = &((short *)wipe_scr)[y[i]*width+i];
+		dy = (melt_offsets[i] < 16) ? melt_offsets[i]+1 : 8;
+		if (melt_offsets[i]+dy >= height) dy = height - melt_offsets[i];
+		s = &((short *)wipe_scr_end)[i*height+melt_offsets[i]];
+		d = &((short *)wipe_scr)[melt_offsets[i]*width+i];
 		idx = 0;
 		for (j=dy;j;j--)
 		{
 		    d[idx] = *(s++);
 		    idx += width;
 		}
-		y[i] += dy;
+		melt_offsets[i] += dy;
 		s = &((short *)wipe_scr_start)[i*height];
-		d = &((short *)wipe_scr)[y[i]*width+i];
+		d = &((short *)wipe_scr)[melt_offsets[i]*width+i];
 		idx = 0;
-		for (j=height-y[i];j;j--)
+		for (j=height-melt_offsets[i];j;j--)
 		{
 		    d[idx] = *(s++);
 		    idx += width;
@@ -171,7 +176,7 @@ wipe_exitMelt
   int	height,
   int	ticks )
 {
-    Z_Free(y);
+    Z_Free(melt_offsets);
     return 0;
 }
 
@@ -183,7 +188,7 @@ int wipe_MeltColumns(const int** cols)
 {
     if (!go)
 	return 0;
-    *cols = y;
+    *cols = melt_offsets;
     return meltcols;
 }
 
@@ -227,7 +232,6 @@ wipe_ScreenWipe
 	wipe_initMelt, wipe_doMelt, wipe_exitMelt
     };
 
-    void V_MarkRect(int, int, int, int);
 
     // initial stuff
     if (!go)

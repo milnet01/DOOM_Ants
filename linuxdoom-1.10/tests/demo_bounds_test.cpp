@@ -19,42 +19,47 @@
 static const int kPlayers = 4;
 static const int kVersion = 110;
 
+// The whole header: the fixed bytes, then one in-game byte per player.
+// g_game.c writes and reads the header byte by byte, so this offset is fixed.
+static_assert(DEMO_HEADER_INGAME == 9, "the in-game flags start at byte 9 of a demo");
+static const int kHeaderLen = DEMO_HEADER_INGAME + kPlayers;
+
 // A header as G_BeginRecording writes it: single player, slot 0, in game.
 // The array is a byte wider than the header, so a broken clamp that reads one
 // slot past MAXPLAYERS fails a check instead of reading past the array.
-static void header(unsigned char h[14])
+static void header(unsigned char h[kHeaderLen + 1])
 {
-    std::memset(h, 0, 14);
+    std::memset(h, 0, kHeaderLen + 1);
     h[0] = kVersion;
     h[1] = 2;		// skill
     h[2] = 1;		// episode
     h[3] = 1;		// map
-    h[9] = 1;		// playeringame[0]
+    h[DEMO_HEADER_INGAME] = 1;	// playeringame[0]
 }
 
 int main()
 {
-    unsigned char h[14];
+    unsigned char h[kHeaderLen + 1];
 
     // --- What every recorder writes plays. ---
     header(h);
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) != 0,
 	  "a single-player demo recorded as player 1 plays");
     h[DEMO_HEADER_CONSOLE] = 2;
-    h[9] = h[10] = h[11] = 1;
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
+    h[DEMO_HEADER_INGAME] = h[DEMO_HEADER_INGAME + 1] = h[DEMO_HEADER_INGAME + 2] = 1;
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) != 0,
 	  "a netdemo recorded as player 3, with player 3 in the game, plays");
     check_eq_int(DemoConsolePlayer(h, kPlayers), 2,
 	  "an in-range console byte is played as that slot");
 
     // --- The crash: the console player is not in the game. ---
     header(h);
-    h[9] = 0;
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
+    h[DEMO_HEADER_INGAME] = 0;
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) == 0,
 	  "a demo putting nobody in the game is refused, not given a NULL body");
     header(h);
     h[DEMO_HEADER_CONSOLE] = 1;		// plays as player 2, but only 1 is in
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) == 0,
 	  "a demo whose console player is absent is refused");
 
     // DOOM-0371's clamp: an out-of-range byte plays as slot 0, so slot 0 is
@@ -63,11 +68,11 @@ int main()
     h[DEMO_HEADER_CONSOLE] = 200;
     check_eq_int(DemoConsolePlayer(h, kPlayers), 0,
 	  "a console byte past MAXPLAYERS is clamped to slot 0");
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) != 0,
 	  "a clamped console player with slot 0 in game still plays");
-    h[9] = 0;
-    h[10] = 1;
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
+    h[DEMO_HEADER_INGAME] = 0;
+    h[DEMO_HEADER_INGAME + 1] = 1;
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) == 0,
 	  "a clamped console player is refused when slot 0 is absent");
 
     // The clamp's edge: 3 is the last slot and kept, 4 is the first byte past
@@ -77,20 +82,20 @@ int main()
     h[DEMO_HEADER_INGAME + 3] = 1;
     check_eq_int(DemoConsolePlayer(h, kPlayers), 3,
 	  "console byte 3, the last slot, is played as slot 3");
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) != 0,
 	  "a demo recorded as player 4, with player 4 in the game, plays");
     h[DEMO_HEADER_INGAME + 3] = 0;
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) == 0,
 	  "a demo recorded as player 4, with player 4 absent, is refused");
     header(h);
     h[DEMO_HEADER_CONSOLE] = 4;
     check_eq_int(DemoConsolePlayer(h, kPlayers), 0,
 	  "console byte 4, one past the last slot, is clamped to slot 0");
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) != 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) != 0,
 	  "console byte 4 with slot 0 in the game plays as slot 0");
     h[DEMO_HEADER_INGAME] = 0;
     h[DEMO_HEADER_INGAME + 4] = 1;	// the byte past the header a '>' would read
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) == 0,
 	  "console byte 4 is refused when slot 0 is absent");
 
     // --- The checks that were already there keep their meaning. ---
@@ -100,16 +105,16 @@ int main()
     check(DemoHeaderPlayable(h, 0, kVersion, kPlayers) == 0,
 	  "an empty demo lump is refused");
     h[0] = 109;
-    check(DemoHeaderPlayable(h, 13, kVersion, kPlayers) == 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, kVersion, kPlayers) == 0,
 	  "a demo from DOOM 1.9 is refused by version");
 
     // --- DOOM-0503: a 1.9 demo plays when asked for by name, and only then. ---
-    check(DemoHeaderPlayable(h, 13, DemoVersionAccepted(h, 13, kVersion, 1), kPlayers) != 0,
+    check(DemoHeaderPlayable(h, kHeaderLen, DemoVersionAccepted(h, kHeaderLen, kVersion, 1), kPlayers) != 0,
 	  "a 1.9 demo asked for by name plays");
-    check(DemoVersionAccepted(h, 13, kVersion, 0) == kVersion,
+    check(DemoVersionAccepted(h, kHeaderLen, kVersion, 0) == kVersion,
 	  "the title loop still checks a 1.9 demo against this engine's version");
     h[0] = 108;
-    check(DemoVersionAccepted(h, 13, kVersion, 1) == kVersion,
+    check(DemoVersionAccepted(h, kHeaderLen, kVersion, 1) == kVersion,
 	  "only 1.9 is let in, not any older version");
     check(DemoVersionAccepted(h, 0, kVersion, 1) == kVersion,
 	  "an empty lump is not read for its version");

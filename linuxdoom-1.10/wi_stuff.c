@@ -60,10 +60,11 @@ rcsid[] __attribute__((used)) = "$Id: wi_stuff.c,v 1.7 1997/02/03 22:45:13 b1 Ex
 
 //
 // NUMEPISODES and NUMMAPS size the DOOM and Ultimate DOOM tables: up to four
-// episodes of nine maps. DOOM II (commercial) has one episode of 32 maps and
-// uses NUMCMAPS instead.
+// episodes of nine maps. DOOM II (commercial) has one episode of NUMCMAPS
+// maps instead.
 #define NUMEPISODES	4
 #define NUMMAPS		9
+#define NUMCMAPS	32
 
 
 // GLOBAL LOCATIONS
@@ -80,7 +81,6 @@ rcsid[] __attribute__((used)) = "$Id: wi_stuff.c,v 1.7 1997/02/03 22:45:13 b1 Ex
 
 // NET GAME STUFF
 #define NG_STATSY		50
-#define NG_STATSX		(32 + SHORT(star->width)/2 + 32*!dofrags)
 
 #define NG_SPACINGX    		64
 
@@ -274,7 +274,6 @@ static anim_t *anims[NUMEPISODES] =
 //
 // Locally used stuff.
 //
-#define FB 0
 
 
 // States for single-player
@@ -313,9 +312,6 @@ static int 		cnt;
 // the counting sounds.
 static int 		bcnt;
 
-// signals to refresh everything for one frame
-static int 		firstrefresh; 
-
 // The numbers on screen while they count up to the real totals. cnt_time and
 // cnt_par are single-player only; cnt_pause times the pause between stats on
 // all three stat screens.
@@ -325,9 +321,6 @@ static int		cnt_secret[MAXPLAYERS];
 static int		cnt_time;
 static int		cnt_par;
 static int		cnt_pause;
-
-// # of commercial levels
-static int		NUMCMAPS; 
 
 
 //
@@ -411,13 +404,13 @@ void WI_drawLF(void)
 
     // draw <LevelName> 
     V_DrawPatch((ORIGWIDTH - SHORT(lnames[wbs->last]->width))/2,
-		y, FB, lnames[wbs->last]);
+		y, SCREEN_FG, lnames[wbs->last]);
 
     // draw "Finished!"
     y += (5*SHORT(lnames[wbs->last]->height))/4;
 
     V_DrawPatch((ORIGWIDTH - SHORT(finished->width))/2,
-		y, FB, finished);
+		y, SCREEN_FG, finished);
 }
 
 
@@ -429,13 +422,13 @@ void WI_drawEL(void)
 
     // draw "Entering"
     V_DrawPatch((ORIGWIDTH - SHORT(entering->width))/2,
-		y, FB, entering);
+		y, SCREEN_FG, entering);
 
     // draw level
     y += (5*SHORT(lnames[wbs->next]->height))/4;
 
     V_DrawPatch((ORIGWIDTH - SHORT(lnames[wbs->next]->width))/2,
-		y, FB, lnames[wbs->next]);
+		y, SCREEN_FG, lnames[wbs->next]);
 
 }
 
@@ -477,7 +470,7 @@ WI_drawOnLnode
     if (fits && i<nc)
     {
 	V_DrawPatch(lnodes[wbs->epsd][n].x, lnodes[wbs->epsd][n].y,
-		    FB, c[i]);
+		    SCREEN_FG, c[i]);
     }
     else
     {
@@ -583,7 +576,7 @@ void WI_drawAnimatedBack(void)
 	a = &anims[wbs->epsd][i];
 
 	if (a->ctr >= 0)
-	    V_DrawPatch(a->loc.x, a->loc.y, FB, a->p[a->ctr]);
+	    V_DrawPatch(a->loc.x, a->loc.y, SCREEN_FG, a->p[a->ctr]);
     }
 
 }
@@ -640,13 +633,13 @@ WI_drawNum
     while (digits--)
     {
 	x -= fontwidth;
-	V_DrawPatch(x, y, FB, num[ n % 10 ]);
+	V_DrawPatch(x, y, SCREEN_FG, num[ n % 10 ]);
 	n /= 10;
     }
 
     // draw a minus sign if necessary
     if (neg)
-	V_DrawPatch(x-=8, y, FB, wiminus);
+	V_DrawPatch(x-=8, y, SCREEN_FG, wiminus);
 
     return x;
 
@@ -656,13 +649,13 @@ void
 WI_drawPercent
 ( int		x,
   int		y,
-  int		p )
+  int		value )
 {
-    if (p < 0)
+    if (value < 0)
 	return;
 
-    V_DrawPatch(x, y, FB, percent);
-    WI_drawNum(x, y, p, -1);
+    V_DrawPatch(x, y, SCREEN_FG, percent);
+    WI_drawNum(x, y, value, -1);
 }
 
 
@@ -698,14 +691,14 @@ WI_drawTime
 
 	    // draw
 	    if (div==60 || t / div)
-		V_DrawPatch(x, y, FB, colon);
+		V_DrawPatch(x, y, SCREEN_FG, colon);
 	    
 	} while (t / div);
     }
     else
     {
 	// "sucks"
-	V_DrawPatch(x - SHORT(sucks->width), y, FB, sucks); 
+	V_DrawPatch(x - SHORT(sucks->width), y, SCREEN_FG, sucks); 
     }
 }
 
@@ -769,6 +762,7 @@ void WI_drawShowNextLoc(void)
 
     if ( gamemode != commercial)
     {
+	// Episode 4 has no world map: no splats and no pointer.
   	if (wbs->epsd > 2)
 	{
 	    WI_drawEL();
@@ -792,7 +786,8 @@ void WI_drawShowNextLoc(void)
 	    WI_drawOnLnode(wbs->next, yah, 2);
     }
 
-    // draws which level you are entering..
+    // draws which level you are entering.. DOOM II draws nothing on the way
+    // to MAP31 (index 30), its first secret level.
     if ( (gamemode != commercial)
 	 || wbs->next != 30)
 	WI_drawEL();  
@@ -862,6 +857,28 @@ void WI_initDeathmatchStats(void)
 }
 
 
+
+// The stat screens' odd stages: a pause, then on to the next stage.
+static void WI_tickPause(int* stage)
+{
+    if (!--cnt_pause)
+    {
+	(*stage)++;
+	cnt_pause = TICRATE;
+    }
+}
+
+// Leaves a finished stat screen: DOOM II goes straight on, DOOM shows the map
+// first. The deathmatch screen leaves with its own sound.
+static void WI_leaveStats(int sound)
+{
+    S_StartSound(0, sound);
+
+    if (gamemode == commercial)
+	WI_initNoState();
+    else
+	WI_initShowNextLoc();
+}
 
 void WI_updateDeathmatchStats(void)
 {
@@ -933,23 +950,10 @@ void WI_updateDeathmatchStats(void)
     else if (dm_state == 4)
     {
 	if (acceleratestage)
-	{
-	    S_StartSound(0, sfx_slop);
-
-	    if ( gamemode == commercial)
-		WI_initNoState();
-	    else
-		WI_initShowNextLoc();
-	}
+	    WI_leaveStats(sfx_slop);
     }
     else if (dm_state & 1)
-    {
-	if (!--cnt_pause)
-	{
-	    dm_state++;
-	    cnt_pause = TICRATE;
-	}
-    }
+	WI_tickPause(&dm_state);
 }
 
 
@@ -958,10 +962,10 @@ void WI_updateDeathmatchStats(void)
 // over it for the console player.
 static void WI_drawDMLabel(int x, int y, int i, patch_t* mark)
 {
-    V_DrawPatch(x-SHORT(p[i]->width)/2, y, FB, p[i]);
+    V_DrawPatch(x-SHORT(p[i]->width)/2, y, SCREEN_FG, p[i]);
 
     if (i == me)
-	V_DrawPatch(x-SHORT(p[i]->width)/2, y, FB, mark);
+	V_DrawPatch(x-SHORT(p[i]->width)/2, y, SCREEN_FG, mark);
 }
 
 void WI_drawDeathmatchStats(void)
@@ -984,11 +988,11 @@ void WI_drawDeathmatchStats(void)
     // draw stat titles (top line)
     V_DrawPatch(DM_TOTALSX-SHORT(total->width)/2,
 		DM_MATRIXY-WI_SPACINGY+10,
-		FB,
+		SCREEN_FG,
 		total);
     
-    V_DrawPatch(DM_KILLERSX, DM_KILLERSY, FB, killers);
-    V_DrawPatch(DM_VICTIMSX, DM_VICTIMSY, FB, victims);
+    V_DrawPatch(DM_KILLERSX, DM_KILLERSY, SCREEN_FG, killers);
+    V_DrawPatch(DM_VICTIMSX, DM_VICTIMSY, SCREEN_FG, victims);
 
     // draw P?
     x = DM_MATRIXX + DM_SPACINGX;
@@ -1000,13 +1004,6 @@ void WI_drawDeathmatchStats(void)
 	{
 	    WI_drawDMLabel(x, DM_MATRIXY - WI_SPACINGY, i, bstar);	// column
 	    WI_drawDMLabel(DM_MATRIXX, y, i, star);			// row
-	}
-	else
-	{
-	    // V_DrawPatch(x-SHORT(bp[i]->width)/2,
-	    //   DM_MATRIXY - WI_SPACINGY, FB, bp[i]);
-	    // V_DrawPatch(DM_MATRIXX-SHORT(bp[i]->width)/2,
-	    //   y, FB, bp[i]);
 	}
 	x += DM_SPACINGX;
 	y += WI_SPACINGY;
@@ -1052,7 +1049,7 @@ void WI_initNetgameStats(void)
 
     // dofrags is a static the loop below adds into, so reset it each level:
     // it says whether THIS level has frags (it picks the frags column and
-    // the NG_STATSX layout).
+    // where the table starts).
     dofrags = 0;
 
     for (i=0 ; i<MAXPLAYERS ; i++)
@@ -1073,12 +1070,13 @@ void WI_initNetgameStats(void)
 
 
 // The netgame screen's four columns, counted in turn at ng_state 2, 4, 6, 8.
+// The single-player screen counts the first three of them.
 enum { NG_KILLS, NG_ITEMS, NG_SECRET, NG_FRAGS };
 
 static int* const ng_counts[] = { cnt_kills, cnt_items, cnt_secret, cnt_frags };
 
 // What player i's number in column col counts up to.
-static int WI_netTotal(int col, int i)
+static int WI_statTotal(int col, int i)
 {
     switch (col)
     {
@@ -1104,7 +1102,7 @@ static boolean WI_countNetColumn(int col, int step)
 	    continue;
 
 	counts[i] += step;
-	total = WI_netTotal(col, i);
+	total = WI_statTotal(col, i);
 
 	if (counts[i] >= total)
 	    counts[i] = total;
@@ -1131,12 +1129,12 @@ void WI_updateNetgameStats(void)
 	    if (!playeringame[i])
 		continue;
 
-	    cnt_kills[i] = WI_netTotal(NG_KILLS, i);
-	    cnt_items[i] = WI_netTotal(NG_ITEMS, i);
-	    cnt_secret[i] = WI_netTotal(NG_SECRET, i);
+	    cnt_kills[i] = WI_statTotal(NG_KILLS, i);
+	    cnt_items[i] = WI_statTotal(NG_ITEMS, i);
+	    cnt_secret[i] = WI_statTotal(NG_SECRET, i);
 
 	    if (dofrags)
-		cnt_frags[i] = WI_netTotal(NG_FRAGS, i);
+		cnt_frags[i] = WI_statTotal(NG_FRAGS, i);
 	}
 	S_StartSound(0, sfx_barexp);
 	ng_state = 10;
@@ -1169,22 +1167,10 @@ void WI_updateNetgameStats(void)
     else if (ng_state == 10)
     {
 	if (acceleratestage)
-	{
-	    S_StartSound(0, sfx_sgcock);
-	    if ( gamemode == commercial )
-		WI_initNoState();
-	    else
-		WI_initShowNextLoc();
-	}
+	    WI_leaveStats(sfx_sgcock);
     }
     else if (ng_state & 1)
-    {
-	if (!--cnt_pause)
-	{
-	    ng_state++;
-	    cnt_pause = TICRATE;
-	}
-    }
+	WI_tickPause(&ng_state);
 }
 
 
@@ -1195,6 +1181,8 @@ void WI_drawNetgameStats(void)
     int		x;
     int		y;
     int		pwidth = SHORT(percent->width);
+    // The table's left edge: further right when there is no frags column.
+    const int	statsx = 32 + SHORT(star->width)/2 + 32*!dofrags;
 
     WI_slamBackground();
     
@@ -1204,18 +1192,18 @@ void WI_drawNetgameStats(void)
     WI_drawLF();
 
     // draw stat titles (top line)
-    V_DrawPatch(NG_STATSX+NG_SPACINGX-SHORT(kills->width),
-		NG_STATSY, FB, kills);
+    V_DrawPatch(statsx+NG_SPACINGX-SHORT(kills->width),
+		NG_STATSY, SCREEN_FG, kills);
 
-    V_DrawPatch(NG_STATSX+2*NG_SPACINGX-SHORT(items->width),
-		NG_STATSY, FB, items);
+    V_DrawPatch(statsx+2*NG_SPACINGX-SHORT(items->width),
+		NG_STATSY, SCREEN_FG, items);
 
-    V_DrawPatch(NG_STATSX+3*NG_SPACINGX-SHORT(secret->width),
-		NG_STATSY, FB, secret);
+    V_DrawPatch(statsx+3*NG_SPACINGX-SHORT(secret->width),
+		NG_STATSY, SCREEN_FG, secret);
     
     if (dofrags)
-	V_DrawPatch(NG_STATSX+4*NG_SPACINGX-SHORT(frags->width),
-		    NG_STATSY, FB, frags);
+	V_DrawPatch(statsx+4*NG_SPACINGX-SHORT(frags->width),
+		    NG_STATSY, SCREEN_FG, frags);
 
     // draw stats
     y = NG_STATSY + SHORT(kills->height);
@@ -1225,11 +1213,11 @@ void WI_drawNetgameStats(void)
 	if (!playeringame[i])
 	    continue;
 
-	x = NG_STATSX;
-	V_DrawPatch(x-SHORT(p[i]->width), y, FB, p[i]);
+	x = statsx;
+	V_DrawPatch(x-SHORT(p[i]->width), y, SCREEN_FG, p[i]);
 
 	if (i == me)
-	    V_DrawPatch(x-SHORT(p[i]->width), y, FB, star);
+	    V_DrawPatch(x-SHORT(p[i]->width), y, SCREEN_FG, star);
 
 	x += NG_SPACINGX;
 	WI_drawPercent(x-pwidth, y+10, cnt_kills[i]);	x += NG_SPACINGX;
@@ -1246,6 +1234,9 @@ void WI_drawNetgameStats(void)
 
 static int	sp_state;
 
+// The counts start at -1: WI_drawPercent and WI_drawTime draw nothing for a
+// negative number, so each stat appears only when its counting starts. The
+// netgame screen starts at 0 and shows "0%" at once.
 void WI_initStats(void)
 {
     state = StatCount;
@@ -1258,6 +1249,25 @@ void WI_initStats(void)
     WI_initAnimatedBack();
 }
 
+// Counts one of the console player's percentages up 2 and, once it reaches its
+// total, moves on to the next stage.
+static void WI_countStat(int* count, int col)
+{
+    const int	total = WI_statTotal(col, me);
+
+    *count += 2;
+
+    if (!(bcnt&3))
+	S_StartSound(0, sfx_pistol);
+
+    if (*count >= total)
+    {
+	*count = total;
+	S_StartSound(0, sfx_barexp);
+	sp_state++;
+    }
+}
+
 void WI_updateStats(void)
 {
 
@@ -1266,9 +1276,9 @@ void WI_updateStats(void)
     if (acceleratestage && sp_state != 10)
     {
 	acceleratestage = 0;
-	cnt_kills[0] = (plrs[me].skills * 100) / wbs->maxkills;
-	cnt_items[0] = (plrs[me].sitems * 100) / wbs->maxitems;
-	cnt_secret[0] = (plrs[me].ssecret * 100) / wbs->maxsecret;
+	cnt_kills[0] = WI_statTotal(NG_KILLS, me);
+	cnt_items[0] = WI_statTotal(NG_ITEMS, me);
+	cnt_secret[0] = WI_statTotal(NG_SECRET, me);
 	cnt_time = plrs[me].stime / TICRATE;
 	cnt_par = wbs->partime / TICRATE;
 	S_StartSound(0, sfx_barexp);
@@ -1276,48 +1286,11 @@ void WI_updateStats(void)
     }
 
     if (sp_state == 2)
-    {
-	cnt_kills[0] += 2;
-
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	if (cnt_kills[0] >= (plrs[me].skills * 100) / wbs->maxkills)
-	{
-	    cnt_kills[0] = (plrs[me].skills * 100) / wbs->maxkills;
-	    S_StartSound(0, sfx_barexp);
-	    sp_state++;
-	}
-    }
+	WI_countStat(&cnt_kills[0], NG_KILLS);
     else if (sp_state == 4)
-    {
-	cnt_items[0] += 2;
-
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	if (cnt_items[0] >= (plrs[me].sitems * 100) / wbs->maxitems)
-	{
-	    cnt_items[0] = (plrs[me].sitems * 100) / wbs->maxitems;
-	    S_StartSound(0, sfx_barexp);
-	    sp_state++;
-	}
-    }
+	WI_countStat(&cnt_items[0], NG_ITEMS);
     else if (sp_state == 6)
-    {
-	cnt_secret[0] += 2;
-
-	if (!(bcnt&3))
-	    S_StartSound(0, sfx_pistol);
-
-	if (cnt_secret[0] >= (plrs[me].ssecret * 100) / wbs->maxsecret)
-	{
-	    cnt_secret[0] = (plrs[me].ssecret * 100) / wbs->maxsecret;
-	    S_StartSound(0, sfx_barexp);
-	    sp_state++;
-	}
-    }
-
+	WI_countStat(&cnt_secret[0], NG_SECRET);
     else if (sp_state == 8)
     {
 	if (!(bcnt&3))
@@ -1344,23 +1317,10 @@ void WI_updateStats(void)
     else if (sp_state == 10)
     {
 	if (acceleratestage)
-	{
-	    S_StartSound(0, sfx_sgcock);
-
-	    if (gamemode == commercial)
-		WI_initNoState();
-	    else
-		WI_initShowNextLoc();
-	}
+	    WI_leaveStats(sfx_sgcock);
     }
     else if (sp_state & 1)
-    {
-	if (!--cnt_pause)
-	{
-	    sp_state++;
-	    cnt_pause = TICRATE;
-	}
-    }
+	WI_tickPause(&sp_state);
 
 }
 
@@ -1378,21 +1338,22 @@ void WI_drawStats(void)
     
     WI_drawLF();
 
-    V_DrawPatch(SP_STATSX, SP_STATSY, FB, kills);
+    V_DrawPatch(SP_STATSX, SP_STATSY, SCREEN_FG, kills);
     WI_drawPercent(ORIGWIDTH - SP_STATSX, SP_STATSY, cnt_kills[0]);
 
-    V_DrawPatch(SP_STATSX, SP_STATSY+lh, FB, items);
+    V_DrawPatch(SP_STATSX, SP_STATSY+lh, SCREEN_FG, items);
     WI_drawPercent(ORIGWIDTH - SP_STATSX, SP_STATSY+lh, cnt_items[0]);
 
-    V_DrawPatch(SP_STATSX, SP_STATSY+2*lh, FB, sp_secret);
+    V_DrawPatch(SP_STATSX, SP_STATSY+2*lh, SCREEN_FG, sp_secret);
     WI_drawPercent(ORIGWIDTH - SP_STATSX, SP_STATSY+2*lh, cnt_secret[0]);
 
-    V_DrawPatch(SP_TIMEX, SP_TIMEY, FB, timelabel);
+    V_DrawPatch(SP_TIMEX, SP_TIMEY, SCREEN_FG, timelabel);
     WI_drawTime(ORIGWIDTH/2 - SP_TIMEX, SP_TIMEY, cnt_time);
 
+    // Episode 4 shows no par time.
     if (wbs->epsd < 3)
     {
-	V_DrawPatch(ORIGWIDTH/2 + SP_TIMEX, SP_TIMEY, FB, par);
+	V_DrawPatch(ORIGWIDTH/2 + SP_TIMEX, SP_TIMEY, SCREEN_FG, par);
 	WI_drawTime(ORIGWIDTH - SP_TIMEX, SP_TIMEY, cnt_par);
     }
 
@@ -1619,7 +1580,6 @@ void WI_loadData(void)
 
     if (gamemode == commercial)
     {
-	NUMCMAPS = 32;								
 	lnames = (patch_t **) Z_Malloc(sizeof(patch_t*) * NUMCMAPS,
 				       PU_STATIC, 0);
 	for (i=0 ; i<NUMCMAPS ; i++)
@@ -1756,15 +1716,15 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
     wbs = wbstartstruct;
 
     // These fields index real arrays -- epsd indexes lnodes[]/anims[], last/next
-    // index lnames[] (32 entries in commercial, 9 otherwise), pnum indexes
-    // plyr[] -- and they follow gamemap, so a PWAD with MAP33+ would walk off
-    // the end. The intermission is cosmetic, so clamp rather than abort.
+    // index lnames[] (NUMCMAPS entries in commercial, NUMMAPS otherwise), pnum
+    // indexes plyr[] -- and they follow gamemap, so a PWAD with MAP33+ would
+    // walk off the end. The intermission is cosmetic, so clamp rather than abort.
     if (gamemode == commercial)
     {
 	if (wbs->last < 0)	wbs->last = 0;
-	if (wbs->last > 31)	wbs->last = 31;
+	if (wbs->last > NUMCMAPS-1)	wbs->last = NUMCMAPS-1;
 	if (wbs->next < 0)	wbs->next = 0;
-	if (wbs->next > 31)	wbs->next = 31;
+	if (wbs->next > NUMCMAPS-1)	wbs->next = NUMCMAPS-1;
     }
     else
     {
@@ -1783,7 +1743,6 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
 
     acceleratestage = 0;
     cnt = bcnt = 0;
-    firstrefresh = 1;
     me = wbs->pnum;
     plrs = wbs->plyr;
 
@@ -1795,10 +1754,6 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
 
     if (!wbs->maxsecret)
 	wbs->maxsecret = 1;
-
-    if ( gamemode != retail )
-      if (wbs->epsd > 2)
-	wbs->epsd -= 3;
 }
 
 void WI_Start(wbstartstruct_t* wbstartstruct)

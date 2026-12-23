@@ -296,6 +296,8 @@ compile_commands.json:
 # Adding a test is one file: drop tests/<name>_test.cpp in — no Makefile edit.
 TEST_SRCS=$(wildcard tests/*_test.cpp)
 TEST_BINS=$(TEST_SRCS:tests/%.cpp=$(O)/%)
+# DOOM_TESTS_ROOT is the engine directory (this one), not tests/: a test names the
+# files it reads relative to it.
 TEST_CXXFLAGS=$(CXXFLAGS) -O2 -MMD -MP -DDOOM_TESTS_ROOT='"$(CURDIR)"'
 
 $(O)/%_test:	tests/%_test.cpp | $(O) $(ASSET_HDRS)

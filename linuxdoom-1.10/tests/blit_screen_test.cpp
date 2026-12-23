@@ -24,13 +24,9 @@ int main ()
     std::string b;
     check (scrape_body_of (src, "V_BlitPatch", &b), "v_video.c defines V_BlitPatch");
 
-    std::string nows;			// spacing is not the point
-    for (char c : b)
-	if (c != ' ' && c != '\t' && c != '\n')
-	    nows += c;
-    b = nows;
+    b = nows (b);			// spacing is not the point
 
-    const size_t guard = b.find ("(unsigned)scrn>4");
+    const size_t guard = b.find ("(unsigned)scrn>4)");
     const size_t read = b.find ("bufferwidth[scrn]");
     check (guard != std::string::npos, "V_BlitPatch tests its screen index");
     check (read != std::string::npos, "V_BlitPatch reads bufferwidth[scrn]");

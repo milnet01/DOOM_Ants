@@ -192,7 +192,7 @@ void M_DrawSaveLoadBorder(int x,int y)
 	
     V_DrawPatchDirect (x-8,y+7,0,W_CacheLumpName("M_LSLEFT",PU_CACHE));
 	
-    for (i = 0;i < 24;i++)
+    for (i = 0;i < SAVESTRINGSIZE;i++)
     {
 	V_DrawPatchDirect (x,y+7,0,centre);
 	x += 8;

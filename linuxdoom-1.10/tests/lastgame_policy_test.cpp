@@ -26,12 +26,6 @@
 
 namespace {
 
-// The file with comments blanked (string literals kept: contract 4 reads flag names).
-std::string slurp(const char* path)
-{
-    return scrape_strip_comments(scrape_read(path));
-}
-
 int is_test(std::initializer_list<const char*> args)
 {
     char* argv[16];
@@ -76,7 +70,7 @@ int main()
     std::string engine;
     for (const char* f : {"/d_main.c", "/d_ledger.c", "/bot_play.c", "/g_game.c", "/i_video.c",
                           "/r_backend.c"})
-        engine += slurp((std::string(DOOM_TESTS_ROOT) + f).c_str());
+        engine += scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + f);
     check(!engine.empty(), "the engine sources were read");
     for (const char* flag : D_TEST_RUN_FLAGS)
     {
@@ -86,7 +80,7 @@ int main()
     }
 
     // 5. The write is guarded.
-    const std::string dmain = slurp(DOOM_TESTS_ROOT "/d_main.c");
+    const std::string dmain = scrape_read_stripped(DOOM_TESTS_ROOT "/d_main.c");
     // Every call, not one: count the calls (the definition excluded) and the guarded ones.
     const int calls = scrape_count(dmain, std::regex("\\bD_WriteLastGame\\s*\\("))
                     - scrape_count(dmain, std::regex("\\bvoid\\s+D_WriteLastGame\\s*\\("));

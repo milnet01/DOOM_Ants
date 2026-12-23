@@ -70,6 +70,8 @@ void T_PlatRaise(plat_t* plat)
 	}
 	
 				
+	// Every plat EV_DoPlat makes has crush false, so one that reports
+	// crushed always turns back. The field stays: plat_t is saved whole.
 	if (res == crushed && (!plat->crush))
 	{
 	    plat->count = plat->wait;
@@ -90,9 +92,6 @@ void T_PlatRaise(plat_t* plat)
 		{
 		  case blazeDWUS:
 		  case downWaitUpStay:
-		    P_RemoveActivePlat(plat);
-		    break;
-		    
 		  case raiseAndChange:
 		  case raiseToNearestAndChange:
 		    P_RemoveActivePlat(plat);
@@ -133,10 +132,6 @@ void T_PlatRaise(plat_t* plat)
 }
 
 
-//
-// Do Platforms
-//  "amount" is only used for SOME platforms.
-//
 // Is there room in activeplats for one more moving plat?
 static boolean P_PlatSlotFree (void)
 {
@@ -148,6 +143,10 @@ static boolean P_PlatSlotFree (void)
     return false;
 }
 
+//
+// Do Platforms
+//  "amount" is only used for SOME platforms.
+//
 int
 EV_DoPlat
 ( line_t*	line,
@@ -167,7 +166,7 @@ EV_DoPlat
     switch(type)
     {
       case perpetualRaise:
-	P_ActivateInStasis(line->tag);
+	P_ActivatePlatsInStasis(line->tag);
 	break;
 	
       default:
@@ -230,7 +229,7 @@ EV_DoPlat
 		plat->low = sec->floorheight;
 
 	    plat->high = sec->floorheight;
-	    plat->wait = 35*PLATWAIT;
+	    plat->wait = TICRATE*PLATWAIT;
 	    plat->status = down;
 	    S_StartSound((mobj_t *)&sec->soundorg,sfx_pstart);
 	    break;
@@ -247,7 +246,7 @@ EV_DoPlat
 	    if (plat->high < sec->floorheight)
 		plat->high = sec->floorheight;
 
-	    plat->wait = 35*PLATWAIT;
+	    plat->wait = TICRATE*PLATWAIT;
 	    // Starts up or down at random: this relies on plat_e's up == 0 and
 	    // down == 1, and demos need its one random draw.
 	    plat->status = P_Random()&1;
@@ -262,7 +261,7 @@ EV_DoPlat
 
 
 
-void P_ActivateInStasis(int tag)
+void P_ActivatePlatsInStasis(int tag)
 {
     int		i;
 	
@@ -289,7 +288,7 @@ void EV_StopPlat(line_t* line)
 	    (activeplats[j])->oldstatus = (activeplats[j])->status;
 	    (activeplats[j])->status = in_stasis;
 	    // Frozen the way EV_CeilingCrushStop freezes a ceiling: a NULL
-	    // function, kept in activeplats for P_ActivateInStasis.
+	    // function, kept in activeplats for P_ActivatePlatsInStasis.
 	    (activeplats[j])->thinker.function.acv = (actionf_v)NULL;
 	}
 }

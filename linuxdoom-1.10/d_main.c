@@ -98,6 +98,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_main.c,v 1.8 1997/02/0
 #include "d_ledger.h"
 #include "run_ledger.h"	// RL_Ext: the view_lag row (DOOM-0359)
 #include "bot_play.h"
+#include "range_limits.h"	// LevelTimerTics
 
 void D_DoomLoop (void);
 
@@ -381,6 +382,9 @@ void D_Display (void)
 
 
 extern  boolean         demorecording;
+extern  int             netupdatetime;	// d_net.c: the tic clock at the last NetUpdate
+extern  int             forwardmove[2];	// g_game.c, scaled by -turbo
+extern  int             sidemove[2];
 
 // DOOM-0203: >0 when the headless CI boot-smoke (`-bootsmoke [N]`) is armed; the
 // number of game tics to simulate before exiting 0. Set in D_ParseStartParms.
@@ -445,7 +449,6 @@ static void D_DriveInterpolation (boolean uncapped, int ticBefore)
 
     if (uncapped)
     {
-	extern int netupdatetime;	// d_net.c: the tic clock at the last NetUpdate
 	double now = I_GetTimeTics ();
 	if (!wasUncapped)
 	    RB_InterpReset (&players[consoleplayer]);
@@ -466,6 +469,16 @@ static void D_DriveInterpolation (boolean uncapped, int ticBefore)
     wasUncapped = uncapped;
 }
 
+// The index of the flag `name` when `n` operands follow it, else 0. A flag's
+// operand is read without looking, so one at the end of the command line must
+// not count.
+static int D_ParmWithOperands (char* name, int n)
+{
+    int p = M_CheckParm (name);
+
+    return p && p < myargc - n ? p : 0;
+}
+
 #ifdef DOOM_DEV
 // DOOM-0530: -framedump, under -timedemo, keeps one picture per tic, so the same
 // frame number is the same moment in every view (dev-shots/shot-NNNN.png). The 3D
@@ -479,11 +492,11 @@ static void D_FrameDump (void)
     {
 	int p;
 	framedump = M_CheckParm ("-framedump") != 0;
-	p = M_CheckParm ("-dumpfrom");
-	if (p && p < myargc - 1)
+	p = D_ParmWithOperands ("-dumpfrom", 1);
+	if (p)
 	    dumpfrom = atoi (myargv[p + 1]);
-	p = M_CheckParm ("-dumpto");
-	if (p && p < myargc - 1)
+	p = D_ParmWithOperands ("-dumpto", 1);
+	if (p)
 	    dumpto = atoi (myargv[p + 1]);
     }
     if (framedump && dumpto && gametic > dumpto)
@@ -924,6 +937,10 @@ static void D_WriteLastGame (const char* iwadpath)
     fclose(f);
 }
 
+// Set by IdentifyVersion when an IWAD flag is given, even -iwad with no name
+// after it, which keeps the game-select chooser hidden.
+static boolean iwadFromFlag;
+
 //
 // IdentifyVersion
 // Picks the IWAD, adds it with D_AddFile and sets gamemode. The first match wins:
@@ -985,6 +1002,8 @@ void IdentifyVersion (void)
     // doom.wad is promoted to retail after load if it carries episode 4.
     {
 	int iwadparm = M_CheckParm("-iwad");
+	if (iwadparm)		// with no operand too
+	    iwadFromFlag = true;
 	if (iwadparm && iwadparm < myargc-1)
 	{
 	    char* iwad = myargv[iwadparm+1];
@@ -997,6 +1016,7 @@ void IdentifyVersion (void)
 
     if (M_CheckParm ("-shdev"))
     {
+	iwadFromFlag = true;
 	gamemode = shareware;
 	devparm = true;
 	D_AddFile (DEVDATA"doom1.wad");
@@ -1008,6 +1028,7 @@ void IdentifyVersion (void)
 
     if (M_CheckParm ("-regdev"))
     {
+	iwadFromFlag = true;
 	gamemode = registered;
 	devparm = true;
 	D_AddFile (DEVDATA"doom.wad");
@@ -1020,6 +1041,7 @@ void IdentifyVersion (void)
 
     if (M_CheckParm ("-comdev"))
     {
+	iwadFromFlag = true;
 	gamemode = commercial;
 	devparm = true;
 	/* I don't bother
@@ -1209,6 +1231,56 @@ void D_RelaunchWithIwad (const char* iwadpath)
 }
 
 //
+// The whole of response file `name`, its length in *sizep, with one spare byte
+// past the end for the caller's terminator. A file that cannot be read ends the
+// game.
+//
+static char* D_ReadResponseFile (const char* name, int* sizep)
+{
+    FILE *          handle;
+    int             size;
+    char    *file;
+
+    handle = fopen (name,"rb");
+    if (!handle)
+    {
+	printf ("\nNo such response file!");
+	exit(1);
+    }
+    printf("Found response file %s!\n",name);
+    // DOOM-0401: the response file is outside data and its length came
+    // from an unchecked ftell (security.md's "check return values"
+    // rule names ftell and fread by name). A failed ftell returns -1,
+    // which became the malloc size; an empty file gave a zero-byte
+    // block the token loop then read; and an unchecked fread left the
+    // tail of the buffer uninitialised, from where those bytes became
+    // myargv entries.
+    if (fseek (handle,0,SEEK_END) != 0)
+	I_Error ("FindResponseFile: cannot seek %s", name);
+    size = ftell (handle);
+    if (size <= 0)
+	I_Error ("FindResponseFile: %s is empty or its size is unknown",
+		 name);
+    if (fseek (handle,0,SEEK_SET) != 0)
+	I_Error ("FindResponseFile: cannot rewind %s", name);
+    // DOOM-0232: one byte more than the file. FindResponseFile's token
+    // loop writes a terminator just past each token, and the last one can
+    // run to the end of a file with no trailing newline.
+    // Never freed: the rebuilt myargv points into it.
+    file = malloc (size + 1);
+    if (!file)
+	I_Error ("FindResponseFile: out of memory reading response file");
+    // One item of `size` bytes, so a short read returns 0 rather than a
+    // partial count -- there is no partially-filled buffer to accept.
+    if (fread (file,size,1,handle) != 1)
+	I_Error ("FindResponseFile: short read on %s", name);
+    fclose (handle);
+
+    *sizep = size;
+    return file;
+}
+
+//
 // Find a Response File
 //
 void FindResponseFile (void)
@@ -1219,7 +1291,6 @@ void FindResponseFile (void)
     for (i = 1;i < myargc;i++)
 	if (myargv[i][0] == '@')
 	{
-	    FILE *          handle;
 	    int             size;
 	    int             k;
 	    int             index;
@@ -1229,41 +1300,7 @@ void FindResponseFile (void)
 	    char    *moreargs[20];
 	    char    *firstargv;
 			
-	    // READ THE RESPONSE FILE INTO MEMORY
-	    handle = fopen (&myargv[i][1],"rb");
-	    if (!handle)
-	    {
-		printf ("\nNo such response file!");
-		exit(1);
-	    }
-	    printf("Found response file %s!\n",&myargv[i][1]);
-	    // DOOM-0401: the response file is outside data and its length came
-	    // from an unchecked ftell (security.md's "check return values"
-	    // rule names ftell and fread by name). A failed ftell returns -1,
-	    // which became the malloc size; an empty file gave a zero-byte
-	    // block the token loop then read; and an unchecked fread left the
-	    // tail of the buffer uninitialised, from where those bytes became
-	    // myargv entries.
-	    if (fseek (handle,0,SEEK_END) != 0)
-		I_Error ("FindResponseFile: cannot seek %s", &myargv[i][1]);
-	    size = ftell (handle);
-	    if (size <= 0)
-		I_Error ("FindResponseFile: %s is empty or its size is unknown",
-			 &myargv[i][1]);
-	    if (fseek (handle,0,SEEK_SET) != 0)
-		I_Error ("FindResponseFile: cannot rewind %s", &myargv[i][1]);
-	    // DOOM-0232: one byte more than the file. The token loop below
-	    // writes a terminator at infile+k, and k reaches `size` when the
-	    // last token runs to the end of a file with no trailing newline.
-	    // Never freed: the rebuilt myargv points into it.
-	    file = malloc (size + 1);
-	    if (!file)
-		I_Error ("FindResponseFile: out of memory reading response file");
-	    // One item of `size` bytes, so a short read returns 0 rather than a
-	    // partial count -- there is no partially-filled buffer to accept.
-	    if (fread (file,size,1,handle) != 1)
-		I_Error ("FindResponseFile: short read on %s", &myargv[i][1]);
-	    fclose (handle);
+	    file = D_ReadResponseFile (&myargv[i][1], &size);
 			
 	    // KEEP ALL CMDLINE ARGS FOLLOWING @RESPONSEFILE ARG
 	    // DOOM-0254: moreargs[] holds 20; vanilla filled it unbounded.
@@ -1277,10 +1314,11 @@ void FindResponseFile (void)
 	    }
 			
 	    firstargv = myargv[0];
-	    myargv = malloc(sizeof(char *)*MAXARGVS);
+	    // One more than MAXARGVS: argv ends in a NULL, as the C runtime's does.
+	    myargv = malloc(sizeof(char *)*(MAXARGVS+1));
 	    if (!myargv)
 		I_Error ("FindResponseFile: out of memory rebuilding argv");
-	    memset(myargv,0,sizeof(char *)*MAXARGVS);
+	    memset(myargv,0,sizeof(char *)*(MAXARGVS+1));
 	    myargv[0] = firstargv;
 			
 	    infile = file;
@@ -1376,59 +1414,51 @@ static void D_ParseGameFlags (void)
 // The title line, which names the game and version, and the -devparm note.
 static void D_PrintStartupBanner (void)
 {
+    // id centred each name by hand: `lead` spaces go before it.
+    const char*	name;
+    int		lead;
+
     switch ( gamemode )
     {
       case retail:
-	sprintf (title,
-		 "                         "
-		 "The Ultimate DOOM Startup v%i.%i"
-		 "                           ",
-		 VERSION/100,VERSION%100);
+	lead = 25;
+	name = "The Ultimate DOOM Startup";
 	break;
       case shareware:
-	sprintf (title,
-		 "                            "
-		 "DOOM Shareware Startup v%i.%i"
-		 "                           ",
-		 VERSION/100,VERSION%100);
+	lead = 28;
+	name = "DOOM Shareware Startup";
 	break;
       case registered:
-	sprintf (title,
-		 "                            "
-		 "DOOM Registered Startup v%i.%i"
-		 "                           ",
-		 VERSION/100,VERSION%100);
+	lead = 28;
+	name = "DOOM Registered Startup";
 	break;
       case commercial:
 	// DOOM-0463: id left the Final DOOM titles here commented out, as
 	// cases of gamemode; they belong to gamemission.
 	if (gamemission == pack_plut)
-	    sprintf (title,
-		     "                   "
-		     "DOOM 2: Plutonia Experiment v%i.%i"
-		     "                           ",
-		     VERSION/100,VERSION%100);
+	{
+	    lead = 19;
+	    name = "DOOM 2: Plutonia Experiment";
+	}
 	else if (gamemission == pack_tnt)
-	    sprintf (title,
-		     "                     "
-		     "DOOM 2: TNT - Evilution v%i.%i"
-		     "                           ",
-		     VERSION/100,VERSION%100);
+	{
+	    lead = 21;
+	    name = "DOOM 2: TNT - Evilution";
+	}
 	else
-	    sprintf (title,
-		     "                         "
-		     "DOOM 2: Hell on Earth v%i.%i"
-		     "                           ",
-		     VERSION/100,VERSION%100);
+	{
+	    lead = 25;
+	    name = "DOOM 2: Hell on Earth";
+	}
 	break;
       default:
-	sprintf (title,
-		 "                     "
-		 "Public DOOM - v%i.%i"
-		 "                           ",
-		 VERSION/100,VERSION%100);
+	lead = 21;
+	name = "Public DOOM -";
 	break;
     }
+
+    snprintf (title, sizeof(title), "%*s%s v%i.%i%27s", lead, "", name,
+	      VERSION/100, VERSION%100, "");
     
     printf ("%s\n",title);
 
@@ -1460,8 +1490,6 @@ static void D_ParseCdromAndTurbo (void)
     if ( (p=M_CheckParm ("-turbo")) )
     {
 	int     scale = 200;
-	extern int forwardmove[2];
-	extern int sidemove[2];
 	
 	if (p<myargc-1)
 	    scale = atoi (myargv[p+1]);
@@ -1490,14 +1518,12 @@ static void D_AddCommandLineWads (void)
     //
     // convenience hack to allow -wart e m to add a wad file
     // prepend a tilde to the filename so wadfile will be reloadable
-    p = M_CheckParm ("-wart");
+    p = D_ParmWithOperands ("-wart", 1);
     // DOOM-0401: the same missing-operand deref -warp got bounded against, in
     // the twin that turns INTO -warp. The E/M form below reads myargv[p+1] AND
     // myargv[p+2], the commercial form only myargv[p+1], so each branch is
-    // bounded for what it reads. After a response file d_main.c leaves the argv
-    // tail unfilled, so the slot past the end is a wild pointer rather than the
-    // NULL the standard guarantees at argv[argc].
-    if (p && p < myargc-1)
+    // bounded for what it reads.
+    if (p)
     {
 	myargv[p][4] = 'p';     // big hack, change to -warp
 
@@ -1583,8 +1609,8 @@ static void D_ParseStartParms (void)
     autostart = false;
 
 		
-    p = M_CheckParm ("-skill");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-skill", 1);
+    if (p)
     {
 	startskill = myargv[p+1][0]-'1';
 	// DOOM-0254: `-skill 0` gave sk_baby-1, which reaches a negative shift
@@ -1596,31 +1622,31 @@ static void D_ParseStartParms (void)
 	autostart = true;
     }
 
-    p = M_CheckParm ("-episode");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-episode", 1);
+    if (p)
     {
 	startepisode = myargv[p+1][0]-'0';
 	startmap = 1;
 	autostart = true;
     }
 	
-    p = M_CheckParm ("-timer");
-    if (p && p < myargc-1 && deathmatch)
+    p = D_ParmWithOperands ("-timer", 1);
+    if (p && deathmatch)
     {
-	int     time;
-	time = atoi(myargv[p+1]);
-	printf("Levels will end after %d minute",time);
-	if (time>1)
-	    printf("s");
-	printf(".\n");
+	const int minutes = LevelTimerTics (strtol (myargv[p+1], NULL, 10), TICRATE)
+			  / (60 * TICRATE);
+	if (minutes)
+	    printf("Levels will end after %d minute%s.\n", minutes, minutes > 1 ? "s" : "");
+	else
+	    printf("-timer %s: no time limit.\n", myargv[p+1]);
     }
 
     p = M_CheckParm ("-avg");
     if (p && deathmatch)	// takes no value, as P_SpawnSpecials reads it
 	printf("Austin Virtual Gaming: Levels will end after 20 minutes\n");
 
-    p = M_CheckParm ("-warp");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-warp", 1);
+    if (p)
     {
 	if (gamemode == commercial)
 	{
@@ -1797,9 +1823,9 @@ static void D_StartGameFromParms (void)
     // atoi result cannot name a valid address in this process anyway. There is
     // no correct value to pass, so the flag is removed rather than bounded.
 
-    p = M_CheckParm ("-record");
+    p = D_ParmWithOperands ("-record", 1);
 
-    if (p && p < myargc-1)
+    if (p)
     {
 	G_RecordDemo (myargv[p+1]);
 	autostart = true;
@@ -1808,23 +1834,23 @@ static void D_StartGameFromParms (void)
     BOT_Init ();		// DOOM-0529
 #endif
 	
-    p = M_CheckParm ("-playdemo");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-playdemo", 1);
+    if (p)
     {
 	singledemo = true;              // quit after one demo
 	G_DeferedPlayDemo (myargv[p+1]);
 	D_DoomLoop ();  // never returns
     }
 	
-    p = M_CheckParm ("-timedemo");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-timedemo", 1);
+    if (p)
     {
 	G_TimeDemo (myargv[p+1]);
 	D_DoomLoop ();  // never returns
     }
 	
-    p = M_CheckParm ("-loadgame");
-    if (p && p < myargc-1)
+    p = D_ParmWithOperands ("-loadgame", 1);
+    if (p)
     {
 	G_SaveGameName (file, sizeof(file), myargv[p+1][0]);
 	G_LoadGame (file);
@@ -1842,9 +1868,7 @@ static void D_StartGameFromParms (void)
 	    // already pick one (an explicit -iwad / dev flag), show the game-select
 	    // chooser on top of the title screen. This rides the same path that
 	    // reaches D_StartTitle, so -warp/-loadgame/net play never see it.
-	    if (D_BothGamesPresent()
-		&& !M_CheckParm("-iwad") && !M_CheckParm("-shdev")
-		&& !M_CheckParm("-regdev") && !M_CheckParm("-comdev"))
+	    if (D_BothGamesPresent() && !iwadFromFlag)
 		M_OpenGameSelect ();
 	}
 

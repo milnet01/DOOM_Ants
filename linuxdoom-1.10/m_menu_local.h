@@ -18,6 +18,9 @@
 
 #define LINEHEIGHT		16
 
+// An array's element count, signed so arithmetic with a row or setting index stays signed.
+#define MENU_ROWS(a)		((int)(sizeof(a) / sizeof((a)[0])))
+
 //
 // MENU TYPEDEFS
 //
@@ -45,7 +48,7 @@ typedef struct menu_s
     short		numitems;	// # of menu items
     struct menu_s*	prevMenu;	// previous menu
     menuitem_t*		menuitems;	// menu items
-    void		(*routine)();	// draw routine
+    void		(*routine)();	// bitmap draw routine, or NULL for none
     short		x;
     short		y;		// x,y of menu
     short		lastOn;		// last item user was on in menu
@@ -72,6 +75,13 @@ typedef void (*crispValFn)(int i, crispval_t* cv);
 // draw lists no row past the cap, so the build refuses a menu longer than it:
 // each menu's file asserts its own length against this.
 #define MAXCRISPROWS	64
+
+// A crisp menu's item table and label table are both indexed by its row enum,
+// so each must hold exactly `rows` entries: the enum's count, and for the main
+// menu one more, for its Game Select row.
+#define ASSERT_MENU_TABLES(items, labels, rows) \
+    _Static_assert (MENU_ROWS(items) == (rows) && MENU_ROWS(labels) == (rows), \
+		    #items " and " #labels " must each list " #rows " rows")
 
 // The menus one file defines and another opens, lists or draws.
 extern menu_t		MainDef;
@@ -145,7 +155,6 @@ void M_ChangeRtShadows(int choice);
 void M_ChangeRtAo(int choice);
 void M_ChangeRtQuality(int choice);
 void M_VideoBack(int choice);
-void M_DrawVideoMenu(void);
 void M_SizeDisplay(int choice);
 void M_StartGame(int choice);
 void M_Sound(int choice);

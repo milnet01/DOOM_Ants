@@ -4,10 +4,10 @@
 # build.yml's linux job and both modes of ci-local.sh run.
 #
 # Boots the built engine on the software renderer with SDL's dummy video and
-# audio (no display, GPU or sound device needed), warps to E1M1, simulates 105
-# tics (~3 s) through the real game loop and exits via -bootsmoke. It catches
-# what a build-only gate misses: WAD load, renderer init, level setup, the
-# per-frame draw.
+# audio (no display, GPU or sound device needed), warps to E1M1, simulates TICS
+# tics through the real game loop and exits via -bootsmoke. It catches what a
+# build-only gate misses: WAD load, renderer init, level setup, the per-frame
+# draw.
 #
 # Usage:  packaging/boot-smoke.sh <iwad> [log]
 #   iwad   the game data file (CI uses Freedoom's freedoom1.wad)
@@ -28,9 +28,10 @@ IWAD="$1"
 LOG="${2:-smoke.log}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 CFG="$LOG.cfg"
+TICS=105    # game tics the engine simulates before it exits
 rm -f "$CFG"
 
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
   timeout 120 "$REPO/linuxdoom-1.10/linux/linuxxdoom" \
-  -iwad "$IWAD" -config "$CFG" -warp 1 1 -bootsmoke 105 2>&1 | tee "$LOG"
+  -iwad "$IWAD" -config "$CFG" -warp 1 1 -bootsmoke "$TICS" 2>&1 | tee "$LOG"
 grep -q "bootsmoke: .* tics simulated OK" "$LOG"

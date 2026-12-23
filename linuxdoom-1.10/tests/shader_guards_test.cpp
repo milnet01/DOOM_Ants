@@ -12,7 +12,7 @@
 
 static std::string code(const char* rel)
 {
-    return scrape_strip_comments(scrape_read(std::string(DOOM_TESTS_ROOT) + "/" + rel));
+    return scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/" + rel);
 }
 
 static bool has(const std::string& s, const char* text) { return s.find(text) != std::string::npos; }

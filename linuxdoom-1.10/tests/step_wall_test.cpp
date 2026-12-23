@@ -35,13 +35,6 @@ namespace {
 
 int fx(int mapUnits) { return mapUnits << 16; }
 
-// Whole file as text, comments blanked, for the r_mesh.c scrape. A missing file
-// is a failure.
-std::string slurp(const char* path)
-{
-    return scrape_strip_comments(scrape_read(path));
-}
-
 } // namespace
 
 int main()
@@ -66,7 +59,7 @@ int main()
 
     // ---- 2: r_mesh.c builds and moves both sides (source scrape) -----------
     {
-        const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
         check(src.find("bi, RB_PLANE_FLOOR_STEP") != std::string::npos,
               "2: r_mesh.c tags a lower step's top edge with RB_PLANE_FLOOR_STEP on the back sector");
         check(src.find("bi, RB_PLANE_CEIL_STEP") != std::string::npos,
@@ -103,7 +96,7 @@ int main()
         check_eq_int(RB_LowerPegFromBack(0, 0), 0,
                      "3: neither sky -> the front ceiling");
 
-        const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
         check(src.find("RB_LowerPegFromBack(") != std::string::npos,
               "3: r_mesh.c picks a lower-unpegged step's ceiling with RB_LowerPegFromBack");
     }
@@ -121,7 +114,7 @@ int main()
         check_eq_int(RB_StepPegEdge(fx(96), 0, fx(256)), fx(96),
                      "4: not a step edge -> its own built height");
 
-        const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
         std::string body;
         check(scrape_body_of(src, "emit_wall", &body),
               "4: r_mesh.c defines emit_wall");

@@ -61,8 +61,6 @@
 #error "DOOM_TESTS_ROOT must be defined (the Makefile passes it)"
 #endif
 
-static bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
-
 // The value assigned at the first place `name` appears as a whole token followed by
 // a single `=`: a declaration, not a use or a comparison.
 static bool assigned(const std::string& src, const char* name, double* out)
@@ -70,9 +68,9 @@ static bool assigned(const std::string& src, const char* name, double* out)
     const std::string key(name);
     for (size_t p = src.find(key); p != std::string::npos; p = src.find(key, p + 1))
     {
-        if (p > 0 && isIdent(src[p - 1])) continue;
+        if (p > 0 && scrape_is_ident(src[p - 1])) continue;
         size_t q = p + key.size();
-        if (q < src.size() && isIdent(src[q])) continue;
+        if (q < src.size() && scrape_is_ident(src[q])) continue;
         while (q < src.size() && (src[q] == ' ' || src[q] == '\t')) ++q;
         if (q >= src.size() || src[q] != '=' || (q + 1 < src.size() && src[q + 1] == '='))
             continue;
@@ -94,7 +92,7 @@ static bool defined(const std::string& src, const char* name, double* out)
         while (q < src.size() && (src[q] == ' ' || src[q] == '\t')) ++q;
         if (src.compare(q, key.size(), key) != 0) continue;
         q += key.size();
-        if (q < src.size() && isIdent(src[q])) continue;
+        if (q < src.size() && scrape_is_ident(src[q])) continue;
         while (q < src.size() && (src[q] == ' ' || src[q] == '\t' || src[q] == '(')) ++q;
         char* end = nullptr;
         *out = std::strtod(src.c_str() + q, &end);
@@ -148,9 +146,9 @@ static std::vector<std::string> members(const std::string& src, const char* open
         const size_t br = stmt.find('[');
         if (br != std::string::npos) stmt.resize(br);
         size_t e = stmt.size();
-        while (e > 0 && !isIdent(stmt[e - 1])) --e;
+        while (e > 0 && !scrape_is_ident(stmt[e - 1])) --e;
         size_t b = e;
-        while (b > 0 && isIdent(stmt[b - 1])) --b;
+        while (b > 0 && scrape_is_ident(stmt[b - 1])) --b;
         out.push_back(stmt.substr(b, e - b));
         stmt.clear();
     }
@@ -173,11 +171,12 @@ int main()
     // The PCF step is written `texel = 1.0 / <size>`, so the size is the divisor.
     double shadowDim = 0.0;
     check(assigned(vk, "kShadowDim", &shadowDim), "kShadowDim is still an assigned constant");
-    const size_t t = ms.find("texel = 1.0 /");
+    const char* const kStep = "texel = 1.0 /";
+    const size_t t = ms.find(kStep);
     check(t != std::string::npos, "mesh.frag still writes its PCF step as texel = 1.0 / <size>");
     if (t != std::string::npos && shadowDim > 0.0)
     {
-        const double divisor = std::strtod(ms.c_str() + t + 13, nullptr);
+        const double divisor = std::strtod(ms.c_str() + t + std::strlen(kStep), nullptr);
         char what[160];
         std::snprintf(what, sizeof what,
                       "mesh.frag's PCF texel step matches kShadowDim (1/%g vs 1/%g)",
@@ -222,9 +221,9 @@ int main()
         int word = 0, seen = 0;
         for (size_t p = at; at != std::string::npos && p < end; )
         {
-            while (p < end && !isIdent(vk[p])) ++p;
+            while (p < end && !scrape_is_ident(vk[p])) ++p;
             size_t q = p;
-            while (q < end && isIdent(vk[q])) ++q;
+            while (q < end && scrape_is_ident(vk[q])) ++q;
             if (q == p) break;
             const std::string name = vk.substr(p, q - p);
             double v = -1.0;
@@ -307,6 +306,8 @@ int main()
                 tail(glslPc, 2).c_str(), tail(cPc, 2).c_str());
     check_eq_str(tail(glslPc, 2), "misc6 misc7 ", "pathtrace.comp's PC block ends misc6, misc7");
     check_eq_str(tail(cPc, 2), "misc6 misc7 ", "RtPushConstants ends misc6, misc7");
+    // tail() is asked for more members than the block has, so a member added anywhere
+    // shows in the text it returns.
     const auto glslUbo = members(ms, "uniform SceneUbo");
     const auto cUbo    = members(vk, "struct SceneUboData");
     check_eq_str(tail(glslUbo, 9), "lightVP flags hd misc ", "mesh.frag's SceneUbo is lightVP, flags, hd, misc");

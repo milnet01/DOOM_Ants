@@ -14,8 +14,11 @@
 // Build/run: `make test` (from linuxdoom-1.10/).
 #include "../iwad_detect.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 #include <cstdio>
+#include <set>
+#include <string>
 
 // The presence predicate iwad_select_reps calls back into: is `name` in this
 // NULL-terminated present-set (case-insensitive)? Standing in for the engine's
@@ -118,6 +121,40 @@ int main()
         select_reps(present, &d1, &d2);
         check(d1 == 0 && d2 == 0, "no IWADs -> both reps NULL, not both present");
     }
+
+    // --- (d) the hand-kept name lists agree --------------------------------------
+    // IdentifyVersion's search table (d_main.c), IWAD_CANDIDATES and D_IwadFamily
+    // each name the recognised IWADs. A name the search or the candidates lack
+    // would load but never reach the chooser, or the other way round. Every
+    // candidate must also have a family; a family name that is no candidate
+    // is not checked.
+    std::set<std::string> candidates;
+    for (int i = 0; IWAD_CANDIDATES[i]; i++)
+    {
+        candidates.insert(IWAD_CANDIDATES[i]);
+        check(D_IwadFamily(IWAD_CANDIDATES[i]) != IWAD_NONE,
+              "every IWAD candidate belongs to a family");
+    }
+    const std::string src =
+        scrape_strip_comments(scrape_read(DOOM_TESTS_ROOT "/d_main.c"));
+    std::string body;
+    std::set<std::string> searched;
+    if (scrape_body_of(src, "IdentifyVersion", &body))
+    {
+        const size_t from = body.find("iwads[] =");
+        const size_t to = from == std::string::npos ? from : body.find("};", from);
+        for (size_t end = from; to != std::string::npos; )
+        {
+            const size_t open = body.find('"', end);
+            if (open >= to)
+                break;
+            end = body.find('"', open + 1);
+            searched.insert(body.substr(open + 1, end - open - 1));
+            end++;
+        }
+    }
+    check(searched == candidates,
+          "IdentifyVersion searches for exactly the names in IWAD_CANDIDATES");
 
     return check_summary("game_select");
 }

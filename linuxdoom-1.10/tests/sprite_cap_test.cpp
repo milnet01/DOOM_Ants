@@ -35,16 +35,6 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-namespace {
-
-// The file with comments blanked, so a commented-out call does not count.
-std::string slurp(const char* path)
-{
-    return scrape_strip_comments(scrape_read(path));
-}
-
-} // namespace
-
 int main()
 {
     // ---- 1: nearest first ---------------------------------------------------
@@ -82,7 +72,7 @@ int main()
 
     // ---- 3: the engine uses this order (source scrape) -----------------------
     {
-        const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
         check(src.find("RB_SortSpritesNearest(") != std::string::npos,
               "3: r_mesh.c orders the sprite candidates nearest first");
         // DOOM-0557: blobs take the same nearest-first path when they overflow.
@@ -114,7 +104,7 @@ int main()
         check(!(400.0f * 400.0f < tcut),
               "4: two models at one distance that do not both fit both draw as sprites");
         check(RB_ModelCutoff(nullptr, 0, 12000, maxD2) == maxD2, "4: no models leaves the cap");
-        const std::string src = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
         check(src.find("model_cut_d2 = RB_ModelCutoff(cand, count, RB_MODEL_TRI_BUDGET, maxD2);") != std::string::npos,
               "4: r_mesh.c takes the model cutoff from RB_ModelCutoff under the triangle budget");
     }
@@ -136,12 +126,12 @@ int main()
         check(falls, "5: the model's share never grows with distance");
         check(level(140.0f, 200.0f) == 16 && level(190.0f, 200.0f) < 16,
               "5: a cutoff pulled in to 200 units fades over its last quarter, not over 160 units");
-        const std::string src  = slurp(DOOM_TESTS_ROOT "/r_mesh.c");
+        const std::string src  = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.c");
         check(src.find("RB_ModelFadeLevel(thing_d2(view, thing), model_cut_d2") != std::string::npos,
               "5: r_mesh.c fades a model against the cutoff");
-        const std::string hdr  = slurp(DOOM_TESTS_ROOT "/r_mesh.h");
-        const std::string glsl = slurp(DOOM_TESTS_ROOT "/shaders/formulas/model_fade.glsl");
-        const std::string shd  = slurp(DOOM_TESTS_ROOT "/shaders/shadow.frag");
+        const std::string hdr  = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.h");
+        const std::string glsl = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/model_fade.glsl");
+        const std::string shd  = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/shadow.frag");
         check(hdr.find("#define RB_MESH_FADE_SHIFT 12") != std::string::npos
               && hdr.find("#define RB_MESH_FADE_MASK  0xF000") != std::string::npos
               && hdr.find("#define RB_MESH_FADE_INV   0x10000") != std::string::npos,

@@ -99,6 +99,7 @@ int main()
 
     for (int i = 0; i < 16; i++) px[i] = (uint8_t)(60 + i * 8);   // 60..180
     roundTrip(px, got);
+    // The palette steps are (180 - 60) / 7 apart, about 17; 9 is half of one, rounded up.
     check(worst(px, got) <= 9, "a ramp decodes within half a palette step");
 
     for (int i = 0; i < 16; i++) px[i] = (uint8_t)(100 + i);      // 100..115

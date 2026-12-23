@@ -19,8 +19,6 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <regex>
 #include <set>
@@ -33,6 +31,7 @@
 
 #include "../rb_model.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 namespace {
 
@@ -62,12 +61,6 @@ const Decoration kDecorations[] = {
     {{"BAR1", 23,  28}, 10}, {{"COLU", 23, 43}, 16}, {{"ELEC", 38, 123}, 16},
     {{"CBRA", 29,  57}, 16}, {{"CAND", 16, 15}, 20},
 };
-
-std::string slurp(const std::string& path)
-{
-    std::ifstream f(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-}
 
 // The sprite's row and its Thing's radius, or nullptr when neither table names it.
 const Sprite* find_sprite(const std::string& name, float* radius)
@@ -101,7 +94,7 @@ int main()
 {
     // 1.
     {
-        const std::string info = slurp(std::string(DOOM_TESTS_ROOT) + "/info.c");
+        const std::string info = scrape_read(std::string(DOOM_TESTS_ROOT) + "/info.c");
         check(!info.empty(), "info.c is readable");
 
         std::map<std::string, std::string> stateSprite;
@@ -167,7 +160,7 @@ int main()
         float radius = 0.0f;
         const Sprite* s = find_sprite(name, &radius);
         check(s != nullptr, (name + ".dmdl names a pickup or decoration sprite").c_str());
-        const std::string bytes = slurp(e.path().string());
+        const std::string bytes = scrape_read(e.path().string());
         rb_model_t m;
         check(RB_ModelParse(bytes.data(), bytes.size(), &m) == 1, (stem + ".dmdl loads").c_str());
         if (!s || !m.floats)

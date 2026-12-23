@@ -47,6 +47,7 @@ boolean V_PostInBounds (const column_t* column, int height);
 
 // Screen 0 is the screen updated by I_Update screen.
 // Screen 1 is an extra buffer.
+#define SCREEN_FG	0
 
 
 
@@ -76,6 +77,14 @@ V_CopyRect
 
 void
 V_DrawPatch
+( int		x,
+  int		y,
+  int		scrn,
+  patch_t*	patch);
+
+// As V_DrawPatch, but mirrored left to right.
+void
+V_DrawPatchFlipped
 ( int		x,
   int		y,
   int		scrn,

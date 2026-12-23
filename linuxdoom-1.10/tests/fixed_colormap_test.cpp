@@ -40,8 +40,6 @@ std::string mainCode(const std::string& src)
     return src.substr(m);
 }
 
-bool isIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
-
 // INV-5 at one site. `tone` is the tone operator's name; `bloomAdd` is the text
 // of the bloom add, or null where the site has none.
 void inv5(const char* file, const char* tone, const char* bloomAdd)
@@ -65,7 +63,7 @@ void inv5(const char* file, const char* tone, const char* bloomAdd)
         size_t e = q - 1;
         while (e > 0 && (body[e - 1] == ' ' || body[e - 1] == '\t')) --e;
         size_t b = e;
-        while (b > 0 && isIdent(body[b - 1])) --b;
+        while (b > 0 && scrape_is_ident(body[b - 1])) --b;
         var = body.substr(b, e - b);
     }
     std::snprintf(what, sizeof what, "INV-5: %s assigns the last %s result to a variable", file, tone);

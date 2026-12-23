@@ -213,15 +213,17 @@ void M_Episode(int choice)
 // DOOM-0206 (v2 §4.6): the episode and skill rows as display strings, for the
 // crisp renderer (m_menu.c's crispMenus[]). menuitem_t.name holds a graphic-lump
 // name, not a display string. Sized to their menu's item count.
-const char* episodeLabels[ep_end] =
+const char* episodeLabels[] =
 {
     "Knee-Deep in the Dead", "The Shores of Hell", "Inferno", "Thy Flesh Consumed"
 };
-const char* skillLabels[newg_end] =
+const char* skillLabels[] =
 {
     "I'm too young to die.", "Hey, not too rough.", "Hurt me plenty.",
     "Ultra-Violence.", "Nightmare!"
 };
+ASSERT_MENU_TABLES (EpisodeMenu, episodeLabels, ep_end);
+ASSERT_MENU_TABLES (NewGameMenu, skillLabels, newg_end);
 _Static_assert (ep_end <= MAXCRISPROWS, "EpiDef exceeds MAXCRISPROWS");
 _Static_assert (newg_end <= MAXCRISPROWS, "NewDef exceeds MAXCRISPROWS");
 //

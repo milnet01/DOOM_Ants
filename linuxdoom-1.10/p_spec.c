@@ -53,6 +53,7 @@ rcsid[] __attribute__((used)) = "$Id: p_spec.c,v 1.6 1997/02/03 22:45:12 b1 Exp 
 // Data.
 #include "sounds.h"
 
+#include "range_limits.h"	// LevelTimerTics
 #include "hu_stuff.h"	// DOOM-0158: HU_TriggerSecret (centred secret popup)
 
 
@@ -1179,6 +1180,7 @@ void P_UpdateSpecials (void)
 	{
 	  case 48:
 	    // EFFECT FIRSTCOL SCROLL +
+	    // P_SpawnSpecials collects these lines: a new scroller goes there too.
 	    sides[line->sidenum[0]].textureoffset += FRACUNIT;
 	    break;
 	}
@@ -1328,16 +1330,14 @@ void P_SpawnSpecials (void)
     if (i && deathmatch)
     {
 	levelTimer = true;
-	levelTimeCount = 20 * 60 * 35;
+	levelTimeCount = 20 * 60 * TICRATE;
     }
 	
     i = M_CheckParm("-timer");
     if (i && i < myargc-1 && deathmatch)	// -timer needs its minutes
     {
-	int	time;
-	time = atoi(myargv[i+1]) * 60 * 35;
-	levelTimer = true;
-	levelTimeCount = time;
+	levelTimeCount = LevelTimerTics (strtol (myargv[i+1], NULL, 10), TICRATE);
+	levelTimer = levelTimeCount > 0;
     }
     
     //	Init special SECTORs.
@@ -1416,6 +1416,7 @@ void P_SpawnSpecials (void)
 	{
 	  case 48:
 	    // EFFECT FIRSTCOL SCROLL+
+	    // P_UpdateSpecials scrolls these lines: a new scroller goes there too.
 	    // DOOM-0369: MAXLINEANIMS entries only, and large maps exceed it.
 	    // A line with no front sidedef would make the per-tic textureoffset
 	    // write land on sides[-1]. P_LoadLineDefs refuses one, so that test

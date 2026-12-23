@@ -503,7 +503,7 @@ void ST_refreshBackground(void)
 	}
 
 	// DOOM-0147: centre the 320-wide bar in a widescreen frame (delta 0 at 4:3).
-	V_CopyRect(ST_X, 0, BG, ST_WIDTH, ST_HEIGHT, ST_X+WIDESCREENDELTA, ST_Y, FG);
+	V_CopyRect(ST_X, 0, BG, ST_WIDTH, ST_HEIGHT, ST_X+WIDESCREENDELTA, ST_Y, SCREEN_FG);
 
 	// DOOM-0151: on a widescreen frame the 320-wide bar is narrower than the
 	// strip. Fill the sides by extending the bar's own grey edge outward (per-row
@@ -516,13 +516,129 @@ void ST_refreshBackground(void)
 	    int		right = left + ST_WIDTH * HIRES;
 	    for (y = ST_Y*HIRES ; y < SCREENHEIGHT ; y++)
 	    {
-		byte*	row = screens[FG] + y*SCREENWIDTH;
+		byte*	row = screens[SCREEN_FG] + y*SCREENWIDTH;
 		memset(row, row[left], left);			// bar's left edge
 		memset(row + right, row[right-1], SCREENWIDTH - right);	// right edge
 	    }
 	}
     }
 
+}
+
+
+// What the 'fa' and 'kfa' cheats both give: armour, every weapon, full ammo.
+static void ST_giveArsenal (void)
+{
+    int		i;
+
+    plyr->armorpoints = 200;
+    plyr->armortype = 2;
+
+    for (i=0;i<NUMWEAPONS;i++)
+	plyr->weaponowned[i] = true;
+
+    for (i=0;i<NUMAMMO;i++)
+	plyr->ammo[i] = plyr->maxammo[i];
+}
+
+
+// The 'mus' cheat: play the track named by the two characters typed after it.
+static void ST_cheatMusic (void)
+{
+    char	buf[3];
+    int		musnum;
+
+    plyr->message = STSTR_MUS;
+    cht_GetParam(&cheat_mus, buf, sizeof buf);
+
+    // The two characters are whatever keys were typed. Vanilla bounded
+    // the number above only, so "idmus00" (or any key below '0') became a
+    // music number S_ChangeMusic I_Errors on, quitting the game from a
+    // typo. Refuse it the way a number that is too high is refused.
+    if (gamemode == commercial)
+    {
+	musnum = mus_runnin + (buf[0]-'0')*10 + buf[1]-'0' - 1;
+
+	if (((buf[0]-'0')*10 + buf[1]-'0') > 35
+	    || musnum < mus_runnin)
+	    plyr->message = STSTR_NOMUS;
+	else
+	    S_ChangeMusic(musnum, 1);
+    }
+    else
+    {
+	musnum = mus_e1m1 + (buf[0]-'1')*9 + (buf[1]-'1');
+
+	if (((buf[0]-'1')*9 + buf[1]-'1') > 31
+	    || musnum < mus_e1m1)
+	    plyr->message = STSTR_NOMUS;
+	else
+	    S_ChangeMusic(musnum, 1);
+    }
+}
+
+
+// The 'clev' cheat: warp to the episode and map typed after it. A map that
+// does not exist is ignored.
+static void ST_cheatWarp (void)
+{
+    char	buf[3];
+    char	lumpname[9];
+    int		epsd;
+    int		map;
+
+    cht_GetParam(&cheat_clev, buf, sizeof buf);
+
+    if (gamemode == commercial)
+    {
+	// DOOM II plays every map as episode 1. Vanilla set 0 here, which the
+	// epsd < 1 check below rejected, so idclev never worked in DOOM II.
+	epsd = 1;
+	map = (buf[0] - '0')*10 + buf[1] - '0';
+    }
+    else
+    {
+	epsd = buf[0] - '0';
+	map = buf[1] - '0';
+    }
+
+    // Catch invalid maps.
+    if (epsd < 1)
+	return;
+
+    if (map < 1)
+	return;
+
+    // Ohmygod - this is not going to work.
+    if ((gamemode == retail)
+	&& ((epsd > 4) || (map > 9)))
+	return;
+
+    if ((gamemode == registered)
+	&& ((epsd > 3) || (map > 9)))
+	return;
+
+    if ((gamemode == shareware)
+	&& ((epsd > 1) || (map > 9)))
+	return;
+
+    if ((gamemode == commercial)
+	&& (( epsd > 1) || (map > 34)))
+	return;
+
+    // A WAD may stop short of the range checked above (DOOM II has no
+    // MAP33, a PWAD may replace only a few maps), and G_DoLoadLevel
+    // I_Errors on a missing map lump, so ask the WAD first.
+    if (gamemode == commercial)
+	snprintf (lumpname, sizeof lumpname, "MAP%02d", map);
+    else
+	snprintf (lumpname, sizeof lumpname, "E%dM%d", epsd, map);
+    if (W_CheckNumForName (lumpname) < 0)
+	return;
+
+    // So be it.
+    plyr->message = STSTR_CLEV;
+    G_DeferedInitNew(gameskill, epsd, map);
 }
 
 
@@ -574,28 +690,13 @@ ST_Responder (event_t* ev)
       // 'fa' cheat for killer fucking arsenal
       else if (cht_CheckCheat(&cheat_ammonokey, ev->data1))
       {
-	plyr->armorpoints = 200;
-	plyr->armortype = 2;
-	
-	for (i=0;i<NUMWEAPONS;i++)
-	  plyr->weaponowned[i] = true;
-	
-	for (i=0;i<NUMAMMO;i++)
-	  plyr->ammo[i] = plyr->maxammo[i];
-	
+	ST_giveArsenal();
 	plyr->message = STSTR_FAADDED;
       }
       // 'kfa' cheat for key full ammo
       else if (cht_CheckCheat(&cheat_ammo, ev->data1))
       {
-	plyr->armorpoints = 200;
-	plyr->armortype = 2;
-	
-	for (i=0;i<NUMWEAPONS;i++)
-	  plyr->weaponowned[i] = true;
-	
-	for (i=0;i<NUMAMMO;i++)
-	  plyr->ammo[i] = plyr->maxammo[i];
+	ST_giveArsenal();
 	
 	for (i=0;i<NUMCARDS;i++)
 	  plyr->cards[i] = true;
@@ -605,37 +706,7 @@ ST_Responder (event_t* ev)
       // 'mus' cheat for changing music
       else if (cht_CheckCheat(&cheat_mus, ev->data1))
       {
-	
-	char	buf[3];
-	int		musnum;
-	
-	plyr->message = STSTR_MUS;
-	cht_GetParam(&cheat_mus, buf, sizeof buf);
-	
-	// The two characters are whatever keys were typed. Vanilla bounded
-	// the number above only, so "idmus00" (or any key below '0') became a
-	// music number S_ChangeMusic I_Errors on, quitting the game from a
-	// typo. Refuse it the way a number that is too high is refused.
-	if (gamemode == commercial)
-	{
-	  musnum = mus_runnin + (buf[0]-'0')*10 + buf[1]-'0' - 1;
-	  
-	  if (((buf[0]-'0')*10 + buf[1]-'0') > 35
-	      || musnum < mus_runnin)
-	    plyr->message = STSTR_NOMUS;
-	  else
-	    S_ChangeMusic(musnum, 1);
-	}
-	else
-	{
-	  musnum = mus_e1m1 + (buf[0]-'1')*9 + (buf[1]-'1');
-	  
-	  if (((buf[0]-'1')*9 + buf[1]-'1') > 31
-	      || musnum < mus_e1m1)
-	    plyr->message = STSTR_NOMUS;
-	  else
-	    S_ChangeMusic(musnum, 1);
-	}
+	ST_cheatMusic();
       }
       // Simplified, accepting both "noclip" and "idspispopd".
       // no clipping mode cheat
@@ -699,68 +770,7 @@ ST_Responder (event_t* ev)
     // above, so one player could warp alone and desync the game; it is
     // single-player only now, like the other cheats.
     if (!netgame && cht_CheckCheat(&cheat_clev, ev->data1))
-    {
-      char		buf[3];
-      int		epsd;
-      int		map;
-      
-      cht_GetParam(&cheat_clev, buf, sizeof buf);
-      
-      if (gamemode == commercial)
-      {
-	// DOOM II plays every map as episode 1. Vanilla set 0 here, which the
-	// epsd < 1 check below rejected, so idclev never worked in DOOM II.
-	epsd = 1;
-	map = (buf[0] - '0')*10 + buf[1] - '0';
-      }
-      else
-      {
-	epsd = buf[0] - '0';
-	map = buf[1] - '0';
-      }
-
-      // Catch invalid maps.
-      if (epsd < 1)
-	return false;
-
-      if (map < 1)
-	return false;
-      
-      // Ohmygod - this is not going to work.
-      if ((gamemode == retail)
-	  && ((epsd > 4) || (map > 9)))
-	return false;
-
-      if ((gamemode == registered)
-	  && ((epsd > 3) || (map > 9)))
-	return false;
-
-      if ((gamemode == shareware)
-	  && ((epsd > 1) || (map > 9)))
-	return false;
-
-      if ((gamemode == commercial)
-	&& (( epsd > 1) || (map > 34)))
-	return false;
-
-      // A WAD may stop short of the range checked above (DOOM II has no
-      // MAP33, a PWAD may replace only a few maps), and G_DoLoadLevel
-      // I_Errors on a missing map lump, so ask the WAD first.
-      {
-	char	lumpname[9];
-
-	if (gamemode == commercial)
-	  snprintf (lumpname, sizeof lumpname, "MAP%02d", map);
-	else
-	  snprintf (lumpname, sizeof lumpname, "E%dM%d", epsd, map);
-	if (W_CheckNumForName (lumpname) < 0)
-	  return false;
-      }
-
-      // So be it.
-      plyr->message = STSTR_CLEV;
-      G_DeferedInitNew(gameskill, epsd, map);
-    }    
+      ST_cheatWarp();
   }
   return false;
 }
@@ -989,25 +999,9 @@ void ST_updateWidgets(void)
 {
     int		i;
 
-    // must redirect the pointer if the ready weapon has changed.
-    //  if (w_ready.data != plyr->readyweapon)
-    //  {
+    // Re-pointed every tic: the ready weapon, and so its ammo, may have changed.
     w_ready.num = ST_readyAmmo();
-    //{
-    // static int tic=0;
-    // static int dir=-1;
-    // if (!(tic&15))
-    //   plyr->ammo[weaponinfo[plyr->readyweapon].ammo]+=dir;
-    // if (plyr->ammo[weaponinfo[plyr->readyweapon].ammo] == -100)
-    //   dir = 1;
-    // tic++;
-    // }
     w_ready.data = plyr->readyweapon;
-
-    // if (*w_ready.on)
-    //  STlib_updateNum(&w_ready, true);
-    // refresh weapon change
-    //  }
 
     // update keycard multiple widgets
     for (i=0;i<3;i++)
@@ -1253,6 +1247,9 @@ void ST_loadGraphics(void)
     faces[facenum++] = W_CacheLumpName("STFGOD0", PU_STATIC);
     faces[facenum++] = W_CacheLumpName("STFDEAD0", PU_STATIC);
 
+    // the loads above and ST_NUMFACES are two counts of one list
+    if (facenum != ST_NUMFACES)
+	I_Error("ST_loadGraphics: loaded %d faces, not ST_NUMFACES", facenum);
 }
 
 void ST_loadData(void)

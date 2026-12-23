@@ -148,9 +148,16 @@ sub-Makefile is not built by CI or the default `make`, so it's out of scope):
   ARE pins a sweep must check and bump: change the tag, run the script, and
   verify the sha256 it prints against the upstream release page before
   committing it. The bundled libs ride whatever the build host provides.
-- `linuxdoom-1.10/stb_image.h` — vendored public-domain PNG decoder (stb_image v2.30),
-  added for DOOM-0042 HD material loading. No link dependency. Re-check upstream on a
-  sweep cadence; update the version noted here when bumped.
+- `linuxdoom-1.10/stb_image.h` v2.34 (PNG decoder for the HD materials, DOOM-0042),
+  `stb_image_write.h` v1.19 (PNG writer for screenshots, DOOM-0202) and
+  `stb_truetype.h` v1.28 (glyph rasterizer for the menu text, DOOM-0206) — vendored
+  public-domain single headers, copied unchanged from `github.com/nothings/stb` at commit
+  `21866938dc8288aec83f31bb02e655a0d3847cd7` (2026-12-11; the repository tags no
+  releases). No link dependency. SHA-256 of `stb_image.h`
+  `dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020`, of
+  `stb_image_write.h` `5d89edc8bffd848f3e138b2a1dbec67aadbed591894bde16ade7c83dc233af9b`,
+  of `stb_truetype.h` `428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f`.
+  Bump on the dependency sweep.
 - `linuxdoom-1.10/bc7enc.cpp` and `bc7enc.h` — vendored BC7 block encoder for the HD art
   baker (`hdpack`, DOOM-0632), copied unchanged from `github.com/richgel999/bc7enc_rdo` at
   commit `b9438627eef73a1157e84201b6fa6eb2ffd6d9f0` (2026-07-31; the repository tags no
@@ -169,14 +176,15 @@ sub-Makefile is not built by CI or the default `make`, so it's out of scope):
   `44344dc172a6b8f6e4b915d0e792f32911b966d1df1d39731674327ffaec40f3`, of `lz4hc.h`
   `8b55bd835048b399ab451dad77d40227fcbcce5d2db7b622a79d92f36dc563e1`. Bump on the
   dependency sweep.
-- `linuxdoom-1.10/stb_truetype.h` v1.26 — vendored single-header glyph rasterizer
-  (menu text, DOOM-0206). Bump on the dependency sweep.
 - `linuxdoom-1.10/frameledger.h` — vendored run-file writer (DOOM-0502), copied
-  unchanged from frameledger v0.7.0. Its release archive holds the analyser too:
-  `https://github.com/milnet01/frameledger/releases/download/v0.7.0/frameledger-v0.7.0.zip`,
-  SHA-256 `e03ce95e1bf6fe81dbee7e0787c5c370edde98fb8acfe638c0d15c01f89ef1a2`. Nothing
+  unchanged from frameledger v0.9.0. Its release archive holds the analyser too:
+  `https://github.com/milnet01/frameledger/releases/download/v0.9.0/frameledger-v0.9.0.zip`,
+  SHA-256 `e3fde3fa1f356b049534afbc08e53189049e07ee9769c2b267345468f72beee4`. Nothing
   in CI runs the analyser, so `packaging/ci-deps.txt` needs no Python for it. Bump on
   the dependency sweep.
+- `scripts/requirements.txt` — numpy and Pillow for the offline art tools: the oldest
+  versions they are known to run with. Nothing in the build or CI uses them. Raise them
+  when the tools have been run with newer ones.
 - `linuxdoom-1.10/assets/Oxanium-SemiBold.ttf` v2.000 (SemiBold weight) — bundled OFL
   font for the crisp Solid/Ultra menu text (DOOM-0206). Fetched from the canonical
   upstream `github.com/sevmeyer/oxanium` (tag `2.000`); ships with its licence at

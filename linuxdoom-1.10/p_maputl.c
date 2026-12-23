@@ -547,7 +547,7 @@ static boolean P_InterceptRoom (void)
 
     if (used < maxintercepts)
 	return true;
-    newmax = maxintercepts ? maxintercepts*2 : MAXINTERCEPTS;
+    newmax = maxintercepts ? maxintercepts*2 : FIRSTINTERCEPTS;
     grown = realloc (intercepts, newmax * sizeof(*intercepts));
     if (!grown)
 	return false;

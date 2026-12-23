@@ -235,6 +235,8 @@ native_linux_job() {
   make -C "$WORK/linuxdoom-1.10"
   echo "==> Unit tests: make test"
   make -C "$WORK/linuxdoom-1.10" test
+  # windows-smoke.sh has its own IWAD search list, which is not the same as this
+  # one. When adding a place to look, check both.
   for w in "$REPO/wads/doom.wad" "$REPO/wads/doom1.wad" \
            /usr/share/games/doom/freedoom1.wad /usr/share/games/doom/doom1.wad; do
     [ -f "$w" ] && { smoke_wad="$w"; break; }
@@ -243,7 +245,7 @@ native_linux_job() {
     echo "==> Headless boot smoke: -bootsmoke against $(basename "$smoke_wad")"
     "$WORK/packaging/boot-smoke.sh" "$smoke_wad" "$WORK/smoke.log" \
       || { echo "    boot smoke FAILED (see the engine's output above)" >&2; exit 1; }
-    echo "    boot smoke PASSED (engine booted + rendered 105 tics, exit 0)"
+    echo "    boot smoke PASSED (engine booted + rendered its tics, exit 0)"
   else
     echo "==> Headless boot smoke SKIPPED (no IWAD found; CI runs it against Freedoom)"
     SKIPPED_JOBS+=("linux: headless boot smoke -- no IWAD found")
@@ -255,7 +257,8 @@ native_windows_job() {
   echo
   echo "==> Windows cross-compile check (native toolchain)"
   if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-    ( cd "$WORK" && packaging/windows-smoke.sh --syntax-only )
+    ( cd "${WORK:?native_windows_job needs the tree native_linux_job exports}" \
+        && packaging/windows-smoke.sh --syntax-only )
   else
     echo "    SKIPPED -- no mingw-w64 cross-compiler installed."
     echo "    CI runs this job; install gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64,"

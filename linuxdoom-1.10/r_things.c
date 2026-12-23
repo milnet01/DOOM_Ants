@@ -42,6 +42,7 @@ rcsid[] __attribute__((used)) = "$Id: r_things.c,v 1.5 1997/02/03 16:47:56 b1 Ex
 #include "doomstat.h"
 #include "patch_bounds.h"	// SpriteLumpPick (DOOM-0665)
 #include "col_wrap.h"		// R_ColumnStartFrac
+#include "range_limits.h"	// SpriteOffSide
 
 
 
@@ -578,7 +579,7 @@ void R_ProjectSprite (mobj_t* thing)
     tx = -(gyt+gxt); 
 
     // too far off the side?
-    if (abs(tx)>(tz<<2))
+    if (SpriteOffSide (tx, tz))
 	return;
     
     // decide which patch to use for sprite relative to player

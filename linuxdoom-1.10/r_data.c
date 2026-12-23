@@ -55,6 +55,7 @@ rcsid[] __attribute__((used)) = "$Id: r_data.c,v 1.4 1997/02/03 16:47:55 b1 Exp 
 
 #include "r_data.h"
 #include "name_hash.h"
+#include "range_limits.h"	// MAXPICS
 
 //
 // Graphics.
@@ -836,6 +837,9 @@ void R_InitTextures (void)
     // draw a level anyway, so refuse here rather than later and less clearly.
     if (numtextures < 1)
 	I_Error ("R_InitTextures: the WAD declares no wall textures");
+    if (numtextures > MAXPICS)
+	I_Error ("R_InitTextures: %d wall textures; the most a map can name is %d",
+		 numtextures, MAXPICS);
 	
     // Sized by sizeof(*ptr), never a literal 4: several are pointer arrays.
     textures = Z_Malloc (numtextures*sizeof(*textures), PU_STATIC, 0);
@@ -917,6 +921,9 @@ void R_InitFlats (void)
     // numflats can trust it.
     if (numflats < 1)
 	I_Error ("R_InitFlats: F_START and F_END enclose %d flats", numflats);
+    if (numflats > MAXPICS)
+	I_Error ("R_InitFlats: %d flats; the most a map can name is %d",
+		 numflats, MAXPICS);
 	
     // Create translation table for global animation.
     flattranslation = Z_Malloc ((numflats+1)*sizeof(*flattranslation), PU_STATIC, 0);
@@ -979,6 +986,9 @@ void R_InitSpriteLumps (void)
     if (numspritelumps < 1)
 	I_Error ("R_InitSpriteLumps: S_START and S_END enclose %d lumps",
 		 numspritelumps);
+    if (numspritelumps > MAXPICS)
+	I_Error ("R_InitSpriteLumps: %d sprite lumps; the most a frame can name is %d",
+		 numspritelumps, MAXPICS);
     spritewidth = Z_Malloc (numspritelumps*sizeof(*spritewidth), PU_STATIC, 0);
     spriteoffset = Z_Malloc (numspritelumps*sizeof(*spriteoffset), PU_STATIC, 0);
     spritetopoffset = Z_Malloc (numspritelumps*sizeof(*spritetopoffset), PU_STATIC, 0);

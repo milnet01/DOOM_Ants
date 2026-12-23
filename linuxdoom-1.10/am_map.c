@@ -86,7 +86,6 @@ static const char rcsid[] __attribute__((used)) = "$Id: am_map.c,v 1.4 1997/02/0
 #define XHAIRCOLORS	GRAYS
 
 // drawing stuff
-#define	FB		0
 
 #define AM_PANDOWNKEY	KEY_DOWNARROW
 #define AM_PANUPKEY	KEY_UPARROW
@@ -213,8 +212,6 @@ enum
 static int 	cheating = AM_CHEAT_OFF;
 static int 	grid = 0;
 
-static int 	leveljuststarted = 1; 	// kluge until AM_LevelInit() is called
-
 boolean    	automapactive = false;
 // DOOM-0147: SCREENWIDTH is now a runtime value, so it can't be a static
 // initialiser. Default to the 4:3 width; AM_LevelInit sets the real runtime width.
@@ -252,11 +249,6 @@ static fixed_t  max_y;
 
 static fixed_t 	max_w; // max_x-min_x,
 static fixed_t  max_h; // max_y-min_y
-
-// based on player size
-static fixed_t 	min_w;
-static fixed_t  min_h;
-
 
 static fixed_t 	min_scale_mtof; // used to tell when to stop zooming out
 static fixed_t 	max_scale_mtof; // used to tell when to stop zooming in
@@ -406,9 +398,6 @@ void AM_findMinMaxBoundaries(void)
     if (max_h <= 0)
 	max_h = FRACUNIT;
 
-    min_w = 2*PLAYERRADIUS; // const? never changed?
-    min_h = 2*PLAYERRADIUS;
-
     a = FixedDiv(f_w<<FRACBITS, max_w);
     b = FixedDiv(f_h<<FRACBITS, max_h);
   
@@ -530,8 +519,6 @@ void AM_clearMarks(void)
 //
 void AM_LevelInit(void)
 {
-    leveljuststarted = 0;
-
     f_x = f_y = 0;
     finit_width = SCREENWIDTH;		// DOOM-0147: runtime width is known by now
     f_w = finit_width;
@@ -584,7 +571,7 @@ void AM_Start (void)
 //
 // Zoom fully out: min_scale_mtof, at which the whole map fits the window.
 //
-void AM_minOutWindowScale(void)
+void AM_zoomFullyOut(void)
 {
     scale_mtof = min_scale_mtof;
     scale_ftom = FixedDiv(FRACUNIT, scale_mtof);
@@ -594,7 +581,7 @@ void AM_minOutWindowScale(void)
 //
 // Zoom fully in: max_scale_mtof.
 //
-void AM_maxOutWindowScale(void)
+void AM_zoomFullyIn(void)
 {
     scale_mtof = max_scale_mtof;
     scale_ftom = FixedDiv(FRACUNIT, scale_mtof);
@@ -666,7 +653,7 @@ AM_Responder
 	    if (bigstate)
 	    {
 		AM_saveScaleAndLoc();
-		AM_minOutWindowScale();
+		AM_zoomFullyOut();
 	    }
 	    else AM_restoreScaleAndLoc();
 	    break;
@@ -706,14 +693,10 @@ AM_Responder
 	  // A released pan key stops the pan even when follow mode came on while it
 	  // was held; a pan left running would turn follow off again next tic.
 	  case AM_PANRIGHTKEY:
-	    m_paninc.x = 0;
-	    break;
 	  case AM_PANLEFTKEY:
 	    m_paninc.x = 0;
 	    break;
 	  case AM_PANUPKEY:
-	    m_paninc.y = 0;
-	    break;
 	  case AM_PANDOWNKEY:
 	    m_paninc.y = 0;
 	    break;
@@ -741,9 +724,9 @@ void AM_changeWindowScale(void)
     scale_ftom = FixedDiv(FRACUNIT, scale_mtof);
 
     if (scale_mtof < min_scale_mtof)
-	AM_minOutWindowScale();
+	AM_zoomFullyOut();
     else if (scale_mtof > max_scale_mtof)
-	AM_maxOutWindowScale();
+	AM_zoomFullyIn();
     else
 	AM_activateNewScale();
 }
@@ -825,9 +808,9 @@ AM_clipMline
 	TOP	=8
     };
     
-    register int outcode1 = 0;
-    register int outcode2 = 0;
-    register int outside;
+    int outcode1 = 0;
+    int outcode2 = 0;
+    int outside;
     
     fpoint_t	tmp;
 
@@ -938,15 +921,15 @@ AM_drawFline
 ( fline_t*	fl,
   int		color )
 {
-    register int x;
-    register int y;
-    register int dx;
-    register int dy;
-    register int sx;
-    register int sy;
-    register int ax;
-    register int ay;
-    register int d;
+    int x;
+    int y;
+    int dx;
+    int dy;
+    int sx;
+    int sy;
+    int ax;
+    int ay;
+    int d;
 
     // The caller has clipped the line to the frame; a point still outside it
     // would make PUTDOT write outside fb[], so skip the line.
@@ -1267,7 +1250,7 @@ void AM_drawMarks(void)
 		// divide by HIRES and let the scaler put it back (DOOM-0027). The
 		// frame is the whole wide buffer, not 320-wide UI art, so draw in
 		// the buffer's own space: no widescreen re-centring (DOOM-0676).
-		V_DrawPatchAbs(fx/HIRES, fy/HIRES, FB, marknums[i]);
+		V_DrawPatchAbs(fx/HIRES, fy/HIRES, SCREEN_FG, marknums[i]);
 	}
     }
 

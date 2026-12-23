@@ -58,20 +58,6 @@ int SDL_GetCPUCount (void) { return 1; }
 const char* SDL_GetPlatform (void) { return "Linux"; }
 }
 
-static std::string slurp_path (const std::string& path)
-{
-    std::string s;
-    if (FILE* f = std::fopen (path.c_str(), "rb"))
-    {
-	char buf[4096];
-	size_t n;
-	while ((n = std::fread (buf, 1, sizeof buf, f)) > 0)
-	    s.append (buf, n);
-	std::fclose (f);
-    }
-    return s;
-}
-
 static bool exists (const std::string& path)
 {
     struct stat st;
@@ -95,7 +81,7 @@ template <class F> static std::string printed (const std::string& file, F fn)
     std::fflush (stdout);
     dup2 (saved, 1);
     close (saved);
-    std::string out = slurp_path (file);
+    std::string out = scrape_read (file);
     std::remove (file.c_str());
     return out;
 }
@@ -144,7 +130,7 @@ int main()
     check (said.find ("no file written") == std::string::npos,
 	   "a run that opened does not claim it wrote no file");
     check (!RL_Active () && ledger_file == nullptr, "the finish closes the run and its file");
-    check (slurp_path (path).find ("# frameledger-close ") != std::string::npos,
+    check (scrape_read (path).find ("# frameledger-close ") != std::string::npos,
 	   "the opened run's file ends with its close line");
     check (printed (out, [] { D_LedgerFinish (); }).empty(),
 	   "a finish after the run closed (a later quit) says nothing");

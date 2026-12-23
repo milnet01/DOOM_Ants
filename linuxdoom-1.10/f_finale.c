@@ -45,11 +45,6 @@ rcsid[] __attribute__((used)) = "$Id: f_finale.c,v 1.5 1997/02/03 21:26:34 b1 Ex
 #include "r_data.h"	// R_CacheFlat (DOOM-0665)
 #include "patch_bounds.h"	// FLAT_SIZE
 
-// ?
-//#include "doomstat.h"
-//#include "r_local.h"
-//#include "f_finale.h"
-
 // Stage of animation:
 //  0 = text, 1 = art screen, 2 = character cast
 int		finalestage;
@@ -277,7 +272,6 @@ void F_Ticker (void)
 //
 
 #include "hu_stuff.h"
-extern	patch_t *hu_font[HU_FONTSIZE];
 
 
 void F_TextWrite (void)
@@ -331,7 +325,7 @@ void F_TextWrite (void)
 	c = D_ToUpper(c) - HU_FONTSTART;
 	if (c < 0 || c >= HU_FONTSIZE)
 	{
-	    cx += 4;
+	    cx += HU_SPACEWIDTH;
 	    continue;
 	}
 		
@@ -389,9 +383,6 @@ boolean		castattacking;
 //
 // F_StartCast
 //
-extern	gamestate_t     wipegamestate;
-
-
 void F_StartCast (void)
 {
     wipegamestate = GS_FORCEWIPE;
@@ -551,7 +542,7 @@ boolean F_CastResponder (event_t* ev)
 
 
 // Walks text in the HU font from cx, drawing it when draw is set, and returns
-// the x just past it. A character the font lacks is a 4-pixel gap.
+// the x just past it. A character the font lacks is a HU_SPACEWIDTH gap.
 static int F_CastText (char* text, int cx, boolean draw)
 {
     char*	ch;
@@ -559,15 +550,13 @@ static int F_CastText (char* text, int cx, boolean draw)
     int		w;
 
     ch = text;
-    while (ch)
+    while (*ch)
     {
 	c = *ch++;
-	if (!c)
-	    break;
 	c = D_ToUpper(c) - HU_FONTSTART;
 	if (c < 0 || c >= HU_FONTSIZE)
 	{
-	    cx += 4;
+	    cx += HU_SPACEWIDTH;
 	    continue;
 	}
 		
@@ -589,8 +578,6 @@ void F_CastPrint (char* text)
 //
 // F_CastDrawer
 //
-void V_DrawPatchFlipped (int x, int y, int scrn, patch_t *patch);
-
 void F_CastDrawer (void)
 {
     spritedef_t*	sprdef;
@@ -675,35 +662,47 @@ F_DrawPatchCol
 //
 #define PFUBWIDTH	320	// width of the PFUB1 and PFUB2 patches
 
+// The bunny scroll's timeline, in tics of finalecount: the scroll starts, "THE
+// END" appears, then its bullet holes are shot into it one card at a time.
+#define BUNNY_SCROLLSTART	230
+#define BUNNY_ENDSTART		1130
+#define BUNNY_SHOTSTART		1180
+#define BUNNY_SHOTTICS		5	// tics per card
+#define BUNNY_LASTSHOT		6	// the cards are END0 to END6
+
+// Where the "THE END" cards are drawn: centred as a 13x8 block of 8px tiles.
+#define THEEND_X	((ORIGWIDTH-13*8)/2)
+#define THEEND_Y	((ORIGHEIGHT-8*8)/2)
+
 void F_BunnyScroll (void)
 {
     int		scrolled;
     int		x;
-    patch_t*	p1;
-    patch_t*	p2;
+    patch_t*	leftpic;
+    patch_t*	rightpic;
     char	name[16];
     int		stage;
     static int	laststage;
 		
-    p1 = W_CacheLumpName ("PFUB2", PU_LEVEL);
-    p2 = W_CacheLumpName ("PFUB1", PU_LEVEL);
+    leftpic = W_CacheLumpName ("PFUB2", PU_LEVEL);
+    rightpic = W_CacheLumpName ("PFUB1", PU_LEVEL);
 
     V_MarkRect (0, 0, SCREENWIDTH, SCREENHEIGHT);
 
-    scrolled = PFUBWIDTH - (finalecount-230)/2;
+    scrolled = PFUBWIDTH - (finalecount-BUNNY_SCROLLSTART)/2;
     if (scrolled > PFUBWIDTH)
 	scrolled = PFUBWIDTH;
     if (scrolled < 0)
 	scrolled = 0;
 
-    // PFUB1 and PFUB2 sit side by side, each PFUBWIDTH wide; render the visible
+    // PFUB2 and PFUB1 sit side by side, each PFUBWIDTH wide; render the visible
     // ORIGWIDTH of them into the logical scratch.
     for ( x=0 ; x<ORIGWIDTH ; x++)
     {
 	if (x+scrolled < PFUBWIDTH)
-	    F_DrawPatchCol (x, p1, x+scrolled);
+	    F_DrawPatchCol (x, leftpic, x+scrolled);
 	else
-	    F_DrawPatchCol (x, p2, x+scrolled - PFUBWIDTH);
+	    F_DrawPatchCol (x, rightpic, x+scrolled - PFUBWIDTH);
     }
 
     // Scale the scratch onto the physical screen (each pixel -> a HIRES x HIRES block).
@@ -722,19 +721,18 @@ void F_BunnyScroll (void)
 
     // The "THE END" cards draw on top, AFTER the scene-blit, via the standard
     // scaling V_DrawPatch in logical coords (DOOM-0027).
-    if (finalecount < 1130)
+    if (finalecount < BUNNY_ENDSTART)
 	return;
-    if (finalecount < 1180)
+    if (finalecount < BUNNY_SHOTSTART)
     {
-	V_DrawPatch ((ORIGWIDTH-13*8)/2,
-		     (ORIGHEIGHT-8*8)/2,0, W_CacheLumpName ("END0",PU_CACHE));
+	V_DrawPatch (THEEND_X, THEEND_Y,0, W_CacheLumpName ("END0",PU_CACHE));
 	laststage = 0;
 	return;
     }
 
-    stage = (finalecount-1180) / 5;
-    if (stage > 6)
-	stage = 6;
+    stage = (finalecount-BUNNY_SHOTSTART) / BUNNY_SHOTTICS;
+    if (stage > BUNNY_LASTSHOT)
+	stage = BUNNY_LASTSHOT;
     if (stage > laststage)
     {
 	S_StartSound (NULL, sfx_pistol);
@@ -742,7 +740,7 @@ void F_BunnyScroll (void)
     }
 
     sprintf (name,"END%i",stage);
-    V_DrawPatch ((ORIGWIDTH-13*8)/2, (ORIGHEIGHT-8*8)/2,0, W_CacheLumpName (name,PU_CACHE));
+    V_DrawPatch (THEEND_X, THEEND_Y,0, W_CacheLumpName (name,PU_CACHE));
 }
 
 

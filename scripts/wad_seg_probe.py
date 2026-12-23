@@ -43,12 +43,9 @@ import struct
 import sys
 from collections import defaultdict
 
-from wad import read_directory
+from wad import MAP_LUMPS, read_directory
 
-# The ten lumps that follow a map marker, in order; this probe reads the NEEDED ones.
-MAP_LUMPS = 10
-MAP_LUMP_NAMES = {"THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS",
-                  "NODES", "SECTORS", "REJECT", "BLOCKMAP"}
+# The map lumps this probe cannot do without.
 NEEDED = ("VERTEXES", "LINEDEFS", "SEGS", "SIDEDEFS", "SECTORS")
 
 
@@ -60,8 +57,8 @@ def read_map(path, mapname):
     except ValueError:
         sys.exit(f"{path}: no map named {mapname}")
     out = {}
-    for name, fp, sz in directory[start + 1:start + 1 + MAP_LUMPS]:
-        if name.upper() not in MAP_LUMP_NAMES:
+    for name, fp, sz in directory[start + 1:start + 1 + len(MAP_LUMPS)]:
+        if name.upper() not in MAP_LUMPS:
             break                                      # the next marker or a foreign lump
         out[name.upper()] = data[fp:fp + sz]
     missing = [n for n in NEEDED if n not in out]

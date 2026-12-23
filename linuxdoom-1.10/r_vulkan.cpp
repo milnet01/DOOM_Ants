@@ -415,10 +415,9 @@ extern "C" const unsigned char* M_CursorSkullRGBA(int* out_w, int* out_h);
 // DOOM-0206: the real M_DOOM logo lump decoded to RGBA (main-menu crisp title).
 extern "C" const unsigned char* M_MenuLogoRGBA(int* out_w, int* out_h);
 // DOOM-0202: argv (optional -shotverify output path) + the vendored PNG writer
-// (stbi_write_png, implemented in rb_image.c). Used only by the -shotverify capture.
+// (stbi_write_png: declarations only here; rb_image.c compiles the code).
 extern "C" { extern int myargc; extern char** myargv; }
-extern "C" int stbi_write_png(const char* filename, int w, int h, int comp,
-                              const void* data, int stride_in_bytes);
+#include "stb_image_write.h"
 
 // DOOM-0011 L3: both are defined beside the emitter set, because the grid is baked from
 // it — but RB_Vulkan_Init needs the upload half far earlier, to stand an empty grid in

@@ -687,7 +687,7 @@ void P_ArchiveSpecials (void)
     {
 	// A NULL function is a ceiling or platform in stasis: stopped by
 	// EV_CeilingCrushStop or EV_StopPlat until P_ActivateInStasisCeiling or
-	// P_ActivateInStasis gives it back. Only the active lists say which.
+	// P_ActivatePlatsInStasis gives it back. Only the active lists say which.
 	// Both are saved, or a stopped one would never wake after a load.
 	if (th->function.acv == (actionf_v)NULL)
 	{

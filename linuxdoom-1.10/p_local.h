@@ -33,6 +33,10 @@
 #define MAXHEALTH		100
 #define VIEWHEIGHT		(41*FRACUNIT)
 
+// The tallest step up a thing can take, and the deepest drop one without
+// MF_DROPOFF or MF_FLOAT will stand over.
+#define MAXSTEPHEIGHT		(24*FRACUNIT)
+
 // mapblocks are used to check movement
 // against lines and things
 #define MAPBLOCKUNITS	128
@@ -113,11 +117,11 @@ void	P_PlayerThink (player_t* player);
 // P_MOBJ
 //
 // A map thing's facing, in degrees, as an engine angle: the eighth of a circle
-// it falls in, rounded toward zero. Signed on purpose: G_CheckSpot shifts the
-// result arithmetically, so angle_t here would change where its fog appears.
-static inline int P_MapThingAngle (short degrees)
+// it falls in, rounded toward zero. Unsigned, so G_CheckSpot can shift it down
+// to an index into the sine table.
+static inline angle_t P_MapThingAngle (short degrees)
 {
-    return ANG45 * (degrees/45);
+    return (angle_t)ANG45 * (degrees/45);
 }
 
 #define ONFLOORZ		MININT
@@ -194,7 +198,7 @@ typedef struct
     }			d;
 } intercept_t;
 
-#define MAXINTERCEPTS	128	// the list's first size; it grows (DOOM-0522)
+#define FIRSTINTERCEPTS	128	// the list's first size; it grows (DOOM-0522)
 
 extern intercept_t*	intercept_p;
 

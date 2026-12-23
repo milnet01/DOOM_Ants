@@ -22,15 +22,15 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
-// The file with comments blanked, so a mention in a comment is not code.
-static std::string slurp(const char* path)
-{
-    return scrape_strip_comments(scrape_read(path));
-}
 // Reads of an HD map through `fn` (texture, textureLod), however spaced.
 static int reads(const std::string& s, const char* fn)
 {
     return scrape_count(s, std::regex(std::string("\\b") + fn + "\\s*\\(\\s*hdTex\\b"));
+}
+// Definitions of the HD_TEX macro `macro` whose body starts with `body`, however aligned.
+static int defines(const std::string& s, const char* macro, const char* body)
+{
+    return scrape_count(s, std::regex(std::string("#define\\s+") + macro + "\\s+" + body));
 }
 static int count(const std::string& s, const std::string& what)
 {
@@ -41,32 +41,32 @@ static int count(const std::string& s, const std::string& what)
 
 int main()
 {
-    const std::string pt = slurp(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
-    const std::string hs = slurp(DOOM_TESTS_ROOT "/shaders/formulas/hd_surface.glsl");
-    const std::string mf = slurp(DOOM_TESTS_ROOT "/shaders/mesh.frag");
-    const std::string vk = slurp(DOOM_TESTS_ROOT "/r_vulkan.cpp");
+    const std::string pt = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pathtrace.comp");
+    const std::string hs = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/hd_surface.glsl");
+    const std::string mf = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/mesh.frag");
+    const std::string vk = scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp");
     check(!pt.empty() && !hs.empty() && !mf.empty() && !vk.empty(), "the sources are readable");
 
     // The zero-read counts below key on the name hdTex, so they go blind if it is renamed.
     // Hold the name where it is declared and in both shaders' sampling macros.
-    const std::string set = slurp(DOOM_TESTS_ROOT "/shaders/formulas/hd_set.glsl");
+    const std::string set = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/hd_set.glsl");
     check(scrape_count(set, std::regex("\\bsampler2D\\s+hdTex\\s*\\[\\s*\\]")) == 1,
           "hd_set.glsl declares the HD map array as hdTex[]");
-    check(pt.find("#define HD_TEX(i, uv)           textureGrad(hdTex[") != std::string::npos
-              && pt.find("#define HD_TEX_W(i, w, k, off)  textureLod(hdTex[") != std::string::npos,
+    const char* const kTex  = R"(HD_TEX\(i, uv\))";
+    const char* const kTexW = R"(HD_TEX_W\(i, w, k, off\))";
+    check(defines(pt, kTex, "textureGrad\\(hdTex\\[") > 0 && defines(pt, kTexW, "textureLod\\(hdTex\\[") > 0,
           "pathtrace.comp's HD_TEX macros sample hdTex");
-    check(mf.find("#define HD_TEX(i, uv)           textureGrad(hdTex[") != std::string::npos
-              && mf.find("#define HD_TEX_W(i, w, k, off)  textureGrad(hdTex[") != std::string::npos,
+    check(defines(mf, kTex, "textureGrad\\(hdTex\\[") > 0 && defines(mf, kTexW, "textureGrad\\(hdTex\\[") > 0,
           "mesh.frag's HD_TEX macros sample hdTex");
     check(count(hs, "HD_TEX(") > 0, "hd_surface.glsl still samples through HD_TEX");
 
     check_eq_int(reads(pt, "texture"), 0, "pathtrace.comp has no implicit-LOD read of an HD map");
     // DOOM-0600: explicit gradients (the anisotropic ray cone) are an explicit level too.
-    check(pt.find("#define HD_TEX(i, uv)           textureGrad(") != std::string::npos,
+    check(defines(pt, kTex, "textureGrad\\(") > 0,
           "pathtrace.comp's HD_TEX reads with explicit gradients");
     check(reads(hs, "texture") == 0 && reads(hs, "textureLod") == 0,
           "hd_surface.glsl has no direct HD map read");
-    check(mf.find("#define HD_TEX(i, uv)           textureGrad(") != std::string::npos,
+    check(defines(mf, kTex, "textureGrad\\(") > 0,
           "mesh.frag's HD_TEX passes explicit gradients");
     check_eq_int(reads(mf, "texture"), 0, "mesh.frag has no implicit-LOD read of an HD map");
 

@@ -100,7 +100,7 @@ STlib_drawNum
     
     int		w = SHORT(n->p[0]->width);
     int		h = SHORT(n->p[0]->height);
-    int		x = n->x;
+    int		x;
     
     int		neg;
 
@@ -125,11 +125,11 @@ STlib_drawNum
 	I_Error("drawNum: n->y - ST_Y < 0");
 
     // DOOM-0147: the number is drawn with V_DrawPatch (auto-shifts by
-    // WIDESCREENDELTA on the widescreen FG buffer), so the background-erase must
+    // WIDESCREENDELTA on the widescreen SCREEN_FG buffer), so the background-erase must
     // land at the same shifted x -- else the erased/grey rect sits left of the digit
     // and covers adjacent HUD info. Source is the 320-wide BG scratch (un-shifted).
     if (!refresh)
-	V_CopyRect(x, n->y - ST_Y, BG, w*numdigits, h, x + WIDESCREENDELTA, n->y, FG);
+	V_CopyRect(x, n->y - ST_Y, BG, w*numdigits, h, x + WIDESCREENDELTA, n->y, SCREEN_FG);
 
     // if non-number, do not draw it
     if (num == NOTANUMBER)
@@ -139,19 +139,19 @@ STlib_drawNum
 
     // in the special case of 0, you draw 0
     if (!num)
-	V_DrawPatch(x - w, n->y, FG, n->p[ 0 ]);
+	V_DrawPatch(x - w, n->y, SCREEN_FG, n->p[ 0 ]);
 
     // draw the new number
     while (num && numdigits--)
     {
 	x -= w;
-	V_DrawPatch(x, n->y, FG, n->p[ num % 10 ]);
+	V_DrawPatch(x, n->y, SCREEN_FG, n->p[ num % 10 ]);
 	num /= 10;
     }
 
     // draw a minus sign if necessary
     if (neg)
-	V_DrawPatch(x - 8, n->y, FG, sttminus);
+	V_DrawPatch(x - 8, n->y, SCREEN_FG, sttminus);
 }
 
 
@@ -186,10 +186,10 @@ STlib_initPercent
 void
 STlib_updatePercent
 ( st_percent_t*		per,
-  int			refresh )
+  boolean		refresh )
 {
     if (refresh && *per->n.on)
-	V_DrawPatch(per->n.x, per->n.y, FG, per->p);
+	V_DrawPatch(per->n.x, per->n.y, SCREEN_FG, per->p);
     
     STlib_updateNum(&per->n, refresh);
 }
@@ -240,9 +240,9 @@ STlib_updateMultIcon
 		I_Error("updateMultIcon: y - ST_Y < 0");
 
 	    // DOOM-0147: shift the erase to match the icon's V_DrawPatch position.
-	    V_CopyRect(x, y-ST_Y, BG, w, h, x + WIDESCREENDELTA, y, FG);
+	    V_CopyRect(x, y-ST_Y, BG, w, h, x + WIDESCREENDELTA, y, SCREEN_FG);
 	}
-	V_DrawPatch(mi->x, mi->y, FG, mi->p[*mi->inum]);
+	V_DrawPatch(mi->x, mi->y, SCREEN_FG, mi->p[*mi->inum]);
 	mi->oldinum = *mi->inum;
     }
 }
@@ -290,10 +290,10 @@ STlib_updateBinIcon
 	    I_Error("updateBinIcon: y - ST_Y < 0");
 
 	if (*bi->val)
-	    V_DrawPatch(bi->x, bi->y, FG, bi->p);
+	    V_DrawPatch(bi->x, bi->y, SCREEN_FG, bi->p);
 	else
 	    // DOOM-0147: shift the erase to match the icon's V_DrawPatch position.
-	    V_CopyRect(x, y-ST_Y, BG, w, h, x + WIDESCREENDELTA, y, FG);
+	    V_CopyRect(x, y-ST_Y, BG, w, h, x + WIDESCREENDELTA, y, SCREEN_FG);
 
 	bi->oldval = *bi->val;
     }

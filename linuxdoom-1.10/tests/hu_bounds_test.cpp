@@ -43,18 +43,6 @@ static const size_t kLastMessageCap = 81;
 static const unsigned char kCanary = 0xA5;
 static const size_t kGuard = 32;
 
-static std::string slurp(const char* path)
-{
-    std::FILE* f = std::fopen(path, "rb");
-    if (!f) { std::printf("  FAIL: cannot open %s\n", path); g_failures++; return std::string(); }
-    std::string s;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
-
 // Count occurrences of `word` followed by optional spaces and `(lastmessage`.
 static int count_calls_on_lastmessage(const std::string& src, const char* word)
 {
@@ -214,13 +202,13 @@ int main()
 
     // ---- INV-5: the engine actually uses it ----
     {
-        const std::string lib = scrape_strip_comments(slurp(DOOM_TESTS_ROOT "/hu_lib.h"));
+        const std::string lib = scrape_read_stripped(DOOM_TESTS_ROOT "/hu_lib.h");
         const char* def = "#define HU_MAXLINELENGTH";
         const size_t at = lib.find(def);
         check(at != std::string::npos
                   && std::strtoul(lib.c_str() + at + std::strlen(def), nullptr, 10) + 1 == kLastMessageCap,
               "kLastMessageCap is HU_MAXLINELENGTH + 1 from hu_lib.h");
-        const std::string src = scrape_strip_comments(slurp(DOOM_TESTS_ROOT "/hu_stuff.c"));
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/hu_stuff.c");
         check(src.find("hu_bounds.h") != std::string::npos,
               "INV-5: hu_stuff.c includes hu_bounds.h");
         check(count_calls_on_lastmessage(src, "strcpy") == 0

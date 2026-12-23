@@ -63,7 +63,6 @@ rcsid[] __attribute__((used)) = "$Id: s_sound.c,v 1.6 1997/02/03 22:45:12 b1 Exp
 
 // Adjustable by menu.
 
-#define NORM_PITCH     		128
 #define NORM_PRIORITY		64
 #define NORM_SEP		128
 
@@ -612,8 +611,8 @@ void S_SetMusicVolume(int volume)
     // Vanilla set 127 first and then the real value. Under SDL2_mixer each
     // call is a real Mix_VolumeMusic, and the mixer thread can run between
     // the two, so that could render one buffer of music at full volume --
-    // well over the 48/128 ceiling I_SetMusicVolume keeps it under -- on a
-    // slider press. One call sets the same final volume.
+    // well over the MUSIC_MIX_CEILING that I_SetMusicVolume keeps it under
+    // -- on a slider press. One call sets the same final volume.
     I_SetMusicVolume(volume);
     snd_MusicVolume = volume;
 }
@@ -664,6 +663,7 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
     // get lumpnum if neccessary. DOOM-0675: a PWAD or IWAD without this
     // song's lump plays no music, under DOOM-0016's rule that sound is never
     // fatal; W_GetNumForName I_Error'd.
+    // 0 is "not looked up yet": S_music starts with it in every entry.
     if (!music->lumpnum)
     {
 	int	lump;
@@ -699,7 +699,7 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
     // play it
     I_PlaySong(music->handle, looping);
 
-    if (music->handle && I_QrySongPlaying(music->handle))
+    if (I_QrySongPlaying(music->handle))
     {
 	// started cleanly
 	mus_playing = music;
@@ -708,12 +708,9 @@ static void S_StartMusicInfo(musicinfo_t* music, int looping)
     }
 
     // Cold-start failure: undo the half-done start so a retry is clean.
-    if (music->handle)
-    {
-	I_StopSong(music->handle);
-	I_UnRegisterSong(music->handle);
-	music->handle = 0;
-    }
+    I_StopSong(music->handle);
+    I_UnRegisterSong(music->handle);
+    music->handle = 0;
     if (music->data)
     {
 	Z_ChangeTag(music->data, PU_CACHE);
@@ -862,7 +859,7 @@ S_AdjustSoundParams
     angle >>= ANGLETOFINESHIFT;
 
     // stereo separation
-    *sep = 128 - (FixedMul(S_STEREO_SWING,finesine[angle])>>FRACBITS);
+    *sep = NORM_SEP - (FixedMul(S_STEREO_SWING,finesine[angle])>>FRACBITS);
 
     // volume calculation
     if (approx_dist < S_CLOSE_DIST)

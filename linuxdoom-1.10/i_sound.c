@@ -70,7 +70,7 @@ char*	sndserver_filename = "./sndserver ";
 // WASAPI backend resamples an 11025 Hz device badly (near-silent effects; SDL bug
 // libsdl-org/SDL#1491). 44100 is the common native device rate (and matches the
 // music device), so WASAPI does no awkward resampling. The DOOM sound lumps are
-// SFXRATE (11025 Hz) sources; the step table below rescales them to this output
+// SFXRATE (11025 Hz) sources; I_BuildPitched converts them to this output
 // rate so pitch is unchanged. Linux was already fine and stays bit-identical.
 #define SAMPLERATE		44100	// Hz: the rate I_InitMusic asks the shared device for
 #define SFXRATE			11025	// Hz (DOOM sound-lump source rate)
@@ -81,7 +81,11 @@ char*	sndserver_filename = "./sndserver ";
 // are built LAZILY per pitch bucket, so repeated sounds keep DOOM's subtle pitch
 // variation (DOOM-0156) without pre-expanding every pitch of every sound. Playback
 // is Mix_PlayChannel + Mix_SetPanning.
-#define SFX_PITCH_BUCKETS	16	// bucket = pitch >> 4 (DOOM pitch 0..255, 128 = normal)
+#define SFX_PITCH_BUCKETS	16	// one per (pitch >> SFX_PITCH_SHIFT)
+
+// The music's mixer volume (of MIX_MAX_VOLUME) at the top of the menu slider;
+// I_SetMusicVolume says why it is below full.
+#define MUSIC_MIX_CEILING	48
 
 // DOOM-0386: a sound lump's declared sample rate is attacker-controlled and was
 // rejected only when non-positive. A lump declaring 1 Hz makes claimrate 1,
@@ -116,6 +120,8 @@ static sfxsound_t	sfx_snd[NUMSFX];
 static snd_handles_t	snd_handles;
 static int		mixer_freq = SAMPLERATE;	// device rate (from Mix_QuerySpec)
 static boolean		sound_ok = false;	// the SDL2_mixer device opened OK
+_Static_assert (NUM_CHANNELS <= SND_HANDLE_CHANNELS,
+		"every mixing slot needs a handle table entry");
 
 
 //
@@ -127,8 +133,9 @@ void I_SetChannels()
 {
   // At least DOOM's mixing-slot count of channels.
   // DOOM-0385: and at least snd_channels (1..32, clamped by M_LoadDefaults, which
-  // runs before this), or past eight sounds the mixer drops one silently and DOOM's
-  // own priority eviction in S_getChannel never gets to choose which.
+  // runs before this), or past NUM_CHANNELS sounds the mixer drops one silently and
+  // DOOM's own priority eviction in S_getChannel never gets to choose which.
+  // SND_HANDLE_CHANNELS (snd_handle.h) must cover whichever is larger.
   extern int numChannels;	// s_sound.c
   if (sound_ok)
     Mix_AllocateChannels(numChannels > NUM_CHANNELS ? numChannels : NUM_CHANNELS);
@@ -142,15 +149,16 @@ void I_SetChannels()
 // above -- I_InitMusic opens that one device for both. A second device for music
 // went near-silent on Windows, which is why CLAUDE.md forbids that shape by name;
 // do not reintroduce it. MUS
-// lumps are converted to MIDI in memory (mus2mid) and rendered by SDL2_mixer
-// through FluidSynth + a General-MIDI soundfont. Music is non-essential: any
+// lumps are converted to MIDI in memory (mus2mid) and rendered by SDL2_mixer:
+// through FluidSynth and a General-MIDI soundfont on Linux, and through Windows'
+// own MIDI synth there, whose DLL has no FluidSynth. Music is non-essential: any
 // failure logs a warning, disables music, and lets the game run with effects
 // only. See docs/specs/DOOM-0016-music.md -- its two-device approach is
 // superseded by DOOM-0047, and the amendment at that spec's head says so.
 //
 
 // Default General-MIDI soundfont (openSUSE path); overridable via
-// $DOOM_SOUNDFONT for other distros and the future Windows build (DOOM-0006).
+// $DOOM_SOUNDFONT for other distros.
 #define DEFAULT_SOUNDFONT "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 
 // DOOM only ever has one song registered at a time, but a tiny table keeps
@@ -189,9 +197,9 @@ void I_SetMusicVolume(int volume)
     // perceptibly louder than the sound-effect chunks at equal settings, so it
     // would drown the effects (DOOM-0047). SFX can't be boosted (I_SetChanVolPan
     // clamps a channel to MIX_MAX_VOLUME at most), so the rebalance lives on
-    // the music side. 48/128 (~38%) at max; tunable by ear. The gap is MIDI-vs-PCM,
-    // not a rate or device difference -- both play on one 44.1 kHz device.
-    int v = (volume * 48) / 15;
+    // the music side. MUSIC_MIX_CEILING is tunable by ear. The gap is MIDI-vs-PCM,
+    // not a rate or device difference -- both play on one device.
+    int v = (volume * MUSIC_MIX_CEILING) / 15;
     if (v < 0)   v = 0;
     if (v > 128) v = 128;
     Mix_VolumeMusic(v);
@@ -263,8 +271,8 @@ static boolean I_CacheSfx(int sfxid)
 
 
 // DOOM-0156: build (once, then cached) the S16 stereo chunk for sound `id` at pitch
-// `bucket` (representative DOOM pitch = bucket*16; 128 = normal). Resampling the
-// 8-bit source as if it were at rate*pitch/128 shifts the playback pitch, restoring
+// `bucket` (representative DOOM pitch = bucket << SFX_PITCH_SHIFT). Resampling the
+// 8-bit source as if it were at rate*pitch/NORM_PITCH shifts the playback pitch, restoring
 // DOOM's subtle per-shot variation. Returns NULL on failure.
 static Mix_Chunk* I_BuildPitched(int id, int bucket)
 {
@@ -279,10 +287,8 @@ static Mix_Chunk* I_BuildPitched(int id, int bucket)
     if (sfx_snd[id].pitched[bucket])
 	return sfx_snd[id].pitched[bucket];
 
-    reppitch = bucket * 16;
-    if (reppitch < 1)
-	reppitch = 1;
-    claimrate = (int)(((long)sfx_snd[id].rate * reppitch) / 128);	// 128 = NORM_PITCH
+    reppitch = bucket << SFX_PITCH_SHIFT;	// bucket >= 1 (I_StartSound)
+    claimrate = (int)(((long)sfx_snd[id].rate * reppitch) / NORM_PITCH);
     if (claimrate < 1)
 	claimrate = 1;
 
@@ -339,7 +345,7 @@ static Mix_Chunk* I_BuildPitched(int id, int bucket)
 // DOOM-0047: set a mixer channel's volume + stereo pan. vol is 0..15 (the
 // snd_SfxVolume range); sep is 0..255 (128 = centre). Volume and pan are kept
 // separate: Mix_Volume carries loudness (0..MIX_MAX_VOLUME) so a maxed effects
-// slider plays at FULL level and can balance the music (which peaks ~48/128), and
+// slider plays at FULL level and can balance the music (which peaks at MUSIC_MIX_CEILING), and
 // Mix_SetPanning carries only left/right balance -- full in both channels at centre
 // (so centred sounds, incl. all menu blips, are at full volume), fading one side as
 // the source moves off-centre. This is much louder than the classic ~12% software-
@@ -363,7 +369,7 @@ static void I_SetChanVolPan(int channel, int vol, int sep)
 
 //
 // Starts effect `id` on a free mixer channel and returns its handle, or -1.
-// `pitch` picks the pre-resampled chunk (pitch >> 4 selects a bucket, built by
+// `pitch` picks the pre-resampled chunk (its bucket, built by
 // I_BuildPitched); `priority` is unused.
 //
 int
@@ -375,9 +381,8 @@ I_StartSound
   int		priority )
 {
 
-  // UNUSED
-  priority = 0;
-  
+  (void) priority;	// unused
+
 #ifdef SNDSERV 
     if (sndserver)
     {
@@ -402,7 +407,7 @@ I_StartSound
       if (id < 0 || id >= NUMSFX || !sfx_snd[id].loaded)
 	return -1;
 
-      bucket = pitch >> 4;			// DOOM pitch 0..255 -> 0..15
+      bucket = pitch >> SFX_PITCH_SHIFT;
       if (bucket < 1)			  bucket = 1;
       if (bucket >= SFX_PITCH_BUCKETS)	  bucket = SFX_PITCH_BUCKETS - 1;
 

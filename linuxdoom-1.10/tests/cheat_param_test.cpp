@@ -2,6 +2,7 @@
 // it is given, and a sequence with no parameter marker does not run off its end.
 #include "check_util.h"
 #include <cstring>
+// single-TU: the engine source is built into the test on purpose, so it needs no link.
 #include "../m_cheat.c"
 
 int main()
