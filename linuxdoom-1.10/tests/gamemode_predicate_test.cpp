@@ -96,8 +96,7 @@ static bool tests_enumerator_directly(const std::string& line, std::string& whic
             // A keyword, not the tail of an identifier such as `elif` or a
             // struct member named `while_`.
             const bool left_clean = start == 0
-                || (!std::isalnum((unsigned char)line[start - 1])
-                    && line[start - 1] != '_');
+                || !scrape_is_ident(line[start - 1]);
             if (!left_clean) continue;
 
             size_t i = at;
