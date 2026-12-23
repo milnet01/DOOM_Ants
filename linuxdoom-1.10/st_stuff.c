@@ -999,25 +999,9 @@ void ST_updateWidgets(void)
 {
     int		i;
 
-    // must redirect the pointer if the ready weapon has changed.
-    //  if (w_ready.data != plyr->readyweapon)
-    //  {
+    // Re-pointed every tic: the ready weapon, and so its ammo, may have changed.
     w_ready.num = ST_readyAmmo();
-    //{
-    // static int tic=0;
-    // static int dir=-1;
-    // if (!(tic&15))
-    //   plyr->ammo[weaponinfo[plyr->readyweapon].ammo]+=dir;
-    // if (plyr->ammo[weaponinfo[plyr->readyweapon].ammo] == -100)
-    //   dir = 1;
-    // tic++;
-    // }
     w_ready.data = plyr->readyweapon;
-
-    // if (*w_ready.on)
-    //  STlib_updateNum(&w_ready, true);
-    // refresh weapon change
-    //  }
 
     // update keycard multiple widgets
     for (i=0;i<3;i++)
@@ -1263,6 +1247,9 @@ void ST_loadGraphics(void)
     faces[facenum++] = W_CacheLumpName("STFGOD0", PU_STATIC);
     faces[facenum++] = W_CacheLumpName("STFDEAD0", PU_STATIC);
 
+    // the loads above and ST_NUMFACES are two counts of one list
+    if (facenum != ST_NUMFACES)
+	I_Error("ST_loadGraphics: loaded %d faces, not ST_NUMFACES", facenum);
 }
 
 void ST_loadData(void)
