@@ -36,6 +36,10 @@ extern char* sndserver_filename;
 #include "sounds.h"
 
 
+// DOOM's sound pitch: 0..255, where NORM_PITCH plays the sample as recorded.
+// I_StartSound builds one chunk per bucket of (1 << SFX_PITCH_SHIFT) pitches.
+#define NORM_PITCH		128
+#define SFX_PITCH_SHIFT		4
 
 // Init at program start...
 void I_InitSound();

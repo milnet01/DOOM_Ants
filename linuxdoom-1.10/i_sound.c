@@ -81,7 +81,7 @@ char*	sndserver_filename = "./sndserver ";
 // are built LAZILY per pitch bucket, so repeated sounds keep DOOM's subtle pitch
 // variation (DOOM-0156) without pre-expanding every pitch of every sound. Playback
 // is Mix_PlayChannel + Mix_SetPanning.
-#define SFX_PITCH_BUCKETS	16	// DOOM pitch 0..255, >> SFX_PITCH_SHIFT
+#define SFX_PITCH_BUCKETS	16	// one per (pitch >> SFX_PITCH_SHIFT)
 
 // The music's mixer volume (of MIX_MAX_VOLUME) at the top of the menu slider;
 // I_SetMusicVolume says why it is below full.
@@ -267,8 +267,8 @@ static boolean I_CacheSfx(int sfxid)
 
 
 // DOOM-0156: build (once, then cached) the S16 stereo chunk for sound `id` at pitch
-// `bucket` (representative DOOM pitch = bucket*16; 128 = normal). Resampling the
-// 8-bit source as if it were at rate*pitch/128 shifts the playback pitch, restoring
+// `bucket` (representative DOOM pitch = bucket << SFX_PITCH_SHIFT). Resampling the
+// 8-bit source as if it were at rate*pitch/NORM_PITCH shifts the playback pitch, restoring
 // DOOM's subtle per-shot variation. Returns NULL on failure.
 static Mix_Chunk* I_BuildPitched(int id, int bucket)
 {
@@ -283,10 +283,8 @@ static Mix_Chunk* I_BuildPitched(int id, int bucket)
     if (sfx_snd[id].pitched[bucket])
 	return sfx_snd[id].pitched[bucket];
 
-    reppitch = bucket * 16;
-    if (reppitch < 1)
-	reppitch = 1;
-    claimrate = (int)(((long)sfx_snd[id].rate * reppitch) / 128);	// 128 = NORM_PITCH
+    reppitch = bucket << SFX_PITCH_SHIFT;	// bucket >= 1 (I_StartSound)
+    claimrate = (int)(((long)sfx_snd[id].rate * reppitch) / NORM_PITCH);
     if (claimrate < 1)
 	claimrate = 1;
 
@@ -367,7 +365,7 @@ static void I_SetChanVolPan(int channel, int vol, int sep)
 
 //
 // Starts effect `id` on a free mixer channel and returns its handle, or -1.
-// `pitch` picks the pre-resampled chunk (pitch >> 4 selects a bucket, built by
+// `pitch` picks the pre-resampled chunk (its bucket, built by
 // I_BuildPitched); `priority` is unused.
 //
 int
@@ -406,7 +404,7 @@ I_StartSound
       if (id < 0 || id >= NUMSFX || !sfx_snd[id].loaded)
 	return -1;
 
-      bucket = pitch >> 4;			// DOOM pitch 0..255 -> 0..15
+      bucket = pitch >> SFX_PITCH_SHIFT;
       if (bucket < 1)			  bucket = 1;
       if (bucket >= SFX_PITCH_BUCKETS)	  bucket = SFX_PITCH_BUCKETS - 1;
 
