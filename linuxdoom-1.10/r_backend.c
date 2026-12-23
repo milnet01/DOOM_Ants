@@ -525,8 +525,8 @@ void RB_Init(void)
     // DOOM-0380: to the BEST available tier (INV-3), not straight to Classic --
     // that sent a Vulkan-capable but non-RT machine asking for Ultra all the way
     // back to the software renderer with Solid sitting unused.
-    if (!RB_ModeAvailable(rendermode))
-        rendermode = RB_BestAvailableAtOrBelow(rendermode);
+    if (!RB_ModeAvailable((rendermode_t)rendermode))
+        rendermode = RB_BestAvailableAtOrBelow((rendermode_t)rendermode);
 
     // Sanitise the persisted Ultra path-tracer view (DOOM-0116): the `~` cycle
     // only ever yields a GfxRtViewIsValid view (5 is the headless verify path), so a
@@ -617,7 +617,7 @@ void RB_SetMode(rendermode_t mode)
 
 rendermode_t RB_RequestedMode(void)
 {
-    return rb_pendingMode != RB_NUMMODES ? rb_pendingMode : rendermode;
+    return rb_pendingMode != RB_NUMMODES ? rb_pendingMode : (rendermode_t)rendermode;
 }
 
 boolean RB_ApplyPendingMode(void)
