@@ -80,7 +80,6 @@ rcsid[] __attribute__((used)) = "$Id: wi_stuff.c,v 1.7 1997/02/03 22:45:13 b1 Ex
 
 // NET GAME STUFF
 #define NG_STATSY		50
-#define NG_STATSX		(32 + SHORT(star->width)/2 + 32*!dofrags)
 
 #define NG_SPACINGX    		64
 
@@ -1061,7 +1060,7 @@ void WI_initNetgameStats(void)
 
     // dofrags is a static the loop below adds into, so reset it each level:
     // it says whether THIS level has frags (it picks the frags column and
-    // the NG_STATSX layout).
+    // where the table starts).
     dofrags = 0;
 
     for (i=0 ; i<MAXPLAYERS ; i++)
@@ -1193,6 +1192,8 @@ void WI_drawNetgameStats(void)
     int		x;
     int		y;
     int		pwidth = SHORT(percent->width);
+    // The table's left edge: further right when there is no frags column.
+    const int	statsx = 32 + SHORT(star->width)/2 + 32*!dofrags;
 
     WI_slamBackground();
     
@@ -1202,17 +1203,17 @@ void WI_drawNetgameStats(void)
     WI_drawLF();
 
     // draw stat titles (top line)
-    V_DrawPatch(NG_STATSX+NG_SPACINGX-SHORT(kills->width),
+    V_DrawPatch(statsx+NG_SPACINGX-SHORT(kills->width),
 		NG_STATSY, FB, kills);
 
-    V_DrawPatch(NG_STATSX+2*NG_SPACINGX-SHORT(items->width),
+    V_DrawPatch(statsx+2*NG_SPACINGX-SHORT(items->width),
 		NG_STATSY, FB, items);
 
-    V_DrawPatch(NG_STATSX+3*NG_SPACINGX-SHORT(secret->width),
+    V_DrawPatch(statsx+3*NG_SPACINGX-SHORT(secret->width),
 		NG_STATSY, FB, secret);
     
     if (dofrags)
-	V_DrawPatch(NG_STATSX+4*NG_SPACINGX-SHORT(frags->width),
+	V_DrawPatch(statsx+4*NG_SPACINGX-SHORT(frags->width),
 		    NG_STATSY, FB, frags);
 
     // draw stats
@@ -1223,7 +1224,7 @@ void WI_drawNetgameStats(void)
 	if (!playeringame[i])
 	    continue;
 
-	x = NG_STATSX;
+	x = statsx;
 	V_DrawPatch(x-SHORT(p[i]->width), y, FB, p[i]);
 
 	if (i == me)
@@ -1762,10 +1763,6 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
 
     if (!wbs->maxsecret)
 	wbs->maxsecret = 1;
-
-    if ( gamemode != retail )
-      if (wbs->epsd > 2)
-	wbs->epsd -= 3;
 }
 
 void WI_Start(wbstartstruct_t* wbstartstruct)
