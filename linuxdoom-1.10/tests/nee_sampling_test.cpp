@@ -31,6 +31,9 @@
 // suite; `make nee-test` builds and runs just this one for a fast iteration
 // loop. No WAD or GPU needed.
 #include "../nee_sampling.h"
+
+// The shaders read these slots by number (pt_common.glsl), so they are fixed.
+static_assert(NEE_EMIT_CDF == 12 && NEE_EMIT_PDF == 13, "pt_common.glsl reads the cdf at 12 and the pdf at 13");
 #include "../light_grid.h"
 #include "check_util.h"
 

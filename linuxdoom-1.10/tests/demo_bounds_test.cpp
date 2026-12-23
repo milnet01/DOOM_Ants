@@ -20,6 +20,8 @@ static const int kPlayers = 4;
 static const int kVersion = 110;
 
 // The whole header: the fixed bytes, then one in-game byte per player.
+// g_game.c writes and reads the header byte by byte, so this offset is fixed.
+static_assert(DEMO_HEADER_INGAME == 9, "the in-game flags start at byte 9 of a demo");
 static const int kHeaderLen = DEMO_HEADER_INGAME + kPlayers;
 
 // A header as G_BeginRecording writes it: single player, slot 0, in game.
