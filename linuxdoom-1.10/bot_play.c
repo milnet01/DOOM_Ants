@@ -537,7 +537,7 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
     mobj_t*	enemy;
     mobj_t*	item;
     angle_t	face;
-    double	move_rad, speed = 0.0;
+    double	move_rad;
     int		forward, side;
     boolean	have_move = false;
 
@@ -579,8 +579,6 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
     }
     else
 	face = BOT_Explore (pl, cmd, &move_rad, &have_move);
-    if (have_move)
-	speed = 1.0;
 
     // Keep off walls: a run hugging one shows nothing else.
     if (have_move)
@@ -597,14 +595,13 @@ void BOT_BuildTiccmd (ticcmd_t* cmd)
     {
 	unstick_tics--;
 	move_rad = BOT_Rad (mo->angle) + BOT_PI + unstick_dir * BOT_UNSTICK_TURN;
-	speed = 1.0;
 	have_move = true;
     }
 
     cmd->angleturn += (short)BOT_TurnFor ((int)(face - mo->angle) >> 16);
     if (have_move)
     {
-	BOT_MoveFor (move_rad, BOT_Rad (mo->angle), speed,
+	BOT_MoveFor (move_rad, BOT_Rad (mo->angle), 1.0,
 		     forwardmove[1], sidemove[1], &forward, &side);
 	cmd->forwardmove += (signed char)forward;
 	cmd->sidemove += (signed char)side;
