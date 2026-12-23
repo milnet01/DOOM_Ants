@@ -329,6 +329,163 @@ void shadeSky()
 #endif
 }
 
+// The highlight's inputs, which main() sets for the two light stages below. diffW is the
+// matte share the highlight leaves; the weapon overlay build has no highlight.
+float diffW = 1.0;
+#ifndef SINGLE_TARGET
+bool  specLit;
+vec3  specCol;
+float specN, specNorm;
+vec3  specV;
+#endif
+
+// DOOM-0044 player flashlight (Solid tier / ray tracing OFF): an additive
+// raster spotlight at the eye, aimed along the view yaw. Cast shadows come from
+// the L2c shadow map (flashlightShadow). Skips the sky (returned above) and the
+// NDC weapon psprite (vWorldPos is meaningless there). The cone cosines match
+// the path tracer's so both tiers feel like the same lamp. It is a DIRECT term.
+// The additive amount is capped at (1 - sect) so a fully-lit surface still tops out
+// at albedo (matching the pre-L2b combined clamp(sect+flash,0,1)); the split is a no-op.
+// Returns the amount added (0 where the lamp is off), before the specular share.
+float addFlashlight(vec3 albedo, vec3 shadeN, float sect, inout vec3 direct)
+{
+    float flash = 0.0;
+    if (pc.flashlight > 0.5 && (vFlags & FLAG_PSPRITE) == 0)
+    {
+        // DOOM-0170 L2c / DOOM-0499: the torch sits in a right chest pocket so its cast shadows
+        // are visible — a light exactly at the eye casts none you can see (the shadow hides
+        // behind its caster) — but inside the player's body, so a wall beside the player cannot
+        // come between torch and scene. These offsets MUST match the shadow pass (kFlashOffRight/Up
+        // in r_vulkan.cpp; shader_mirror_test checks) so the shadow lines up with the lit beam. View space: right + world up.
+        const float FLASH_OFF_RIGHT = 8.0;
+        const float FLASH_OFF_UP    = -10.0;
+        vec3  fwd    = vec3(cos(pc.yaw), sin(pc.yaw), 0.0);
+        vec3  right  = vec3(sin(pc.yaw), -cos(pc.yaw), 0.0);   // fwd × worldUp
+        vec3  eye    = vec3(pc.eyeX, pc.eyeY, pc.eyeZ)
+                     + right * FLASH_OFF_RIGHT + vec3(0.0, 0.0, FLASH_OFF_UP);
+        vec3  toFrag = vWorldPos - eye;
+        float fdist  = length(toFrag);
+        vec3  fdir   = toFrag / max(fdist, 1e-4);             // eye -> fragment
+        float spot   = doomFlashlightCone(dot(fdir, fwd));        // cone ~35->23 deg (formulas.glsl)
+        float fall   = clamp(1.0 - fdist / 1200.0, 0.0, 1.0);     // near-bright beam
+        float facing = max(dot(shadeN, -fdir), 0.0);              // surface faces lamp
+        float flashLit = spot * fall * facing;
+        // L2c cast-shadow PCF: nine taps, so only where the beam lands (DOOM-0408). It
+        // only multiplies, so skipping it where flashLit is 0 changes no pixel.
+        float sh       = flashLit > 0.0 ? flashlightShadow(vWorldPos) : 1.0;
+        flash  = min(flashLit * sh, max(0.0, 1.0 - sect));
+        direct += albedo * (flash * diffW);
+#ifndef SINGLE_TARGET
+        if (specLit && flashLit > 0.0)
+        {
+            float ndh = max(dot(shadeN, normalize(specV - fdir)), 0.0);
+            direct += kRasterSpecStrength * min(pow(ndh, specN) * specNorm * flashLit * sh, 1.0) * specCol;
+        }
+#endif
+    }
+    return flash;
+}
+
+// DOOM-0170 L1a/L1b: baked indirect bounce (AMBIENT) + the light grid's point lights
+// (DIRECT), on world surfaces (RT-off). Both are found by world position (DOOM-0652),
+// so neither changes at a BSP split. Flag test first so sprites/psprite/sky
+// short-circuit before reading probeCount; Things take the same light from mesh.vert,
+// added by main(). Off when probeCount==0 (non-RT GPU or no bake) -> the plain
+// sector-lit look.
+void addWorldLights(vec3 albedo, vec3 shadeN, inout vec3 ambient, inout vec3 direct)
+{
+    if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE | FLAG_SKY | FLAG_SKYDOME)) == 0 &&
+        pc.probeCount > 0u)
+    {
+        vec3 nrm = normalize(vNormal);
+        ambient += GI_BOUNCE_STRENGTH * albedo * giIrradianceAt(pc.probes, vWorldPos, nrm);
+
+        // DOOM-0652: direct light from every light whose range reaches this
+        // fragment's cell of the light grid (raster_lights.glsl). Each is a point
+        // stand-in for a cluster of NEE area lights (or one moving sprite's), with a
+        // Lambert facing term here. No cast shadows (that is the RT-on / key-light
+        // job, §4.4); a light's polar wall map stops it at the walls between (B2).
+        vec3 plight = vec3(0.0);
+        vec3 ppool  = vec3(0.0);   // DOOM-0539/0551: pickup lights, rolled off apart
+        vec3 plamp  = vec3(0.0);   // DOOM-0645: the pool close to a lamp
+#ifndef SINGLE_TARGET
+        vec3 pspec  = vec3(0.0);   // DOOM-0103: every slot's highlight, beside plight
+#endif
+        LightsRO L = pc.lights;
+        if (L.u[RG_ON] != 0u)
+        {
+            RasterCell cl = rasterCellAt(L, vWorldPos.xy);
+            // Where the walls are tested from: NBIAS off the surface; a floor's offset
+            // has no 2D part.
+            vec2 wallP = vWorldPos.xy + nrm.xy * RASTER_POLAR_NBIAS;
+            for (uint k = 0u; k < cl.ns + cl.nd; k++)
+            {
+                vec3  dir, pointLit;
+                float reach, pool;
+                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, pointLit, reach, pool))
+                    continue;
+                float ndl = max(dot(shadeN, dir), 0.0);
+#ifndef SINGLE_TARGET
+                if (specLit && ndl > 0.0)
+                {
+                    float ndh = max(dot(shadeN, normalize(dir + specV)), 0.0);
+                    pspec += pow(ndh, specN) * specNorm * ndl * pointLit;
+                }
+#endif
+                rasterLightSort(pointLit * ndl, reach, pool, plight, ppool, plamp);
+            }
+        }
+        direct += albedo * (rasterLightMix(plight, ppool, plamp) * diffW);   // point lights are DIRECT
+#ifndef SINGLE_TARGET
+        // The same gain and roll-off as plight, so one panel's many slots cannot stack
+        // the highlight to white.
+        pspec  *= POINT_LIGHT_GAIN;
+        pspec   = pspec / (1.0 + pspec);
+        direct += kRasterSpecStrength * pspec * specCol;
+#endif
+    }
+}
+
+#ifndef SINGLE_TARGET
+// DOOM-0182: in Ultra the filth lands on every world surface, HD or paletted, as in the
+// trace. It works in linear; this pass, like the palette, is display-encoded. A pickup
+// model (DOOM-0539) takes its colour from its HD map here and no filth: it stays a sprite.
+vec3 hdAndFilthAlbedo(vec3 albedo, bool hd, vec3 hdCol, bool worldSurf, inout float hdOcc)
+{
+    vec3 lin = hd ? hdCol : vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g), srgbToLinear(albedo.b));
+    if (worldSurf && filthOn())
+    {
+        float gooWet;
+        lin = applyGrime(lin, vWorldPos, normalize(vNormal), hdOcc, gooWet);
+    }
+    // Filth can lift a texel past 1.0, harmless in the trace's HDR but not to this pass,
+    // whose sector term and bloom threshold assume albedo tops out at 1.0.
+    lin = min(lin, vec3(1.0));
+    return vec3(linearToSrgb(lin.r), linearToSrgb(lin.g), linearToSrgb(lin.b));
+}
+
+// DOOM-0660: a teleporter's drawn lines glow here as in the trace. The lines are found
+// in the original art, as the trace finds them; Ultra's HD pad is darker and would pass
+// the test over its whole field. The control table is bound in Solid too
+// (InitHdDefault), so this needs no HD pipeline.
+void addOwnGlow(int id, vec3 artAlbedo, bool glowOff, vec3 hdGlow, vec3 ambient, inout vec3 direct)
+{
+    if ((vFlags & FLAG_FLAT) != 0 && id < ctrl.length() && (ctrl[id].flags & GLOW_LINES) != 0u)
+        hdGlow = max(hdGlow, glowLinesMask(vec3(srgbToLinear(artAlbedo.r), srgbToLinear(artAlbedo.g),
+                                                srgbToLinear(artAlbedo.b)))
+                             * vec3(srgbToLinear(kGlowLinesShown.r), srgbToLinear(kGlowLinesShown.g),
+                                    srgbToLinear(kGlowLinesShown.b)));
+    if (glowOff)
+        hdGlow = vec3(0.0);   // no surface shows its own glow (-skyonly, the light lab)
+    // DOOM-0538: a lit screen or lamp shows whatever the room's light. DIRECT, so AO never dims
+    // it and bloom may catch it, as DOOM-0331 INV-4 expects of an emitter.
+    // A floor, not a sum: added on top of a bright albedo it passed the bloom ramp and every
+    // status light smeared into a blob.
+    direct += max(vec3(linearToSrgb(hdGlow.r), linearToSrgb(hdGlow.g), linearToSrgb(hdGlow.b))
+                  - ambient - direct, vec3(0.0));
+}
+#endif
+
 void main()
 {
     if (meshModelLight(vFlags))
@@ -427,22 +584,8 @@ void main()
         return;
     }
 
-    // DOOM-0182: in Ultra the filth lands on every world surface, HD or paletted, as in the
-    // trace. It works in linear; this pass, like the palette, is display-encoded. A pickup
-    // model (DOOM-0539) takes its colour from its HD map here and no filth: it stays a sprite.
     if (kHdPipeline && (worldSurf || hd))
-    {
-        vec3 lin = hd ? hdCol : vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g), srgbToLinear(albedo.b));
-        if (worldSurf && filthOn())
-        {
-            float gooWet;
-            lin = applyGrime(lin, vWorldPos, normalize(vNormal), hdOcc, gooWet);
-        }
-        // Filth can lift a texel past 1.0, harmless in the trace's HDR but not to this pass,
-        // whose sector term and bloom threshold assume albedo tops out at 1.0.
-        lin = min(lin, vec3(1.0));
-        albedo = vec3(linearToSrgb(lin.r), linearToSrgb(lin.g), linearToSrgb(lin.b));
-    }
+        albedo = hdAndFilthAlbedo(albedo, hd, hdCol, worldSurf, hdOcc);
 #endif
 
     // Classic DOOM shades every surface by sector light + distance ONLY -- there
@@ -486,115 +629,19 @@ void main()
     // then has no matte part) and by the normalised lobe's (n + 8) / 8, so a broad highlight
     // is faint and a tight one bright. With the setting off, metal is matte as before.
 #ifndef SINGLE_TARGET
-    const bool  specLit  = !kNoSpecular && scene.flags.y != 0u && worldSurf;
-    const float diffW    = specLit ? 1.0 - metal : 1.0;
-    const vec3  specCol  = specLit ? specF0(albedo, metal) : vec3(0.0);
-    const float specN    = specExponent(specR);
-    const float specNorm = (specN + 8.0) / 8.0;
-    const vec3  specV    = normalize(vec3(pc.eyeX, pc.eyeY, pc.eyeZ) - vWorldPos);
-#else
-    const float diffW    = 1.0;
+    specLit  = !kNoSpecular && scene.flags.y != 0u && worldSurf;
+    diffW    = specLit ? 1.0 - metal : 1.0;
+    specCol  = specLit ? specF0(albedo, metal) : vec3(0.0);
+    specN    = specExponent(specR);
+    specNorm = (specN + 8.0) / 8.0;
+    specV    = normalize(vec3(pc.eyeX, pc.eyeY, pc.eyeZ) - vWorldPos);
 #endif
 
-    // DOOM-0044 player flashlight (Solid tier / ray tracing OFF): an additive
-    // raster spotlight at the eye, aimed along the view yaw. Cast shadows come from
-    // the L2c shadow map (flashlightShadow). Skips the sky (returned above) and the
-    // NDC weapon psprite (vWorldPos is meaningless there). The cone cosines match
-    // the path tracer's so both tiers feel like the same lamp. It is a DIRECT term.
-    // The additive amount is capped at (1 - sect) so a fully-lit surface still tops out
-    // at albedo (matching the pre-L2b combined clamp(sect+flash,0,1)); the split is a no-op.
-    // `flash` is hoisted for the visor's headroom below (DOOM-0455): 0 where the lamp is off.
-    float flash = 0.0;
-    if (pc.flashlight > 0.5 && (vFlags & FLAG_PSPRITE) == 0)
-    {
-        // DOOM-0170 L2c / DOOM-0499: the torch sits in a right chest pocket so its cast shadows
-        // are visible — a light exactly at the eye casts none you can see (the shadow hides
-        // behind its caster) — but inside the player's body, so a wall beside the player cannot
-        // come between torch and scene. These offsets MUST match the shadow pass (kFlashOffRight/Up
-        // in r_vulkan.cpp; shader_mirror_test checks) so the shadow lines up with the lit beam. View space: right + world up.
-        const float FLASH_OFF_RIGHT = 8.0;
-        const float FLASH_OFF_UP    = -10.0;
-        vec3  fwd    = vec3(cos(pc.yaw), sin(pc.yaw), 0.0);
-        vec3  right  = vec3(sin(pc.yaw), -cos(pc.yaw), 0.0);   // fwd × worldUp
-        vec3  eye    = vec3(pc.eyeX, pc.eyeY, pc.eyeZ)
-                     + right * FLASH_OFF_RIGHT + vec3(0.0, 0.0, FLASH_OFF_UP);
-        vec3  toFrag = vWorldPos - eye;
-        float fdist  = length(toFrag);
-        vec3  fdir   = toFrag / max(fdist, 1e-4);             // eye -> fragment
-        float spot   = doomFlashlightCone(dot(fdir, fwd));        // cone ~35->23 deg (formulas.glsl)
-        float fall   = clamp(1.0 - fdist / 1200.0, 0.0, 1.0);     // near-bright beam
-        float facing = max(dot(shadeN, -fdir), 0.0);              // surface faces lamp
-        float flashLit = spot * fall * facing;
-        // L2c cast-shadow PCF: nine taps, so only where the beam lands (DOOM-0408). It
-        // only multiplies, so skipping it where flashLit is 0 changes no pixel.
-        float sh       = flashLit > 0.0 ? flashlightShadow(vWorldPos) : 1.0;
-        flash  = min(flashLit * sh, max(0.0, 1.0 - sect));
-        direct += albedo * (flash * diffW);
-#ifndef SINGLE_TARGET
-        if (specLit && flashLit > 0.0)
-        {
-            float ndh = max(dot(shadeN, normalize(specV - fdir)), 0.0);
-            direct += kRasterSpecStrength * min(pow(ndh, specN) * specNorm * flashLit * sh, 1.0) * specCol;
-        }
-#endif
-    }
+    // The stages that add light, in the order their terms sum. `flash` is what the flashlight
+    // added, for the visor's headroom below (DOOM-0455).
+    const float flash = addFlashlight(albedo, shadeN, sect, direct);
+    addWorldLights(albedo, shadeN, ambient, direct);
 
-    // DOOM-0170 L1a/L1b: baked indirect bounce (AMBIENT) + the light grid's point lights
-    // (DIRECT), on world surfaces (RT-off). Both are found by world position (DOOM-0652),
-    // so neither changes at a BSP split. Flag test first so sprites/psprite/sky
-    // short-circuit before reading probeCount; Things take the same light from mesh.vert,
-    // added after this block. Off when probeCount==0 (non-RT GPU or no bake) -> the plain
-    // sector-lit look.
-    if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE | FLAG_SKY | FLAG_SKYDOME)) == 0 &&
-        pc.probeCount > 0u)
-    {
-        vec3 nrm = normalize(vNormal);
-        ambient += GI_BOUNCE_STRENGTH * albedo * giIrradianceAt(pc.probes, vWorldPos, nrm);
-
-        // DOOM-0652: direct light from every light whose range reaches this
-        // fragment's cell of the light grid (raster_lights.glsl). Each is a point
-        // stand-in for a cluster of NEE area lights (or one moving sprite's), with a
-        // Lambert facing term here. No cast shadows (that is the RT-on / key-light
-        // job, §4.4); a light's polar wall map stops it at the walls between (B2).
-        vec3 plight = vec3(0.0);
-        vec3 ppool  = vec3(0.0);   // DOOM-0539/0551: pickup lights, rolled off apart
-        vec3 plamp  = vec3(0.0);   // DOOM-0645: the pool close to a lamp
-#ifndef SINGLE_TARGET
-        vec3 pspec  = vec3(0.0);   // DOOM-0103: every slot's highlight, beside plight
-#endif
-        LightsRO L = pc.lights;
-        if (L.u[RG_ON] != 0u)
-        {
-            RasterCell cl = rasterCellAt(L, vWorldPos.xy);
-            // Where the walls are tested from: NBIAS off the surface; a floor's offset
-            // has no 2D part.
-            vec2 wallP = vWorldPos.xy + nrm.xy * RASTER_POLAR_NBIAS;
-            for (uint k = 0u; k < cl.ns + cl.nd; k++)
-            {
-                vec3  dir, pointLit;
-                float reach, pool;
-                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, pointLit, reach, pool))
-                    continue;
-                float ndl = max(dot(shadeN, dir), 0.0);
-#ifndef SINGLE_TARGET
-                if (specLit && ndl > 0.0)
-                {
-                    float ndh = max(dot(shadeN, normalize(dir + specV)), 0.0);
-                    pspec += pow(ndh, specN) * specNorm * ndl * pointLit;
-                }
-#endif
-                rasterLightSort(pointLit * ndl, reach, pool, plight, ppool, plamp);
-            }
-        }
-        direct += albedo * (rasterLightMix(plight, ppool, plamp) * diffW);   // point lights are DIRECT
-#ifndef SINGLE_TARGET
-        // The same gain and roll-off as plight, so one panel's many slots cannot stack
-        // the highlight to white.
-        pspec  *= POINT_LIGHT_GAIN;
-        pspec   = pspec / (1.0 + pspec);
-        direct += kRasterSpecStrength * pspec * specCol;
-#endif
-    }
     // DOOM-0642 B5: a monster, item or model takes the same bounce and point lights, worked
     // out at its vertices by mesh.vert (zero when it takes none), all DIRECT like the rest of
     // its shade. Per vertex, not per pixel: per pixel cost a screen-filling monster about
@@ -605,23 +652,7 @@ void main()
 
 #ifndef SINGLE_TARGET
     ambient *= hdOcc;   // DOOM-0182: the HD AO map; 1.0 on everything else
-    // DOOM-0660: a teleporter's drawn lines glow here as in the trace. The lines are found
-    // in the original art, as the trace finds them; Ultra's HD pad is darker and would pass
-    // the test over its whole field. The control table is bound in Solid too
-    // (InitHdDefault), so this needs no HD pipeline.
-    if ((vFlags & FLAG_FLAT) != 0 && id < ctrl.length() && (ctrl[id].flags & GLOW_LINES) != 0u)
-        hdGlow = max(hdGlow, glowLinesMask(vec3(srgbToLinear(artAlbedo.r), srgbToLinear(artAlbedo.g),
-                                                srgbToLinear(artAlbedo.b)))
-                             * vec3(srgbToLinear(kGlowLinesShown.r), srgbToLinear(kGlowLinesShown.g),
-                                    srgbToLinear(kGlowLinesShown.b)));
-    if (glowOff)
-        hdGlow = vec3(0.0);   // no surface shows its own glow (-skyonly, the light lab)
-    // DOOM-0538: a lit screen or lamp shows whatever the room's light. DIRECT, so AO never dims
-    // it and bloom may catch it, as DOOM-0331 INV-4 expects of an emitter.
-    // A floor, not a sum: added on top of a bright albedo it passed the bloom ramp and every
-    // status light smeared into a blob.
-    direct += max(vec3(linearToSrgb(hdGlow.r), linearToSrgb(hdGlow.g), linearToSrgb(hdGlow.b))
-                  - ambient - direct, vec3(0.0));
+    addOwnGlow(id, artAlbedo, glowOff, hdGlow, ambient, direct);
 #endif
 
     // DOOM-0455: the light-amp visor is a lamp at the camera, not a filter on the final
