@@ -40,6 +40,12 @@ int main()
     body_has("f_finale.c", "F_CastResponder", "ev->type!=ev_keydown&&ev->type!=ev_action",
              "a bound pad button kills the monster on show");
 
+    body_has("g_game.c", "G_Responder",
+             "HU_Responder(ev))returntrue;if(demorecording&&ev->type==ev_keydown&&ev->data1=='q')gamekeydown['q']=true;",
+             "Q ends a recording, but not when it is typed in chat", true);
+    in_order("g_game.c", "G_Responder", "if(demorecording&&", "AM_Responder(ev)",
+             "Q ends a recording even as the Automap key");
+
     // --- the automap ----------------------------------------------------------------
     body_has("am_map.c", "AM_Responder", "CTL_KeyIs(ctl_automap,ev->data1)", "the bound keys open and close the map");
     body_has("am_map.c", "AM_Responder", "ev->type==ev_action&&ev->data1==ctl_automap", "and so do the bound buttons");
@@ -48,7 +54,7 @@ int main()
 
     // --- the flashlight and ray-tracing keys ----------------------------------------
     body_has("i_video.c", "I_HandleDebugKey",
-             "return!CTL_KeyPassesOn(key,gamestate==GS_LEVEL,demoplayback,automapactive);",
+             "return!CTL_KeyPassesOn(key,gamestate==GS_LEVEL,demoplayback,automapactive,demorecording);",
              "the flashlight and ray-tracing keys go on to the game where CTL_KeyPassesOn says");
     body_has("i_video.c", "I_HandleDebugKey", "elseif(!automapactive)rb_flashlight=!rb_flashlight;",
              "the flashlight key leaves the torch alone while the map is open");

@@ -706,7 +706,7 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 	    I_ToggleRtView();
 	else if (!automapactive)	// it cannot be seen with the map open
 	    rb_flashlight = !rb_flashlight;
-	return !CTL_KeyPassesOn(key, gamestate == GS_LEVEL, demoplayback, automapactive);
+	return !CTL_KeyPassesOn(key, gamestate == GS_LEVEL, demoplayback, automapactive, demorecording);
     }
     // DOOM-0650: in the light lab the number keys switch kinds of light, not weapons.
     if (lightlab)

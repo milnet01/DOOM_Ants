@@ -143,8 +143,8 @@ boolean		CTL_KeyIs (int action, int key);
 boolean		CTL_KeyDown (int action, const boolean* keydown);	// keydown[NUMKEYS]
 
 // The flashlight and ray-tracing keys act before the game sees them. True when the
-// press goes on to the game as well.
-boolean		CTL_KeyPassesOn (int key, boolean inlevel, boolean demo, boolean automap);
+// press goes on to the game as well. Q ends a recording, whatever it is bound to.
+boolean		CTL_KeyPassesOn (int key, boolean inlevel, boolean demo, boolean automap, boolean recording);
 // The automap's own letters: true when the key is an action's, not the map's.
 boolean		CTL_TakesMapLetter (int key);
 boolean		CTL_PadDown (int action);

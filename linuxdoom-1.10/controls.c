@@ -194,9 +194,9 @@ int CTL_PadOwner (int input)
 // demo keeps the press, because there any key opens the menu; its map can be open
 // only in a demo played by name, where none does. A reserved key, which only a
 // hand-edited config file can put here, always goes on, so Esc still opens the menu.
-boolean CTL_KeyPassesOn (int key, boolean inlevel, boolean demo, boolean automap)
+boolean CTL_KeyPassesOn (int key, boolean inlevel, boolean demo, boolean automap, boolean recording)
 {
-    return CTL_KeyReserved (key) || (inlevel && (!demo || automap));
+    return CTL_KeyReserved (key) || (recording && key == 'q') || (inlevel && (!demo || automap));
 }
 
 // The flashlight does nothing while the map is open, so its key stays the map's.

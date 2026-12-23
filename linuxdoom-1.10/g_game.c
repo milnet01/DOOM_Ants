@@ -560,10 +560,16 @@ boolean G_Responder (event_t* ev)
 	return false; 
     } 
  
+    if (gamestate == GS_LEVEL && HU_Responder (ev))
+	return true;	// chat ate the event 
+
+    // Q ends a recording even when an action holds it, so it is noted before the
+    // automap can take it. G_WriteDemoTiccmd reads it.
+    if (demorecording && ev->type == ev_keydown && ev->data1 == 'q')
+	gamekeydown['q'] = true;
+
     if (gamestate == GS_LEVEL) 
     { 
-	if (HU_Responder (ev)) 
-	    return true;	// chat ate the event 
 	if (ST_Responder (ev)) 
 	    return true;	// status window ate it 
 	if (AM_Responder (ev)) 
