@@ -27,6 +27,10 @@
 
 namespace {
 
+// The floats of one vertex and of one light, in file order.
+enum { VX, VY, VZ, VNX, VNY, VNZ, VU, VV };
+enum { LX, LY, LZ, LR, LG, LB, LREACH };
+
 // Every value is in range (DOOM-0547): vertex k sits at x = k % 64 with normal +z and
 // v = (k % 8 + 1) / 8; a light sits at x 24 with colour (0.25, 0.5, 1) and reach 30.
 std::vector<unsigned char> make(uint32_t version, uint32_t nv, uint32_t nl, size_t floatCount)
@@ -142,32 +146,33 @@ int main()
     }
     {
         auto f = good();
-        poison(f, 0, std::numeric_limits<float>::quiet_NaN());
+        poison(f, VX, std::numeric_limits<float>::quiet_NaN());
         check(refused(f), "a NaN in a vertex is refused");
     }
     {
         auto f = good();
-        poison(f, 3 * 8 + 6, std::numeric_limits<float>::infinity());
+        poison(f, 3 * RB_MODEL_VERT_FLOATS + LREACH, std::numeric_limits<float>::infinity());
         check(refused(f), "an infinite value in the last light is refused");
     }
     // DOOM-0547: finite is not enough. Each field out of its range is refused on its own.
     {
         struct Case { size_t index; float value; const char* what; };
-        const size_t L = 3 * 8;  // the light's first float
+        const size_t v1 = RB_MODEL_VERT_FLOATS;       // the second vertex's first float
+        const size_t L = 3 * RB_MODEL_VERT_FLOATS;    // the light's first float
         const Case cases[] = {
-            { 0, 3.0e38f, "a coordinate near FLT_MAX is refused" },
-            { 2, -(RB_MODEL_MAX_EXTENT + 1.0f), "a coordinate past the extent is refused" },
-            { 5, 2.0f, "a normal far from unit length is refused" },
-            { 5, 0.0f, "a zero normal is refused" },
-            { 6, 1.5f, "a u past 1 is refused" },
-            { 15, -0.25f, "a v below 0 is refused" },
-            { L + 1, RB_MODEL_MAX_EXTENT + 1.0f, "a light past the extent is refused" },
-            { L + 3, -0.5f, "a negative red light channel is refused" },
-            { L + 4, -0.5f, "a negative green light channel is refused" },
-            { L + 5, -0.5f, "a negative blue light channel is refused" },
-            { L + 5, RB_MODEL_MAX_LIGHT_RGB + 1.0f, "a light channel over the cap is refused" },
-            { L + 6, -30.0f, "a negative reach is refused" },
-            { L + 6, RB_MODEL_MAX_REACH + 1.0f, "a reach over the cap is refused" },
+            { VX, 3.0e38f, "a coordinate near FLT_MAX is refused" },
+            { VZ, -(RB_MODEL_MAX_EXTENT + 1.0f), "a coordinate past the extent is refused" },
+            { VNZ, 2.0f, "a normal far from unit length is refused" },
+            { VNZ, 0.0f, "a zero normal is refused" },
+            { VU, 1.5f, "a u past 1 is refused" },
+            { v1 + VV, -0.25f, "a v below 0 is refused" },
+            { L + LY, RB_MODEL_MAX_EXTENT + 1.0f, "a light past the extent is refused" },
+            { L + LR, -0.5f, "a negative red light channel is refused" },
+            { L + LG, -0.5f, "a negative green light channel is refused" },
+            { L + LB, -0.5f, "a negative blue light channel is refused" },
+            { L + LB, RB_MODEL_MAX_LIGHT_RGB + 1.0f, "a light channel over the cap is refused" },
+            { L + LREACH, -30.0f, "a negative reach is refused" },
+            { L + LREACH, RB_MODEL_MAX_REACH + 1.0f, "a reach over the cap is refused" },
         };
         for (const Case& c : cases)
         {
@@ -176,22 +181,22 @@ int main()
             check(refused(f), c.what);
         }
         auto f = good();
-        poison(f, 6, 1.0f);
-        poison(f, 7, 0.0f);
+        poison(f, VU, 1.0f);
+        poison(f, VV, 0.0f);
         check(!refused(f), "u 1 and v 0, the ends of the range, load");
         auto r = good();
-        poison(r, L + 6, 0.0f);
+        poison(r, L + LREACH, 0.0f);
         check(!refused(r), "a zero reach loads: a room light with no cut-off");
         // Each cap is inclusive: a value exactly on it loads. Catches a `>` turned `>=`.
         auto g = good();
-        poison(g, 2, -RB_MODEL_MAX_EXTENT);
-        poison(g, L + 0, RB_MODEL_MAX_EXTENT);
-        poison(g, L + 1, -RB_MODEL_MAX_EXTENT);
-        poison(g, L + 2, RB_MODEL_MAX_EXTENT);
-        poison(g, L + 3, RB_MODEL_MAX_LIGHT_RGB);
-        poison(g, L + 4, RB_MODEL_MAX_LIGHT_RGB);
-        poison(g, L + 5, RB_MODEL_MAX_LIGHT_RGB);
-        poison(g, L + 6, RB_MODEL_MAX_REACH);
+        poison(g, VZ, -RB_MODEL_MAX_EXTENT);
+        poison(g, L + LX, RB_MODEL_MAX_EXTENT);
+        poison(g, L + LY, -RB_MODEL_MAX_EXTENT);
+        poison(g, L + LZ, RB_MODEL_MAX_EXTENT);
+        poison(g, L + LR, RB_MODEL_MAX_LIGHT_RGB);
+        poison(g, L + LG, RB_MODEL_MAX_LIGHT_RGB);
+        poison(g, L + LB, RB_MODEL_MAX_LIGHT_RGB);
+        poison(g, L + LREACH, RB_MODEL_MAX_REACH);
         check(!refused(g), "a coordinate, light channel and reach exactly on their caps load");
     }
     {
