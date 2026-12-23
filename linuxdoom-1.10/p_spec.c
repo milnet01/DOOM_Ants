@@ -54,6 +54,7 @@ rcsid[] __attribute__((used)) = "$Id: p_spec.c,v 1.6 1997/02/03 22:45:12 b1 Exp 
 #include "sounds.h"
 
 #include "range_limits.h"	// LevelTimerTics
+#include "grow_list.h"
 #include "hu_stuff.h"	// DOOM-0158: HU_TriggerSecret (centred secret popup)
 
 
@@ -140,10 +141,9 @@ anim_t*		lastanim;
 //
 //      Animating line specials
 //
-#define MAXLINEANIMS            64
-
-extern  short	numlinespecials;
-extern  line_t*	linespeciallist[MAXLINEANIMS];
+static line_t**	linespeciallist;	// the map's scrolling lines
+static int	numlinespecials;
+static int	maxlinespecials;	// how many linespeciallist has room for
 
 
 
@@ -177,10 +177,15 @@ void P_InitPicAnims (void)
 	lastanim->istexture = animdefs[i].istexture;
 	lastanim->numpics = lastanim->picnum - lastanim->basepic + 1;
 
+	// The numbers follow lump order, so a PWAD that replaces only the first
+	// frame puts it after the last. Its flat or wall then stands still.
 	if (lastanim->numpics < 2)
-	    I_Error ("P_InitPicAnims: bad cycle from %s to %s",
+	{
+	    fprintf (stderr, "P_InitPicAnims: bad cycle from %s to %s, not animated\n",
 		     animdefs[i].startname,
 		     animdefs[i].endname);
+	    continue;
+	}
 	
 	lastanim->speed = animdefs[i].speed;
 	lastanim++;
@@ -1327,10 +1332,6 @@ int EV_DoDonut(line_t*	line)
 // SPECIAL SPAWNING
 //
 
-short		numlinespecials;
-line_t*		linespeciallist[MAXLINEANIMS];
-
-
 //
 // P_SpawnSpecials
 // After the map has been loaded: reads -avg and -timer,
@@ -1440,13 +1441,14 @@ void P_SpawnSpecials (void)
 	  case 48:
 	    // EFFECT FIRSTCOL SCROLL+
 	    // P_UpdateSpecials scrolls these lines: a new scroller goes there too.
-	    // DOOM-0369: MAXLINEANIMS entries only, and large maps exceed it.
 	    // A line with no front sidedef would make the per-tic textureoffset
 	    // write land on sides[-1]. P_LoadLineDefs refuses one, so that test
 	    // is defence in depth.
-	    if (numlinespecials < MAXLINEANIMS
-		&& lines[i].sidenum[0] != -1)
+	    if (lines[i].sidenum[0] != -1)
 	    {
+		if (numlinespecials == maxlinespecials)
+		    linespeciallist = (line_t **)GrowList (linespeciallist, &maxlinespecials,
+							   sizeof(*linespeciallist));
 		linespeciallist[numlinespecials] = &lines[i];
 		numlinespecials++;
 	    }

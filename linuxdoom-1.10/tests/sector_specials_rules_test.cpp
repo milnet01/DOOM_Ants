@@ -8,6 +8,7 @@
 // Single-TU include of p_spec.c, p_floor.c and p_doors.c on a synthetic map,
 // with everything else they link against stubbed below.
 #include "check_util.h"
+#include "capture_stderr.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -64,9 +65,18 @@ static const void*	active_plat;	// the one lift, for the busy-door cases
 boolean P_IsActivePlat (const void* thinker) { return thinker && thinker == active_plat; }
 int M_CheckParm (char*) { return 0; }
 int R_CheckTextureNumForName (char*) { return 0; }
-int R_TextureNumForName (char*) { return 0; }
+// Every cycle's frames in order, by the number or letter ending the name, but one:
+// a PWAD's NUKAGE1 comes after the original NUKAGE3.
+int R_FlatNumForName (char* name)
+{
+    const char*	last = name + std::strlen (name) - 1;
+
+    if (!std::strcmp (name, "NUKAGE1"))
+	return 200;
+    return *last + (last[-1] >= '0' && last[-1] <= '9' ? 10 * (last[-1] - '0') : 0);
+}
+int R_TextureNumForName (char* name) { return R_FlatNumForName (name); }
 int W_CheckNumForName (char*) { return 0; }
-int R_FlatNumForName (char*) { return 0; }
 static int	thinkers;	// how many were added
 void P_AddThinker (thinker_t*) { thinkers++; }
 void P_RemoveThinker (thinker_t*) {}
@@ -559,6 +569,70 @@ static void test_secret ()
 	check_eq_int (secretchimes, finder == 0, "only the finder's own machine plays the chime");
     }
 }
+
+// ---- P_InitPicAnims: a cycle whose first frame a PWAD replaced ----
+static void test_bad_cycle ()
+{
+    const int	defs = sizeof (animdefs) / sizeof (animdefs[0]);
+    std::string	warned = stderr_of ([] { P_InitPicAnims (); });
+
+    check (warned.find ("NUKAGE1") != std::string::npos, "the cycle left still is named in a message");
+    check_eq_int (lastanim - anims, defs - 1, "every other cycle still animates");
+    check (anims[0].basepic == '1' && anims[0].numpics == 4,
+	   "the next cycle takes the skipped one's place whole");
+    lastanim = anims;
+}
+
+// ---- Scrolling walls: all of a map's lines of special 48 move ----
+static void test_scrollers ()
+{
+    const int	n = 100;
+    int		moved = 0;
+
+    new_map (1, n);
+    for (int i = 0; i < n; i++)
+    {
+	join (i, 0, -1, false);
+	lines[i].special = 48;
+    }
+    finish_map ();
+    P_SpawnSpecials ();
+    P_UpdateSpecials ();
+    for (int i = 0; i < n; i++)
+	moved += sides[2 * i].textureoffset == FRACUNIT;
+    check_eq_int (moved, n, "every scrolling wall on the map moves");
+
+    // The list starts again with the next map.
+    new_map (1, 1);
+    join (0, 0, -1, false);
+    finish_map ();
+    P_SpawnSpecials ();
+    P_UpdateSpecials ();
+    check_eq_int (sides[0].textureoffset, 0, "a map with no scrolling wall moves none");
+}
+
+// ---- T_MovePlane: a fast door in a room with no neighbour ----
+static void test_sealed_door ()
+{
+    for (int demo = 0; demo < 2; demo++)
+    {
+	const fixed_t	top = MAXINT - 4 * FRACUNIT;	// where such a door heads
+	result_e	res;
+
+	new_map (1, 0);
+	finish_map ();
+	set_mode (demo);
+	sectors[0].ceilingheight = 32760 * FRACUNIT;
+	res = T_MovePlane (&sectors[0], VDOORSPEED * 4, top, false, PLANE_CEILING, 1);
+	if (demo)
+	    check_eq_int (sectors[0].ceilingheight, MININT,
+			  "a demo's sealed fast door wraps to the lowest height, as in 1997");
+	else
+	    check (res == pastdest && sectors[0].ceilingheight == top,
+		   "in play a sealed fast door stops at the top");
+    }
+    set_mode (false);
+}
 void T_PlatRaise (plat_t*) {}
 void T_MoveCeiling (ceiling_t*) {}
 
@@ -573,5 +647,8 @@ int main ()
     test_lower_and_change_past_own_lines ();
     test_busy_door ();
     test_secret ();
+    test_scrollers ();
+    test_sealed_door ();
+    test_bad_cycle ();
     return check_summary ("sector_specials_rules_test");
 }

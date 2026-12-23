@@ -26,6 +26,8 @@ static const char
 rcsid[] __attribute__((used)) = "$Id: p_floor.c,v 1.4 1997/02/03 16:47:54 b1 Exp $";
 
 
+#include <stdint.h>
+
 #include "z_zone.h"
 #include "doomdef.h"
 #include "p_local.h"
@@ -172,7 +174,11 @@ T_MovePlane
 						
 	  case 1:
 	    // UP
-	    if (sector->ceilingheight + speed > dest)
+	    // A door in a room with no neighbour heads for nearly the highest
+	    // height an int holds, and a fast one's last sum wraps: id's
+	    // ceiling jumped to the lowest height, which demos keep.
+	    if ((DEMO_KEEPS_1997_RULES ? sector->ceilingheight + speed
+				       : (int64_t)sector->ceilingheight + speed) > dest)
 	    {
 		lastpos = sector->ceilingheight;
 		sector->ceilingheight = dest;
