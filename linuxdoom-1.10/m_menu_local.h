@@ -18,6 +18,9 @@
 
 #define LINEHEIGHT		16
 
+// An array's element count, signed so arithmetic with a row or setting index stays signed.
+#define MENU_ROWS(a)		((int)(sizeof(a) / sizeof((a)[0])))
+
 //
 // MENU TYPEDEFS
 //

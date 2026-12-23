@@ -469,12 +469,13 @@ void M_DrawMainMenu(void)
 // text instead of the oversized big-red M_GD*/M_MSG* graphic lumps. Indices:
 // showMessages 0=Off/1=On (the original patch truth). (detailValueNames removed
 // with the Graphic Detail row -- DOOM-0206 v2 §4.6; detailLevel var itself stays.)
-static const char* msgValueNames[2]	= {"Off","On"};
+static const char* msgValueNames[]	= {"Off","On"};
+#define NUM_MSG_VALUES	MENU_ROWS(msgValueNames)
 
 // The Messages row's value name; out of range (a hand-edited config) reads as Off.
 static const char* M_MessagesName(void)
 {
-    return msgValueNames[(showMessages >= 0 && showMessages <= 1) ? showMessages : 0];
+    return msgValueNames[(showMessages >= 0 && showMessages < NUM_MSG_VALUES) ? showMessages : 0];
 }
 
 // Decode a WAD patch lump to a straight-alpha RGBA buffer via PLAYPAL, optionally
