@@ -165,8 +165,9 @@ typedef struct
 // is pure magenta (255,0,255), unused by any DOOM HUD/menu/font art.
 #define RB_OVERLAY_KEY  251
 
-// DOOM-0612: verts[first .. first+count) are wall vertices that never move and
-// share one texture source, so the per-tic scan checks them once (static_runs.h).
+// DOOM-0612: verts[first .. first+count) are still wall vertices of one sidedef slot,
+// or cap corners of one sector plane (DOOM-0807), so the per-tic scan checks them once
+// (static_runs.h).
 typedef struct
 {
     int first, count;
