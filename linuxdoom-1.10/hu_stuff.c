@@ -36,7 +36,6 @@ rcsid[] __attribute__((used)) = "$Id: hu_stuff.c,v 1.4 1997/02/03 16:47:52 b1 Ex
 #include "hu_stuff.h"
 #include "hu_lib.h"
 #include "hu_bounds.h"	// HU_CopyMessage (DOOM-0250)
-#include "hu_french.h"	// ForeignTranslation
 #include "w_wad.h"
 #include "v_video.h"
 #include "i_system.h"
@@ -307,6 +306,10 @@ char *mapnamest[] =	// TNT WAD map names.
 
 const char*	shiftxform;
 
+// i_video.c sends the key symbol of the player's own layout, so letters need no
+// remapping in any language. With French DOOM II, Shift gives the AZERTY
+// character on the comma, semicolon, colon and equals keys; digits and most
+// other symbols stay as they are.
 const char french_shiftxform[] =
 {
     0,
@@ -580,7 +583,7 @@ void HU_DrawFPS(void)
 //
 static void HU_buildSecretGold(void)
 {
-    const byte*	pal = W_CacheLumpName("PLAYPAL", PU_CACHE);	// 256 RGB triples
+    const byte*	pal = (const byte*)W_CacheLumpName("PLAYPAL", PU_CACHE);	// 256 RGB triples
     int		i, j;
 
     for (i=0 ; i<256 ; i++)
@@ -906,8 +909,6 @@ boolean HU_Responder(event_t *ev)
 	}
 	else
 	{
-	    if (language == french)
-		c = ForeignTranslation(c);
 	    // DOOM-0254: shiftxform[] covers the 128 ASCII codes only, but c can
 	    // be any key code (arrows and function keys are >= 0x80).
 	    if ((shiftdown || (c >= 'a' && c <= 'z')) && c < 128)

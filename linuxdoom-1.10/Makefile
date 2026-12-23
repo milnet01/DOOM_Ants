@@ -141,12 +141,14 @@ OBJS=				\
 		$(O)/f_finale.o		\
 		$(O)/f_wipe.o 		\
 		$(O)/d_main.o			\
+		$(O)/d_iwad.o			\
 		$(O)/d_ledger.o		\
 		$(O)/bot_play.o		\
 		$(O)/run_ledger.o		\
 		$(O)/d_net.o			\
 		$(O)/d_items.o		\
 		$(O)/g_game.o			\
+		$(O)/g_devtools.o		\
 		$(O)/m_menu.o			\
 		$(O)/m_menu_game.o		\
 		$(O)/m_menu_save.o		\

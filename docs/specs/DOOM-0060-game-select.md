@@ -77,7 +77,7 @@ picker — no reload.
 
 Three pieces, each small and reusing existing machinery.
 
-**1. Two-family IWAD detection (d_main.c).** A new `D_DetectIwads()` scans the same
+**1. Two-family IWAD detection (d_iwad.c).** A new `D_DetectIwads()` scans the same
 directory and candidate names `IdentifyVersion()` already uses (the `access()`
 sequence at d_main.c:767–818, candidate paths built at d_main.c:673–690) and
 records **one representative path per family**, independently of which one got
@@ -328,6 +328,8 @@ and the exec-path fallback — `readlink`/`GetModuleFileNameA`, else `myargv[0]`
 
 ## Components / affected files
 
+- IWAD choice, detection and relaunch live in **d_iwad.c**; the other `d_main.c`
+  line citations in this spec are of the code as it was when it was designed.
 - **d_main.c** — `D_IwadFamily(filename)` (new, pure classifier), `D_DetectIwads()`
   (new, scans + records the DOOM1/DOOM2 representative paths + `bothPresent` flag as
   new globals or a small struct), the boot-time picker hook — `M_OpenGameSelect()`

@@ -1,6 +1,6 @@
 // iwad_detect.h — DOOM-0060 game-select: pure IWAD-family classification.
 //
-// No DOOM headers and no I/O, so it is shared verbatim by d_main.c (which does the
+// No DOOM headers and no I/O, so it is shared verbatim by d_iwad.c (which does the
 // directory scan + relaunch) and tests/game_select_test.cpp (which unit-tests the
 // classifier). See docs/specs/DOOM-0060-game-select.md.
 #ifndef IWAD_DETECT_H
@@ -69,7 +69,7 @@ static inline int D_IwadIsFrench(const char* path)
 // and takes the first present per family, so this list IS the
 // preference order; tests/game_select_test.cpp reuses it so the order is verified
 // against the real data. NULL-terminated. (static const in a header -> one private
-// copy per translation unit; the array is tiny.) d_main.c's IdentifyVersion keeps
+// copy per translation unit; the array is tiny.) d_iwad.c's IdentifyVersion keeps
 // its own search table of the same names; the test holds the two equal.
 static const char* const IWAD_CANDIDATES[] =
 {
@@ -90,7 +90,7 @@ typedef int (*iwad_present_fn)(const char* name, void* ctx);
 // tests/game_select_test.cpp run the SAME code: the engine passes a predicate that
 // builds a path and calls access(), the test passes an in-memory present-set. The
 // test used to hold a hand-copied mirror of the loop, which meant changing the real
-// one in d_main.c could not fail the test (DOOM-0244, 2026-07-26 test audit).
+// one in d_iwad.c could not fail the test (DOOM-0244, 2026-07-26 test audit).
 static inline void iwad_select_reps(iwad_present_fn present, void* ctx,
                                     int* doom1, int* doom2)
 {

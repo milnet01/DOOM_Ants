@@ -123,7 +123,7 @@ int main()
     }
 
     // --- (d) the hand-kept name lists agree --------------------------------------
-    // IdentifyVersion's search table (d_main.c), IWAD_CANDIDATES and D_IwadFamily
+    // IdentifyVersion's search table (d_iwad.c), IWAD_CANDIDATES and D_IwadFamily
     // each name the recognised IWADs. A name the search or the candidates lack
     // would load but never reach the chooser, or the other way round. Every
     // candidate must also have a family; a family name that is no candidate
@@ -136,7 +136,7 @@ int main()
               "every IWAD candidate belongs to a family");
     }
     const std::string src =
-        scrape_strip_comments(scrape_read(DOOM_TESTS_ROOT "/d_main.c"));
+        scrape_strip_comments(scrape_read(DOOM_TESTS_ROOT "/d_iwad.c"));
     std::string body;
     std::set<std::string> searched;
     if (scrape_body_of(src, "IdentifyVersion", &body))
