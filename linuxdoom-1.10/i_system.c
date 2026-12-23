@@ -60,8 +60,9 @@ I_Tactile
   int	off,
   int	total )
 {
-  // UNUSED.
-  on = off = total = 0;
+  (void) on;		// unused
+  (void) off;
+  (void) total;
 }
 
 ticcmd_t	emptycmd;

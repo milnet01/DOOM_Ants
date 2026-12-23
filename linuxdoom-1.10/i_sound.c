@@ -380,9 +380,8 @@ I_StartSound
   int		priority )
 {
 
-  // UNUSED
-  priority = 0;
-  
+  (void) priority;	// unused
+
 #ifdef SNDSERV 
     if (sndserver)
     {
