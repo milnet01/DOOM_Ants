@@ -9,10 +9,9 @@
 // world fills only the [0,uvScale] corner of a full-size target).
 //
 // The scene samples are PARAMETERS to sceneRecombineParts because the two consumers do
-// not read them the same way (DOOM-0408/0409): composite.frag upscales, so it filters
-// (sceneRecombine does that fetch); bloom_extract_raster.comp thresholds each source
-// texel before averaging (DOOM-0331 4.2), so it texelFetches them itself. Everything
-// after the fetch is shared.
+// not read them the same way (DOOM-0408/0409): composite.frag upscales, so it filters;
+// bloom_extract_raster.comp thresholds each source texel before averaging (DOOM-0331 4.2),
+// so it texelFetches them itself. Everything after the fetch is shared.
 //
 // textureLod(..., 0.0), never texture(): one body has to compile in both a fragment and a
 // COMPUTE stage, and compute has no derivatives, so implicit-LOD sampling is invalid
@@ -35,9 +34,8 @@ const float AO_DIRECT_WEIGHT = 0.5;
 // AMBIENT ceiling for non-emissive art, while the DIRECT term is unbounded by design
 // and a heavily point-lit wall is MEANT to bloom. A per-chain scale applied to the sum
 // therefore lowers the floor that INV-4 rests on, which is the breach measured on
-// 2026-08-21. The sum is still derived HERE and nowhere else - the two consumers get
-// the same parts and composite.frag's own value is this function's return, so the
-// header's one-derivation rule holds.
+// 2026-08-21. The two consumers get the same parts and each adds them, so the header's
+// one-derivation rule holds.
 struct SceneParts
 {
     vec3  direct;    // AO-weighted DIRECT: flashlight, point lights, sprite/sky colour
@@ -87,14 +85,5 @@ SceneParts sceneRecombineParts(vec3 ambient, vec4 directS, sampler2D ao,
         aOut = vec3(0.0);
     }
     return SceneParts(dOut, aOut, directS.a);
-}
-
-vec3 sceneRecombine(sampler2D amb, sampler2D dir, sampler2D ao,
-                    vec2 uv, vec2 uvScale, float aoEnable)
-{
-    vec2 suv = uv * uvScale;
-    SceneParts p = sceneRecombineParts(textureLod(amb, suv, 0.0).rgb, textureLod(dir, suv, 0.0),
-                                       ao, uv, aoEnable);
-    return p.direct + p.ambient;
 }
 #endif

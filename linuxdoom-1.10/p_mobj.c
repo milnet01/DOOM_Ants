@@ -439,7 +439,7 @@ P_NightmareRespawn (mobj_t* mobj)
     // inherit attributes from deceased one
     mo = P_SpawnMobj (x,y,z, mobj->type);
     mo->spawnpoint = mobj->spawnpoint;	
-    mo->angle = ANG45 * (mthing->angle/45);
+    mo->angle = P_MapThingAngle (mthing->angle);
 
     if (mthing->options & MTF_AMBUSH)
 	mo->flags |= MF_AMBUSH;
@@ -499,12 +499,12 @@ void P_MobjThinker (mobj_t* mobj)
 	if (!respawnmonsters)
 	    return;
 
-	// Respawn a corpse that has lain about 12 seconds (35 tics a
-	// second; movecount carries over its last chase count), tried on
+	// Respawn a corpse that has lain about 12 seconds (movecount
+	// carries over its last chase count), tried on
 	// every 32nd tic, each try passing 5 times in 256.
 	mobj->movecount++;
 
-	if (mobj->movecount < 12*35)
+	if (mobj->movecount < 12*TICRATE)
 	    return;
 
 	if ( leveltime&31 )
@@ -662,7 +662,7 @@ void P_RespawnSpecials (void)
 	return;		
 
     // wait at least 30 seconds
-    if (leveltime - itemrespawntime[iquetail] < 30*35)
+    if (leveltime - itemrespawntime[iquetail] < 30*TICRATE)
 	return;			
 
     mthing = &itemrespawnque[iquetail];
@@ -690,7 +690,7 @@ void P_RespawnSpecials (void)
 
     mo = P_SpawnMobj (x,y,z, i);
     mo->spawnpoint = *mthing;	
-    mo->angle = ANG45 * (mthing->angle/45);
+    mo->angle = P_MapThingAngle (mthing->angle);
 
     // pull it from the que
     iquetail = (iquetail+1)&(ITEMQUESIZE-1);
@@ -734,7 +734,7 @@ void P_SpawnPlayer (mapthing_t* mthing)
     if (mthing->type > 1)		
 	mobj->flags |= (mthing->type-1)<<MF_TRANSSHIFT;
 		
-    mobj->angle	= ANG45 * (mthing->angle/45);
+    mobj->angle	= P_MapThingAngle (mthing->angle);
     mobj->player = p;
     mobj->health = p->health;
 
@@ -862,7 +862,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
     if (mobj->flags & MF_COUNTITEM)
 	totalitems++;
 		
-    mobj->angle = ANG45 * (mthing->angle/45);
+    mobj->angle = P_MapThingAngle (mthing->angle);
     if (mthing->options & MTF_AMBUSH)
 	mobj->flags |= MF_AMBUSH;
 }
@@ -988,15 +988,9 @@ P_SpawnMissile
 	an += P_SubRandom()<<20;	
 
     th->angle = an;
-    an >>= ANGLETOFINESHIFT;
-    th->momx = FixedMul (th->info->speed, finecosine[an]);
-    th->momy = FixedMul (th->info->speed, finesine[an]);
+    P_MissileMomFromAngle (th);
 	
-    dist = P_AproxDistance (dest->x - source->x, dest->y - source->y);
-    dist = dist / th->info->speed;
-
-    if (dist < 1)
-	dist = 1;
+    dist = P_FlightTics (source, dest, th->info->speed);
 
     th->momz = (dest->z - source->z) / dist;
     P_CheckMissileSpawn (th);
@@ -1055,10 +1049,7 @@ P_SpawnPlayerMissile
 
     th->target = source;
     th->angle = an;
-    th->momx = FixedMul( th->info->speed,
-			 finecosine[an>>ANGLETOFINESHIFT]);
-    th->momy = FixedMul( th->info->speed,
-			 finesine[an>>ANGLETOFINESHIFT]);
+    P_MissileMomFromAngle (th);
     th->momz = FixedMul( th->info->speed, slope);
 
     P_CheckMissileSpawn (th);

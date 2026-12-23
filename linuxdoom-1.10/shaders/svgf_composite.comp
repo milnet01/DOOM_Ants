@@ -20,6 +20,7 @@
 #include "formulas/svgf_shared.glsl"   // svgfReprojectPrev (DOOM-0440)
 #include "formulas/fixed_colormap.glsl"   // DOOM-0455: invulnerability + visor
 #include "formulas/shown_emission.glsl"   // DOOM-0511: the emitter's visible glow
+#include "formulas/rt_hdr.glsl"           // RT_HDR_SKY_ALPHA
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -55,16 +56,13 @@ layout(set = 0, binding = 12, rgba16f) uniform image2D satrous[2];
 // material descriptor set.
 layout(buffer_reference, scalar) readonly buffer MatEmis { float m[]; };
 
-layout(push_constant) uniform PC {
-    vec4  prevPos; vec4 prevDir; vec4 prevRight; vec4 prevUp;
-    uvec4 misc;   // x = cur parity, y = width, z = height, w = final a-trous source index
-    uvec4 misc2;  // y = the specular setting (0 = off; DOOM-0768); z, w = this frame's
-                  // camera x, y (bit-cast floats; DOOM-0455 visor)
-    uvec4 misc3;  // x = exposure EV (bit-cast float); y = rb_fog gate (DOOM-0011,
-                  // mirrors the megakernel's pc.misc6.z — 0 = fog off, INV-8);
-                  // z = DOOM-0455's RB_FIXED_* mode; w = camera z (bit-cast float)
-    MatEmis matEmis;
-} pc;
+// Lanes read: misc.x parity, misc.yz width and height, misc.w the last a-trous output,
+// misc2.y the specular setting, misc2.zw and misc3.w this frame's camera x, y and z
+// (bit-cast floats; the DOOM-0455 visor), misc3.x the exposure EV (bit-cast float), misc3.y
+// the fog gate (DOOM-0011; mirrors the megakernel's pc.misc6.z, 0 = fog off, INV-8),
+// misc3.z DOOM-0455's RB_FIXED_* mode.
+#define SVGF_PC_MATEMIS
+#include "formulas/svgf_push.glsl"
 
 // The last fog texel the megakernel wrote: it writes texel j from even pixel 2j, and only
 // inside this frame's w x h, which a lowered render scale makes smaller than the image.
@@ -194,11 +192,11 @@ void main()
             sky = toneExposeEncode(skyLin * fog.a + fog.rgb, uintBitsToFloat(pc.misc3.x));
         }
         // DOOM-0345 R1 / INV-5: on the split variant the alpha is the SKY FLAG that
-        // rt_tonemap and bloom_extract_rt both key on -- 0 means "already display-encoded,
+        // rt_tonemap and bloom_extract_rt both key on -- RT_HDR_SKY_ALPHA means "already display-encoded,
         // do not expose, do not threshold". Leaving it at 1.0 tone-maps the sky twice and
         // lets it generate bloom, breaking INV-4/5/6 together on the default fog path.
 #ifdef BLOOM_SPLIT
-        imageStore(outColor, p, vec4(clamp(sky, 0.0, 1.0), 0.0));
+        imageStore(outColor, p, vec4(clamp(sky, 0.0, 1.0), RT_HDR_SKY_ALPHA));
 #else
         imageStore(outColor, p, vec4(clamp(sky, 0.0, 1.0), 1.0));
 #endif
@@ -257,7 +255,7 @@ void main()
     // DOOM-0666: shownEmission caps what a light surface SHOWS at kShownGlowMax, which
     // sits under every bloom ramp start, so a capped L can never bloom. Alpha carries
     // how much brighter the uncapped value peaks (>= 1); bloom_extract_rt.comp scales
-    // by it, and rt_tonemap.comp reads alpha only as the sky flag (< 0.5).
+    // by it, and rt_tonemap.comp reads alpha only as the sky flag (RT_HDR_SKY_BELOW).
     L = max(L, vec3(0.0));
     float peakShown = max(L.r, max(L.g, L.b));
     vec3  Lb        = L + emisExcess;

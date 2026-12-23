@@ -37,6 +37,7 @@ rcsid[] __attribute__((used)) = "$Id: r_draw.c,v 1.4 1997/02/03 16:47:55 b1 Exp 
 
 #include "r_local.h"
 #include "col_wrap.h"
+#include "patch_bounds.h"	// FLAT_SIZE
 
 // Needs access to LFB (guess what).
 #include "v_video.h"
@@ -133,7 +134,8 @@ void R_DrawColumn (void)
     // step is unsigned: r_segs.c divides 0xffffffffu by the scale.
     const unsigned hf = (unsigned)dc_texheight<<FRACBITS;
     fracstep = R_WrapFrac ((uint32_t)dc_iscale, hf);
-    frac = R_WrapFrac (dc_texturemid + (int64_t)(dc_yl-centery)*(uint32_t)dc_iscale, hf);
+    frac = R_WrapFrac (R_ColumnStartFrac (dc_texturemid, dc_yl, centery, dc_iscale),
+		       hf);
 
     // Inner loop that does the actual texture mapping,
     //  e.g. a DDA-lile scaling.
@@ -204,7 +206,8 @@ void R_DrawColumnLow (void)
     
     const unsigned hf = (unsigned)dc_texheight<<FRACBITS;   // DOOM-0481
     fracstep = R_WrapFrac ((uint32_t)dc_iscale, hf);
-    frac = R_WrapFrac (dc_texturemid + (int64_t)(dc_yl-centery)*(uint32_t)dc_iscale, hf);
+    frac = R_WrapFrac (R_ColumnStartFrac (dc_texturemid, dc_yl, centery, dc_iscale),
+		       hf);
     
     const int sw = SCREENWIDTH;   // DOOM-0445: see R_DrawColumn
     if (R_FracIsPow2 (hf))
@@ -221,7 +224,6 @@ void R_DrawColumnLow (void)
     }
     do 
     {
-	// Hack. Does not work corretly.
 	*dest2 = *dest = dc_colormap[dc_source[frac>>FRACBITS]];
 	dest += sw;
 	dest2 += sw;
@@ -236,19 +238,18 @@ void R_DrawColumnLow (void)
 //
 #define FUZZTABLE		50
 // DOOM-0147: SCREENWIDTH is runtime now, so the table can't statically hold
-// +/-SCREENWIDTH. Hold the row-step SIGN (+1/-1) and scale by SCREENWIDTH at use.
-#define FUZZOFF	1
-
+// +/-SCREENWIDTH. It holds the row step's sign, scaled by SCREENWIDTH in
+// R_InitBuffer.
 
 int	fuzzsign[FUZZTABLE] =
 {
-    FUZZOFF,-FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
-    FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
-    FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,-FUZZOFF,-FUZZOFF,-FUZZOFF,
-    FUZZOFF,-FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
-    FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,-FUZZOFF,FUZZOFF,
-    FUZZOFF,-FUZZOFF,-FUZZOFF,-FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,
-    FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF 
+    1,-1,1,-1,1,1,-1,
+    1,1,-1,1,1,1,-1,
+    1,1,1,-1,-1,-1,-1,
+    1,-1,-1,1,1,1,1,-1,
+    1,-1,1,1,-1,-1,1,
+    1,-1,-1,-1,-1,1,1,
+    1,1,-1,1,1,-1,1 
 }; 
 
 int	fuzzpos = 0; 
@@ -486,7 +487,8 @@ void R_DrawSpan (void)
     do 
     {
 	// Current texture index in u,v.
-	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
+	spot = ((yfrac>>(16-FLAT_SHIFT))&(FLAT_MASK*FLAT_SIZE))
+	    + ((xfrac>>16)&FLAT_MASK);
 
 	// Lookup pixel from flat texture tile,
 	//  re-index using light/colormap.
@@ -535,7 +537,8 @@ void R_DrawSpanLow (void)
     count = ds_x2 - ds_x1; 
     do 
     { 
-	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
+	spot = ((yfrac>>(16-FLAT_SHIFT))&(FLAT_MASK*FLAT_SIZE))
+	    + ((xfrac>>16)&FLAT_MASK);
 	// Lowres/blocky mode does it twice,
 	//  while scale is adjusted appropriately.
 	*dest++ = ds_colormap[ds_source[spot]]; 
@@ -627,9 +630,9 @@ void R_FillBackScreen (void)
 	 
     for (y=0 ; y<SCREENHEIGHT-SBARHEIGHT ; y++) 
     { 
-	const byte* row = src + (((y/HIRES)&63)<<6);
+	const byte* row = src + (((y/HIRES)&FLAT_MASK)<<FLAT_SHIFT);
 	for (x=0 ; x<SCREENWIDTH ; x++)
-	    *dest++ = row[(x/HIRES)&63];
+	    *dest++ = row[(x/HIRES)&FLAT_MASK];
     } 
 	
     // The view geometry is physical; the brdr_* tiles are 320x200-logical art

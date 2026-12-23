@@ -281,7 +281,7 @@ R_DrawColumnInCache
 	if (count > 0)
 	    memcpy (cache + position, source, count);
 		
-	patch = (column_t *)(  (byte *)patch + patch->length + 4); 
+	patch = R_NextPost (patch);
     }
 }
 
@@ -429,7 +429,7 @@ R_RenderTextureToAtlas
 			    covered[(oy + ty) * dstw + (ox + x)] = 1;
 		    }
 		}
-		col = (column_t *)((byte *)col + col->length + 4);
+		col = R_NextPost (col);
 	    }
 	}
     }
@@ -648,6 +648,19 @@ static int* R_LoadPatchLookup (int* nummappatches)
 
 
 //
+// R_SpriteLumpRange
+// The sprite lumps lie between S_START and S_END. Sets the first and last
+// and returns how many there are; a malformed WAD can make that negative.
+//
+static int R_SpriteLumpRange (int* first, int* last)
+{
+    *first = W_GetNumForName ("S_START") + 1;
+    *last = W_GetNumForName ("S_END") - 1;
+    return *last - *first + 1;
+}
+
+
+//
 // R_StartLoadingBar
 // Prints the empty bar the startup dots fill. It must be exactly as wide as
 // the dots printed after it: one per 64 textures (R_InitTextures) plus one
@@ -655,14 +668,13 @@ static int* R_LoadPatchLookup (int* nummappatches)
 //
 static void R_StartLoadingBar (void)
 {
-    int		firstsprite;
-    int		lastsprite;
+    int		first;
+    int		last;
     int		dots;
     int		i;
 
-    firstsprite = W_GetNumForName ("S_START");
-    lastsprite = W_GetNumForName ("S_END") - 1;
-    dots = ((lastsprite-firstsprite+63)/64) + ((numtextures+63)/64);
+    dots = ((R_SpriteLumpRange (&first, &last)+63)/64)
+	+ ((numtextures+63)/64);
     printf("[");
     for (i = 0; i < dots; i++)
 	printf(" ");
@@ -916,7 +928,7 @@ void R_InitFlats (void)
 	flattranslation[i] = i;
 	// DOOM-0665: name a short flat once, here; R_CacheFlat blanks it at
 	// every read. Zero-length lumps are sub-markers such as F1_START.
-	if (len > 0 && !FlatFits (len, 64, 64))
+	if (len > 0 && !FlatFits (len, FLAT_SIZE, FLAT_SIZE))
 	    printf ("R_InitFlats: flat %.8s is %d bytes, not 4096; drawn blank\n",
 		    lumpinfo[firstflat + i].name, len);
     }
@@ -929,11 +941,11 @@ void R_InitFlats (void)
 // background each read all 4096 bytes of a flat, and none checked the lump
 // held them. A short PWAD flat is drawn as palette index 0 instead.
 //
-static byte blankflat[64*64];	// never written: readers only read flats
+static byte blankflat[FLAT_SIZE*FLAT_SIZE];	// never written: readers only read flats
 
 byte* R_CacheFlat (int lump, int tag)
 {
-    if (!FlatFits (W_LumpLength (lump), 64, 64))
+    if (!FlatFits (W_LumpLength (lump), FLAT_SIZE, FLAT_SIZE))
 	return blankflat;
     return W_CacheLumpNum (lump, tag);
 }
@@ -961,10 +973,7 @@ void R_InitSpriteLumps (void)
     int		i;
     patch_t	*patch;
 	
-    firstspritelump = W_GetNumForName ("S_START") + 1;
-    lastspritelump = W_GetNumForName ("S_END") - 1;
-    
-    numspritelumps = lastspritelump - firstspritelump + 1;
+    numspritelumps = R_SpriteLumpRange (&firstspritelump, &lastspritelump);
     // DOOM-0402: same shape as R_InitFlats above -- a difference between two
     // WAD-supplied positions, feeding three Z_Malloc sizes.
     if (numspritelumps < 1)

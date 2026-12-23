@@ -14,6 +14,14 @@
 
 #include <stdint.h>
 
+// The texture position of a column's first row, in 16.16, before wrapping.
+// iscale is taken unsigned: r_segs.c divides 0xffffffffu by the scale.
+static inline int64_t
+R_ColumnStartFrac (int texturemid, int yl, int centery, int iscale)
+{
+    return texturemid + (int64_t)(yl - centery) * (uint32_t)iscale;
+}
+
 // f reduced into [0,hf). hf is the column height in 16.16 fixed point.
 static inline unsigned R_WrapFrac(int64_t f, unsigned hf)
 {

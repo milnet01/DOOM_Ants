@@ -53,7 +53,7 @@ rcsid[] __attribute__((used)) = "$Id: p_enemy.c,v 1.5 1997/02/03 22:45:11 b1 Exp
 // A compass direction in eighths of a circle, DI_EAST first, turning
 // anticlockwise. The order is load-bearing: opposite[], xspeed[] and
 // yspeed[] are indexed by it, A_Chase turns movedir << 29 into an angle,
-// P_NewChaseDir sweeps DI_EAST to DI_SOUTHEAST, and P_UnArchiveThinkers
+// P_NewChaseDir sweeps DI_EAST to DI_SOUTHEAST, and P_UnArchiveMobj
 // accepts a saved movedir from DI_EAST to DI_NODIR.
 //
 typedef enum
@@ -104,19 +104,6 @@ void A_Fall (mobj_t *actor);
 //
 
 
-//
-// Called by P_NoiseAlert.
-// Flood the sound through adjacent sectors;
-// sound blocking lines cut off traversal.
-//
-// The walk is depth first on its own stack, not the C stack, so a long chain
-// of sectors cannot overflow it. It visits sectors in the order id's
-// recursive walk did, so the same monsters wake in the same order; history in
-// docs/history/playsim-mobj.md. A sector is entered at most twice on one path
-// (soundtraversed goes 2, then 1, and never back), so the stack never holds
-// more than 2 * numsectors + 1 frames.
-//
-
 mobj_t*		soundtarget;
 
 typedef struct
@@ -143,6 +130,18 @@ static boolean P_SoundEnter (sector_t* sec, int soundblocks)
     return true;
 }
 
+//
+// Called by P_NoiseAlert.
+// Flood the sound through adjacent sectors;
+// sound blocking lines cut off traversal.
+//
+// The name is id's; nothing here recurses. The walk is depth first on its own stack, not the C stack, so a long chain
+// of sectors cannot overflow it. It visits sectors in the order id's
+// recursive walk did, so the same monsters wake in the same order; history in
+// docs/history/playsim-mobj.md. A sector is entered at most twice on one path
+// (soundtraversed goes 2, then 1, and never back), so the stack never holds
+// more than 2 * numsectors + 1 frames.
+//
 static void
 P_RecursiveSound
 ( sector_t*	start,
@@ -1178,19 +1177,6 @@ void A_SkelMissile (mobj_t* actor)
     mo->tracer = actor->target;
 }
 
-//
-// P_MissileMomFromAngle
-// Points a missile's horizontal momentum along its angle, at its own
-// speed, after the angle has been changed.
-//
-static void P_MissileMomFromAngle (mobj_t* mo)
-{
-    unsigned	an = mo->angle >> ANGLETOFINESHIFT;
-
-    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
-    mo->momy = FixedMul (mo->info->speed, finesine[an]);
-}
-
 int	TRACEANGLE = 0xc000000;
 
 void A_Tracer (mobj_t* actor)
@@ -1249,13 +1235,7 @@ void A_Tracer (mobj_t* actor)
     P_MissileMomFromAngle (actor);
     
     // change slope
-    dist = P_AproxDistance (dest->x - actor->x,
-			    dest->y - actor->y);
-    
-    dist = dist / actor->info->speed;
-
-    if (dist < 1)
-	dist = 1;
+    dist = P_FlightTics (actor, dest, actor->info->speed);
     slope = (dest->z+40*FRACUNIT - actor->z) / dist;
 
     if (slope < actor->momz)
@@ -1644,11 +1624,7 @@ void A_SkullAttack (mobj_t* actor)
     an = actor->angle >> ANGLETOFINESHIFT;
     actor->momx = FixedMul (SKULLSPEED, finecosine[an]);
     actor->momy = FixedMul (SKULLSPEED, finesine[an]);
-    dist = P_AproxDistance (dest->x - actor->x, dest->y - actor->y);
-    dist = dist / SKULLSPEED;
-    
-    if (dist < 1)
-	dist = 1;
+    dist = P_FlightTics (actor, dest, SKULLSPEED);
     actor->momz = (dest->z+(dest->height>>1) - actor->z) / dist;
 }
 
@@ -1957,6 +1933,9 @@ static boolean P_IsLevelBoss (mobj_t* mo)
 // What the last boss's death does to the map: lower or raise the floors,
 // or open the doors, tagged 666 (667 for MAP07's Arachnotrons). False
 // where it only ends the level.
+// Call it only once P_IsLevelBoss(mo) is true: episodes 1 and 4 do not check
+// all of the map and the kind again here. An episode or map with no entry here
+// just exits, so a new boss map goes in both functions.
 //
 static boolean P_BossDeathSpecial (mobj_t* mo)
 {

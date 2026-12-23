@@ -462,16 +462,14 @@ void P_ArchiveThinkers (void)
 
 
 //
-// P_UnArchiveThinkers
+// P_FreeAllThinkers
+// Empties the thinker list, ready for the thinkers a save holds.
 //
-void P_UnArchiveThinkers (void)
+static void P_FreeAllThinkers (void)
 {
-    byte		tclass;
     thinker_t*		currentthinker;
     thinker_t*		next;
-    mobj_t*		mobj;
-    
-    // remove all the current thinkers
+
     currentthinker = thinkercap.next;
     while (currentthinker != &thinkercap)
     {
@@ -485,6 +483,88 @@ void P_UnArchiveThinkers (void)
 	currentthinker = next;
     }
     P_InitThinkers ();
+}
+
+
+//
+// P_UnArchiveMobj
+// Reads one map object after its tag, rebuilds its pointers, checks the
+// numbers used as table indices, and puts it back in the world.
+//
+static void P_UnArchiveMobj (void)
+{
+    mobj_t*	mobj;
+	
+    P_SaveNeedAligned (sizeof(*mobj), "thinker");
+    mobj = Z_Malloc (sizeof(*mobj), PU_LEVEL, NULL);
+    memcpy (mobj, save_p, sizeof(*mobj));
+    save_p += sizeof(*mobj);
+    mobj->state = &states[P_SaveIndex ((int)(intptr_t)mobj->state,
+				       NUMSTATES, "mobj state")];
+    // DOOM-0675: sprite and frame came raw from the file and index
+    // sprites[] and its frames when drawn. Only P_SetMobjState and
+    // P_SpawnMobj write them, both from the state, so they are taken
+    // from the state just checked.
+    mobj->sprite = mobj->state->sprite;
+    mobj->frame = mobj->state->frame;
+    mobj->target = NULL;
+    // tracer is the other mobj pointer in the image, and vanilla left it
+    // as the raw address it held in the session that SAVED -- every mobj
+    // of which P_RemoveMobj has just freed. A_Tracer and A_Fire read
+    // through it, and A_VileAttack writes the x/y of the mobj it names,
+    // so a stale or crafted value is a use-after-free write. (A_Fire
+    // also hands the target cleared above to P_CheckSight, which
+    // dereferences it.) Cleared like target: a revenant missile in
+    // flight stops homing, and an arch-vile's flame stops following.
+    mobj->tracer = NULL;
+    if (mobj->player)
+    {
+	// Stored 1-based so that 0 can mean "not a player" in the field
+	// above; index the array only after the -1 lands in range.
+	int	pnum = P_SaveIndex ((int)(intptr_t)mobj->player - 1,
+				    MAXPLAYERS, "mobj player");
+
+	// DOOM-0399: in range is not the same as in the game. A save
+	// naming a slot that is not playing gets a body nothing drives,
+	// wearing a player pointer every "is this a player?" test in
+	// the playsim believes.
+	if (!playeringame[pnum])
+	    I_Error ("P_UnArchiveThinkers: save gives a body to "
+		     "player %d, who is not in this game", pnum + 1);
+
+	mobj->player = &players[pnum];
+	mobj->player->mo = mobj;
+    }
+    P_SetThingPosition (mobj);
+    mobj->info = &mobjinfo[P_SaveIndex (mobj->type, NUMMOBJTYPES,
+					"mobj type")];
+    if (mobj->type == MT_SKULL)
+	p_skullcount++;		// DOOM-0682: see p_local.h
+    // Two more raw ints from the file that index tables before anything
+    // checks them. movedir indexes p_enemy.c's opposite[] in
+    // P_NewChaseDir and xspeed[]/yspeed[] in A_VileChase; it is a
+    // dirtype_t, DI_EAST (0) through DI_NODIR (8). lastlook indexes
+    // playeringame[] and then players[] on P_LookForPlayers' first pass,
+    // before its own &3 wraps it; P_SpawnMobj draws it from 0..3. Every
+    // save this engine writes is inside both ranges.
+    mobj->movedir = P_SaveIndex (mobj->movedir, 9, "mobj movedir");
+    mobj->lastlook = P_SaveIndex (mobj->lastlook, MAXPLAYERS,
+				  "mobj lastlook");
+    mobj->floorz = mobj->subsector->sector->floorheight;
+    mobj->ceilingz = mobj->subsector->sector->ceilingheight;
+    mobj->thinker.function.acp1 = (actionf_p1)P_MobjThinker;
+    P_AddThinker (&mobj->thinker);
+}
+
+
+//
+// P_UnArchiveThinkers
+//
+void P_UnArchiveThinkers (void)
+{
+    byte		tclass;
+    
+    P_FreeAllThinkers ();
 	
     // read in saved thinkers
     while (1)
@@ -510,65 +590,7 @@ void P_UnArchiveThinkers (void)
 	    return; 	// end of list
 
 	  case tc_mobj:
-	    P_SaveNeedAligned (sizeof(*mobj), "thinker");
-	    mobj = Z_Malloc (sizeof(*mobj), PU_LEVEL, NULL);
-	    memcpy (mobj, save_p, sizeof(*mobj));
-	    save_p += sizeof(*mobj);
-	    mobj->state = &states[P_SaveIndex ((int)(intptr_t)mobj->state,
-					       NUMSTATES, "mobj state")];
-	    // DOOM-0675: sprite and frame came raw from the file and index
-	    // sprites[] and its frames when drawn. Only P_SetMobjState and
-	    // P_SpawnMobj write them, both from the state, so they are taken
-	    // from the state just checked.
-	    mobj->sprite = mobj->state->sprite;
-	    mobj->frame = mobj->state->frame;
-	    mobj->target = NULL;
-	    // tracer is the other mobj pointer in the image, and vanilla left it
-	    // as the raw address it held in the session that SAVED -- every mobj
-	    // of which P_RemoveMobj has just freed. A_Tracer and A_Fire read
-	    // through it, and A_VileAttack writes the x/y of the mobj it names,
-	    // so a stale or crafted value is a use-after-free write. (A_Fire
-	    // also hands the target cleared above to P_CheckSight, which
-	    // dereferences it.) Cleared like target: a revenant missile in
-	    // flight stops homing, and an arch-vile's flame stops following.
-	    mobj->tracer = NULL;
-	    if (mobj->player)
-	    {
-		// Stored 1-based so that 0 can mean "not a player" in the field
-		// above; index the array only after the -1 lands in range.
-		int	pnum = P_SaveIndex ((int)(intptr_t)mobj->player - 1,
-					    MAXPLAYERS, "mobj player");
-
-		// DOOM-0399: in range is not the same as in the game. A save
-		// naming a slot that is not playing gets a body nothing drives,
-		// wearing a player pointer every "is this a player?" test in
-		// the playsim believes.
-		if (!playeringame[pnum])
-		    I_Error ("P_UnArchiveThinkers: save gives a body to "
-			     "player %d, who is not in this game", pnum + 1);
-
-		mobj->player = &players[pnum];
-		mobj->player->mo = mobj;
-	    }
-	    P_SetThingPosition (mobj);
-	    mobj->info = &mobjinfo[P_SaveIndex (mobj->type, NUMMOBJTYPES,
-						"mobj type")];
-	    if (mobj->type == MT_SKULL)
-		p_skullcount++;		// DOOM-0682: see p_local.h
-	    // Two more raw ints from the file that index tables before anything
-	    // checks them. movedir indexes p_enemy.c's opposite[] in
-	    // P_NewChaseDir and xspeed[]/yspeed[] in A_VileChase; it is a
-	    // dirtype_t, DI_EAST (0) through DI_NODIR (8). lastlook indexes
-	    // playeringame[] and then players[] on P_LookForPlayers' first pass,
-	    // before its own &3 wraps it; P_SpawnMobj draws it from 0..3. Every
-	    // save this engine writes is inside both ranges.
-	    mobj->movedir = P_SaveIndex (mobj->movedir, 9, "mobj movedir");
-	    mobj->lastlook = P_SaveIndex (mobj->lastlook, MAXPLAYERS,
-					  "mobj lastlook");
-	    mobj->floorz = mobj->subsector->sector->floorheight;
-	    mobj->ceilingz = mobj->subsector->sector->ceilingheight;
-	    mobj->thinker.function.acp1 = (actionf_p1)P_MobjThinker;
-	    P_AddThinker (&mobj->thinker);
+	    P_UnArchiveMobj ();
 	    break;
 			
 	  default:
@@ -605,6 +627,8 @@ enum
 // The specials a save keeps, by tag: the thinker function that marks one, its
 // struct, and where in that struct its sector pointer sits. Each is saved as a
 // copy of the struct, with the sector stored as an index into sectors[].
+// A tag added here also needs its case in P_UnArchiveSpecials' switch, or
+// loading a save that holds one stops with "Unknown tclass".
 //
 typedef struct
 {

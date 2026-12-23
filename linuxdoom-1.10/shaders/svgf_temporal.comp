@@ -42,16 +42,10 @@ layout(set = 0, binding = 11, rgba16f) uniform image2D hspec[2];
 // this pass fills: rgb = the blended highlight, a = its variance.
 layout(set = 0, binding = 12, rgba16f) uniform image2D satrous[2];
 
-layout(push_constant) uniform PC {
-    vec4  prevPos;    // xyz = previous-frame camera position
-    vec4  prevDir;    // xyz = previous-frame forward
-    vec4  prevRight;  // xyz = previous-frame right, w = tan(hFov/2)
-    vec4  prevUp;     // xyz = previous-frame up,    w = tan(vFov/2)
-    uvec4 misc;       // x = cur parity, y = width, z = height, w = a-trous step
-    uvec4 misc2;      // x = a-trous ping, y = iter; this pass: z, w = the previous
-                      // frame's width and height (DOOM-0596: the scale can move)
-    uvec4 misc3;      // y = the specular setting (0 = off; DOOM-0768)
-} pc;
+// Lanes read: misc.x this frame's parity, misc.yz its width and height, misc2.zw the
+// previous frame's width and height (DOOM-0596: the scale can move), misc3.y the specular
+// setting (DOOM-0768).
+#include "formulas/svgf_push.glsl"
 
 #include "formulas/svgf_shared.glsl"   // lum, svgfReprojectPrev (DOOM-0440)
 #include "formulas/formulas.glsl"      // doomTemporalAlpha: both histories' blend (DOOM-0388)
@@ -62,6 +56,18 @@ layout(push_constant) uniform PC {
 // wider than any luminance edge-stop can use. The "history < 4" floors below lift both
 // variances the same way while history is short.
 const float kHalfCeil = 65000.0;
+
+// The variance the a-trous pass filters by, for the matte light and for the highlight, from
+// the two temporal moments. A fresh or disoccluded pixel has no reliable temporal estimate,
+// so it is flagged large and the pass leans on its spatial neighbourhood (still
+// edge-stopped); so is a pixel with no sample.
+float historyVariance(float m1, float m2, bool valid, float newHist, bool noSample)
+{
+    float var = valid ? max(0.0, m2 - m1 * m1) : 1.0e3;
+    if (newHist < 4.0) var = max(var, 4.0 - newHist);
+    if (noSample) var = max(var, 1.0e3);
+    return min(var, kHalfCeil);
+}
 
 void main()
 {
@@ -203,6 +209,15 @@ void main()
                                                // convergence on still surfaces. The anti-ghost
                                                // reset above handles real lighting changes.
     vec3  outC = valid ? mix(histC, illum, alpha) : illum;
+    float nm1  = valid ? mix(m1, l,     alpha) : l;
+    // A carried pixel keeps its second moment too: l * l there is m1 squared, not a reading.
+    float nm2  = (noSample && valid) ? m2 : valid ? mix(m2, l * l, alpha) : l * l;
+
+    float var = historyVariance(nm1, nm2, valid, newHist, noSample);
+
+    imageStore(hmom[cur], p, vec4(nm1, nm2, newHist, 0.0));
+    imageStore(atrous[0], p, vec4(outC, var));
+
     // DOOM-0103 §4.2: a highlight moves with the view while history is reprojected by
     // surface position, so it blends faster than the matte light: a 0.2 floor, not the
     // 0.03 above. newHist already carries the disocclusion and
@@ -225,25 +240,8 @@ void main()
         float ls   = lum(spec);
         float nm1s = lum(outS);
         float nm2s = min(valid ? mix(m2s, ls * ls, specAlpha) : ls * ls, kHalfCeil);
-        float varS = valid ? max(0.0, nm2s - nm1s * nm1s) : 1.0e3;
-        if (newHist < 4.0) varS = max(varS, 4.0 - newHist);
-        if (noSample) varS = max(varS, 1.0e3);
-        varS = min(varS, kHalfCeil);
+        float varS = historyVariance(nm1s, nm2s, valid, newHist, noSample);
         imageStore(hspec[cur], p, vec4(outS, nm2s));
         imageStore(satrous[0], p, vec4(outS, varS));
     }
-    float nm1  = valid ? mix(m1, l,     alpha) : l;
-    // A carried pixel keeps its second moment too: l * l there is m1 squared, not a reading.
-    float nm2  = (noSample && valid) ? m2 : valid ? mix(m2, l * l, alpha) : l * l;
-
-    // Variance from the temporal moments once enough history exists. A fresh or
-    // disoccluded pixel has no reliable temporal estimate, so flag it large — the
-    // a-trous pass then leans on its spatial neighbourhood (still edge-stopped).
-    float var = valid ? max(0.0, nm2 - nm1 * nm1) : 1.0e3;
-    if (newHist < 4.0) var = max(var, 4.0 - newHist);
-    if (noSample) var = max(var, 1.0e3);        // no estimate: lean on the neighbours
-    var = min(var, kHalfCeil);
-
-    imageStore(hmom[cur], p, vec4(nm1, nm2, newHist, 0.0));
-    imageStore(atrous[0], p, vec4(outC, var));
 }

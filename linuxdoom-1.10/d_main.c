@@ -1616,7 +1616,7 @@ static void D_ParseStartParms (void)
     }
 
     p = M_CheckParm ("-avg");
-    if (p && p < myargc-1 && deathmatch)
+    if (p && deathmatch)	// takes no value, as P_SpawnSpecials reads it
 	printf("Austin Virtual Gaming: Levels will end after 20 minutes\n");
 
     p = M_CheckParm ("-warp");

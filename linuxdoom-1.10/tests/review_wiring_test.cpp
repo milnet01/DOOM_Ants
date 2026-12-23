@@ -260,9 +260,9 @@ int main()
 
         body_has("p_saveg.c", "P_ArchiveSpecials", "activeplats[i]==(plat_t*)th", false,
                  "DOOM-0675: a platform in stasis is archived");
-        body_has("p_saveg.c", "P_UnArchiveThinkers", "mobj->sprite=mobj->state->sprite", false,
+        body_has("p_saveg.c", "P_UnArchiveMobj", "mobj->sprite=mobj->state->sprite", false,
                  "DOOM-0675: a loaded mobj's sprite comes from its checked state");
-        body_has("p_saveg.c", "P_UnArchiveThinkers", "mobj->frame=mobj->state->frame", false,
+        body_has("p_saveg.c", "P_UnArchiveMobj", "mobj->frame=mobj->state->frame", false,
                  "DOOM-0675: a loaded mobj's frame comes from its checked state");
 
         {

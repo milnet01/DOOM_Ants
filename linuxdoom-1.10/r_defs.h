@@ -297,6 +297,14 @@ typedef struct
 // column_t is a list of 0 or more post_t, (byte)-1 terminated
 typedef post_t	column_t;
 
+// The post after this one. A post is topdelta, length, a pad byte, `length`
+// texels and a pad byte; PatchLumpValid (patch_bounds.h) walks the same layout.
+static inline column_t*
+R_NextPost (const column_t* post)
+{
+    return (column_t*)((const byte*)post + post->length + 4);
+}
+
 
 
 // PC direct to screen pointers

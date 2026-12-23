@@ -58,6 +58,8 @@ void main()
     float spectreTint = 1.0;
     float spectreMask = texelFetch(ambientTex, min(ivec2(suv * srcSz),
                                    max(ivec2(pc.uvScale * srcSz) - 1, ivec2(0))), 0).a;
+    // bloom_extract_raster.comp's Spectre block is this one's twin, in texels where this works
+    // in uv: change the clamp or the tint in both, or the bloom parts from the screen.
     if (spectreMasked(spectreMask))
     {
         // Kept inside the rendered [0, uvScale] corner: below 100% render scale the target
@@ -67,7 +69,7 @@ void main()
         spectreTint = kSpectreTint;
     }
     // DOOM-0455: the parts rather than the sum, for the sky's far depth (viewZ) that
-    // invulnerability's invert below must skip. sceneRecombine is this same call, summed.
+    // invulnerability's invert below must skip.
     // DIRECT's colour is filtered; its alpha, the viewZ tag, is a sentinel (sky, sprite,
     // weapon) and comes from one texel, as in ssao.frag: a blend of two tags is neither.
     vec4 directS = textureLod(directTex, suv, 0.0);

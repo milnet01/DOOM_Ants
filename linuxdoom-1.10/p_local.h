@@ -112,6 +112,14 @@ void	P_PlayerThink (player_t* player);
 //
 // P_MOBJ
 //
+// A map thing's facing, in degrees, as an engine angle: the eighth of a circle
+// it falls in, rounded toward zero. Signed on purpose: G_CheckSpot shifts the
+// result arithmetically, so angle_t here would change where its fog appears.
+static inline int P_MapThingAngle (short degrees)
+{
+    return ANG45 * (degrees/45);
+}
+
 #define ONFLOORZ		MININT
 #define ONCEILINGZ		MAXINT
 
@@ -144,6 +152,15 @@ void	P_SpawnPuffWithSpark (fixed_t x, fixed_t y, fixed_t z, boolean spark);
 void 	P_SpawnBlood (fixed_t x, fixed_t y, fixed_t z, int damage);
 mobj_t* P_SpawnMissile (mobj_t* source, mobj_t* dest, mobjtype_t type);
 void	P_SpawnPlayerMissile (mobj_t* source, mobjtype_t type);
+
+// Points a missile's horizontal momentum along its angle, at its own speed.
+static inline void P_MissileMomFromAngle (mobj_t* mo)
+{
+    unsigned	an = mo->angle >> ANGLETOFINESHIFT;
+
+    mo->momx = FixedMul (mo->info->speed, finecosine[an]);
+    mo->momy = FixedMul (mo->info->speed, finesine[an]);
+}
 
 
 //
@@ -184,6 +201,22 @@ extern intercept_t*	intercept_p;
 typedef boolean (*traverser_t) (intercept_t *in);
 
 fixed_t P_AproxDistance (fixed_t dx, fixed_t dy);
+
+// How many tics something at this speed takes to cross the flat distance from
+// one mobj to another, at least 1. The missiles and the lost soul's charge
+// divide their height difference by it to aim up or down.
+static inline int P_FlightTics (mobj_t* from, mobj_t* to, fixed_t speed)
+{
+    int		dist;
+
+    dist = P_AproxDistance (to->x - from->x, to->y - from->y);
+    dist = dist / speed;
+
+    if (dist < 1)
+	dist = 1;
+
+    return dist;
+}
 int 	P_PointOnLineSide (fixed_t x, fixed_t y, line_t* line);
 int 	P_PointOnDivlineSide (fixed_t x, fixed_t y, divline_t* line);
 void 	P_MakeDivline (line_t* li, divline_t* dl);

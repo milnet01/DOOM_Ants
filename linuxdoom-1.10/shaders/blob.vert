@@ -10,8 +10,8 @@
 //
 layout(push_constant) uniform Push { mat4 mvp; } pc;
 
-// Three of the level mesh's attributes, at formulas/mesh_vertex.glsl's locations; 1 (normal),
-// 4 (texnum) and 5 (flags) are not read.
+// Three of the level mesh's attributes, at formulas/mesh_vertex.glsl's locations
+// (blob_locations_test checks); 1 (normal), 4 (texnum) and 5 (flags) are not read.
 layout(location = 0) in vec3  inPos;    // world position of the quad corner
 layout(location = 2) in vec2  inUV;     // [-1,1] radial coord
 layout(location = 3) in float inLight;  // owning sector lightlevel, 0..1

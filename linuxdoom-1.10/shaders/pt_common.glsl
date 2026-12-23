@@ -23,14 +23,9 @@
 #include "formulas/formulas.glsl"
 #include "formulas/shown_emission.glsl"   // DOOM-0511: shadeSurface's visible glow
 #include "formulas/specular.glsl"         // DOOM-0103: specBrdf, specOn
+#include "formulas/mesh_flags.glsl"       // FLAG_*, meshSidedefFace
 
 const float PI            = 3.14159265358979323846;
-const int   FLAG_FLAT     = 0x1;     // matches RB_MESH_FLAT in r_mesh.h (flats vs walls)
-const int   FLAG_MASKED   = 0x2;     // matches RB_MESH_MASKED — two-sided grate/fence mid-wall
-const int   FLAG_SHADOW   = 0x200;   // matches RB_MESH_SHADOW — a partly invisible Thing (DOOM-0508)
-const int   FLAG_EMISSIVE = 0x20;    // matches RB_MESH_EMISSIVE — a fullbright light Thing
-const int   FLAG_SPRITE   = 0x4;     // matches RB_MESH_SPRITE
-const int   FLAG_MODEL    = 0x400;   // matches RB_MESH_MODEL — a triangle of a pickup's model (DOOM-0539)
 
 // INV-7 backfill: provisional inline scene-light constants (user-approved
 // 2026-06-27) pending the Vestige Formula Workbench export.
@@ -96,9 +91,9 @@ const vec3  kSunDir          = normalize(vec3(0.30, 0.30, 1.0)); // world; +z is
                                  // MIRRORED C-SIDE as RB_SUN_DIR_X/Y/Z in r_mesh.h, for
                                  // DOOM-0289's load-time clearance field -- change both
                                  // together, or the beam and its shadows point in different
-                                 // directions. Nothing fails to build if they drift; the
-                                 // symptom is shafts landing in the wrong place. This
-                                 // declaration is the authoritative one.
+                                 // directions (shafts land in the wrong place), which
+                                 // shader_mirror_test.cpp catches. This declaration is
+                                 // the authoritative one.
 // DOOM-0330: currently UNREFERENCED, and deliberately kept rather than deleted. L4 applied
 // it to every pixel whose primary hit was nukage, which tinted the whole march green and hid
 // the pool's fade (see marchFog's comment for the measurements). It comes back the moment
@@ -147,7 +142,8 @@ const float kTorchShaftStrength = 0.047;
 // contrast twice.
 const int   kFogLightsPerCell = 2;     // torches kept per grid cell, best bake score first. MUST
                                  // match RB_FOG_LIGHTS_PER_CELL (r_vulkan.cpp) -- the
-                                 // buffer's stride is a function of it on both sides.
+                                 // buffer's stride is a function of it on both sides
+                                 // (shader_mirror_test.cpp).
 // The softening radius, SQUARED. Brightness/distance^2 blows up when a fog sample sits
 // inside the light, and a march that steps through a torch would return a single white
 // pixel-worth of energy on one sample. Adding r0^2 to the denominator caps the peak at
@@ -299,7 +295,7 @@ float fogPhaseHG(float cosTheta, float g) {
     float g2 = g * g;
     float denom = 1.0 + g2 - 2.0 * g * cosTheta;
     float s = inversesqrt(max(denom, 1e-4));      // denom^-0.5
-    return (1.0 - g2) * (s * s * s) * (1.0 / (4.0 * 3.14159265));
+    return (1.0 - g2) * (s * s * s) * (1.0 / (4.0 * PI));
 }
 
 // L1: base density only (height pooling + profiles arrive at L3/L4).
@@ -366,6 +362,7 @@ layout(buffer_reference, scalar) readonly buffer Verts    { float v[]; };
 // Verts holds rb_vertex_t (r_mesh.h), VERT_FLOATS floats a vertex. The mesh is non-indexed,
 // so triangle p's vertex 0 starts at p * 3u * VERT_FLOATS. Field offsets in a vertex:
 const uint VERT_FLOATS = 18u;
+const uint VERT_POS    = 0u;    // x, y, z
 const uint VERT_NORMAL = 3u;    // nx, ny, nz
 const uint VERT_UV     = 6u;    // u, v in texels
 const uint VERT_TEX    = 8u;    // texnum (int bits)
@@ -373,7 +370,19 @@ const uint VERT_FLAGS  = 9u;    // RB_MESH_* bits (int bits)
 const uint VERT_LIGHT  = 10u;   // sector light, 0..1
 const uint VERT_SECTOR = 11u;   // a sprite or model's Thing subsector (int bits)
 
-// Vertex k (0..2) of the triangle starting at i0: its texel UV.
+// Vertex k (0..2) of the triangle starting at i0: its position, its normal, its texel UV.
+vec3 vertPos(Verts vb, uint i0, uint k)
+{
+    uint o = i0 + k * VERT_FLOATS + VERT_POS;
+    return vec3(vb.v[o], vb.v[o + 1u], vb.v[o + 2u]);
+}
+
+vec3 vertNormal(Verts vb, uint i0, uint k)
+{
+    uint o = i0 + k * VERT_FLOATS + VERT_NORMAL;
+    return vec3(vb.v[o], vb.v[o + 1u], vb.v[o + 2u]);
+}
+
 vec2 vertUV(Verts vb, uint i0, uint k)
 {
     uint o = i0 + k * VERT_FLOATS + VERT_UV;
@@ -513,10 +522,10 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
         // global draw, a binary search on cluster id finds it (ids are unique in a list).
         uint  em = nee.w[NEE_HDR_EMIT_AT] + 2u * k;
         uint  ck = nee.w[em];
-        float pc = 0.0;
+        float cellShare = 0.0;
         if (entry != NEE_NO_CLUSTER)
-            pc = uintBitsToFloat(nee.w[nee.w[NEE_HDR_ENTRY_AT] + entry * NEE_ENTRY_WORDS + 2u])
-               * uintBitsToFloat(nee.w[em + 1u]);
+            cellShare = uintBitsToFloat(nee.w[nee.w[NEE_HDR_ENTRY_AT] + entry * NEE_ENTRY_WORDS + 2u])
+                      * uintBitsToFloat(nee.w[em + 1u]);
         else if (ck != NEE_NO_CLUSTER)
         {
             uint en = nee.w[NEE_HDR_ENTRY_AT];
@@ -528,10 +537,10 @@ uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, ui
                 else                                        hi = mid;
             }
             if (lo < first + count && nee.w[en + lo * NEE_ENTRY_WORDS] == ck)
-                pc = uintBitsToFloat(nee.w[en + lo * NEE_ENTRY_WORDS + 2u])
-                   * uintBitsToFloat(nee.w[em + 1u]);
+                cellShare = uintBitsToFloat(nee.w[en + lo * NEE_ENTRY_WORDS + 2u])
+                          * uintBitsToFloat(nee.w[em + 1u]);
         }
-        pdf = NEE_GLOBAL_FRAC * pg + (1.0 - NEE_GLOBAL_FRAC) * pc;
+        pdf = NEE_GLOBAL_FRAC * pg + (1.0 - NEE_GLOBAL_FRAC) * cellShare;
     }
     return k;
 }
@@ -620,6 +629,7 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
 
 // DOOM-0722: the tail's draw from the sprite lights' table at s[tab, tab + 2n): a sprite light
 // (counted from omniStart) by power, pdfSel its chance. nee_spr_pick mirrors it for the tests.
+// The search is a lower bound, as neePickStatic's are.
 uint neePickOmni(EmitSec emitSec, uint tab, uint n, float u01, out float pdfSel)
 {
     uint a = 0u, b = n - 1u;
@@ -633,7 +643,8 @@ uint neePickOmni(EmitSec emitSec, uint tab, uint n, float u01, out float pdfSel)
     return a;
 }
 
-// DOOM-0722: whether a cell's ascending sprite list s[at, at + count) holds light i.
+// DOOM-0722: whether a cell's ascending sprite list s[at, at + count) holds light i, by a
+// lower bound as neePickStatic's searches.
 bool sprListHas(EmitSec emitSec, uint at, uint count, uint i)
 {
     uint a = 0u, b = count;

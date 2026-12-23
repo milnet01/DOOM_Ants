@@ -43,6 +43,7 @@ rcsid[] __attribute__((used)) = "$Id: f_finale.c,v 1.5 1997/02/03 21:26:34 b1 Ex
 #include "doomstat.h"
 #include "r_state.h"
 #include "r_data.h"	// R_CacheFlat (DOOM-0665)
+#include "patch_bounds.h"	// FLAT_SIZE
 
 // ?
 //#include "doomstat.h"
@@ -300,9 +301,9 @@ void F_TextWrite (void)
 
     for (y=0 ; y<SCREENHEIGHT ; y++)
     {
-	const byte* row = src + (((y/HIRES)&63)<<6);
+	const byte* row = src + (((y/HIRES)&FLAT_MASK)<<FLAT_SHIFT);
 	for (x=0 ; x<SCREENWIDTH ; x++)
-	    *dest++ = row[(x/HIRES)&63];
+	    *dest++ = row[(x/HIRES)&FLAT_MASK];
     }
 
     V_MarkRect (0, 0, SCREENWIDTH, SCREENHEIGHT);
@@ -664,7 +665,7 @@ F_DrawPatchCol
 	    *dest = *source++;
 	    dest += ORIGWIDTH;
 	}
-	column = (column_t *)(  (byte *)column + column->length + 4 );
+	column = R_NextPost (column);
     }
 }
 

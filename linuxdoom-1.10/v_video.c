@@ -431,8 +431,7 @@ V_BlitPatch
 			d[rx] = px;
 		dest += fs*dsw;
 	    }
-	    column = (column_t *)(  (byte *)column + column->length
-				    + 4 );
+	    column = R_NextPost (column);
 	}
     }
 }

@@ -344,7 +344,7 @@ P_UseSpecialLine
     // do something  
     switch (line->special)
     {
-	// MANUALS
+	// MANUALS (EV_VerticalDoor's switches name these specials too)
       case 1:		// Vertical Door
       case 26:		// Blue Door/Locked
       case 27:		// Yellow Door /Locked

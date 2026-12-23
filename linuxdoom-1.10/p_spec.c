@@ -1320,7 +1320,8 @@ void P_SpawnSpecials (void)
 
 
     
-    // See if -TIMER needs to be used.
+    // -avg and -timer put a time limit on each level of a deathmatch; single
+    // player and co-op ignore both. -timer, read second, wins over -avg.
     levelTimer = false;
 	
     i = M_CheckParm("-avg");

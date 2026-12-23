@@ -10,7 +10,7 @@
 // every helper returns one; the paletted colour wants texels, so the caller scales.
 //
 // The includer declares materialTex[] and defines, before the #include:
-//   SURF_LANE        the setting's lane value (pc.misc7.x, or ShadowUbo flags.x)
+//   SURF_LANE        the setting's lane value (pc.misc7.x, or SceneUbo flags.x)
 //   SURF_BASE        the first surface map's index in materialTex[] (misc7.z / flags.z)
 //   SURF_SPRITE_BASE the first sprite id (numWall + numFlat); sprites have no map
 #ifndef SURFACE_DETAIL_GLSL
