@@ -1397,59 +1397,51 @@ static void D_ParseGameFlags (void)
 // The title line, which names the game and version, and the -devparm note.
 static void D_PrintStartupBanner (void)
 {
+    // id centred each name by hand: `lead` spaces go before it.
+    const char*	name;
+    int		lead;
+
     switch ( gamemode )
     {
       case retail:
-	sprintf (title,
-		 "                         "
-		 "The Ultimate DOOM Startup v%i.%i"
-		 "                           ",
-		 VERSION/100,VERSION%100);
+	lead = 25;
+	name = "The Ultimate DOOM Startup";
 	break;
       case shareware:
-	sprintf (title,
-		 "                            "
-		 "DOOM Shareware Startup v%i.%i"
-		 "                           ",
-		 VERSION/100,VERSION%100);
+	lead = 28;
+	name = "DOOM Shareware Startup";
 	break;
       case registered:
-	sprintf (title,
-		 "                            "
-		 "DOOM Registered Startup v%i.%i"
-		 "                           ",
-		 VERSION/100,VERSION%100);
+	lead = 28;
+	name = "DOOM Registered Startup";
 	break;
       case commercial:
 	// DOOM-0463: id left the Final DOOM titles here commented out, as
 	// cases of gamemode; they belong to gamemission.
 	if (gamemission == pack_plut)
-	    sprintf (title,
-		     "                   "
-		     "DOOM 2: Plutonia Experiment v%i.%i"
-		     "                           ",
-		     VERSION/100,VERSION%100);
+	{
+	    lead = 19;
+	    name = "DOOM 2: Plutonia Experiment";
+	}
 	else if (gamemission == pack_tnt)
-	    sprintf (title,
-		     "                     "
-		     "DOOM 2: TNT - Evilution v%i.%i"
-		     "                           ",
-		     VERSION/100,VERSION%100);
+	{
+	    lead = 21;
+	    name = "DOOM 2: TNT - Evilution";
+	}
 	else
-	    sprintf (title,
-		     "                         "
-		     "DOOM 2: Hell on Earth v%i.%i"
-		     "                           ",
-		     VERSION/100,VERSION%100);
+	{
+	    lead = 25;
+	    name = "DOOM 2: Hell on Earth";
+	}
 	break;
       default:
-	sprintf (title,
-		 "                     "
-		 "Public DOOM - v%i.%i"
-		 "                           ",
-		 VERSION/100,VERSION%100);
+	lead = 21;
+	name = "Public DOOM -";
 	break;
     }
+
+    snprintf (title, sizeof(title), "%*s%s v%i.%i%27s", lead, "", name,
+	      VERSION/100, VERSION%100, "");
     
     printf ("%s\n",title);
 
