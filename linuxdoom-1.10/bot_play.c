@@ -56,7 +56,6 @@ extern fixed_t	sidemove[2];
 #define BOT_RAY_MAX		2048.0
 #define BOT_PI			3.14159265358979
 #define BOT_HEADROOM		(56*FRACUNIT)	// a player's height: less is a closed door
-#define BOT_STEP_UP		(24*FRACUNIT)	// the tallest step a player climbs
 #define BOT_ITEM_ABOVE		(24*FRACUNIT)	// a pickup higher than this is out of reach
 #define BOT_ITEM_ON		(24*FRACUNIT)	// this near a pickup it should have taken it
 #define BOT_CHASE_TICS		105		// tics to reach a pickup before giving up on it
@@ -186,7 +185,7 @@ static boolean BOT_Crossable (int lnum, const sector_t* from, const sector_t* to
     // still has to be climbable.
     if (BOT_TooLow (from, to) && !BOT_DoorOpens (ln, pl))
 	return false;
-    return to->floorheight - from->floorheight <= BOT_STEP_UP;
+    return to->floorheight - from->floorheight <= MAXSTEPHEIGHT;
 }
 
 // Breadth first over sectors from where the player stands, to the nearest one not yet

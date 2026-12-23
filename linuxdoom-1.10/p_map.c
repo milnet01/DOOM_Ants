@@ -526,11 +526,11 @@ P_TryMove
 	    return false;	// mobj must lower itself to fit
 
 	if ( !(thing->flags&MF_TELEPORT)
-	     && tmfloorz - thing->z > 24*FRACUNIT )
+	     && tmfloorz - thing->z > MAXSTEPHEIGHT )
 	    return false;	// too big a step up
 
 	if ( !(thing->flags&(MF_DROPOFF|MF_FLOAT))
-	     && tmfloorz - tmdropoffz > 24*FRACUNIT )
+	     && tmfloorz - tmdropoffz > MAXSTEPHEIGHT )
 	    return false;	// don't stand over a dropoff
     }
     
@@ -710,7 +710,7 @@ boolean PTR_SlideTraverse (intercept_t* in)
     if (opentop - slidemo->z < slidemo->height)
 	goto isblocking;		// mobj is too high
 
-    if (openbottom - slidemo->z > 24*FRACUNIT )
+    if (openbottom - slidemo->z > MAXSTEPHEIGHT )
 	goto isblocking;		// too big a step up
 
     // this line doesn't block movement
