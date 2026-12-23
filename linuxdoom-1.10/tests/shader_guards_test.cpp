@@ -65,8 +65,8 @@ int main()
     // DOOM-0663: the frame is hashed apart from the pixel.
     check(!has(pt, "2654435761u"), "no seed adds pixel and frame * K");
     // Searched in the callers' bodies: in the whole file, pixelSeed's own definition matches.
-    check(scrape_call_pos(body(pt, "main"), "pixelSeed") != std::string::npos,
-          "the play path (main) seeds with pixelSeed");
+    check(scrape_call_pos(body(pt, "shadeFeed"), "pixelSeed") != std::string::npos,
+          "the play path (shadeFeed) seeds with pixelSeed");
     check(scrape_call_pos(body(pt, "verifyAccumulate"), "pixelSeed") != std::string::npos,
           "the verify path (verifyAccumulate) seeds with pixelSeed");
 
