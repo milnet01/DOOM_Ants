@@ -1933,6 +1933,9 @@ static boolean P_IsLevelBoss (mobj_t* mo)
 // What the last boss's death does to the map: lower or raise the floors,
 // or open the doors, tagged 666 (667 for MAP07's Arachnotrons). False
 // where it only ends the level.
+// Call it only once P_IsLevelBoss(mo) is true: episodes 1 and 4 do not check
+// all of the map and the kind again here. An episode or map with no entry here
+// just exits, so a new boss map goes in both functions.
 //
 static boolean P_BossDeathSpecial (mobj_t* mo)
 {
