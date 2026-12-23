@@ -46,6 +46,8 @@ void main()
     // Exact texel reads, the same shape as bloom_extract_rt.comp (DOOM-0409): a filtered
     // read at a fractional ratio lands between texel centres and averages before the
     // threshold, which 4.2 forbids.
+    // The ratio, taps and base below are bloom_extract_rt.comp's too, from other inputs:
+    // change the round-up rule or its tolerance in both.
     ivec2 srcSz = textureSize(directTex, 0);
     vec2  ratio = pc.uvScale * vec2(srcSz) / vec2(sz);   // world texels / output texels
     ivec2 taps  = max(ivec2(1), ivec2(ceil(ratio - 1e-3)));
@@ -66,6 +68,8 @@ void main()
 
         // DOOM-0550: inside a Spectre the composite shows the scene bent and darkened, so
         // threshold that texel at that tint. AO stays at the unbent uv, as the composite's.
+        // composite.frag's Spectre block is this one's twin, in uv where this works in texels:
+        // change the clamp or the tint in both, or the bloom parts from the screen.
         float mask = texelFetch(ambientTex, t, 0).a;
         float tint = 1.0;
         ivec2 ts   = t;

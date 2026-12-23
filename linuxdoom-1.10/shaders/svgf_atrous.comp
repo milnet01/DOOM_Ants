@@ -38,12 +38,9 @@ layout(set = 0, binding = 6, rgba16f) uniform image2D atrous[2];
 // atrous[] (DOOM-0103 INV-3): a red light's highlight stays red on a brown floor.
 layout(set = 0, binding = 12, rgba16f) uniform image2D satrous[2];
 
-layout(push_constant) uniform PC {
-    vec4  prevPos; vec4 prevDir; vec4 prevRight; vec4 prevUp;
-    uvec4 misc;   // x = cur parity, y = width, z = height, w = hole step
-    uvec4 misc2;  // x = ping (source index), y = iter
-    uvec4 misc3;  // y = the specular setting (0 = off); the composite reuses the lane
-} pc;
+// Lanes read: misc.x parity, misc.yz width and height, misc.w the hole step, misc2.x the
+// source buffer, misc2.y the iteration, misc3.y the specular setting.
+#include "formulas/svgf_push.glsl"
 
 #include "formulas/svgf_shared.glsl"   // lum (DOOM-0440)
 #include "formulas/formulas.glsl"      // DOOM-0388: the normal, depth and luminance edge stops

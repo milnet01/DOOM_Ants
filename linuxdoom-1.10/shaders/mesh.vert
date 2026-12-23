@@ -42,6 +42,8 @@ layout(location = 9) out vec3  vThingLit;
 // DOOM-0642 B5/B6: a Thing's bounce and point light at pos, into vThingGi and vThingLit.
 // A billboard faces every light; anything else takes the Lambert term. noFlash leaves out
 // the muzzle flash (the grid's RG_FLASH light).
+// The same cell loop as mesh.frag's addWorldLights, which lights world surfaces per pixel:
+// keep the two in step.
 void thingLight(vec3 pos, vec3 nrm, bool billboard, bool noFlash)
 {
     vThingGi = giIrradianceAt(pc.probes, pos, nrm);
@@ -50,6 +52,7 @@ void thingLight(vec3 pos, vec3 nrm, bool billboard, bool noFlash)
         return;
     const uint flash = noFlash ? L.u[RG_FLASH] : 0u;   // its dynamic index + 1; 0 none
     RasterCell cl    = rasterCellAt(L, pos.xy);
+    // Where the walls are tested from: NBIAS off the surface.
     vec2       wallP = pos.xy + nrm.xy * RASTER_POLAR_NBIAS;
     vec3 plight = vec3(0.0), ppool = vec3(0.0), plamp = vec3(0.0);
     for (uint k = 0u; k < cl.ns + cl.nd; k++)
@@ -113,6 +116,8 @@ void main()
     // Lambert term.
     vThingGi  = vec3(0.0);
     vThingLit = vec3(0.0);
+    // As in mesh.frag, probeCount 0 (non-RT GPU or no bake) turns the point lights off with
+    // the bounce: the plain sector-lit look.
     if (pc.probeCount > 0u)
     {
         if ((inFlags & (FLAG_SPRITE | FLAG_PSPRITE | FLAG_EMISSIVE)) == FLAG_SPRITE)

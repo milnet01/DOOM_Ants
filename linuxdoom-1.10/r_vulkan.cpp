@@ -1459,8 +1459,9 @@ struct RtTonemapPC {
 };
 static_assert(sizeof(RtTonemapPC) == 20,
               "rt_tonemap push-constant layout must match rt_tonemap.comp");
-// Push constants shared by the three denoiser passes (prefix-compatible: the
-// temporal/a-trous shaders ignore the trailing matEmis address). One block is pushed three
+// Push constants shared by the three denoiser passes, declared for them in
+// shaders/formulas/svgf_push.glsl (prefix-compatible: the temporal/a-trous shaders ignore the
+// trailing matEmis address). One block is pushed three
 // times, and several lanes change meaning on the way (RecordSvgfFilter, RecordSvgfComposite),
 // so check every column before you give a lane a use. "-" is a lane the pass does not read;
 // it may still hold the value of the pass before.
