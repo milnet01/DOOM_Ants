@@ -157,6 +157,8 @@ P_GiveAmmo
 	    if (player->weaponowned[wp_missile])
 		player->pendingweapon = wp_missile;
 	}
+	break;
+
       default:
 	break;
     }
