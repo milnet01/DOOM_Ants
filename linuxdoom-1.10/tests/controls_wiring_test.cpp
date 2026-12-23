@@ -108,6 +108,9 @@ int main()
              "if(d&&d->width&&d->width()>lay.dispW)crispScale=CRISP_SCALE*(float)lay.dispW/(float)d->width();",
              "a window too narrow for the three columns draws them smaller, not cut off");
 
+    in_order("m_menu.c", "M_DrawCrispTitle", "if(titleY+lay->rowH>rb_menu_safe_bottom())return;", "rb_text_draw(d->title",
+             "INV-11: a menu's title is not drawn on the status bar");
+
     // --- whose buttons are drawn (§ 4.5) ----------------------------------------------
     const struct { const char* sdl; const char* style; } makes[] = {
         { "PS3", "ps3" }, { "PS4", "ps4" }, { "PS5", "ps5" }, { "XBOX360", "xbox360" }, { "XBOXONE", "xboxone" },

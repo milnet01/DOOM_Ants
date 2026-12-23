@@ -850,6 +850,9 @@ static void M_DrawCrispTitle(const menu_t* menu, const crispmenu_t* d,
     else
     {
 	int tw = rb_text_width(d->title, crispScale);
+
+	if (titleY + lay->rowH > rb_menu_safe_bottom())	// a very short window
+	    return;
 	rb_text_draw(d->title, (lay->dispW - tw) / 2, titleY, crispScale, crispLabelCol);
     }
 }

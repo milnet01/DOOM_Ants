@@ -115,9 +115,12 @@ void M_Controls(int choice)
     M_SetupNextMenu(&ControlsDef);
 }
 
+static int	rowFits;	// the last frame had room for a row
+
 static void M_ControlsChoose(int row)
 {
-    CTL_StartWait(rowAction[row]);
+    if (rowFits)		// nothing would show the wait
+	CTL_StartWait(rowAction[row]);
 }
 
 static void M_ControlsResetResponse(int ch)
@@ -349,15 +352,25 @@ void M_ControlsFrame(crisplayout_t* lay)
     lay->keyX = lay->colX + keyX;
     lay->padX = lay->colX + padX;
 
+    // In a very short window each is left out where it would reach the status bar or
+    // the line above it. No row fits either by then.
     headY = lay->rowH * 5 / 2;
-    rb_text_draw("Action", lay->colX, headY, crispScale, crispHeadCol);
-    rb_text_draw("Keys", lay->keyX, headY, crispScale, crispHeadCol);
-    rb_text_draw("Controller", lay->padX, headY, crispScale, crispHeadCol);
+    if (headY + lay->rowH <= lay->bottom)
+    {
+	rb_text_draw("Action", lay->colX, headY, crispScale, crispHeadCol);
+	rb_text_draw("Keys", lay->keyX, headY, crispScale, crispHeadCol);
+	rb_text_draw("Controller", lay->padX, headY, crispScale, crispHeadCol);
+    }
     lay->rowsTopY = headY + lay->rowH * 2;			// the up-arrow's row between
 
     hintY = lay->bottom - lay->rowH * 5 / 4;
-    M_DrawControlsHint(hintY, lay);
+    if (hintY >= headY + lay->rowH)
+	M_DrawControlsHint(hintY, lay);
     lay->bottom = hintY - lay->rowH / 4;
+
+    rowFits = lay->bottom - lay->rowsTopY >= lay->rowStride;
+    if (!rowFits)
+	CTL_CancelWait();
 }
 
 // Row i's keys and buttons, the newest first.

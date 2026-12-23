@@ -114,9 +114,42 @@ static void widest_pair()
     CTL_Reset();
 }
 
+// --- INV-11: a short window -----------------------------------------------------------
+static void short_window()
+{
+    style = padstyle_neutral;
+    for (int h = 30; h <= 800; h += 7)
+    {
+        CTL_CancelWait();
+        const crisplayout_t lay = frame(1280, h);
+        const std::string at = " in a window " + std::to_string(h) + " tall";
+        float lowest = 0, headEnd = 0, hintTop = 1e9f;
+        for (const box& q : queued())
+        {
+            lowest = std::max(lowest, q.y1);
+            if (q.rgba == crispHeadCol) headEnd = std::max(headEnd, q.y1);
+            if (q.rgba == crispLabelCol) hintTop = std::min(hintTop, q.y0);
+        }
+        check(lowest <= (float)rb_menu_safe_bottom(), ("INV-11: nothing is on the status bar" + at).c_str());
+        check(headEnd <= hintTop, ("the headings and the hint line are apart" + at).c_str());
+
+        const bool rows = lay.bottom - lay.rowsTopY >= lay.rowStride;
+        M_ControlsChoose(con_fire);
+        check((CTL_WaitingFor() >= 0) == rows, ("Enter waits for an input only where a row shows" + at).c_str());
+    }
+    frame(1280, 800);
+    CTL_CancelWait();
+    M_ControlsChoose(con_fire);
+    frame(1280, 100);
+    check(CTL_WaitingFor() < 0, "a window made too short for a row ends the wait");
+    frame(1280, 800);
+    check(!queued().empty(), "a window tall enough draws both");
+}
+
 int main()
 {
     touchpad();
     widest_pair();
+    short_window();
     return check_summary("controls_menu");
 }
