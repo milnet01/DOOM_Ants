@@ -147,11 +147,16 @@ class Wad:
                 # Negative would index from the lump's end in Python.
                 raise ValueError("patch %s column %d starts at %d, outside its %d bytes"
                                  % (lumpname, col, p, len(d)))
-            while True:
+            # No column holds more rows than its patch is tall, so stop there: a
+            # crafted chain of overlapping or empty posts would otherwise be walked
+            # once per column. An empty post counts as a row.
+            rows = 0
+            while rows < h:
                 topdelta = d[p]
                 if topdelta == 0xFF:
                     break
                 length = d[p + 1]
+                rows += max(length, 1)
                 p += 3                                 # topdelta, length, unused pre-pad byte
                 for row in range(length):
                     y = topdelta + row
