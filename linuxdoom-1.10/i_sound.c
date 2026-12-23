@@ -81,7 +81,11 @@ char*	sndserver_filename = "./sndserver ";
 // are built LAZILY per pitch bucket, so repeated sounds keep DOOM's subtle pitch
 // variation (DOOM-0156) without pre-expanding every pitch of every sound. Playback
 // is Mix_PlayChannel + Mix_SetPanning.
-#define SFX_PITCH_BUCKETS	16	// bucket = pitch >> 4 (DOOM pitch 0..255, 128 = normal)
+#define SFX_PITCH_BUCKETS	16	// DOOM pitch 0..255, >> SFX_PITCH_SHIFT
+
+// The music's mixer volume (of MIX_MAX_VOLUME) at the top of the menu slider;
+// I_SetMusicVolume says why it is below full.
+#define MUSIC_MIX_CEILING	48
 
 // DOOM-0386: a sound lump's declared sample rate is attacker-controlled and was
 // rejected only when non-positive. A lump declaring 1 Hz makes claimrate 1,
@@ -189,9 +193,9 @@ void I_SetMusicVolume(int volume)
     // perceptibly louder than the sound-effect chunks at equal settings, so it
     // would drown the effects (DOOM-0047). SFX can't be boosted (I_SetChanVolPan
     // clamps a channel to MIX_MAX_VOLUME at most), so the rebalance lives on
-    // the music side. 48/128 (~38%) at max; tunable by ear. The gap is MIDI-vs-PCM,
-    // not a rate or device difference -- both play on one 44.1 kHz device.
-    int v = (volume * 48) / 15;
+    // the music side. MUSIC_MIX_CEILING is tunable by ear. The gap is MIDI-vs-PCM,
+    // not a rate or device difference -- both play on one device.
+    int v = (volume * MUSIC_MIX_CEILING) / 15;
     if (v < 0)   v = 0;
     if (v > 128) v = 128;
     Mix_VolumeMusic(v);
@@ -339,7 +343,7 @@ static Mix_Chunk* I_BuildPitched(int id, int bucket)
 // DOOM-0047: set a mixer channel's volume + stereo pan. vol is 0..15 (the
 // snd_SfxVolume range); sep is 0..255 (128 = centre). Volume and pan are kept
 // separate: Mix_Volume carries loudness (0..MIX_MAX_VOLUME) so a maxed effects
-// slider plays at FULL level and can balance the music (which peaks ~48/128), and
+// slider plays at FULL level and can balance the music (which peaks at MUSIC_MIX_CEILING), and
 // Mix_SetPanning carries only left/right balance -- full in both channels at centre
 // (so centred sounds, incl. all menu blips, are at full volume), fading one side as
 // the source moves off-centre. This is much louder than the classic ~12% software-
