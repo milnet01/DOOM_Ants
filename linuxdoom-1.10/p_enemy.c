@@ -104,19 +104,6 @@ void A_Fall (mobj_t *actor);
 //
 
 
-//
-// Called by P_NoiseAlert.
-// Flood the sound through adjacent sectors;
-// sound blocking lines cut off traversal.
-//
-// The walk is depth first on its own stack, not the C stack, so a long chain
-// of sectors cannot overflow it. It visits sectors in the order id's
-// recursive walk did, so the same monsters wake in the same order; history in
-// docs/history/playsim-mobj.md. A sector is entered at most twice on one path
-// (soundtraversed goes 2, then 1, and never back), so the stack never holds
-// more than 2 * numsectors + 1 frames.
-//
-
 mobj_t*		soundtarget;
 
 typedef struct
@@ -143,6 +130,18 @@ static boolean P_SoundEnter (sector_t* sec, int soundblocks)
     return true;
 }
 
+//
+// Called by P_NoiseAlert.
+// Flood the sound through adjacent sectors;
+// sound blocking lines cut off traversal.
+//
+// The name is id's; nothing here recurses. The walk is depth first on its own stack, not the C stack, so a long chain
+// of sectors cannot overflow it. It visits sectors in the order id's
+// recursive walk did, so the same monsters wake in the same order; history in
+// docs/history/playsim-mobj.md. A sector is entered at most twice on one path
+// (soundtraversed goes 2, then 1, and never back), so the stack never holds
+// more than 2 * numsectors + 1 frames.
+//
 static void
 P_RecursiveSound
 ( sector_t*	start,
