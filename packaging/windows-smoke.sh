@@ -23,7 +23,7 @@
 # Exit codes — deliberately distinct, so a partial pass can't read as a pass:
 #   0  the engine booted, simulated its tics and exited cleanly -- or, with
 #      --syntax-only, the compile sweep passed (the engine is not run then)
-#   1  the build (or syntax sweep) failed
+#   1  the build (or syntax sweep) failed, or the test's own setup did (Xvfb, Wine)
 #   2  the engine never reached the boot-smoke line — it died or hung early
 #   3  the engine booted fine but never exited. EXPECTED under Wine: its
 #      SDL_mixer teardown hangs, while real Windows exits cleanly (DOOM-0325)
@@ -203,7 +203,8 @@ export WINEPREFIX="$SANDBOX/wineprefix"
 export DISPLAY="$DISP"
 export WINEDEBUG=-all
 echo "==> Booting the Windows build under Wine (display $DISP, throwaway prefix)..."
-timeout 60 wineboot -i >/dev/null 2>&1 \
+# About 30 s on a busy machine at low priority, and past 60 s on a busier one.
+timeout 300 wineboot -i >/dev/null 2>&1 \
   || { echo "FAIL: wineboot could not set up the Wine prefix $WINEPREFIX (exit $?)" >&2; exit 1; }
 
 # ---- 4b. the HD pack reader, as Windows runs it (DOOM-0632) -------------------
@@ -211,8 +212,9 @@ timeout 60 wineboot -i >/dev/null 2>&1 \
 # differs from Linux (text mode, a 32-bit long). The boot below is Classic and
 # opens no pack, so the reader's own test is run here as a Windows program.
 echo "==> Running the HD pack reader's test under Wine..."
+# The test also reads the baker's source. Wine's Z: drive is this machine's root.
 # shellcheck disable=SC2086  # OPTFLAGS is several flags
-x86_64-w64-mingw32-g++ "$CXXSTD" $OPTFLAGS -static "$ENG/tests/hd_pack_test.cpp" -o "$STAGE/hd_pack_test.exe" \
+x86_64-w64-mingw32-g++ "$CXXSTD" $OPTFLAGS -static "-DDOOM_TESTS_ROOT=\"Z:$ENG\"" "$ENG/tests/hd_pack_test.cpp" -o "$STAGE/hd_pack_test.exe" \
   || { echo "FAIL: hd_pack_test does not build for Windows"; exit 1; }
 PACK_LOG="$SANDBOX/hd_pack_test.log"
 if ! ( cd "$STAGE" && timeout 120 wine hd_pack_test.exe ) > "$PACK_LOG" 2>&1; then
