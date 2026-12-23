@@ -31,6 +31,7 @@ rcsid[] __attribute__((used)) = "$Id: p_enemy.c,v 1.5 1997/02/03 22:45:11 b1 Exp
 #include "m_random.h"
 #include "m_bbox.h"
 #include "i_system.h"
+#include "grow_list.h"
 
 #include "doomdef.h"
 #include "p_local.h"
@@ -2073,9 +2074,10 @@ A_CloseShotgun2
 
 
 
-#define MAXBRAINTARGETS	32
+#define MAXBRAINTARGETS	32	// id's limit, which only a demo keeps
 
-mobj_t*		braintargets[MAXBRAINTARGETS];
+mobj_t**	braintargets;
+static int	maxbraintargets;	// how many braintargets has room for
 int		numbraintargets;
 int		braintargeton;
 
@@ -2095,10 +2097,13 @@ void P_FindBrainTargets (void)
     {
 	if (m->type == MT_BOSSTARGET )
 	{
-	    // DOOM-0369: numbraintargets is the next object in memory, so an
-	    // overrun corrupts the loop's own bound. Cap the spot list.
-	    if (numbraintargets == MAXBRAINTARGETS)
+	    // id's list held MAXBRAINTARGETS and ran past its end; a demo
+	    // stops there. Play takes every spot the map has.
+	    if (DEMO_KEEPS_1997_RULES && numbraintargets == MAXBRAINTARGETS)
 		break;
+	    if (numbraintargets == maxbraintargets)
+		braintargets = (mobj_t **)GrowList (braintargets, &maxbraintargets,
+						    sizeof(*braintargets));
 
 	    braintargets[numbraintargets] = m;
 	    numbraintargets++;
