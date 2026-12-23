@@ -213,8 +213,6 @@ enum
 static int 	cheating = AM_CHEAT_OFF;
 static int 	grid = 0;
 
-static int 	leveljuststarted = 1; 	// kluge until AM_LevelInit() is called
-
 boolean    	automapactive = false;
 // DOOM-0147: SCREENWIDTH is now a runtime value, so it can't be a static
 // initialiser. Default to the 4:3 width; AM_LevelInit sets the real runtime width.
@@ -252,11 +250,6 @@ static fixed_t  max_y;
 
 static fixed_t 	max_w; // max_x-min_x,
 static fixed_t  max_h; // max_y-min_y
-
-// based on player size
-static fixed_t 	min_w;
-static fixed_t  min_h;
-
 
 static fixed_t 	min_scale_mtof; // used to tell when to stop zooming out
 static fixed_t 	max_scale_mtof; // used to tell when to stop zooming in
@@ -406,9 +399,6 @@ void AM_findMinMaxBoundaries(void)
     if (max_h <= 0)
 	max_h = FRACUNIT;
 
-    min_w = 2*PLAYERRADIUS; // const? never changed?
-    min_h = 2*PLAYERRADIUS;
-
     a = FixedDiv(f_w<<FRACBITS, max_w);
     b = FixedDiv(f_h<<FRACBITS, max_h);
   
@@ -530,8 +520,6 @@ void AM_clearMarks(void)
 //
 void AM_LevelInit(void)
 {
-    leveljuststarted = 0;
-
     f_x = f_y = 0;
     finit_width = SCREENWIDTH;		// DOOM-0147: runtime width is known by now
     f_w = finit_width;
