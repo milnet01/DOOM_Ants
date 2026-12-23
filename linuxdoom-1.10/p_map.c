@@ -875,7 +875,7 @@ static fixed_t	bottomslope;
 // still keeps a NULL out of the callers' dereferences if anything sets the
 // flag again (DOOM-0399).
 //
-// Two other sites ask less, on purpose. PIT_CheckLine tests only for a back
+// Other sites ask less, on purpose. In this file, PIT_CheckLine tests only for a back
 // sector: movement through a two sided line is stopped by ML_BLOCKING and
 // ML_BLOCKMONSTERS, not by this flag. PTR_SlideTraverse reads only the flag,
 // and lets a one sided line be passed from behind.

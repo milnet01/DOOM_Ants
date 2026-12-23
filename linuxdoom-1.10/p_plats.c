@@ -70,8 +70,8 @@ void T_PlatRaise(plat_t* plat)
 	}
 	
 				
-	// Every plat EV_DoPlat makes has crush false, so a blocked plat always
-	// turns back. The field stays: plat_t is saved whole.
+	// Every plat EV_DoPlat makes has crush false, so one that reports
+	// crushed always turns back. The field stays: plat_t is saved whole.
 	if (res == crushed && (!plat->crush))
 	{
 	    plat->count = plat->wait;
