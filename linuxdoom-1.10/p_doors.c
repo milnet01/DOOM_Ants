@@ -212,7 +212,7 @@ P_CheckKeyOrGrunt
 //
 // P_DoorTopHeight
 // How high a door on this sector opens: 4 units short of the lowest
-// neighbouring ceiling, leaving a lip of the door frame showing.
+// neighbouring ceiling, leaving the bottom edge of the door showing.
 //
 static fixed_t P_DoorTopHeight (sector_t* sec)
 {
@@ -343,8 +343,9 @@ EV_DoDoor
 
 //
 // EV_VerticalDoor : open a door manually, no tag value
-// A new manual-door special needs adding to the switches here and to
-// P_UseSpecialLine's list in p_switch.c, which is what calls this.
+// A new manual-door special needs adding to the switches here, to
+// P_UseSpecialLine's list in p_switch.c, which is what calls this, and to
+// RB_ReliefManualDoor in wall_relief.h.
 //
 void
 EV_VerticalDoor

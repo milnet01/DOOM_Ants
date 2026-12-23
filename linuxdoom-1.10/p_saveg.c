@@ -488,8 +488,8 @@ static void P_FreeAllThinkers (void)
 
 //
 // P_UnArchiveMobj
-// Reads one map object after its tag, fixes up every field the file
-// cannot be trusted with, and puts it back in the world.
+// Reads one map object after its tag, rebuilds its pointers, checks the
+// numbers used as table indices, and puts it back in the world.
 //
 static void P_UnArchiveMobj (void)
 {

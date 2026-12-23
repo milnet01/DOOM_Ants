@@ -53,7 +53,7 @@ rcsid[] __attribute__((used)) = "$Id: p_enemy.c,v 1.5 1997/02/03 22:45:11 b1 Exp
 // A compass direction in eighths of a circle, DI_EAST first, turning
 // anticlockwise. The order is load-bearing: opposite[], xspeed[] and
 // yspeed[] are indexed by it, A_Chase turns movedir << 29 into an angle,
-// P_NewChaseDir sweeps DI_EAST to DI_SOUTHEAST, and P_UnArchiveThinkers
+// P_NewChaseDir sweeps DI_EAST to DI_SOUTHEAST, and P_UnArchiveMobj
 // accepts a saved movedir from DI_EAST to DI_NODIR.
 //
 typedef enum
