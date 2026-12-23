@@ -769,50 +769,50 @@ vec3 cosineHemisphere(vec3 n, inout uint seed)
 // the invariant explicitly excludes. The display/bake path (shadeSurface) keeps its
 // clamp; only this verify path drops it.
 
-// One power-importance NEE sample over the FULL emitter set [0, emitCount), unclamped,
-// weighted by 1/pdf. DOOM-0653 (spec 4.4): with probability cdfMax, the static share of
-// the merged table, it makes shadeSurface's own static pick (neePickStatic), weighted by
-// cdfMax times its pdf; otherwise it picks a sprite light by the merged cdf. So -rtverify
-// checks the shipped static pick, not a stand-in. The sprites' production path is the RIS
-// loop (DOOM-0120), which this does not mirror. omniStart only sets how sampleEmitter
-// interprets a picked emitter (oriented < omniStart, omni >=); directAllLights passes the
-// same omniStart, so the importance identity holds (INV-6).
+// One NEE sample over the FULL emitter set [0, emitCount), unclamped: one draw from each
+// half of it. The static half [0, omniStart) takes shadeSurface's own pick (neePickStatic,
+// DOOM-0653 spec 4.4), so -rtverify checks the shipped pick, not a stand-in. The sprite half
+// takes a uniform draw. A power draw over the merged table seldom reached the sprite
+// lights, so a pixel beside one took rare, huge samples and two such runs disagreed with
+// each other (DOOM-0814). The sprites' production path is the RIS loop (DOOM-0120), which
+// this does not mirror. omniStart only sets how sampleEmitter interprets a picked emitter
+// (oriented < omniStart, omni >=); directAllLights passes the same omniStart, so the
+// importance identity holds (INV-6).
 // DOOM-0103: both estimators add the same specular term, so -rtverify covers the lobe;
 // v, rough, f0, specSet and ctrlFlags are shadeSurface's.
+vec3 neeVerifySample(uint k, float pdf, vec3 hitP, vec3 n, vec3 albedo, uint omniStart,
+                     Emitters emit, vec3 v, float rough, vec3 f0, uint specSet, uint ctrlFlags,
+                     inout uint seed)
+{
+    vec3  wi;
+    vec3  c = sampleEmitter(k, hitP, n, pdf, omniStart, emit, wi, seed);
+    vec3  r = albedo * (1.0 / PI) * c;
+    if (specOn(specSet, ctrlFlags)) r += specBrdf(n, v, wi, rough, f0) * c;
+    return r;
+}
+
 vec3 directNEEVerify(vec3 hitP, vec3 n, vec3 albedo, uint emitCount,
                      uint omniStart, Emitters emit, NeeLists nee, int neeCell, vec3 v,
                      float rough, vec3 f0, uint specSet, uint ctrlFlags, inout uint seed)
 {
-    if (emitCount == 0u) return vec3(0.0);
+    vec3  r = vec3(0.0);
     float cdfMax = omniStart > 0u ? emit.e[(omniStart - 1u) * 14u + 12u] : 0.0;
-    float u      = rnd(seed);
-    uint  lo;
-    float pdf;
-    // With no sprite lights the static share is the whole table, so u past a cdfMax that
-    // rounded below 1 must not reach the sprite search: it would read record emitCount.
-    if (u < cdfMax || omniStart >= emitCount)
+    if (cdfMax > 0.0)
     {
-        uint neeFirst;
-        uint neeCount = neeCellList(nee, neeCell, omniStart, neeFirst);
-        lo  = neePickStatic(emit, omniStart, cdfMax, nee, neeFirst, neeCount, seed, pdf);
-        pdf *= cdfMax;
+        uint  neeFirst;
+        uint  neeCount = neeCellList(nee, neeCell, omniStart, neeFirst);
+        float pdf;
+        uint  k = neePickStatic(emit, omniStart, cdfMax, nee, neeFirst, neeCount, seed, pdf);
+        r += neeVerifySample(k, pdf, hitP, n, albedo, omniStart, emit, v, rough, f0,
+                             specSet, ctrlFlags, seed);
     }
-    else
+    if (emitCount > omniStart)
     {
-        uint hi = emitCount - 1u;
-        lo = omniStart;
-        while (lo < hi)                         // lower bound, as in neePickStatic: sprite cdf
-        {
-            uint mid = (lo + hi) >> 1u;
-            if (emit.e[mid * 14u + 12u] < u) lo = mid + 1u;
-            else                             hi = mid;
-        }
-        pdf = emit.e[lo * 14u + 13u];
+        uint sprN = emitCount - omniStart;
+        uint k = omniStart + min(uint(rnd(seed) * float(sprN)), sprN - 1u);
+        r += neeVerifySample(k, 1.0 / float(sprN), hitP, n, albedo, omniStart, emit, v, rough,
+                             f0, specSet, ctrlFlags, seed);
     }
-    vec3  wi;
-    vec3  c = sampleEmitter(lo, hitP, n, pdf, omniStart, emit, wi, seed);
-    vec3  r = albedo * (1.0 / PI) * c;
-    if (specOn(specSet, ctrlFlags)) r += specBrdf(n, v, wi, rough, f0) * c;
     return r;
 }
 

@@ -135,10 +135,11 @@ does not rebuild them (§ 10).
 
 ### 4.4 The verify path
 
-`directNEEVerify` takes the production static pick. With probability `cdfMax` (the static
-share of the merged table) it makes § 4.2's pick, weighted by `cdfMax × p(t)`; otherwise it
-picks a sprite light by the merged cdf, as today. `-rtverify` then compares the shipped pick,
-not a stand-in, against `directAllLights`.
+`directNEEVerify` takes the production static pick. Each sample makes § 4.2's pick over the
+static emitters, weighted by `p(t)`, and one uniform draw over the sprite lights (DOOM-0814:
+a draw by power over the merged table seldom reached them, and the check read noise).
+`-rtverify` then compares the shipped static pick, not a stand-in, against
+`directAllLights`.
 
 ## 5. Data & resources
 
