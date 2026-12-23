@@ -273,13 +273,12 @@ GPL-v2-compatible — confirm against the SDK LICENSE at integration).
 
 ## 5. Shading curves (Vestige Formula Workbench)
 
-**INV-7 (no magic constants):** every numerical tuning curve in the path-tracer
-shaders traces to a Workbench-exported `linuxdoom-1.10/shaders/formulas/*.glsl`
-artifact (that `formulas/` directory was created during build steps 3/6 and now
-exists — `formulas.glsl` + `pbr_neutral_tonemap.glsl` alongside the path-tracer and
-denoiser shaders under `linuxdoom-1.10/shaders/`) (safe-math NaN-guarded), compiled
-by `glslc` and committed; coefficient
-drift is regression-locked by the Workbench harness. Curves to author there:
+**INV-7 (generated curves stay generated):** a curve exported from the Formula
+Workbench lives in `linuxdoom-1.10/shaders/formulas/formulas.glsl` (safe-math
+NaN-guarded), is compiled by `glslc`, committed, and never edited by hand;
+coefficient drift is regression-locked by the Workbench harness. Other shader code
+and tuning constants are hand-written, and this rule does not cover them. Curves to
+author there:
 GGX/VNDF sample+PDF, cosine-hemisphere PDF, MIS power-heuristic weight, Russian-
 roulette survival probability, A-SVGF temporal-blend α + edge-stopping weights,
 sRGB↔linear, exposure/tonemap (PBR Neutral). The safe-math guards matter here
@@ -436,8 +435,9 @@ with different meanings — don't conflate across specs.)
     with the missing reference-doubling pass as **DOOM-0306**, rather than left to read as
     a contradiction.
 
-- **INV-7 (no magic constants):** §5.
-  *Test:* none automated; by reading the tuning constants in `linuxdoom-1.10/shaders/`.
+- **INV-7 (generated curves stay generated):** §5.
+  *Test:* none automated; by diff: `formulas.glsl`, whose header says DO NOT EDIT,
+  changes only by a fresh Workbench export.
 - **INV-8 (validation-clean):** zero Vulkan validation-layer errors over a
   multi-second run on every tier path. Must be exercised on a box with
   `VK_LAYER_KHRONOS_validation` installed — the layer was not installed on the dev

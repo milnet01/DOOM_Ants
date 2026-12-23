@@ -2135,15 +2135,15 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   matches (§4.6). *Test:* by diff: the fold sits **after** the albedo re-multiply, and
   `inscatter`/`transmittance` appear in no `gillum`/`illum` expression.
 - **INV-5:** The two runtime values ride **`misc6.z` (fog strength) + `misc6.w`
-  (haze density)** — the **last two free components** of the 240-byte
-  `RtPushConstants`. This feature adds **no** struct growth and does **not** append
-  `misc7`; the C++ struct, its `static_assert` (`r_vulkan.cpp` `RecordRtTrace`), `pcr.size`
-  (`CreateComputeLayout`), and the GLSL push block stay at 240 B. **But the gate is mirrored, not
+  (haze density)**. This feature adds **no** struct growth and does not use
+  `misc7`, which DOOM-0273 added later (`docs/standards/renderer.md` lists its
+  lanes). The C++ `RtPushConstants`, the pipeline's push range and the GLSL push
+  block are all `kRtPushBytes`. **But the gate is mirrored, not
   shared:** `svgf_composite.comp` has its own 120-byte `SvgfPC` and no `misc6`, so L1
   copies `rb_fog` into its free `misc3.y` (`r_vulkan.cpp` `RecordRtTrace`; read at
   `svgf_composite.comp:100`/`:128`). An implementer who plumbs only `misc6.z` gets a
   megakernel that marches and a composite that never folds. *Test:* the
-  `static_assert` on `sizeof(RtPushConstants)` compiles; by reading, the fog gate is
+  `static_assert`s on `RtPushConstants` compile; by reading, the fog gate is
   `misc6.z` in `pathtrace.comp` and `misc3.y` in `svgf_composite.comp`.
 - **INV-6:** The GI bake (`bake.comp`) is **untouched** — fog is a view-ray term and
   never enters the bake (which computes surface irradiance). No double-count.

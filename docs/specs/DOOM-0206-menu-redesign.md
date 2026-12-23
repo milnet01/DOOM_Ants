@@ -596,15 +596,12 @@ path (it happens only on resize, never during play).
   showing, in every tier; anything drawn on the bar is a breach.
 - **INV-3** — Every render toggle in the DOOM-0205 inventory appears in the
   consolidated Video menu, each bound to the same variable its hotkey flips, so
-  menu/hotkey/`~/.doomrc` stay consistent. (The Ray Tracing row is bound to
-  `rb_rtdebug`/`rt_view` like the others, but has the restart-survival caveat in
-  §4.5 — RT-in-Solid is per-session because `RB_ApplyTierRt` reclaims the tier
-  default at boot.)
+  menu/hotkey/`~/.doomrc` stay consistent.
   *Test:* none automated; by reading `M_VideoRowValue` against the `defaults[]` table in
   `m_misc.c`.
 - **INV-4** — The redesign ADDS a new consolidated `VideoDef` `menu_t` (its item
   array + a new `M_ChangeRayTracing` handler + the tier-conditional entry branch
-  in `M_RendererMenu` + a `currentMenu` re-route in `M_ChangeRenderer` on a
+  in `M_RendererMenu` + a `currentMenu` re-route in `M_RendererChanged` on a
   Classic↔3D tier change) and a crisp draw skin + `itemOn`-derived scrolling. It
   does **not** change the existing classic menus' item lists (v1), the `itemOn`
   cursor-*movement* semantics, `M_Responder`, or persistence — those are reused
