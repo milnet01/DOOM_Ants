@@ -32,6 +32,9 @@
 static const int NEE_EMIT_STRIDE = 14;
 // Where a record's Le[3] starts.
 static const int NEE_EMIT_LE = 9;
+// Where a record's power-sampling table starts: its cdf, then its pdf.
+static const int NEE_EMIT_CDF = 12;
+static const int NEE_EMIT_PDF = 13;
 
 // Build the cumulative (cdf) + per-item (pdf) power-sampling table from a set of
 // non-negative weights (weight = luminance(Le) * triangle area). cdf[i] is the
@@ -228,7 +231,7 @@ static inline int nee_pick_mixture(const float* cdf, const float* pdf, int omniS
 
 // Merge the cached STATIC emitter records with this frame's DYNAMIC (sprite) records
 // into the GPU emitter buffer `out`, filling each record's power-sampling (cdf,pdf)
-// table (slots 12,13) from its weight (luminance(Le)*area, precomputed by the caller).
+// table (NEE_EMIT_CDF, NEE_EMIT_PDF) from its weight (luminance(Le)*area, precomputed by the caller).
 //
 // The ordering is load-bearing: STATIC records occupy [0, staticN) and DYNAMIC records
 // occupy [staticN, n). That boundary IS the shader's `omniStart` (pathtrace.comp treats
@@ -270,7 +273,7 @@ static inline int nee_merge_emitters(const float* staticRec, const float* static
         for (int f = 0; f < NEE_EMIT_STRIDE; f++) out[w * NEE_EMIT_STRIDE + f] = staticRec[i * NEE_EMIT_STRIDE + f];
     for (int i = 0; i < dynN && w < n; i++, w++)
         for (int f = 0; f < NEE_EMIT_STRIDE; f++) out[w * NEE_EMIT_STRIDE + f] = dynRec[i * NEE_EMIT_STRIDE + f];
-    for (int i = 0; i < n; i++) { out[i * NEE_EMIT_STRIDE + 12] = cdf[i]; out[i * NEE_EMIT_STRIDE + 13] = pdf[i]; }
+    for (int i = 0; i < n; i++) { out[i * NEE_EMIT_STRIDE + NEE_EMIT_CDF] = cdf[i]; out[i * NEE_EMIT_STRIDE + NEE_EMIT_PDF] = pdf[i]; }
     return n;
 }
 

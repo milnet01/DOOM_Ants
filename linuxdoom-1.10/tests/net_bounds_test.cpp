@@ -13,31 +13,41 @@
 // way save_bounds.h and wad_bounds.h are.
 #include <cstdio>
 #include <climits>
+#include <cstddef>
 
 #include "../net_bounds.h"
+#include "../d_net.h"
 #include "check_util.h"
+
+// The engine's sizes, written out here so a change to any is a deliberate edit to this
+// test, and held to the real ones so the two cannot part.
+static const int kHdr = 8;       // the packet header before cmds[]
+static const int kCmd = 8;       // one ticcmd_t
+static const int kTics = 12;     // BACKUPTICS
+static const int kNodes = 8;     // MAXNETNODES
+static const int kPlayers = 4;   // MAXPLAYERS
+static_assert(kHdr == offsetof(doomdata_t, cmds), "kHdr is doomdata_t's header");
+static_assert(kCmd == sizeof(ticcmd_t), "kCmd is ticcmd_t");
+static_assert(kTics == BACKUPTICS, "kTics is BACKUPTICS");
+static_assert(kNodes == MAXNETNODES, "kNodes is MAXNETNODES");
+static_assert(kPlayers == MAXPLAYERS, "kPlayers is MAXPLAYERS");
 
 int main()
 {
-    // The real shapes: an 8-byte header and 8 bytes per ticcmd. Named here rather
-    // than included, so a change to either is a deliberate edit to this test.
-    const int kHdr = 8;
-    const int kCmd = 8;
-
     // --- Packets that carry what they claim. ---
     check(NetPacketHoldsTics(kHdr, 0, kHdr, kCmd) != 0,
           "a header-only packet may claim no tics");
     check(NetPacketHoldsTics(kHdr + kCmd, 1, kHdr, kCmd) != 0,
           "a packet with room for one tic may claim one");
-    check(NetPacketHoldsTics(kHdr + 12 * kCmd, 12, kHdr, kCmd) != 0,
+    check(NetPacketHoldsTics(kHdr + kTics * kCmd, kTics, kHdr, kCmd) != 0,
           "a full packet may claim every tic it carries");
-    check(NetPacketHoldsTics(kHdr + 12 * kCmd + 3, 12, kHdr, kCmd) != 0,
+    check(NetPacketHoldsTics(kHdr + kTics * kCmd + 3, kTics, kHdr, kCmd) != 0,
           "trailing bytes beyond the last tic do not invalidate the packet");
 
     // --- Packets that do not. ---
     // The roadmap's case: 9 bytes on the wire, 12 tics declared. It passes the
     // BACKUPTICS array check, which is why the array check alone was not enough.
-    check(NetPacketHoldsTics(9, 12, kHdr, kCmd) == 0,
+    check(NetPacketHoldsTics(9, kTics, kHdr, kCmd) == 0,
           "a 9-byte packet declaring 12 tics is refused");
     check(NetPacketHoldsTics(kHdr + kCmd, 2, kHdr, kCmd) == 0,
           "a packet claiming one more tic than it carries is refused");
@@ -61,10 +71,7 @@ int main()
 
     // --- DOOM-0401: a doomcom's population against the arrays it indexes. ---
     // The two array sizes differ, which is the whole defect: MAXNETNODES is 8
-    // and MAXPLAYERS is 4. Named here rather than included, so a change to
-    // either is a deliberate edit to this test.
-    const int kNodes = 8;
-    const int kPlayers = 4;
+    // and MAXPLAYERS is 4.
 
     check(NetPopulationFits(1, 1, kNodes, kPlayers) != 0,
           "a single-player doomcom fits");
@@ -115,21 +122,21 @@ int main()
 
     // --- DOOM-0665: the resend start a peer's retransmit request sets. ---
     // BACKUPTICS is 12; maketic 100 holds tics 88..100.
-    check_eq_int(NetResendStart(95, 100, 12), 95, "an in-window request is kept");
-    check_eq_int(NetResendStart(100, 100, 12), 100, "a request for nothing new sends 0 tics");
-    check_eq_int(NetResendStart(88, 100, 12), 88, "the oldest tic still held is kept");
-    check_eq_int(NetResendStart(101, 100, 12), 100,
+    check_eq_int(NetResendStart(95, 100, kTics), 95, "an in-window request is kept");
+    check_eq_int(NetResendStart(100, 100, kTics), 100, "a request for nothing new sends 0 tics");
+    check_eq_int(NetResendStart(88, 100, kTics), 88, "the oldest tic still held is kept");
+    check_eq_int(NetResendStart(101, 100, kTics), 100,
           "a future request is clamped: maketic - resendto would be negative");
-    check_eq_int(NetResendStart(100 + 191, 100, 12), 100,
+    check_eq_int(NetResendStart(100 + 191, 100, kTics), 100,
           "the furthest future tic ExpandTics yields is clamped");
-    check_eq_int(NetResendStart(87, 100, 12), 88,
+    check_eq_int(NetResendStart(87, 100, kTics), 88,
           "a request older than the window is clamped to the window");
-    check_eq_int(NetResendStart(100 - 191, 100, 12), 88,
+    check_eq_int(NetResendStart(100 - 191, 100, kTics), 88,
           "the furthest past tic ExpandTics yields is clamped");
     for (int r = 100 - 300; r <= 100 + 300; r++)
     {
-        const int n = 100 - NetResendStart(r, 100, 12);
-        if (n < 0 || n > 12)
+        const int n = 100 - NetResendStart(r, 100, kTics);
+        if (n < 0 || n > kTics)
         {
             check(false, "every request yields 0..BACKUPTICS tics to send");
             break;
@@ -138,15 +145,15 @@ int main()
     // DOOM-0755: before tic BACKUPTICS the oldest tic held is tic 0, not maketic -
     // BACKUPTICS. ExpandTics(253) at maketic 5 gives -3, and localcmds[(-3 + j) % 12]
     // then read in front of the array and sent those bytes to the peer.
-    check_eq_int(NetResendStart(-3, 5, 12), 0,
+    check_eq_int(NetResendStart(-3, 5, kTics), 0,
           "a request before tic 0 early in the game is clamped to tic 0");
     {
         bool ok = true;
-        for (int mt = 0; mt <= 12; mt++)
+        for (int mt = 0; mt <= kTics; mt++)
             for (int r = mt - 300; r <= mt + 300; r++)
             {
-                const int s = NetResendStart(r, mt, 12);
-                if (s < 0 || mt - s < 0 || mt - s > 12) ok = false;
+                const int s = NetResendStart(r, mt, kTics);
+                if (s < 0 || mt - s < 0 || mt - s > kTics) ok = false;
             }
         check(ok, "for every maketic 0..12 the start is a held tic: never negative, 0..BACKUPTICS sent");
     }

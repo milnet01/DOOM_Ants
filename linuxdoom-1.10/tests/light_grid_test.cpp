@@ -149,6 +149,11 @@ int main()
         }
     }
     check(dynMatch, "every cell lists the moving lights that reach it, the full cell none");
+    check(ds.overflow == 1, "the full cell's refused moving light is counted");
+    ClearDynLists(cells, touched);
+    bool clear = true;
+    for (uint32_t v : cells) clear = clear && v == 0;
+    check(clear, "clearing the touched cells leaves the moving-light table zero");
 
     // DOOM-0713: a door redraws a few lights' wall maps, so their keep() answers change.
     // Re-listing only those lights gives the lists, stats and layout a full build gives,
@@ -190,12 +195,6 @@ int main()
         check(anyOverflow, "the re-list test reaches overflowing cells");
         check(same, "re-listing the changed lights gives what a full build gives");
     }
-    check(ds.overflow == 1, "the full cell's refused moving light is counted");
-    ClearDynLists(cells, touched);
-    bool clear = true;
-    for (uint32_t v : cells) clear = clear && v == 0;
-    check(clear, "clearing the touched cells leaves the moving-light table zero");
-
     // INV-4: a wall blocks a light along the wall's own line. A light at the origin, a
     // one-sided wall at x = 100 from y = 50 down to y = -50, whose front (its right) faces
     // the light.
@@ -268,9 +267,9 @@ int main()
                 W.push_back({ fx, y, fx, y + 24.0f, LW_CLOSED });
             std::vector<uint32_t> ids(W.size());
             for (size_t k = 0; k < ids.size(); k++) ids[k] = (uint32_t)k;
-            const float lx = rnd(-50.0f, 50.0f), ly = rnd(-50.0f, 50.0f), R = 450.0f;
+            const float lx = rnd(-50.0f, 50.0f), ly = rnd(-50.0f, 50.0f), reach = 450.0f;
             std::vector<float> m(RASTER_POLAR_BINS);
-            BuildPolarMap(lx, ly, R, W.data(), ids.data(), (int)ids.size(), m.data());
+            BuildPolarMap(lx, ly, reach, W.data(), ids.data(), (int)ids.size(), m.data());
             const float hc = 32.0f;
             for (float cy = -480.0f; cy <= 480.0f && kept; cy += 64.0f)
             for (float cx = -480.0f; cx <= 480.0f && kept; cx += 64.0f)
@@ -298,10 +297,10 @@ int main()
     // rest dim SH of their own. Each probe's polar map is drawn from `walls`, as BuildProbes
     // draws it, so these exercise the same map the engine stores.
     {
-        const ProbeLattice L = { 0.0f, 0.0f, 0.0f, 64.0f, 64.0f, 2, 2, 2 };
+        const ProbeLattice probes = { 0.0f, 0.0f, 0.0f, 64.0f, 64.0f, 2, 2, 2 };
         auto lattice = [&](const std::vector<Wall2D>& W, auto present, auto bright) {
-            std::vector<float> buf(ProbeRecBase(L) + 8 * PROBE_REC, 0.0f);
-            const float hdr[PROBE_HDR] = { L.ox, L.oy, L.oz, L.cell, L.dz, 2, 2, 2 };
+            std::vector<float> buf(ProbeRecBase(probes) + 8 * PROBE_REC, 0.0f);
+            const float hdr[PROBE_HDR] = { probes.ox, probes.oy, probes.oz, probes.cell, probes.dz, 2, 2, 2 };
             std::copy(hdr, hdr + PROBE_HDR, buf.begin());
             std::vector<uint32_t> ids(W.size());
             for (size_t i = 0; i < W.size(); i++) ids[i] = (uint32_t)i;
@@ -310,7 +309,7 @@ int main()
             {
                 const int ix = k & 1, iy = (k >> 1) & 1, iz = (k >> 2) & 1;
                 buf[PROBE_HDR + k] = present(ix, iy) ? (float)k : -1.0f;
-                const size_t r = ProbeRecBase(L) + (size_t)k * PROBE_REC;
+                const size_t r = ProbeRecBase(probes) + (size_t)k * PROBE_REC;
                 buf[r + 0] = ix * 64.0f; buf[r + 1] = iy * 64.0f; buf[r + 2] = iz * 64.0f;
                 buf[r + 3] = 1.0f;
                 for (int c = 0; c < 12; c++)
@@ -318,7 +317,7 @@ int main()
                 for (int a = 0; a < 6; a++) buf[r + 16 + a] = 1000.0f;
                 std::vector<float> m(RB_PROBE_POLAR_BINS);
                 buf[r + PROBE_MAP] = -1.0f;
-                if (BuildProbePolarMap(buf[r], buf[r + 1], buf[r + 2], RB_PROBE_POLAR_REACH * L.cell,
+                if (BuildProbePolarMap(buf[r], buf[r + 1], buf[r + 2], RB_PROBE_POLAR_REACH * probes.cell,
                                        W.data(), lo.data(), hi.data(), ids.data(), (int)W.size(), m.data()))
                 {
                     buf[r + PROBE_MAP] = (float)buf.size();
@@ -440,7 +439,7 @@ int main()
     // most cells overflow, and a veto on one pair. Each cell is checked against a brute-
     // force ranking of the same estimates.
     {
-        Grid g; g.ox = 0.0f; g.oy = 0.0f; g.cell = 64.0f; g.w = 4; g.h = 4;
+        Grid grid; grid.ox = 0.0f; grid.oy = 0.0f; grid.cell = 64.0f; grid.w = 4; grid.h = 4;
         const int nc = 12;
         float cx[nc], cy[nc];
         std::vector<int32_t> ec;
@@ -456,22 +455,22 @@ int main()
         const uint32_t cap = 5;
         auto see = [](size_t cell, uint32_t c) { return !(cell == 5 && c == 4); };
         std::vector<uint32_t> nee;
-        const ListStats st = BuildNeeCellLists(g, cx, cy, nc, ec.data(), ew.data(), (int)ec.size(),
+        const ListStats st = BuildNeeCellLists(grid, cx, cy, nc, ec.data(), ew.data(), (int)ec.size(),
                                                cap, nee, see);
         std::vector<double> P(nc, 0.0);
         for (size_t e = 0; e < ec.size(); e++) if (ec[e] >= 0) P[(size_t)ec[e]] += ew[e];
 
         bool allOk = true;
         uint32_t over = 0, worst = 0;
-        for (int iy = 0; iy < g.h; iy++)
-        for (int ix = 0; ix < g.w; ix++)
+        for (int iy = 0; iy < grid.h; iy++)
+        for (int ix = 0; ix < grid.w; ix++)
         {
-            const size_t cell = (size_t)iy * g.w + ix;
+            const size_t cell = (size_t)iy * grid.w + ix;
             std::vector<std::pair<float, uint32_t>> want;
             uint32_t inRange = 0;              // before the cull, as the stats count
             for (int c = 0; c < nc; c++)
             {
-                const float d = BoxDist(g, ix, iy, cx[c], cy[c]);
+                const float d = BoxDist(grid, ix, iy, cx[c], cy[c]);
                 const float E = (float)(P[(size_t)c] / std::max(d * d, NEE_NEAR * NEE_NEAR));
                 if (!(d < NEE_LIST_RANGE && E > 0.0f)) continue;
                 inRange++;

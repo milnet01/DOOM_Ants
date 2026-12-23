@@ -39,16 +39,18 @@
 
 namespace {
 
-// The load-path cursor, composed the way p_saveg.c composes it. `ok` going false
-// is the engine's I_Error: the read was refused and nothing was dereferenced.
-struct Cursor {
-    const unsigned char* p;
-    const unsigned char* end;
+// The buffer cursor, composed the way p_saveg.c composes both its sides: reading and
+// writing differ only in whether the bytes are const. `ok` going false is the
+// engine's I_Error: the access was refused and nothing was touched.
+template <typename Byte>
+struct BoundedCursor {
+    Byte* p;
+    Byte* end;
     bool ok = true;
 
     size_t remaining() const { return (size_t)(end - p); }
 
-    // P_SaveNeed: require count bytes, no alignment step.
+    // P_SaveNeed / P_SaveReserve: require count bytes, no alignment step.
     bool need(size_t count)
     {
         if (!ok) return false;
@@ -56,9 +58,10 @@ struct Cursor {
         return true;
     }
 
-    // P_SaveNeedAligned: the alignment step first, but only once the padding
-    // itself has been shown to fit — applying it first is what walks the pointer
-    // off the allocation on a file that ends mid-alignment.
+    // P_SaveNeedAligned / P_SaveReserveAligned: the alignment step first, but
+    // only once the padding itself has been shown to fit — applying it first is
+    // what walks the pointer off the allocation on a buffer that ends
+    // mid-alignment.
     bool need_aligned(size_t count)
     {
         if (!ok) return false;
@@ -68,46 +71,15 @@ struct Cursor {
         return true;
     }
 
-    void consume(size_t count) { p += count; }
+    void advance(size_t count) { p += count; }
 };
+using Cursor = BoundedCursor<const unsigned char>;   // the load path
+using Writer = BoundedCursor<unsigned char>;         // the save path
 
 // A stand-in for one archived struct. The real ones are sizeof(mobj_t) etc.; the
 // only property that matters here is that it is bigger than one byte and that
 // the tag byte before it leaves the cursor misaligned, as tc_mobj does.
 const size_t kRecord = 20;
-
-// The save-path cursor, composed the way p_saveg.c composes it. `ok` going false
-// is the engine's I_Error: the write was refused and nothing was written past the
-// end of the buffer.
-struct Writer {
-    unsigned char* p;
-    unsigned char* max;
-    bool ok = true;
-
-    size_t remaining() const { return (size_t)(max - p); }
-
-    // P_SaveReserve: require room for count bytes, no alignment step.
-    bool room(size_t count)
-    {
-        if (!ok) return false;
-        if (!SaveFits(remaining(), 0, count)) { ok = false; return false; }
-        return true;
-    }
-
-    // P_SaveReserveAligned: the padding is part of what must fit, for the same
-    // reason it is on the read side — applying it first is what steps the cursor
-    // past the allocation on a buffer that ends mid-alignment.
-    bool room_aligned(size_t count)
-    {
-        if (!ok) return false;
-        size_t pad = SavePadBytes(p);
-        if (!SaveFits(remaining(), pad, count)) { ok = false; return false; }
-        p += pad;
-        return true;
-    }
-
-    void emit(size_t count) { p += count; }
-};
 
 // DOOM-0421: the save-path cursor as P_SaveReservePadded composes it now — a write
 // that does not fit reallocs the buffer to SaveGrowCapacity and moves the cursor
@@ -199,9 +171,9 @@ int walk_records(size_t len, int records, bool* stayed_in_bounds)
     for (int i = 0; i < records; i++)
     {
         if (!c.need(1)) break;              // the tag byte
-        c.consume(1);
+        c.advance(1);
         if (!c.need_aligned(kRecord)) break;
-        c.consume(kRecord);
+        c.advance(kRecord);
         read++;
     }
     // The invariant every check above exists to keep.
@@ -222,14 +194,14 @@ int write_records(size_t len, int records, bool* stayed_in_bounds)
 
     for (int i = 0; i < records; i++)
     {
-        if (!w.room(1)) break;              // the tag byte
-        w.emit(1);
-        if (!w.room_aligned(kRecord)) break;
-        w.emit(kRecord);
+        if (!w.need(1)) break;              // the tag byte
+        w.advance(1);
+        if (!w.need_aligned(kRecord)) break;
+        w.advance(kRecord);
         written++;
     }
     // The invariant DOOM-0374 adds: the buffer is never written past.
-    *stayed_in_bounds = (w.p <= w.max);
+    *stayed_in_bounds = (w.p <= w.end);
     return written;
 }
 
