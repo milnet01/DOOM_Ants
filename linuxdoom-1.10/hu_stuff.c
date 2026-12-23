@@ -498,8 +498,8 @@ void HU_Drawer(void)
 }
 
 //
-// A string's width in the HUD font; a character the font lacks advances 4,
-// as the draws below do.
+// A string's width in the HUD font; a character the font lacks advances
+// HU_SPACEWIDTH, as the draws below do.
 //
 static int HU_TextWidth(const char* s)
 {
@@ -508,7 +508,7 @@ static int HU_TextWidth(const char* s)
     for ( ; *s ; s++)
     {
 	c = D_ToUpper(*s) - HU_FONTSTART;
-	w += (c < 0 || c >= HU_FONTSIZE) ? 4 : SHORT(hu_font[c]->width);
+	w += (c < 0 || c >= HU_FONTSIZE) ? HU_SPACEWIDTH : SHORT(hu_font[c]->width);
     }
     return w;
 }
@@ -560,7 +560,7 @@ void HU_DrawFPS(void)
 	c = D_ToUpper(buf[i]) - HU_FONTSTART;
 	if (c < 0 || c >= HU_FONTSIZE)
 	{
-	    x += 4;
+	    x += HU_SPACEWIDTH;
 	    continue;
 	}
 	V_DrawPatchAbs(x, y, 0, hu_font[c]);
@@ -645,7 +645,7 @@ static void HU_drawSecret(void)
 	c = D_ToUpper(*p) - HU_FONTSTART;
 	if (c < 0 || c >= HU_FONTSIZE)
 	{
-	    x += 4;
+	    x += HU_SPACEWIDTH;
 	    continue;
 	}
 	V_DrawPatchTranslated(x, y, 0, hu_font[c], secret_gold);

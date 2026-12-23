@@ -32,6 +32,7 @@ rcsid[] __attribute__((used)) = "$Id: hu_lib.c,v 1.3 1997/01/26 07:44:58 b1 Exp 
 #include "m_swap.h"
 
 #include "hu_lib.h"
+#include "hu_stuff.h"	// HU_FONTEND, HU_SPACEWIDTH
 #include "r_local.h"
 #include "r_draw.h"
 
@@ -41,7 +42,9 @@ void HUlib_clearTextLine(hu_textline_t* t)
 {
     t->len = 0;
     t->l[0] = 0;
-    t->needsupdate = true;
+    // One erase only; a change to the text asks for more. HUlib_addLineToSText
+    // raises it again after calling this.
+    t->needsupdate = 1;
 }
 
 void
@@ -108,7 +111,7 @@ HUlib_drawTextLine
 	c = D_ToUpper(l->l[i]);
 	if (c != ' '
 	    && c >= l->sc
-	    && c <= '_')
+	    && c <= HU_FONTEND)
 	{
 	    w = SHORT(l->f[c - l->sc]->width);
 	    if (x+w > ORIGWIDTH)
@@ -118,7 +121,7 @@ HUlib_drawTextLine
 	}
 	else
 	{
-	    x += 4;
+	    x += HU_SPACEWIDTH;
 	    if (x >= ORIGWIDTH)
 		break;
 	}
@@ -126,9 +129,9 @@ HUlib_drawTextLine
 
     // draw the cursor if requested
     if (drawcursor
-	&& x + SHORT(l->f['_' - l->sc]->width) <= ORIGWIDTH)
+	&& x + SHORT(l->f[HU_FONTEND - l->sc]->width) <= ORIGWIDTH)
     {
-	V_DrawPatchDirect(x, l->y, FG, l->f['_' - l->sc]);
+	V_DrawPatchDirect(x, l->y, FG, l->f[HU_FONTEND - l->sc]);
     }
 }
 
@@ -299,7 +302,7 @@ HUlib_keyInIText
   unsigned char ch )
 {
 
-    if (ch >= ' ' && ch <= '_') 
+    if (ch >= ' ' && ch <= HU_FONTEND) 
   	HUlib_addCharToTextLine(&it->l, (char) ch);
     else 
 	if (ch == KEY_BACKSPACE) 
