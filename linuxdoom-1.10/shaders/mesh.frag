@@ -522,17 +522,17 @@ void main()
         float spot   = doomFlashlightCone(dot(fdir, fwd));        // cone ~35->23 deg (formulas.glsl)
         float fall   = clamp(1.0 - fdist / 1200.0, 0.0, 1.0);     // near-bright beam
         float facing = max(dot(shadeN, -fdir), 0.0);              // surface faces lamp
-        float lit    = spot * fall * facing;
+        float flashLit = spot * fall * facing;
         // L2c cast-shadow PCF: nine taps, so only where the beam lands (DOOM-0408). It
-        // only multiplies, so skipping it where lit is 0 changes no pixel.
-        float sh     = lit > 0.0 ? flashlightShadow(vWorldPos) : 1.0;
-        flash  = min(lit * sh, max(0.0, 1.0 - sect));
+        // only multiplies, so skipping it where flashLit is 0 changes no pixel.
+        float sh       = flashLit > 0.0 ? flashlightShadow(vWorldPos) : 1.0;
+        flash  = min(flashLit * sh, max(0.0, 1.0 - sect));
         direct += albedo * (flash * diffW);
 #ifndef SINGLE_TARGET
-        if (specLit && lit > 0.0)
+        if (specLit && flashLit > 0.0)
         {
             float ndh = max(dot(shadeN, normalize(specV - fdir)), 0.0);
-            direct += kRasterSpecStrength * min(pow(ndh, specN) * specNorm * lit * sh, 1.0) * specCol;
+            direct += kRasterSpecStrength * min(pow(ndh, specN) * specNorm * flashLit * sh, 1.0) * specCol;
         }
 #endif
     }
@@ -569,19 +569,19 @@ void main()
             vec2 wallP = vWorldPos.xy + nrm.xy * RASTER_POLAR_NBIAS;
             for (uint k = 0u; k < cl.ns + cl.nd; k++)
             {
-                vec3  dir, lit;
+                vec3  dir, pointLit;
                 float reach, pool;
-                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, lit, reach, pool))
+                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, pointLit, reach, pool))
                     continue;
                 float ndl = max(dot(shadeN, dir), 0.0);
 #ifndef SINGLE_TARGET
                 if (specLit && ndl > 0.0)
                 {
                     float ndh = max(dot(shadeN, normalize(dir + specV)), 0.0);
-                    pspec += pow(ndh, specN) * specNorm * ndl * lit;
+                    pspec += pow(ndh, specN) * specNorm * ndl * pointLit;
                 }
 #endif
-                rasterLightSort(lit * ndl, reach, pool, plight, ppool, plamp);
+                rasterLightSort(pointLit * ndl, reach, pool, plight, ppool, plamp);
             }
         }
         direct += albedo * (rasterLightMix(plight, ppool, plamp) * diffW);   // point lights are DIRECT
@@ -645,12 +645,12 @@ void main()
     if (fadeDrop)
         discard;
 #ifdef SINGLE_TARGET
-    vec3 lit = ambient + direct;                // RT weapon overlay: combined into one target
+    vec3 combined = ambient + direct;           // RT weapon overlay: combined into one target
     // DOOM-0455: the traced weapon is drawn after the blit, so the traced image's invert
     // cannot reach it. This target is display-referred already, so invert it here.
     if (pc.fixedMode == RB_FIXED_INVERT)
-        lit = fixedInvert(lit);
-    outColor   = vec4(lit, 1.0);
+        combined = fixedInvert(combined);
+    outColor   = vec4(combined, 1.0);
 #else
     // DOOM-0170 L2b — pack forward-distance linear depth into DIRECT.a for the SSAO pass. The
     // raster camera is yaw-only, so d = (worldPos - eye)·forward is exactly the projection's
