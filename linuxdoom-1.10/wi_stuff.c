@@ -60,10 +60,11 @@ rcsid[] __attribute__((used)) = "$Id: wi_stuff.c,v 1.7 1997/02/03 22:45:13 b1 Ex
 
 //
 // NUMEPISODES and NUMMAPS size the DOOM and Ultimate DOOM tables: up to four
-// episodes of nine maps. DOOM II (commercial) has one episode of 32 maps and
-// uses NUMCMAPS instead.
+// episodes of nine maps. DOOM II (commercial) has one episode of NUMCMAPS
+// maps instead.
 #define NUMEPISODES	4
 #define NUMMAPS		9
+#define NUMCMAPS	32
 
 
 // GLOBAL LOCATIONS
@@ -312,9 +313,6 @@ static int 		cnt;
 // the counting sounds.
 static int 		bcnt;
 
-// signals to refresh everything for one frame
-static int 		firstrefresh; 
-
 // The numbers on screen while they count up to the real totals. cnt_time and
 // cnt_par are single-player only; cnt_pause times the pause between stats on
 // all three stat screens.
@@ -324,9 +322,6 @@ static int		cnt_secret[MAXPLAYERS];
 static int		cnt_time;
 static int		cnt_par;
 static int		cnt_pause;
-
-// # of commercial levels
-static int		NUMCMAPS; 
 
 
 //
@@ -655,13 +650,13 @@ void
 WI_drawPercent
 ( int		x,
   int		y,
-  int		p )
+  int		value )
 {
-    if (p < 0)
+    if (value < 0)
 	return;
 
     V_DrawPatch(x, y, FB, percent);
-    WI_drawNum(x, y, p, -1);
+    WI_drawNum(x, y, value, -1);
 }
 
 
@@ -768,6 +763,7 @@ void WI_drawShowNextLoc(void)
 
     if ( gamemode != commercial)
     {
+	// Episode 4 has no world map: no splats and no pointer.
   	if (wbs->epsd > 2)
 	{
 	    WI_drawEL();
@@ -791,7 +787,8 @@ void WI_drawShowNextLoc(void)
 	    WI_drawOnLnode(wbs->next, yah, 2);
     }
 
-    // draws which level you are entering..
+    // draws which level you are entering.. DOOM II draws nothing on the way
+    // to MAP31 (index 30), its first secret level.
     if ( (gamemode != commercial)
 	 || wbs->next != 30)
 	WI_drawEL();  
@@ -1245,6 +1242,9 @@ void WI_drawNetgameStats(void)
 
 static int	sp_state;
 
+// The counts start at -1: WI_drawPercent and WI_drawTime draw nothing for a
+// negative number, so each stat appears only when its counting starts. The
+// netgame screen starts at 0 and shows "0%" at once.
 void WI_initStats(void)
 {
     state = StatCount;
@@ -1358,6 +1358,7 @@ void WI_drawStats(void)
     V_DrawPatch(SP_TIMEX, SP_TIMEY, FB, timelabel);
     WI_drawTime(ORIGWIDTH/2 - SP_TIMEX, SP_TIMEY, cnt_time);
 
+    // Episode 4 shows no par time.
     if (wbs->epsd < 3)
     {
 	V_DrawPatch(ORIGWIDTH/2 + SP_TIMEX, SP_TIMEY, FB, par);
@@ -1587,7 +1588,6 @@ void WI_loadData(void)
 
     if (gamemode == commercial)
     {
-	NUMCMAPS = 32;								
 	lnames = (patch_t **) Z_Malloc(sizeof(patch_t*) * NUMCMAPS,
 				       PU_STATIC, 0);
 	for (i=0 ; i<NUMCMAPS ; i++)
@@ -1724,15 +1724,15 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
     wbs = wbstartstruct;
 
     // These fields index real arrays -- epsd indexes lnodes[]/anims[], last/next
-    // index lnames[] (32 entries in commercial, 9 otherwise), pnum indexes
-    // plyr[] -- and they follow gamemap, so a PWAD with MAP33+ would walk off
-    // the end. The intermission is cosmetic, so clamp rather than abort.
+    // index lnames[] (NUMCMAPS entries in commercial, NUMMAPS otherwise), pnum
+    // indexes plyr[] -- and they follow gamemap, so a PWAD with MAP33+ would
+    // walk off the end. The intermission is cosmetic, so clamp rather than abort.
     if (gamemode == commercial)
     {
 	if (wbs->last < 0)	wbs->last = 0;
-	if (wbs->last > 31)	wbs->last = 31;
+	if (wbs->last > NUMCMAPS-1)	wbs->last = NUMCMAPS-1;
 	if (wbs->next < 0)	wbs->next = 0;
-	if (wbs->next > 31)	wbs->next = 31;
+	if (wbs->next > NUMCMAPS-1)	wbs->next = NUMCMAPS-1;
     }
     else
     {
@@ -1751,7 +1751,6 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
 
     acceleratestage = 0;
     cnt = bcnt = 0;
-    firstrefresh = 1;
     me = wbs->pnum;
     plrs = wbs->plyr;
 
