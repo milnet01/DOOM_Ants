@@ -137,10 +137,12 @@ const char* developerLabels[dev_end] =
 };
 
 // Short enough for a value column; the full sentences live in skillLabels[].
-static const char* devSkillNames[5] =
+static const char* devSkillNames[] =
 {
     "Too Young", "Not Too Rough", "Hurt Me Plenty", "Ultra-Violence", "Nightmare"
 };
+// An enum, so the arithmetic on devSkill stays signed.
+enum { NUM_DEV_SKILLS = sizeof(devSkillNames) / sizeof(devSkillNames[0]) };
 
 // The path-tracer's views, indexed by rb_rtdebug. GfxStepRtView steps through them in
 // the order the `~` key does. 5 is the headless verify pass, not a view, so it is
@@ -232,7 +234,9 @@ void M_DevCrispValue(int i, crispval_t* cv)
       case dev_noclip:   cv->str = (p->cheats & CF_NOCLIP)   ? "On"  : "Off"; break;
       case dev_invuln:   cv->str = (p->cheats & CF_GODMODE)  ? "On"  : "Off"; break;
       case dev_level:    cv->str = M_DevLevelName(); break;
-      case dev_skill:    cv->str = devSkillNames[(devSkill >= 0 && devSkill <= 4) ? devSkill : 2]; break;
+      case dev_skill:    
+	cv->str = devSkillNames[(devSkill >= 0 && devSkill < NUM_DEV_SKILLS) ? devSkill : sk_medium];
+	break;
       case dev_rtview:   cv->str = M_DevRtViewName(); break;
       case dev_back:     cv->centered = 1; break;
       default: break;   // give/jump/print/video are action rows; headings are st == -1
@@ -367,7 +371,8 @@ void M_DevLevel(int choice)
 
 void M_DevSkill(int choice)
 {
-    devSkill = choice ? (devSkill + 1) % 5 : (devSkill + 4) % 5;
+    devSkill = choice ? (devSkill + 1) % NUM_DEV_SKILLS
+		      : (devSkill + NUM_DEV_SKILLS - 1) % NUM_DEV_SKILLS;
 }
 
 void M_DevWarp(int choice)
