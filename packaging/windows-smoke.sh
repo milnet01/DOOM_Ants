@@ -137,6 +137,8 @@ for t in wine Xvfb; do
 done
 
 # Resolve the data file. The engine needs one; it is not in the repo.
+# ci-local.sh's boot smoke has its own IWAD search list, which is not the same
+# as this one. When adding a place to look, check both.
 if [ -z "$IWAD" ]; then
   for cand in "$REPO/wads/doom.wad" "$REPO/wads/doom2.wad" "$REPO/wads/doom1.wad" \
               /usr/share/games/doom/freedoom1.wad /usr/share/doom/freedoom1.wad; do
@@ -201,7 +203,7 @@ export WINEPREFIX="$SANDBOX/wineprefix"
 export DISPLAY="$DISP"
 export WINEDEBUG=-all
 echo "==> Booting the Windows build under Wine (display $DISP, throwaway prefix)..."
-WINEDEBUG=-all timeout 60 wineboot -i >/dev/null 2>&1 \
+timeout 60 wineboot -i >/dev/null 2>&1 \
   || { echo "FAIL: wineboot could not set up the Wine prefix $WINEPREFIX (exit $?)" >&2; exit 1; }
 
 # ---- 4b. the HD pack reader, as Windows runs it (DOOM-0632) -------------------
