@@ -108,19 +108,19 @@ void P_InitSwitchList(void)
 {
     int		i;
     int		index;
-    int		episode;
+    int		tier;
 	
-    episode = 1;
+    tier = 1;
 
     // The Ultimate DOOM (retail) has the registered switches too
     // (history: docs/history/playsim-movers.md).
     if (gamemode == registered || gamemode == retail)
-	episode = 2;
+	tier = 2;
     else
 	if ( gamemode == commercial )
-	    episode = 3;
+	    tier = 3;
 		
-    // alphSwitchList is terminated by a zero-episode entry, but the table is
+    // alphSwitchList is terminated by a zero-tier entry, but the table is
     // smaller than MAXSWITCHES — bound the scan by the table itself so a
     // future edit that drops the terminator cannot read past its end.
     const int	numalphswitches =
@@ -133,10 +133,10 @@ void P_InitSwitchList(void)
 	 i < numalphswitches && index + 2 < MAXSWITCHES*2;
 	 i++)
     {
-	if (!alphSwitchList[i].episode)
+	if (!alphSwitchList[i].tier)
 	    break;
 		
-	if (alphSwitchList[i].episode <= episode)
+	if (alphSwitchList[i].tier <= tier)
 	{
 #if 0	// UNUSED - debug?
 	    int		value;
