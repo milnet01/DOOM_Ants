@@ -218,6 +218,13 @@ void roundTrip()
     std::fclose(f);
 }
 
+// The mutations below write the pack's fields by offset. All are little-endian.
+//   header (RB_HDPACK_HEADER_SIZE): magic 0, version 4, entry count 8, mip count 12,
+//     name bytes 16, file length 24
+//   entry (RB_HDPACK_ENTRY_SIZE): name offset 0, name length 4, format 6, level count 7,
+//     width 8, height 10, first mip 12, source bytes 16, source time 24
+//   mip record (RB_HDPACK_MIP_SIZE): data offset 0, stored bytes 8, codec 12
+// The header is followed by the entry table, the mip table and the name block.
 void refusals()
 {
     const std::vector<unsigned char> good = bytesOf(pics());
