@@ -706,7 +706,7 @@ void F_BunnyScroll (void)
     }
 
     // Scale the scratch onto the physical screen (each pixel -> a HIRES x HIRES
-    // block), centred in a widescreen frame, then fill the strips either side.
+    // block), centred in a widescreen frame.
     {
 	int	sx, sy, rx, ry;
 	for (sy=0 ; sy<ORIGHEIGHT ; sy++)
@@ -719,7 +719,6 @@ void F_BunnyScroll (void)
 			d[rx] = px;
 	    }
     }
-    V_ExtendSides (0);
 
     // The "THE END" cards draw on top, AFTER the scene-blit, via the standard
     // scaling V_DrawPatch in logical coords (DOOM-0027).
@@ -754,6 +753,7 @@ void F_Drawer (void)
     if (finalestage == 2)
     {
 	F_CastDrawer ();
+	V_ExtendSides (0);	// an ending picture is narrower than a wide frame
 	return;
     }
 
@@ -783,6 +783,7 @@ void F_Drawer (void)
 			 W_CacheLumpName("ENDPIC",PU_CACHE));
 	    break;
 	}
+	V_ExtendSides (0);
     }
 			
 }
