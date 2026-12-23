@@ -4,7 +4,7 @@
 // on: (a) D_IwadFamily classifies every recognised IWAD filename into the right
 // family and rejects everything else; (b) scanning the ordered
 // IWAD_CANDIDATES list and taking the first present per family yields the expected
-// representative (retail beats registered beats shareware; doom2f beats doom2);
+// representative (retail beats registered beats shareware; doom2 beats doom2f);
 // (c) "both present" is true only when a DOOM 1 and a DOOM 2 rep were both
 // found. No WAD, GPU, or engine link — the classifier is header-only.
 //
@@ -91,7 +91,7 @@ int main()
     {   // French first, as IdentifyVersion searches
         const char* present[] = { "tnt.wad", "plutonia.wad", "doom2f.wad", "doom2.wad", 0 };
         select_reps(present, &d1, &d2);
-        check(d2 && iwad_streqi(d2, "doom2f.wad"), "DOOM 2 rep = doom2f.wad (beats doom2/plutonia/tnt)");
+        check(d2 && iwad_streqi(d2, "doom2.wad"), "DOOM 2 rep = doom2.wad (beats doom2f/plutonia/tnt)");
         check(d1 == 0, "no DOOM 1 present -> DOOM 1 rep NULL");
     }
     {   // one from each of the lesser members -> both present, those reps

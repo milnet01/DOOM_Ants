@@ -33,8 +33,8 @@ static inline const char* iwad_base(const char* path)
     return base;
 }
 
-// Every IWAD the engine looks for and its family, in the order it looks: French
-// DOOM II, DOOM 2, Plutonia, TNT, then retail (doomu), registered and shareware
+// Every IWAD the engine looks for and its family, in the order it looks: DOOM 2,
+// French DOOM II, Plutonia, TNT, then retail (doomu), registered and shareware
 // DOOM, then Freedoom, the free stand-in data, after id's own. IdentifyVersion
 // loads the first one present; the game-select chooser offers the first present
 // of each family. NULL-terminated. (static const in a header -> one private copy
@@ -47,8 +47,8 @@ typedef struct
 
 static const iwad_name_t IWAD_CANDIDATES[] =
 {
-    { "doom2f.wad",    IWAD_DOOM2 },
     { "doom2.wad",     IWAD_DOOM2 },
+    { "doom2f.wad",    IWAD_DOOM2 },
     { "plutonia.wad",  IWAD_DOOM2 },
     { "tnt.wad",       IWAD_DOOM2 },
     { "doomu.wad",     IWAD_DOOM1 },

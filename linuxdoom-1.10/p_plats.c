@@ -179,11 +179,11 @@ EV_DoPlat
     {
 	sec = &sectors[secnum];
 
-	// How many sectors one tag starts is WAD data. In play, a full
-	// activeplats leaves the rest of them still, checked before anything
-	// about the sector or the random number sequence changes. A demo keeps
-	// id's 1997 rule: P_AddActivePlat quits the game.
-	if (!DEMO_KEEPS_1997_RULES && !P_PlatSlotFree ())
+	// How many sectors one tag starts is WAD data. A full activeplats
+	// leaves the rest of them still, checked before anything about the
+	// sector or the random number sequence changes. A demo does the same:
+	// id's game quit here, so no demo can depend on what follows.
+	if (!P_PlatSlotFree ())
 	{
 	    fprintf (stderr, "EV_DoPlat: no free plat slot, lift declined\n");
 	    break;

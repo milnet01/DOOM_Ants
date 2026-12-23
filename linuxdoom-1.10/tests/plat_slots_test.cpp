@@ -1,11 +1,10 @@
 // plat_slots_test.cpp — EV_DoPlat in p_plats.c when activeplats[] is full.
 //
 // activeplats[] holds MAXPLATS moving lifts. How many sectors one line's tag
-// starts at once is WAD data, so a map can ask for more. In play the extra
-// sectors must stay still, keep their floor, flat and special, a warning is
-// written, and the game must go on: no I_Error, no thinker left behind for a
-// sector that never moves. A demo keeps id's 1997 rule: the game stops with
-// I_Error.
+// starts at once is WAD data, so a map can ask for more. The extra sectors
+// must stay still, keep their floor, flat and special, a warning is written,
+// and the game must go on: no I_Error, no thinker left behind for a sector that
+// never moves. A demo does the same.
 //
 // Single-TU include of p_plats.c. P_FindIdleSectorFromLineTag and
 // P_SpawnSectorThinker are small copies of p_spec.c's; everything else it
@@ -42,11 +41,8 @@ static sector_t		mapsectors[NUMSEC];
 static int		thinkers;	// added minus removed
 
 // ---- Stubs for what p_plats.c links against ----
-static boolean		error_expected;	// I_Error throws instead of failing
 void I_Error (char* error, ...)
 {
-    if (error_expected)
-	throw std::string (error);
     std::printf ("  FAIL: I_Error quit the game: %s\n", error);
     std::exit (1);
 }
@@ -141,30 +137,6 @@ static void check_overflow (plattype_e type, const char* name)
     check_eq_int (EV_DoPlat (&other, type, 24), 0, msg);
 }
 
-// A demo keeps id's 1997 rule: the lift over the limit quits the game.
-static void check_demo_overflow (boolean playback, boolean recording, plattype_e type)
-{
-    line_t	line = {};
-    sector_t	frontsec = {};
-    std::string	error;
-
-    reset_map ();
-    line.tag = 1;
-    line.frontsector = &frontsec;
-    demoplayback = playback;
-    demorecording = recording;
-    error_expected = true;
-    try { EV_DoPlat (&line, type, 24); }
-    catch (const std::string& e) { error = e; }
-    error_expected = false;
-    demoplayback = demorecording = false;
-
-    check_eq_str (error, "P_AddActivePlat: no more plats!",
-		  playback ? "demo playback: a full list quits, as in 1997"
-			   : "demo recording: a full list quits, as in 1997");
-    check_eq_int (active_count (), MAXPLATS, "demo: the lifts that fit were listed first");
-}
-
 // A lift turned back by a crush waits a count of 0 at the bottom: the "and
 // change" types' wait. Play starts it up again; a demo keeps id's rule, which
 // counts past 0 and leaves it waiting.
@@ -193,7 +165,11 @@ int main ()
     check_overflow (downWaitUpStay, "downWaitUpStay");
     check_overflow (raiseToNearestAndChange, "raiseToNearestAndChange");
     check_overflow (perpetualRaise, "perpetualRaise");
-    check_demo_overflow (true, false, downWaitUpStay);
-    check_demo_overflow (false, true, perpetualRaise);
+    demoplayback = true;
+    check_overflow (downWaitUpStay, "downWaitUpStay, demo playback");
+    demoplayback = false;
+    demorecording = true;
+    check_overflow (perpetualRaise, "perpetualRaise, demo recording");
+    demorecording = false;
     return check_summary ("plat_slots_test");
 }

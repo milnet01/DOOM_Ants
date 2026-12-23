@@ -40,8 +40,8 @@ namespace fs = std::filesystem;
 struct Iwad { const char* name; int family; GameMode_t mode; };
 static const Iwad ORDER[] =
 {
-    { "doom2f.wad",	IWAD_DOOM2, commercial },
     { "doom2.wad",	IWAD_DOOM2, commercial },
+    { "doom2f.wad",	IWAD_DOOM2, commercial },
     { "plutonia.wad",	IWAD_DOOM2, commercial },
     { "tnt.wad",	IWAD_DOOM2, commercial },
     { "doomu.wad",	IWAD_DOOM1, retail },
