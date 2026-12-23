@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=827 -->
+<!-- ants-roadmap-id-high-water: DOOM=828 -->
 
 # Roadmap
 
@@ -27170,6 +27170,20 @@ controls they expect to rebind.
   **Layman:** Hold a controller button to bring up a ring of your weapons, point the stick at one and let go to switch to it.
   Kind: feature.
   Source: user-request-2026-12-19.
+
+- 📋 [DOOM-0828] **Netgame chat cannot type every character on a keyboard that is not US English.**
+  HU_Responder builds chat text from key symbols and its own shift tables
+  (english_shiftxform, french_shiftxform). So on a French keyboard Shift
+  cannot type a digit, and some keys give the wrong character. xlatekey
+  (i_video.c) drops every key symbol past ASCII, so those keys do nothing.
+  Fix: take chat text from SDL's text input events, which follow the
+  player's layout, and drop the shift tables. The chat font has capitals,
+  digits and ASCII punctuation only, so other letters need a fallback.
+  The network sends one byte a character: keep that. Reach it with a test
+  that types through HU_Responder.
+  **Layman:** In a multiplayer game, players with non-English keyboards cannot type some letters and numbers in chat.
+  Kind: fix.
+  Source: found while settling C178 of batch 42 (DOOM-0796), 2026-12-23.
 
 ## 1.0.0 — Other people can run it
 
