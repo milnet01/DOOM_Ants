@@ -120,6 +120,8 @@ static sfxsound_t	sfx_snd[NUMSFX];
 static snd_handles_t	snd_handles;
 static int		mixer_freq = SAMPLERATE;	// device rate (from Mix_QuerySpec)
 static boolean		sound_ok = false;	// the SDL2_mixer device opened OK
+_Static_assert (NUM_CHANNELS <= SND_HANDLE_CHANNELS,
+		"every mixing slot needs a handle table entry");
 
 
 //
@@ -131,8 +133,9 @@ void I_SetChannels()
 {
   // At least DOOM's mixing-slot count of channels.
   // DOOM-0385: and at least snd_channels (1..32, clamped by M_LoadDefaults, which
-  // runs before this), or past eight sounds the mixer drops one silently and DOOM's
-  // own priority eviction in S_getChannel never gets to choose which.
+  // runs before this), or past NUM_CHANNELS sounds the mixer drops one silently and
+  // DOOM's own priority eviction in S_getChannel never gets to choose which.
+  // SND_HANDLE_CHANNELS (snd_handle.h) must cover whichever is larger.
   extern int numChannels;	// s_sound.c
   if (sound_ok)
     Mix_AllocateChannels(numChannels > NUM_CHANNELS ? numChannels : NUM_CHANNELS);
