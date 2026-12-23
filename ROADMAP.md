@@ -14431,7 +14431,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: review.
 
-- 📋 [DOOM-0783] **Full review 2 batch 29: duplication, dead code and simpler code in the Vulkan renderer and mesh builder (part 1/3).**
+- ✅ [DOOM-0783] **Full review 2 batch 29: duplication, dead code and simpler code in the Vulkan renderer and mesh builder (part 1/3).**
   Review type: Debt, Codebase.
   Batch 29 of 42. 24 findings. Refactors last: they move code the fixes touch.
     - r_vulkan.cpp:13367 — `ReadGpuTimers` holds three hand-kept lists of the same pass intervals: (MEDIUM)
@@ -14451,6 +14451,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     - Not listed above (10): r_vulkan.cpp:6779, r_vulkan.cpp:10022, r_vulkan.cpp:10080, r_vulkan.cpp:8694, r_vulkan.cpp:8983, r_vulkan.cpp:8741, r_vulkan.cpp:9140, r_vulkan.cpp:7880, r_vulkan.cpp:10987, r_vulkan.cpp:11185
   Prove each fix: a test that fails before and passes after (a refactor or comment fix: make and make test stay green).
   Re-verify each finding against current source before fixing; details in docs/private/full-review-2026-12-17/findings.jsonl (batch 29, local only).
+  Release note (2026-12-23): no CHANGELOG entry; the batch only
+  reorganises code and corrects comments, so a player sees no change.
+  Commits fe6db0a, e75d6b9, bbf6437, 822d42c, 5934c0e. Gate: build and
+  make test pass, 8 of 8 old and new captures match, no Vulkan
+  validation lines, Windows syntax check passes.
   **Layman:** Copies of the same code in the Vulkan renderer and mesh builder that can drift apart, code nothing uses, and code that could be simpler, so the Vulkan renderer and mesh builder is easier to change safely.
   Kind: refactor.
   Source: review.
