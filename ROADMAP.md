@@ -15195,6 +15195,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   1997 rules and the others the fixed ones, so their games could stop
   matching. By reading only. If real: choose the rules once at the start of
   the game, the same on every machine.
+  Confirmed by reading 2026-12-23: the setup packet never says that a machine records, so a lone
+  recorder keeps id's 1997 rules while the others do not. Remedy: player 1's -record travels in a
+  spare bit of the setup packet and every machine keeps the 1997 rules; without it, another
+  machine's -record is refused with a message. Written on b44-merge, proof run queued (cc-job d0834).
   **Layman:** In a network game, one player recording a demo might make the players' games stop matching each other.
   Kind: fix.
   Source: found while closing DOOM-0799, 2026-12-23.
