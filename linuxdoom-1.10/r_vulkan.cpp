@@ -41,6 +41,7 @@
 #include <algorithm>   // std::equal (DOOM-0289's clearance-moved compare)
 #include <sys/stat.h>  // stat() for DOOM-0632's stale-PNG check; mkdir() for DOOM-0294's screenshots
 #include <memory>      // std::unique_ptr (DOOM-0273's per-tile mask)
+#include <initializer_list>
 #include <map>         // DOOM-0011 L3: emitter -> (lattice cell, room) clustering for the fog lights
 #include <vector>
 #include <string>
@@ -878,8 +879,10 @@ struct VulkanState
     VkBuffer                 hdCtrlBuf   = VK_NULL_HANDLE;
     VkDeviceMemory           hdCtrlMem   = VK_NULL_HANDLE;
     bool                     hdBuilt     = false;   // per-level guard; reset on map change
-    int                      hdGrungeIdx = -1;      // DOOM-0179: world-grime overlay slot in
-                                                    // the hdTex[] array (-1 = none loaded)
+    int                      hdGrungeIdx = -1;      // DOOM-0179: slot in hdTex[] of the grunge
+                                                    // texture (overlays/grunge.png), which the
+                                                    // log and the shaders call the grime
+                                                    // overlay (-1 = none loaded)
     int                      hdDirtIdx = -1;        // DOOM-0181: world-space dirt colour texture
                                                     // slot in hdTex[] (-1 = none loaded)
     int                      hdMaxImages = 1;       // DOOM-0410: kHdMaxImages clamped to the device
@@ -1114,8 +1117,8 @@ struct VulkanState
     VkDeviceMemory        skyVisMemory = VK_NULL_HANDLE;
     VkImageView           skyVisView   = VK_NULL_HANDLE;
     std::vector<float>    seepVis;
-    bool                  skyVisStale  = false;   // the map changed; bake before next use
-    bool                  skyVisDirty  = false;   // baked; copy it when next traced
+    bool                  skyVisNeedsBake  = false;   // the map changed; bake before next use
+    bool                  skyVisNeedsCopy  = false;   // baked; copy it when next traced
     VkBuffer              seepUbo      = VK_NULL_HANDLE;
     VkDeviceMemory        seepUboMem   = VK_NULL_HANDLE;
     void*                 seepUboMapped = nullptr;
@@ -2263,11 +2266,14 @@ void CreateCommandsAndSync()
     fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     Check(vkCreateFence(g.device, &fci, nullptr, &g.inFlight), "vkCreateFence");
+}
 
-    // DOOM-0090: timestamp query pool for the opt-in per-pass GPU profiler. Needs a
-    // non-zero timestampPeriod (the device can convert ticks to ns) and a queue that
-    // can write timestamps (timestampValidBits != 0); otherwise leave it null and the
-    // profiler stays a no-op. kGpuTimerSlots slots, so the reset and read stay simple.
+// DOOM-0090: timestamp query pool for the opt-in per-pass GPU profiler. Needs a
+// non-zero timestampPeriod (the device can convert ticks to ns) and a queue that
+// can write timestamps (timestampValidBits != 0); otherwise leave it null and the
+// profiler stays a no-op. kGpuTimerSlots slots, so the reset and read stay simple.
+void CreateGpuTimerPool()
+{
     VkPhysicalDeviceProperties pdp = {};
     vkGetPhysicalDeviceProperties(g.phys, &pdp);
     g.timestampPeriod = pdp.limits.timestampPeriod;
@@ -3276,6 +3282,46 @@ static void ParkInGeneral(VkCommandBuffer cb, VkImage image,
     ParkInGeneral(cb, one, dstAccess, dstStages);
 }
 
+// INV-6 verify accumulator (build step 4d): a fixed-size rgba32f storage image
+// (compute binding 2) + a host-visible readback buffer. Created once; mode 5
+// (RB_RtVerify) sums radiance into it and copies it here for the CPU rel-MSE
+// check. binding 2 is statically referenced by the shader, so it must hold a
+// valid view even for the display dispatches that never touch it — written now.
+static void CreateVerifyAccumulator()
+{
+    CreateImage({ kVerifyW, kVerifyH, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
+                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                | VK_IMAGE_USAGE_TRANSFER_DST_BIT,   // DST for the clear
+                VK_IMAGE_ASPECT_COLOR_BIT, "accum", &g.rtAccum, &g.rtAccumMem, &g.rtAccumView);
+
+    // Park it in GENERAL once. The descriptor (binding 2) advertises GENERAL and the
+    // shader statically references it, so even the display dispatches that never read
+    // it expect the layout to match — transition now, then it stays GENERAL for life.
+    {
+        VkCommandBuffer cb = BeginOneTime();
+        ParkInGeneral(cb, g.rtAccum, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        EndOneTime(cb);
+    }
+
+    CreateRtBuffer((VkDeviceSize)kVerifyW * kVerifyH * 4 * sizeof(float),
+                   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                   &g.rtReadback, &g.rtReadbackMem);
+
+    VkDescriptorImageInfo accInfo = {};
+    accInfo.imageView   = g.rtAccumView;
+    accInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    VkWriteDescriptorSet accWrite = {};
+    accWrite.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    accWrite.dstSet          = g.rtDs;
+    accWrite.dstBinding      = 2;
+    accWrite.descriptorCount = 1;
+    accWrite.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    accWrite.pImageInfo      = &accInfo;
+    vkUpdateDescriptorSets(g.device, 1, &accWrite, 0, nullptr);
+}
+
 // Build the once-per-run compute pipeline: four descriptor sets (listed below), a
 // kRtPushBytes push-constant range, and the pathtrace.comp megakernel. RT-only;
 // never called without it.
@@ -3347,42 +3393,7 @@ void CreateRtComputePipeline()
     g.rtModule = MakeShader(pathtrace_comp_spv, pathtrace_comp_spv_len);
     RtPipelineForMode(6u);
 
-    // INV-6 verify accumulator (build step 4d): a fixed-size rgba32f storage image
-    // (compute binding 2) + a host-visible readback buffer. Created once; mode 5
-    // (RB_RtVerify) sums radiance into it and copies it here for the CPU rel-MSE
-    // check. binding 2 is statically referenced by the shader, so it must hold a
-    // valid view even for the display dispatches that never touch it — written now.
-    CreateImage({ kVerifyW, kVerifyH, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
-                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-                | VK_IMAGE_USAGE_TRANSFER_DST_BIT,   // DST for the clear
-                VK_IMAGE_ASPECT_COLOR_BIT, "accum", &g.rtAccum, &g.rtAccumMem, &g.rtAccumView);
-
-    // Park it in GENERAL once. The descriptor (binding 2) advertises GENERAL and the
-    // shader statically references it, so even the display dispatches that never read
-    // it expect the layout to match — transition now, then it stays GENERAL for life.
-    {
-        VkCommandBuffer cb = BeginOneTime();
-        ParkInGeneral(cb, g.rtAccum, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
-                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-        EndOneTime(cb);
-    }
-
-    CreateRtBuffer((VkDeviceSize)kVerifyW * kVerifyH * 4 * sizeof(float),
-                   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                   &g.rtReadback, &g.rtReadbackMem);
-
-    VkDescriptorImageInfo accInfo = {};
-    accInfo.imageView   = g.rtAccumView;
-    accInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    VkWriteDescriptorSet accWrite = {};
-    accWrite.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    accWrite.dstSet          = g.rtDs;
-    accWrite.dstBinding      = 2;
-    accWrite.descriptorCount = 1;
-    accWrite.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    accWrite.pImageInfo      = &accInfo;
-    vkUpdateDescriptorSets(g.device, 1, &accWrite, 0, nullptr);
+    CreateVerifyAccumulator();
 }
 
 // Build the once-per-run GI bake pipeline (DOOM-0009 build step 4b-ii). Like the
@@ -4326,8 +4337,8 @@ void UploadSeepField(rb_seep_t* f)
     RecreateSeepImages();
     // DOOM-0651: 1 until BuildSkyVis has run, which leaves the fog as it was before.
     g.seepVis.assign((size_t)w * h, 1.0f);
-    g.skyVisStale = haveField;
-    g.skyVisDirty = false;
+    g.skyVisNeedsBake = haveField;
+    g.skyVisNeedsCopy = false;
 
     // The transform is per-level runtime data, so it can be neither a compile-time
     // const nor a push lane (that block is full -- INV-5). 32 bytes, created once.
@@ -4440,14 +4451,14 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     // DOOM-0651: only the room-light-off fog reads the visibility, so only it pays for the
     // bake; with the room light on, a settled door costs what it did. The new answer snaps
     // rather than eases, as the clearance does: a door opening lets the light in at once.
-    if (g.skyVisStale && RoomLightOff())
+    if (g.skyVisNeedsBake && RoomLightOff())
     {
-        g.skyVisStale = false;
+        g.skyVisNeedsBake = false;
         BuildSkyVis();
     }
-    if (g.skyVisDirty && g.skyVisImage)
+    if (g.skyVisNeedsCopy && g.skyVisImage)
     {
-        g.skyVisDirty = false;
+        g.skyVisNeedsCopy = false;
         const size_t n   = (size_t)g.seepW * g.seepH;
         uint16_t*    dst = (uint16_t*)g.seepStagingMapped + n * kSeepChannels;
         for (size_t i = 0; i < n; i++)
@@ -5692,10 +5703,12 @@ void RepointSceneTargetDescriptors()
     VkWriteDescriptorSet blw[4] = {};
     for (uint32_t p = 0; p < 2; p++)
     {
-        blw[2 * p]     = bw[0];
-        blw[2 * p].dstSet     = g.bloomBlurDs[p];
-        blw[2 * p].dstBinding = 0;
-        blw[2 * p].pImageInfo = &blri[p];
+        blw[2 * p].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        blw[2 * p].dstSet          = g.bloomBlurDs[p];
+        blw[2 * p].dstBinding      = 0;
+        blw[2 * p].descriptorCount = 1;
+        blw[2 * p].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        blw[2 * p].pImageInfo      = &blri[p];
         blw[2 * p + 1] = blw[2 * p];
         blw[2 * p + 1].dstBinding     = 1;
         blw[2 * p + 1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -7553,6 +7566,9 @@ struct HdPackFile
     rb_hdpack_t index = {};
     bool        readFailed = false, failRead = false;
     rb_hdpack_reader_t reader = {};   // one load's unpack buffers and file position (DOOM-0769)
+    HdPackFile() = default;
+    HdPackFile(const HdPackFile&) = delete;   // a copy would close the file twice
+    HdPackFile& operator=(const HdPackFile&) = delete;
     ~HdPackFile() { if (f) fclose(f); RB_HdPackFree(&index); RB_HdPackReaderFree(&reader); }
 };
 
@@ -8534,6 +8550,7 @@ extern "C" int RB_Vulkan_Init(void)
     CreateCommandsAndSync();   // command pool up front: the one-time layout transitions in
                                // CreateSceneTarget (DOOM-0170 L2b SSAO image park) and
                                // CreateShadowResources (BeginOneTime) both need it
+    CreateGpuTimerPool();
     CreateSceneTarget();       // DOOM-0170 L2a off-screen colour (before its framebuffer)
     CreateFramebuffers();
     CreateDescriptors();       // set layout + sampler (needed by the pipeline layout)
@@ -10294,7 +10311,7 @@ void BuildSkyVis()
         tested++;
         if (g.seepVis[c] == 0.0f) blind++;
     }
-    g.skyVisDirty = true;
+    g.skyVisNeedsCopy = true;
     // `blind` is the cheap proof: roofed air the flood reached that sees no outdoor air.
     // Zero on a map with corridors means the sight test is passing everything.
     printf("RB_Vulkan: DOOM-0651 fog sky view — %d seeped cells tested, %d see no outdoor air "
@@ -10342,7 +10359,7 @@ static void FogLightBakeEndFrame()
 // bins them. It needs the seep field (which owns the grid and its per-cell geometry) and
 // the static emitter set. Without them it uploads an empty grid and returns false; the
 // shader's reach == 0 test then skips every slot, so the fog is exactly its pre-L3 self.
-// Otherwise it marks the DOOM-0651 sky-visibility map stale (g.skyVisStale), so
+// Otherwise it marks the DOOM-0651 sky-visibility map stale (g.skyVisNeedsBake), so
 // RecordSeepRefresh rebakes that on the same triggers.
 static bool FogLightBakeBegin()
 {
@@ -10357,7 +10374,7 @@ static bool FogLightBakeBegin()
         return false;
     }
 
-    g.skyVisStale = true;   // DOOM-0651: same triggers; RecordSeepRefresh bakes it
+    g.skyVisNeedsBake = true;   // DOOM-0651: same triggers; RecordSeepRefresh bakes it
 
     const double t0 = CpuNowMs();
     b.lights = ClusterStaticFogLights((int)g.staticWgt.size());
@@ -11383,6 +11400,44 @@ void BuildProbes()
     RunGiBake();
 }
 
+// Floods this level's outdoor-proximity seep field, prints its cell counts and uploads it.
+static void BuildSeepFieldForLevel()
+{
+    double     t0 = CpuNowMs();
+    rb_seep_t* sf = RB_BuildSeepField(nullptr);
+    double     ms = CpuNowMs() - t0;
+    // The cell split is the cheap proof the fill did what it claims: some cells
+    // outdoors, some graded, some unreachable. All-outdoor or all-unreachable
+    // means the portal graph is wrong, and neither shows up as a crash.
+    // Counted BEFORE the upload, which takes ownership of `sf` (DOOM-0289).
+    int nOut = 0, nSeep = 0, nOff = 0, nNoSun = 0, nSkyNoSun = 0;
+    for (int c = 0; c < sf->w * sf->h; c++)
+    {
+        (sf->d[c] <= 0.0f) ? nOut++ : (sf->d[c] >= RB_SEEP_DMAX ? nOff++ : nSeep++);
+        // DOOM-0289: the clearance's own falsifiable counts. An empty interval means
+        // the sun never reaches this cell. The plain total is a WEAK detector -- it
+        // only flips when an interval empties, so an open cell whose lit band merely
+        // shrinks still reads the same, and the total sits unmoved across sun
+        // elevations from 12 to 85 degrees. The OPEN-SKY subset is the sharp one:
+        // raise the sun toward vertical and it must fall to zero, because no wall can
+        // shadow a ray that leaves almost straight up.
+        if (sf->zLo[c] > sf->zHi[c])
+        {
+            nNoSun++;
+            if (sf->sky[c] > 0.5f) nSkyNoSun++;
+        }
+    }
+    printf("RB_Vulkan: DOOM-0011 seep field %dx%d cells at %.0f units, "
+           "%d outdoor / %d seeped / %d sealed, %d no-sun (%d of them open-sky) "
+           "(fill %.1f ms).\n",
+           sf->w, sf->h, sf->cell, nOut, nSeep, nOff, nNoSun, nSkyNoSun, ms);
+    fflush(stdout);
+    // DOOM-0289: UploadSeepField now OWNS the field -- it retains the geometry cache
+    // the clearance-only rebuild marches over. There is deliberately no
+    // RB_FreeSeepField here; doing so would be a use-after-free on the next lift.
+    UploadSeepField(sf);
+}
+
 extern "C" void RB_Vulkan_BuildLevel(void)
 {
     // Convert the freshly-loaded map to a 3D triangle mesh (r_mesh.c), upload it to
@@ -11432,41 +11487,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     // mid-play by RecordSeepRefresh, DOOM-0281); the device is already drained above, so
     // replacing the image the last frame sampled is safe here.
     if (g.rtEnabled)
-    {
-        double     t0 = CpuNowMs();
-        rb_seep_t* sf = RB_BuildSeepField(nullptr);
-        double     ms = CpuNowMs() - t0;
-        // The cell split is the cheap proof the fill did what it claims: some cells
-        // outdoors, some graded, some unreachable. All-outdoor or all-unreachable
-        // means the portal graph is wrong, and neither shows up as a crash.
-        // Counted BEFORE the upload, which takes ownership of `sf` (DOOM-0289).
-        int nOut = 0, nSeep = 0, nOff = 0, nNoSun = 0, nSkyNoSun = 0;
-        for (int c = 0; c < sf->w * sf->h; c++)
-        {
-            (sf->d[c] <= 0.0f) ? nOut++ : (sf->d[c] >= RB_SEEP_DMAX ? nOff++ : nSeep++);
-            // DOOM-0289: the clearance's own falsifiable counts. An empty interval means
-            // the sun never reaches this cell. The plain total is a WEAK detector -- it
-            // only flips when an interval empties, so an open cell whose lit band merely
-            // shrinks still reads the same, and the total sits unmoved across sun
-            // elevations from 12 to 85 degrees. The OPEN-SKY subset is the sharp one:
-            // raise the sun toward vertical and it must fall to zero, because no wall can
-            // shadow a ray that leaves almost straight up.
-            if (sf->zLo[c] > sf->zHi[c])
-            {
-                nNoSun++;
-                if (sf->sky[c] > 0.5f) nSkyNoSun++;
-            }
-        }
-        printf("RB_Vulkan: DOOM-0011 seep field %dx%d cells at %.0f units, "
-               "%d outdoor / %d seeped / %d sealed, %d no-sun (%d of them open-sky) "
-               "(fill %.1f ms).\n",
-               sf->w, sf->h, sf->cell, nOut, nSeep, nOff, nNoSun, nSkyNoSun, ms);
-        fflush(stdout);
-        // DOOM-0289: UploadSeepField now OWNS the field -- it retains the geometry cache
-        // the clearance-only rebuild marches over. There is deliberately no
-        // RB_FreeSeepField here; doing so would be a use-after-free on the next lift.
-        UploadSeepField(sf);
-    }
+        BuildSeepFieldForLevel();
 
     // (Re)create the vertex buffer sized to this level's mesh. DOOM-0074: one copy per
     // in-flight slot (the build-ahead re-height writes the next frame's slot).
@@ -14298,6 +14319,15 @@ static void FinishShotVerify()
     exit(ok ? 0 : 1);
 }
 
+// Whether everything a traced frame reads exists: the RT device and pipeline, the level's
+// geometry and acceleration structures, the materials, and a camera.
+static bool RtSceneReady()
+{
+    return g.rtEnabled && g.tlas != VK_NULL_HANDLE
+        && g.rtModule != VK_NULL_HANDLE && g.haveCamera
+        && g.vbuf != VK_NULL_HANDLE && g.atlasReady;
+}
+
 // INV-6 self-test (DOOM-0009 build step 4d). The first in-level present with the
 // full RT scene ready runs the rel-MSE + white-furnace proof against the current
 // camera, prints PASS/FAIL, and exits — a headless gate, never the display path.
@@ -14309,9 +14339,7 @@ static void RunRtVerifyGate()
         rb_rtverify = M_CheckParm("-rtverify") ? 1 : 0;
     if (rb_rtverify == 1)
     {
-        if (g.rtEnabled && g.tlas != VK_NULL_HANDLE &&
-            g.rtModule != VK_NULL_HANDLE && g.haveCamera &&
-            g.vbuf != VK_NULL_HANDLE && g.atlasReady)
+        if (RtSceneReady())
         {
             rb_rtverify = 0;
             // DOOM-0376: the verdict is the exit status, so -rtverify works as a
@@ -14321,6 +14349,7 @@ static void RunRtVerifyGate()
         }
         // DOOM-0747: a scene that never becomes ready would spin forever. Give up
         // as -shotverify does, naming what is missing; 2 keeps it apart from FAIL.
+        // Never reset, unlike ArmShotVerify's count: the first ready present exits above.
         static int stalledPresents = 0;
         if (++stalledPresents > kShotGiveUp)
         {
@@ -14412,9 +14441,7 @@ extern "C" void RB_Vulkan_Present(void)
     // Whether this frame draws the path-traced view (vs the raster/Solid path). Computed
     // before the fence so the CPU build can run ahead in steady-state raster. Same gate
     // as the record path below (INV-10: the raster path stays byte-for-byte unaffected).
-    const bool rtActive = rb_rtdebug && g.rtEnabled && g.tlas != VK_NULL_HANDLE
-                       && g.rtModule != VK_NULL_HANDLE && g.haveCamera
-                       && g.vbuf != VK_NULL_HANDLE && g.atlasReady;
+    const bool rtActive = rb_rtdebug && RtSceneReady();
 
     // A render-mode toggle (~ key) means the previous frame's GPU used resources this
     // frame's mode treats as single-copy (the RT structures, or the raster targets).
@@ -14685,136 +14712,103 @@ extern "C" void RB_Vulkan_LedgerFacts(rl_facts_t* f)
     f->refresh_hz = g.refreshHz;
 }
 
-extern "C" void RB_Vulkan_Shutdown(void)
+// RB_Vulkan_Shutdown's groups. Shutdown has already drained the device, if one was
+// made. Most handles are left stale: Shutdown resets the whole state at its end.
+
+// Path-tracer compute resources (DOOM-0009 build step 2c). RT-only.
+static void DestroyRtResources()
 {
-    if (g.levelMesh)
-    {
-        RB_FreeMesh(g.levelMesh);
-        g.levelMesh = nullptr;
-    }
+    DestroyRtTargets();
+    // DOOM-0129: free every per-mode megakernel variant + the shared module.
+    for (uint32_t m = 0; m < std::size(g.rtPipeline); m++)
+        if (g.rtPipeline[m]) vkDestroyPipeline(g.device, g.rtPipeline[m], nullptr);
+    if (g.rtModule)     vkDestroyShaderModule(g.device, g.rtModule, nullptr);
+    if (g.rtPipeLayout) vkDestroyPipelineLayout(g.device, g.rtPipeLayout, nullptr);
+    if (g.rtDsPool)     vkDestroyDescriptorPool(g.device, g.rtDsPool, nullptr);
+    if (g.rtDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.rtDsLayout, nullptr);
+    // DOOM-0011 L1d seep field + its transform UBO.
+    if (g.fogNoiseView)   vkDestroyImageView(g.device, g.fogNoiseView, nullptr);
+    if (g.fogNoiseImage)  vkDestroyImage(g.device, g.fogNoiseImage, nullptr);
+    if (g.fogNoiseMemory) vkFreeMemory(g.device, g.fogNoiseMemory, nullptr);
+    if (g.seepView)     vkDestroyImageView(g.device, g.seepView, nullptr);
+    if (g.seepImage)    vkDestroyImage(g.device, g.seepImage, nullptr);
+    if (g.seepMemory)   vkFreeMemory(g.device, g.seepMemory, nullptr);
+    if (g.skyVisView)   vkDestroyImageView(g.device, g.skyVisView, nullptr);   // DOOM-0651
+    if (g.skyVisImage)  vkDestroyImage(g.device, g.skyVisImage, nullptr);
+    if (g.skyVisMemory) vkFreeMemory(g.device, g.skyVisMemory, nullptr);
+    if (g.seepUbo)      vkDestroyBuffer(g.device, g.seepUbo, nullptr);
+    if (g.seepUboMem)   vkFreeMemory(g.device, g.seepUboMem, nullptr);
+    if (g.neeBuf)       vkDestroyBuffer(g.device, g.neeBuf, nullptr);   // DOOM-0653
+    if (g.neeMem)       vkFreeMemory(g.device, g.neeMem, nullptr);
+    if (g.seepStaging)    vkDestroyBuffer(g.device, g.seepStaging, nullptr);   // DOOM-0281
+    if (g.seepStagingMem) vkFreeMemory(g.device, g.seepStagingMem, nullptr);
+    // DOOM-0011 L3: the per-cell torch list. Persistently mapped, so it unmaps here
+    // beside the buffer rather than at the end of each bake.
+    if (g.fogLightMapped) vkUnmapMemory(g.device, g.fogLightMem);
+    if (g.fogLightBuf)    vkDestroyBuffer(g.device, g.fogLightBuf, nullptr);
+    if (g.fogLightMem)    vkFreeMemory(g.device, g.fogLightMem, nullptr);
+    // DOOM-0289: the retained CPU-side field, which owns the per-cell geometry cache
+    // the clearance-only rebuild marches over. It has no GPU lifetime of its own, so
+    // it goes here beside the image it feeds.
+    RB_FreeSeepField(g.seepField);
+    g.seepField = nullptr;
+    CancelFogLightBake();                // DOOM-0359: a sliced bake read that field
+    // INV-6 verify accumulator + readback (step 4d).
+    if (g.rtAccumView)  vkDestroyImageView(g.device, g.rtAccumView, nullptr);
+    if (g.rtAccum)      vkDestroyImage(g.device, g.rtAccum, nullptr);
+    if (g.rtAccumMem)   vkFreeMemory(g.device, g.rtAccumMem, nullptr);
+    if (g.rtReadback)   vkDestroyBuffer(g.device, g.rtReadback, nullptr);
+    if (g.rtReadbackMem) vkFreeMemory(g.device, g.rtReadbackMem, nullptr);
+    if (g.shotBuf)      vkDestroyBuffer(g.device, g.shotBuf, nullptr);   // DOOM-0202
+    if (g.shotBufMem)   vkFreeMemory(g.device, g.shotBufMem, nullptr);
+    // GI bake pipeline (step 4b-ii).
+    if (g.bakePipeline)   vkDestroyPipeline(g.device, g.bakePipeline, nullptr);
+    if (g.bakePipeLayout) vkDestroyPipelineLayout(g.device, g.bakePipeLayout, nullptr);
+    if (g.bakeDsPool)     vkDestroyDescriptorPool(g.device, g.bakeDsPool, nullptr);
+    if (g.bakeDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bakeDsLayout, nullptr);
+    // SVGF denoiser pipelines (step 6); its images are freed by DestroyRtTargets.
+    if (g.svgfTemporal)   vkDestroyPipeline(g.device, g.svgfTemporal, nullptr);
+    if (g.svgfAtrous)     vkDestroyPipeline(g.device, g.svgfAtrous, nullptr);
+    if (g.svgfAtrousTile) vkDestroyPipeline(g.device, g.svgfAtrousTile, nullptr);
+    if (g.svgfComposite)  vkDestroyPipeline(g.device, g.svgfComposite, nullptr);
+    // DOOM-0345 R1 — the BLOOM_SPLIT composite variant and the pass it feeds. The two
+    // extra descriptor SETS ride svgfDsPool / rtTonemapDsPool below; the images
+    // (rtHdrImage) ride DestroyRtTargets.
+    if (g.svgfCompositeSplit) vkDestroyPipeline(g.device, g.svgfCompositeSplit, nullptr);
+    if (g.bloomExtractRtPipeline)   vkDestroyPipeline(g.device, g.bloomExtractRtPipeline, nullptr);
+    if (g.bloomExtractRtPipeLayout) vkDestroyPipelineLayout(g.device, g.bloomExtractRtPipeLayout, nullptr);
+    if (g.bloomExtractRtDsPool)     vkDestroyDescriptorPool(g.device, g.bloomExtractRtDsPool, nullptr);
+    if (g.bloomExtractRtDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bloomExtractRtDsLayout, nullptr);
+    if (g.rtTonemapPipeline)   vkDestroyPipeline(g.device, g.rtTonemapPipeline, nullptr);
+    if (g.rtTonemapPipeLayout) vkDestroyPipelineLayout(g.device, g.rtTonemapPipeLayout, nullptr);
+    if (g.rtTonemapDsPool)     vkDestroyDescriptorPool(g.device, g.rtTonemapDsPool, nullptr);
+    if (g.rtTonemapDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.rtTonemapDsLayout, nullptr);
+    if (g.svgfPipeLayout) vkDestroyPipelineLayout(g.device, g.svgfPipeLayout, nullptr);
+    if (g.labelPipeline)   vkDestroyPipeline(g.device, g.labelPipeline, nullptr);
+    if (g.labelPipeLayout) vkDestroyPipelineLayout(g.device, g.labelPipeLayout, nullptr);
+    if (g.svgfDsPool)     vkDestroyDescriptorPool(g.device, g.svgfDsPool, nullptr);
+    if (g.svgfDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.svgfDsLayout, nullptr);
+    // Temporal upscaler (step 6-d); its images are freed by DestroyRtTargets.
+    if (g.taauPipeline)   vkDestroyPipeline(g.device, g.taauPipeline, nullptr);
+    if (g.rcasPipeline)   vkDestroyPipeline(g.device, g.rcasPipeline, nullptr);
+    if (g.taauPipeLayout) vkDestroyPipelineLayout(g.device, g.taauPipeLayout, nullptr);
+    if (g.taauDsPool)     vkDestroyDescriptorPool(g.device, g.taauDsPool, nullptr);
+    if (g.taauDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.taauDsLayout, nullptr);
+    // Direct-lighting buffers (step 3b): per-level emitter list + WAD-global Le table.
+    if (g.emitBuf)      vkDestroyBuffer(g.device, g.emitBuf, nullptr);
+    if (g.emitMem)      vkFreeMemory(g.device, g.emitMem, nullptr);
+    if (g.emitSecBuf)   vkDestroyBuffer(g.device, g.emitSecBuf, nullptr);
+    if (g.emitSecMem)   vkFreeMemory(g.device, g.emitSecMem, nullptr);
+    if (g.matEmisBuf)   vkDestroyBuffer(g.device, g.matEmisBuf, nullptr);
+    if (g.matEmisMem)   vkFreeMemory(g.device, g.matEmisMem, nullptr);
+    // GI bake probes, the per-triangle subsector map (step 4), the DOOM-0119 REJECT-cull
+    // buffers and the DOOM-0170 L1b point-light slots: the set BuildProbes rebuilds.
+    DestroyProbeBuffers();
+}
 
-    if (!g.instance)
-        return;
-    if (g.device)
-        // Unchecked on purpose (DOOM-0412): I_Error runs I_ShutdownGraphics, which reaches
-        // here, so a Check() failing on a lost device would re-enter I_Error forever.
-        vkDeviceWaitIdle(g.device);
-    if (g.device) SvgfDumpFree();   // the -svgfdump readback buffer
-
-#ifdef DOOM_DEV
-    // DOOM-0294 dev screenshot readback. Outside the rtEnabled block below (DOOM-0390):
-    // it is created in Present whatever the GPU, so a DEV build on a non-RT GPU leaked
-    // it past vkDestroyDevice.
-    if (g.devShotBuf)    vkDestroyBuffer(g.device, g.devShotBuf, nullptr);
-    if (g.devShotBufMem) vkFreeMemory(g.device, g.devShotBufMem, nullptr);
-#endif
-
-    if (g.rtEnabled)        DestroyAccelerationStructures();
-    // Path-tracer compute resources (DOOM-0009 build step 2c).
-    if (g.rtEnabled)
-    {
-        DestroyRtTargets();
-        // DOOM-0129: free every per-mode megakernel variant + the shared module.
-        for (uint32_t m = 0; m < std::size(g.rtPipeline); m++)
-            if (g.rtPipeline[m]) vkDestroyPipeline(g.device, g.rtPipeline[m], nullptr);
-        if (g.rtModule)     vkDestroyShaderModule(g.device, g.rtModule, nullptr);
-        if (g.rtPipeLayout) vkDestroyPipelineLayout(g.device, g.rtPipeLayout, nullptr);
-        if (g.rtDsPool)     vkDestroyDescriptorPool(g.device, g.rtDsPool, nullptr);
-        if (g.rtDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.rtDsLayout, nullptr);
-        // DOOM-0011 L1d seep field + its transform UBO.
-        if (g.fogNoiseView)   vkDestroyImageView(g.device, g.fogNoiseView, nullptr);
-        if (g.fogNoiseImage)  vkDestroyImage(g.device, g.fogNoiseImage, nullptr);
-        if (g.fogNoiseMemory) vkFreeMemory(g.device, g.fogNoiseMemory, nullptr);
-        if (g.seepView)     vkDestroyImageView(g.device, g.seepView, nullptr);
-        if (g.seepImage)    vkDestroyImage(g.device, g.seepImage, nullptr);
-        if (g.seepMemory)   vkFreeMemory(g.device, g.seepMemory, nullptr);
-        if (g.skyVisView)   vkDestroyImageView(g.device, g.skyVisView, nullptr);   // DOOM-0651
-        if (g.skyVisImage)  vkDestroyImage(g.device, g.skyVisImage, nullptr);
-        if (g.skyVisMemory) vkFreeMemory(g.device, g.skyVisMemory, nullptr);
-        if (g.seepUbo)      vkDestroyBuffer(g.device, g.seepUbo, nullptr);
-        if (g.seepUboMem)   vkFreeMemory(g.device, g.seepUboMem, nullptr);
-        if (g.neeBuf)       vkDestroyBuffer(g.device, g.neeBuf, nullptr);   // DOOM-0653
-        if (g.neeMem)       vkFreeMemory(g.device, g.neeMem, nullptr);
-        if (g.seepStaging)    vkDestroyBuffer(g.device, g.seepStaging, nullptr);   // DOOM-0281
-        if (g.seepStagingMem) vkFreeMemory(g.device, g.seepStagingMem, nullptr);
-        // DOOM-0011 L3: the per-cell torch list. Persistently mapped, so it unmaps here
-        // beside the buffer rather than at the end of each bake.
-        if (g.fogLightMapped) vkUnmapMemory(g.device, g.fogLightMem);
-        if (g.fogLightBuf)    vkDestroyBuffer(g.device, g.fogLightBuf, nullptr);
-        if (g.fogLightMem)    vkFreeMemory(g.device, g.fogLightMem, nullptr);
-        // DOOM-0289: the retained CPU-side field, which owns the per-cell geometry cache
-        // the clearance-only rebuild marches over. It has no GPU lifetime of its own, so
-        // it goes here beside the image it feeds.
-        RB_FreeSeepField(g.seepField);
-        g.seepField = nullptr;
-        CancelFogLightBake();                // DOOM-0359: a sliced bake read that field
-        // INV-6 verify accumulator + readback (step 4d).
-        if (g.rtAccumView)  vkDestroyImageView(g.device, g.rtAccumView, nullptr);
-        if (g.rtAccum)      vkDestroyImage(g.device, g.rtAccum, nullptr);
-        if (g.rtAccumMem)   vkFreeMemory(g.device, g.rtAccumMem, nullptr);
-        if (g.rtReadback)   vkDestroyBuffer(g.device, g.rtReadback, nullptr);
-        if (g.rtReadbackMem) vkFreeMemory(g.device, g.rtReadbackMem, nullptr);
-        if (g.shotBuf)      vkDestroyBuffer(g.device, g.shotBuf, nullptr);   // DOOM-0202
-        if (g.shotBufMem)   vkFreeMemory(g.device, g.shotBufMem, nullptr);
-        // GI bake pipeline (step 4b-ii).
-        if (g.bakePipeline)   vkDestroyPipeline(g.device, g.bakePipeline, nullptr);
-        if (g.bakePipeLayout) vkDestroyPipelineLayout(g.device, g.bakePipeLayout, nullptr);
-        if (g.bakeDsPool)     vkDestroyDescriptorPool(g.device, g.bakeDsPool, nullptr);
-        if (g.bakeDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bakeDsLayout, nullptr);
-        // SVGF denoiser pipelines (step 6); its images are freed by DestroyRtTargets.
-        if (g.svgfTemporal)   vkDestroyPipeline(g.device, g.svgfTemporal, nullptr);
-        if (g.svgfAtrous)     vkDestroyPipeline(g.device, g.svgfAtrous, nullptr);
-        if (g.svgfAtrousTile) vkDestroyPipeline(g.device, g.svgfAtrousTile, nullptr);
-        if (g.svgfComposite)  vkDestroyPipeline(g.device, g.svgfComposite, nullptr);
-        // DOOM-0345 R1 — the BLOOM_SPLIT composite variant and the pass it feeds. The two
-        // extra descriptor SETS ride svgfDsPool / rtTonemapDsPool below; the images
-        // (rtHdrImage) ride DestroyRtTargets.
-        if (g.svgfCompositeSplit) vkDestroyPipeline(g.device, g.svgfCompositeSplit, nullptr);
-        if (g.bloomExtractRtPipeline)   vkDestroyPipeline(g.device, g.bloomExtractRtPipeline, nullptr);
-        if (g.bloomExtractRtPipeLayout) vkDestroyPipelineLayout(g.device, g.bloomExtractRtPipeLayout, nullptr);
-        if (g.bloomExtractRtDsPool)     vkDestroyDescriptorPool(g.device, g.bloomExtractRtDsPool, nullptr);
-        if (g.bloomExtractRtDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bloomExtractRtDsLayout, nullptr);
-        if (g.rtTonemapPipeline)   vkDestroyPipeline(g.device, g.rtTonemapPipeline, nullptr);
-        if (g.rtTonemapPipeLayout) vkDestroyPipelineLayout(g.device, g.rtTonemapPipeLayout, nullptr);
-        if (g.rtTonemapDsPool)     vkDestroyDescriptorPool(g.device, g.rtTonemapDsPool, nullptr);
-        if (g.rtTonemapDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.rtTonemapDsLayout, nullptr);
-        if (g.svgfPipeLayout) vkDestroyPipelineLayout(g.device, g.svgfPipeLayout, nullptr);
-        if (g.labelPipeline)   vkDestroyPipeline(g.device, g.labelPipeline, nullptr);
-        if (g.labelPipeLayout) vkDestroyPipelineLayout(g.device, g.labelPipeLayout, nullptr);
-        if (g.svgfDsPool)     vkDestroyDescriptorPool(g.device, g.svgfDsPool, nullptr);
-        if (g.svgfDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.svgfDsLayout, nullptr);
-        // Temporal upscaler (step 6-d); its images are freed by DestroyRtTargets.
-        if (g.taauPipeline)   vkDestroyPipeline(g.device, g.taauPipeline, nullptr);
-        if (g.rcasPipeline)   vkDestroyPipeline(g.device, g.rcasPipeline, nullptr);
-        if (g.taauPipeLayout) vkDestroyPipelineLayout(g.device, g.taauPipeLayout, nullptr);
-        if (g.taauDsPool)     vkDestroyDescriptorPool(g.device, g.taauDsPool, nullptr);
-        if (g.taauDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.taauDsLayout, nullptr);
-        // Direct-lighting buffers (step 3b): per-level emitter list + WAD-global Le table.
-        if (g.emitBuf)      vkDestroyBuffer(g.device, g.emitBuf, nullptr);
-        if (g.emitMem)      vkFreeMemory(g.device, g.emitMem, nullptr);
-        if (g.emitSecBuf)   vkDestroyBuffer(g.device, g.emitSecBuf, nullptr);
-        if (g.emitSecMem)   vkFreeMemory(g.device, g.emitSecMem, nullptr);
-        if (g.matEmisBuf)   vkDestroyBuffer(g.device, g.matEmisBuf, nullptr);
-        if (g.matEmisMem)   vkFreeMemory(g.device, g.matEmisMem, nullptr);
-        // GI bake probes, the per-triangle subsector map (step 4), the DOOM-0119 REJECT-cull
-        // buffers and the DOOM-0170 L1b point-light slots: the set BuildProbes rebuilds.
-        DestroyProbeBuffers();
-    }
-    // DOOM-0074: free every in-flight slot of the double-buffered vertex/sprite buffers.
-    for (uint32_t s = 0; s < VulkanState::kFramesInFlight; s++)
-    {
-        if (g.vbufMappedSlot[s])    vkUnmapMemory(g.device, g.vbufMemSlot[s]);
-        if (g.vbufSlot[s])          vkDestroyBuffer(g.device, g.vbufSlot[s], nullptr);
-        if (g.vbufMemSlot[s])       vkFreeMemory(g.device, g.vbufMemSlot[s], nullptr);
-        if (g.spriteVbufSlot[s])    vkDestroyBuffer(g.device, g.spriteVbufSlot[s], nullptr);
-        if (g.spriteVbufMemSlot[s]) vkFreeMemory(g.device, g.spriteVbufMemSlot[s], nullptr);
-    }
-    // DOOM-0177: the level's sky backdrop mesh (DOOM-0141). BuildLevel frees it on a
-    // rebuild, but nothing else did, so a tier switch leaked it past vkDestroyDevice.
-    if (g.skyMeshBuf)   vkDestroyBuffer(g.device, g.skyMeshBuf, nullptr);
-    if (g.skyMeshMem)   vkFreeMemory(g.device, g.skyMeshMem, nullptr);
-
-    // Material + palette resources.
+// Materials, palette and the main descriptor set.
+static void DestroyMaterialResources()
+{
     if (g.dsPool)      vkDestroyDescriptorPool(g.device, g.dsPool, nullptr);
     if (g.dsLayout)    vkDestroyDescriptorSetLayout(g.device, g.dsLayout, nullptr);
     if (g.texSampler)  vkDestroySampler(g.device, g.texSampler, nullptr);
@@ -14832,14 +14826,11 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.palView)     vkDestroyImageView(g.device, g.palView, nullptr);
     if (g.palImage)    vkDestroyImage(g.device, g.palImage, nullptr);
     if (g.palMemory)   vkFreeMemory(g.device, g.palMemory, nullptr);
+}
 
-    // 2D HUD/menu overlay resources.
-    if (g.overlayView)       vkDestroyImageView(g.device, g.overlayView, nullptr);
-    if (g.overlayImage)      vkDestroyImage(g.device, g.overlayImage, nullptr);
-    if (g.overlayMemory)     vkFreeMemory(g.device, g.overlayMemory, nullptr);
-    if (g.overlayStaging)    vkDestroyBuffer(g.device, g.overlayStaging, nullptr);
-    if (g.overlayStagingMem) vkFreeMemory(g.device, g.overlayStagingMem, nullptr);
-
+// The menu's text, cursor and logo.
+static void DestroyMenuTextResources()
+{
     // DOOM-0206 (L1b) menu-text resources. Descriptor set rides its pool.
     if (g.textPipeline)       vkDestroyPipeline(g.device, g.textPipeline, nullptr);
     if (g.textPipelineLayout) vkDestroyPipelineLayout(g.device, g.textPipelineLayout, nullptr);
@@ -14864,9 +14855,12 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.logoView)           vkDestroyImageView(g.device, g.logoView, nullptr);
     if (g.logoImage)          vkDestroyImage(g.device, g.logoImage, nullptr);
     if (g.logoMemory)         vkFreeMemory(g.device, g.logoMemory, nullptr);
-    mt_reset();   // DOOM-0211: the menu queue's font, flags and display size describe a live presenter
+}
 
-    DestroyFramebufferResources();   // framebuffers, depth, swapchain image views
+// The pipelines, render passes and fixed-size targets of the raster view and of the passes
+// drawn over either view. The window-sized targets go in DestroyFramebufferResources.
+static void DestroyViewPasses()
+{
     if (g.pipeline)       vkDestroyPipeline(g.device, g.pipeline, nullptr);
     if (g.noSpecPipeline)   vkDestroyPipeline(g.device, g.noSpecPipeline, nullptr);
     if (g.hdNoSpecPipeline) vkDestroyPipeline(g.device, g.hdNoSpecPipeline, nullptr);
@@ -14895,7 +14889,7 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.wipeColMem)     vkFreeMemory(g.device, g.wipeColMem, nullptr);
     if (g.pipelineLayout) vkDestroyPipelineLayout(g.device, g.pipelineLayout, nullptr);
     // DOOM-0170 L2a composite objects (size-independent; the scene image/fb are freed by
-    // DestroyFramebufferResources above).
+    // DestroyFramebufferResources).
     if (g.compositePipeline)   vkDestroyPipeline(g.device, g.compositePipeline, nullptr);
     if (g.compositePipeLayout) vkDestroyPipelineLayout(g.device, g.compositePipeLayout, nullptr);
     if (g.compositeDsPool)     vkDestroyDescriptorPool(g.device, g.compositeDsPool, nullptr);
@@ -14933,6 +14927,62 @@ extern "C" void RB_Vulkan_Shutdown(void)
     if (g.rtOverlayPass)  vkDestroyRenderPass(g.device, g.rtOverlayPass, nullptr);
     if (g.wipePass)       vkDestroyRenderPass(g.device, g.wipePass, nullptr);
     if (g.renderPass)     vkDestroyRenderPass(g.device, g.renderPass, nullptr);
+}
+
+extern "C" void RB_Vulkan_Shutdown(void)
+{
+    if (g.levelMesh)
+    {
+        RB_FreeMesh(g.levelMesh);
+        g.levelMesh = nullptr;
+    }
+
+    if (!g.instance)
+        return;
+    if (g.device)
+        // Unchecked on purpose (DOOM-0412): I_Error runs I_ShutdownGraphics, which reaches
+        // here, so a Check() failing on a lost device would re-enter I_Error forever.
+        vkDeviceWaitIdle(g.device);
+    if (g.device) SvgfDumpFree();   // the -svgfdump readback buffer
+
+#ifdef DOOM_DEV
+    // DOOM-0294 dev screenshot readback. Outside DestroyRtResources (DOOM-0390):
+    // it is created in Present whatever the GPU, so a DEV build on a non-RT GPU leaked
+    // it past vkDestroyDevice.
+    if (g.devShotBuf)    vkDestroyBuffer(g.device, g.devShotBuf, nullptr);
+    if (g.devShotBufMem) vkFreeMemory(g.device, g.devShotBufMem, nullptr);
+#endif
+
+    if (g.rtEnabled)        DestroyAccelerationStructures();
+    if (g.rtEnabled)        DestroyRtResources();
+    // DOOM-0074: free every in-flight slot of the double-buffered vertex/sprite buffers.
+    for (uint32_t s = 0; s < VulkanState::kFramesInFlight; s++)
+    {
+        if (g.vbufMappedSlot[s])    vkUnmapMemory(g.device, g.vbufMemSlot[s]);
+        if (g.vbufSlot[s])          vkDestroyBuffer(g.device, g.vbufSlot[s], nullptr);
+        if (g.vbufMemSlot[s])       vkFreeMemory(g.device, g.vbufMemSlot[s], nullptr);
+        if (g.spriteVbufSlot[s])    vkDestroyBuffer(g.device, g.spriteVbufSlot[s], nullptr);
+        if (g.spriteVbufMemSlot[s]) vkFreeMemory(g.device, g.spriteVbufMemSlot[s], nullptr);
+    }
+    // DOOM-0177: the level's sky backdrop mesh (DOOM-0141). BuildLevel frees it on a
+    // rebuild, but nothing else did, so a tier switch leaked it past vkDestroyDevice.
+    if (g.skyMeshBuf)   vkDestroyBuffer(g.device, g.skyMeshBuf, nullptr);
+    if (g.skyMeshMem)   vkFreeMemory(g.device, g.skyMeshMem, nullptr);
+
+    DestroyMaterialResources();
+
+    // 2D HUD/menu overlay resources.
+    if (g.overlayView)       vkDestroyImageView(g.device, g.overlayView, nullptr);
+    if (g.overlayImage)      vkDestroyImage(g.device, g.overlayImage, nullptr);
+    if (g.overlayMemory)     vkFreeMemory(g.device, g.overlayMemory, nullptr);
+    if (g.overlayStaging)    vkDestroyBuffer(g.device, g.overlayStaging, nullptr);
+    if (g.overlayStagingMem) vkFreeMemory(g.device, g.overlayStagingMem, nullptr);
+
+    DestroyMenuTextResources();
+    mt_reset();   // DOOM-0211: the menu queue's font, flags and display size describe a live presenter
+
+    DestroyFramebufferResources();   // framebuffers, depth, swapchain image views
+    DestroyViewPasses();
     if (g.inFlight)       vkDestroyFence(g.device, g.inFlight, nullptr);
     if (g.gpuTimerPool)   vkDestroyQueryPool(g.device, g.gpuTimerPool, nullptr);   // DOOM-0090
     for (VkSemaphore s : g.renderFinished)

@@ -29,6 +29,11 @@
 //     against FogLightBakeRows' kSoftR2 in r_vulkan.cpp. Both are written r * r and
 //     the scrape reads the first factor. A mismatch ranks the fog's torches by a
 //     different curve than the shader draws them with.
+//   - DOOM-0785: r_mesh.h's copies of pt_common.glsl's fog constants. RB_SEEP_FALLOFF
+//     against kSeepFalloff, and RB_SEEP_DMAX against dMax: both are written as a
+//     number times the falloff; the scrape reads that number and checks the second
+//     factor by name. A mismatch stops a sealed room reading as sealed. RB_SUN_DIR_X/Y/Z against kSunDir: a mismatch
+//     points the sun's shafts and their shadows in different directions.
 //   - DOOM-0273 INV-10: the members of the RT push block (pathtrace.comp's PC
 //     against r_vulkan.cpp's RtPushConstants) end misc6, misc7 on both sides, and
 //     ShadowUbo (mesh.frag) and ShadowUboData (r_vulkan.cpp) are lightVP, flags, hd,
@@ -45,6 +50,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -75,7 +81,7 @@ static bool assigned(const std::string& src, const char* name, double* out)
 }
 
 // The value of `#define <name> <value>`, which assigned() cannot read: a define
-// has no `=`, so its value is the token after the name.
+// has no `=`, so its value is the token after the name, past any opening bracket.
 static bool defined(const std::string& src, const char* name, double* out)
 {
     const std::string key(name);
@@ -86,11 +92,23 @@ static bool defined(const std::string& src, const char* name, double* out)
         if (src.compare(q, key.size(), key) != 0) continue;
         q += key.size();
         if (q < src.size() && isIdent(src[q])) continue;
+        while (q < src.size() && (src[q] == ' ' || src[q] == '\t' || src[q] == '(')) ++q;
         char* end = nullptr;
         *out = std::strtod(src.c_str() + q, &end);
         return end != src.c_str() + q;
     }
     return false;
+}
+
+// r_mesh.h's `#define <name>` holds the value `want`, which `from` in the shader gives.
+static void define_is(const std::string& src, const char* name, double want, const char* from)
+{
+    double v = 0.0;
+    const bool have = defined(src, name, &v);
+    char what[200];
+    std::snprintf(what, sizeof what, "r_mesh.h's %s equals pt_common.glsl's %s (%g vs %g)",
+                  name, from, v, want);
+    check(have && v == want, what);
 }
 
 static void same(const std::string& a, const char* aName,
@@ -255,6 +273,27 @@ int main()
     {
         const std::string ptc = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
         same(ptc, "kTorchSoftR2", vk, "kSoftR2");
+
+        // DOOM-0785: r_mesh.h's copies of the seep and sun constants.
+        const std::string mh = scrape_read_stripped(DOOM_TESTS_ROOT "/r_mesh.h");
+        double falloff = 0.0, dmaxFactor = 0.0, sun[3] = { 0.0, 0.0, 0.0 };
+        check(assigned(ptc, "kSeepFalloff", &falloff), "kSeepFalloff is still an assigned constant");
+        check(assigned(ptc, "dMax", &dmaxFactor), "dMax is still an assigned constant");
+        define_is(mh, "RB_SEEP_FALLOFF", falloff, "kSeepFalloff");
+        define_is(mh, "RB_SEEP_DMAX", dmaxFactor, "dMax, in falloffs,");
+        check(ptc.find("* kSeepFalloff;", ptc.find("float dMax")) < ptc.find(';', ptc.find("float dMax")),
+              "dMax is still a number times kSeepFalloff");
+        check(mh.find("* RB_SEEP_FALLOFF)", mh.find("define RB_SEEP_DMAX")) < mh.find('\n', mh.find("define RB_SEEP_DMAX")),
+              "RB_SEEP_DMAX is still a number times RB_SEEP_FALLOFF");
+        const char* const kVec = "normalize(vec3(";
+        const size_t at = ptc.find(kVec, ptc.find("kSunDir"));
+        check(at != std::string::npos
+              && std::sscanf(ptc.c_str() + at + std::strlen(kVec), "%lf, %lf, %lf",
+                             &sun[0], &sun[1], &sun[2]) == 3,
+              "kSunDir is still written normalize(vec3(x, y, z))");
+        define_is(mh, "RB_SUN_DIR_X", sun[0], "kSunDir.x");
+        define_is(mh, "RB_SUN_DIR_Y", sun[1], "kSunDir.y");
+        define_is(mh, "RB_SUN_DIR_Z", sun[2], "kSunDir.z");
     }
     // DOOM-0273 INV-10: the misc7 lane and the ShadowUbo flags, by member order.
     const auto glslPc = members(pt, "layout(push_constant) uniform PC");

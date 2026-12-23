@@ -810,55 +810,60 @@ static poly_t clip_poly(const poly_t* in, float ox, float oy,
     return out;
 }
 
-// Triangulate a carved cell as a fan at `height`, flats tiling on the fixed
-// 64x64 world grid (world-xy texel coords). up != 0 -> floor (normal +z, CCW
-// from above); else ceiling (normal -z, reversed winding).
+// One corner of a cap: `like` moved to point k of the cell. A flat tiles on the fixed 64x64
+// world grid (world-xy texel coords); sky keeps its unused zero UVs.
+static rb_vertex_t cap_corner(const poly_t* p, int k, rb_vertex_t like)
+{
+    like.x = p->x[k];
+    like.y = p->y[k];
+    if (like.flags & RB_MESH_FLAT)
+        RB_FlatUV(like.x, like.y, &like.u, &like.v);
+    return like;
+}
+
+// Triangulate a carved cell as a fan at `height`, through `push` (push_tri or sky_push_tri).
+// up != 0 -> floor (normal +z, CCW from above); else ceiling (normal -z, reversed winding).
+// Every corner copies `like`, less its position, its normal z and, on a flat, its UVs.
+static void emit_cap_fan(builder_t* bld, const poly_t* p, fixed_t height, int up, rb_vertex_t like,
+                         void (*push)(builder_t*, rb_vertex_t, rb_vertex_t, rb_vertex_t))
+{
+    rb_vertex_t pivot;
+    int k;
+    if (p->n < 3) return;
+    like.z  = height / (float)FRACUNIT;
+    like.nz = up ? 1.0f : -1.0f;
+    pivot = cap_corner(p, 0, like);
+    for (k = 1; k < p->n - 1; k++)
+    {
+        rb_vertex_t va = cap_corner(p, k, like);
+        rb_vertex_t vb = cap_corner(p, k + 1, like);
+        if (up) push(bld, pivot, va, vb);
+        else    push(bld, pivot, vb, va);   // flip winding so -z faces down
+    }
+}
+
+// A floor or ceiling cap in the world mesh, tagged with the sector plane it follows.
 static void emit_cap_poly(builder_t* bld, const poly_t* p, fixed_t height,
                           int up, int flatnum, float light,
                           int secidx, int plane)
 {
-    float z  = height / (float)FRACUNIT;
-    float nz = up ? 1.0f : -1.0f;
-    rb_vertex_t pivot;
-    float u, v;
-    int k;
-    if (p->n < 3) return;
-    RB_FlatUV(p->x[0], p->y[0], &u, &v);
-    pivot = mkv(p->x[0], p->y[0], z, 0.0f, 0.0f, nz, u, v, flatnum, RB_MESH_FLAT, light);
-    pivot.vsector = secidx; pivot.vplane = plane;
-    for (k = 1; k < p->n - 1; k++)
-    {
-        rb_vertex_t va, vb;
-        RB_FlatUV(p->x[k], p->y[k], &u, &v);
-        va = mkv(p->x[k],   p->y[k],   z, 0.0f, 0.0f, nz, u, v, flatnum, RB_MESH_FLAT, light);
-        RB_FlatUV(p->x[k+1], p->y[k+1], &u, &v);
-        vb = mkv(p->x[k+1], p->y[k+1], z, 0.0f, 0.0f, nz, u, v, flatnum, RB_MESH_FLAT, light);
-        va.vsector = vb.vsector = secidx; va.vplane = vb.vplane = plane;
-        if (up) push_tri(bld, pivot, va, vb);
-        else    push_tri(bld, pivot, vb, va);   // flip winding so -z faces down
-    }
+    rb_vertex_t like = mkv(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                           flatnum, RB_MESH_FLAT, light);
+    like.vsector = secidx; like.vplane = plane;
+    emit_cap_fan(bld, p, height, up, like, push_tri);
 }
 
 // DOOM-0141: emit a sky-flat cap (a sector floor/ceiling textured F_SKY1) as sky
 // backdrop geometry — same convex cell as a normal cap, but flagged RB_MESH_SKYDOME with
 // the sky wall-texture so the tracer shades it as the panorama (fullbright; UVs
 // unused, the panorama is keyed on screen/ray yaw). `up` picks the normal direction
-// (a sky ceiling faces down). Mirrors emit_cap_poly's fan/winding into the sky list.
+// (a sky ceiling faces down).
 static void emit_sky_cap(builder_t* bld, const poly_t* p, fixed_t height, int up)
 {
-    float z  = height / (float)FRACUNIT;
-    float nz = up ? 1.0f : -1.0f;
-    int   k;
-    rb_vertex_t pivot;
-    if (p->n < 3) return;
-    pivot = mkv(p->x[0], p->y[0], z, 0.0f, 0.0f, nz, 0.0f, 0.0f, skytexture, RB_MESH_SKYDOME, 1.0f);
-    for (k = 1; k < p->n - 1; k++)
-    {
-        rb_vertex_t va = mkv(p->x[k],   p->y[k],   z, 0.0f, 0.0f, nz, 0.0f, 0.0f, skytexture, RB_MESH_SKYDOME, 1.0f);
-        rb_vertex_t vb = mkv(p->x[k+1], p->y[k+1], z, 0.0f, 0.0f, nz, 0.0f, 0.0f, skytexture, RB_MESH_SKYDOME, 1.0f);
-        if (up) sky_push_tri(bld, pivot, va, vb);
-        else    sky_push_tri(bld, pivot, vb, va);   // flip winding so -z faces down
-    }
+    emit_cap_fan(bld, p, height, up,
+                 mkv(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                     skytexture, RB_MESH_SKYDOME, 1.0f),
+                 sky_push_tri);
 }
 
 // Emit a subsector's floor and ceiling from its carved convex cell. A sky-flat cap
@@ -1055,8 +1060,8 @@ static void emit_seg_walls(builder_t* bld, seg_t* seg)
     // ceiling; bottom edge = RB_PLANE_CEIL_STEP, never above the front
     // ceiling, so a step that is not showing has zero height and grows if a
     // ceiling moves past its neighbour's (step_wall.h), and a rising door
-    // ceiling shrinks it. The sky fill is static, so it keeps the load-time
-    // test.
+    // ceiling shrinks it. The sky fill is static: emit_sky_wall builds it only
+    // if the step shows at load.
     {
         fixed_t stepz = RB_UpperStepBottom(front->ceilingheight,
                                            back->ceilingheight);
@@ -1072,9 +1077,8 @@ static void emit_seg_walls(builder_t* bld, seg_t* seg)
         // DOOM-0142: untextured upper step -- the back ceiling's flat, or the
         // sky where that ceiling is sky.
         case RB_UPPER_SKY:
-            if (front->ceilingheight > back->ceilingheight)
-                emit_sky_wall(bld, seg, back->ceilingheight,
-                              front->ceilingheight, 0.0f);
+            emit_sky_wall(bld, seg, back->ceilingheight,
+                          front->ceilingheight, 0.0f);
             break;
         case RB_UPPER_FLAT:
             emit_flat_wall(bld, seg, stepz, front->ceilingheight,
@@ -1101,14 +1105,11 @@ static void emit_seg_walls(builder_t* bld, seg_t* seg)
                       side->bottomtexture, 0, PEG_LOWER,
                       fi, RB_PLANE_FLOOR, bi, RB_PLANE_FLOOR_STEP);
         // DOOM-0142: untextured lower step -- the back floor's flat, or the
-        // sky where that floor is sky. The sky fill is static, so it keeps
-        // the load-time test.
+        // sky where that floor is sky. The sky fill is static: emit_sky_wall
+        // builds it only if the step shows at load.
         else if (back->floorpic == skyflatnum)
-        {
-            if (front->floorheight <= back->floorheight)
-                emit_sky_wall(bld, seg, front->floorheight,
-                              back->floorheight, 0.0f);
-        }
+            emit_sky_wall(bld, seg, front->floorheight,
+                          back->floorheight, 0.0f);
         else
             emit_flat_wall(bld, seg, front->floorheight, stepz,
                            bi, RB_TEXSLOT_FLOORPIC,
@@ -1158,7 +1159,7 @@ static float level_wisp_angle(void)
     unsigned int h = (unsigned int)gameepisode * 2654435761u
                    + (unsigned int)gamemap     * 2246822519u;
     h ^= h >> 15;  h *= 2654435761u;  h ^= h >> 13;
-    return (float)(h & 0xFFFFu) * (6.28318530718f / 65536.0f);
+    return (float)(h & 0xFFFFu) * ((float)(2.0 * M_PI) / 65536.0f);
 }
 
 rb_mesh_t* RB_BuildLevelMesh(void)
@@ -1367,7 +1368,7 @@ typedef struct
 // DOOM-0289. The sun's fixed horizontal heading (out) and its slope (returned), derived
 // from r_mesh.h's mirror of kSunDir. Both are invariant under a uniform scale of the
 // triple, which is why the mirror need not be normalised.
-static float RB_SunHeading(float* ux, float* uy)
+static float RB_SunSlopeAndHeading(float* ux, float* uy)
 {
     float ulen = sqrtf(RB_SUN_DIR_X * RB_SUN_DIR_X + RB_SUN_DIR_Y * RB_SUN_DIR_Y);
     // A sun with no horizontal component (a hypothetical "straight overhead" tune) has
@@ -1636,7 +1637,7 @@ static void RB_SunClearance(const rb_cellgeom_t* geom, int gw, int gh,
 static void RB_SunClearanceMarchAll(rb_seep_t* field)
 {
     const rb_cellgeom_t* geom = (const rb_cellgeom_t*)field->geom;
-    float ux, uy, m = RB_SunHeading(&ux, &uy);
+    float ux, uy, m = RB_SunSlopeAndHeading(&ux, &uy);
     int   ix, iy;
 
     for (iy = 0; iy < field->h; iy++)
@@ -1692,7 +1693,7 @@ int RB_RefreshSunClearance(rb_seep_t* field)
     // steps one cell at a time toward the sun, never back, and visits at most
     // RB_SUN_MARCH_MAX cells, so it starts at most that many cells sunward-behind any
     // cell it reads. Every other cell would march to the answer it already holds.
-    m = RB_SunHeading(&ux, &uy);
+    m = RB_SunSlopeAndHeading(&ux, &uy);
     if (ux > 0.0f) x0 -= RB_SUN_MARCH_MAX; else x1 += RB_SUN_MARCH_MAX;
     if (uy > 0.0f) y0 -= RB_SUN_MARCH_MAX; else y1 += RB_SUN_MARCH_MAX;
     if (x0 < 1) x0 = 1;
@@ -1978,7 +1979,7 @@ static void seep_rasterise(rb_seep_t* field, const rb_cellgeom_t* prevGeom,
     // linedef it sits exactly on, biased toward the air the sun ray is about to enter.
     // Hoisted out of both loops -- the heading is fixed. See RB_SUN_NUDGE on why it is one
     // unit and not a quarter cell.
-    (void)RB_SunHeading(&sunUx, &sunUy);
+    (void)RB_SunSlopeAndHeading(&sunUx, &sunUy);
     nudgeX = (fixed_t)(RB_SUN_NUDGE * sunUx * FRACUNIT);
     nudgeY = (fixed_t)(RB_SUN_NUDGE * sunUy * FRACUNIT);
 
@@ -2950,6 +2951,17 @@ static void quad_verts(rb_vertex_t* out, rb_vertex_t a, rb_vertex_t b, rb_vertex
     out[3] = a; out[4] = c; out[5] = d;
 }
 
+// The frame a Thing or a weapon shows, or NULL for a sprite or frame number the WAD does not
+// have. `frame` may carry FF_FULLBRIGHT. The caller picks the rotation (a weapon has none)
+// and must refuse a lump of -1, which is a rotation the WAD left out.
+static const spriteframe_t* sprite_frame(int sprite, int frame)
+{
+    if ((unsigned)sprite >= (unsigned)numsprites
+        || (frame & FF_FRAMEMASK) >= sprites[sprite].numframes)
+        return NULL;
+    return &sprites[sprite].spriteframes[frame & FF_FRAMEMASK];
+}
+
 // One thing's billboard: the six vertices (two triangles) facing the eye, written
 // to q. False when the thing gets none: the player's own body, a bad sprite or frame
 // number, an unassigned rotation.
@@ -2961,8 +2973,7 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
     float   a    = view->angle;
     float   rx   =  sinf(a), ry = -cosf(a);    // screen-right in world
     float   nx   = -cosf(a), ny = -sinf(a);    // billboard normal (toward eye)
-    spritedef_t*   sprdef;
-    spriteframe_t* sprframe;
+    const spriteframe_t* sprframe;
     int            lump;
     int            sflags;
     boolean        flip;
@@ -2971,12 +2982,9 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
 
     if (thing == players[consoleplayer].mo)
         return false;                   // our own body, first person
-    if ((unsigned)thing->sprite >= (unsigned)numsprites)
+    sprframe = sprite_frame(thing->sprite, thing->frame);
+    if (!sprframe)
         return false;
-    sprdef = &sprites[thing->sprite];
-    if ((thing->frame & FF_FRAMEMASK) >= sprdef->numframes)
-        return false;
-    sprframe = &sprdef->spriteframes[thing->frame & FF_FRAMEMASK];
 
     if (sprframe->rotate)
     {
@@ -3038,16 +3046,16 @@ static boolean sprite_quad(const rb_view_t* view, mobj_t* thing, rb_vertex_t q[6
 // each Thing one of them, so barrels standing together differ.
 #define RB_MODEL_VARIANTS 4
 static rb_model_t    sprite_model[NUMSPRITES][RB_MODEL_VARIANTS];
-static unsigned char sprite_models[NUMSPRITES];     // how many of a sprite's entries are filled
+static unsigned char sprite_model_count[NUMSPRITES];  // how many of a sprite's entries are filled
 
 int RB_AddSpriteModel(int sprite, rb_model_t* model)
 {
-    if (sprite < 0 || sprite >= NUMSPRITES || sprite_models[sprite] == RB_MODEL_VARIANTS)
+    if (sprite < 0 || sprite >= NUMSPRITES || sprite_model_count[sprite] == RB_MODEL_VARIANTS)
     {
         RB_ModelFree(model);
         return 0;
     }
-    sprite_model[sprite][sprite_models[sprite]++] = *model;
+    sprite_model[sprite][sprite_model_count[sprite]++] = *model;
     model->floats = NULL;
     model->numVerts = model->numLights = 0;
     return 1;
@@ -3058,9 +3066,9 @@ void RB_ClearSpriteModels(void)
     int i, k;
     for (i = 0; i < NUMSPRITES; i++)
     {
-        for (k = 0; k < sprite_models[i]; k++)
+        for (k = 0; k < sprite_model_count[i]; k++)
             RB_ModelFree(&sprite_model[i][k]);
-        sprite_models[i] = 0;
+        sprite_model_count[i] = 0;
     }
 }
 
@@ -3140,9 +3148,9 @@ static const rb_model_t* thing_model(const mobj_t* thing)
 {
     unsigned n, g;
     if (rendermode != RB_RT3D
-        || (unsigned)thing->sprite >= NUMSPRITES || !sprite_models[thing->sprite])
+        || (unsigned)thing->sprite >= NUMSPRITES || !sprite_model_count[thing->sprite])
         return NULL;
-    n = sprite_models[thing->sprite];
+    n = sprite_model_count[thing->sprite];
     // Mixed again (MurmurHash3's last steps): maps place Things on a grid, and thing_hash alone
     // gave grid neighbours the same model half the time, measured over both IWADs' barrels.
     g = thing_hash(thing) >> 16;
@@ -3158,7 +3166,7 @@ typedef struct { float tx, ty, tz, cosA, sinA, light; int lump; } model_place_t;
 static model_place_t model_place(const mobj_t* thing)
 {
     model_place_t  p;
-    const float    a = (thing_hash(thing) >> 16) / 65536.0f * 2.0f * 3.14159265f;
+    const float    a = (thing_hash(thing) >> 16) / 65536.0f * 2.0f * (float)M_PI;
     p.lump  = sprites[thing->sprite].spriteframes[0].lump[0];
     p.light = sector_light(thing);   // a lamp's model is shaded; its glow is its _emis map
     p.cosA  = cosf(a);
@@ -3598,8 +3606,7 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
     for (i = 0; i < NUMPSPRITES; i++)
     {
         pspdef_t*      psp = &player->psprites[i];
-        spritedef_t*   sprdef;
-        spriteframe_t* sprframe;
+        const spriteframe_t* sprframe;
         int            lump;
         boolean        flip;
         sprite_patch_t pt;
@@ -3609,12 +3616,9 @@ int RB_BuildPSprites(rb_vertex_t* out, int maxverts, float aspect)
 
         if (!psp->state)
             continue;
-        if ((unsigned)psp->state->sprite >= (unsigned)numsprites)
+        sprframe = sprite_frame(psp->state->sprite, psp->state->frame);
+        if (!sprframe)
             continue;
-        sprdef = &sprites[psp->state->sprite];
-        if ((psp->state->frame & FF_FRAMEMASK) >= sprdef->numframes)
-            continue;
-        sprframe = &sprdef->spriteframes[psp->state->frame & FF_FRAMEMASK];
         lump = sprframe->lump[0];               // psprites are never rotated
         flip = (boolean)sprframe->flip[0];
         if (lump < 0)                           // like sprite_quad: a missing
