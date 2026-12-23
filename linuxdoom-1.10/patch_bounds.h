@@ -20,18 +20,23 @@
 #ifndef PATCH_BOUNDS_H
 #define PATCH_BOUNDS_H
 
-// A flat is read as `h` rows of 64 palette indices, taking `w` from each.
-// The furthest byte touched is therefore (h-1)*64 + (w-1).
+// A flat is FLAT_SIZE x FLAT_SIZE palette indices, stored by rows.
+#define FLAT_SHIFT	6
+#define FLAT_SIZE	(1 << FLAT_SHIFT)
+#define FLAT_MASK	(FLAT_SIZE - 1)
+
+// A flat is read as `h` rows of FLAT_SIZE palette indices, taking `w` from each.
+// The furthest byte touched is therefore (h-1)*FLAT_SIZE + (w-1).
 static inline int FlatFits (int lumplen, int w, int h)
 {
     if (lumplen <= 0 || w <= 0 || h <= 0)
 	return 0;
 
-    // 64 is the flat row stride the reader uses, not a guess about the lump.
-    if (w > 64 || h > 64)
+    // FLAT_SIZE is the row stride the reader uses, not a guess about the lump.
+    if (w > FLAT_SIZE || h > FLAT_SIZE)
 	return 0;
 
-    return lumplen >= (h - 1) * 64 + w;
+    return lumplen >= (h - 1) * FLAT_SIZE + w;
 }
 
 // Does the lump hold a patch header at all -- width, height, leftoffset,

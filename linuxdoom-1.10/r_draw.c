@@ -37,6 +37,7 @@ rcsid[] __attribute__((used)) = "$Id: r_draw.c,v 1.4 1997/02/03 16:47:55 b1 Exp 
 
 #include "r_local.h"
 #include "col_wrap.h"
+#include "patch_bounds.h"	// FLAT_SIZE
 
 // Needs access to LFB (guess what).
 #include "v_video.h"
@@ -486,7 +487,8 @@ void R_DrawSpan (void)
     do 
     {
 	// Current texture index in u,v.
-	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
+	spot = ((yfrac>>(16-FLAT_SHIFT))&(FLAT_MASK*FLAT_SIZE))
+	    + ((xfrac>>16)&FLAT_MASK);
 
 	// Lookup pixel from flat texture tile,
 	//  re-index using light/colormap.
@@ -535,7 +537,8 @@ void R_DrawSpanLow (void)
     count = ds_x2 - ds_x1; 
     do 
     { 
-	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
+	spot = ((yfrac>>(16-FLAT_SHIFT))&(FLAT_MASK*FLAT_SIZE))
+	    + ((xfrac>>16)&FLAT_MASK);
 	// Lowres/blocky mode does it twice,
 	//  while scale is adjusted appropriately.
 	*dest++ = ds_colormap[ds_source[spot]]; 
@@ -627,9 +630,9 @@ void R_FillBackScreen (void)
 	 
     for (y=0 ; y<SCREENHEIGHT-SBARHEIGHT ; y++) 
     { 
-	const byte* row = src + (((y/HIRES)&63)<<6);
+	const byte* row = src + (((y/HIRES)&FLAT_MASK)<<FLAT_SHIFT);
 	for (x=0 ; x<SCREENWIDTH ; x++)
-	    *dest++ = row[(x/HIRES)&63];
+	    *dest++ = row[(x/HIRES)&FLAT_MASK];
     } 
 	
     // The view geometry is physical; the brdr_* tiles are 320x200-logical art

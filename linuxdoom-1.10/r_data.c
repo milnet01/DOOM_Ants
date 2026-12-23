@@ -916,7 +916,7 @@ void R_InitFlats (void)
 	flattranslation[i] = i;
 	// DOOM-0665: name a short flat once, here; R_CacheFlat blanks it at
 	// every read. Zero-length lumps are sub-markers such as F1_START.
-	if (len > 0 && !FlatFits (len, 64, 64))
+	if (len > 0 && !FlatFits (len, FLAT_SIZE, FLAT_SIZE))
 	    printf ("R_InitFlats: flat %.8s is %d bytes, not 4096; drawn blank\n",
 		    lumpinfo[firstflat + i].name, len);
     }
@@ -929,11 +929,11 @@ void R_InitFlats (void)
 // background each read all 4096 bytes of a flat, and none checked the lump
 // held them. A short PWAD flat is drawn as palette index 0 instead.
 //
-static byte blankflat[64*64];	// never written: readers only read flats
+static byte blankflat[FLAT_SIZE*FLAT_SIZE];	// never written: readers only read flats
 
 byte* R_CacheFlat (int lump, int tag)
 {
-    if (!FlatFits (W_LumpLength (lump), 64, 64))
+    if (!FlatFits (W_LumpLength (lump), FLAT_SIZE, FLAT_SIZE))
 	return blankflat;
     return W_CacheLumpNum (lump, tag);
 }
