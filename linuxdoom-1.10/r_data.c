@@ -648,6 +648,19 @@ static int* R_LoadPatchLookup (int* nummappatches)
 
 
 //
+// R_SpriteLumpRange
+// The sprite lumps lie between S_START and S_END. Sets the first and last
+// and returns how many there are; a malformed WAD can make that negative.
+//
+static int R_SpriteLumpRange (int* first, int* last)
+{
+    *first = W_GetNumForName ("S_START") + 1;
+    *last = W_GetNumForName ("S_END") - 1;
+    return *last - *first + 1;
+}
+
+
+//
 // R_StartLoadingBar
 // Prints the empty bar the startup dots fill. It must be exactly as wide as
 // the dots printed after it: one per 64 textures (R_InitTextures) plus one
@@ -655,14 +668,13 @@ static int* R_LoadPatchLookup (int* nummappatches)
 //
 static void R_StartLoadingBar (void)
 {
-    int		firstsprite;
-    int		lastsprite;
+    int		first;
+    int		last;
     int		dots;
     int		i;
 
-    firstsprite = W_GetNumForName ("S_START");
-    lastsprite = W_GetNumForName ("S_END") - 1;
-    dots = ((lastsprite-firstsprite+63)/64) + ((numtextures+63)/64);
+    dots = ((R_SpriteLumpRange (&first, &last)+63)/64)
+	+ ((numtextures+63)/64);
     printf("[");
     for (i = 0; i < dots; i++)
 	printf(" ");
@@ -961,10 +973,7 @@ void R_InitSpriteLumps (void)
     int		i;
     patch_t	*patch;
 	
-    firstspritelump = W_GetNumForName ("S_START") + 1;
-    lastspritelump = W_GetNumForName ("S_END") - 1;
-    
-    numspritelumps = lastspritelump - firstspritelump + 1;
+    numspritelumps = R_SpriteLumpRange (&firstspritelump, &lastspritelump);
     // DOOM-0402: same shape as R_InitFlats above -- a difference between two
     // WAD-supplied positions, feeding three Z_Malloc sizes.
     if (numspritelumps < 1)
