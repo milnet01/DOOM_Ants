@@ -80,6 +80,7 @@ Settled in this spec, not asked:
 
 - Weapon 8 gets a row. Key 8 picks the chainsaw today, and dropping it would take a key away.
 - The colours are used for every PlayStation pad, though a PS5 pad's own shapes are not coloured.
+- F switches map-follow while the automap is open. INV-1's comparison is of play with no map open.
 
 ## 4. Design
 
@@ -169,13 +170,15 @@ config file still sets the bindings.
   edges, which would stick if the key were rebound while held.
 - **Press actions.** A press of the flashlight or ray-tracing key acts in `I_HandleDebugKey` as
   now, but on the bound key. In a level, unless a demo is playing back, either key is also passed
-  on, so cheats can be typed. The next and previous weapon keys add to `weaponcycle`.
+  on, so cheats can be typed. While the automap is open the flashlight's key and button do nothing:
+  the torch cannot be seen there, and F is the map's follow key, which the flashlight has kept from
+  it until now. The next and previous weapon keys add to `weaponcycle`.
 - **The automap.** `AM_Responder` opens and closes the map on the bound keys. A bound button posts
   a new event type, `ev_action`, carrying the action, which `AM_Responder` also takes. `G_Responder`
   counts it as a key where any key opens the menu, and so does `F_CastResponder`, where any key
   kills the monster on show.
 - **The map's own letters** (follow, grid, mark, clear marks, full view) work only while no action
-  holds them. The bound action wins. The arrows still pan as today.
+  but the flashlight holds them. The bound action wins. The arrows still pan as today.
 - **Chat and Q.** The chat keys in a netgame, and Q while a demo is being recorded, keep their jobs
   even when an action holds them, as today.
 - **The wireframe view** stays on the pad's Back button only while no action holds that button.
