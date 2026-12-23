@@ -98,6 +98,7 @@ static std::vector<sector_t>			map_sectors;
 static std::vector<line_t>			map_lines;
 static std::vector<side_t>			map_sides;
 static std::vector<std::vector<line_t*> >	map_sector_lines;
+static std::vector<line_t*>		map_linebuffer;
 
 static void new_map (int nsectors, int nlines)
 {
@@ -134,12 +135,21 @@ static void join (int li, int front, int back, bool twosided)
 	ld->flags |= ML_TWOSIDED;
 }
 
+// One buffer holds every sector's lines in sector order, as P_GroupLines lays
+// them out. NULLs follow it, so a walk past the end crashes the test.
 static void finish_map ()
 {
+    size_t	at = 0;
+
+    map_linebuffer.clear ();
+    for (const std::vector<line_t*>& own : map_sector_lines)
+	map_linebuffer.insert (map_linebuffer.end (), own.begin (), own.end ());
+    map_linebuffer.resize (map_linebuffer.size () + 8, NULL);
     for (int i = 0; i < numsectors; i++)
     {
 	sectors[i].linecount = (int) map_sector_lines[i].size ();
-	sectors[i].lines = map_sector_lines[i].data ();
+	sectors[i].lines = &map_linebuffer[at];
+	at += map_sector_lines[i].size ();
     }
     P_InitTagLists ();
 }
@@ -368,6 +378,58 @@ static void test_lower_and_change ()
     }
 }
 
+// Sector 0 is already lower than its one neighbour, sector 1, which has more
+// lines. id's loop then read on into sector 1's lines and matched sector 2,
+// which sector 0 does not touch.
+static void test_lower_and_change_past_own_lines ()
+{
+    for (int demo = 0; demo < 2; demo++)
+    {
+	line_t	trigger = {};
+
+	new_map (3, 3);
+	join (0, 0, 1, true);
+	join (1, 2, 1, true);
+	join (2, 1, -1, false);
+	sectors[0].tag = 1;
+	sectors[0].floorpic = 5;
+	sectors[1].floorheight = 128 * FRACUNIT;
+	sectors[2].floorpic = 7;
+	sectors[2].special = 9;
+	finish_map ();
+	set_mode (demo);
+	trigger.tag = 1;
+	EV_DoFloor (&trigger, lowerAndChange);
+	floormove_t* f = (floormove_t*) sectors[0].specialdata;
+	check_eq_int (f->texture, demo ? 7 : 5,
+		      demo ? "a demo's lowerAndChange reads on into the next sector's lines, as in 1997"
+			   : "normal play's lowerAndChange keeps its own floor with no match among its own lines");
+	check_eq_int (f->newspecial, demo ? 9 : 0,
+		      demo ? "a demo's lowerAndChange takes the special found there too"
+			   : "normal play's lowerAndChange keeps its own special");
+    }
+
+    // The tagged sector is the last one: the buffer ends with its lines, and a
+    // demo stops there.
+    {
+	line_t	trigger = {};
+
+	new_map (2, 3);
+	join (0, 0, 1, true);
+	join (1, 0, -1, false);
+	join (2, 0, -1, false);
+	sectors[1].tag = 1;
+	sectors[1].floorpic = 5;
+	sectors[0].floorheight = 128 * FRACUNIT;
+	finish_map ();
+	set_mode (true);
+	trigger.tag = 1;
+	EV_DoFloor (&trigger, lowerAndChange);
+	check_eq_int (((floormove_t*) sectors[1].specialdata)->texture, 5,
+		      "a demo's lowerAndChange stops at the end of the map's line buffer");
+    }
+}
+
 // ---- EV_VerticalDoor on a busy sector ----
 // Sector 0 is the door; line 0 is its manual-door line, front sector 1.
 static void door_map (short special)
@@ -508,6 +570,7 @@ int main ()
     test_next_highest_floor ();
     test_raise_to_texture ();
     test_lower_and_change ();
+    test_lower_and_change_past_own_lines ();
     test_busy_door ();
     test_secret ();
     return check_summary ("sector_specials_rules_test");
