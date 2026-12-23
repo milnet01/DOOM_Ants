@@ -274,6 +274,7 @@ boolean P_AddActiveCeiling(ceiling_t* c)
     // In play, an untracked ceiling would hold its sector for the rest of the
     // level, so undo EV_DoCeiling's claim. How many ceilings a map opens at
     // once is WAD data: declining one beats quitting the game.
+    fprintf (stderr, "P_AddActiveCeiling: no free ceiling slot, ceiling declined\n");
     c->sector->specialdata = NULL;
     P_RemoveThinker (&c->thinker);
     return false;
