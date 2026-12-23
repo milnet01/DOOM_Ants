@@ -202,7 +202,7 @@ R_RenderMaskedSegRange
 
 
 // Wall edges (topfrac, bottomfrac, pixhigh, pixlow) carry HEIGHTBITS
-// fraction bits: R_StoreWallRange shifts world heights and centeryfrac
+// fraction bits: R_SetWallSteps shifts world heights and centeryfrac
 // right by 4, from FRACBITS to HEIGHTBITS. Change that shift with it.
 #define HEIGHTBITS		12
 #define HEIGHTUNIT		(1<<HEIGHTBITS)
@@ -235,6 +235,13 @@ R_DrawWallTier
 // Can draw or mark the starting pixel of floor and ceiling
 //  textures.
 // CALLED: CORE LOOPING ROUTINE.
+//
+// The clip arrays bound what farther walls may still draw in a column:
+// ceilingclip[x] is the last row closed from the top, floorclip[x] the first
+// row closed from the bottom. A tier that draws closes its own rows; an
+// edge with no visible tier closes only up to the wall's end (yl-1, yh+1),
+// and only if this wall marks that plane. Unmarked, the same plane carries
+// on behind, so the column stays open.
 //
 void R_RenderSegLoop (void)
 {
@@ -304,7 +311,7 @@ void R_RenderSegLoop (void)
 	    if (index >=  MAXLIGHTSCALE )
 		index = MAXLIGHTSCALE-1;
 
-	    // Under a fixed colormap R_StoreWallRange leaves walllights alone,
+	    // Under a fixed colormap R_SetWallTextureColumns leaves walllights alone,
 	    // so it still points at R_SetupFrame's scalelightfixed, every
 	    // entry of which is fixedcolormap.
 	    dc_colormap = walllights[index];
@@ -315,7 +322,7 @@ void R_RenderSegLoop (void)
 	// draw the wall tiers
 	if (midtexture)
 	{
-	    // single sided line
+	    // single sided line: it closes the whole column
 	    R_DrawWallTier (midtexture, rw_midtexturemid, texturecolumn, yl, yh);
 	    ceilingclip[rw_x] = viewheight;
 	    floorclip[rw_x] = -1;
@@ -325,7 +332,7 @@ void R_RenderSegLoop (void)
 	    // two sided line
 	    if (toptexture)
 	    {
-		// top wall
+		// top wall; mid is its last row
 		mid = pixhigh>>HEIGHTBITS;
 		pixhigh += pixhighstep;
 
@@ -350,7 +357,7 @@ void R_RenderSegLoop (void)
 			
 	    if (bottomtexture)
 	    {
-		// bottom wall
+		// bottom wall; mid is its first row
 		mid = (pixlow+HEIGHTUNIT-1)>>HEIGHTBITS;
 		pixlow += pixlowstep;
 
@@ -458,6 +465,221 @@ static void R_SetSilhouette (void)
 
 
 //
+// R_SetPlaneMarks
+// Sets markfloor and markceiling for curline: whether this wall bounds the
+// floor and ceiling planes of its front sector. Reads worldtop and worldhigh
+// after the sky change in R_StoreWallRange.
+//
+static void R_SetPlaneMarks (void)
+{
+    if (!backsector)
+    {
+	// a single sided line is terminal, so it must mark ends
+	markfloor = markceiling = true;
+    }
+    else
+    {
+	if (worldlow != worldbottom 
+	    || backsector->floorpic != frontsector->floorpic
+	    || backsector->lightlevel != frontsector->lightlevel)
+	{
+	    markfloor = true;
+	}
+	else
+	{
+	    // same plane on both sides
+	    markfloor = false;
+	}
+	
+			
+	if (worldhigh != worldtop 
+	    || backsector->ceilingpic != frontsector->ceilingpic
+	    || backsector->lightlevel != frontsector->lightlevel)
+	{
+	    markceiling = true;
+	}
+	else
+	{
+	    // same plane on both sides
+	    markceiling = false;
+	}
+	
+	if (backsector->ceilingheight <= frontsector->floorheight
+	    || backsector->floorheight >= frontsector->ceilingheight)
+	{
+	    // closed door
+	    markceiling = markfloor = true;
+	}
+    }
+
+    // if a floor / ceiling plane is on the wrong side
+    //  of the view plane, it is definitely invisible
+    //  and doesn't need to be marked.
+    
+  
+    if (frontsector->floorheight >= viewz)
+    {
+	// above view plane
+	markfloor = false;
+    }
+    
+    if (frontsector->ceilingheight <= viewz 
+	&& frontsector->ceilingpic != skyflatnum)
+    {
+	// below view plane
+	markceiling = false;
+    }
+}
+
+
+
+//
+// R_SetOneSidedTexture
+// The middle texture of a one-sided line and where it is pegged.
+//
+static void R_SetOneSidedTexture (void)
+{
+    fixed_t		vtop;
+
+    midtexture = texturetranslation[sidedef->midtexture];
+    if (linedef->flags & ML_DONTPEGBOTTOM)
+    {
+	vtop = frontsector->floorheight +
+	    textureheight[sidedef->midtexture];
+	// bottom of texture at bottom
+	rw_midtexturemid = vtop - viewz;	
+    }
+    else
+    {
+	// top of texture at top
+	rw_midtexturemid = worldtop;
+    }
+    rw_midtexturemid += sidedef->rowoffset;
+}
+
+
+
+//
+// R_SetTwoSidedTextures
+// The upper and lower textures of a two-sided line, where the back sector
+// leaves a step to draw, and where each is pegged. Reads worldtop after the
+// sky change in R_StoreWallRange.
+//
+static void R_SetTwoSidedTextures (void)
+{
+    fixed_t		vtop;
+
+    if (worldhigh < worldtop)
+    {
+	// top texture
+	toptexture = texturetranslation[sidedef->toptexture];
+	if (linedef->flags & ML_DONTPEGTOP)
+	{
+	    // top of texture at top
+	    rw_toptexturemid = worldtop;
+	}
+	else
+	{
+	    vtop =
+		backsector->ceilingheight
+		+ textureheight[sidedef->toptexture];
+
+	    // bottom of texture
+	    rw_toptexturemid = vtop - viewz;	
+	}
+    }
+    if (worldlow > worldbottom)
+    {
+	// bottom texture
+	bottomtexture = texturetranslation[sidedef->bottomtexture];
+
+	if (linedef->flags & ML_DONTPEGBOTTOM )
+	{
+	    // bottom of texture at bottom
+	    // top of texture at top
+	    rw_bottomtexturemid = worldtop;
+	}
+	else	// top of texture at top
+	    rw_bottomtexturemid = worldlow;
+    }
+    rw_toptexturemid += sidedef->rowoffset;
+    rw_bottomtexturemid += sidedef->rowoffset;
+}
+
+
+
+//
+// R_SetWallTextureColumns
+// What R_RenderSegLoop needs to pick a texture column and its light.
+// hyp is the distance from the view to curline's first vertex.
+//
+static void R_SetWallTextureColumns (fixed_t hyp)
+{
+    angle_t		offsetangle;
+    fixed_t		sineval;
+
+    offsetangle = rw_normalangle-rw_angle1;
+
+    if (offsetangle > ANG180)
+	offsetangle = -offsetangle;
+
+    if (offsetangle > ANG90)
+	offsetangle = ANG90;
+
+    sineval = finesine[offsetangle >>ANGLETOFINESHIFT];
+    rw_offset = FixedMul (hyp, sineval);
+
+    if (rw_normalangle-rw_angle1 < ANG180)
+	rw_offset = -rw_offset;
+
+    rw_offset += sidedef->textureoffset + curline->offset;
+    rw_centerangle = ANG90 + viewangle - rw_normalangle;
+
+    if (!fixedcolormap)
+	walllights = R_WallLights ();
+}
+
+
+
+//
+// R_SetWallSteps
+// The screen rows of the wall's edges at rw_x, and their step per column.
+// Shifts the world heights down in place, so it runs after everything that
+// compares them or pegs a texture to them.
+//
+static void R_SetWallSteps (void)
+{
+    worldtop >>= 4;
+    worldbottom >>= 4;
+	
+    topstep = -FixedMul (rw_scalestep, worldtop);
+    topfrac = (centeryfrac>>4) - FixedMul (worldtop, rw_scale);
+
+    bottomstep = -FixedMul (rw_scalestep,worldbottom);
+    bottomfrac = (centeryfrac>>4) - FixedMul (worldbottom, rw_scale);
+	
+    if (backsector)
+    {	
+	worldhigh >>= 4;
+	worldlow >>= 4;
+
+	if (worldhigh < worldtop)
+	{
+	    pixhigh = (centeryfrac>>4) - FixedMul (worldhigh, rw_scale);
+	    pixhighstep = -FixedMul (rw_scalestep,worldhigh);
+	}
+	
+	if (worldlow > worldbottom)
+	{
+	    pixlow = (centeryfrac>>4) - FixedMul (worldlow, rw_scale);
+	    pixlowstep = -FixedMul (rw_scalestep,worldlow);
+	}
+    }
+}
+
+
+
+//
 // R_StoreWallRange
 // A wall segment will be drawn
 //  between start and stop pixels (inclusive).
@@ -470,7 +692,6 @@ R_StoreWallRange
     fixed_t		hyp;
     fixed_t		sineval;
     angle_t		distangle, offsetangle;
-    fixed_t		vtop;
 
 #ifdef RANGECHECK
     if (start >=viewwidth || start > stop)
@@ -542,7 +763,6 @@ R_StoreWallRange
     }
     
     // calculate texture boundaries
-    //  and decide if floor / ceiling marks are needed
     worldtop = frontsector->ceilingheight - viewz;
     worldbottom = frontsector->floorheight - viewz;
 	
@@ -551,29 +771,8 @@ R_StoreWallRange
 
     R_SetSilhouette ();
 	
-    if (!backsector)
+    if (backsector)
     {
-	// single sided line
-	midtexture = texturetranslation[sidedef->midtexture];
-	// a single sided line is terminal, so it must mark ends
-	markfloor = markceiling = true;
-	if (linedef->flags & ML_DONTPEGBOTTOM)
-	{
-	    vtop = frontsector->floorheight +
-		textureheight[sidedef->midtexture];
-	    // bottom of texture at bottom
-	    rw_midtexturemid = vtop - viewz;	
-	}
-	else
-	{
-	    // top of texture at top
-	    rw_midtexturemid = worldtop;
-	}
-	rw_midtexturemid += sidedef->rowoffset;
-    }
-    else
-    {
-	// two sided line
 	worldhigh = backsector->ceilingheight - viewz;
 	worldlow = backsector->floorheight - viewz;
 		
@@ -583,76 +782,17 @@ R_StoreWallRange
 	{
 	    worldtop = worldhigh;
 	}
-	
-			
-	if (worldlow != worldbottom 
-	    || backsector->floorpic != frontsector->floorpic
-	    || backsector->lightlevel != frontsector->lightlevel)
-	{
-	    markfloor = true;
-	}
-	else
-	{
-	    // same plane on both sides
-	    markfloor = false;
-	}
-	
-			
-	if (worldhigh != worldtop 
-	    || backsector->ceilingpic != frontsector->ceilingpic
-	    || backsector->lightlevel != frontsector->lightlevel)
-	{
-	    markceiling = true;
-	}
-	else
-	{
-	    // same plane on both sides
-	    markceiling = false;
-	}
-	
-	if (backsector->ceilingheight <= frontsector->floorheight
-	    || backsector->floorheight >= frontsector->ceilingheight)
-	{
-	    // closed door
-	    markceiling = markfloor = true;
-	}
-	
+    }
 
-	if (worldhigh < worldtop)
-	{
-	    // top texture
-	    toptexture = texturetranslation[sidedef->toptexture];
-	    if (linedef->flags & ML_DONTPEGTOP)
-	    {
-		// top of texture at top
-		rw_toptexturemid = worldtop;
-	    }
-	    else
-	    {
-		vtop =
-		    backsector->ceilingheight
-		    + textureheight[sidedef->toptexture];
-		
-		// bottom of texture
-		rw_toptexturemid = vtop - viewz;	
-	    }
-	}
-	if (worldlow > worldbottom)
-	{
-	    // bottom texture
-	    bottomtexture = texturetranslation[sidedef->bottomtexture];
+    // The sky change to worldtop above comes first: the plane marks compare it
+    // and the textures peg to it.
+    R_SetPlaneMarks ();
 
-	    if (linedef->flags & ML_DONTPEGBOTTOM )
-	    {
-		// bottom of texture at bottom
-		// top of texture at top
-		rw_bottomtexturemid = worldtop;
-	    }
-	    else	// top of texture at top
-		rw_bottomtexturemid = worldlow;
-	}
-	rw_toptexturemid += sidedef->rowoffset;
-	rw_bottomtexturemid += sidedef->rowoffset;
+    if (!backsector)
+	R_SetOneSidedTexture ();
+    else
+    {
+	R_SetTwoSidedTextures ();
 	
 	// allocate space for masked texture tables
 	if (sidedef->midtexture)
@@ -668,74 +808,9 @@ R_StoreWallRange
     segtextured = midtexture | toptexture | bottomtexture | maskedtexture;
 
     if (segtextured)
-    {
-	offsetangle = rw_normalangle-rw_angle1;
-	
-	if (offsetangle > ANG180)
-	    offsetangle = -offsetangle;
+	R_SetWallTextureColumns (hyp);
 
-	if (offsetangle > ANG90)
-	    offsetangle = ANG90;
-
-	sineval = finesine[offsetangle >>ANGLETOFINESHIFT];
-	rw_offset = FixedMul (hyp, sineval);
-
-	if (rw_normalangle-rw_angle1 < ANG180)
-	    rw_offset = -rw_offset;
-
-	rw_offset += sidedef->textureoffset + curline->offset;
-	rw_centerangle = ANG90 + viewangle - rw_normalangle;
-	
-	if (!fixedcolormap)
-	    walllights = R_WallLights ();
-    }
-    
-    // if a floor / ceiling plane is on the wrong side
-    //  of the view plane, it is definitely invisible
-    //  and doesn't need to be marked.
-    
-  
-    if (frontsector->floorheight >= viewz)
-    {
-	// above view plane
-	markfloor = false;
-    }
-    
-    if (frontsector->ceilingheight <= viewz 
-	&& frontsector->ceilingpic != skyflatnum)
-    {
-	// below view plane
-	markceiling = false;
-    }
-
-    
-    // calculate incremental stepping values for texture edges
-    worldtop >>= 4;
-    worldbottom >>= 4;
-	
-    topstep = -FixedMul (rw_scalestep, worldtop);
-    topfrac = (centeryfrac>>4) - FixedMul (worldtop, rw_scale);
-
-    bottomstep = -FixedMul (rw_scalestep,worldbottom);
-    bottomfrac = (centeryfrac>>4) - FixedMul (worldbottom, rw_scale);
-	
-    if (backsector)
-    {	
-	worldhigh >>= 4;
-	worldlow >>= 4;
-
-	if (worldhigh < worldtop)
-	{
-	    pixhigh = (centeryfrac>>4) - FixedMul (worldhigh, rw_scale);
-	    pixhighstep = -FixedMul (rw_scalestep,worldhigh);
-	}
-	
-	if (worldlow > worldbottom)
-	{
-	    pixlow = (centeryfrac>>4) - FixedMul (worldlow, rw_scale);
-	    pixlowstep = -FixedMul (rw_scalestep,worldlow);
-	}
-    }
+    R_SetWallSteps ();
     
     // render it
     if (markceiling)
