@@ -287,7 +287,7 @@ void GetPackets (void)
 	    nodeingame[netnode] = false;
 	    playeringame[netconsole] = false;
 	    strcpy (exitmsg, "Player 1 left the game");
-	    exitmsg[7] += netconsole;
+	    exitmsg[7] += netconsole;	// [7] is the '1' of "Player 1"
 	    players[consoleplayer].message = exitmsg;
 	    if (demorecording)
 		G_CheckDemoStatus ();
