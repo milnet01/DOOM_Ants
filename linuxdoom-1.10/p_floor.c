@@ -531,6 +531,9 @@ EV_BuildStairs
 		    continue;
 					
 		sec = tsec;
+		// This is also the outer search's cursor, so after a staircase
+		// the next tagged sector is sought from its last step, not from
+		// the tagged one. Which stairs get built depends on it; keep it.
 		secnum = newsecnum;
 		floor = P_SpawnSectorThinker (sizeof(*floor), sec, (actionf_p1) T_MoveFloor);
 		floor->direction = 1;
