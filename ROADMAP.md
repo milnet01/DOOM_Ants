@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=834 -->
+<!-- ants-roadmap-id-high-water: DOOM=835 -->
 
 # Roadmap
 
@@ -15202,6 +15202,19 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** In a network game, one player recording a demo might make the players' games stop matching each other.
   Kind: fix.
   Source: found while closing DOOM-0799, 2026-12-23.
+
+- 📋 [DOOM-0835] **Count a mouse click that starts and ends within one frame.**
+  I_GetEvent (i_video.c) answers a button press by asking SDL what is held
+  now, not what the event says. When the press and the release are drained
+  together, both read as nothing held, and the click never reaches the menu
+  or the game. By reading only. Taking the button from the event fixes the
+  menu. G_Responder keeps only the last state before a tic is built, so the
+  game also needs the press held until one tic has seen it. Tapped keys go
+  through the same path in G_Responder: check them too. Start after the
+  weapon wheel merges, which edits the same file.
+  **Layman:** A very quick mouse click can be missed, most likely when the frame rate is low.
+  Kind: fix.
+  Source: found by batch 44 lane C, 2026-12-23.
 
 ## 0.9.0 — What a player meets is correct
 
