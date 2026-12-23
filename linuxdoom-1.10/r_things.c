@@ -41,6 +41,7 @@ rcsid[] __attribute__((used)) = "$Id: r_things.c,v 1.5 1997/02/03 16:47:56 b1 Ex
 
 #include "doomstat.h"
 #include "patch_bounds.h"	// SpriteLumpPick (DOOM-0665)
+#include "col_wrap.h"		// R_ColumnStartFrac
 
 
 
@@ -377,8 +378,8 @@ void R_DrawMaskedColumn (column_t* column)
 	    // short post, sometimes into memory never written. Move the post
 	    // down by that hair so the first row reads texel 0.
 	    {
-		const int64_t frac0 = dc_texturemid
-		    + (int64_t)(dc_yl-centery)*(uint32_t)dc_iscale;
+		const int64_t frac0 = R_ColumnStartFrac (dc_texturemid, dc_yl,
+							  centery, dc_iscale);
 		if (frac0 < 0)
 		    dc_texturemid -= (fixed_t)frac0;
 	    }
@@ -387,7 +388,7 @@ void R_DrawMaskedColumn (column_t* column)
 	    //  or (SHADOW) R_DrawFuzzColumn.
 	    colfunc ();	
 	}
-	column = (column_t *)(  (byte *)column + column->length + 4);
+	column = R_NextPost (column);
     }
 	
     dc_texturemid = basetexturemid;
@@ -925,30 +926,17 @@ void R_DrawSprite (vissprite_t* spr)
 	if (spr->gzt <= ds->tsilheight)
 	    silhouette &= ~SIL_TOP;
 			
-	if (silhouette == SIL_BOTTOM)
+	if (silhouette & SIL_BOTTOM)
 	{
-	    // bottom sil
 	    for (x=r1 ; x<=r2 ; x++)
 		if (clipbot[x] == SPRCLIP_UNSET)
 		    clipbot[x] = ds->sprbottomclip[x];
 	}
-	else if (silhouette == SIL_TOP)
+	if (silhouette & SIL_TOP)
 	{
-	    // top sil
 	    for (x=r1 ; x<=r2 ; x++)
 		if (cliptop[x] == SPRCLIP_UNSET)
 		    cliptop[x] = ds->sprtopclip[x];
-	}
-	else if (silhouette == SIL_BOTH)
-	{
-	    // both
-	    for (x=r1 ; x<=r2 ; x++)
-	    {
-		if (clipbot[x] == SPRCLIP_UNSET)
-		    clipbot[x] = ds->sprbottomclip[x];
-		if (cliptop[x] == SPRCLIP_UNSET)
-		    cliptop[x] = ds->sprtopclip[x];
-	    }
 	}
 		
     }

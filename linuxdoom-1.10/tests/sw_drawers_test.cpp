@@ -163,5 +163,12 @@ int main ()
     check (!column_refused (kW / 2 - 1), "R_DrawColumnLow admits the last pair's column");
     check (column_refused (kW / 2), "R_DrawColumnLow refuses a column whose pair is past SCREENWIDTH");
 
+    // R_NextPost (r_defs.h) lands past the header, the texels and both pads.
+    {
+	byte post[] = { 0, 3, 0, 1, 2, 3, 0, 0xff };
+	check (R_NextPost ((column_t*)post)->topdelta == 0xff,
+	       "R_NextPost steps length + 4 bytes to the next post");
+    }
+
     return check_summary ("sw_drawers_test");
 }
