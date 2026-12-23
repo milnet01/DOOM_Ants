@@ -46,7 +46,7 @@ void I_Error (char* error, ...)
 sector_t*	sectors = mapsectors;
 int		numsectors = NUMSEC;
 int		leveltime;
-boolean		demoplayback, demorecording;
+boolean		demoplayback, demorecording, netkeeps1997;
 void P_AddThinker (thinker_t*) { thinkers++; }
 void P_RemoveThinker (thinker_t*) { thinkers--; }
 void S_StartSound (void*, int) {}

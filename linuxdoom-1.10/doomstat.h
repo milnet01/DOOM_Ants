@@ -184,9 +184,13 @@ extern  boolean	usergame;
 extern  boolean	demoplayback;
 extern  boolean	demorecording;
 
+// True in a net game whose key player records a demo: the setup packet tells
+// every machine, so they all keep the same rules and stay in step.
+extern  boolean	netkeeps1997;
+
 // True while a demo plays or records. Gameplay fixes to id's 1997 rules
 // keep the 1997 rule while it holds, so demos play out as they were made.
-#define DEMO_KEEPS_1997_RULES	(demoplayback || demorecording)
+#define DEMO_KEEPS_1997_RULES	(demoplayback || demorecording || netkeeps1997)
 
 // Quit after playing a demo from cmdline.
 extern  boolean		singledemo;	

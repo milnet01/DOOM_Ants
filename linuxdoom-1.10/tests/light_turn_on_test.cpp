@@ -25,7 +25,7 @@ struct VoidPtr { void* p; template<class T> operator T*() const { return (T*)p; 
 void* (Z_Malloc) (int size, int, void*) { return std::calloc (1, size); }
 sector_t*	sectors;
 int		numsectors;
-boolean		demoplayback, demorecording;
+boolean		demoplayback, demorecording, netkeeps1997;
 int P_Random (void) { return 0; }
 void P_AddThinker (thinker_t*) {}
 int P_FindIdleSectorFromLineTag (const line_t*, int) { return -1; }

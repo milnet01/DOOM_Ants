@@ -44,7 +44,7 @@ int		consoleplayer;
 boolean		deathmatch;
 mapthing_t	deathmatchstarts[MAX_DM_STARTS];
 mapthing_t*	deathmatch_p;
-boolean		demoplayback, demorecording;
+boolean		demoplayback, demorecording, netkeeps1997;
 fixed_t		finesine[5*FINEANGLES/4];
 fixed_t*	finecosine = &finesine[FINEANGLES/4];
 skill_t		gameskill;

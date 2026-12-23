@@ -1740,6 +1740,14 @@ void G_RecordDemo (char* name)
     int             i; 
     int				maxsize;
 	
+    // Recording keeps id's 1997 rules, and every machine in a net game must
+    // keep the same ones. Only the key player's setup packet can ask for them.
+    if (netgame && !netkeeps1997)
+    {
+	fprintf (stderr, "-record: not recording; in a net game player 1 must also use -record\n");
+	return;
+    }
+
     usergame = false;
     // -record takes an unbounded command-line name. One that does not fit is
     // refused: cut short, the demo would be written to some other file.

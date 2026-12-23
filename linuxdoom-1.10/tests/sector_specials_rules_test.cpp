@@ -51,7 +51,7 @@ int		myargc;
 char**		myargv;
 int		leveltime, totalsecret;
 boolean		deathmatch;
-boolean		demoplayback, demorecording;
+boolean		demoplayback, demorecording, netkeeps1997;
 int*		texturetranslation;
 int*		flattranslation;
 fixed_t*	textureheight;

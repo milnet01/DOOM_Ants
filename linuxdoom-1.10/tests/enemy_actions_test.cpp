@@ -37,7 +37,7 @@ struct VoidPtr { void* p; template<class T> operator T*() const { return (T*)p; 
 #undef realloc
 
 // ---- Stubs for what the two files link against ----
-boolean		demoplayback, demorecording;
+boolean		demoplayback, demorecording, netkeeps1997;
 int		validcount;
 int		gametic;
 skill_t		gameskill;

@@ -48,6 +48,7 @@ void* (Z_Malloc) (int size, int, void*) { return std::calloc (1, size); }
 void I_Error (char* fmt, ...) { std::printf ("  FAIL: unexpected I_Error: %s\n", fmt); std::exit (1); }
 mapthing_t	playerstarts[MAXPLAYERS];
 boolean		playerstartplaced[MAXPLAYERS];
+boolean		netkeeps1997;
 mapthing_t	deathmatchstarts[MAX_DM_STARTS];
 mapthing_t*	deathmatch_p = deathmatchstarts;
 state_t		states[NUMSTATES];
