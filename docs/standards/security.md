@@ -24,7 +24,7 @@ validate before it trusts:
 | Patch graphics (pictures in a WAD) | `W_PatchLumpOk` / `W_PatchOk` in `w_wad.c`, over `PatchLumpValid` in `patch_bounds.h` | a patch's own column offsets and post lengths say where a reader reads; every reader asks the verdict first (DOOM-0432) |
 | In-WAD music (MUS→MIDI) | `mus2mid.c` | a header can over-declare its own size and read past the lump |
 | Netgame packets | `i_net.c`, `d_net.c` | packet fields (`numtics`, `player`) index fixed arrays |
-| Command line & `@response` files | `d_main.c` | arg counts, `-warp` operands, response-file tokens |
+| Command line & `@response` files | `d_main.c`, `d_iwad.c` | arg counts, `-warp` operands, response-file tokens |
 | User config `~/.doomrc` | `m_misc.c`, `m_menu.c`, `m_menu_video.c` | out-of-range values index name/option arrays |
 | Save games (`.dsg`) | `p_saveg.c` | serialized state read back into structs |
 | Map lumps (vertexes, segs, sectors, sides, lines, nodes, blockmap, reject) | the `P_Load*` functions in `p_setup.c` | every cross-reference index is read from the WAD and indexes another lump's array (`P_WadIndex` refuses the map on a bad one); counts size allocations; BLOCKMAP dimensions say how far the reader walks (DOOM-0254) |

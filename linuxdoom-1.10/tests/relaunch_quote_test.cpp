@@ -104,7 +104,7 @@ int main()
 
     // The relaunch hands _spawnv the quoted copies, not the raw argv.
     {
-        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/d_main.c");
+        const std::string src = scrape_read_stripped(DOOM_TESTS_ROOT "/d_iwad.c");
         std::string body;
         if (scrape_body_of(src, "D_RelaunchWithIwad", &body))
         {
@@ -118,7 +118,7 @@ int main()
                   "_spawnv is given the quoted arguments");
         }
         else
-            check(false, "d_main.c defines D_RelaunchWithIwad");
+            check(false, "d_iwad.c defines D_RelaunchWithIwad");
     }
 
     return check_summary("relaunch_quote_test");

@@ -407,7 +407,7 @@ extern "C" void  I_ShutdownGraphicsForVulkan(void);
 extern "C" [[noreturn]] void I_Error(const char* error, ...);
 extern "C" int M_CheckParm(const char* check);   // m_argv.c — for -rtverify (step 4d)
 #ifdef DOOM_DEV
-extern "C" void G_DevShotInfo(const char* pngpath, int w, int h);   // g_game.c — DOOM-0501
+extern "C" void G_DevShotInfo(const char* pngpath, int w, int h);   // g_devtools.c — DOOM-0501
 #endif
 // DOOM-0206 v2: decode the real WAD menu skull (M_SKULL1) to a brightened RGBA buffer,
 // cached in m_menu.c. Uploaded once as the crisp cursor texture (CreateTextResources).

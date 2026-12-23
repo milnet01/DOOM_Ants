@@ -77,7 +77,7 @@ picker — no reload.
 
 Three pieces, each small and reusing existing machinery.
 
-**1. Two-family IWAD detection (d_main.c).** A new `D_DetectIwads()` scans the same
+**1. Two-family IWAD detection (d_iwad.c).** A new `D_DetectIwads()` scans the same
 directory and candidate names `IdentifyVersion()` already uses (the `access()`
 sequence at d_main.c:767–818, candidate paths built at d_main.c:673–690) and
 records **one representative path per family**, independently of which one got
@@ -328,11 +328,15 @@ and the exec-path fallback — `readlink`/`GetModuleFileNameA`, else `myargv[0]`
 
 ## Components / affected files
 
-- **d_main.c** — `D_IwadFamily(filename)` (new, pure classifier), `D_DetectIwads()`
-  (new, scans + records the DOOM1/DOOM2 representative paths + `bothPresent` flag as
-  new globals or a small struct), the boot-time picker hook — `M_OpenGameSelect()`
-  called immediately **after** the `D_StartTitle()` at d_main.c:1302 — and the
-  relaunch helper `D_RelaunchWithIwad(path)`.
+The `d_main.c` line citations in this spec are of the code as it was when it was
+designed.
+
+- **iwad_detect.h** — `D_IwadFamily(filename)` (new, pure classifier).
+- **d_iwad.c** — `D_DetectIwads()` (new, scans + records the DOOM1/DOOM2
+  representative paths + `bothPresent` flag as new globals or a small struct) and
+  the relaunch helper `D_RelaunchWithIwad(path)`.
+- **d_main.c** — the boot-time picker hook: `M_OpenGameSelect()` called immediately
+  **after** the `D_StartTitle()` at d_main.c:1302.
 - **d_main.h** (or the relevant shared header) — declarations for the picker-open
   and relaunch entry points the menu calls.
 - **m_menu_game.c** — `GameSelectDef` menu + its handlers and draw routine.

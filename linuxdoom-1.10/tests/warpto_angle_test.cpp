@@ -24,9 +24,9 @@ int main()
     check_eq_int((int)AngleToWholeDegrees(0xffffffffu), 0,
 		 "an angle just short of a full turn rounds to 0, never 360");
 
-    const std::string g = scrape_strip_code(slurp("g_game.c"));
+    const std::string g = scrape_strip_code(slurp("g_devtools.c"));
     std::string b;
-    if (get_body("g_game.c", g, "G_WarpToSpot", &b))
+    if (get_body("g_devtools.c", g, "G_WarpToSpot", &b))
     {
 	check(nows(b).find("AngleToWholeDegrees(mo->angle)") != std::string::npos,
 	      "G_WarpToSpot prints the facing in degrees");

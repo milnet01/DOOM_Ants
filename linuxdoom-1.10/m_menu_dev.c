@@ -520,9 +520,9 @@ void M_DrawDevMenu(void)
 // region seen in Solid/Ultra, and DOOM-0205's Render Effects submenu (removed by
 // DOOM-0211) had never been confirmed on screen. Both need exactly one frame of a named menu.
 //
-// Sets the same three globals M_StartControlPanel does, and nothing else -- this
-// makes a menu visible to a capture, it does not change how any menu draws or
-// responds. Runs per level load, like G_DevInspectFromArgv, so the state survives
+// Sets the same three globals M_StartControlPanel does, and restores the "no tic
+// yet" mark in viewz if a new game cleared it. It makes a menu visible to a
+// capture; it does not change how any menu draws or responds. Runs per level load, like G_DevInspectFromArgv, so the state survives
 // a level change.
 //
 void M_DevMenuFromArgv (void)
@@ -559,6 +559,11 @@ void M_DevMenuFromArgv (void)
 	menuactive = 1;
 	currentMenu = lut[i].def;
 	itemOn = 0;
+	// A new game's G_PlayerReborn leaves viewz 0, over P_SetupLevel's
+	// "no tic yet" mark, so the menu would pause the level before its first
+	// tic and the view would sit at map height 0. Put the mark back.
+	if (!players[consoleplayer].viewz)
+	    players[consoleplayer].viewz = 1;
 	printf ("-devmenu: opened '%s'\n", lut[i].name);
 	fflush (stdout);
 	return;

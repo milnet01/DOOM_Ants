@@ -853,7 +853,8 @@ P_SetupLevel
 
     // Initial height of PointOfView
     // will be set by player think. Until then 1 tells P_Ticker no tic has
-    // run, so an open menu does not freeze a level before its first tic.
+    // run, so an open menu does not freeze a level before its first tic. A
+    // new game loses the mark: spawning its player zeroes viewz (G_PlayerReborn).
     players[consoleplayer].viewz = 1; 
 
     // Make sure all sounds are stopped before Z_FreeTags.

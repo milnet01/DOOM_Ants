@@ -123,7 +123,7 @@ static void doom_0674()
     body_has("g_game.c", "G_DoPlayDemo", "DemoVersionAccepted(",
              "DOOM-0503: an asked-for demo may be id's version 109");
 
-    in_order("d_main.c", "IdentifyVersion", "char*doomwaddir", "#ifdefNORMALUNIX",
+    in_order("d_iwad.c", "IdentifyVersion", "char*doomwaddir", "#ifdefNORMALUNIX",
              "DOOM-0674: doomwaddir is set on every build, since the no-IWAD message names it");
     // The source reads > ' '; removing whitespace joins the quotes.
     body_has("d_main.c", "FindResponseFile", "(unsignedchar)infile[k]>''",
@@ -146,9 +146,9 @@ static void doom_0674()
              "DOOM-0449: I_Init, which opens the audio device, is called from D_InitSubsystems");
     in_order("d_main.c", "D_LoadSettingsAndWads", "M_LoadDefaults(", "I_InitWidescreen(",
              "DOOM-0449: the settings load before I_InitWidescreen reads the widescreen choice");
-    in_order("d_main.c", "D_RelaunchWithIwad", "D_LedgerFinish(", "execv(",
+    in_order("d_iwad.c", "D_RelaunchWithIwad", "D_LedgerFinish(", "execv(",
              "DOOM-0674: the Linux relaunch closes the frame ledger first");
-    in_order("d_main.c", "D_RelaunchWithIwad", "D_QuitNetGame(", "execv(",
+    in_order("d_iwad.c", "D_RelaunchWithIwad", "D_QuitNetGame(", "execv(",
              "DOOM-0674: the Linux relaunch leaves the net game first");
 
     body_has("i_net.c", "UDPsocket", "SOCK_DGRAM|SOCK_CLOEXEC",

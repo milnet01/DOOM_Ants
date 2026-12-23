@@ -210,8 +210,21 @@ fi
 # trees are a few hundred MB.
 mkdir -p "$SCRATCH"
 WORK_ROOT="$(mktemp -d "$SCRATCH/ci-local.XXXXXX")"
+LINUX_PID=""
 WIN_PID=""
-trap '[ -n "$WIN_PID" ] && kill "$WIN_PID" 2>/dev/null; wait; rm -rf "$WORK_ROOT"' EXIT
+# Stops what an interrupted run left behind. A container outlives its podman
+# client, and its shell ignores the signals the client passes on, so each is
+# killed by the name run_job gave it.
+stop_jobs() {
+  local job pid
+  for job in linux windows; do
+    [ -z "$ENGINE" ] || "$ENGINE" kill "${WORK_ROOT##*/}-$job" >/dev/null 2>&1 || true
+  done
+  for pid in $LINUX_PID $WIN_PID; do kill "$pid" 2>/dev/null || true; done
+  wait
+  rm -rf "$WORK_ROOT"
+}
+trap stop_jobs EXIT
 
 # A clean export of HEAD per job. The container jobs run at the same time and
 # both generate the shader headers inside their tree, so they must not share one.
@@ -233,8 +246,10 @@ native_linux_job() {
   echo "    (APPROXIMATES CI; use the default container mode for an exact match)"
   echo "==> Build (Linux): make"
   make -C "$WORK/linuxdoom-1.10"
+  progress_step
   echo "==> Unit tests: make test"
   make -C "$WORK/linuxdoom-1.10" test
+  progress_step
   # windows-smoke.sh has its own IWAD search list, which is not the same as this
   # one. When adding a place to look, check both.
   for w in "$REPO/wads/doom.wad" "$REPO/wads/doom1.wad" \
@@ -250,6 +265,7 @@ native_linux_job() {
     echo "==> Headless boot smoke SKIPPED (no IWAD found; CI runs it against Freedoom)"
     SKIPPED_JOBS+=("linux: headless boot smoke -- no IWAD found")
   fi
+  progress_step
 }
 
 # --- native job 2 of 2: windows-syntax -- with this machine's cross-compiler -------
@@ -303,8 +319,8 @@ container_jobs() {
   # mounts for SELinux and is a no-op where SELinux is off.
   run_job() {  # <tree> <apt cache> <script>
     mkdir -p "$2"
-    "$ENGINE" run --rm -v "$1":/src:Z -v "$2":/var/cache/apt/archives:Z \
-        -w /src "$CI_IMAGE" bash -euc "$APT_SETUP$3"
+    "$ENGINE" run --rm --name "${WORK_ROOT##*/}-${1##*/}" -v "$1":/src:Z -v "$2":/var/cache/apt/archives:Z \
+        -w /src "$CI_IMAGE" bash -euc "$APT_SETUP$3" && progress_step
   }
 
   # Job 1 of 2: linux -- step-for-step mirror of build.yml's `linux` job: the
@@ -354,7 +370,11 @@ container_jobs() {
   run_job "$WORK_ROOT/windows" "$APT_CACHE_WINDOWS" "$WINDOWS_JOB" \
     > "$WORK_ROOT/windows.log" 2>&1 &
   WIN_PID=$!
-  run_job "$WORK_ROOT/linux" "$APT_CACHE_LINUX" "$LINUX_JOB" || LINUX_RC=$?
+  # In the background too: the shell runs no trap until a foreground job ends.
+  run_job "$WORK_ROOT/linux" "$APT_CACHE_LINUX" "$LINUX_JOB" &
+  LINUX_PID=$!
+  wait "$LINUX_PID" || LINUX_RC=$?
+  LINUX_PID=""
   wait "$WIN_PID" || WIN_RC=$?
   WIN_PID=""
   echo
@@ -398,10 +418,15 @@ report() {
   fi
 }
 
+# shellcheck source=packaging/progress.sh
+source "$REPO/packaging/progress.sh"
 if [ "$MODE" = "native" ]; then
+  progress_total 4   # build, unit tests, boot smoke, Windows check
   native_linux_job
   native_windows_job
+  progress_step
 else
+  progress_total 2   # the two containers
   container_jobs
 fi
 report

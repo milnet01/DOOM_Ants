@@ -54,6 +54,14 @@ static inline double BOT_RayToSegment (double ox, double oy, double dx, double d
     return (t >= 0.0 && u >= 0.0 && u <= 1.0) ? t : -1.0;
 }
 
+// Which of a sector's count lines a route search tries k-th. The run's seed starts each
+// sector's round at its own line, so two seeds part where two ways are equally near.
+static inline int BOT_NthLine (unsigned seed, int sector, int k, int count)
+{
+    const unsigned start = (seed ^ (unsigned)sector * 2654435761u) >> 16;
+    return (int)((start + (unsigned)k) % (unsigned)count);
+}
+
 // A move toward goal_rad, bent away from walls nearer than margin. dist holds the clear
 // distance in n directions evenly round the circle, the first along angle 0. A wall at
 // the margin pushes not at all, and one touching pushes twice as hard as the goal pulls.
