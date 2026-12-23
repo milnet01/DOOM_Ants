@@ -100,7 +100,7 @@ STlib_drawNum
     
     int		w = SHORT(n->p[0]->width);
     int		h = SHORT(n->p[0]->height);
-    int		x = n->x;
+    int		x;
     
     int		neg;
 
@@ -186,7 +186,7 @@ STlib_initPercent
 void
 STlib_updatePercent
 ( st_percent_t*		per,
-  int			refresh )
+  boolean		refresh )
 {
     if (refresh && *per->n.on)
 	V_DrawPatch(per->n.x, per->n.y, FG, per->p);

@@ -22,6 +22,7 @@
 #define __HU_STUFF_H__
 
 #include "d_event.h"
+#include "r_defs.h"	// patch_t
 
 
 //
@@ -32,6 +33,12 @@
 
 // Calculate # of glyphs in font.
 #define HU_FONTSIZE	(HU_FONTEND - HU_FONTSTART + 1)
+
+// how far a character with no glyph in the font advances
+#define HU_SPACEWIDTH	4
+
+// The HUD font's glyphs, HU_FONTSTART first; HU_Init loads them (hu_stuff.c).
+extern patch_t*	hu_font[HU_FONTSIZE];
 
 
 #define HU_BROADCAST	5
