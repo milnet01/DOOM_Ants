@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=832 -->
+<!-- ants-roadmap-id-high-water: DOOM=833 -->
 
 # Roadmap
 
@@ -15175,6 +15175,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: found while closing DOOM-0824, 2026-12-23.
 
+- 📋 [DOOM-0833] **Check whether the hand-picked HD normal maps are lit upside down.**
+  By reading: scripts/stage_hero.py stores these maps with +y pointing up
+  the picture, while pathtrace.comp and mesh.frag apply that y along B,
+  which points down. The maps pbr_derive.py makes are consistent. If so,
+  bumps on those walls look like dents under a light from above. Confirm
+  with one capture under a known light before changing anything.
+  **Layman:** In Ultra, bumps on some HD walls may be lit as if they were dents.
+  Kind: fix.
+  Source: triage of DOOM-0555 (e), 2026-12-23.
+
 ## 0.9.0 — What a player meets is correct
 
 Defects a player can actually hit: crashes, hangs, lost saves, wrong pixels,
@@ -15575,8 +15585,10 @@ defect visible before a player finds it.
   Kind: test.
   Source: debt-sweep-2026-07-26.
 
-- 📋 [DOOM-0245] **Bump the staged Vulkan-Headers pin from vulkan-sdk-1.4.350.0 to 1.4.350.1.**
+- ✅ [DOOM-0245] **Bump the staged Vulkan-Headers pin from vulkan-sdk-1.4.350.0 to 1.4.350.1.**
   mingw-deps/README.md:19-20,25-27 pins vulkan-sdk-1.4.350.0; upstream latest is vulkan-sdk-1.4.350.1. Not recorded in the dependencies.md Version Exception Ledger (which reads "_(none currently)_"), and dependencies.md repeats the stale number in its inventory. Deliberately NOT bumped in the debt sweep: it changes the Windows cross-build and could not be verified from this Linux session. Bump the two curl URLs and the dependencies.md line together, then run packaging/windows-build.sh.
+  Closed 2026-12-23, done already: packaging/mingw-deps.sh pins Vulkan-Headers 1.4.370.0 (96e4668).
+  Release note (2026-12-23): no CHANGELOG entry; nothing a player sees changes here.
   **Layman:** A bundled Windows-build dependency is one patch release behind.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
@@ -16047,7 +16059,7 @@ defect visible before a player finds it.
 
   New code-side item filed: the shipped shader comments carry three figures this document corrects (pt_common.glsl's "+/-60 % swing" and "16% at 512 units"; pathtrace.comp's "would drift 512x too fast", now 192x) plus a sigma comment calling the floor layer "a THIRD addend" where the expression has two. Not fixed under a docs review.
 
-- 📋 [DOOM-0313] **Give -devshot a camera, so the visual features can be verified where they actually happen.**
+- ✅ [DOOM-0313] **Give -devshot a camera, so the visual features can be verified where they actually happen.**
   -devshot (DOOM-0303) removed the keypress problem, but not the position
   one: -warp drops you at the map's spawn and Wayland blocks synthetic
   input, so a capture can only ever frame the start room. Five shipped
@@ -16062,6 +16074,9 @@ defect visible before a player finds it.
   case additionally needs the throwaway EV_VerticalDoor hook in
   P_UpdateSpecials that DOOM-0281's own verification used. Cheap, and it
   converts five permanent cannot-verifies into a repeatable gate.
+  Closed 2026-12-23, done already: -warpto places the camera before a capture (8542d2b), and
+  scripts/ab_capture.sh uses it.
+  Release note (2026-12-23): no CHANGELOG entry; nothing a player sees changes here.
   **Layman:** Screenshots can only be taken from wherever the player starts, so the fog, torch and nukage effects cannot be photographed at the places they are meant to show up.
   Kind: test.
   Source: feature-review-2026-08-03.
@@ -16431,7 +16446,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: in-session-2026-08-05 (DOOM-0324 version-pin check).
 
-- 📋 [DOOM-0337] **Fix the composite.frag comment that calls the tone operator identity below its knee.**
+- ✅ [DOOM-0337] **Fix the composite.frag comment that calls the tone operator identity below its knee.**
   `composite.frag`'s step-3 comment says the Khronos PBR-Neutral operator
   "is identity below its ~0.76 knee, so DOOM's palette and midtones are
   untouched". It is not identity: `pbrNeutralToneMapping` subtracts a flat
@@ -16447,6 +16462,9 @@ defect visible before a player finds it.
 
   Fix: correct the comment in `composite.frag`, and check whether
   `svgf_composite.comp` and `pathtrace.comp` carry the same wording.
+  Closed 2026-12-23, done already: the composite.frag comment now says the operator lowers each
+  channel by a small offset.
+  Release note (2026-12-23): no CHANGELOG entry; nothing a player sees changes here.
   **Layman:** A code comment says the brightness curve leaves dark and mid tones alone. It doesn't quite — it darkens everything a touch. Harmless today, but the comment would mislead the next person who trusts it.
   Kind: doc-fix.
   Source: in-session-2026-08-07 (found while writing the DOOM-0331 bloom spec).
@@ -16479,7 +16497,7 @@ defect visible before a player finds it.
   Kind: doc.
   Source: in-session-2026-08-12 (found while splitting DOOM-0331).
 
-- 📋 [DOOM-0347] **Give -rtverify a give-up watchdog like -shotverify's.**
+- ✅ [DOOM-0347] **Give -rtverify a give-up watchdog like -shotverify's.**
   -rtverify waits for the first ready RT frame with no bound. Run it on a
   config whose `renderer` is not 1 and it spins silently past any timeout,
   printing nothing after the RB_VulkanProbe line -- which reads exactly
@@ -16492,6 +16510,8 @@ defect visible before a player finds it.
   `renderer` to 0, after which every -rtverify run ran Classic and hung.
   Two builds were compared and a git stash cycle spent before the config
   was suspected.
+  Closed 2026-12-23, done already: RunRtVerifyGate gives up after kShotGiveUp presents (087c1b2).
+  Release note (2026-12-23): no CHANGELOG entry; nothing a player sees changes here.
   **Layman:** If the ray-traced self-test is pointed at the wrong renderer it hangs forever instead of saying so.
   Kind: fix.
   Source: in-session-2026-08-13 (DOOM-0331 L3).
@@ -16905,7 +16925,7 @@ defect visible before a player finds it.
   Source: review-code 2026-09-01, multiple lanes.
   Lanes: docs.
 
-- 📋 [DOOM-0396] **Six defects a static analyser should have decided, and did not.**
+- ✅ [DOOM-0396] **Six defects a static analyser should have decided, and did not.**
   review-code's rule is that a finding a tool should have caught is reported as a
   gap in the tool set rather than as a win for the expensive sweep. These are those.
 
@@ -16937,6 +16957,9 @@ defect visible before a player finds it.
   that file -- 11,574 lines, the largest in the project -- has NO cppcheck coverage
   whatever. See also DOOM-0365 (no analyser covers the 30 shader files) and
   DOOM-0366 (clang-tidy analyses nothing without a .clang-tidy).
+  Closed 2026-12-23, by reading: the defects in built code are fixed. The rest are in the three
+  directories nothing builds, which CLAUDE.md says not to fix.
+  Release note (2026-12-23): no CHANGELOG entry; nothing a player sees changes here.
   **Layman:** Part of the point of the automated checkers is that a human reviewer should not have to find this class of thing. These six were found by human reviewers instead, which means the tool set has gaps worth closing.
   Kind: chore.
   Source: review-code 2026-09-01, tool-gap findings across lanes.
@@ -18561,13 +18584,15 @@ defect visible before a player finds it.
   Source: found-2026-11-17-DOOM-0617-B1.
   Lanes: tests.
 
-- 📋 [DOOM-0654] **The vendored frameledger.h is 0.7.0; upstream is 0.8.0.**
+- ✅ [DOOM-0654] **The vendored frameledger.h is 0.7.0; upstream is 0.8.0.**
   linuxdoom-1.10/frameledger.h defines FLED_VERSION "0.7.0";
   frameledger's include/frameledger.h is "0.8.0" (checked
   2026-11-22). The dependencies standard wants the latest stable.
   Re-vendor, read upstream's changelog for behaviour changes, and
   check whether 0.8.0 settles DOOM-0608. run_ledger.c ignores
   fled_row's FLED_DROPPED return; log or count it while there.
+  Closed 2026-12-23, done already: frameledger.h is 0.9.0 (cd1a1a2).
+  Release note (2026-12-23): no CHANGELOG entry; nothing a player sees changes here.
   **Layman:** Our copy of the frame-timing helper is one version behind; update it.
   Kind: chore.
   Source: frameledger-guide-review-2026-11-22.
@@ -18880,11 +18905,13 @@ defect visible before a player finds it.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
 
-- 📋 [DOOM-0734] **Group the 3D renderer's shutdown teardown by subsystem.**
+- ✅ [DOOM-0734] **Group the 3D renderer's shutdown teardown by subsystem.**
   Shutdown in r_vulkan.cpp frees everything in one 276-line run. DOOM-0693
   shared only the probe-buffer part with BuildProbes. Prove the rest with
   the Vulkan validation layer's leak report at exit, old against new,
   which lists every object still alive. DOOM-0693 row ra 82.
+  Closed 2026-12-23, done already: a14fe1b (DOOM-0785) split the teardown by subsystem.
+  Release note (2026-12-23): no CHANGELOG entry; nothing a player sees changes here.
   **Layman:** Tidy the code that releases the graphics card's memory when the game closes.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
@@ -26987,8 +27014,10 @@ controls they expect to rebind.
   Source: in-session-2026-07-18 (CC suggestion, for user review).
   Approved by user 2026-07-18 for implementation.
 
-- 📋 [DOOM-0231] **Keep Classic main-menu scale-2 labels within ORIGWIDTH (no mid-word truncation).**
+- 🚫 [DOOM-0231] **Keep Classic main-menu scale-2 labels within ORIGWIDTH (no mid-word truncation).**
   Classic main-menu labels drawn at scale 2 from x=97 can overrun ORIGWIDTH and truncate mid-word (Game Select / Load Game).
+  Closed 2026-12-23: no longer happens. Measured with the fonts of doom.wad and doom2.wad, the widest
+  main-menu label ends well inside the 320-wide screen.
   **Layman:** Cosmetic: some Classic menu labels can run off the edge and truncate.
   Kind: ux.
   Source: indie-review 2026-07-23 (menu-hud, LOW).
