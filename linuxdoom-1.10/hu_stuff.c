@@ -725,8 +725,7 @@ void HU_Ticker(void)
     {
 
 	// display message if necessary
-	if ((plr->message && !message_held)
-	    || (plr->message && message_forced))
+	if (plr->message && (!message_held || message_forced))
 	{
 	    HUlib_addMessageToSText(&w_message, 0, plr->message);
 	    plr->message = 0;
