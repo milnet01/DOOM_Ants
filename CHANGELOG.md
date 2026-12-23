@@ -8,6 +8,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **A weapon wheel for the controller** (DOOM-0804)
+  Hold the left shoulder button to see your weapons in a ring, with their
+  ammo. Point the right stick at one and let go to switch to it. The game
+  does not pause. The Controls menu can move it to another button.
+
 - **A Controls menu lets you choose your own keys and buttons** (DOOM-0803)
   Open Options, then Controls. Pick an action and press a key or a
   controller button. Each action keeps its newest two of each, and the
@@ -93,7 +98,8 @@ All notable changes to DOOM_Ants are documented here. The format follows
 ### Changed
 
 - **The left shoulder button no longer runs** (DOOM-0803)
-  It is free, to give to any action. The old `joyb_*` settings are gone.
+  It now opens the weapon wheel (DOOM-0804). The old `joyb_*` settings are
+  gone.
 
 - **Glowing pickups and objects cost far less speed in the ray-traced view** (DOOM-0722)
   A light far away no longer adds work to every pixel. On E1M1 the

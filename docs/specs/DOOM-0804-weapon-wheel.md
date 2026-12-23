@@ -90,15 +90,15 @@ present, and the right face button. `G_BuildTiccmd` steps it once per tic comman
 - **Point** by pushing the stick at least 16000 of 32767 from centre, measured in any direction. That
   is twice the turning dead zone, so a stick springing back does not brush another place. The nearest
   place is pointed at.
-- **A stick already pushed when the wheel opens** points at nothing until it reaches a different
-  place or comes back to centre. Otherwise a tap of the button while turning would switch weapon.
+- **A stick already pushed when the wheel opens** (past the turning dead zone) points at nothing
+  until it reaches a different place or comes back inside that dead zone. Otherwise a tap of the button while turning would switch weapon.
 - **Back to centre before release:** the last pointed place stays picked.
-- **Pointing at a dot** clears the pick.
+- **Pointing at a dot** clears the pick, and no wedge is lit.
 - **Release** selects the pointed place.
 - **Cancel:** press the right face button (circle or B), which is "back" in the menus. The wheel
   closes with no pick. Any action bound to that button still happens. Its default, the sidestep
   modifier, moves nothing by itself, but a quick double press is a use, as it is today. If the player has bound the wheel itself to that button, it does not
-  cancel.
+  cancel. Only a new press cancels: a button already down when the wheel opens does not.
 
 **Closed with no pick**, and not allowed to open, whenever any of these holds. They are tested before
 the release, because a menu opening or a pad unplugged also makes the button read as released.
@@ -195,7 +195,7 @@ itself cannot be made, all of them do. Either way the place can still be picked.
 `-shotverify`, `-shotcompare`, `-timedemo`, `-bootsmoke` and `-noinput` runs never read the pad, so no
 pad is present and the wheel cannot open or queue anything.
 
-In a `DEV=1` build, `-devwheel N` draws the wheel with place N pointed at (0 for none), so it can be
+In a `DEV=1` build, `-devwheel N` draws the wheel, in a level, with place N pointed at (0 for none), so it can be
 captured with no pad. It sends no pick. It does nothing unless passed.
 
 ## 5. Data & resources
@@ -211,7 +211,7 @@ another action. If it is that action's second button, the wheel takes it on load
 wrote such a file, and nothing is added for it.
 
 **Files touched:** weapon_wheel.h and weapon_wheel.c (new), weapon_slot.h, p_user.c, g_game.c,
-controls.h, i_video.c, menu_text.c, menu_text.h, m_menu.c, m_menu_dev.c, r_vulkan.cpp, the Makefile,
+controls.h, controls.c, i_video.c, menu_text.c, menu_text.h, m_menu.c, r_vulkan.cpp, the Makefile,
 README.md, the tests in § 11.
 
 **Memory:** the sheet is about 2.3 MB of RGBA.
