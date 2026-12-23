@@ -194,6 +194,9 @@ boolean P_CrossSubsector (int num)
 	    && front->ceilingheight == back->ceilingheight)
 	    continue;	
 
+	// The same window P_LineOpening (p_maputl.c) measures: change both.
+	// This one reads the seg's sectors and leaves the opening globals alone.
+
 	// possible occluder
 	// because of ceiling height differences
 	if (front->ceilingheight < back->ceilingheight)
