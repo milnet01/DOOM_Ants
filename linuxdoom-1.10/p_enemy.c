@@ -1177,7 +1177,7 @@ void A_SkelMissile (mobj_t* actor)
     mo->tracer = actor->target;
 }
 
-int	TRACEANGLE = 0xc000000;
+static const int	TRACEANGLE = 0xc000000;
 
 void A_Tracer (mobj_t* actor)
 {
