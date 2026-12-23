@@ -62,6 +62,7 @@ rcsid[] __attribute__((used)) = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp 
 
 #include "m_menu.h"
 #include "m_menu_local.h"
+#include "controls.h"    // the Controls menu's wait for a key or button
 
 #include "r_backend.h"   // renderer back-end toggle (DOOM-0026)
 #include "st_stuff.h"    // ST_Y: 320x200 status-bar top, the classic HUD-safe bound (DOOM-0206 L6)
@@ -212,6 +213,7 @@ enum
     option_empty1,
     mousesens,
     option_empty2,
+    opt_controls,	// DOOM-0803; M_OptionsSyncRows takes it out when the font did not bake
     soundvol,
     opt_end
 #ifdef DOOM_DEV
@@ -231,6 +233,7 @@ menuitem_t OptionsMenu[]=
     {-1,"",0},
     {2,"",		M_ChangeSensitivity,'m'},
     {-1,"",0},
+    {1,"",		M_Controls,'c'},
     {1,"",		M_Sound,'s'}
 #ifdef DOOM_DEV
     , {1,"",		M_DevMenu,'d'}      // DOOM-0294, developer build only
@@ -579,6 +582,7 @@ static const char* optionsLabels[] =
     "",                   // option_empty1
     "Mouse Sensitivity",  // mousesens  (status 2: thermo on the row below)
     "",                   // option_empty2
+    "Controls",           // opt_controls
     "Sound Volume"        // soundvol
 #ifdef DOOM_DEV
     , "Developer"         // opt_dev    (DOOM-0294, developer build only)
@@ -619,8 +623,40 @@ void M_DrawOptions(void)
 		 8,screenSize);
 }
 
+// DOOM-0803: only the crisp skin can draw the Controls menu, so without its font the
+// Options menu has no Controls row. The row is taken out rather than blanked: the
+// bitmap menu has no room for an empty one.
+static void M_OptionsSyncRows(void)
+{
+    static const menuitem_t	row = {1,"",M_Controls,'c'};
+    static boolean		shown = true;
+    const boolean		show = mt_font_ready() != 0;
+    const int			below = MENU_ROWS(OptionsMenu) - opt_controls - 1;
+
+    if (show == shown)
+	return;
+    shown = show;
+    if (show)
+    {
+	memmove(&OptionsMenu[opt_controls + 1], &OptionsMenu[opt_controls], below * sizeof(OptionsMenu[0]));
+	memmove(&optionsLabels[opt_controls + 1], &optionsLabels[opt_controls], below * sizeof(optionsLabels[0]));
+	OptionsMenu[opt_controls] = row;
+	optionsLabels[opt_controls] = "Controls";
+	OptionsDef.numitems++;
+	return;
+    }
+    memmove(&OptionsMenu[opt_controls], &OptionsMenu[opt_controls + 1], below * sizeof(OptionsMenu[0]));
+    memmove(&optionsLabels[opt_controls], &optionsLabels[opt_controls + 1], below * sizeof(optionsLabels[0]));
+    OptionsDef.numitems--;
+    if (OptionsDef.lastOn >= OptionsDef.numitems)
+	OptionsDef.lastOn = OptionsDef.numitems - 1;
+    if (currentMenu == &OptionsDef && itemOn >= OptionsDef.numitems)
+	itemOn = OptionsDef.numitems - 1;
+}
+
 void M_Options(int choice)
 {
+    M_OptionsSyncRows();
     M_SetupNextMenu(&OptionsDef);
 }
 
@@ -672,7 +708,16 @@ typedef struct
     crispValFn   valueFn;   // NULL => label-only menu
     void       (*syncRows)(void);    // NULL, or bring row statuses up to date before a draw
     int        (*rowHidden)(int i);  // NULL, or nonzero for a row not drawn now
+    // NULL, or what a menu with more than a value column adds: width is the display
+    // width its columns need, frame moves the columns and draws what does not scroll,
+    // cells draws row i's extra columns.
+    int        (*width)(void);
+    void       (*frame)(crisplayout_t* lay);
+    void       (*cells)(int i, int sel, int y, const crisplayout_t* lay);
 } crispmenu_t;
+
+#define CRISP_SCALE	1.7f		// every menu's glyph size, where its columns fit
+float crispScale = CRISP_SCALE;
 
 // The registry IS the crisp whitelist: only menus listed here draw crisp under a
 // 3D tier (M_MenuIsCrisp == membership). Everything else — the bespoke fullscreen
@@ -686,7 +731,10 @@ static const crispmenu_t crispMenus[] =
     { &MainDef,    "DOOM",           mainLabels,    NULL },
     { &EpiDef,     "WHICH EPISODE?", episodeLabels, NULL },
     { &NewDef,     "CHOOSE SKILL",   skillLabels,   NULL },
-    { &OptionsDef, "OPTIONS",        optionsLabels, M_OptionsCrispValue },
+    { &OptionsDef, "OPTIONS",        optionsLabels, M_OptionsCrispValue,
+      M_OptionsSyncRows },
+    { &ControlsDef, "CONTROLS",      controlsLabels, M_ControlsCrispValue,
+      NULL, NULL, M_ControlsWidth, M_ControlsFrame, M_ControlsCells },
     { &SoundDef,   "SOUND VOLUME",   soundLabels,   M_SoundCrispValue },
     { &VideoDef,   "VIDEO",          videoLabels,   M_VideoCrispValue,
       M_VideoSyncRows, M_VideoRowHidden },
@@ -731,26 +779,6 @@ void M_ScrollWindow(int maxRows, int nRows, int selPos,
 	if (*scrollTop < 0) *scrollTop = 0;
     }
 }
-
-// The crisp menu's one glyph size (INV-7: headings get CAPS and colour, never a
-// bigger size) and its colours.
-static const float	crispScale    = 1.7f;
-static const unsigned	crispLabelCol = 0xE0E0E0FFu;
-static const unsigned	crispValCol   = 0xB0B0B0FFu;
-static const unsigned	crispSelCol   = 0xFFF060FFu;   // the cursor's row, alongside the skull
-static const unsigned	crispHeadCol  = 0xE0A040FFu;   // section headings and scroll arrows
-
-// Where a crisp menu's rows go, in display pixels.
-typedef struct
-{
-    int		dispW, dispH;
-    int		bottom;		// nothing draws below this (the HUD-safe bound)
-    int		rowH;		// one row of glyphs
-    int		rowStride;	// from one row's top to the next
-    int		rowsTopY;	// the first row drawn
-    int		colX;		// the label column
-    int		valRightX;	// right edge of the value column
-} crisplayout_t;
 
 // DOOM-0617: rows come and go (rowHidden). vis[] lists the rows drawn now, in
 // order, and the scroll window and row positions run over it, so a hidden row
@@ -932,12 +960,17 @@ void M_DrawCrispMenu(menu_t* menu)
     // Menu backdrop (dim to the HUD-safe bound). Nothing else draws if the font never baked
     // or the menu isn't registered (defensive; M_MenuIsCrisp only lets registered menus here).
     rb_menu_dim();
+    crispScale = CRISP_SCALE;
+    if (d && d->width && d->width() > lay.dispW)	// a window too narrow for the columns
+	crispScale = CRISP_SCALE * (float)lay.dispW / (float)d->width();
     lay.rowH = rb_text_line_height(crispScale);
     if (lay.rowH < 1 || !d)
 	return;
 
     nVis = M_CrispShownRows(d, menu->numitems, vis, &selPos);
     M_CrispPlaceRows(d, menu->numitems, &lay);
+    if (d->frame)
+	d->frame(&lay);
 
     // The rows that fit between the title and the HUD-safe bound. The window is
     // live-resizable with no minimum height and rowH is measured once, so the band
@@ -965,8 +998,10 @@ void M_DrawCrispMenu(menu_t* menu)
     for (v = 0 ; v < winRows ; v++)
     {
 	int i = vis[scrollTop + v];
-	M_DrawCrispRow(d, i, menu->menuitems[i].status, i == itemOn,
-		       lay.rowsTopY + v * lay.rowStride, &lay);
+	int y = lay.rowsTopY + v * lay.rowStride;
+	M_DrawCrispRow(d, i, menu->menuitems[i].status, i == itemOn, y, &lay);
+	if (d->cells)
+	    d->cells(i, i == itemOn, y, &lay);
     }
 
     // Skull cursor, only when a row was drawn for it to sit on: winRows == 0
@@ -1366,6 +1401,8 @@ static boolean M_MenuKey(int ch)
     int             i;
     int             k;
 
+    CTL_ClearNote ();	// the Controls menu's message stays until the next key
+
     // DOOM-0676: bring hidden rows up to date before a key moves the cursor. The
     // draw does this too, but a key can arrive first (`~` hides rows mid-frame).
     {
@@ -1486,7 +1523,17 @@ boolean M_Responder (event_t* ev)
 {
     int             ch;
 
+    // DOOM-0803: a key that answers the Controls menu's wait does nothing else, until
+    // it is released. A pad button that does is held back in CTL_PadPoll.
+    if (ev->type == ev_keyup)
+	CTL_KeyRelease (ev->data1);
+    else if (ev->type == ev_keydown && CTL_KeyPress (ev->data1))
+	return true;
+
     ch = M_EventToKey(ev);
+    // During the wait the mouse and the sticks move nothing.
+    if (CTL_WaitingFor () >= 0)
+	return ev->type == ev_mouse || ev->type == ev_mousewheel;
     if (ch == -1)
 	return false;
 
@@ -1862,6 +1909,7 @@ void M_Drawer (void)
 //
 void M_ClearMenus (void)
 {
+    CTL_CancelWait ();
     menuactive = 0;
     // if (!netgame && usergame && paused)
     //       sendpause = true;

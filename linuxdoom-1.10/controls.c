@@ -399,7 +399,7 @@ const char* CTL_KeyName (int key)
       // Too small to read as marks.
       case ',':			return "Comma";
       case '.':			return "Full stop";
-      case '`':			return "Backquote";
+      case '`':			return "Tilde";		// the README's name for the key
       default:			break;
     }
     if (key >= KEY_F1 && key <= KEY_F10)

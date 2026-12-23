@@ -6,7 +6,8 @@
 //	the main, options, sound and help menus. The other menus reach it only
 //	through this header: m_menu_game.c (new game, episode, skill, end, quit,
 //	about, game select), m_menu_save.c (load and save), m_menu_video.c (the
-//	Video menus and their settings) and m_menu_dev.c (the developer menu,
+//	Video menus and their settings), m_menu_controls.c (the Controls menu)
+//	and m_menu_dev.c (the developer menu,
 //	built by make DEV=1 only).
 //
 //-----------------------------------------------------------------------------
@@ -71,6 +72,27 @@ typedef struct
 
 typedef void (*crispValFn)(int i, crispval_t* cv);
 
+// The crisp menu's one glyph size (INV-7: headings get CAPS and colour, never a
+// bigger size) and its colours. M_DrawCrispMenu sets the size for the menu it draws.
+extern float		crispScale;
+static const unsigned	crispLabelCol = 0xE0E0E0FFu;
+static const unsigned	crispValCol   = 0xB0B0B0FFu;
+static const unsigned	crispSelCol   = 0xFFF060FFu;   // the cursor's row, alongside the skull
+static const unsigned	crispHeadCol  = 0xE0A040FFu;   // section headings and scroll arrows
+
+// Where a crisp menu's rows go, in display pixels.
+typedef struct
+{
+    int		dispW, dispH;
+    int		bottom;		// nothing draws below this (the HUD-safe bound)
+    int		rowH;		// one row of glyphs
+    int		rowStride;	// from one row's top to the next
+    int		rowsTopY;	// the first row drawn
+    int		colX;		// the label column
+    int		valRightX;	// right edge of the value column
+    int		keyX, padX;	// the Controls menu's other two columns
+} crisplayout_t;
+
 // The most rows a crisp menu can list. The Video menu is the longest. The
 // draw lists no row past the cap, so the build refuses a menu longer than it:
 // each menu's file asserts its own length against this.
@@ -87,6 +109,7 @@ typedef void (*crispValFn)(int i, crispval_t* cv);
 extern menu_t		MainDef;
 extern menu_t		OptionsDef;
 extern menu_t		SoundDef;
+extern menu_t		ControlsDef;
 extern menu_t		ReadDef1;
 extern menu_t		EpiDef;
 extern menu_t		NewDef;
@@ -158,6 +181,7 @@ void M_VideoBack(int choice);
 void M_SizeDisplay(int choice);
 void M_StartGame(int choice);
 void M_Sound(int choice);
+void M_Controls(int choice);
 
 void M_FinishReadThis(int choice);
 void M_LoadSelect(int choice);
@@ -217,10 +241,15 @@ extern const char*	episodeLabels[];
 extern const char*	skillLabels[];
 extern const char*	videoLabels[];
 extern const char*	rendererLabels[];
+extern const char*	controlsLabels[];
 void M_VideoCrispValue(int i, crispval_t* cv);
 void M_VideoSyncRows(void);
 int  M_VideoRowHidden(int i);
 void M_RendererCrispValue(int i, crispval_t* cv);
+void M_ControlsCrispValue(int i, crispval_t* cv);
+int  M_ControlsWidth(void);
+void M_ControlsFrame(crisplayout_t* lay);
+void M_ControlsCells(int i, int sel, int y, const crisplayout_t* lay);
 #ifdef DOOM_DEV
 extern const char*	developerLabels[];
 void M_DevCrispValue(int i, crispval_t* cv);

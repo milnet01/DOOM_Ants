@@ -201,8 +201,8 @@ static void I_PostKeyEdge(boolean down, boolean* held, int doomkey)
 
 
 //
-// Toggle the path-tracer view (DOOM-0009), shared by the `~` key and the gamepad
-// touchpad (DOOM-0136). With the Debug Views menu toggle off (rb_rtdebug_menu==0)
+// Toggle the path-tracer view (DOOM-0009), for the ray-tracing key and pad button
+// (DOOM-0136, DOOM-0803). With the Debug Views menu toggle off (rb_rtdebug_menu==0)
 // it flips the Ray Tracing setting between Off and the last mode that was not
 // Off (DOOM-0617, RB_ToggleRtMode); with it on it cycles the diagnostic views
 // (mode 5, headless verify, is skipped). No-op without RT.
@@ -454,6 +454,25 @@ static void I_PollGamepad(void)
 
 padstyle_t I_PadStyle(void)
 {
+#ifdef DOOM_DEV
+    // DOOM-0803: -padstyle <name> draws a make's buttons with no pad plugged in.
+    static const char* const names[NUMPADSTYLES] =
+	{ "ps3", "ps4", "ps5", "xbox360", "xboxone", "nintendo", "neutral" };
+    static int	forced = -2;		// -2 = argv not read yet, -1 = not asked for
+
+    if (forced == -2)
+    {
+	int	p = M_CheckParm("-padstyle");
+	int	i;
+
+	forced = -1;
+	for (i = 0; p && p < myargc - 1 && i < NUMPADSTYLES; i++)
+	    if (!SDL_strcasecmp(myargv[p + 1], names[i]))
+		forced = i;
+    }
+    if (forced >= 0)
+	return (padstyle_t)forced;
+#endif
     switch (gamepad ? SDL_GameControllerGetType(gamepad) : SDL_CONTROLLER_TYPE_UNKNOWN)
     {
       case SDL_CONTROLLER_TYPE_PS3:	return padstyle_ps3;

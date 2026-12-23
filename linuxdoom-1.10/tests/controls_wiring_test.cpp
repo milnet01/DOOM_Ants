@@ -74,6 +74,26 @@ int main()
     body_has("i_video.c", "I_PollGamepad", "usable=CTL_PadPoll(I_PadHeld(),menuactive);",
              "every read of the pad goes through CTL_PadPoll");
 
+    // --- the menu (INV-6: the press that binds does nothing else) ----------------------
+    in_order("m_menu.c", "M_Responder", "ev->type==ev_keydown&&CTL_KeyPress(ev->data1))returntrue;", "saveStringEnter",
+             "a key that answers the wait stops there, before anything else reads it");
+    body_has("m_menu.c", "M_Responder", "if(ev->type==ev_keyup)CTL_KeyRelease(ev->data1);",
+             "a released key works the menu again");
+    in_order("m_menu.c", "M_Responder", "if(CTL_WaitingFor()>=0)", "if(ch==-1)",
+             "during the wait the mouse and sticks move nothing");
+    body_has("m_menu.c", "M_ClearMenus", "CTL_CancelWait();", "a menu that closes ends the wait");
+    const std::string menu = nows(scrape_strip_code(slurp("m_menu.c")));
+    check(menu.find("opt_controls,soundvol,opt_end") != std::string::npos,
+          "Options' Controls row is above Sound Volume");
+    body_has("m_menu.c", "M_OptionsSyncRows", "show=mt_font_ready()!=0;",
+             "Options has the Controls row only when the crisp font baked");
+    check(nows(scrape_strip_code(slurp("m_menu_controls.c"))).find("con_end<=MAXCRISPROWS") != std::string::npos,
+          "the build refuses a Controls menu longer than the row cap");
+
+    body_has("m_menu.c", "M_DrawCrispMenu",
+             "if(d&&d->width&&d->width()>lay.dispW)crispScale=CRISP_SCALE*(float)lay.dispW/(float)d->width();",
+             "a window too narrow for the three columns draws them smaller, not cut off");
+
     // --- whose buttons are drawn (§ 4.5) ----------------------------------------------
     const struct { const char* sdl; const char* style; } makes[] = {
         { "PS3", "ps3" }, { "PS4", "ps4" }, { "PS5", "ps5" }, { "XBOX360", "xbox360" }, { "XBOXONE", "xboxone" },
