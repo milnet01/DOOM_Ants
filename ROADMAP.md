@@ -15181,6 +15181,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Also settle INV-6: the clamp comes before the stain colour is mixed in, so
   it does not bound it, and it names the wrong file; and section 4.3's
   kStainOpacity value, which is not the code's.
+  2026-12-24: fixed on branch b45-s (next batch): liquids are flagged by
+  name and filth leaves them alone in both views; the DOOM-0181 spec is
+  corrected. Owed: a capture of a lava floor before and after.
   **Layman:** In Ultra, lava can look dirty or have green puddles on it, because the game only recognises green liquid as liquid.
   Kind: fix.
   Source: found while closing DOOM-0824, 2026-12-23.
@@ -15191,6 +15194,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   which points down. The maps pbr_derive.py makes are consistent. If so,
   bumps on those walls look like dents under a light from above. Confirm
   with one capture under a known light before changing anything.
+  2026-12-24: confirmed by measurement and fixed on branch b45-s (next
+  batch). Of 81 hand-picked maps with a height map beside them, 79 were
+  lit upside down and two are near flat. The shader now turns y over;
+  the art is unchanged. Owed: a capture before and after, in both views.
   **Layman:** In Ultra, bumps on some HD walls may be lit as if they were dents.
   Kind: fix.
   Source: triage of DOOM-0555 (e), 2026-12-23.
