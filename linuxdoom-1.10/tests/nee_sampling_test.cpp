@@ -798,6 +798,11 @@ int main()
     std::printf("- sprite light range (DOOM-0722)\n");
     check_sprite_range();
 
+    std::printf("- which weights make a light (DOOM-0746)\n");
+    check(nee_weight_ok(1e-30f) && nee_weight_ok(1e30f), "DOOM-0746: any positive finite weight is a light");
+    check(!nee_weight_ok(0.0f) && !nee_weight_ok(-1.0f), "DOOM-0746: a zero or negative weight is not");
+    check(!nee_weight_ok(INFINITY) && !nee_weight_ok(NAN), "DOOM-0746: a non-finite weight is not");
+
     std::printf("- sprite lights past the limit (DOOM-0842)\n");
     check_keep_lights();
 

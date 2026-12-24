@@ -8976,8 +8976,8 @@ static bool AppendSpriteEmitter(const rb_vertex_t* tri, std::vector<float>& emit
     const float lr = le[0] * gain, lg = le[1] * gain, lb = le[2] * gain;
     const float area = TriArea(&tri[0].x, &tri[1].x, &tri[2].x);
     const float w    = emis::luminance(lr, lg, lb) * area;
-    if (!(w > 0.0f) || !std::isfinite(w))
-        return false;                            // DOOM-0407: pdf 0 -> Inf in the shader; DOOM-0547: Inf weight
+    if (!nee_weight_ok(w))
+        return false;
     PushEmitter(emit, tri, lr, lg, lb);
     wgt.push_back(w);
     return true;
@@ -9099,10 +9099,10 @@ static bool IsLiquidTri(const rb_vertex_t* tri)
 // One level-mesh triangle as a static NEE emitter: its Le, with *w its power weight
 // (luminance(Le) * area), or null when it is no light. kinds has bit 1 for walls and bit 2
 // for flats (the light lab's switches, DOOM-0650); a triangle of a kind switched off, a
-// material outside the table, a material with no Le, or a zero weight is no light.
-// DOOM-0407: a zero-weight record gets pdf 0, and the shader divides by it. nee_build_cdf's
-// uniform fallback fires only when EVERY weight is zero. A zero-area triangle emits
-// nothing, so dropping it is exact (as ClusterStaticFogLights already does).
+// material outside the table, a material with no Le, or a weight nee_weight_ok refuses is no
+// light. nee_build_cdf's uniform fallback fires only when EVERY weight is zero, so a zero
+// one must go here. A zero-area triangle emits nothing, so dropping it is exact (as
+// ClusterStaticFogLights already does).
 // BuildStaticEmitterSet and RetexStaticEmitters both ask here, so a retexture keeps the
 // set a full scan would build. *w is written only once the material gives light, so a
 // caller that presets it can tell a lit triangle of zero area (*w == 0, DOOM-0713's
@@ -9121,7 +9121,7 @@ static const float* StaticTriLe(const rb_vertex_t* tri, int kinds, float* w)
         return nullptr;   // material isn't a light source
     const float area = TriArea(&tri[0].x, &tri[1].x, &tri[2].x);
     *w = emis::luminance(le[0], le[1], le[2]) * area;
-    return (*w > 0.0f) ? le : nullptr;
+    return nee_weight_ok(*w) ? le : nullptr;
 }
 
 // Fill the cached static NEE emitter set (g.staticEmit/g.staticWgt) from a mesh

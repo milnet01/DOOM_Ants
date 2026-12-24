@@ -753,6 +753,16 @@ static void doom_0842()
               "DOOM-0842: the bake is told how many light vertices the level needs");
 }
 
+// ---- DOOM-0746: wall and flat lights and sprite lights are accepted by one rule. The
+// static test let an infinite weight in.
+static void doom_0746()
+{
+    body_has("r_vulkan.cpp", "StaticTriLe", "returnnee_weight_ok(*w)?le:nullptr;",
+             "DOOM-0746: a wall or flat light passes the shared weight rule");
+    body_has("r_vulkan.cpp", "AppendSpriteEmitter", "if(!nee_weight_ok(w))returnfalse;",
+             "DOOM-0746: a sprite or model light passes the shared weight rule");
+}
+
 int main()
 {
     doom_0479();
@@ -773,6 +783,7 @@ int main()
     doom_0229();
     doom_0806();
     doom_0842();
+    doom_0746();
 
     return check_summary("fix_wiring");
 }

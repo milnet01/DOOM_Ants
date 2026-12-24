@@ -31,6 +31,14 @@ static const int NEE_EMIT_LE = 9;
 static const int NEE_EMIT_CDF = 12;
 static const int NEE_EMIT_PDF = 13;
 
+// Whether a triangle of this power weight can be a light: the one rule for wall, flat,
+// sprite and model lights (DOOM-0746). A zero weight gets pdf 0, which the shader divides
+// by (DOOM-0407); an infinite or NaN one spoils the whole table (DOOM-0547).
+static inline bool nee_weight_ok(float w)
+{
+    return w > 0.0f && std::isfinite(w);
+}
+
 // Build the cumulative (cdf) + per-item (pdf) power-sampling table from a set of
 // non-negative weights (weight = luminance(Le) * triangle area). cdf[i] is the
 // inclusive upper edge of item i's interval in [0,1]; pdf[i] = cdf[i]-cdf[i-1].
