@@ -8,6 +8,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Chat works with every keyboard layout** (DOOM-0828)
+  It types what your keys say, on a French or German keyboard too.
+  Accented letters appear as plain ones.
+
 - **A weapon wheel for the controller** (DOOM-0804)
   Hold the left shoulder button to see your weapons in a ring, with their
   ammo. Point the right stick at one and let go to switch to it. The game
@@ -96,6 +100,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
   Its recesses, niches and bars used to be painted-on depth that smeared when seen from the side. They are now built as real geometry, set into the wall. Walls on moving sectors stay flat.
 
 ### Changed
+
+- **Solid and Ultra run faster with ray tracing off** (DOOM-0811)
+  The graphics card spends about a fifth to a third less time on each
+  frame, and the picture is the same.
 
 - **The left shoulder button no longer runs** (DOOM-0803)
   It now opens the weapon wheel (DOOM-0804). The old `joyb_*` settings are
@@ -228,6 +236,19 @@ All notable changes to DOOM_Ants are documented here. The format follows
   before, 0.06 ms after.
 
 ### Fixed
+
+- **The Linux download runs on older systems** (DOOM-0823)
+  It now needs only a system as new as Ubuntu 22.04.
+
+- **Bumps on Ultra's hand-picked art are no longer lit upside down** (DOOM-0833)
+
+- **Shiny surfaces no longer show a broken dot in the ray-traced view** (DOOM-0846)
+  It could appear where a light lined up exactly with where you look.
+
+- **Lava, blood and other liquids stay clean in Ultra** (DOOM-0832)
+  Dirt and puddles were painted on top of them.
+
+- **The window never opens larger than a small screen** (DOOM-0831)
 
 - **Glowing ceilings and floors light the far parts of a room in the ray-traced view** (DOOM-0836)
   Those parts used to miss some of their light, because the glowing

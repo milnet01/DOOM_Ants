@@ -14973,7 +14973,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, findings C32, C34, C35 (DOOM-0769).
 
-- 📋 [DOOM-0811] **Add a depth pre-pass, or a partial mesh draw, to the rasterised view.**
+- ✅ [DOOM-0811] **Add a depth pre-pass, or a partial mesh draw, to the rasterised view.**
   The scene and shadow passes draw the whole map with no cull. Measured overdraw in Solid: 1.61x on E1M1, 1.9-2.0x on MAP24, so a depth pre-pass could save at most about 0.9 ms (E1M1) and 1.5 ms (MAP24) of the scene pass before its own cost. A CPU mesh cull matters only in Ultra raster (605k vertices on E1M1; 11% of triangles reach the clipper), capped at about 0.7-0.9 ms. Torch shadow pass: 0.44 ms Ultra, 0.10-0.16 ms Solid. Lane D advises the pre-pass first. Check docs/specs/DOOM-0170-raster-performance-mode.md before designing.
   2026-12-24: the depth pre-pass is written on branch b45-0811
   (predepth.vert, one extra depth-only draw; the shaded pipelines are
@@ -14989,6 +14989,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   traced view, which the pre-pass does not touch. The timings stand;
   they ran in the raster view. Job d0836 now takes raster pictures with
   -devshot at ten spots, with a control pair.
+  2026-12-24: done and merged to master. With the game clock stopped,
+  19 of 20 raster pictures (ten spots, both looks) are pixel-identical;
+  the last differs only in the health flask's bubbles, as two runs of
+  the old build do. The partial mesh draw was not built: this item
+  asked for one or the other.
   **Layman:** The non-ray-traced view could gain up to about a millisecond and a half per frame on big maps.
   Kind: perf.
   Source: full review 2026-12-17, finding C41 (DOOM-0769).
@@ -15120,7 +15125,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: review.
 
-- 📋 [DOOM-0823] **The Linux AppImage starts only on very new systems (glibc 2.43 or newer).**
+- ✅ [DOOM-0823] **The Linux AppImage starts only on very new systems (glibc 2.43 or newer).**
   Found by the README check of 2026-12-22, which read the released v0.8.0
   AppImage: the program needs glibc 2.43 (sqrtf and atan2f), because it was
   built on this Tumbleweed machine. The README now states the limit.
@@ -15149,6 +15154,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Ubuntu's FluidSynth needs libjack. FluidSynth 2.6.4 is now built from
   source without sound drivers; job d0823b repeats the run.
   2026-12-24: job d0823b waits in the shared queue.
+  2026-12-24: done and merged. The AppImage starts and runs 105 tics on
+  plain Ubuntu 22.04, and draws Ultra and plays music on this machine.
+  That container has no graphics card, so only Classic was run on 22.04.
   **Layman:** The Linux download refuses to start on most Linux systems that are not brand new, because it was built on a very new one.
   Kind: package.
   Source: review.
@@ -15226,7 +15234,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: measured while settling C60 of batch 42 (DOOM-0796), 2026-12-23.
 
-- 📋 [DOOM-0832] **Keep Ultra's filth and puddles off every liquid, not only green ones.**
+- ✅ [DOOM-0832] **Keep Ultra's filth and puddles off every liquid, not only green ones.**
   applyGrime (shaders/formulas/hd_surface.glsl) skips only surfaces whose
   green clearly leads, so lava, and any red or blue liquid, can take filth.
   DOOM-0181 INV-10, and INV-8's "liquids never do", say otherwise. By
@@ -15238,11 +15246,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2026-12-24: fixed on branch b45-s (next batch): liquids are flagged by
   name and filth leaves them alone in both views; the DOOM-0181 spec is
   corrected. Owed: a capture of a lava floor before and after.
+  2026-12-24: done. On E4M3 the dirty patches on the lava are gone in the
+  raster view. The traced view's lava is too bright to judge.
   **Layman:** In Ultra, lava can look dirty or have green puddles on it, because the game only recognises green liquid as liquid.
   Kind: fix.
   Source: found while closing DOOM-0824, 2026-12-23.
 
-- 📋 [DOOM-0833] **Check whether the hand-picked HD normal maps are lit upside down.**
+- ✅ [DOOM-0833] **Check whether the hand-picked HD normal maps are lit upside down.**
   By reading: scripts/stage_hero.py stores these maps with +y pointing up
   the picture, while pathtrace.comp and mesh.frag apply that y along B,
   which points down. The maps pbr_derive.py makes are consistent. If so,
@@ -15252,6 +15262,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   batch). Of 81 hand-picked maps with a height map beside them, 79 were
   lit upside down and two are near flat. The shader now turns y over;
   the art is unchanged. Owed: a capture before and after, in both views.
+  2026-12-24: done. Before and after pictures of E1M1 taken in both
+  views.
   **Layman:** In Ultra, bumps on some HD walls may be lit as if they were dents.
   Kind: fix.
   Source: triage of DOOM-0555 (e), 2026-12-23.
@@ -15343,7 +15355,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 1.
 
-- 📋 [DOOM-0838] **Load big community maps that the 1997 limits still refuse or misread.**
+- ✅ [DOOM-0838] **Load big community maps that the 1997 limits still refuse or misread.**
   Review of w_wad.c, d_iwad.c, p_setup.c and r_data.c. Not re-checked by the lead yet.
   1. D_WriteLastGame runs before the IWAD is opened, so one bad -iwad
      breaks every later plain start. Write it after the load succeeds.
@@ -15368,6 +15380,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   BLOCKMAP each build one and run 200 tics.
   2026-12-24: Points 1 to 4 and 6 are on master and ran on Windows.
   Point 5 waits with batch 45.
+  2026-12-24: point 5 is on master; all points done.
   **Layman:** Some very large fan-made maps fail to load, lose solid walls or have silent doors. One wrong start command can also break every start after it.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15455,7 +15468,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 2.
 
-- 📋 [DOOM-0842] **Load Ultra art at the right moment and keep lights right after a view switch.**
+- ✅ [DOOM-0842] **Load Ultra art at the right moment and keep lights right after a view switch.**
   Review of r_vulkan.cpp. 1 was checked by the lead; re-check the others.
   1. Switching to Classic and back on one map keeps the moving-light cache
      key while its lists are emptied, so lights go missing or a big map
@@ -15490,6 +15503,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   written; graphics-card runs owed.
   2026-12-24: Merged to master but for point 7, which waits with batch
   45.
+  2026-12-24: point 7 is on master with identical pictures; all points
+  done.
   **Layman:** After switching between the classic and new looks, lights could go wrong. Ultra also starts more slowly than it needs to.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15549,13 +15564,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Source: found by batch 44 lane F, 2026-12-24.
   Priority: 4.
 
-- 📋 [DOOM-0846] **Keep a light exactly along the view from giving a broken highlight.**
+- ✅ [DOOM-0846] **Keep a light exactly along the view from giving a broken highlight.**
   specBrdf (shaders/formulas/specular.glsl) let VdotH round just past 1.
   The Schlick term then takes safePow of a negative base, which calls
   GLSL's pow there for a whole exponent: undefined, NaN on a card.
   2026-12-24: fixed on branch b45-s by clamping VdotH at 1. The test's
   pow now returns NaN below 0, as a card may; 1078 of 6561 directions
   failed before. safePow itself is Vestige's generated code: reported.
+  2026-12-24: merged to master.
   **Layman:** A light lined up exactly with where you look could give a broken bright or black dot on a shiny surface in the ray-traced view.
   Kind: fix.
   Source: reported by the ExperiRays session, 2026-12-24.
@@ -15593,7 +15609,7 @@ stay in their phase sections; this heading holds only work still to come.
   Waiting-on: user (has Charl run v0.8.0 in Ultra at Render Scale 50%?, 2026-12-23). Recommended: ask
   Charl for one session that covers this and DOOM-0480.
 
-- 📋 [DOOM-0458] **Ultra's HD textures have no mip chain, so distant surfaces shimmer.**
+- ✅ [DOOM-0458] **Ultra's HD textures have no mip chain, so distant surfaces shimmer.**
   Split from DOOM-0410. BuildHdSet creates every HD image with
   mipLevels = 1 and no TRANSFER_SRC usage. The DOOM-0042 spec promises a
   vkCmdBlitImage down-chain and derives its 1.33x VRAM figure from one.
@@ -15629,6 +15645,8 @@ stay in their phase sections; this heading holds only work still to come.
   times both in turn. Merge only if it helps.
   2026-12-24: Merged into batch 45. While moving, the picture changes
   0.1 to 0.4% less at each of three steps; no cost in the trace.
+  2026-12-24: merged to master. The stale comment and the spec's 1024 px
+  clamp were already corrected.
   **Layman:** Far-away walls in Ultra sparkle and crawl as you move, because the game has no smaller copies of its HD textures to use at a distance.
   Kind: implement.
   Source: DOOM-0410 split, review-code 2026-09-01 lane vk-materials.
@@ -16146,7 +16164,7 @@ defect visible before a player finds it.
   Kind: ux.
   Source: user-report-2026-07-27.
 
-- 📋 [DOOM-0288] **Derive useful camera coordinates from the map data so a viewpoint can be chosen without walking to it.**
+- ✅ [DOOM-0288] **Derive useful camera coordinates from the map data so a viewpoint can be chosen without walking to it.**
   The second half of DOOM-0268. `-warpto X Y [ANGLE]` can already put the
   player anywhere, but nothing tells you WHICH X Y to ask for -- the
   coordinates still have to come from a person who walked there, or from
@@ -16172,6 +16190,8 @@ defect visible before a player finds it.
   2026-12-24: built on b45-s as scripts/viewpoints.py: it reads a map
   from the WAD and prints standable spots by class, with a facing, ready
   to paste after -warp. Its spots have not been tried in the game yet.
+  2026-12-24: done. Two of its spots, on E4M2 and E4M3, were
+  photographed in the game and stand and face as printed.
   **Layman:** A way to ask the game "where are the interesting spots on this map?" and get coordinates back, so a screenshot can be taken anywhere without a person walking there first.
   Kind: test.
   Source: user-request-2026-07-30.
@@ -16295,6 +16315,7 @@ defect visible before a player finds it.
   E1M1 and 0.0378% on MAP01 when its samples double, and a broken light
   pick fails. On MAP01 the light check itself reads 0.4893% against a
   0.50% bar: close to failing. Part 1 (the authored room) is open.
+  2026-12-24: part 2 is on master. Part 1 is open.
   **Layman:** The renderer's accuracy self-test is missing two checks its own design document says it has.
   Kind: test.
   Source: cold-eyes-2026-08-02.
@@ -17588,6 +17609,7 @@ defect visible before a player finds it.
   2026-12-24: the printed bar now comes from the bar variable (branch
   b45-s). The coverage floor is left: measure lit and furnace pixels on
   a few maps first.
+  2026-12-24: the printed bar is on master. The coverage floor is open.
   **Layman:** The ray-tracing self-test now refuses to pass when it measured nothing at all, but it still cannot tell "measured a little" from "measured everything". Two smaller things were left rather than guessed at.
   Kind: fix.
   Source: in-session-2026-09-02, left open by DOOM-0376.
@@ -19056,6 +19078,8 @@ defect visible before a player finds it.
   Classic. ab_capture.sh on branch b45-s now fails a picture drawn by
   another renderer than the config asked for. Why that one run fell back
   is not known; no capture folder kept since shows it.
+  2026-12-24: the check is on master. Why that run fell back to Classic
+  is still unknown.
   **Layman:** The first test picture in a batch comes out a different width from the rest, so it cannot be compared with them.
   Kind: fix.
   Source: found-2026-11-17-DOOM-0617-B1.
@@ -19171,11 +19195,12 @@ defect visible before a player finds it.
   Source: found-2026-12-03.
   Lanes: engine.
 
-- 📋 [DOOM-0717] **The Makefile runs one compile job per core; cap it at 4.**
+- ✅ [DOOM-0717] **The Makefile runs one compile job per core; cap it at 4.**
   linuxdoom-1.10/Makefile's JOBS default is min(nproc, free GB of RAM), so a roomy machine compiles on every core. The machine-wide rule (~/.claude/standards/coding.md § 6 "Share the machine", 2026-12-07) caps workers at 4 because RAM keeps running low. Change the default to min(4, nproc, free GB); an explicit make -jN still overrides it. Update the Makefile comment above JOBS, and the -j"$(nproc)" line in docs/plans/DOOM-0431-bench-harness.md. Also ci-local.sh's -j$(nproc), if it still passes one. Scanned 2026-12-07: no Python script in the repo sizes a pool by cpu_count.
   **Layman:** Building the game should leave room for everything else running on the computer.
   2026-12-24: done on branch b45-s: the default is min(4, cores, free
   GB).
+  2026-12-24: merged to master.
   Kind: chore.
   Source: claude-config share-the-machine rules, 2026-12-07.
 
@@ -19331,7 +19356,7 @@ defect visible before a player finds it.
   Kind: fix.
   Source: in-session-2026-12-12 (found by DOOM-0696 proof runs).
 
-- 📋 [DOOM-0728] **Split the 516-line pipeline-creation function in r_vulkan.cpp into one builder per pipeline.**
+- ✅ [DOOM-0728] **Split the 516-line pipeline-creation function in r_vulkan.cpp into one builder per pipeline.**
   DOOM-0692 queued it: the split rewrites most of its lines, and it also
   builds the menu, wipe, wireframe and weapon-overlay pipelines, which
   ab_capture's Solid/Ultra views do not reach. Prove it with captures that
@@ -19339,6 +19364,9 @@ defect visible before a player finds it.
   raised) as well as the usual raster and RT views, plus the .spv check.
   2026-12-24: CreatePipeline is one builder per pipeline on branch
   b45-s; before/after captures are owed.
+  2026-12-24: done. Raster, traced and menu pictures are pixel-identical
+  before and after; the wireframe differs less than two runs of the old
+  build do. The level wipe was not photographed.
   **Layman:** Tidy one very long piece of the 3D start-up code so it is easier to change safely.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, DOOM-0692 finding 23, queued).
@@ -19400,7 +19428,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
 
-- 📋 [DOOM-0733] **Decide which settings -shotverify pins, and keep that list in one place.**
+- ✅ [DOOM-0733] **Decide which settings -shotverify pins, and keep that list in one place.**
   Its pin block in r_vulkan.cpp lists settings by hand, and each new
   effect setting has leaked into the golden until someone added it
   (rt_fog, bloom, specular). Pinning from m_misc.c's whole defaults table
@@ -19412,6 +19440,8 @@ defect visible before a player finds it.
   setting would change what the golden pictures show.
   2026-12-24: written and merged on branch b45-s; the golden comparison
   on a graphics card is owed.
+  2026-12-24: done. The golden picture is byte-identical with default and
+  with changed settings, and passes at mae 0.432.
   **Layman:** Make the automatic screenshot check immune to the player's own settings, without having to remember to add each new setting by hand.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
@@ -19427,7 +19457,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
 
-- 📋 [DOOM-0735] **Pass a surface-hit struct to the shaders' shading functions instead of two dozen loose arguments.**
+- ✅ [DOOM-0735] **Pass a surface-hit struct to the shaders' shading functions instead of two dozen loose arguments.**
   shadeSurface (mesh.frag) takes 24 parameters, and pathtrace.comp's
   modes 4 and 6 and its sky branches each need about 19 inputs, so
   none can be split out of main. One hit struct unblocks all three
@@ -19441,11 +19471,13 @@ defect visible before a player finds it.
   functions, taking ViewRay and TriangleHit. Correction: shadeSurface is
   in pt_common.glsl, and bounds_wiring_test reads no shader. Owed:
   pictures and -rtverify on the graphics card.
+  2026-12-24: done. Traced pictures of E1M1 and MAP24 are pixel-identical
+  and -rtverify passes.
   **Layman:** Tidy the longest lighting code on the graphics card so it is easier to change.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
 
-- 📋 [DOOM-0736] **Name the shader vertex-buffer and probe reads, and share DOOM-0560's last shader copies.**
+- ✅ [DOOM-0736] **Name the shader vertex-buffer and probe reads, and share DOOM-0560's last shader copies.**
   DOOM-0694 rows 93/94: pathtrace.comp main reads UVs, normals,
   positions and the probe SH coefficients by bare offsets; the named
   form changes the SPIR-V, so it needs ab_capture and shaderstats, not
@@ -19456,11 +19488,12 @@ defect visible before a player finds it.
   2026-12-24: built and merged on b45-s. detileNormalTS keeps its own
   loop, as joining it would change its arithmetic. Owed: pictures, with
   DOOM-0735.
+  2026-12-24: done, on the same proof as DOOM-0735.
   **Layman:** Tidy repeated pieces of the graphics-card code so a fix lands everywhere at once.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
 
-- 📋 [DOOM-0737] **Find out why middle-pegged walls get no wall relief, and say so in the code.**
+- ✅ [DOOM-0737] **Find out why middle-pegged walls get no wall relief, and say so in the code.**
   DOOM-0541 (2426ea5) excludes PEG_MID walls from relief in r_mesh.c
   with no recorded reason, and DOOM-0564 asked for a comment. Try
   relief on a PEG_MID wall (a two-sided midtexture: grates, windows)
@@ -19470,6 +19503,7 @@ defect visible before a player finds it.
   depth is cut in behind the face, and a see-through wall has open space
   there, so it would stick out on the far side. 22 wall sides in
   doom.wad and doom2.wad stay flat because of it.
+  2026-12-24: merged to master.
   **Layman:** Some see-through walls, like grates, never get the raised-surface effect; find out whether that is on purpose.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
@@ -20795,7 +20829,7 @@ against.
   Source: review-code-perf-2026-11-09.
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0575] **Test the profilers' arithmetic: the CPU build buckets and the per-pass GPU timings.**
+- ✅ [DOOM-0575] **Test the profilers' arithmetic: the CPU build buckets and the per-pass GPU timings.**
   DOOM-0507 asked for tests of the FPS counter and the profiler. The
   counter half shipped with fps_window_test. This is the profiler half:
   the `\` CPU profiler's buckets and the rb_profile GPU pass timings
@@ -20804,6 +20838,7 @@ against.
   printed lines to its pass tables, and the CPU sums now restart when
   the profiler comes on; before, the first line covered one frame and
   said 1 fps.
+  2026-12-24: merged to master.
   **Layman:** Nothing yet checks that the speed profilers add up their numbers correctly.
   Kind: test.
   Source: split from DOOM-0507, 2026-11-09.
@@ -23278,6 +23313,12 @@ in CLAUDE.md describes.
   and Ultra traced. Mean pixel about 120 against 46 with rt_fog 0, so it
   is the fog and not the brightness. The trailer films outdoor scenes
   with rt_fog 0.
+  2026-12-24: it also happens in a closed-in lava yard, not only on long
+  sight lines. E4M3 at -warpto 190 786 190, Ultra traced, render scale
+  100: at fog Medium and Low the walls wash out and a cacodemon ahead is
+  nearly invisible; with fog off it is plain to see. A build from before
+  DOOM-0836 looks the same. The lava itself is pale and flat even with
+  fog off.
 
 - ✅ [DOOM-0323] **The armour bonus's pulsing green eyes derive Le=0, so DOOM-0157's faint path never fires for the one sprite it was written for.**
   User 2026-08-04, having identified the pickup as SPR_BON2 from a
@@ -27918,6 +27959,8 @@ controls they expect to rebind.
   2026-12-24: fixed on branch b45-s: chat takes the text the keyboard
   typed, in the player's own layout; accented letters become plain ones.
   Owed: one try on a non-US layout in a net game.
+  2026-12-24: on master. One try on a non-US layout in a net game is
+  still owed.
   **Layman:** In a multiplayer game, players with non-English keyboards cannot type some letters and numbers in chat.
   Kind: fix.
   Source: found while settling C178 of batch 42 (DOOM-0796), 2026-12-23.
@@ -27933,7 +27976,7 @@ controls they expect to rebind.
   Kind: fix.
   Source: D13 of review batch 42 (DOOM-0796), 2026-12-23.
 
-- 📋 [DOOM-0831] **With -windowed, the window can open larger than the screen.**
+- ✅ [DOOM-0831] **With -windowed, the window can open larger than the screen.**
   I_CreateWindow (i_video.c) asks for SCREENWIDTH*scale by
   SCREENHEIGHT*scale and never looks at the size of the screen. On a
   1280x800 virtual display the game was seen to open 1536 wide, with
@@ -27944,6 +27987,8 @@ controls they expect to rebind.
   2026-12-24: fixed on branch b45-s: the default window shrinks to the
   usable screen, keeping its shape; -2, -3 and -scale are kept as asked.
   Owed: one look on a small display.
+  2026-12-24: done. On a 1024x768 screen the window drew 1066x800 before
+  and 853x640 now.
   **Layman:** On a small screen, starting the game in a window can cut off both sides of the picture and the menus.
   Kind: fix.
   Source: DOOM-0803 build, 2026-12-23.
