@@ -279,6 +279,8 @@ int main()
         check(scrape_call_pos(row, "RsTaauRenderSize") != std::string::npos
               && scrape_call_pos(row, "TaauActive") != std::string::npos,
               "the Render Scale row names the TAAU size when TAAU is on");
+        check(nows(row).find("elseif(g.lastRtActive){*drawW=*outW;*drawH=*outH;}") != std::string::npos,
+              "and the full size when the traced view has no upscaler (DOOM-0844)");
     }
 
     // ---- The renderer feeds DrsStep the measured GPU time --------------------
@@ -286,6 +288,8 @@ int main()
     // controller above is tested against.
     {
         const std::string vk = nows(scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp"));
+        check(vk.find("for(uint32_ti=nq;i-->0;)ts[i]=(ts[i]-ts[0])&g.timestampMask;constdoublek=") != std::string::npos,
+              "timestamps are taken in the queue's valid bits before any are compared (DOOM-0844)");
         check(vk.find("constdoublek=(double)g.timestampPeriod/1.0e6;") != std::string::npos,
               "the renderer converts timestamp ticks to ms");
         check(vk.find("DrsStep(&g.drs,(float)((double)(ts[g.profRasterFrame?(uint32_t)TS_HUD_END"

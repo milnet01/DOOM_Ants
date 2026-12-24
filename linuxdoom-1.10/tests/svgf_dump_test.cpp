@@ -44,6 +44,8 @@ int main()
               "SvgfDumpFree destroys the buffer and frees its memory");
         const std::regex reset("svgfDump\\.(buf|mem|map|cap)\\s*=");
         check_eq_int(scrape_count(fr, reset), 4, "and resets the four handles a re-init would reuse");
+        check(std::regex_search(fr, std::regex("svgfDump\\.pending\\s*=\\s*false")),
+              "and drops a copy still waiting to be read (DOOM-0844)");
     }
 
     return check_summary("svgf_dump_test");

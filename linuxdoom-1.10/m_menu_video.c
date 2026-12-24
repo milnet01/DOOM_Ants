@@ -227,6 +227,8 @@ static const char* M_RenderScaleName(void)
     RB_Vulkan_RenderSize(&ow, &oh, &dw, &dh);
     if (rb_drs)
 	snprintf(buf, sizeof buf, "Dynamic (%dx%d)", dw, dh);
+    else if (rb_rtdebug && dw == ow && dh == oh && RsClampPct (rb_renderscale) < 100)
+	snprintf(buf, sizeof buf, "%dx%d (Upscaler off)", dw, dh);
     else
 	snprintf(buf, sizeof buf, "%dx%d (%d%%)", dw, dh,
 		 RsClampPct (rb_renderscale));

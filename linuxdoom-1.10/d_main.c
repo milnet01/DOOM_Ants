@@ -1128,6 +1128,10 @@ static void D_ParseStartParms (void)
 	// pin into the player's config.
 	M_NoSaveDefaults = true;
     }
+    // The golden-image runs pin their settings too (PinShotVerifySettings), and
+    // closing the window during one saves on the way out.
+    if (M_CheckParm ("-shotverify") || M_CheckParm ("-shotcompare"))
+	M_NoSaveDefaults = true;
 
     // get skill / episode / map from parms
     startskill = sk_medium;

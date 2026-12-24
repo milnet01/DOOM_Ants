@@ -770,6 +770,7 @@ struct VulkanState
     static constexpr uint32_t kGpuTimerSlots = 10;
     VkQueryPool gpuTimerPool    = VK_NULL_HANDLE;
     float       timestampPeriod = 0.0f;   // ns per tick (0 = timestamps unusable)
+    uint64_t    timestampMask = 0;        // the bits of a timestamp the queue counts in
     bool        gpuTimersInUse  = false;  // last frame wrote timestamps
     // DOOM-0596: the Dynamic render scale. drsScaled says the last timed frame was one
     // the scale applies to, so its time may steer the controller.
@@ -2298,6 +2299,7 @@ void CreateGpuTimerPool()
     if (g.timestampPeriod > 0.0f && g.queueFamily < nqf &&
         qfp[g.queueFamily].timestampValidBits != 0)
     {
+        g.timestampMask = ~0ull >> (64 - qfp[g.queueFamily].timestampValidBits);
         VkQueryPoolCreateInfo qpci = {};
         qpci.sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         qpci.queryType  = VK_QUERY_TYPE_TIMESTAMP;
@@ -11900,6 +11902,7 @@ static void SvgfDumpFree()
     svgfDump.mem = VK_NULL_HANDLE;
     svgfDump.map = nullptr;
     svgfDump.cap = 0;
+    svgfDump.pending = false;   // a copy not collected yet went with the buffer
 }
 
 // Called at the top of a denoised frame. After the warm-up it clears the history, so
@@ -13574,6 +13577,10 @@ static void ReadGpuTimers()
         if (vkGetQueryPoolResults(g.device, g.gpuTimerPool, 0, nq, nq * sizeof(uint64_t), ts,
                 sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
         {
+            // DOOM-0844: count from the frame's first stamp, in the bits the queue keeps,
+            // so a counter that wrapped inside the frame still gives small differences.
+            for (uint32_t i = nq; i-- > 0; )
+                ts[i] = (ts[i] - ts[0]) & g.timestampMask;
             const double k = (double)g.timestampPeriod / 1.0e6;   // ticks -> ms
             // DOOM-0596: steer the Dynamic render scale by this frame's whole GPU span,
             // against its view's floor (docs/standards/performance.md).
@@ -14770,6 +14777,11 @@ extern "C" void RB_Vulkan_RenderSize(int* outW, int* outH, int* drawW, int* draw
     *outH = (int)g.extent.height;
     if (TaauActive())
         RsTaauRenderSize(*outW, *outH, RenderScalePct(), drawW, drawH);
+    else if (g.lastRtActive)    // DOOM-0844: no upscaler, so traced at the full size
+    {
+        *drawW = *outW;
+        *drawH = *outH;
+    }
     else
         RsRenderSize(*outW, *outH, RenderScalePct(), drawW, drawH);
 }
