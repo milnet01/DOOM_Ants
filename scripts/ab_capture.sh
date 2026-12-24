@@ -15,6 +15,9 @@
 # it is the cheapest validity check there is, and a control that cannot move
 # proves the harness before it proves the effect.
 #
+# To find an <x> <y> <deg> without walking there, run scripts/viewpoints.py
+# <iwad> <map>: it lists standable spots by feature (sky, liquid, doors, ...).
+#
 #   usage: ab_capture.sh <outdir> <name> <x> <y> <deg> [extra doom args...]
 #   env:   any experiment gate you have compiled in, e.g. RB_NOLIQUIDLE=1
 #          DOOMCFG=<path>  override the temp config (default: ~/.doomrc, fog off)
