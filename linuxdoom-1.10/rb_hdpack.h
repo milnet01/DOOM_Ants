@@ -17,6 +17,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __cplusplus
+#include <string>
+#endif
 
 #include "lz4.h"
 
@@ -325,6 +328,28 @@ static inline int RB_HdPackArgs(int argc, char** argv, int first, rb_hdpack_args
     }
     return RB_HDPACK_ARGS_OK;
 }
+
+// The baker's thread count for a --jobs value: at least one, and at most four for each of
+// the machine's `cores`.
+static inline int RB_HdPackJobs(const char* text, unsigned cores)
+{
+    const long most = 4L * (cores ? cores : 1u);
+    const long n    = strtol(text, NULL, 10);
+    return n < 1 ? 1 : (int)(n > most ? most : n);
+}
+
+#ifdef __cplusplus
+// An entry's name as --list prints it: a name comes from the file, so its control characters
+// become '?' and cannot drive the terminal or add rows.
+static inline std::string RB_HdPackShownName(const char* name, size_t len)
+{
+    std::string s(name, len);
+    for (char& c : s)
+        if ((unsigned char)c < 0x20 || c == 0x7f)
+            c = '?';
+    return s;
+}
+#endif
 
 // One row of hdpack_overrides.csv (spec § 4.2), edited in place: 1 = a `path,plain` row,
 // *path set; 0 = a blank line; -1 = a row the baker does not understand, for it to report.

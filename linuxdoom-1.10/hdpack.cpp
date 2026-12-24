@@ -169,8 +169,8 @@ int list(const char* path)
     for (uint32_t i = 0; i < p.entryCount; i++)
     {
         const rb_hdpack_entry_t* e = &p.entries[i];
-        std::printf("%.*s %s %ux%u %u\n", (int)e->nameLen, RB_HdPackEntryName(&p, e), names[e->format],
-                    e->width, e->height, e->mipLevels);
+        std::printf("%s %s %ux%u %u\n", RB_HdPackShownName(RB_HdPackEntryName(&p, e), e->nameLen).c_str(),
+                    names[e->format], e->width, e->height, e->mipLevels);
     }
     RB_HdPackFree(&p);
     std::fclose(f);
@@ -200,7 +200,7 @@ int main(int argc, char** argv)
     }
     if (args.files) files = args.files;
     if (args.out)   out = args.out;
-    if (args.jobs)  g_jobs = std::max(1, std::atoi(args.jobs));
+    if (args.jobs)  g_jobs = RB_HdPackJobs(args.jobs, std::thread::hardware_concurrency());
 
     // 1. Which pictures.
     std::vector<std::string> names;
@@ -219,6 +219,11 @@ int main(int argc, char** argv)
             const std::string rel = fs::relative(it->path(), root, ec).generic_string();
             if (it->is_regular_file(ec) && it->path().extension() == ".png" && rel.rfind("derived/", 0) != 0)
                 names.push_back(rel);
+        }
+        if (ec)   // a partial walk would replace a full pack with a partial one
+        {
+            std::fprintf(stderr, "hdpack: cannot read all of %s: %s\n", root.c_str(), ec.message().c_str());
+            return 1;
         }
     }
     std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
