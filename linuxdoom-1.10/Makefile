@@ -312,6 +312,9 @@ $(O)/%_test:	tests/%_test.cpp | $(O) $(ASSET_HDRS)
 # deleted from RB_HdPackParse reads past a table, which a plain build may not notice.
 $(O)/hd_pack_test:	TEST_CXXFLAGS += -fsanitize=address,undefined -fno-sanitize-recover=all
 
+# DOOM-0234: this one feeds the WAD, music and packet readers damaged input; it includes C files.
+$(O)/fuzz_parsers_test:	TEST_CXXFLAGS += -fpermissive -w -fsanitize=address,undefined -fno-sanitize-recover=all
+
 # It includes p_setup.c, a C file that takes void* without a cast. -w silences
 # only that test's compile; the engine build still warns on p_setup.c.
 $(O)/big_map_index_test:	TEST_CXXFLAGS += -fpermissive -w
