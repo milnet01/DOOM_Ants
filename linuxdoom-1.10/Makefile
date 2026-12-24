@@ -370,8 +370,12 @@ $(O)/hdpack:	hdpack.cpp bc7enc.cpp rb_image.c lz4.c lz4hc.c | $(O)
 
 # Link with the C++ driver (g++) so libstdc++ is pulled in for the Vulkan
 # back-end. Linking the C objects this way is harmless.
-$(O)/$(BIN):	$(OBJS) $(O)/i_main.o
-	$(CXX) $(LDFLAGS) $(OBJS) $(O)/i_main.o \
+# RES_OBJ is empty but for the Windows build, which links its manifest through it.
+$(O)/windows_res.o:	windows.rc windows.manifest | $(O)
+	$(WINDRES) windows.rc -O coff -o $@
+
+$(O)/$(BIN):	$(OBJS) $(O)/i_main.o $(RES_OBJ)
+	$(CXX) $(LDFLAGS) $(OBJS) $(O)/i_main.o $(RES_OBJ) \
 	-o $(O)/$(BIN) $(LIBS) $(EXTRALIBS)
 
 # The generated headers rb_shaders.cpp and r_vulkan.cpp #include: the shaders (GLSL -> SPIR-V -> C
@@ -401,6 +405,7 @@ windows:	generated
 	  VULKAN_LIBS="-L$(WIN_PREFIX)/lib -lvulkan-1" \
 	  LDFLAGS="-static-libgcc -static-libstdc++ -Wl,--stack,8388608" \
 	  EXTRALIBS="-lws2_32" \
+	  WINDRES=x86_64-w64-mingw32-windres RES_OBJ=mingw/windows_res.o \
 	  mingw/doom_ants.exe
 
 # DOOM-0502: a frameledger run file names the commit it was built from. The stamp
