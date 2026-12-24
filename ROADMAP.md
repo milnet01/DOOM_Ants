@@ -15285,7 +15285,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: found by batch 44 lane C, 2026-12-23.
 
-- 📋 [DOOM-0836] **Stop a glowing ceiling or floor from blocking its own light at a slant.**
+- ✅ [DOOM-0836] **Stop a glowing ceiling or floor from blocking its own light at a slant.**
   occluded() (pt_common.glsl) lifts the shadow ray's start off the surface
   but keeps the direction and length measured from the surface itself. The
   lifted ray meets the light's plane early, by lift * |n.nL| / |wi.nL|, and
@@ -15305,6 +15305,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Classic, frame times, and telling the experirays session.
   2026-12-24: Merged to master. The gate timed and drew the raster view
   by mistake; job d0836 repeats it in the traced view.
+  2026-12-24: done. In the traced view, E2M2's hall under glowing
+  ceiling panels is about 3% brighter on average; E1M1 and E1M3 barely
+  change. The trace pass costs the same (2.24 ms before and after on
+  E1M1, 1.40 ms on E2M2). Not compared with Classic; the look is the
+  user's to judge.
   **Layman:** In the ray-traced views, big glowing ceilings and floors light the far parts of a room less than they should.
   Kind: fix.
   Source: reported by the ExperiRays session, 2026-12-23.
@@ -27744,7 +27749,7 @@ controls they expect to rebind.
   Lanes: menu.
   Evidence: /home/ants/doom-scratch/p0211/menu-a.png
 
-- 📋 [DOOM-0489] **Crisp menu: a long label runs into its slider when the picture is narrow.**
+- ✅ [DOOM-0489] **Crisp menu: a long label runs into its slider when the picture is narrow.**
   Seen 2026-10-08 in a Classic Options capture with fillstretch 0 at
   1066x800 (the picture alone): "Mouse Sensitivity" overlaps the slider.
   M_DrawCrispMenu puts the label column at dispW/4 and the value column's
@@ -27758,6 +27763,8 @@ controls they expect to rebind.
   1066x800 and 1280x800 are owed.
   2026-12-24: Merged to master. The captures at 1066x800 and 1280x800
   are still owed.
+  2026-12-24: captures at 1066x800 and 1280x800 of the Video, Options
+  and Sound Volume menus show no label touching its slider or value.
   **Layman:** On a small or narrow game picture, menu labels like Mouse Sensitivity overlap their slider bar.
   Kind: fix.
   Source: in-session-2026-10-08 DOOM-0211 B2 capture.

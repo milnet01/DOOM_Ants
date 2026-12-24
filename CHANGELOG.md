@@ -8,12 +8,6 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
-- **A weapon wheel on the controller's L1 button** (DOOM-0804)
-  Hold L1 and push the right stick towards a weapon, then let go. The
-  wheel has seven places, one for each number key, and shows the ammo
-  you have for each. It works in all three looks, and the button can be
-  changed in the Controls menu.
-
 - **A weapon wheel for the controller** (DOOM-0804)
   Hold the left shoulder button to see your weapons in a ring, with their
   ammo. Point the right stick at one and let go to switch to it. The game
@@ -234,6 +228,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
   before, 0.06 ms after.
 
 ### Fixed
+
+- **Glowing ceilings and floors light the far parts of a room in the ray-traced view** (DOOM-0836)
+  Those parts used to miss some of their light, because the glowing
+  surface blocked itself at a slant.
 
 - **A downloaded map or save file can no longer harm your game** (DOOM-0837)
   A demo inside a map could overwrite one of your saves from the title
