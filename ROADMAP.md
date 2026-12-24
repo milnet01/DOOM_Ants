@@ -14964,6 +14964,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
 
 - 📋 [DOOM-0811] **Add a depth pre-pass, or a partial mesh draw, to the rasterised view.**
   The scene and shadow passes draw the whole map with no cull. Measured overdraw in Solid: 1.61x on E1M1, 1.9-2.0x on MAP24, so a depth pre-pass could save at most about 0.9 ms (E1M1) and 1.5 ms (MAP24) of the scene pass before its own cost. A CPU mesh cull matters only in Ultra raster (605k vertices on E1M1; 11% of triangles reach the clipper), capped at about 0.7-0.9 ms. Torch shadow pass: 0.44 ms Ultra, 0.10-0.16 ms Solid. Lane D advises the pre-pass first. Check docs/specs/DOOM-0170-raster-performance-mode.md before designing.
+  2026-12-24: the depth pre-pass is written on branch b45-0811
+  (predepth.vert, one extra depth-only draw; the shaded pipelines are
+  unchanged). Job d45shots compares pictures and timings in Solid and
+  Ultra on E1M1 and MAP24; merge only on a gain. The partial mesh draw
+  is not started.
   **Layman:** The non-ray-traced view could gain up to about a millisecond and a half per frame on big maps.
   Kind: perf.
   Source: full review 2026-12-17, finding C41 (DOOM-0769).
@@ -16073,6 +16078,9 @@ defect visible before a player finds it.
 
   Pairs with DOOM-0268's headless capture to give the golden-image
   library DOOM-0202 wants and currently has one entry of.
+  2026-12-24: built on b45-s as scripts/viewpoints.py: it reads a map
+  from the WAD and prints standable spots by class, with a facing, ready
+  to paste after -warp. Its spots have not been tried in the game yet.
   **Layman:** A way to ask the game "where are the interesting spots on this map?" and get coordinates back, so a screenshot can be taken anywhere without a person walking there first.
   Kind: test.
   Source: user-request-2026-07-30.
