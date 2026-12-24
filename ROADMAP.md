@@ -15270,6 +15270,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   9. A quick wheel scroll of several notches moves one weapon only.
   10. testing.md says a rejected -loadgame dies with SIGSEGV; it now
       returns to the title.
+  2026-12-24: proof job d0834: every test passes on b44-merge and fails
+  on the old sources. fireflicker_save_test did not build there; proven
+  by breaking the guards in a copy, and one weak check in it made
+  stronger on b45-s.
   **Layman:** A downloaded map could overwrite your saves or freeze the game, and a tampered save could crash it. This closes those holes.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15293,6 +15297,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Point 5 (texture offsets after W_Reload, developers only) is left.
   Point 6: the Windows link now asks for an 8 MB stack, not yet run
   there.
+  2026-12-24: point 5 is written on branch b45-s: a reread ~ file now
+  rebuilds the wall textures. The 3D views still build their texture
+  atlas once per run (developer use only).
+  2026-12-24: proof job d0834: E1M1, E2M7 and MAP15 with an emptied
+  BLOCKMAP each build one and run 200 tics.
   **Layman:** Some very large fan-made maps fail to load, lose solid walls or have silent doors. One wrong start command can also break every start after it.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15797,6 +15806,10 @@ defect visible before a player finds it.
 
 - 📋 [DOOM-0195] **-rtverify self-test never exercises the omni NEE loop (fires before dynamic sprite emitters exist).**
   DOOM-0122 wired the -rtverify verify path to pass the real omniStart (misc4.y = g.staticWgt.size()), so the omni sprite-light branch WOULD be covered. But on hardware every -rtverify run reports 0 omni emitters, at every scene tried (E1M1/E3M1/E3M4/E4M1). Root cause: RB_RtVerify triggers in the present path ABOVE vkAcquireNextImageKHR / RecordRtTrace (r_vulkan.cpp:7069), on the FIRST present -- but dynamic sprite emitters are populated per-frame inside RecordRtTrace (FinalizeEmitters(&emit,&wgt,&dynSec), r_vulkan.cpp:5499), which has not run yet. So g.emitCount holds only the level-load STATIC set (BuildProbes -> FinalizeEmitters(nullptr,nullptr)), giving omniStart == emitCount always. To actually exercise the omni loop the verify must run after >=1 full frame (so dynamic emitters populate) OR synthesize a dynamic emitter for the verify camera. NOTE: running post-frame conflicts with RB_RtVerify's assumption that the display image is still UNDEFINED (it parks it UNDEFINED->GENERAL); that barrier needs rework if the trigger moves. Blocks DOOM-0122 graduating to shipped.
+  2026-12-24: solved by later work: RB_RtVerify builds the sprite
+  emitters itself, and after DOOM-0814 a run with -rtview 0 covers 59 of
+  them on E1M1 and passes at 0.14%. Close with DOOM-0814 when b44-merge
+  lands.
   **Layman:** The lighting self-test can't actually check the glowing-sprite lighting path yet, because it runs a moment too early -- before the game has worked out which glowing props are on screen.
   Kind: test.
   Source: in-session-2026-07-17 (found while completing DOOM-0122 on the RX 6600).
@@ -16753,7 +16766,7 @@ defect visible before a player finds it.
   Kind: doc-fix.
   Source: in-session-2026-08-07 (found while writing the DOOM-0331 bloom spec).
 
-- 📋 [DOOM-0346] **Record the house spec section order so the structure check stops declining to run.**
+- ✅ [DOOM-0346] **Record the house spec section order so the structure check stops declining to run.**
   `spec_lint` returns `sections_checked: false` on every spec in
   `docs/specs/` — verified across all 19. The required-section check only
   runs when the project's format standard carries a machine-readable
@@ -16777,6 +16790,10 @@ defect visible before a player finds it.
 
   Note it is itself a standard, so it needs the rule-14 review gate
   (`review-contract --genre standard`) before it counts.
+  Closed 2026-12-24, done already: docs/standards/spec-format.md carries
+  the required-sections block, and spec_lint reports sections_checked
+  true on DOOM-0181 and DOOM-0331. Release note (2026-12-24): no
+  CHANGELOG entry; internal documents.
   **Layman:** A automatic checker that is supposed to confirm our design documents have all their required sections is silently skipping that check on every one of them.
   Kind: doc.
   Source: in-session-2026-08-12 (found while splitting DOOM-0331).
@@ -16859,7 +16876,7 @@ defect visible before a player finds it.
   Kind: doc.
   Source: adopt-project-run-2026-08-14 (from ~/.claude).
 
-- 📋 [DOOM-0354] **m_misc.c includes dstrings.h without using it.**
+- ✅ [DOOM-0354] **m_misc.c includes dstrings.h without using it.**
   Surfaced by clangd while editing m_misc.c for DOOM-0353: `Included
   header dstrings.h is not used directly [unused-includes]`, m_misc.c:69.
 
@@ -16868,6 +16885,12 @@ defect visible before a player finds it.
   rather than swept up. Trivial to confirm and drop, but confirm rather
   than assume: dstrings.h may be pulling in something transitively that
   m_misc.c does rely on.
+  2026-12-24: checked, no change needed. m_misc.c takes the default chat
+  messages (HUSTR_CHATMACRO0 to 9) from d_englsh.h or d_french.h through
+  dstrings.h, which picks the language. The tool only meant the header
+  it names is not used directly.
+  Closed 2026-12-24 without a change: the include is needed. Release
+  note (2026-12-24): no CHANGELOG entry; nothing changed.
   **Layman:** A leftover file reference in the settings code that nothing actually needs.
   Kind: chore.
   Source: release-gate-0.7.1-2026-08-19.
@@ -17413,6 +17436,9 @@ defect visible before a player finds it.
   headlessly. SDL's dummy video driver has no Vulkan support, and under
   Xvfb the run reached no verdict in seven minutes. It needs the reference
   GPU on a real display, which is why the gate has no CI presence.
+  2026-12-24: the printed bar now comes from the bar variable (branch
+  b45-s). The coverage floor is left: measure lit and furnace pixels on
+  a few maps first.
   **Layman:** The ray-tracing self-test now refuses to pass when it measured nothing at all, but it still cannot tell "measured a little" from "measured everything". Two smaller things were left rather than guessed at.
   Kind: fix.
   Source: in-session-2026-09-02, left open by DOOM-0376.
@@ -18872,6 +18898,11 @@ defect visible before a player finds it.
   folder as its working directory, so a file it writes there on the
   first run likely changes the window on the next. Until fixed, discard
   the first capture of a batch.
+  2026-12-24: cause found. The odd size is the Classic view's: 1423 is
+  1708 / 1.2, its pixel-shape correction, so that run fell back to
+  Classic. ab_capture.sh on branch b45-s now fails a picture drawn by
+  another renderer than the config asked for. Why that one run fell back
+  is not known; no capture folder kept since shows it.
   **Layman:** The first test picture in a batch comes out a different width from the rest, so it cannot be compared with them.
   Kind: fix.
   Source: found-2026-11-17-DOOM-0617-B1.
@@ -18985,6 +19016,8 @@ defect visible before a player finds it.
 - 📋 [DOOM-0717] **The Makefile runs one compile job per core; cap it at 4.**
   linuxdoom-1.10/Makefile's JOBS default is min(nproc, free GB of RAM), so a roomy machine compiles on every core. The machine-wide rule (~/.claude/standards/coding.md § 6 "Share the machine", 2026-12-07) caps workers at 4 because RAM keeps running low. Change the default to min(4, nproc, free GB); an explicit make -jN still overrides it. Update the Makefile comment above JOBS, and the -j"$(nproc)" line in docs/plans/DOOM-0431-bench-harness.md. Also ci-local.sh's -j$(nproc), if it still passes one. Scanned 2026-12-07: no Python script in the repo sizes a pool by cpu_count.
   **Layman:** Building the game should leave room for everything else running on the computer.
+  2026-12-24: done on branch b45-s: the default is min(4, cores, free
+  GB).
   Kind: chore.
   Source: claude-config share-the-machine rules, 2026-12-07.
 
@@ -19082,6 +19115,12 @@ defect visible before a player finds it.
   (renderer 1, rt_fog 0, render_scale_dynamic 0; -rtverify printed
   rt_mode 0, render scale 50%, ultra.hdpack present): INV-6 13.64%, and
   13.65% with DOOM-0751's mask change, on a private xwfb-run display.
+  2026-12-24: same fault as DOOM-0814: 13.65% whenever rasterised frames
+  come before the check, as a config with ray tracing off gives.
+  DOOM-0814's fix is on b44-merge (13.65% before, 0.14% after on E1M1);
+  the full test runs -rtverify that way. Close both when it passes.
+  2026-12-24: -rtview 0 -rtverify passes at 0.1386% on E1M1 on the
+  merged branch's light pick (proof job d0834). Close with DOOM-0814.
   **Layman:** The automatic check that the ray-traced lighting adds up correctly is failing, and nobody noticed when it started.
   Kind: fix.
   Source: in-session-2026-12-12 (found closing DOOM-0705).
@@ -19135,6 +19174,8 @@ defect visible before a player finds it.
   ab_capture's Solid/Ultra views do not reach. Prove it with captures that
   cover those four (menu open, a level wipe, the DEV wireframe, a weapon
   raised) as well as the usual raster and RT views, plus the .spv check.
+  2026-12-24: CreatePipeline is one builder per pipeline on branch
+  b45-s; before/after captures are owed.
   **Layman:** Tidy one very long piece of the 3D start-up code so it is easier to change safely.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, DOOM-0692 finding 23, queued).
@@ -19203,6 +19244,8 @@ defect visible before a player finds it.
   Decided 2026-12-23 by the session (a technical call): tag the rows of m_misc.c's defaults
   table that feed the ray-traced image, and pin from the tags. Pinning every
   setting would change what the golden pictures show.
+  2026-12-24: written and merged on branch b45-s; the golden comparison
+  on a graphics card is owed.
   **Layman:** Make the automatic screenshot check immune to the player's own settings, without having to remember to add each new setting by hand.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0693).
@@ -19249,6 +19292,10 @@ defect visible before a player finds it.
   relief on a PEG_MID wall (a two-sided midtexture: grates, windows)
   in a capture: if it breaks, the comment says how; if it doesn't, the
   exclusion may be dropped.
+  2026-12-24: settled by reading, comment added on branch b45-s: the
+  depth is cut in behind the face, and a see-through wall has open space
+  there, so it would stick out on the far side. 22 wall sides in
+  doom.wad and doom2.wad stay flat because of it.
   **Layman:** Some see-through walls, like grates, never get the raised-surface effect; find out whether that is on purpose.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
@@ -22368,6 +22415,8 @@ in CLAUDE.md describes.
 
 - 📋 [DOOM-0251] **pt_common.glsl carries forward-staged fog helpers that are dead until DOOM-0011 L2-L4.**
   fogPhaseHG() is defined but never called, and kFogAnisotropy, kFogPoolHeight, kSunDir, kGooTint, kHellTint and kTorchShaftStrength have zero references (pt_common.glsl:41-46,52-56). Verified by grep across shaders/. The comments tag them L2/L3/L4, so this is deliberate staging rather than an oversight — left in place. Fold each into the layer that uses it as DOOM-0011 lands, or drop them if the design moves on.
+  2026-12-24: all but one of these are used now. kGooTint is the one
+  left; remove it once the shader tidy on DOOM-0735 and 0736 is merged.
   **Layman:** Some shader code was written early for a feature that isn't built yet, so it currently does nothing.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
@@ -27685,6 +27734,9 @@ controls they expect to rebind.
   was not traced. Full screen is the default and takes the screen's size.
   Fix: limit the window to the display's usable area.
   Priority: 4 — only a chosen window on a small screen is affected.
+  2026-12-24: fixed on branch b45-s: the default window shrinks to the
+  usable screen, keeping its shape; -2, -3 and -scale are kept as asked.
+  Owed: one look on a small display.
   **Layman:** On a small screen, starting the game in a window can cut off both sides of the picture and the menus.
   Kind: fix.
   Source: DOOM-0803 build, 2026-12-23.
