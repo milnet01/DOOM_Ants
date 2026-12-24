@@ -191,7 +191,7 @@ static void doom_0675()
              "DOOM-0675: a string default strips a closing quote only when it has one");
     body_lacks("config_bounds.h", "ConfigSetDefault", "strparm[len-1]=0",
                "DOOM-0675: a string default no longer drops its last character blind");
-    body_has("m_misc.c", "M_LoadDefaults", "M_SetDefault(def,strparm)",
+    body_has("m_misc.c", "M_LoadDefaults", "ConfigLoadFile(defaultfile,M_SetDefault)",
              "DOOM-0675: each config line goes through M_SetDefault");
     body_has("m_misc.c", "M_CreateTemp", "O_EXCL",
              "DOOM-0675: the temp file is created, never opened through what is there");

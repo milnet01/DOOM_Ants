@@ -15,7 +15,7 @@ int main()
     const size_t table = misc.find("default_tdefaults[]={");
     check(table != std::string::npos && misc.find("CONTROLS_DEFAULTS", table) < misc.find("};", table),
           "INV-4: defaults[] holds every setting of controls.h");
-    in_order("m_misc.c", "M_LoadDefaults", "M_SetDefault(def,strparm)", "CTL_CheckLoaded();",
+    in_order("m_misc.c", "M_LoadDefaults", "ConfigLoadFile(defaultfile,M_SetDefault)", "CTL_CheckLoaded();",
              "INV-5: the bindings are checked after the file is read");
 
     // --- the tic command ------------------------------------------------------------

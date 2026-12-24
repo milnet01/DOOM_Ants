@@ -541,9 +541,6 @@ extern byte	scantokey[128];
 void M_LoadDefaults (void)
 {
     int		i;
-    FILE*	f;
-    char	def[80];
-    char	strparm[100];
     
     // set everything to base values
     numdefaults = sizeof(defaults)/sizeof(defaults[0]);
@@ -569,17 +566,8 @@ void M_LoadDefaults (void)
 	defaultfile = basedefault;
     
     // read the file in, overriding any set defaults
-    f = fopen (defaultfile, "r");
-    if (f)
-    {
-	while (!feof(f))
-	{
-	    if (fscanf (f, "%79s %99[^\n]\n", def, strparm) == 2)
-		M_SetDefault (def, strparm);
-	}
-
-	fclose (f);
-    }
+    if (!ConfigLoadFile (defaultfile, M_SetDefault))
+	M_NoSaveDefaults = true;
 
     // The config is a plain text file anyone can edit, and these settings are
     // used as array indices, an allocation size, or reach an I_Error. Clamp

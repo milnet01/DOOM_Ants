@@ -17,8 +17,9 @@
 //      start the game -- which is unrecoverable from a text file, because the
 //      menu is how you would have fixed it.
 //
-// ConfigUnquote (DOOM-0675) reads a string value's text out of its quotes, and
-// ConfigSetDefault applies one line of the file to the defaults table.
+// ConfigUnquote (DOOM-0675) reads a string value's text out of its quotes,
+// ConfigSetDefault applies one line of the file to the defaults table, and
+// ConfigReadLine and ConfigLoadFile (DOOM-0840) read the file itself.
 //
 // The decisions live here, rather than inline in m_misc.c, so
 // tests/config_bounds_test.cpp can hold the boundary cases against them with no
@@ -27,6 +28,7 @@
 #ifndef CONFIG_BOUNDS_H
 #define CONFIG_BOUNDS_H
 
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -177,6 +179,102 @@ static inline int ConfigSetDefault (default_t* defaults, int numdefaults,
     // No entry has this name: nothing else owns newstring.
     free (newstring);
     return 0;
+}
+
+// The longest name and value a line of the file may carry, each with its NUL.
+#define CONFIG_NAME_SIZE	80
+#define CONFIG_VALUE_SIZE	100
+
+// What ConfigReadLine found.
+typedef enum
+{
+    CONFIG_END,		// no more lines, or the read failed (ferror)
+    CONFIG_PAIR,	// a name and a value
+    CONFIG_BLANK,	// an empty line
+    CONFIG_BAD		// no value, too long, or holding a NUL
+} config_line_t;
+
+// Reads one line and splits it into name and value, so a bad line is refused by
+// itself and never takes the next one with it. Spaces and a CR around either
+// are dropped. name holds CONFIG_NAME_SIZE bytes and value CONFIG_VALUE_SIZE;
+// on CONFIG_BAD, name holds as much of the line's first word as fits.
+static inline config_line_t ConfigReadLine (FILE* f, char* name, char* value)
+{
+    static const char	blanks[] = " \t\r\v\f";
+    char		line[CONFIG_NAME_SIZE + CONFIG_VALUE_SIZE + 64];
+    char*		p;
+    char*		v;
+    size_t		len = 0;
+    size_t		n;
+    int			bad = 0;
+    int			c;
+
+    name[0] = value[0] = 0;
+    while ((c = getc (f)) != EOF && c != '\n')
+    {
+	if (c == 0 || len >= sizeof(line) - 1)
+	    bad = 1;
+	else
+	    line[len++] = (char) c;
+    }
+    // A line cut short by a failed read is not applied.
+    if (c == EOF && (ferror (f) || (!len && !bad)))
+	return CONFIG_END;
+
+    while (len && strchr (blanks, line[len - 1]))
+	len--;
+    line[len] = 0;
+
+    p = line + strspn (line, blanks);
+    if (!*p && !bad)
+	return CONFIG_BLANK;
+    n = strcspn (p, blanks);
+    snprintf (name, CONFIG_NAME_SIZE, "%.*s", (int) n, p);
+    v = p + n + strspn (p + n, blanks);
+    if (bad || n >= CONFIG_NAME_SIZE || !*v || strlen (v) >= CONFIG_VALUE_SIZE)
+	return CONFIG_BAD;
+
+    strcpy (value, v);
+    return CONFIG_PAIR;
+}
+
+// Reads the config file at path, handing each good line to apply. Returns 0 when
+// something is there that could not be opened or read to its end, and the caller
+// must then not save over it. A missing file returns 1.
+static inline int ConfigLoadFile (const char* path,
+				  void (*apply) (const char* name, char* value))
+{
+    char		name[CONFIG_NAME_SIZE];
+    char		value[CONFIG_VALUE_SIZE];
+    config_line_t	got;
+    FILE*		f;
+    int			whole;
+
+    f = fopen (path, "r");
+    if (!f)
+    {
+	if (errno == ENOENT)
+	    return 1;
+	printf ("M_LoadDefaults: can't open %s: %s -- settings will not be "
+		"saved\n", path, strerror (errno));
+	return 0;
+    }
+
+    while ((got = ConfigReadLine (f, name, value)) != CONFIG_END)
+    {
+	if (got == CONFIG_PAIR)
+	    apply (name, value);
+	else if (got == CONFIG_BAD)
+	    printf ("M_LoadDefaults: ignoring the line \"%s\" -- it has no "
+		    "value or is too long, keeping the default\n", name);
+    }
+
+    whole = !ferror (f);
+    if (!whole)
+	printf ("M_LoadDefaults: can't read %s: %s -- settings will not be "
+		"saved\n", path, strerror (errno));
+    fclose (f);
+    return whole;
 }
 
 #endif // CONFIG_BOUNDS_H
