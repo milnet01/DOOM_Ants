@@ -2618,7 +2618,8 @@ void DestroyAccelerationStructures()
 static const VkGeometryFlagsKHR kNonOpaqueGeom = 0;
 
 // DOOM-0084: per-frame budget of emissive-sprite emitter triangles appended to the
-// static set (2 per emissive sprite quad, 1 per model light). Excess (rare) is clamped and logged.
+// static set (2 per emissive sprite quad, 1 per model light). Past it (rare) a frame keeps the
+// nearest and the bake the strongest, and each says so (DOOM-0842).
 static const uint32_t SPR_EMIT_MAX = 2048;
 
 // The vertex buffers RB_BuildSprites fills: ~4096 billboards, 6 verts each, DOOM-0539's
@@ -8529,8 +8530,8 @@ int rb_devshot = 0;
 
 extern "C" void RB_Vulkan_TierChanged(void)
 {
-    // Ultra builds its HD set lazily at the next Present (EnsureHdMaterials), so
-    // entering it needs nothing. Leaving it must not keep the set: pathtrace.comp
+    // Ultra builds its HD set with the level, or at the next Present (EnsureHdMaterials),
+    // so entering it needs nothing here. Leaving it must not keep the set: pathtrace.comp
     // samples it in Solid's traced view too. InitHdDefault rebuilds the default
     // set, and BuildHdSet frees Ultra's first (after a device wait-idle).
     if (g.device == VK_NULL_HANDLE) return;
@@ -8541,9 +8542,10 @@ extern "C" void RB_Vulkan_TierChanged(void)
         g.hdBuilt = g.hdLoaded = false;
     }
     // DOOM-0541: only Ultra's walls have real depth, so the level's mesh differs by tier.
-    // Not cheap: with relief art loaded, every tier change waits for the device to go
-    // idle and rebuilds the whole level (mesh, acceleration structures, bakes).
-    if (g.levelMesh && RB_WallReliefLoaded())
+    // DOOM-0842: with HD art so does the bounce light, which Ultra bakes from its lamp
+    // models. Not cheap: with either, every tier change waits for the device to go idle
+    // and rebuilds the whole level (mesh, acceleration structures, bakes).
+    if (g.levelMesh && (RB_WallReliefLoaded() || RB_Vulkan_HdArtFound()))
         RB_Vulkan_BuildLevel();
 }
 
@@ -8981,6 +8983,13 @@ static bool AppendSpriteEmitter(const rb_vertex_t* tri, std::vector<float>& emit
     return true;
 }
 
+// How many sprite lights the emitter buffer holds after the static set. SPR_EMIT_MAX at
+// level load, and fewer once a switch has grown the static set.
+static int SpriteEmitRoom()
+{
+    return (int)g.emitCap - (int)g.staticWgt.size();
+}
+
 // DOOM-0084: each frame, scan this frame's world-sprite billboards (already
 // built into g.sprWorldCpu, DOOM-0100 and DOOM-0569) for emissive ones — a sprite
 // whose material has a non-zero Le (the same area-weighted bright-texel mean that
@@ -9036,6 +9045,20 @@ void BuildDynamicEmitters(bool gpuCopy = true)
         litSprites++;
         maxLe = std::max(maxLe, emis::value(le[0], le[1], le[2]));
     }
+    // DOOM-0842: more lights than room, so keep the nearest. Only such a frame pays for the
+    // choice. The merge would cut the list's end, whichever rooms that is.
+    static std::vector<int> keep;
+    const uint32_t dropped = (uint32_t)std::max(0, (int)litSprites - std::max(0, SpriteEmitRoom()));
+    if (dropped)
+    {
+        nee_keep_nearest(emit.data(), (int)litSprites, SpriteEmitRoom(),
+                         g.lastView.x, g.lastView.y, keep);
+        nee_keep_records(emit, NEE_EMIT_STRIDE, keep);
+        nee_keep_records(wgt, 1, keep);
+        nee_keep_records(dynReach, 1, keep);
+        if (gpuCopy)
+            nee_keep_records(dynSec, 1, keep);
+    }
     FinalizeEmitters(&emit, &wgt, &dynSec, gpuCopy);
     g.frameDynReach.swap(dynReach);
 
@@ -9059,6 +9082,9 @@ void BuildDynamicEmitters(bool gpuCopy = true)
         printf("RB_Vulkan NEE: %u static + %u sprite emitters (sprite maxLe %.2f, "
                "CDF sprite share %.4f%% -> now sampled directly).\n",
                (uint32_t)g.staticWgt.size(), litSprites, maxLe, frac * 100.0);
+        if (dropped)
+            printf("RB_Vulkan NEE: %u of those sprite emitters are past the limit; the nearest "
+                   "are kept.\n", dropped);
         fflush(stdout);
     }
 }
@@ -10857,9 +10883,25 @@ void RunGiBake()
     if (LightKindOn(LAB_LAMPS))
     {
         std::vector<rb_vertex_t> tv((size_t)SPR_EMIT_MAX * 3u);
-        const int nv = RB_BuildBakeLights(tv.data(), (int)tv.size());
+        int nv = RB_BuildBakeLights(tv.data(), (int)tv.size());
+        if (nv > (int)tv.size())
+        {
+            tv.resize((size_t)nv);
+            nv = RB_BuildBakeLights(tv.data(), (int)tv.size());
+        }
         for (int t = 0; t + 2 < nv; t += 3)
             AppendSpriteEmitter(&tv[(size_t)t], thingEmit, thingWgt);
+        // DOOM-0842: a rule with no camera in it, so the same map bakes the same light.
+        const int all = (int)thingWgt.size(), room = SpriteEmitRoom();
+        if (all > room)
+        {
+            std::vector<int> keep;
+            nee_keep_strongest(thingEmit.data(), thingWgt.data(), all, room, keep);
+            nee_keep_records(thingEmit, NEE_EMIT_STRIDE, keep);
+            nee_keep_records(thingWgt, 1, keep);
+            printf("RB_Vulkan: GI bake lights — %d of %d from light Things are past the limit; "
+                   "the strongest are kept.\n", all - (int)keep.size(), all);
+        }
     }
     FinalizeEmitters(&thingEmit, &thingWgt);
     const uint32_t omniStart = std::min((uint32_t)g.staticWgt.size(), g.emitCount);
@@ -11585,8 +11627,8 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     }
 
     // DOOM-0042: a new map uses a different texnum set, so invalidate the HD material
-    // build. EnsureHdMaterials rebuilds it (in Ultra) at the next Present, freeing the
-    // prior set then — so the old set stays valid until replaced (no unbound window).
+    // build. EnsureHdMaterials rebuilds it (in Ultra) before the light bake below, freeing
+    // the prior set then — so the old set stays valid until replaced (no unbound window).
     g.hdBuilt = false;
 
     // The texture atlas is WAD-global; build + upload it on the first level only.
@@ -11729,6 +11771,11 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     // rides that grid and sight-tests from its per-cell floors), which is why it sits
     // here rather than beside either one.
     BuildFogLightGrid();
+
+    // DOOM-0842: the bake below lights the level with its lamps, and in Ultra those are the
+    // models this loads. Left to the first Present, the bake would see the last level's models,
+    // or none on the first level, and the light would depend on what was played before.
+    EnsureHdMaterials();
 
     // Build step 4b-i: place this level's GI probes on their lattice. (The bake that
     // fills them — 4b-ii — runs after this; 4c reads them in the megakernel.)

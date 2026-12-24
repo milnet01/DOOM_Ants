@@ -16,9 +16,11 @@
 #ifndef NEE_SAMPLING_H
 #define NEE_SAMPLING_H
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <numeric>
 #include <vector>
 
 // Floats per emitter record in the GPU buffer: v0[3] v1[3] v2[3] Le[3] cdf pdf.
@@ -136,6 +138,73 @@ static inline int nee_merge_emitters(const float* staticRec, const float* static
         for (int f = 0; f < NEE_EMIT_STRIDE; f++) out[w * NEE_EMIT_STRIDE + f] = dynRec[i * NEE_EMIT_STRIDE + f];
     for (int i = 0; i < n; i++) { out[i * NEE_EMIT_STRIDE + NEE_EMIT_CDF] = cdf[i]; out[i * NEE_EMIT_STRIDE + NEE_EMIT_PDF] = pdf[i]; }
     return n;
+}
+
+// Which sprite lights to keep when there are more than the emitter buffer has room for
+// (DOOM-0842). Both rules fill `keep` with the kept records' indices, ascending; with room
+// for all n they keep them all. A record is placed by its first corner, which the two
+// halves of a billboard share, so a lamp is kept or dropped whole, except that the one at
+// the limit may lose a half.
+template <class Before>
+static inline void nee_keep_first(int n, int room, Before before, std::vector<int>& keep)
+{
+    keep.resize((size_t)(n > 0 ? n : 0));
+    std::iota(keep.begin(), keep.end(), 0);
+    if (room < 0) room = 0;
+    if (room >= n) return;
+    std::nth_element(keep.begin(), keep.begin() + room, keep.end(), before);
+    keep.resize((size_t)room);
+    std::sort(keep.begin(), keep.end());
+}
+
+// A frame's rule: the lights nearest the eye across the map.
+static inline void nee_keep_nearest(const float* rec, int n, int room, float eyeX, float eyeY,
+                                    std::vector<int>& keep)
+{
+    static std::vector<float> d2;   // kept between calls so a frame allocates nothing
+    d2.resize((size_t)(n > 0 ? n : 0));
+    for (int i = 0; i < n; i++)
+    {
+        const float dx = rec[i * NEE_EMIT_STRIDE] - eyeX, dy = rec[i * NEE_EMIT_STRIDE + 1] - eyeY;
+        d2[(size_t)i] = dx * dx + dy * dy;
+    }
+    nee_keep_first(n, room, [](int a, int b) {
+        return d2[(size_t)a] != d2[(size_t)b] ? d2[(size_t)a] < d2[(size_t)b] : a < b;
+    }, keep);
+}
+
+// The bake's rule, which has no eye: the strongest lights. Lights within a factor of two
+// count as equal, and those are thinned evenly over the map by a number made from where
+// each stands. Taken in list order instead, a run of rooms at the end would go dark.
+static inline void nee_keep_strongest(const float* rec, const float* wgt, int n, int room,
+                                      std::vector<int>& keep)
+{
+    std::vector<uint32_t> place((size_t)(n > 0 ? n : 0));
+    for (int i = 0; i < n; i++)
+    {
+        uint32_t x, y;
+        std::memcpy(&x, &rec[i * NEE_EMIT_STRIDE],     sizeof x);
+        std::memcpy(&y, &rec[i * NEE_EMIT_STRIDE + 1], sizeof y);
+        uint32_t h = x * 2654435761u ^ (y + 0x9e3779b9u) * 0x85ebca6bu;
+        h ^= h >> 16;  h *= 0x85ebca6bu;       // MurmurHash3's last steps: a float's low
+        h ^= h >> 13;  h *= 0xc2b2ae35u;       // bits are mostly zero, so mix the high ones in
+        place[(size_t)i] = h ^ (h >> 16);
+    }
+    nee_keep_first(n, room, [&](int a, int b) {
+        const int pa = std::ilogb(wgt[a]), pb = std::ilogb(wgt[b]);
+        if (pa != pb) return pa > pb;
+        return place[(size_t)a] != place[(size_t)b] ? place[(size_t)a] < place[(size_t)b] : a < b;
+    }, keep);
+}
+
+// Shorten an array of `stride` values per light to the kept lights, in their order.
+template <class T>
+static inline void nee_keep_records(std::vector<T>& v, size_t stride, const std::vector<int>& keep)
+{
+    for (size_t k = 0; k < keep.size(); k++)
+        for (size_t f = 0; f < stride; f++)
+            v[k * stride + f] = v[(size_t)keep[k] * stride + f];
+    v.resize(keep.size() * stride);
 }
 
 // The static|omni split the shader is told (its `omniStart`): emitter records

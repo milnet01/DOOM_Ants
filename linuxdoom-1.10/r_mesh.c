@@ -3524,9 +3524,8 @@ int RB_BuildBakeLights(rb_vertex_t* out, int maxverts)
                 continue;
             if (m)
             {
-                if (n + (int)(m->numLights * 3u) > maxverts)
-                    return n;
-                model_lights(thing, m, out + n);
+                if (n + (int)(m->numLights * 3u) <= maxverts)
+                    model_lights(thing, m, out + n);
                 n += (int)(m->numLights * 3u);
                 continue;
             }
@@ -3535,10 +3534,10 @@ int RB_BuildBakeLights(rb_vertex_t* out, int maxverts)
             view.y = thing->y / (float)FRACUNIT;
             if (!sprite_quad(&view, thing, q) || !(q[0].flags & RB_MESH_EMISSIVE))
                 continue;
-            if (n + 6 > maxverts)
-                return n;
-            for (k = 0; k < 6; k++)
-                out[n++] = q[k];
+            if (n + 6 <= maxverts)
+                for (k = 0; k < 6; k++)
+                    out[n + k] = q[k];
+            n += 6;
         }
     }
     return n;

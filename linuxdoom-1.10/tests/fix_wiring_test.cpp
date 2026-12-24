@@ -727,6 +727,32 @@ static void doom_0806()
               "DOOM-0806: a moving plane does not drop a held bake");
 }
 
+// ---- DOOM-0842: a map's bounce light is baked from its own lamps. Baked before Ultra's
+// lamp models loaded, it used the last level's, or none on the first. Past the emitter
+// buffer's room, the frame and the bake each choose which lights to keep.
+static void doom_0842()
+{
+    // BuildProbes ends in the bake. The empty map's own BuildProbes call bakes nothing, so
+    // the level's is the last one.
+    std::string b;
+    if (body_nows("r_vulkan.cpp", "RB_Vulkan_BuildLevel", &b))
+    {
+        const size_t art = b.find("EnsureHdMaterials();"), bake = b.rfind("BuildProbes();");
+        check(art != std::string::npos && bake != std::string::npos && art < bake,
+              "DOOM-0842: the level's HD art and models load before its light bake");
+    }
+    body_has("r_vulkan.cpp", "RB_Vulkan_TierChanged",
+             "if(g.levelMesh&&(RB_WallReliefLoaded()||RB_Vulkan_HdArtFound()))",
+             "DOOM-0842: a switch to or from Ultra bakes the light again");
+    in_order("r_vulkan.cpp", "BuildDynamicEmitters", "nee_keep_nearest(", "FinalizeEmitters(&emit",
+             "DOOM-0842: a frame with too many sprite lights keeps the nearest");
+    in_order("r_vulkan.cpp", "RunGiBake", "nee_keep_strongest(", "FinalizeEmitters(&thingEmit",
+             "DOOM-0842: a bake with too many lights keeps the strongest");
+    if (body_nows("r_mesh.c", "RB_BuildBakeLights", &b))
+        check(b.find("returnn;") != std::string::npos && b.find("returnn;") == b.rfind("returnn;"),
+              "DOOM-0842: the bake is told how many light vertices the level needs");
+}
+
 int main()
 {
     doom_0479();
@@ -746,6 +772,7 @@ int main()
     doom_0364();
     doom_0229();
     doom_0806();
+    doom_0842();
 
     return check_summary("fix_wiring");
 }
