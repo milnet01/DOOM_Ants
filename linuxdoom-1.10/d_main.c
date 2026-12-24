@@ -865,7 +865,8 @@ void FindResponseFile (void)
 	    myargv[0] = firstargv;
 			
 	    infile = file;
-	    indexinfile = k = 0;
+	    indexinfile = 0;
+	    k = StartBomLength (file, size);
 	    indexinfile++;  // SKIP PAST ARGV[0] (KEEP IT)
 	    do
 	    {

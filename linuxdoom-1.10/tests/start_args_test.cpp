@@ -33,5 +33,13 @@ int main()
     check(compact("d_main.c", "D_ParseCdromAndTurbo").find("StartTurboScale(") != std::string::npos,
           "-turbo is read through StartTurboScale");
 
+    // A response file saved with a byte-order mark keeps its first flag.
+    const char bom[] = "\xEF\xBB\xBF-iwad";
+    check_eq_int(StartBomLength(bom, 8), 3, "a UTF-8 byte-order mark is skipped");
+    check_eq_int(StartBomLength("-iwad", 5), 0, "a file without one is read from its start");
+    check_eq_int(StartBomLength(bom, 2), 0, "a file shorter than the mark has none");
+    check(compact("d_main.c", "FindResponseFile").find("k=StartBomLength(file,size);") != std::string::npos,
+          "FindResponseFile starts its first token past the mark");
+
     return check_summary("start_args");
 }
