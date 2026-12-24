@@ -723,7 +723,7 @@ static void doom_0806()
               "DOOM-0806: no whole bake runs inside a played frame");
     }
     if (get_body("r_vulkan.cpp", vk, "ServiceFogLightBake", &b))
-        check(nows(b).find("g.fogLightArmed&&!s_fogBake.held") != std::string::npos,
+        check(nows(b).find("g.fogTimer.armed&&!s_fogBake.held") != std::string::npos,
               "DOOM-0806: a moving plane does not drop a held bake");
 }
 

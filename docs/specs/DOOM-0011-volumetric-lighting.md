@@ -1010,7 +1010,7 @@ second edge, record it permanently. Neither form is chosen. The timer is:
 
 | Constant | Value | What it is |
 |---|---|---|
-| `kFogLightSettle` | **0.15 s** | no plane has moved for this long → bake |
+| `kFogLightSettle` | **0.15 s** | no plane has moved for this long, the frame of its last move not counted → bake |
 | `kFogLightMaxWait` | **4.0 s** | armed this long without settling → bake anyway, stay armed |
 
 **4.0 s is argued** — against `VDOORSPEED`, below. **0.15 s is not**: it is a first guess,
@@ -1168,10 +1168,11 @@ inside the frame's command buffer. These constraints come with that placement:
 the ray-traced record path, so the settle timer ticks only on traced frames. Only the
 megakernel reads this grid, so a raster interlude has nothing to keep current — and the arm
 is a latch (like `blasDirty`), so a door opened while rasterising is not lost. It is not
-baked on the *first* traced frame either: `g.fogLightStill` only accumulates inside
+baked on the *first* traced frame either: `g.fogTimer`'s stillness only accumulates inside
 `RecordSeepRefresh`, which raster frames never reach, so the bake lands `kFogLightSettle`
 of **traced** frames after tracing resumes. `kFogLightSettle` is therefore a bound at
-traced-frame granularity, not a wall-clock guarantee.
+traced-frame granularity, not a wall-clock guarantee. The timer is `fog_bake_timer.h`
+(`tests/fog_bake_timer_test.cpp`).
 
 **What this does not change.** No constant of the look moves, and no push-constant lane or
 new resource is added — the grid (§5), its stride and

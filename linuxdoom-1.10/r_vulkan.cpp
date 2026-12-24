@@ -133,6 +133,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "render_scale.h"   // DOOM-0596 / DOOM-0622: RsRenderSize, DrsStep
 #include "frame_pace.h"     // DOOM-0277: the traced view's even frame rate
 #include "effects_clock.h"  // EffectsClockWrap: the effects clock's hourly wrap
+#include "fog_bake_timer.h" // DOOM-0845: when the fog-light grid is baked again
 
 // The compiled shaders, embedded as byte arrays (Makefile: GLSL -> SPIR-V -> xxd -i).
 // rb_shaders.cpp #includes the generated headers that define them, so a shader edit
@@ -443,6 +444,7 @@ void BuildFogLightGrid();
 void StartFogLightBake(float dt, bool holdState);
 void DropStaleFogLightBake();
 void ServiceFogLightBake(float dt);
+bool FogLightBakeHeld();
 void CancelFogLightBake();
 void BuildSkyVis();         // DOOM-0651
 
@@ -1171,14 +1173,10 @@ struct VulkanState
     // DOOM-0296: the fog-light grid is baked from live door heights, so a plane that moves
     // invalidates it exactly as it does the clearance above. Armed on the same RB_UPD_MOVED
     // signal, but NOT serviced on the same frame: the bake is 3.6 ms and a 1.83 s door is
-    // ~80 traced frames, so it waits for the planes to stop (kFogLightSettle) and re-bakes
-    // once. `fogLightWait` is the escape hatch for a mover that never stops -- a crusher
-    // reverses at pastdest with no wait state -- and is deliberately NOT reset by re-arming,
-    // because it measures how long the bake has been owed rather than how long since the
-    // last movement. Spec DOOM-0011 4.4's DOOM-0296 amendment; INV-14.
-    bool                  fogLightArmed = false;
-    float                 fogLightStill = 0.0f;   // seconds since a plane last moved
-    float                 fogLightWait  = 0.0f;   // seconds this bake has been owed
+    // ~80 traced frames, so it waits for the planes to stop and re-bakes once, or bakes
+    // anyway for a mover that never stops -- a crusher reverses at pastdest with no wait
+    // state (fog_bake_timer.h). Spec DOOM-0011 4.4's DOOM-0296 amendment; INV-14.
+    FogBakeTimer          fogTimer;
     // DOOM-0011 L3: the per-cell torch list, riding the SEEP GRID's cells (same origin,
     // same cell size, same dims -- so it reuses the seep UBO's transform and adds none of
     // its own). Set 0, binding 6. Baked at level load: which static emitters can actually
@@ -4360,11 +4358,10 @@ void UploadSeepField(rb_seep_t* f)
     g.clearanceDirty = false;
     // DOOM-0296: a new level's grid is baked outright by BuildFogLightGrid further down the
     // load path, so nothing may be left armed from the previous map. This is the ONLY place
-    // the three are cleared -- the other `g.seepDirty = false` is the mid-play re-flood in
+    // the timer is cleared from outside -- the other `g.seepDirty = false` is the mid-play re-flood in
     // RecordSeepRefresh, which fires on every door and where clearing them would disarm the
     // bake on exactly the event that should arm it.
-    g.fogLightArmed = false;
-    g.fogLightStill = g.fogLightWait = 0.0f;
+    g.fogTimer = FogBakeTimer();
     CancelFogLightBake();                // DOOM-0359: its rows read the field freed below
 
     // Ownership transfer: the previous level's field (and its geometry cache) goes here.
@@ -4441,15 +4438,6 @@ void UploadSeepField(rb_seep_t* f)
 // and "roll in" is what was actually asked for. The inverse works for free: a door
 // that shuts eases the seep back out rather than snapping the room clear.
 static const float kSeepEaseTau = 0.32f;   // seconds; ~95% of the way there in 1 s
-
-// DOOM-0296. Neither is measurable -- what they trade is a wait against a hitch, and no
-// profiler produces that -- so both are play-test dials. kFogLightMaxWait IS argued: a
-// 128-unit door at VDOORSPEED (2 units/tic) takes 64 tics = 1.83 s, so 4.0 s clears any
-// ordinary door and only a travel over ~280 units trips it mid-motion, which self-corrects
-// because the cap path leaves the arm set. kFogLightSettle is a first guess: a few traced
-// frames, long enough that a door's last tic and its stop are not two bakes.
-static const float kFogLightSettle  = 0.15f;   // seconds of stillness before the re-bake
-static const float kFogLightMaxWait = 4.0f;    // ...or bake anyway; a crusher never settles
 
 // Copy `offset` onward in the seep staging buffer into one of the seep-grid images.
 static void RecordSeepStagingCopy(VkCommandBuffer cb, VkImage image, VkDeviceSize offset)
@@ -4640,28 +4628,18 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     // P_CheckSightTrace runs on the render thread between tics -- the same window
     // RB_BuildSeepField uses two blocks up.
     ServiceFogLightBake(dt);                     // DOOM-0359 / DOOM-0806: a sliced bake carries on
-    if (g.fogLightArmed)
+    switch (FogBakeTick(g.fogTimer, dt, FogLightBakeHeld()))
     {
-        g.fogLightStill += dt;
-        g.fogLightWait  += dt;
-        if (g.fogLightStill >= kFogLightSettle)
-        {
-            StartFogLightBake(dt, false);        // planes stopped: the bake that counts
-            g.fogLightArmed = false;
-            g.fogLightStill = g.fogLightWait = 0.0f;
-        }
-        else if (g.fogLightWait >= kFogLightMaxWait)
-        {
-            // A mover that never settles (a crusher reverses at pastdest with no wait
-            // state) would otherwise leave the feature dead on that map. Deliberately
-            // does NOT clear fogLightArmed: on a merely-long travel this records the
-            // half-open state, and leaving the arm set is what lets the settle path
-            // above bake again with the door finished. Clearing it here would make
-            // that half-open answer permanent. The bake holds the map as it is now,
-            // because the mover goes on while its rows are spread over frames (DOOM-0806).
-            StartFogLightBake(dt, true);
-            g.fogLightWait = 0.0f;
-        }
+    case FOG_BAKE_NONE:
+        break;
+    case FOG_BAKE_SETTLED:
+        StartFogLightBake(dt, false);
+        break;
+    case FOG_BAKE_OVERDUE:
+        // The bake holds the map as it is now, because the mover goes on while its rows
+        // are spread over frames (DOOM-0806).
+        StartFogLightBake(dt, true);
+        break;
     }
 
     // Either half moving is enough. The eased half needs a copy every frame until it
@@ -10687,6 +10665,12 @@ void DropStaleFogLightBake()
         CancelFogLightBake();
 }
 
+// Whether a bake that holds the map state it began with is still being worked through.
+bool FogLightBakeHeld()
+{
+    return s_fogBake.held;
+}
+
 // Runs a whole bake in one call, at level load.
 void BuildFogLightGrid()
 {
@@ -10727,7 +10711,7 @@ void ServiceFogLightBake(float dt)
 {
     if (!s_fogBake.active)
         return;
-    if (g.fogLightArmed && !s_fogBake.held)
+    if (g.fogTimer.armed && !s_fogBake.held)
     {
         CancelFogLightBake();
         return;
@@ -13225,10 +13209,7 @@ static void BuildFrameReheight(bool cprof, bool ownTotal)
         // height, not only when openrange crosses zero. Keyed to the flip detector instead,
         // a lift rising in front of a torch would leave the grid lighting air THROUGH it,
         // which is the one error direction this defect otherwise never takes.
-        // Only `fogLightStill` is reset here. `fogLightWait` measures how long the bake has
-        // been owed, so re-arming must not restart it or a crusher would never reach the cap.
-        g.fogLightArmed = true;
-        g.fogLightStill = 0.0f;
+        FogBakeMoved(g.fogTimer);
     }
     // `ownTotal` when this is called on its own from the present path (traced, pre-fence):
     // that time is outside BuildFrameInputs' own span, and leaving it out of the total made
