@@ -388,6 +388,13 @@ static void doom_0842()
                "DOOM-0842: no moving-light cache outlives a renderer shutdown");
 }
 
+// DOOM-0839: stray packets. PacketGet needs a socket, so these read the source.
+static void doom_0839()
+{
+    body_has("i_net.c", "PacketGet", "for(i=1;i<doomcom->numnodes;i++)",
+             "DOOM-0839: a packet from 0.0.0.0 is not taken for this machine's own node");
+}
+
 int main()
 {
     doom_0672();
@@ -397,6 +404,7 @@ int main()
     doom_0675();
     doom_0676();
     doom_0837();
+    doom_0839();
     doom_0842();
 
     return check_summary("review_wiring");

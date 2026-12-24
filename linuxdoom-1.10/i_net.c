@@ -249,8 +249,9 @@ void PacketGet (void)
 	first = 0;
     }
 
-    // find remote node number
-    for (i=0 ; i<doomcom->numnodes ; i++)
+    // find remote node number. Not from node 0, this machine: its address
+    // was never set, so a packet from 0.0.0.0 would pass as the local player.
+    for (i=1 ; i<doomcom->numnodes ; i++)
 	if ( fromaddress.sin_addr.s_addr == sendaddress[i].sin_addr.s_addr )
 	    break;
 
