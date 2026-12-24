@@ -204,6 +204,18 @@ int main()
     check (length >= 1 && savebuffer[length - 1] == 7,
 	   "the end marker keeps the value 7, so saves written before still load");
 
+    // The save holds T_FireFlicker's address, which is another one in the next run of
+    // the game: spoil it, so the load has to set it again.
+    actionf_p1	saved = (actionf_p1)T_FireFlicker;
+    int		spoiled = 0;
+    for (int i = 0; i + (int)sizeof saved <= length; i++)
+	if (!std::memcmp (savebuffer + i, &saved, sizeof saved))
+	{
+	    std::memset (savebuffer + i, 0, sizeof saved);
+	    spoiled++;
+	}
+    check (spoiled == 1, "the save holds the flicker's address once");
+
     // A load starts from an empty thinker list and the level's own light.
     thinkercap.prev = thinkercap.next = &thinkercap;
     level[1].lightlevel = 160;
