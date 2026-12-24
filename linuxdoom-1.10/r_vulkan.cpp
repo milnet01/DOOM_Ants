@@ -46,8 +46,10 @@
 #include <vector>
 #include <string>
 #include <filesystem>  // DOOM-0712: -svgfdump's output folders
+#include <functional>  // std::cref
 #include <atomic>      // DOOM-0681: the surface-map derive's work counter
 #include <thread>      // DOOM-0681: the surface-map derive's threads
+#include <system_error> // what std::thread throws when the system refuses one
 #ifdef __GLIBC__
 #include <malloc.h>    // malloc_trim() after DOOM-0769's pipeline builder threads
 #endif
@@ -257,9 +259,15 @@ static bool DeviceHasPresentWait(VkPhysicalDevice d)
     return fId.presentId && fWait.presentWait;
 }
 
+// The ray-traced view's push constants. Vulkan promises only 128 bytes, so a device is
+// asked for this many.
+static constexpr uint32_t kRtPushBytes = 256;
+
 // Can this device run the ray-traced view? The extensions AND their feature bits
 // (accelerationStructure, rayQuery, and bufferDeviceAddress, which the AS build uses
-// to read the mesh): the extension strings alone don't make the feature usable.
+// to read the mesh): the extension strings alone don't make the feature usable. It also
+// needs room for the push constants, and storage images in the motion target's format,
+// rg16f (DOOM-0841).
 // RB_VulkanProbe and PickPhysicalAndDevice both ask this (DOOM-0669), so the tier the
 // menu offers is the tier device creation enables. The feature structs are chained
 // only once the extensions are known to be there.
@@ -287,7 +295,11 @@ static bool DeviceHasRT(VkPhysicalDevice d)
     f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     f2.pNext = &f12;
     vkGetPhysicalDeviceFeatures2(d, &f2);
-    return fAs.accelerationStructure && fRq.rayQuery && f12.bufferDeviceAddress;
+    VkPhysicalDeviceProperties props = {};
+    vkGetPhysicalDeviceProperties(d, &props);
+    return fAs.accelerationStructure && fRq.rayQuery && f12.bufferDeviceAddress
+        && f2.features.shaderStorageImageExtendedFormats
+        && props.limits.maxPushConstantsSize >= kRtPushBytes;
 }
 
 //
@@ -405,6 +417,7 @@ extern "C" int RB_VulkanProbe(void)
 extern "C" void* I_GetWindow(void);
 extern "C" void  I_ShutdownGraphicsForVulkan(void);
 extern "C" [[noreturn]] void I_Error(const char* error, ...);
+extern "C" void I_Quit(void);
 extern "C" int M_CheckParm(const char* check);   // m_argv.c — for -rtverify (step 4d)
 #ifdef DOOM_DEV
 extern "C" void G_DevShotInfo(const char* pngpath, int w, int h);   // g_devtools.c — DOOM-0501
@@ -881,6 +894,7 @@ struct VulkanState
     VkBuffer                 hdCtrlBuf   = VK_NULL_HANDLE;
     VkDeviceMemory           hdCtrlMem   = VK_NULL_HANDLE;
     bool                     hdBuilt     = false;   // per-level guard; reset on map change
+    bool                     hdLoaded    = false;   // hdSet is an Ultra level's, not the default; outlives a map change
     int                      hdGrungeIdx = -1;      // DOOM-0179: slot in hdTex[] of the grunge
                                                     // texture (overlays/grunge.png), which the
                                                     // log and the shaders call the grime
@@ -1960,6 +1974,8 @@ bool PickPhysicalAndDevice()
     g.wireSupported = have2.features.fillModeNonSolid;
     VkPhysicalDeviceFeatures enableBase = {};
     enableBase.fillModeNonSolid = g.wireSupported ? VK_TRUE : VK_FALSE;
+    if (g.rtEnabled)    // DeviceHasRT found it: the denoiser's motion image is rg16f
+        enableBase.shaderStorageImageExtendedFormats = VK_TRUE;
     // The SVGF denoiser (DOOM-0009 step 6) indexes storage-image ARRAYS by a
     // runtime (dynamically-uniform) parity — gpos[cur], atrous[ping], hcol[prev].
     // That needs shaderStorageImageArrayDynamicIndexing; without it the index
@@ -3178,6 +3194,17 @@ static void CreateHdSetLayout();   // DOOM-0042: the HD set's layout, in the ras
 static void InitHdDefault();       // DOOM-0042: seed an all-paletted set 3 at atlas time
 static void FlagGlowMaterials(rb_matctrl_t* table, int N);   // DOOM-0659/0660
 static void FlagLiquidFlats(rb_matctrl_t* table, int N);     // DOOM-0183 L1, DOOM-0661
+// Starts up to `extra` threads running work. When the system refuses one, the caller goes
+// on with those it got, and its own: an exception here would end the game (DOOM-0842).
+template <class F> static void AddThreads(std::vector<std::thread>& pool, unsigned extra, const F& work)
+{
+    try {
+        for (unsigned t = 0; t < extra; t++)
+            pool.emplace_back(std::cref(work));
+    } catch (const std::system_error&) {
+    }
+}
+
 // DOOM-0170 perf: monotonic wall clock in milliseconds for the CPU-side frame
 // profiler. steady_clock is immune to NTP/settimeofday jumps, unlike wall-time.
 // Defined up here rather than beside the profiler because DOOM-0011 L1d's seep fill,
@@ -3190,7 +3217,7 @@ static inline double CpuNowMs()
 
 // The RT megakernel's push-constant range: the pipeline layout's size and the
 // RtPushConstants struct RecordRtTrace fills must be the same number (DOOM-0669).
-static constexpr uint32_t kRtPushBytes = 256;
+// (kRtPushBytes, the range's size, is up beside DeviceHasRT, which asks for it.)
 
 // The megakernel's push block, member for member pathtrace.comp's PC. RecordRtTrace fills
 // it (FillRtPushConstants); RB_RtVerify fills and pushes only its first kRtVerifyPushBytes.
@@ -5993,8 +6020,7 @@ void CreatePipeline()
         };
         const unsigned extra = std::min(3u, std::max(1u, std::thread::hardware_concurrency()) - 1);
         std::vector<std::thread> builders;
-        for (unsigned t = 0; t < extra; t++)
-            builders.emplace_back(build);
+        AddThreads(builders, extra, build);
         build();
         for (std::thread& t : builders)
             t.join();
@@ -6365,8 +6391,10 @@ void DestroyFramebufferResources()
 static bool SurfaceHasArea()
 {
     VkSurfaceCapabilitiesKHR caps = {};
-    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, g.surface, &caps) != VK_SUCCESS)
-        return false;
+    // An error is not a minimised window: taken for one, a lost surface froze the picture
+    // for good with no message (DOOM-0842).
+    Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g.phys, g.surface, &caps),
+          "vkGetPhysicalDeviceSurfaceCapabilitiesKHR(area)");
     if (caps.currentExtent.width != UINT32_MAX)
         return caps.currentExtent.width > 0 && caps.currentExtent.height > 0;
     int w = 0, h = 0;
@@ -7022,7 +7050,7 @@ static void UploadSurfaceMaps(const rb_atlas_t* a)
         } };
         const unsigned extra = std::min(3u, std::max(1u, std::thread::hardware_concurrency()) - 1);
         std::vector<std::thread> pool;
-        for (unsigned t = 0; t < extra; t++) pool.emplace_back(work);
+        AddThreads(pool, extra, work);
         work();
         for (std::thread& t : pool) t.join();
     }
@@ -7093,7 +7121,8 @@ void UploadAtlas()
                         a->pixels + (size_t)(oy + row) * a->atlasw + ox,
                         (size_t)w);
         return true;
-    }, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, "material", g.matImages, g.matViews, g.matMemory);
+    }, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+       "material", g.matImages, g.matViews, g.matMemory);
 
     // One array write filling the bindless binding (2) slots [0,n).
     std::vector<VkDescriptorImageInfo> infos(n);
@@ -8381,14 +8410,16 @@ static bool LoadHdMaterials(bool usePack)
 }
 
 // Per-level (Ultra only): build the level's HD set. Idempotent (guarded by g.hdBuilt).
+// Nothing to build on the title screen: with no level it loaded every picture there is,
+// and the first level threw them away (DOOM-0842).
 // Always ends with a valid g.hdSet: a pack that will not read is dropped and the load
 // repeated from PNGs (DOOM-0632 § 4.4).
 static void EnsureHdMaterials()
 {
-    if (rendermode != TIER_RT3D || g.hdBuilt) return;
+    if (rendermode != TIER_RT3D || g.hdBuilt || !g.levelMesh || !g.atlasReady) return;
     if (!LoadHdMaterials(true))
         LoadHdMaterials(false);
-    g.hdBuilt = true;
+    g.hdBuilt = g.hdLoaded = true;
 }
 
 } // namespace
@@ -8517,10 +8548,11 @@ extern "C" void RB_Vulkan_TierChanged(void)
     // samples it in Solid's traced view too. InitHdDefault rebuilds the default
     // set, and BuildHdSet frees Ultra's first (after a device wait-idle).
     if (g.device == VK_NULL_HANDLE) return;
-    if (rendermode != TIER_RT3D && g.hdBuilt)
+    // Asked of hdLoaded: a level built since the last Present has cleared hdBuilt.
+    if (rendermode != TIER_RT3D && g.hdLoaded)
     {
         InitHdDefault();
-        g.hdBuilt = false;
+        g.hdBuilt = g.hdLoaded = false;
     }
     // DOOM-0541: only Ultra's walls have real depth, so the level's mesh differs by tier.
     // Not cheap: with relief art loaded, every tier change waits for the device to go
@@ -8580,6 +8612,13 @@ extern "C" int RB_Vulkan_Init(void)
         return 0;
     }
     LoadRtEntryPoints();   // resolve the AS entry points + scratch align (RT only)
+    while (!SurfaceHasArea())   // DOOM-0841: minimised while starting; wait, as the resize path does
+    {
+        SDL_PumpEvents();
+        if (SDL_HasEvent(SDL_QUIT))
+            I_Quit();
+        SDL_Delay(10);
+    }
     CreateSwapchain();
     CreateImageViews();
     CreateRenderPass();

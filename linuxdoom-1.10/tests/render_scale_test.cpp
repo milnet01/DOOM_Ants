@@ -212,6 +212,19 @@ int main()
         check(d.pct > 60 && d.pct <= 65, "a rise is a short step");
     }
 
+    // ---- Dynamic: a rise that proved too slow is undone in one drop (DOOM-0841) ----
+    {
+        const float budget = 1000.0f / 30.0f;
+        drs_t d;
+        DrsReset(&d, 60);
+        while (d.pct == 60)
+            DrsStep(&d, 1.0f, budget);
+        const int risen = d.pct;
+        while (d.pct == risen)
+            DrsStep(&d, budget * DRS_AIM * 1.01f, budget);   // only just over its aim
+        check(d.pct <= 60, "a failed rise goes back to where it started, not part of the way");
+    }
+
     // ---- Dynamic: a frame the floor cannot save stays at the floor ----
     {
         drs_t d;

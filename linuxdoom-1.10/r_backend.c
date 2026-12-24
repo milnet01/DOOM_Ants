@@ -541,8 +541,13 @@ void RB_Init(void)
     // so a fresh config starts on the smooth raster path.
     RB_ApplyTierRt();
 
+    active = &backends[rendermode];
+    if (active->Init)
+        active->Init();
+
     // DOOM-0747: the headless ray-traced checks wait for a 3D present, which
     // Classic never makes, so they would spin forever. Say so and stop instead.
+    // Asked after Init, which falls back to Classic when no device can present.
     if (rendermode == RB_CLASSIC &&
         (M_CheckParm("-rtverify") || M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")))
     {
@@ -550,10 +555,6 @@ void RB_Init(void)
                         "(renderer 1 or 2 in the config); this run is set to Classic.\n");
         exit(2);
     }
-
-    active = &backends[rendermode];
-    if (active->Init)
-        active->Init();
 
     // If a map was already loaded before we got here (the -warp autostart path
     // runs P_SetupLevel before D_DoomLoop inits the back-end), build its scene

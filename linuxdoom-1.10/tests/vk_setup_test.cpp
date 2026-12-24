@@ -43,6 +43,28 @@ int main()
                   && wait < area && area < dest,
               "C2: RecreateSwapchain checks SurfaceHasArea after vkDeviceWaitIdle, before destroying");
     }
+    // ---- DOOM-0841 / DOOM-0842: what the device must offer, and when Ultra's art loads.
+    if (get_body("r_vulkan.cpp", vk, "DeviceHasRT", &b))
+        check(nows(b).find("f2.features.shaderStorageImageExtendedFormats&&props.limits.maxPushConstantsSize>=kRtPushBytes") != std::string::npos,
+              "ray tracing needs the motion image's format and room for its push constants");
+    if (get_body("r_vulkan.cpp", vk, "RB_Vulkan_Init", &b))
+        check(scrape_call_pos(b, "SurfaceHasArea") < scrape_call_pos(b, "CreateSwapchain"),
+              "the first swapchain waits for a window with area");
+    if (get_body("r_vulkan.cpp", vk, "SurfaceHasArea", &b))
+        check(nows(b).find("Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(") != std::string::npos,
+              "a lost surface is not taken for a minimised window");
+    if (get_body("r_vulkan.cpp", vk, "EnsureHdMaterials", &b))
+        check(nows(b).find("||g.hdBuilt||!g.levelMesh||!g.atlasReady)return;") != std::string::npos,
+              "Ultra's art waits for a level");
+    if (get_body("r_vulkan.cpp", vk, "RB_Vulkan_TierChanged", &b))
+        check(nows(b).find("if(rendermode!=TIER_RT3D&&g.hdLoaded)") != std::string::npos,
+              "leaving Ultra drops its art even in the frame a level loads");
+    check(vk.find("pool.emplace_back(work)") == std::string::npos && vk.find("builders.emplace_back") == std::string::npos,
+          "threads start through AddThreads, which survives a refusal");
+    if (get_body("r_backend.c", be, "RB_Init", &b))
+        check(b.find("active->Init();") < b.find("exit(2)"),
+              "the headless checks look for Classic after the back-end may have fallen back to it");
+
     check(nows(vk).find("boolRecreateSwapchain()") != std::string::npos,
           "C2: RecreateSwapchain reports whether it rebuilt");
     if (get_body("r_vulkan.cpp", vk, "RB_Vulkan_Present", &b))

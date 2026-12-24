@@ -1459,7 +1459,7 @@ colour-frozen.
     runtime, so only they take lanes.
   - **Budget note (INV-5):** this consumes the **last two free components** of the
     shared RT push block. Any *further* RT push value must append the final
-    `misc7 uvec4` (240 → 256 B, the documented device limit; after that the block is
+    `misc7 uvec4` (240 → 256 B, all that `DeviceHasRT` asks a device for; after that the block is
     full). This spec deliberately stays within the free lanes and does **not** add
     `misc7`, leaving that headroom for the future.
   - The fog lanes sit **beyond the 184-byte `-rtverify` prefix**
