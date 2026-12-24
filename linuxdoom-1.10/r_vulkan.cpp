@@ -2323,7 +2323,7 @@ void CreateGpuTimerPool()
     }
 }
 
-// glibc only exposes M_PI under -std=gnu*, not strict -std=c++17 (this TU);
+// The Windows cross-compiler hides M_PI under a strict -std=c++ setting, which CXXSTD is;
 // keep our own so the build doesn't depend on feature-test macros.
 constexpr float kPi = 3.14159265358979323846f;
 
