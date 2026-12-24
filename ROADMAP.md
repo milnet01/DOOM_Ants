@@ -15389,6 +15389,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   merged on b44-merge; a run on a graphics card is owed. Left: 4 (bounce
   light baked before the lamp models load), 5 (lights dropped past the
   limit) and 7 (bounce pass as one submission).
+  2026-12-24: points 4 and 5 fixed and merged on b44-merge (a292413). A
+  Solid/Ultra switch now rebuilds the level when HD art is installed.
+  Left: 7 (the bounce pass as one submission; measure first).
+  Graphics-card runs owed.
   **Layman:** After switching between the classic and new looks, lights could go wrong. Ultra also starts more slowly than it needs to.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15437,6 +15441,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   path fires every frame; the next frame drops the bake it began, so no
   bake ever finishes and the cap path is never reached. By reading and from
   lane F's logs on a loaded machine. Count still frames as well as time.
+  2026-12-24: fixed and merged on b44-merge (4ef1571). Owed: a run with
+  a crusher at a slow frame rate.
   **Layman:** On a very slow computer, the glow in the fog can stop updating while a crusher or lift moves.
   Kind: fix.
   Source: found by batch 44 lane F, 2026-12-24.
@@ -17768,6 +17774,7 @@ defect visible before a player finds it.
   C23 would reject the empty () action-function table. Measured on GCC
   16.2 with -fsyntax-only: every file failing under -std=c23 fails first
   on doomtype.h's `false` enum constant, a keyword in C23.
+  2026-12-24: both comments corrected and merged on b44-merge (461a07c).
   **Layman:** Two notes in the build files describe the compiler settings wrongly; the code is fine.
   Kind: doc-fix.
   Source: in-session-2026-09-28 CFG-0627 re-walk.
@@ -18423,6 +18430,11 @@ defect visible before a player finds it.
     FRACUNIT) without RB_FloatToFixedClamped (orchestrator confirmed);
     cell centres near +/-32767 overflow (undefined behaviour).
   queued: user chose fix later 2026-11-04.
+  2026-12-24: all five leads settled. One was real: the over-budget
+  message named the wrong ceiling, fixed on b44-merge (4b226ac). Two had
+  been fixed by DOOM-0671 and DOOM-0670; the traffic order is as
+  DOOM-0539 designs it; two rows sharing a hotkey is harmless, since
+  M_Responder steps through them.
   **Layman:** Five possible faults a readability review noticed in passing; each needs checking before anyone fixes it.
   Kind: investigate.
   Source: review-readability 2026-11-04, lanes 1-3 (leads).
@@ -19344,6 +19356,9 @@ defect visible before a player finds it.
   only maps with a non-finite weight change.
   Decided 2026-12-23 by the session (a technical call): reject non-finite weights in both
   tests, as the item recommends. Prove it on the emitter lists.
+  2026-12-24: both tests now share nee_weight_ok, merged on b44-merge
+  (9c1b0e6). Owed: static emitter counts over the IWAD maps, before and
+  after.
   **Layman:** Make two near-identical rules about which lamps cast light agree with each other.
   Kind: chore.
   Source: full-review-2026-11-28 (DOOM-0571 remainder, queued by DOOM-0695).
