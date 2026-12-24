@@ -13,7 +13,7 @@
 // for more details.
 //
 // DESCRIPTION:
-//	The Video menus: Classic's (RendererDef) and the 3D tiers' crisp one
+//	The Video menus: Classic's (ClassicVideoDef) and the 3D tiers' crisp one
 //	(VideoDef), their rows' values, and the handlers that change each
 //	setting.
 //
@@ -37,7 +37,7 @@
 
 
 //
-// CLASSIC VIDEO MENU (RendererDef): what the Options "Video" row opens under
+// CLASSIC VIDEO MENU (ClassicVideoDef): what the Options "Video" row opens under
 // Classic. DOOM-0211: only the rows Classic reads -- the 3D tiers' settings live
 // on VideoDef, and their config keys keep loading and saving. Back returns to
 // Options.
@@ -50,7 +50,7 @@ enum
     rm_fps,		// DOOM-0206 (v2): FPS counter moved here from Options (Classic only)
     rm_back,
     rm_end
-} renderer_e;
+} classicvideo_e;
 
 menuitem_t RendererMenu[]=
 {
@@ -61,7 +61,7 @@ menuitem_t RendererMenu[]=
     {1,"",	M_VideoBack,'k'}
 };
 
-menu_t  RendererDef =
+menu_t  ClassicVideoDef =
 {
     rm_end,
     &OptionsDef,
@@ -78,7 +78,7 @@ menu_t  RendererDef =
 // which owns the dim, all rows, values, headings AND the skull, so M_Drawer skips its
 // generic patch/skull loop for this menu (M_MenuIsCrisp). Reuses the DOOM-0205
 // M_Change* handlers, so menu / hotkey / ~/.doomrc stay in lockstep. Entry is
-// tier-conditional (M_RendererMenu routes Classic -> RendererDef, 3D -> VideoDef);
+// tier-conditional (M_RendererMenu routes Classic -> ClassicVideoDef, 3D -> VideoDef);
 // INV-1 keeps VideoDef off the Classic tier. Rows follow spec §4.5's mockup order.
 // Spacer rows are status -1 (skipped by cursor movement); Back is status 1.
 //
@@ -183,9 +183,9 @@ char	bloomNames[4][6]	= {"Off","Low","Med","High"};
 void M_RendererMenu(int choice)
 {
     // DOOM-0206 (L3): tier-conditional entry. Classic keeps the original bitmap
-    // RendererDef (INV-1: VideoDef is never shown under RB_CLASSIC); the 3D tiers
+    // ClassicVideoDef (INV-1: VideoDef is never shown under RB_CLASSIC); the 3D tiers
     // get the consolidated crisp VideoDef.
-    M_SetupNextMenu(rendermode==RB_CLASSIC ? &RendererDef : &VideoDef);
+    M_SetupNextMenu(rendermode==RB_CLASSIC ? &ClassicVideoDef : &VideoDef);
 }
 
 // DOOM-0206 (L3): the Video menu's rows as display strings, for the crisp
@@ -204,14 +204,14 @@ const char* videoLabels[] =
     "Back"
 };
 
-// DOOM-0211: Classic's Video menu (RendererDef), drawn crisp under Classic.
+// DOOM-0211: Classic's Video menu (ClassicVideoDef), drawn crisp under Classic.
 const char* rendererLabels[] =
 {
     "Renderer", "Widescreen", "Fill Screen", "FPS Counter", "Back"
 };
 
 _Static_assert (vid_end <= MAXCRISPROWS, "VideoDef exceeds MAXCRISPROWS");
-_Static_assert (rm_end <= MAXCRISPROWS, "RendererDef exceeds MAXCRISPROWS");
+_Static_assert (rm_end <= MAXCRISPROWS, "ClassicVideoDef exceeds MAXCRISPROWS");
 ASSERT_MENU_TABLES (VideoMenu, videoLabels, vid_end);
 ASSERT_MENU_TABLES (RendererMenu, rendererLabels, rm_end);
 
@@ -310,7 +310,7 @@ void M_VideoSyncRows(void)
 	    itemOn--;
 }
 
-// DOOM-0211: RendererDef's rows are a subset of VideoDef's, so each takes the
+// DOOM-0211: ClassicVideoDef's rows are a subset of VideoDef's, so each takes the
 // value its VideoDef twin shows.
 void M_RendererCrispValue(int i, crispval_t* cv)
 {
@@ -321,9 +321,9 @@ void M_RendererCrispValue(int i, crispval_t* cv)
 	M_VideoCrispValue(twin[i], cv);
 }
 
-// RendererDef's bitmap draw, for Classic before the SDL presenter has its font:
+// ClassicVideoDef's bitmap draw, for Classic before the SDL presenter has its font:
 // the crisp rows' labels and values in the HUD font, "Label:" with the value in
-// a column beside it. No header: one drawn above RendererDef.y would clip off
+// a column beside it. No header: one drawn above ClassicVideoDef.y would clip off
 // the top once M_ClassicMenuShift lifts the rows clear of the status bar.
 void M_DrawRendererMenu(void)
 {
@@ -336,15 +336,15 @@ void M_DrawRendererMenu(void)
 
 	cv.str = ""; cv.slider = 0; cv.num = 0; cv.den = 1; cv.centered = 0; cv.valcol = 0;
 	M_RendererCrispValue(i, &cv);
-	y = RendererDef.y + LINEHEIGHT*i;
+	y = ClassicVideoDef.y + LINEHEIGHT*i;
 	if (cv.str && cv.str[0])
 	{
 	    snprintf(label, sizeof label, "%s:", rendererLabels[i]);
-	    M_WriteText(RendererDef.x, y, label);
-	    M_WriteText(RendererDef.x + 120, y, (char *)cv.str);
+	    M_WriteText(ClassicVideoDef.x, y, label);
+	    M_WriteText(ClassicVideoDef.x + 120, y, (char *)cv.str);
 	}
 	else
-	    M_WriteText(RendererDef.x, y, (char *)rendererLabels[i]);
+	    M_WriteText(ClassicVideoDef.x, y, (char *)rendererLabels[i]);
     }
 }
 
@@ -380,7 +380,7 @@ void M_ChangeRenderer(int choice)
 //
 // DOOM-0206 (L3): the menu skin is tied to the tier. A tier change that crosses
 // the Classic<->3D boundary re-routes currentMenu so the classic bitmap skin
-// (RendererDef) and the crisp skin (VideoDef) each only ever show under their own
+// (ClassicVideoDef) and the crisp skin (VideoDef) each only ever show under their own
 // tiers. A Solid<->Ultra change keeps VideoDef (no needless cursor jump). itemOn
 // is pinned to the destination's tier row so the cursor stays put across the swap
 // (M_SetupNextMenu would restore lastOn, not necessarily that row).
@@ -391,9 +391,9 @@ void M_RendererChanged(int was)
     int nextClassic = (rendermode == RB_CLASSIC);
 
     if (prevClassic != nextClassic &&
-	(currentMenu == &VideoDef || currentMenu == &RendererDef))
+	(currentMenu == &VideoDef || currentMenu == &ClassicVideoDef))
     {
-	if (nextClassic) { currentMenu = &RendererDef; itemOn = rm_renderer; }
+	if (nextClassic) { currentMenu = &ClassicVideoDef; itemOn = rm_renderer; }
 	else             { currentMenu = &VideoDef;    itemOn = vid_renderer; }
     }
 }

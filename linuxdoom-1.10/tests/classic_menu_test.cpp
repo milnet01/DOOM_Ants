@@ -1,18 +1,18 @@
-// classic_menu_test.cpp — DOOM-0211 INV-6: Classic's Video menu (RendererDef)
+// classic_menu_test.cpp — DOOM-0211 INV-6: Classic's Video menu (ClassicVideoDef)
 // lists exactly Renderer, Widescreen, Fill Screen, FPS Counter and Back, and the
 // Render Effects submenu (EffectsDef) no longer exists.
 //
 // Why this exists: Classic reads none of the 3D tiers' settings, so a row for
-// one of them on RendererDef is a control that does nothing. The rows are an
+// one of them on ClassicVideoDef is a control that does nothing. The rows are an
 // enum in m_menu_video.c, which cannot be linked into a test (it wants the zone, the
 // WAD and the video layer), so this scrapes the source, on the model of
 // bounds_wiring_test.cpp.
 //
 // Method: strip comments and string literals first -- a comment above
 // crispMenus[] names EffectsDef -- then read the members of the enum that ends
-// in `renderer_e`, in order, and look for EffectsDef as a whole word.
+// in `classicvideo_e`, in order, and look for EffectsDef as a whole word.
 //
-// The enum is the row list: RendererDef.numitems is rm_end, so an entry in
+// The enum is the row list: ClassicVideoDef.numitems is rm_end, so an entry in
 // RendererMenu[] past it is never shown.
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU.
@@ -76,10 +76,10 @@ int main()
 
     const std::vector<std::string> want =
         { "rm_renderer", "rm_widescreen", "rm_fillstretch", "rm_fps", "rm_back", "rm_end" };
-    const std::vector<std::string> got = enum_members(menu, "renderer_e");
+    const std::vector<std::string> got = enum_members(menu, "classicvideo_e");
 
-    check(!got.empty(), "the renderer_e enum is found in m_menu_video.c");
-    check(got == want, "renderer_e lists rm_renderer, rm_widescreen, rm_fillstretch, rm_fps, rm_back, rm_end in that order");
+    check(!got.empty(), "the classicvideo_e enum is found in m_menu_video.c");
+    check(got == want, "classicvideo_e lists rm_renderer, rm_widescreen, rm_fillstretch, rm_fps, rm_back, rm_end in that order");
     if (got != want)
     {
         std::printf("  got:");

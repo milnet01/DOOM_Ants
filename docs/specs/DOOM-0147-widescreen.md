@@ -574,7 +574,7 @@ recomputes SDL's viewport/scale, which is legal at any time).
 
 #### Menu (Renderer sub-menu)
 
-Two text rows are added to `RendererMenu[]` and the `renderer_e` enum
+Two text rows are added to `RendererMenu[]` and the `classicvideo_e` enum
 (`m_menu_video.c`), drawn by `M_DrawRendererMenu` with `M_WriteText`
 (no menu-art lumps needed), placed **before** the Brightness thermo so the slider
 stays last:

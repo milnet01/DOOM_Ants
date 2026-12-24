@@ -204,7 +204,7 @@ menu_t  MainDef =
 // F5 keybind still calls it, so the handler + detailLevel var/config stay, only
 // the row is gone). The FPS row is de-duplicated: it lived here AND in the Video
 // menu -- it now lives only in the Video menu (3D tiers) and the Classic-only
-// RendererDef (see rm_fps), so Options no longer carries it. The "Video" row
+// ClassicVideoDef (see rm_fps), so Options no longer carries it. The "Video" row
 // stays -- it is the sole entry into the render menu (M_RendererMenu).
 enum
 {
@@ -614,10 +614,10 @@ void M_DrawOptions(void)
 		(char *)M_MessagesName());
 
     // DOOM-0206 (L3): the "Video" row (label from optionsLabels[renderer]) opens
-    // the crisp VideoDef in the 3D tiers, the classic RendererDef in Classic
+    // the crisp VideoDef in the 3D tiers, ClassicVideoDef in Classic
     // (M_RendererMenu branches on rendermode). The value shows the active tier.
     // (v2 §4.6: the FPS row that used to sit here was removed -- it now lives in
-    // the Video menu / RendererDef only.)
+    // the Video menu / ClassicVideoDef only.)
     M_WriteText(OptionsDef.x + 88,OptionsDef.y+LINEHEIGHT*renderer,
 		(char *)RB_ModeMenuName(rendermode));
 
@@ -728,7 +728,7 @@ float crispScale = CRISP_SCALE;
 // 3D tier (M_MenuIsCrisp == membership). Everything else — the bespoke fullscreen
 // help screens (ReadDef1/2), the DOOM 1-vs-2 chooser (GameSelectDef), and (for now)
 // Load/Save with their editable slots — falls through to the classic bitmap path,
-// exactly as under Classic. RendererDef is only ever current under Classic
+// exactly as under Classic. ClassicVideoDef is only ever current under Classic
 // (M_RendererMenu routes 3D -> VideoDef); DOOM-0211 lists it so Classic draws it
 // crisp once the SDL presenter has its font.
 static const crispmenu_t crispMenus[] =
@@ -743,7 +743,7 @@ static const crispmenu_t crispMenus[] =
     { &SoundDef,   "SOUND VOLUME",   soundLabels,   M_SoundCrispValue },
     { &VideoDef,   "VIDEO",          videoLabels,   M_VideoCrispValue,
       M_VideoSyncRows, M_VideoRowHidden },
-    { &RendererDef, "VIDEO",         rendererLabels, M_RendererCrispValue }
+    { &ClassicVideoDef, "VIDEO",         rendererLabels, M_RendererCrispValue }
 #ifdef DOOM_DEV
     , { &DeveloperDef, "DEVELOPER",  developerLabels, M_DevCrispValue }
 #endif

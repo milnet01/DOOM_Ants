@@ -451,7 +451,7 @@ void M_DevShot(int choice)
 // in step, and they would eventually disagree.
 void M_DevVideo(int choice)
 {
-    M_RendererMenu(choice);             // Classic -> RendererDef, 3D -> VideoDef
+    M_RendererMenu(choice);             // Classic -> ClassicVideoDef, 3D -> VideoDef
 }
 
 void M_DevBack(int choice)
@@ -531,7 +531,7 @@ void M_DevMenuFromArgv (void)
     {
 	{ "main",      &MainDef      },
 	{ "options",   &OptionsDef   },
-	{ "renderer",  &RendererDef  },
+	{ "classicvideo", &ClassicVideoDef },
 	{ "video",     &VideoDef     },
 	{ "sound",     &SoundDef     },
 	{ "controls",  &ControlsDef  },

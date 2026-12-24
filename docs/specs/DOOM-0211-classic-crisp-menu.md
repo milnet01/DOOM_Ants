@@ -203,7 +203,7 @@ since the flag now describes the live presenter.
 
 ### 4.4 Classic's Video menu
 
-`RendererDef` stays the menu the Options "Video" row opens under Classic.
+`ClassicVideoDef` stays the menu the Options "Video" row opens under Classic.
 `M_RendererMenu` and `M_ChangeRenderer`'s re-route are unchanged.
 
 - Its rows become Renderer, Widescreen, Fill Screen, FPS Counter and Back.
@@ -218,7 +218,7 @@ since the flag now describes the live presenter.
   `VideoDef` under Solid and Ultra.
 
 Under Classic the crisp menus are the 3D tiers' registered set plus
-`RendererDef`. Help screens, Game Select and Load/Save stay bitmap, as they
+`ClassicVideoDef`. Help screens, Game Select and Load/Save stay bitmap, as they
 are under Solid and Ultra.
 
 ### 4.5 A DEV-build switch to force the fallback
@@ -256,7 +256,7 @@ Each step builds (`make`, `make DEV=1`) and passes `make test` before the next.
 - **B2 — the SDL presenter and the gate.** §4.2, §4.3, §4.5. Check: INV-1,
   INV-2, INV-3, INV-4, INV-5, INV-7, and the §6 measurement.
 - **B3 — Classic's Video menu.** §4.4 and `tests/classic_menu_test.cpp`.
-  Check: INV-6, and a capture of `-devmenu renderer` under Classic.
+  Check: INV-6, and a capture of `-devmenu classicvideo` under Classic.
 - **B4 — records.** DOOM-0206 INV-1 annotation, the CLAUDE.md tier row, the
   CHANGELOG entry (§12).
 
@@ -317,7 +317,7 @@ differed by 37 pixels.
   Screen, FPS Counter and Back, and `EffectsDef` no longer exists. Breaks if
   a row the Classic path does not read is added back.
   *Test:* `tests/classic_menu_test.cpp` reads m_menu.c and checks the
-  `renderer_e` members in order (`rm_renderer, rm_widescreen,
+  `classicvideo_e` members in order (`rm_renderer, rm_widescreen,
   rm_fillstretch, rm_fps, rm_back, rm_end`) and that `EffectsDef` does not
   appear outside comments. It strips comments first, as
   `bounds_wiring_test.cpp`'s `strip` does: a comment above `crispMenus[]`
@@ -383,7 +383,7 @@ differed by 37 pixels.
   saying Classic keeps the bitmap skin, never gets the dim, and never sees
   the crisp renderer: annotate each as superseded by DOOM-0211 for a Classic
   run whose font is ready. INV-1's bitmap rendering stays true for the
-  fallback; its menu-structure clause (`RendererDef` / `EffectsDef`) is
+  fallback; its menu-structure clause (`ClassicVideoDef` / `EffectsDef`) is
   superseded by §4.4 on every path.
   The `M_MenuIsCrisp` comment carrying INV-1 changes with the code.
 - **DOOM-0206-implementation-plan.md** — its INV-1 line, the same
