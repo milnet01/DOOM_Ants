@@ -353,6 +353,20 @@ void refusals()
         put<uint32_t>(f, m1 + 8, get<uint32_t>(f, m1 + 8) - 1);
         check(accepted(f), "a compressed level shorter than its unpacked size parses");
     }
+    // A sparse file could otherwise have the reader allocate gigabytes for one small level.
+    // The bytes appended give the longer level somewhere to end inside the file.
+    {
+        std::vector<unsigned char> f = good;
+        const uint32_t level = get<uint32_t>(f, m1 + 8);
+        const uint32_t most = (uint32_t)LZ4_compressBound((int)level);
+        f.resize(f.size() + most + 1, 0);
+        put<uint64_t>(f, 24, f.size());
+        f[m1 + 12] = RB_HDPACK_LZ4;
+        put<uint32_t>(f, m1 + 8, most);
+        check(accepted(f), "a compressed level as long as the compressor can make it parses");
+        put<uint32_t>(f, m1 + 8, most + 1);
+        check(!accepted(f), "a compressed level longer than that is refused");
+    }
 }
 
 void decision()

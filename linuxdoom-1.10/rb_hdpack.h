@@ -243,8 +243,11 @@ static inline int RB_HdPackParse(const void* data, size_t avail, uint64_t fileBy
         for (l = 0; l < e->mipLevels; l++)
         {
             const rb_hdpack_mip_t* m = &out->mips[e->firstMip + l];
-            if (m->codec == RB_HDPACK_STORED
-                && m->storedBytes != RB_HdPackLevelBytes(e->format, e->width, e->height, l))
+            // A stored level is its own size. A compressed one is at most what the
+            // compressor can give for that size, so no read asks for more.
+            const uint32_t size = RB_HdPackLevelBytes(e->format, e->width, e->height, l);
+            if (m->codec == RB_HDPACK_STORED ? m->storedBytes != size
+                                             : m->storedBytes > (uint32_t)LZ4_COMPRESSBOUND(size))
                 goto refuse;
         }
     }
