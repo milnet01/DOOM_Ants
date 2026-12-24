@@ -77,6 +77,40 @@ fetch runtime-x86_64 \
       "https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_TAG/runtime-x86_64" \
       "$RUNTIME_SHA"
 
+# The libraries the container builds from source (appimage-libs.sh), as the Ubuntu
+# release's own are years old. Latest stable at the last refresh (2026-12-24); SDL2
+# is sdl2-compat on SDL3, which is what current distributions ship. To move one:
+# change the version and its hash, checked against the hash GitHub lists for the file.
+SDL3_VER=3.4.22
+SDL3_SHA=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+SDL2COMPAT_VER=2.32.76
+SDL2COMPAT_SHA=36494b2094f0db24abdc8881c00ac584dc2e2b610d32cb2ffcd6aeac61eea936
+SDL2_MIXER_VER=2.8.2
+SDL2_MIXER_SHA=938dff531d00ace2296557a6599abe6f34599e2f34f0a4a08a397e2ccac8b8f7
+VULKAN_VER=1.4.370.0
+VULKAN_HEADERS_SHA=e5c30210ffe513138552c12f5e3cc98224c9982df6ed93a4b7c76e7a8524ac1e
+VULKAN_LOADER_SHA=9cee8f35624609197e5d9893867bd49b6be2c527099925bf782c916883abaff3
+LIBSDL="https://github.com/libsdl-org"
+KHRONOS="https://github.com/KhronosGroup"
+
+# source_file <name> <version> <url> <sha256>: a checked source in the cache.
+# LIB_SOURCES collects "<name>=<cached file>" for the container.
+LIB_SOURCES=()
+source_file() {
+    fetch_pinned "$TOOLS/$1-$2.tar.gz" "$3" "$4"
+    LIB_SOURCES+=("$1=$TOOLS/$1-$2.tar.gz")
+}
+source_file SDL3 "$SDL3_VER" \
+    "$LIBSDL/SDL/releases/download/release-$SDL3_VER/SDL3-$SDL3_VER.tar.gz" "$SDL3_SHA"
+source_file sdl2-compat "$SDL2COMPAT_VER" \
+    "$LIBSDL/sdl2-compat/releases/download/release-$SDL2COMPAT_VER/sdl2-compat-$SDL2COMPAT_VER.tar.gz" "$SDL2COMPAT_SHA"
+source_file SDL2_mixer "$SDL2_MIXER_VER" \
+    "$LIBSDL/SDL_mixer/releases/download/release-$SDL2_MIXER_VER/SDL2_mixer-$SDL2_MIXER_VER.tar.gz" "$SDL2_MIXER_SHA"
+source_file Vulkan-Headers "$VULKAN_VER" \
+    "$KHRONOS/Vulkan-Headers/archive/refs/tags/vulkan-sdk-$VULKAN_VER.tar.gz" "$VULKAN_HEADERS_SHA"
+source_file Vulkan-Loader "$VULKAN_VER" \
+    "$KHRONOS/Vulkan-Loader/archive/refs/tags/vulkan-sdk-$VULKAN_VER.tar.gz" "$VULKAN_LOADER_SHA"
+
 # 2. On the host: the generated headers (shaders, font, commit stamp) and the baker
 #    that packs the HD art (ultra-art.sh).
 ENGINE=""
@@ -101,14 +135,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$WORK/tree" "$WORK/stage/soundfont"
+mkdir -p "$WORK/tree" "$WORK/stage/soundfont" "$WORK/src"
 ( cd "$REPO" &&
   { git ls-files -z linuxdoom-1.10
     find linuxdoom-1.10/shaders linuxdoom-1.10/assets linuxdoom-1.10/linux/build_stamp.h -type f \
         \( -name '*.spv.h' -o -name '*.spv.h.d' -o -name glslc.version \
            -o -name '*.ttf.h' -o -name build_stamp.h \) -print0
   } | tar --null -T - -cf - ) | tar -xf - -C "$WORK/tree"
-cp "$PKG/ci-deps.txt" "$PKG/appimage-inner.sh" "$WORK/"
+cp "$PKG/appimage-libs.sh" "$PKG/appimage-inner.sh" "$WORK/"
+for f in "${LIB_SOURCES[@]}"; do cp "${f#*=}" "$WORK/src/${f%%=*}.tar.gz"; done
 cp "$SOUNDFONT"             "$WORK/stage/soundfont/"
 cp "$PKG/doom_ants.desktop" "$PKG/doom_ants.png" "$WORK/stage/"
 stage_ultra_art "$WORK/stage/ultra"

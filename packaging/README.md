@@ -45,8 +45,9 @@ packaging/build-appimage.sh <version>   # -> packaging/build/doom_ants-<version>
 ```
 
 It needs podman or docker, plus `glslc` and `xxd`. The host compiles the
-shaders, bakes the art and stages the files. `appimage-inner.sh` then compiles
-the program and gathers the libraries inside an Ubuntu container.
+shaders, bakes the art and stages the files. Inside an Ubuntu container,
+`appimage-libs.sh` then builds SDL and the Vulkan loader from pinned sources, and
+`appimage-inner.sh` compiles the program and packages both.
 
 - `doom_ants.desktop`, `doom_ants.png` — committed launcher entry + icon.
 - `build-appimage.sh` — builds the binary, bundles libraries (linuxdeploy) and

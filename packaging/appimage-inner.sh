@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # appimage-inner.sh — the half of build-appimage.sh that runs inside the Ubuntu
-# container: compiles the program and bundles the libraries from that release, so
-# neither needs a newer glibc than it has (DOOM-0823).
+# container: builds SDL and the Vulkan loader (appimage-libs.sh), compiles the program,
+# and bundles both, so nothing needs a newer glibc than that release has (DOOM-0823).
 #
 # /work/tree is the engine's sources with the generated headers already in them,
 # /work/stage what goes into the AppImage, /tools the pinned AppImage toolchain.
@@ -16,13 +16,9 @@ ENG=/work/tree/linuxdoom-1.10
 STAGE=/work/stage
 APPDIR=/work/AppDir
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-# The CI's list, less the two shader tools: the host has compiled the shaders.
 # `file` is what appimagetool needs.
-# shellcheck disable=SC2046  # one package per word
-apt-get install -y --no-install-recommends file \
-    $(awk 'NF && $1 !~ /^#/ && $1 != "glslc" && $1 != "xxd" {print $1}' /work/ci-deps.txt)
+bash /work/appimage-libs.sh /work/src
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends file
 
 # This release has no glslc. The Makefile still asks it for its version, to
 # compare with the stamp beside the shaders and to record in the program; answer
@@ -36,7 +32,7 @@ STUB
 chmod +x /usr/local/bin/glslc
 
 # The commit stamp was written on the host, which has the git repository.
-make -k -C "$ENG" -o linux/build_stamp.h   # -k: report every file this release cannot build
+make -C "$ENG" -o linux/build_stamp.h
 
 mkdir -p "$APPDIR/usr/bin/assets" "$APPDIR/usr/share/soundfonts" \
          "$APPDIR/usr/share/applications" "$APPDIR/usr/share/licenses/doom_ants" \
@@ -66,9 +62,11 @@ HOOK
 # Bundle dependent libraries, then package (explicit runtime = no network
 # fetch, which otherwise hangs appimagetool).
 export NO_STRIP=1 ARCH=x86_64
+# SDL2 (sdl2-compat) opens SDL3 by name when it starts, so linuxdeploy cannot see it.
 /tools/linuxdeploy.AppImage --appimage-extract-and-run \
     --appdir "$APPDIR" \
     --executable "$APPDIR/usr/bin/doom_ants" \
+    --library /usr/local/lib/libSDL3.so.0 \
     --desktop-file "$APPDIR/usr/share/applications/doom_ants.desktop" \
     --icon-file "$STAGE/doom_ants.png"
 /tools/appimagetool.AppImage --appimage-extract-and-run \
