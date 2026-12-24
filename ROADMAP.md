@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=846 -->
+<!-- ants-roadmap-id-high-water: DOOM=847 -->
 
 # Roadmap
 
@@ -21485,6 +21485,28 @@ against.
   **Layman:** A speed recording says which effects were switched on, so two recordings with different effects cannot be compared by mistake.
   Kind: enhancement.
   Source: frameledger-trial-2026-12-23.
+
+- 📋 [DOOM-0847] **Skip the shadow ray to a wall, floor or ceiling light that REJECT hides, in the traced view.**
+  ExperiRays' H8 (its EXRAY-0020, results/H8/2026-12-24-wall-emitters),
+  value 1: after neePickStatic picks a static emitter, cast no shadow ray
+  when REJECT hides it from the hit's sector. The sample then adds 0, as
+  a blocked one does. Today only sprite lights are culled (DOOM-0119);
+  FinalizeEmitters gives every static the no-sector mark.
+  Measured there on still views: 18.0, 11.3, 4.3 and 2.6% off the light
+  pass on four of seven, at most 0.4% slower on the other three, FLIP and
+  flicker equal. That was before its copy of our method took DOOM-0722,
+  so the share will differ here.
+  A wall on a two-sided line lists both sides' sectors; the light is
+  hidden only where both are. Culling before the pick was slower: do not
+  port it.
+  Time it here first, before and after: a still and a moving view, a big
+  PWAD map, and a map with an empty REJECT, which can only show the cost.
+  Not started: the user asked on 2026-12-25 for the roadmap entry alone,
+  while ExperiRays runs more tests. Read its newer results first.
+  **Layman:** The ray-traced views could run a little faster by not checking shadows from glowing walls and floors that the map says you cannot see from where the light would land.
+  Kind: perf.
+  Source: ExperiRays H8 result, 2026-12-24; user-request-2026-12-25.
+  Lanes: renderer, shaders.
 
 ## 0.12.0 — Light and materials
 
