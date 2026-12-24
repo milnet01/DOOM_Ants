@@ -68,6 +68,7 @@ rcsid[] __attribute__((used)) = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp 
 #include "st_stuff.h"    // ST_Y: 320x200 status-bar top, the classic HUD-safe bound (DOOM-0206 L6)
 #include "ui_map.h"      // UI x to display x through the widescreen offset (DOOM-0676)
 #include "menu_text.h"   // the crisp menu's draw queue (rb_text_*, rb_menu_*, rb_display_*)
+#include "menu_layout.h" // where the Options menu's rows and banner start
 #include "weapon_wheel.h" // DOOM-0804: the controller's weapon wheel
 #include "menu_slider.h" // MenuSliderFill: a slider's filled width
 
@@ -247,7 +248,7 @@ menu_t  OptionsDef =
     &MainDef,
     OptionsMenu,
     M_DrawOptions,
-    60,37,
+    60,OPTIONS_ROWS_Y,
     0
 };
 
@@ -594,8 +595,11 @@ void M_DrawOptions(void)
 {
     int i;
 
-    // Title banner kept as art (INV-7 exempt).
-    V_DrawPatchDirect (108,15,0,W_CacheLumpName("M_OPTTTL",PU_CACHE));
+    // Title banner kept as art (INV-7 exempt). OptionsDef.y is the slid-up one here.
+    const int bannerY = MenuBannerY(OptionsDef.y);
+
+    if (bannerY >= 0)
+	V_DrawPatchDirect (108,bannerY,0,W_CacheLumpName("M_OPTTTL",PU_CACHE));
 
     // Uniform hu_font row labels (INV-7) -- one size for every Options row.
     // Bounded by numitems, not opt_end, so the DOOM-0294 Developer row draws
