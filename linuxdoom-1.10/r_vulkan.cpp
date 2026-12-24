@@ -3140,10 +3140,12 @@ static void CreateComputeLayout(const VkDescriptorSetLayout* setLayouts, uint32_
 
 // A compute pipeline from a module the caller keeps (the megakernel's variants).
 static void CreateComputePipe(VkShaderModule cs, VkPipelineLayout layout,
-                              const VkSpecializationInfo* si, const char* pass, VkPipeline* out)
+                              const VkSpecializationInfo* si, const char* pass, VkPipeline* out,
+                              VkPipelineCreateFlags flags = 0)
 {
     VkComputePipelineCreateInfo cpci = {};
     cpci.sType                     = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    cpci.flags                     = flags;
     cpci.stage.sType               = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     cpci.stage.stage               = VK_SHADER_STAGE_COMPUTE_BIT;
     cpci.stage.module              = cs;
@@ -3156,10 +3158,10 @@ static void CreateComputePipe(VkShaderModule cs, VkPipelineLayout layout,
 
 // A compute pipeline from SPIR-V; the module lives only as long as the build.
 static void CreateComputePipe(const unsigned char* code, unsigned len, VkPipelineLayout layout,
-                              const char* pass, VkPipeline* out)
+                              const char* pass, VkPipeline* out, VkPipelineCreateFlags flags = 0)
 {
     VkShaderModule cs = MakeShader(code, len);
-    CreateComputePipe(cs, layout, nullptr, pass, out);
+    CreateComputePipe(cs, layout, nullptr, pass, out, flags);
     vkDestroyShaderModule(g.device, cs, nullptr);
 }
 
@@ -3463,7 +3465,8 @@ void CreateBakePipeline()
     // uvec4 (omniStart) = 128 bytes, the most every device must allow.
     VkDescriptorSetLayout setLayouts[2] = { g.bakeDsLayout, g.dsLayout };
     CreateComputeLayout(setLayouts, 2, sizeof(BakePush), "bake", &g.bakePipeLayout);
-    CreateComputePipe(bake_comp_spv, bake_comp_spv_len, g.bakePipeLayout, "bake", &g.bakePipeline);
+    CreateComputePipe(bake_comp_spv, bake_comp_spv_len, g.bakePipeLayout, "bake", &g.bakePipeline,
+                      VK_PIPELINE_CREATE_DISPATCH_BASE_BIT);   // RunGiBake dispatches it in slices
 }
 
 // SVGF descriptor-set layout (DOOM-0009 build step 6). Created BEFORE the
@@ -11048,6 +11051,10 @@ void RunGiBake()
     CreateRtBuffer(probeBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                    &readBuf, &readMem, "probeRead", VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    // DOOM-0842: one submission a slice, so that no huge map's pass can outlast a driver's
+    // watchdog (Windows allows 2 s). 8192 probes take about 18 ms on an RX 6600.
+    const uint32_t BAKE_SLICE = 128u;   // workgroups of 64 probes
+    const uint32_t groups     = (g.probeCount + 63) / 64;
     for (int b = 0; b < BOUNCES; b++)
     {
         const double passT0 = CpuNowMs();
@@ -11055,27 +11062,30 @@ void RunGiBake()
         bp.probeAddr      = BufferAddress(wbuf);
         bp.prevProbeAddr  = BufferAddress(rbuf);
 
-        VkCommandBuffer cb = BeginOneTime();
-        if (b > 0)
-            RecordPriorSubmitBarrier(cb);   // the last bounce's probes and direct light
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g.bakePipeline);
-        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                g.bakePipeLayout, 0, 2, sets, 0, nullptr);
-        vkCmdPushConstants(cb, g.bakePipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(bp), &bp);
-        vkCmdDispatch(cb, (g.probeCount + 63) / 64, 1, 1);
-        if (b == BOUNCES - 1)   // the CPU reads the final bounce back below, from a copy
+        for (uint32_t at = 0; at < groups; at += BAKE_SLICE)
         {
-            VkMemoryBarrier mb = {};
-            mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-            mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
-            VkBufferCopy cpy = { 0, 0, probeBytes };
-            vkCmdCopyBuffer(cb, wbuf, readBuf, 1, &cpy);
-            RecordHostReadBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            VkCommandBuffer cb = BeginOneTime();
+            if (b > 0 || at > 0)
+                RecordPriorSubmitBarrier(cb);   // the last bounce's probes and direct light
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g.bakePipeline);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                    g.bakePipeLayout, 0, 2, sets, 0, nullptr);
+            vkCmdPushConstants(cb, g.bakePipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(bp), &bp);
+            vkCmdDispatchBase(cb, at, 0, 0, std::min(BAKE_SLICE, groups - at), 1, 1);
+            if (b == BOUNCES - 1 && at + BAKE_SLICE >= groups)
+            {   // the CPU reads the final bounce back below, from a copy
+                VkMemoryBarrier mb = {};
+                mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+                mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                     VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+                VkBufferCopy cpy = { 0, 0, probeBytes };
+                vkCmdCopyBuffer(cb, wbuf, readBuf, 1, &cpy);
+                RecordHostReadBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            }
+            EndOneTime(cb);   // waits idle: this slice is done before the next reads it
         }
-        EndOneTime(cb);   // waits idle: this bounce is done before the next reads it
         passMs[b] = CpuNowMs() - passT0;
         std::swap(wbuf, rbuf);
     }

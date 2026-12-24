@@ -39,5 +39,14 @@ int main()
     body_has("r_vulkan.cpp", "LoadHdMaterials", "if(needBc)printf(",
              "C25: the count of BC-refused pictures is logged");
 
+    // DOOM-0842: the bounce bake runs in slices, one submission each, that together cover
+    // every probe; a dispatch with an offset needs the pipeline's flag.
+    body_has("r_vulkan.cpp", "RunGiBake", "for(uint32_tat=0;at<groups;at+=BAKE_SLICE){VkCommandBuffercb=BeginOneTime();",
+             "0842: each slice of the bake is its own submission");
+    body_has("r_vulkan.cpp", "RunGiBake", "vkCmdDispatchBase(cb,at,0,0,std::min(BAKE_SLICE,groups-at),1,1);",
+             "0842: the slices cover every probe once");
+    body_has("r_vulkan.cpp", "CreateBakePipeline", "VK_PIPELINE_CREATE_DISPATCH_BASE_BIT",
+             "0842: the bake's pipeline allows an offset dispatch");
+
     return check_summary("vk_resources_wiring");
 }
