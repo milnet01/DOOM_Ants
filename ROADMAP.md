@@ -15278,6 +15278,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   5. Developer only: texture column offsets go stale after W_Reload.
   6. Check: deep BSP chains still recurse in R_RenderBSPNode and
      P_CrossBSPNode; test the Windows stack.
+  2026-12-24: points 1, 2, 3, 4 and 6 are written and merged on the test
+  branch b44-merge (0dff5f3); full test and an engine run are queued.
+  Point 5 (texture offsets after W_Reload, developers only) is left.
+  Point 6: the Windows link now asks for an 8 MB stack, not yet run
+  there.
   **Layman:** Some very large fan-made maps fail to load, lose solid walls or have silent doors. One wrong start command can also break every start after it.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15340,6 +15345,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
      drops to undo (render_scale.h).
   6. BuildSkyVis runs whole in one frame, with developer flags only.
   7. renderer.md names misc4.z numSectors; it is the REJECT dimension.
+  2026-12-24: all points but 6 (the sky bake in one frame, developer
+  flags only) are written and merged on b44-merge; a run on a graphics
+  card is owed.
   **Layman:** On some graphics cards the ray-traced view could fail to start instead of falling back to the normal view.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15365,6 +15373,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   8. SurfaceHasArea takes a lost surface for a minimised window and waits
      for ever. A refused thread ends the game. The material array's barrier
      misses the compute stage.
+  2026-12-24: points 1, 2, 3, 6 (as DOOM-0806) and 8 are written and
+  merged on b44-merge; a run on a graphics card is owed. Left: 4 (bounce
+  light baked before the lamp models load), 5 (lights dropped past the
+  limit) and 7 (bounce pass as one submission).
   **Layman:** After switching between the classic and new looks, lights could go wrong. Ultra also starts more slowly than it needs to.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
