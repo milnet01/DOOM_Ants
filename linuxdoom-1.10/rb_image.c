@@ -94,7 +94,7 @@ int rb_image_info(const char* path, int* w, int* h) {
 int rb_image_load_capped(const char* path, int max_edge, rb_image_t* out, int* w, int* h) {
     int comp = 0, dw = 0, dh = 0, rc = RB_IMG_FAIL;
     unsigned char* p;
-    FILE* f = stbi__fopen(path, "rb");     /* stb's own open: UTF-8 paths on Windows */
+    FILE* f = stbi__fopen(path, "rb");     /* stb's own open */
     *w = *h = 0;
     if (!f) return RB_IMG_FAIL;
     if (stbi_info_from_file(f, w, h, &comp)) {          /* restores the file position */
