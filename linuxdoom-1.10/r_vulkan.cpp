@@ -11235,11 +11235,12 @@ bool RB_RtVerify()
                rb_asset_root(), RB_HDPACK_NAME, pf ? "present" : "absent");
     }
     printf("[rtverify] INV-6 direct-light rel-MSE = %.4f%% over %d of %u px "
-           "(%s: power-NEE %u spp vs brute-force/all-lights %u spp): %s (bar 0.50%%)\n",
+           "(%s: power-NEE %u spp vs brute-force/all-lights %u spp): %s (bar %.2f%%)\n",
            relMSE * 100.0, litPx, pxCount, doom2 ? "commercial" : "doom1",
            neeD * 64u, bruteD * 64u,
            !haveDirect ? "INCONCLUSIVE - nothing measured"
-                       : (directPass ? "PASS" : "FAIL"));
+                       : (directPass ? "PASS" : "FAIL"),
+           bar * 100.0);
     printf("[rtverify] white-furnace max deviation from 1.0 = %.6f over %d of %u px: %s\n",
            furnMaxDev, furnPx, pxCount,
            !haveFurnace ? "INCONCLUSIVE - nothing measured"
