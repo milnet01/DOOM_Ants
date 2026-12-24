@@ -14896,20 +14896,26 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: audit-fix.
   Source: review.
 
-- 📋 [DOOM-0798] **Run the shipped GLSL light pick in nee_sampling_test, not a C++ copy**
+- ✅ [DOOM-0798] **Run the shipped GLSL light pick in nee_sampling_test, not a C++ copy**
   From DOOM-0757 (full review 2026-12-17, finding T12). nee_sampling_test grades nee_sampling.h's C++ copies (nee_pick_static, nee_cell_list, nee_spr_pick); nothing in the engine calls them, so a one-sided edit to pt_common.glsl's neePickStatic, neeCellList or the sprite-tail pick stays green. Not fixed in batch 3: the fix moves those functions out of pt_common.glsl into an include a C++ shim can compile (as specular_test does), with stand-ins for the NeeLists, Emitters and EmitSec buffers. That edits a shader the engine compiles, so it is its own item. A text comparison of the GLSL against the C copies was rejected as fragile.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; tests.
   **Layman:** A test meant to check how the ray-traced view picks which light to sample checks a copy of that code instead of the real one, so a change to the real one would go unnoticed.
   Kind: test.
   Source: review.
 
-- 📋 [DOOM-0799] **Keep id's rule in demos for the older ungated gameplay fixes (DOOM-0398's ceiling overflow and kin)**
+- ✅ [DOOM-0799] **Keep id's rule in demos for the older ungated gameplay fixes (DOOM-0398's ceiling overflow and kin)**
   Found closing DOOM-0763 (lane C). DOOM-0398 made P_AddActiveCeiling decline a 31st ceiling, where id left it moving untracked; it is not gated on DEMO_KEEPS_1997_RULES, so a demo with more than 30 active ceilings can play differently. Check the other DOOM-0398 and DOOM-0672 playsim fixes for the same. Memory-safety parts (the plat low/wait fields id left uninitialised) stay unconditional. Gate each, with a both-modes test and a per-tic A/B.
+  2026-12-24: merged to master (51c3140); the full test run passed. A
+  crafted demo with a zero-wait lift now plays as in 1997 again;
+  bisected to this change.
   **Layman:** Some older gameplay fixes still change how recorded demos play back; make demos keep the original rules there too.
   Kind: review-fix.
   Source: review.
 
-- 📋 [DOOM-0802] **Respawn only at player starts the current map has**
+- ✅ [DOOM-0802] **Respawn only at player starts the current map has**
   g_game.c `G_DoReborn` tries every `playerstarts[i]`, including entries this map never set (left over from the last map, or zero). The review's remedy, skipping `!playeringame[i]`, is wrong: an absent player's start on a co-op map is a real, safe spot, and id allows it. Fix: mark which starts the map placed (p_setup.c / p_mobj.c `P_SpawnMapThing`) and skip the rest. Also guard `P_SpawnPlayer` reading `playeringame[type-1]` for an unset start (type 0, out of bounds). Changes net-demo playback, so gate on DEMO_KEEPS_1997_RULES. Queued from batch 11 because the fix lies outside its files.
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** When a co-op player respawns and their own start is blocked, the game can try start spots left over from the previous map, or the map corner. This makes it try only real starts on the current map.
   Kind: fix.
   Source: full review 2026-12-17, finding C110 (DOOM-0765).
@@ -14926,20 +14932,25 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, finding C56 (DOOM-0768).
 
-- 📋 [DOOM-0806] **Spread the cap-path fog-light bake over several frames while a crusher runs.**
+- ✅ [DOOM-0806] **Spread the cap-path fog-light bake over several frames while a crusher runs.**
   When a mover never settles (a crusher), the cap path re-runs the whole fog-light bake in one call every 4 s: measured 6.5-6.6 ms on MAP24 (Ultra traced, scale 50); the spec figure for E3M6 is 9.5 ms. A bake sliced across frames would hold each frame to about 2-5 ms. DOOM-0011 spec 4.4 (the DOOM-0359 note) says level load and the cap path bake in one call, so this needs a spec amendment before any build.
   Planned 2026-12-23 (user asked for every considered item that could be
   done now). The sliced bake it needs already runs on the settle path
   (DOOM-0359); this extends it to the cap path. Amend DOOM-0011 spec 4.4
   in the same change.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; too small to notice in
+  play.
   **Layman:** A slight stutter every few seconds near crushers could be smoothed out, but the design document has to change first.
   Kind: perf.
   Source: full review 2026-12-17, finding C17 (DOOM-0769).
 
-- 📋 [DOOM-0807] **Decide whether the per-tic moved-surface scan may skip static floors and ceilings.**
+- ✅ [DOOM-0807] **Decide whether the per-tic moved-surface scan may skip static floors and ceilings.**
   r_mesh.c: the per-tic scan checks each cap-fan vertex separately; static runs today cover walls only, per the 2026-11-14 ruling. Upper bound of the gain, the whole scan: Solid E1M1 0.069 ms, MAP24 0.20 ms; Ultra mixmap 0.059 ms per tic. Extending the runs to flats needs the user's agreement first.
   Planned 2026-12-23 by the user, which gives the agreement this item
   waited for: the runs may cover floors and ceilings.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; tests.
   **Layman:** A tiny speed-up for maps with many floors; it changes an earlier decision of yours, so it waits for your say.
   Kind: perf.
   Source: full review 2026-12-17, finding C85 (DOOM-0769).
@@ -14969,6 +14980,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   unchanged). Job d45shots compares pictures and timings in Solid and
   Ultra on E1M1 and MAP24; merge only on a gain. The partial mesh draw
   is not started.
+  2026-12-24: The depth pre-pass is merged into batch 45: pictures
+  identical on E1M1 and MAP24 in both looks; GPU frame time 3.58 to 2.70
+  ms and 3.04 to 2.40 ms in Ultra, 1.98 to 1.42 ms and 2.49 to 1.61 ms
+  in Solid. The partial mesh draw is not started.
   **Layman:** The non-ray-traced view could gain up to about a millisecond and a half per frame on big maps.
   Kind: perf.
   Source: full review 2026-12-17, finding C41 (DOOM-0769).
@@ -14985,41 +15000,51 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, finding C87 (DOOM-0769).
 
-- 📋 [DOOM-0814] **Make -rtverify pass after rasterised frames when sprite lights are in the emitter set.**
+- ✅ [DOOM-0814] **Make -rtverify pass after rasterised frames when sprite lights are in the emitter set.**
   Run with -rtview 0 so rasterised frames come first, -rtverify fails on both 39b0361 and the batch 15 binary: rel-MSE 13.65% with 59 sprite emitters. Traced first, it passes at 0.0097% with no sprite emitters. So the check fails whenever sprite lights are in its emitter set. Not caused by batch 15; RB_RtVerify now builds the emitter list itself (DOOM-0769 C40).
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; self-test.
   **Layman:** A developer self-check of the ray tracer gives a false failure in one start-up order; it does not affect play.
   Kind: fix.
   Source: found during batch 15 (DOOM-0769), lane D, 2026-12-19.
 
-- 📋 [DOOM-0815] **Make windows-smoke.sh's hd_pack_test find hdpack.cpp under Wine.**
+- ✅ [DOOM-0815] **Make windows-smoke.sh's hd_pack_test find hdpack.cpp under Wine.**
   The full packaging/windows-smoke.sh (not --syntax-only) exits 6: hd_pack_test.exe runs in the staging folder, where its scrape check cannot open ./hdpack.cpp (DOOM_TESTS_ROOT defaults to "."), so 4 checks fail. Added by edc3ce2 (DOOM-0760); the gates run only --syntax-only, so it went unseen. Run from linuxdoom-1.10 the same exe passes all checks.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; test tool.
   **Layman:** The full Windows check stops on a test that looks for a source file in the wrong folder; the Windows game itself is fine.
   Kind: fix.
   Source: found during batch 16 (DOOM-0770) gate, 2026-12-21.
 
-- 📋 [DOOM-0816] **End a -botplay run without -record when it reaches -bottics or the player dies.**
+- ✅ [DOOM-0816] **End a -botplay run without -record when it reaches -bottics or the player dies.**
   bot_play.c says to use -botplay with -record. Without -record the run never quits: G_CheckDemoStatus only ends a recording, so the [bot] run report repeats every tic. Developer-only.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; test tool.
   **Layman:** A developer test bot keeps running forever when it is not recording; players never see it.
   Kind: fix.
   Source: found during batch 16 (DOOM-0770), lane A, 2026-12-21.
 
-- 📋 [DOOM-0817] **pbr_derive.py: a crafted patch with overlapping column posts can still make one decode very slow.**
+- ✅ [DOOM-0817] **pbr_derive.py: a crafted patch with overlapping column posts can still make one decode very slow.**
   scripts/pbr_derive.py Wad._decode_patch walks each column's posts with
   no row cap, so columns pointing at a shared chain of overlapping or
   zero-length posts cost patch width x lump size. Separate from C181,
   which capped the summed patch area per texture (batch 17). Fix: stop a
   column after it has covered the patch height (no vanilla column holds
   more rows than its patch is tall). Offline tool, own WADs only.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; art tool.
   **Layman:** The art tool that derives HD texture maps can be made to run for a very long time by a deliberately broken WAD file.
   Kind: fix.
   Source: found during batch 17 (DOOM-0771), lane C, 2026-12-21.
 
-- 📋 [DOOM-0818] **Four specs still describe fog, SSAO and bloom details the code no longer has.**
+- ✅ [DOOM-0818] **Four specs still describe fog, SSAO and bloom details the code no longer has.**
   Next-door drift the batch 19 fixers found but no finding named:
   - DOOM-0011 spec: still says goo tints (mediumTint = kGooTint · kHellTint); goo adds density only since DOOM-0330.
   - DOOM-0310 §4.1: the profile-free line shows wisp(p, rippleTime()); marchFog calls wisp(p, wispO1, wispO2). §7: "warm, not warm-through-green" assumes green goo air.
   - DOOM-0170: Pass B is called three targets; two are built (AMBIENT, DIRECT), and the sector light sits in AMBIENT.
   - DOOM-0345 §4.3: says the traced extract clamps non-finite values first; bloom_extract_rt.comp clamps after the alpha-gain multiply.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; documents.
   **Layman:** Four design documents still describe small details of the fog, shadows and glow that the game no longer does that way; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: found during batch 19 (DOOM-0773) sweep, 2026-12-21.
@@ -15038,7 +15063,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: review.
 
-- 📋 [DOOM-0820] **Batch 22 next door: large maps refused at load, and four history comments.**
+- ✅ [DOOM-0820] **Batch 22 next door: large maps refused at load, and four history comments.**
   Found while closing DOOM-0776. (1) P_LoadSegs reads a seg's linedef
   and vertex numbers through SHORT(), which is signed, and P_WadIndex
   refuses a negative index, so a map whose segs name a line or vertex past
@@ -15048,6 +15073,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   DOOM-0730), the DOOM-0398 and DOOM-0665 comments in p_floor.c, and the
   DOOM-0398 soundorg comment in P_UpdateSpecials in p_spec.c. Cut each
   to its rule.
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** Very large custom maps (more than 32767 lines or corners) are refused when they load, and a few code comments still tell history instead of saying what the code does.
   Kind: fix.
   Source: review.
@@ -15068,7 +15094,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: review.
 
-- 📋 [DOOM-0822] **Batch 25 next door: a held mouse button can answer the Quit prompt, and three smaller faults.**
+- ✅ [DOOM-0822] **Batch 25 next door: a held mouse button can answer the Quit prompt, and three smaller faults.**
   Found while closing DOOM-0779, by reading; none has been run yet, so
   reproduce each first. (1) M_EventToKey in m_menu.c makes the pad's select
   act once per press, but a held left mouse button sends Enter again when
@@ -15084,6 +15110,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   may stay on the border and pile up. (4) wi_stuff.c: SP_PAR is an unused
   macro naming ST_TIME, which nothing defines, and one heading reads
   SINGPLE-PLAYER.
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** Holding the mouse button on Quit Game while moving the mouse can quit without asking, and on a wide screen the rabbit ending picture sits at the left edge instead of the middle.
   Kind: fix.
   Source: review.
@@ -15113,11 +15140,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   from checked sources, and the engine compiles with Ubuntu 22.04's own
   compiler. The full build and its start-up tests are queued as job
   d0823; merge only when they pass.
+  2026-12-24: The first AppImage failed on a plain Ubuntu 22.04:
+  Ubuntu's FluidSynth needs libjack. FluidSynth 2.6.4 is now built from
+  source without sound drivers; job d0823b repeats the run.
   **Layman:** The Linux download refuses to start on most Linux systems that are not brand new, because it was built on a very new one.
   Kind: package.
   Source: review.
 
-- 📋 [DOOM-0824] **Batch 28 next door: eight spec rules no longer match the code they describe.**
+- ✅ [DOOM-0824] **Batch 28 next door: eight spec rules no longer match the code they describe.**
   Found while giving invariants their test clauses (DOOM-0782). Decide for
   each whether the text or the code is wrong:
   - DOOM-0181 INV-10, and INV-8's "liquids never do": applyGrime skips only
@@ -15132,6 +15162,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
     against rt_mode and RB_ApplyTierRt.
   - DOOM-0206 INV-4: names M_ChangeRenderer; the menu re-route is in
     M_RendererChanged.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; documents.
   **Layman:** Eight rules in the design documents describe the renderer and menus as they used to be; a maintainer relying on them would be misled.
   Kind: doc-fix.
   Source: review.
@@ -15181,6 +15213,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2026-12-24: on branch b45-0827, with shared helpers instead of copied
   lines. Job d45shots times it against its parent in both views; merge
   on any gain.
+  2026-12-24: Timed and refused: the raster scene got 4.6% slower (1.180
+  to 1.234 ms, six runs each) and the traced frame only 1% faster, which
+  is within its noise. Branch b45-0827 is not merged.
   **Layman:** A small change to the bounced-light code makes the graphics programs smaller; a timed test will show whether it also makes the game faster.
   Kind: perf.
   Source: measured while settling C60 of batch 42 (DOOM-0796), 2026-12-23.
@@ -15215,7 +15250,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: triage of DOOM-0555 (e), 2026-12-23.
 
-- 📋 [DOOM-0834] **Check whether a net game drifts apart when only one machine records a demo.**
+- ✅ [DOOM-0834] **Check whether a net game drifts apart when only one machine records a demo.**
   DEMO_KEEPS_1997_RULES is true on a machine that records or plays a demo.
   In a net game where one machine records, that machine would follow id's
   1997 rules and the others the fixed ones, so their games could stop
@@ -15225,11 +15260,12 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   recorder keeps id's 1997 rules while the others do not. Remedy: player 1's -record travels in a
   spare bit of the setup packet and every machine keeps the 1997 rules; without it, another
   machine's -record is refused with a message. Written on b44-merge, proof run queued (cc-job d0834).
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** In a network game, one player recording a demo might make the players' games stop matching each other.
   Kind: fix.
   Source: found while closing DOOM-0799, 2026-12-23.
 
-- 📋 [DOOM-0835] **Count a mouse click that starts and ends within one frame.**
+- ✅ [DOOM-0835] **Count a mouse click that starts and ends within one frame.**
   I_GetEvent (i_video.c) answers a button press by asking SDL what is held
   now, not what the event says. When the press and the release are drained
   together, both read as nothing held, and the click never reaches the menu
@@ -15238,6 +15274,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   game also needs the press held until one tic has seen it. Tapped keys go
   through the same path in G_Responder: check them too. Start after the
   weapon wheel merges, which edits the same file.
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** A very quick mouse click can be missed, most likely when the frame rate is low.
   Kind: fix.
   Source: found by batch 44 lane C, 2026-12-23.
@@ -15260,11 +15297,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2026-12-24: fixed and merged on b44-merge, with a CPU test that fails
   from 60 degrees on with the old aim. Owed: pictures, a comparison with
   Classic, frame times, and telling the experirays session.
+  2026-12-24: Merged to master. The gate timed and drew the raster view
+  by mistake; job d0836 repeats it in the traced view.
   **Layman:** In the ray-traced views, big glowing ceilings and floors light the far parts of a room less than they should.
   Kind: fix.
   Source: reported by the ExperiRays session, 2026-12-23.
 
-- 📋 [DOOM-0837] **Stop a crafted demo or save file from harming saves, memory or the running game.**
+- ✅ [DOOM-0837] **Stop a crafted demo or save file from harming saves, memory or the running game.**
   Review of g_game.c and p_saveg.c, the first three checked by the lead.
   1. A demo tic with the save button overwrites the player's save slot,
      from the title screen, with no key pressed (G_Ticker, BTS_SAVEGAME).
@@ -15287,6 +15326,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   on the old sources. fireflicker_save_test did not build there; proven
   by breaking the guards in a copy, and one weak check in it made
   stronger on b45-s.
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** A downloaded map could overwrite your saves or freeze the game, and a tampered save could crash it. This closes those holes.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15315,12 +15355,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   atlas once per run (developer use only).
   2026-12-24: proof job d0834: E1M1, E2M7 and MAP15 with an emptied
   BLOCKMAP each build one and run 200 tics.
+  2026-12-24: Points 1 to 4 and 6 are on master and ran on Windows.
+  Point 5 waits with batch 45.
   **Layman:** Some very large fan-made maps fail to load, lose solid walls or have silent doors. One wrong start command can also break every start after it.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 2.
 
-- 📋 [DOOM-0839] **Harden net play and start-up against stray packets and odd flags.**
+- ✅ [DOOM-0839] **Harden net play and start-up against stray packets and odd flags.**
   Review of d_net.c, i_net.c, d_main.c and the run ledger. Not re-checked by the lead yet.
   1. PacketGet's sender search includes this machine's own node, whose
      address is 0.0.0.0, so a packet from 0.0.0.0 passes as the local
@@ -15337,12 +15379,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   8. -turbo followed by another flag reads it as 0 and crawls.
   2026-12-24: all eight points are written and merged on b44-merge. Not
   yet run in a real net game.
+  2026-12-24: merged to master (51c3140); the full test run passed. Not
+  tried in a net game between two real machines.
   **Layman:** Stray network traffic could disturb a network game, and a few start commands misbehave.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 2.
 
-- 📋 [DOOM-0840] **Read a broken settings file or art pack without hanging or losing settings.**
+- ✅ [DOOM-0840] **Read a broken settings file or art pack without hanging or losing settings.**
   Review of m_misc.c, config_bounds.h, rb_hdpack.h, hdpack.cpp and rb_image.c. Not re-checked by the lead yet.
   1. A read error in the settings file loops for ever (M_LoadDefaults).
   2. An over-long or empty setting swallows the next one, and the loss is
@@ -15366,12 +15410,15 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2026-12-24: point 4 is fixed too, with a UTF-8 manifest, proved with a
   small program on the Windows 10 test machine. All ten points are on
   b44-merge; the engine built with it still has to run on Windows.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Point 4 checked with the engine on Windows 10: it starts and loads its
+  WAD and settings from a folder with accented letters.
   **Layman:** A damaged settings file could hang the game or lose your settings, and Ultra art may not load on Windows from a folder with accented letters.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 2.
 
-- 📋 [DOOM-0841] **Check the graphics card limits the ray-traced view relies on.**
+- ✅ [DOOM-0841] **Check the graphics card limits the ray-traced view relies on.**
   Review of r_vulkan.cpp's device and resource code. Not re-checked by the lead yet.
   1. The motion image is an rg16f storage image, which needs the feature
      shaderStorageImageExtendedFormats; it is never asked for. Query and
@@ -15391,6 +15438,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   card is owed.
   2026-12-24: point 6 left as it is, a technical call: the one-frame sky
   bake runs only with developer flags, so no player meets it.
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** On some graphics cards the ray-traced view could fail to start instead of falling back to the normal view.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15429,12 +15477,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   pass over 25,624 probes on this card, so nothing was near the 2 s
   limit here; a slow card on a huge map could have been. All points are
   written; graphics-card runs owed.
+  2026-12-24: Merged to master but for point 7, which waits with batch
+  45.
   **Layman:** After switching between the classic and new looks, lights could go wrong. Ultra also starts more slowly than it needs to.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 2.
 
-- 📋 [DOOM-0843] **Fix the thing, lift and door faults the second review found in play.**
+- ✅ [DOOM-0843] **Fix the thing, lift and door faults the second review found in play.**
   Review of the p_*.c files; re-check each first. Demos keep id's rules.
   1. A freed thing stays named by target, tracer and soundtarget. An
      arch-vile whose lost-soul target dies mid-attack reads and writes the
@@ -15452,12 +15502,13 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   8. In demos, lowerAndChange caps the neighbour's line count; id did not.
   9. Only 64 scrolling walls move; a sealed fast door's height wraps; a PWAD
      replacing one frame of an animated flat stops the game at start.
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** Rare crashes with arch-viles, monsters respawning inside you on Nightmare, and very large maps that cannot be finished.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 2.
 
-- 📋 [DOOM-0844] **Stop a golden-image run from saving its test settings, and show the true render size.**
+- ✅ [DOOM-0844] **Stop a golden-image run from saving its test settings, and show the true render size.**
   Review of r_vulkan.cpp's frame code; re-check each first.
   1. Closing the window during -shotverify or -shotcompare saves the pinned
      test settings over the player's config. Set M_NoSaveDefaults there.
@@ -15466,6 +15517,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   3. Developer only: SvgfDumpFree leaves its pending flag set, so a renderer
      switch during -svgfdump crashes.
   4. Frame timings ignore the GPU counter's valid bits, so one can wrap.
+  2026-12-24: merged to master (51c3140); the full test run passed.
   **Layman:** The Render Scale setting can show the wrong size, and closing a test run early could change your settings.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15479,6 +15531,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   lane F's logs on a loaded machine. Count still frames as well as time.
   2026-12-24: fixed and merged on b44-merge (4ef1571). Owed: a run with
   a crusher at a slow frame rate.
+  2026-12-24: Merged to master. The run with a crusher at a slow frame
+  rate is still owed.
   **Layman:** On a very slow computer, the glow in the fog can stop updating while a crusher or lift moves.
   Kind: fix.
   Source: found by batch 44 lane F, 2026-12-24.
@@ -15562,6 +15616,8 @@ stay in their phase sections; this heading holds only work still to come.
   with distance. Still pictures are unchanged and the timings were too
   noisy to judge; job d45shots measures the shimmer while moving and
   times both in turn. Merge only if it helps.
+  2026-12-24: Merged into batch 45. While moving, the picture changes
+  0.1 to 0.4% less at each of three steps; no cost in the trace.
   **Layman:** Far-away walls in Ultra sparkle and crawl as you move, because the game has no smaller copies of its HD textures to use at a distance.
   Kind: implement.
   Source: DOOM-0410 split, review-code 2026-09-01 lane vk-materials.
@@ -15840,12 +15896,14 @@ defect visible before a player finds it.
   Kind: doc-fix.
   Source: cold-eyes-2026-07-04 (DOOM-0009 review, deferred structural nits incl. DOOM-0081 item 5).
 
-- 📋 [DOOM-0195] **-rtverify self-test never exercises the omni NEE loop (fires before dynamic sprite emitters exist).**
+- ✅ [DOOM-0195] **-rtverify self-test never exercises the omni NEE loop (fires before dynamic sprite emitters exist).**
   DOOM-0122 wired the -rtverify verify path to pass the real omniStart (misc4.y = g.staticWgt.size()), so the omni sprite-light branch WOULD be covered. But on hardware every -rtverify run reports 0 omni emitters, at every scene tried (E1M1/E3M1/E3M4/E4M1). Root cause: RB_RtVerify triggers in the present path ABOVE vkAcquireNextImageKHR / RecordRtTrace (r_vulkan.cpp:7069), on the FIRST present -- but dynamic sprite emitters are populated per-frame inside RecordRtTrace (FinalizeEmitters(&emit,&wgt,&dynSec), r_vulkan.cpp:5499), which has not run yet. So g.emitCount holds only the level-load STATIC set (BuildProbes -> FinalizeEmitters(nullptr,nullptr)), giving omniStart == emitCount always. To actually exercise the omni loop the verify must run after >=1 full frame (so dynamic emitters populate) OR synthesize a dynamic emitter for the verify camera. NOTE: running post-frame conflicts with RB_RtVerify's assumption that the display image is still UNDEFINED (it parks it UNDEFINED->GENERAL); that barrier needs rework if the trigger moves. Blocks DOOM-0122 graduating to shipped.
   2026-12-24: solved by later work: RB_RtVerify builds the sprite
   emitters itself, and after DOOM-0814 a run with -rtview 0 covers 59 of
   them on E1M1 and passes at 0.14%. Close with DOOM-0814 when b44-merge
   lands.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; self-test.
   **Layman:** The lighting self-test can't actually check the glowing-sprite lighting path yet, because it runs a moment too early -- before the game has worked out which glowing props are on screen.
   Kind: test.
   Source: in-session-2026-07-17 (found while completing DOOM-0122 on the RX 6600).
@@ -15873,13 +15931,16 @@ defect visible before a player finds it.
   so a fog-on capture vs a fog-off golden is expected to differ. Re-blessing
   is still owed and still deliberate — do not blind-re-bless.
 
-- 📋 [DOOM-0234] **Add a crafted-WAD / malformed-packet fuzz + regression harness for the parse boundaries.**
+- ✅ [DOOM-0234] **Add a crafted-WAD / malformed-packet fuzz + regression harness for the parse boundaries.**
   Follow-up to the W_AddFile/mus2mid/i_net/d_net hardening: build crafted-WAD fixtures + a packet-parse harness so the untrusted-input guards get regression coverage beyond the mus2mid unit test.
   Decided 2026-12-23 by the session (a technical call): no open-ended fuzzer. Add one test
   that flips bytes of a crafted WAD and of a packet from a fixed seed, under
   the address checker, so it repeats exactly.
   2026-12-24: fuzz_parsers_test is written, proved against broken guards
   and merged on b44-merge; make test is owed.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; tests; the
+  damaged-input runs are in fuzz_parsers_test.
   **Layman:** Automated tests that throw deliberately-broken WADs and packets at the game to prove the new guards hold.
   Kind: test.
   Source: indie-review 2026-07-23 (follow-up to DOOM-0212..0215).
@@ -15905,6 +15966,8 @@ defect visible before a player finds it.
 
 - 📋 [DOOM-0241] **Write INV conformance tests for the shipped renderer specs now the CI-has-no-WAD gate is gone.**
   Only nee_sampling_test.cpp references an INV. DOOM-0026 (spec:290-319) and DOOM-0008 (spec:426-471) are both shipped and both defer their conformance test to "gated on CI having a WAD" — that gate no longer exists: build.yml installs freedoom and boots the engine headless (DOOM-0203). CPU-testable today: DOOM-0026 INV-1/INV-3, DOOM-0008 INV-3/INV-5, DOOM-0181 INV-9 (push-constant layout), the rb_fog 0..3 clamp.
+  2026-12-24: Merged: tests for DOOM-0026 INV-1 and INV-3 and DOOM-0181
+  INV-9. Left: DOOM-0008 INV-3 and INV-5.
   **Layman:** Several finished features list rules they must obey, but nothing automatically checks them.
   Kind: test.
   Source: debt-sweep-2026-07-26.
@@ -15917,8 +15980,10 @@ defect visible before a player finds it.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
 
-- 📋 [DOOM-0247] **Anchor the bare `doom` .gitignore rule so it can't swallow a future directory.**
+- ✅ [DOOM-0247] **Anchor the bare `doom` .gitignore rule so it can't swallow a future directory.**
   .gitignore:9 is a bare `doom`, which matches any file OR directory named doom at any depth — a future docs/doom/ would vanish silently. Anchor it to /linuxdoom-1.10/doom. Nothing is currently shadowed (verified with git ls-files + git status --ignored).
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; repository upkeep.
   **Layman:** An ignore rule is broader than intended and could hide a folder someone adds later.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
@@ -16212,11 +16277,15 @@ defect visible before a player finds it.
   samples and fails when it moves by the bar or more. Its first runs, on
   both games, are in job d45shots. Part 1, the authored test room, is
   still open.
+  2026-12-24: Part 2 ran on the card: the reference moves 0.0009% on
+  E1M1 and 0.0378% on MAP01 when its samples double, and a broken light
+  pick fails. On MAP01 the light check itself reads 0.4893% against a
+  0.50% bar: close to failing. Part 1 (the authored room) is open.
   **Layman:** The renderer's accuracy self-test is missing two checks its own design document says it has.
   Kind: test.
   Source: cold-eyes-2026-08-02.
 
-- 📋 [DOOM-0308] **The DOOM-0011 spec's verified cold-eyes tail, filed rather than looped — and the case for splitting the document.**
+- ✅ [DOOM-0308] **The DOOM-0011 spec's verified cold-eyes tail, filed rather than looped — and the case for splitting the document.**
   Two independent cold lanes read docs/specs/DOOM-0011-volumetric-
   lighting.md (3381 lines) against the shipped renderer. Sixteen findings
   were verified and fixed in that pass. These are the REST -- every one
@@ -16405,6 +16474,10 @@ defect visible before a player finds it.
   Also found while doing this, and not on the original list: four shipped things the parent never documented (kWispSquashZ, the wisp S-curve and its load-bearing clamp, DOOM-0300's heading rotation, kIndoorSkyLight); the seep field's worst-case size stated as 256 KB when RGBA16F makes it 512 KiB; and Q21 claimed as cited from pt_common.glsl when it appears in no source file at all.
 
   New code-side item filed: the shipped shader comments carry three figures this document corrects (pt_common.glsl's "+/-60 % swing" and "16% at 512 units"; pathtrace.comp's "would drift 512x too fast", now 192x) plus a sigma comment calling the floor layer "a THIRD addend" where the expression has two. Not fixed under a docs review.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; documents. The
+  torch-shaft tint question stays in the fog spec, for when layer 4 is
+  built.
 
 - ✅ [DOOM-0313] **Give -devshot a camera, so the visual features can be verified where they actually happen.**
   -devshot (DOOM-0303) removed the keypress problem, but not the position
@@ -16970,7 +17043,7 @@ defect visible before a player finds it.
   Kind: doc-fix.
   Source: in-session-2026-08-27 (surfaced by the DOOM-0361 review-contract gate, loop 1).
 
-- 📋 [DOOM-0363] **Clear or exempt the specs that can never satisfy the spec-format run.**
+- ✅ [DOOM-0363] **Clear or exempt the specs that can never satisfy the spec-format run.**
   DOOM-0361 cut spec_lint's missing_section findings from 210 to 81 by
   giving the project its own section list. The 81 that remain are true
   non-conformances rather than phantom ones, and every one is on a
@@ -16993,11 +17066,13 @@ defect visible before a player finds it.
 
   Until something changes, a reader re-triages the same rows on every
   run, which is where a real finding hides.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; documents.
   **Layman:** The spec checker still reports 81 complaints about old documents that will never match the current format.
   Kind: doc-fix.
   Source: in-session-2026-08-27 (measured while shipping DOOM-0361).
 
-- 📋 [DOOM-0365] **No static analyser covers the 30 shader files — the ray-traced renderer's own source.**
+- ✅ [DOOM-0365] **No static analyser covers the 30 shader files — the ray-traced renderer's own source.**
   check-code's tool table has rows for C/C++, Python, shell, YAML and Dockerfiles
   and no row for GLSL, so `linuxdoom-1.10/shaders/*.{comp,frag,vert,glsl}` — 30
   files, 5,325 lines, including pathtrace.comp at 1,911 — were selected by no tool
@@ -17012,12 +17087,14 @@ defect visible before a player finds it.
   only a regex version check, so it is not worth porting.
   glslangValidator/glslc over every shader, as this item proposes, is
   the better tool.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; checks.
   **Layman:** The automated code checkers we run have no rule for shader files, so the 5,300 lines that actually draw the ray-traced picture are checked by nothing at all.
   Kind: test.
   Source: check-code --tree 2026-09-01 (language-signal gap).
   Lanes: renderer, tooling.
 
-- 📋 [DOOM-0366] **clang-tidy analyses nothing here and still exits 0 — there is no .clang-tidy.**
+- ✅ [DOOM-0366] **clang-tidy analyses nothing here and still exits 0 — there is no .clang-tidy.**
   Measured 2026-09-01: `clang-tidy -p . <file>` with no `.clang-tidy` anywhere in
   the tree returns `Error: no checks enabled.` and produces zero findings. The
   whole-tree run only got 217 findings out of it by passing an explicit
@@ -17037,12 +17114,14 @@ defect visible before a player finds it.
   TRAP: a command-line --checks= REPLACES .clang-tidy wholesale, so if
   the audit script passes its own list the file does nothing. For id's
   1997 C use a much narrower set than Vestige's modern-C++ one.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; checks.
   **Layman:** One of our code checkers has no settings file, so it runs, checks literally nothing, and reports success. A clean result from it currently means nothing at all.
   Kind: chore.
   Source: check-code --tree 2026-09-01.
   Lanes: tooling.
 
-- 📋 [DOOM-0367] **No audit config, so every static-analysis run re-reports vendored and asset noise.**
+- ✅ [DOOM-0367] **No audit config, so every static-analysis run re-reports vendored and asset noise.**
   Measured on the 2026-09-01 whole-tree run, with no project audit config present:
 
     - cppcheck: 396 of 1,949 findings (20%) are in the vendored single-header
@@ -17064,6 +17143,8 @@ defect visible before a player finds it.
   tools/audit/audit_config.yaml and tools/audit/audit-config.json, with
   vendored and asset paths excluded. Same noise shape: most of Vestige's
   typos findings were bytes inside binary assets.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; checks.
   **Layman:** Our code checkers keep flagging third-party code we did not write and picking words out of image files. A small settings file would silence all of it permanently.
   Kind: chore.
   Source: check-code --tree 2026-09-01.
@@ -17369,6 +17450,10 @@ defect visible before a player finds it.
 
   Not filed as missing, deliberately: CONTRIBUTING.md and .gitattributes are also
   absent, but nothing in this project's own standards or tooling asks for either.
+  2026-12-24: Merged: .clang-tidy, .yamllint and
+  tools/audit/audit-config.json. Left: .editorconfig,
+  docs/subsystems.md, .indie-review/partition.json,
+  .claude/code-pairs.json.
   **Layman:** The automated checkers and review tools each look for a settings file to tell them how this project works. Eight of them are missing, so each tool either runs on somebody else's defaults or silently does nothing — and in both cases the result looks like a pass.
   Kind: chore.
   Source: review-code and check-code 2026-09-01; verified by listing the tree.
@@ -17851,13 +17936,15 @@ defect visible before a player finds it.
   Kind: doc-fix.
   Source: field-pass-2026-09-27 (coding.md §1.3 as amended by claude-config b9bc284).
 
-- 📋 [DOOM-0470] **Two build comments name the wrong language standard or the wrong reason.**
+- ✅ [DOOM-0470] **Two build comments name the wrong language standard or the wrong reason.**
   r_vulkan.cpp's kPi comment says the TU builds as strict -std=c++17;
   the Makefile's CXXSTD is -std=c++23. The Makefile's gnu11 comment says
   C23 would reject the empty () action-function table. Measured on GCC
   16.2 with -fsyntax-only: every file failing under -std=c23 fails first
   on doomtype.h's `false` enum constant, a keyword in C23.
   2026-12-24: both comments corrected and merged on b44-merge (461a07c).
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; comments.
   **Layman:** Two notes in the build files describe the compiler settings wrongly; the code is fine.
   Kind: doc-fix.
   Source: in-session-2026-09-28 CFG-0627 re-walk.
@@ -18496,7 +18583,7 @@ defect visible before a player finds it.
   Source: review-readability 2026-11-04, lane 1 (MEDIUM and lead).
   Lanes: renderer.
 
-- 📋 [DOOM-0558] **Five unverified correctness leads from review-readability 2026-11-04.**
+- ✅ [DOOM-0558] **Five unverified correctness leads from review-readability 2026-11-04.**
   None checked by the orchestrator unless said.
   - r_vulkan.cpp:7149: the over-budget message prints kHdBudgetMB; the
     ceiling actually passed is kHdBudgetMB - overlayMB.
@@ -18518,6 +18605,8 @@ defect visible before a player finds it.
   been fixed by DOOM-0671 and DOOM-0670; the traffic order is as
   DOOM-0539 designs it; two rows sharing a hotkey is harmless, since
   M_Responder steps through them.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; no player meets it.
   **Layman:** Five possible faults a readability review noticed in passing; each needs checking before anyone fixes it.
   Kind: investigate.
   Source: review-readability 2026-11-04, lanes 1-3 (leads).
@@ -18971,7 +19060,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: frameledger-guide-review-2026-11-22.
 
-- 📋 [DOOM-0655] **The light grid's C and GLSL copies are held together by constants only, not by their logic.**
+- ✅ [DOOM-0655] **The light grid's C and GLSL copies are held together by constants only, not by their logic.**
   shader_mirror_test.cpp compares constants. Nothing compares what
   PolarCoord/polarCoord, PolarLit/mesh.frag's inline copy,
   ProbeBlendSH/giIrradianceAt or RasterFalloff compute. A parity test
@@ -18981,6 +19070,8 @@ defect visible before a player finds it.
   is written for RASTER_LIGHT_CUTOFF, RASTER_LIGHT_MAXRANGE,
   RASTER_POLAR_NBIAS/SOFT, RB_PROBE_DZ, RB_PROBE_MAXLAYERS and
   BAKE_BACK_MAX; record where each came from while here.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; tests.
   **Layman:** Two copies of the lighting maths (one for tests, one on the graphics card) could drift apart unnoticed.
   Kind: test.
   Source: vestige-code-review-2026-11-22.
@@ -19029,7 +19120,7 @@ defect visible before a player finds it.
   Source: peer-review-experirays-2026-11-25.
   Lanes: renderer.
 
-- 📋 [DOOM-0710] **The denoiser's history-acceptance tolerances are still inline numbers, against DOOM-0008 INV-7.**
+- ✅ [DOOM-0710] **The denoiser's history-acceptance tolerances are still inline numbers, against DOOM-0008 INV-7.**
   Left over from DOOM-0388, which moved the named curves into
   formulas.glsl. Still inline: svgf_temporal.comp's reprojection test
   (world distance under max(4 * wpp, 2.0), normals dot over 0.9, history
@@ -19037,6 +19128,9 @@ defect visible before a player finds it.
   tuning literals live only in generated formula files. Either add them
   to shaders/formulas/library.json as formulas, or amend INV-7 to say
   acceptance thresholds may stay inline.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; no change in the
+  picture.
   **Layman:** A few numbers that decide when the ray-traced view reuses last frame's picture are still written straight into the shader instead of the shared tuning file.
   Kind: fix.
   Source: DOOM-0388 remainder, 2026-11-29.
@@ -19105,7 +19199,7 @@ defect visible before a player finds it.
   Kind: fix.
   Source: UT_Ants review of ExperiRays EXRAY-0011 slice 3, relayed by experirays 2026-12-10.
 
-- 📋 [DOOM-0723] **docs/RELEASE_README.txt's install section describes a download that no longer exists.**
+- ✅ [DOOM-0723] **docs/RELEASE_README.txt's install section describes a download that no longer exists.**
   It tells Linux players to install SDL2 and run ./linuxxdoom. The real
   download is an AppImage that bundles SDL and a soundfont, and the
   Windows zip has its own layout. Nothing in packaging/ ships this file,
@@ -19114,6 +19208,8 @@ defect visible before a player finds it.
   what release.sh actually builds (packaging/README.md is the other
   half), or move the prerequisite list to packaging/README.md and point
   both standards there.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; documents.
   **Layman:** A help file still tells players to install things the current download already includes.
   Kind: doc-fix.
   Source: full-review-2026-11-28 (found while closing DOOM-0690).
@@ -19137,7 +19233,7 @@ defect visible before a player finds it.
   Kind: fix.
   Source: in-session-2026-12-12 (found closing DOOM-0705).
 
-- 📋 [DOOM-0725] **-rtverify fails on master: the light-sampling check reads 13.66% against a 0.50% bar.**
+- ✅ [DOOM-0725] **-rtverify fails on master: the light-sampling check reads 13.66% against a 0.50% bar.**
   Found 2026-12-12 while closing DOOM-0705: -rtverify -warp 1 1 fails at
   9d0ebb5 and gives identical numbers on the build before that batch, so
   the batch did not cause it. INV-6 (DOOM-0009) read 0.1091% on
@@ -19171,6 +19267,9 @@ defect visible before a player finds it.
   the full test runs -rtverify that way. Close both when it passes.
   2026-12-24: -rtview 0 -rtverify passes at 0.1386% on E1M1 on the
   merged branch's light pick (proof job d0834). Close with DOOM-0814.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; self-test; same fault
+  as DOOM-0814.
   **Layman:** The automatic check that the ray-traced lighting adds up correctly is failing, and nobody noticed when it started.
   Kind: fix.
   Source: in-session-2026-12-12 (found closing DOOM-0705).
@@ -19256,7 +19355,7 @@ defect visible before a player finds it.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
 
-- 📋 [DOOM-0731] **Ceilings and lifts keep their active-mover lists two different ways.**
+- ✅ [DOOM-0731] **Ceilings and lifts keep their active-mover lists two different ways.**
   P_AddActiveCeiling silently drops a new mover when its list is full;
   P_AddActivePlat stops the game with I_Error. One implementation needs
   one full-list policy first: pick it (grow, or refuse with a warning),
@@ -19264,6 +19363,9 @@ defect visible before a player finds it.
   Decided 2026-12-23 by the session (a technical call): in play, a full list refuses the new
   mover with a warning, as ceilings do now; the map plays on. A demo keeps
   id's 1997 rule for each list.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; covered by DOOM-0843's
+  entry.
   **Layman:** Two near-copies of the same bookkeeping behave differently when a map has very many moving ceilings or lifts.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
@@ -19373,10 +19475,12 @@ defect visible before a player finds it.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0700).
 
-- 📋 [DOOM-0739] **The test bot's report counts one more tic than its run length.**
+- ✅ [DOOM-0739] **The test bot's report counts one more tic than its run length.**
   bot_play.c's report tic count runs one past the -bot run length. The
   capture scripts read that text, so fix the count and their parsing
   together. DOOM-0700 row 310; for now a comment explains the extra tic.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; test tool.
   **Layman:** The automatic test player's report is off by one step, which only matters to the test scripts.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0700).
@@ -19425,27 +19529,31 @@ defect visible before a player finds it.
   Kind: fix.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
 
-- 📋 [DOOM-0743] **Turn the status bar's cheat checks into a table.**
+- ✅ [DOOM-0743] **Turn the status bar's cheat checks into a table.**
   ST_Responder tests each cheat in a hand-written chain. DOOM-0702 row
   182 left a comment on its order; a table needs a typed-cheat A/B to
   prove, which no harness drives yet (keys typed in a timedemo do not
   land on the same frames twice).
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; no change in play.
   **Layman:** Tidy how the game recognises cheat codes.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
 
-- 📋 [DOOM-0744] **Rename RendererDef and renderer_e to say they are the Classic video menu.**
+- ✅ [DOOM-0744] **Rename RendererDef and renderer_e to say they are the Classic video menu.**
   DOOM-0701 finding 50. The names appear in five specs, a review log,
   classic_menu_test and the -devmenu renderer argument, so the rename
   moves all of them together; the definition's comment already says
   what it is.
   2026-12-24: renamed to ClassicVideoDef and classicvideo_e, merged on
   b44-merge (7706581); -devmenu renderer is now -devmenu classicvideo.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; names only.
   **Layman:** Give one piece of menu code a clearer name.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
 
-- 📋 [DOOM-0745] **Keep one list of IWAD file names.**
+- ✅ [DOOM-0745] **Keep one list of IWAD file names.**
   DOOM-0703 merged IdentifyVersion's checks into a table, but three other
   lists remain, matching names differently (part versus whole) and
   searching in different orders (doom2f.wad first versus doom2.wad
@@ -19455,11 +19563,14 @@ defect visible before a player finds it.
   Decided 2026-12-23 by the session (a technical call): keep the order and matching that
   IdentifyVersion uses, because it already picks the game that loads, and make
   the other lists use it.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; no change with one
+  IWAD.
   **Layman:** Make the game agree with itself about which game data file to load.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
 
-- 📋 [DOOM-0746] **Decide one light-acceptance rule for static and sprite emitters.**
+- ✅ [DOOM-0746] **Decide one light-acceptance rule for static and sprite emitters.**
   The sprite emitter's test rejects non-finite weights and reads different
   inputs from the static emitter's test in r_mesh.c, so the two cannot
   share one function without changing which lights a level keeps. Decide
@@ -19471,6 +19582,10 @@ defect visible before a player finds it.
   2026-12-24: both tests now share nee_weight_ok, merged on b44-merge
   (9c1b0e6). Owed: static emitter counts over the IWAD maps, before and
   after.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; no change on real maps:
+  a weight from a map's light levels is always finite, so the
+  light-count comparison was not run.
   **Layman:** Make two near-identical rules about which lamps cast light agree with each other.
   Kind: chore.
   Source: full-review-2026-11-28 (DOOM-0571 remainder, queued by DOOM-0695).
@@ -27601,7 +27716,7 @@ controls they expect to rebind.
   Kind: enhancement.
   Source: user-request-2026-06-28.
 
-- 📋 [DOOM-0488] **Classic bitmap Options menu: the OPTIONS banner overlaps the End Game row.**
+- ✅ [DOOM-0488] **Classic bitmap Options menu: the OPTIONS banner overlaps the End Game row.**
   Seen 2026-10-08 in a Classic capture of the Options menu in a level
   (DEV build of 0025375, -warp 1 1 -devmenu options -devshot 150,
   1280x800 window). The banner patch and the End Game row share the
@@ -27612,6 +27727,8 @@ controls they expect to rebind.
   fallback path. Fix there, or confirm the fallback is the only reach.
   2026-12-24: fixed and merged on b44-merge (2303edd). Reached only when
   the crisp menu font does not load, so the unit test is the only proof.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; developer builds only.
   **Layman:** In Classic's old-style menu, the big red OPTIONS title is drawn on top of the first menu line.
   Kind: fix.
   Source: in-session-2026-10-08.
@@ -27630,6 +27747,8 @@ controls they expect to rebind.
   scale the font with the picture's width as well as its height.
   2026-12-24: fixed and merged on b44-merge (020be2f). Captures at
   1066x800 and 1280x800 are owed.
+  2026-12-24: Merged to master. The captures at 1066x800 and 1280x800
+  are still owed.
   **Layman:** On a small or narrow game picture, menu labels like Mouse Sensitivity overlap their slider bar.
   Kind: fix.
   Source: in-session-2026-10-08 DOOM-0211 B2 capture.
@@ -27750,7 +27869,7 @@ controls they expect to rebind.
   Kind: feature.
   Source: user-request-2026-12-19.
 
-- 📋 [DOOM-0804] **Add a weapon wheel for the controller.**
+- ✅ [DOOM-0804] **Add a weapon wheel for the controller.**
   Keyboard players pick any weapon at once with the number keys; on a
   controller the D-pad only steps one weapon at a time (i_video.c, the
   DOOM-0153 D-pad block feeding weaponcycle). While a button is held,
@@ -27763,6 +27882,9 @@ controls they expect to rebind.
   Decided by the user 2026-12-23: seven places, like the number keys, picked with the right stick, on the
   lead's recommendation; "if it needs to be changed later, we will". The design is in
   docs/specs/DOOM-0804-weapon-wheel.md.
+  2026-12-24: merged to master (51c3140); the full test run passed. Feel
+  on a real controller is the user's to judge; report changes as new
+  items.
   **Layman:** Hold a controller button to bring up a ring of your weapons, point the stick at one and let go to switch to it.
   Kind: feature.
   Source: user-request-2026-12-19.
