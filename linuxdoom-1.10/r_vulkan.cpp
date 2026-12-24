@@ -819,6 +819,7 @@ struct VulkanState
     double      cpuBuildMs[3]   = { 0, 0, 0 };
     int         cpuFrames       = 0;
     int         cpuLastReport   = 0;
+    bool        cprofWasOn      = false;  // the CPU timers at the last present
 
     VkDebugUtilsMessengerEXT debug = VK_NULL_HANDLE;
 
@@ -14593,12 +14594,19 @@ static void RunRtVerifyGate()
     }
 }
 
+static void ResetCpuSums(int now)
+{
+    for (int ci = 0; ci < 5; ci++) g.cpuMs[ci] = 0.0;
+    for (int ci = 0; ci < 3; ci++) g.cpuBuildMs[ci] = 0.0;
+    g.cpuFrames = 0;
+    g.cpuLastReport = now;
+}
+
 // Print the CPU-side segment averages (g.cpuMs, g.cpuBuildMs) once a second while the
 // profiler is on, then start the sums afresh.
 static void ReportCpuProfile()
 {
     int nowc = I_GetTimeMS();
-    if (g.cpuLastReport == 0) g.cpuLastReport = nowc;
     if (rb_profile && nowc - g.cpuLastReport >= 1000 && g.cpuFrames > 0)
     {
         const double f = 1.0 / (double)g.cpuFrames;
@@ -14610,10 +14618,7 @@ static void ReportCpuProfile()
                "(avg/frame; lights = NEE emitter refill + per-subsector point-light cull)\n",
                g.cpuMs[1] * f, g.cpuBuildMs[0] * f, g.cpuBuildMs[1] * f, g.cpuBuildMs[2] * f);
         fflush(stdout);
-        for (int ci = 0; ci < 5; ci++) g.cpuMs[ci] = 0.0;
-        for (int ci = 0; ci < 3; ci++) g.cpuBuildMs[ci] = 0.0;
-        g.cpuFrames = 0;
-        g.cpuLastReport = nowc;
+        ResetCpuSums(nowc);
     }
 }
 
@@ -14632,6 +14637,10 @@ extern "C" void RB_Vulkan_Present(void)
     // once here so all segments share the flag even if rb_profile flips mid-frame.
     // DOOM-0502: a benchmark run reads the same timers; only the prints stay on the toggle.
     const bool cprof = rb_profile || RL_Active();
+    // Start afresh when they come on, or the first line spans the time they were off.
+    if (cprof && !g.cprofWasOn)
+        ResetCpuSums(I_GetTimeMS());
+    g.cprofWasOn = cprof;
     const double tPresent0 = cprof ? CpuNowMs() : 0.0;
     const double buildMs0 = g.cpuMs[1];
 
