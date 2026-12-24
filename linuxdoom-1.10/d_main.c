@@ -551,8 +551,9 @@ void D_DoomLoop (void)
 	// interpolated in-between frame paced by vsync, so the camera is smooth above
 	// 35 FPS while the simulation stays locked to 35 Hz. Net/demo/Classic keep the
 	// classic tic-locked path (sync + demo determinism + no wasted software redraws).
+	// -dup takes it too: maketic then counts commands, not tics.
 	boolean uncapped = !singletics && !netgame && !demoplayback
-			 && !demorecording && rendermode != RB_CLASSIC;
+			 && !demorecording && rendermode != RB_CLASSIC && ticdup == 1;
 	int ticBefore = gametic;
 
 	D_RunDueTics (uncapped);
