@@ -284,11 +284,13 @@ vec3 stainColour(uint gid, vec2 wUV, vec3 n, vec3 albedo, float sel)
     return mix(dirt, kSootColour, smoothstep(0.82, 0.97, blot) * 0.5);
 }
 
-vec3 applyGrime(vec3 albedo, vec3 hitP, vec3 n, float ao, out float gooWet)
+// ctrlFlags is the material's MatCtrl.flags.
+vec3 applyGrime(vec3 albedo, vec3 hitP, vec3 n, float ao, uint ctrlFlags, out float gooWet)
 {
     gooWet = 0.0;                                        // DOOM-0183 L5: green-goo puddle coverage
-    // Liquids (nukage/slime — a saturated-green albedo) are not a paintable surface: no dirt, no
-    // goo, no crevice grime lands on flowing liquid. Leave them untouched (user 2026-07-16).
+    // Liquids are not a paintable surface: no dirt, no goo, no crevice grime lands on flowing
+    // liquid (user 2026-07-16). The flag names DOOM's own; the green test catches a PWAD's.
+    if ((ctrlFlags & kCtrlNoFilth) != 0u) return albedo;
     if (albedo.g > albedo.r * 1.15 && albedo.g > albedo.b * 1.15) return albedo;
     vec2 wUV = detileWorldUV(hitP, n);                    // dominant-axis world projection (shared)
     uint gid = HD_GRIME_ID;

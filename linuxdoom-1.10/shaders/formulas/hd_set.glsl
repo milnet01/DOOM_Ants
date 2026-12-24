@@ -28,3 +28,4 @@ const float kPomHeightScale = 0.06;
 // bits (specular.glsl, pathtrace.comp) and GLOW_WHOLE (pathtrace.comp).
 const uint kCtrlPom      = 1u;    // RB_FLAG_POM
 const uint kCtrlNoDetile = 32u;   // RB_FLAG_NO_DETILE
+const uint kCtrlNoFilth  = 512u;  // RB_FLAG_NO_FILTH

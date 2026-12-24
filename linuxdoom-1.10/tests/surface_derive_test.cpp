@@ -260,6 +260,16 @@ int main()
         };
         check_eq_int((int)std::size(surf::kLiquidFlats), (int)std::size(liquids),
                      "INV-3: kLiquidFlats lists exactly the seven liquid flats");
+        // DOOM-0832: the liquids filth stays off hold every glowing one, and no rock.
+        const auto unpainted = [](const char* name) {
+            for (const char* u : surf::kUnpaintedFlats) if (!std::strcmp(u, name)) return true;
+            return false;
+        };
+        for (const surf::LiquidFlat& f : surf::kLiquidFlats)
+            check(unpainted(f.name), "DOOM-0832: filth stays off each glowing liquid");
+        for (const char* n : { "BLOOD1", "FWATER4", "SWATER1", "SLIME08" })
+            check(unpainted(n), "DOOM-0832: filth stays off blood, water and slime");
+        check(!unpainted("SLIME09") && !unpainted("RROCK05"), "DOOM-0832: animated rock still takes filth");
         for (const auto& l : liquids) {
             char what[80];
             std::snprintf(what, sizeof what, "INV-3: the liquid %s gets a flat map", l.name);

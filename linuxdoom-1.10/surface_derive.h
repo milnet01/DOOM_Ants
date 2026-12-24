@@ -32,6 +32,19 @@ namespace surf {
         { "LAVA3", RB_FLAG_LIQUID_LAVA }, { "LAVA4", RB_FLAG_LIQUID_LAVA },
     };
 
+    // DOOM-0832: what Ultra's filth stays off (RB_FLAG_NO_FILTH): every liquid, by NAME, the
+    // falls among the wall textures too. SLIME09-12 stay out: they are rock.
+    constexpr const char* kUnpaintedFlats[] = {
+        "NUKAGE1", "NUKAGE2", "NUKAGE3", "LAVA1", "LAVA2", "LAVA3", "LAVA4",
+        "BLOOD1", "BLOOD2", "BLOOD3", "FWATER1", "FWATER2", "FWATER3", "FWATER4",
+        "SWATER1", "SWATER2", "SWATER3", "SWATER4", "SLIME01", "SLIME02", "SLIME03",
+        "SLIME04", "SLIME05", "SLIME06", "SLIME07", "SLIME08",
+    };
+    constexpr const char* kUnpaintedWalls[] = {
+        "BFALL1", "BFALL2", "BFALL3", "BFALL4", "SFALL1", "SFALL2", "SFALL3", "SFALL4",
+        "WFALL1", "WFALL2", "WFALL3", "WFALL4",
+    };
+
     // derive_normal's `strength`. pbr_derive.py defaults to 2.0; Solid uses 4.0, the
     // user's pick 2026-10-26 from a side-by-side at the E2M1 test scene (spec §10).
     constexpr float kNormalStrength = 4.0f;

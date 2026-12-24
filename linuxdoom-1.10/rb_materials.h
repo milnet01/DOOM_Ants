@@ -34,6 +34,9 @@ enum { RB_ALB = 0, RB_NRM, RB_RGH, RB_MET, RB_AO, RB_EMIS, RB_HGT };
 /* DOOM-0660: a flat whose dark-red drawn lines glow and whose field does not (the
  * teleporter pentagrams, r_vulkan.cpp kGlowLineFlats). Mirrors pathtrace.comp GLOW_LINES. */
 #define RB_FLAG_GLOW_LINES 256u
+/* DOOM-0832: a liquid, so Ultra's filth never lands on it. Set by name on the CPU
+ * (surface_derive.h kUnpainted*); mirrors hd_set.glsl kCtrlNoFilth. */
+#define RB_FLAG_NO_FILTH 512u
 #define RB_FLAG_BAD    0x80000000u   /* unknown flags token — caller treats row malformed */
 
 typedef struct {

@@ -5,6 +5,7 @@
 // blanked (scrape_util.h) and asserts the guard's shape, or the absence of the form it
 // replaced. Each names the defect it stops coming back.
 
+#include "../rb_materials.h"   // RB_FLAG_*
 #include "scrape_util.h"
 
 #include <cmath>
@@ -227,6 +228,18 @@ int main()
     for (const std::string* s : { &pt, &hs, &mf })
         check(has(*s, "hdUnpackNormal(HD_TEX(") && !has(*s, ".xyz * 2.0 - 1.0"),
               "HD normals are read through hdUnpackNormal alone");
+
+    // DOOM-0832: no filth on a liquid, whatever its colour: applyGrime leaves a flagged
+    // material before any term, and both views hand it the material's flags.
+    const std::string gr = body(hs, "applyGrime");
+    check(gr.find("(ctrlFlags & kCtrlNoFilth) != 0u) return albedo") < gr.find("detileWorldUV("),
+          "applyGrime returns a flagged liquid untouched, before any term");
+    check(has(set, "kCtrlNoFilth  = 512u"), "hd_set.glsl's kCtrlNoFilth is RB_FLAG_NO_FILTH");
+    static_assert(RB_FLAG_NO_FILTH == 512u);
+    check(has(pt, "applyGrime(h.albedo, h.hitP, n, h.ao, h.mc.flags, h.gooWet)"),
+          "the trace hands applyGrime the material's flags");
+    check(has(mf, "ctrl[id].flags : 0u, hdOcc)") && has(body(mf, "hdAndFilthAlbedo"), "hdOcc, ctrlFlags, gooWet)"),
+          "the rasterised view hands applyGrime the material's flags");
 
     return check_summary("shader_guards_test");
 }

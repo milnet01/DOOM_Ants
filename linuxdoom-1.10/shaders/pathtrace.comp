@@ -1294,7 +1294,7 @@ PrimaryHit primaryHitSurface(Verts vb, uint i0, bool isSprite, vec2 hitUV, vec3 
     // DOOM-0179/0181 grime + filth (all world surfaces; misc5.w toggle), applied to the
     // albedo itself, so mode 6's stored galbedo carries the mottle. n is geometric here.
     h.gooWet = 0.0;
-    if (!isSprite && filthOn()) h.albedo = applyGrime(h.albedo, h.hitP, n, h.ao, h.gooWet);
+    if (!isSprite && filthOn()) h.albedo = applyGrime(h.albedo, h.hitP, n, h.ao, h.mc.flags, h.gooWet);
     // DOOM-0084: world surfaces self-emit as before; a sprite self-emits only
     // if it's a fullbright light Thing (lamp/torch/barrel), so ammo pickups and
     // monsters don't glow. The per-texel value mask then keeps the glow on the

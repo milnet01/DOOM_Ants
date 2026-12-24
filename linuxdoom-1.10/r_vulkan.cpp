@@ -7891,6 +7891,15 @@ static void FlagLiquidFlats(rb_matctrl_t* table, int N)
         int id = FlatMaterialId(e.name, g.matNumWall, g.matNumFlat);
         if (id >= 0 && id < N) table[id].flags |= e.bit;
     }
+    for (const char* name : surf::kUnpaintedFlats) {   // DOOM-0832
+        const int id = FlatMaterialId(name, g.matNumWall, g.matNumFlat);
+        if (id >= 0 && id < N) table[id].flags |= RB_FLAG_NO_FILTH;
+    }
+    for (const char* name : surf::kUnpaintedWalls) {   // a wall's unified id is its texnum
+        char nm[9]; strncpy(nm, name, 8); nm[8] = '\0';
+        const int id = R_CheckTextureNumForName(nm);
+        if (id >= 0 && id < N) table[id].flags |= RB_FLAG_NO_FILTH;
+    }
 }
 
 // DOOM-0659/0660: flag the materials whose glow shows by a rule of its own: walls whose
