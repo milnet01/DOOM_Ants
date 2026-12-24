@@ -11180,13 +11180,15 @@ bool RB_RtVerify()
     // makes the accumulator's last write visible. No one submission runs long enough to
     // trip the GPU's timeout watchdog (a single all-dispatches submit device-loses on the
     // heavier all-lights estimator). All accumulator ops run in GENERAL (clear/storage/copy).
-    auto runEstimator = [&](uint32_t estimator, uint32_t dispatches, uint32_t sppPer,
+    // Runs dispatches first..last-1. A `first` above 0 adds to what is already there.
+    auto runEstimator = [&](uint32_t estimator, uint32_t first, uint32_t last, uint32_t sppPer,
                             std::vector<float>& out)
     {
         pc.misc3[1] = sppPer;
         pc.misc3[2] = estimator;
 
         VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        if (first == 0u)
         {
             VkCommandBuffer cb = BeginOneTime();
             VkClearColorValue zero = {};
@@ -11194,7 +11196,7 @@ bool RB_RtVerify()
             EndOneTime(cb);
         }
 
-        for (uint32_t d = 0; d < dispatches; d++)
+        for (uint32_t d = first; d < last; d++)
         {
             pc.misc3[0] = d * sppPer;       // advance the per-sample seed base
             VkCommandBuffer cb = BeginOneTime();
@@ -11236,10 +11238,11 @@ bool RB_RtVerify()
     const bool doom2   = (gamemode == kGameModeCommercial);
     const uint32_t neeD   = doom2 ? 4096u : 256u;   // x64 spp: 262144 vs 16384
     const uint32_t bruteD = doom2 ?  256u :  64u;   // x64 spp:  16384 vs  4096
-    std::vector<float> nee, brute, furnace;
-    runEstimator(0u, neeD,   64u, nee);     // power-NEE
-    runEstimator(1u, bruteD, 64u, brute);   // brute force (all lights), low variance
-    runEstimator(2u,   4u, 64u, furnace);   // white furnace:        256 spp (exact)
+    std::vector<float> nee, brute, brute2, furnace;
+    runEstimator(0u, 0u, neeD,   64u, nee);     // power-NEE
+    runEstimator(1u, 0u, bruteD, 64u, brute);   // brute force (all lights), low variance
+    runEstimator(1u, bruteD, 2u * bruteD, 64u, brute2);   // the same, carried on to twice the samples
+    runEstimator(2u, 0u, 4u, 64u, furnace);     // white furnace:        256 spp (exact)
 
     // rel-MSE between the two converged direct-light images over pixels both hit:
     // sum (nee-brute)^2 / sum brute^2, summed over RGB.
@@ -11253,23 +11256,32 @@ bool RB_RtVerify()
                std::isfinite(v[3]);
     };
     int    nonFinitePx = 0;
-    double num = 0.0, den = 0.0;
-    int    litPx = 0;
-    for (uint32_t i = 0; i < pxCount; i++)
+    // Returns -1 when nothing was measured.
+    auto relMse = [&](const std::vector<float>& img, const std::vector<float>& ref, int& litPx)
     {
-        const float* a = &nee[(size_t)i * 4];
-        const float* b = &brute[(size_t)i * 4];
-        if (!finite4(a) || !finite4(b)) { nonFinitePx++; continue; }
-        if (a[3] <= 0.0f || b[3] <= 0.0f) continue;     // background (a primary miss)
-        litPx++;
-        for (int ch = 0; ch < 3; ch++)
+        double num = 0.0, den = 0.0;
+        litPx = 0;
+        for (uint32_t i = 0; i < pxCount; i++)
         {
-            double ma = a[ch] / a[3], mb = b[ch] / b[3];
-            num += (ma - mb) * (ma - mb);
-            den += mb * mb;
+            const float* a = &img[(size_t)i * 4];
+            const float* b = &ref[(size_t)i * 4];
+            if (!finite4(a) || !finite4(b)) { nonFinitePx++; continue; }
+            if (a[3] <= 0.0f || b[3] <= 0.0f) continue;     // background (a primary miss)
+            litPx++;
+            for (int ch = 0; ch < 3; ch++)
+            {
+                double ma = a[ch] / a[3], mb = b[ch] / b[3];
+                num += (ma - mb) * (ma - mb);
+                den += mb * mb;
+            }
         }
-    }
-    double relMSE = (den > 0.0) ? num / den : 0.0;
+        return den > 0.0 ? num / den : -1.0;
+    };
+    int litPx = 0, refPx = 0;
+    const double relMSE = relMse(nee, brute, litPx);
+    // DOOM-0306: the reference counts as converged only when doubling its samples moves
+    // it by less than the bar. A shift over the bar says raise bruteD, not suspect the NEE.
+    const double refShift = relMse(brute, brute2, refPx);
 
     // White furnace: every hit pixel's converged mean must be 1.0 (brdf*cos/pdf==1).
     double furnMaxDev = 0.0;
@@ -11303,9 +11315,10 @@ bool RB_RtVerify()
     // that all integrate to zero radiance -- and zero used to satisfy both bars.
     // A run that verified nothing was textually identical to one that verified
     // everything, except in litPx, which nobody was told to read.
-    const bool haveDirect  = (litPx > 0 && den > 0.0);
+    const bool haveDirect  = (relMSE >= 0.0);
     const bool haveFurnace = (furnPx > 0);
     const bool directPass  = haveDirect  && (relMSE <= bar);
+    const bool refPass     = refShift >= 0.0 && refShift < bar;
     const bool furnacePass = haveFurnace && (furnMaxDev < 1e-3);
 
     // DOOM-0748: the settings and art the run used, so a failure can be re-run as it was.
@@ -11321,11 +11334,14 @@ bool RB_RtVerify()
     }
     printf("[rtverify] INV-6 direct-light rel-MSE = %.4f%% over %d of %u px "
            "(%s: power-NEE %u spp vs brute-force/all-lights %u spp): %s (bar %.2f%%)\n",
-           relMSE * 100.0, litPx, pxCount, doom2 ? "commercial" : "doom1",
+           haveDirect ? relMSE * 100.0 : 0.0, litPx, pxCount, doom2 ? "commercial" : "doom1",
            neeD * 64u, bruteD * 64u,
            !haveDirect ? "INCONCLUSIVE - nothing measured"
                        : (directPass ? "PASS" : "FAIL"),
            bar * 100.0);
+    printf("[rtverify] reference shift when its samples are doubled = %.4f%% over %d of %u px: %s\n",
+           refShift >= 0.0 ? refShift * 100.0 : 0.0, refPx, pxCount,
+           refShift < 0.0 ? "INCONCLUSIVE - nothing measured" : (refPass ? "PASS" : "FAIL"));
     printf("[rtverify] white-furnace max deviation from 1.0 = %.6f over %d of %u px: %s\n",
            furnMaxDev, furnPx, pxCount,
            !haveFurnace ? "INCONCLUSIVE - nothing measured"
@@ -11333,7 +11349,7 @@ bool RB_RtVerify()
     const bool finitePass = (nonFinitePx == 0);
     printf("[rtverify] non-finite accumulated texels = %d: %s\n",
            nonFinitePx, finitePass ? "PASS" : "FAIL");
-    const bool pass = directPass && furnacePass && finitePass;
+    const bool pass = directPass && refPass && furnacePass && finitePass;
     printf("[rtverify] VERDICT: %s\n", pass ? "PASS" : "FAIL");
     fflush(stdout);
 
