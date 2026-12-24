@@ -15237,6 +15237,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   captures of a wide room under a glowing ceiling, and time it: the ray
   count does not change. The traced view gets brighter there, so check it
   against Classic. Tell the experirays session the commit.
+  2026-12-24: fixed and merged on b44-merge, with a CPU test that fails
+  from 60 degrees on with the old aim. Owed: pictures, a comparison with
+  Classic, frame times, and telling the experirays session.
   **Layman:** In the ray-traced views, big glowing ceilings and floors light the far parts of a room less than they should.
   Kind: fix.
   Source: reported by the ExperiRays session, 2026-12-23.
@@ -19305,6 +19308,8 @@ defect visible before a player finds it.
   classic_menu_test and the -devmenu renderer argument, so the rename
   moves all of them together; the definition's comment already says
   what it is.
+  2026-12-24: renamed to ClassicVideoDef and classicvideo_e, merged on
+  b44-merge (7706581); -devmenu renderer is now -devmenu classicvideo.
   **Layman:** Give one piece of menu code a clearer name.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0701/0702/0703).
@@ -27461,6 +27466,8 @@ controls they expect to rebind.
   where it was. DOOM-0211 replaces this screen with the crisp menu
   wherever its font loads, so the bug survives only on the bitmap
   fallback path. Fix there, or confirm the fallback is the only reach.
+  2026-12-24: fixed and merged on b44-merge (2303edd). Reached only when
+  the crisp menu font does not load, so the unit test is the only proof.
   **Layman:** In Classic's old-style menu, the big red OPTIONS title is drawn on top of the first menu line.
   Kind: fix.
   Source: in-session-2026-10-08.
@@ -27477,6 +27484,8 @@ controls they expect to rebind.
   same layout and would overlap at the same picture size. Not seen at
   1280x800 or wider. Fix: size the value column from the widest label, or
   scale the font with the picture's width as well as its height.
+  2026-12-24: fixed and merged on b44-merge (020be2f). Captures at
+  1066x800 and 1280x800 are owed.
   **Layman:** On a small or narrow game picture, menu labels like Mouse Sensitivity overlap their slider bar.
   Kind: fix.
   Source: in-session-2026-10-08 DOOM-0211 B2 capture.
