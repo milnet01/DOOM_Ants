@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=845 -->
+<!-- ants-roadmap-id-high-water: DOOM=846 -->
 
 # Roadmap
 
@@ -15483,6 +15483,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: found by batch 44 lane F, 2026-12-24.
   Priority: 4.
+
+- 📋 [DOOM-0846] **Keep a light exactly along the view from giving a broken highlight.**
+  specBrdf (shaders/formulas/specular.glsl) let VdotH round just past 1.
+  The Schlick term then takes safePow of a negative base, which calls
+  GLSL's pow there for a whole exponent: undefined, NaN on a card.
+  2026-12-24: fixed on branch b45-s by clamping VdotH at 1. The test's
+  pow now returns NaN below 0, as a card may; 1078 of 6561 directions
+  failed before. safePow itself is Vestige's generated code: reported.
+  **Layman:** A light lined up exactly with where you look could give a broken bright or black dot on a shiny surface in the ray-traced view.
+  Kind: fix.
+  Source: reported by the ExperiRays session, 2026-12-24.
+  Priority: 3.
 
 ## 0.9.0 — What a player meets is correct
 
