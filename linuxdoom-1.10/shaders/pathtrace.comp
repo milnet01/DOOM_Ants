@@ -157,8 +157,8 @@ layout(set = 1, binding = 2) uniform sampler2D materialTex[];
 // hdLod is the isotropic cone width (DOOM-0597's lobe widening reads it). hdTexLod is what the
 // maps read: hdLod widened by 1/sqrt(|cos|), the geometric mean of the footprint's two axes,
 // so a grazing floor is not under-filtered (DOOM-0598; Vestige review 2026-11-10).
-// primaryHitSurface sets hdLod, hdTexLod, hdGx and hdGy for each primary hit; every HD_TEX
-// and HD_HEIGHT after it reads that hit's footprint.
+// primaryHitSurface sets hdLod, hdTexLod and the gradients below for each primary hit; every
+// HD_TEX, HD_TEX_W and HD_HEIGHT after it reads that hit's footprint.
 float hdLod = 0.0;
 float hdTexLod = 0.0;
 float hdPixelAngle = 0.0;     // one pixel's view angle, near enough, in radians
@@ -184,9 +184,13 @@ void hdFine(bool on) { hdTexBias = on ? hdLodBias * clamp(kBiasFadeEnd - hdTexLo
 // The bias scales both gradients: exp2(-bias) is that many levels finer. Zero gradients
 // read level 0, as hdTexLod = 0 did. hdTexLod still drives the bias fade.
 vec2 hdGx = vec2(0.0), hdGy = vec2(0.0);
+// The same footprint on the world plane the grime and dirt overlays read by (detileWorldUV),
+// which paletted world hits wear too.
+vec2 hdWGx = vec2(0.0), hdWGy = vec2(0.0);
 #define HD_TEX(i, uv)           textureGrad(hdTex[nonuniformEXT(i)], (uv), hdGx * exp2(-hdTexBias), \
                                             hdGy * exp2(-hdTexBias))
-#define HD_TEX_W(i, w, k, off)  textureLod(hdTex[nonuniformEXT(i)], (w) * (k) + (off), 0.0)
+#define HD_TEX_W(i, w, k, off)  textureGrad(hdTex[nonuniformEXT(i)], (w) * (k) + (off), \
+                                            hdWGx * (k), hdWGy * (k))
 // The POM height march (hd_surface.glsl) reads one isotropic level, hdTexLod, at each step: an
 // anisotropic read there costs up to 16 taps a step at a grazing view, and the march only finds
 // where the ray dips under the relief. Every HD height map is its albedo's size, so the albedo's
@@ -1225,6 +1229,15 @@ PrimaryHit primaryHitSurface(TriangleHit tri, ViewRay ray)
     h.dG   = (h.mc.usePBR != 0u && detileFor(h.mc)) ? detileWorldUV(h.hitP, tri.n) / kDetileWorldCell
                                                : vec2(0.0);
     hdLod = 0.0; hdTexLod = 0.0; hdGx = vec2(0.0); hdGy = vec2(0.0);
+    // DOOM-0600: the footprint's axes on the surface, in world units: the pixel's width at
+    // the hit, the long axis stretched by 1/|cos|. That is capped at 64; past the sampler's
+    // 16x the hardware widens the level itself.
+    const float w  = tri.tHit * hdPixelAngle;
+    vec3        ax = ray.dir - tri.n * dot(ray.dir, tri.n);
+    ax = dot(ax, ax) > 1e-8 ? normalize(ax) : stableTangent(tri.n);   // head-on: any surface axis
+    const vec3  fx = ax * (w / max(abs(dot(ray.dir, tri.n)), 1.0 / 64.0));
+    const vec3  fy = cross(tri.n, ax) * w;
+    hdWGx = detileWorldUV(fx, tri.n); hdWGy = detileWorldUV(fy, tri.n);   // DOOM-0458
     if (h.mc.usePBR != 0u) {
         vec2 baseUV = hdBaseUV(h.id, tri.hitUV, h.mc);
         hdTangentFrame(tri.n, tri.p0, tri.p1, tri.p2, tri.uv0, tri.uv1, tri.uv2, h.T, h.B);
@@ -1239,7 +1252,6 @@ PrimaryHit primaryHitSurface(TriangleHit tri, ViewRay ray)
             // The world's rate blurred the barrel's bands away.
             // DOOM-0553: the coarser of the two axes, as a mip level is isotropic; a "0.25x0.5"
             // row scales them apart. The finer axis is the anisotropic filter's (hdGx/hdGy).
-            const float w     = tri.tHit * hdPixelAngle;
             vec2        k     = vec2(h.mc.uvScale / texSz.x, h.mc.uvScaleV / texSz.y);
             const vec2  lodSz = vec2(textureSize(hdTex[nonuniformEXT(lodMap)], 0));
             float       fw    = w * max(k.x * lodSz.x, k.y * lodSz.y);
@@ -1251,13 +1263,9 @@ PrimaryHit primaryHitSurface(TriangleHit tri, ViewRay ray)
             }
             hdLod    = log2(max(fw, 1.0));
             hdTexLod = log2(max(fw / sqrt(max(abs(dot(ray.dir, tri.n)), 0.2)), 1.0));
-            // DOOM-0600: the footprint's axes in base-UV units. The long axis's 1/|cos| is
-            // capped at 64; past the sampler's 16x the hardware widens the level itself.
-            vec3        ax = ray.dir - tri.n * dot(ray.dir, tri.n);
-            ax = dot(ax, ax) > 1e-8 ? normalize(ax) : h.T;   // head-on: any surface axis
-            const vec3  ay = cross(tri.n, ax);
-            hdGx = vec2(dot(ax, h.T), dot(ax, h.B)) * k * (w / max(abs(dot(ray.dir, tri.n)), 1.0 / 64.0));
-            hdGy = vec2(dot(ay, h.T), dot(ay, h.B)) * k * w;
+            // DOOM-0600: the footprint's axes in base-UV units.
+            hdGx = vec2(dot(fx, h.T), dot(fx, h.B)) * k;
+            hdGy = vec2(dot(fy, h.T), dot(fy, h.B)) * k;
         }
         // DOOM-0181 L3: march POM in the de-tiled coordinate so relief registers with the
         // de-tiled albedo/normal/AO (§4.4); else the plain-space POM march.
