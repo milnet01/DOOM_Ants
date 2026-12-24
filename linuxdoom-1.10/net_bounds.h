@@ -112,6 +112,30 @@ static inline int NetNodeSpeaksFor (int* boundplayer, int* boundnode,
     return 1;
 }
 
+// DOOM-0839: what reading the socket found, when it is not a node's packet.
+#define NET_NO_PACKET	(-1)	// nothing waiting
+#define NET_REJECTED	(-2)	// a datagram was read and refused
+#define NET_MAX_SKIPS	64	// refused datagrams one call reads past
+
+// Reads until a packet is accepted or nothing is waiting, so that junk from any
+// host does not pass for an empty queue and starve the peers' packets behind
+// it. It gives up after NET_MAX_SKIPS rejects, so a flood cannot stall a frame.
+// `read` takes one datagram and returns its node, NET_NO_PACKET or
+// NET_REJECTED; this returns the node, or NET_NO_PACKET.
+static inline int NetFirstAccepted (int (*read) (void))
+{
+    int		i;
+    int		node;
+
+    for (i=0 ; i<NET_MAX_SKIPS ; i++)
+    {
+	node = read ();
+	if (node != NET_REJECTED)
+	    return node;
+    }
+    return NET_NO_PACKET;
+}
+
 // ExpandTics: a packet carries only the low byte of a tic number, and this
 // widens it to a full tic near `maketic`. A byte within 64 of maketic's low
 // byte stays in maketic's block of 256; one further above it is taken from the

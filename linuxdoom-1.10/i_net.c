@@ -226,7 +226,14 @@ void PacketGet (void)
     {
 	if (!NET_RECV_NO_PACKET (socket_errno))
 	    I_Error ("GetPacket: %s", socket_strerror(socket_errno));
-	doomcom->remotenode = -1;		// no packet
+#ifdef _WIN32
+	// A datagram too big, or a peer's port not open yet, is not an empty
+	// queue.
+	doomcom->remotenode = NetRecvSkippedWinsock (socket_errno)
+	    ? NET_REJECTED : NET_NO_PACKET;
+#else
+	doomcom->remotenode = NET_NO_PACKET;
+#endif
 	return;
     }
 
@@ -258,7 +265,7 @@ void PacketGet (void)
     if (i == doomcom->numnodes)
     {
 	// packet is not from one of the players (new game broadcast)
-	doomcom->remotenode = -1;		// no packet
+	doomcom->remotenode = NET_REJECTED;
 	return;
     }
 	
@@ -272,7 +279,7 @@ void PacketGet (void)
     // over-reads sw.cmds). Drop the malformed packet.
     if (netbuffer->numtics > BACKUPTICS)
     {
-	doomcom->remotenode = -1;
+	doomcom->remotenode = NET_REJECTED;
 	return;
     }
 
@@ -282,7 +289,7 @@ void PacketGet (void)
 			     (int)offsetof(doomdata_t, cmds),
 			     (int)sizeof(sw.cmds[0])))
     {
-	doomcom->remotenode = -1;
+	doomcom->remotenode = NET_REJECTED;
 	return;
     }
 

@@ -206,5 +206,18 @@ int main()
         check_eq_int(furthest, 191, "the furthest ahead an expanded tic reaches is 191");
     }
 
+    // --- DOOM-0839: a rejected packet is not an empty queue. ---
+    {
+        static int junk, after, reads;   // rejects queued, then what follows them
+        auto read = [] () -> int { reads++; if (junk > 0) { junk--; return NET_REJECTED; } return after; };
+        junk = 5; after = 2; reads = 0;
+        check_eq_int(NetFirstAccepted(read), 2, "rejects are skipped to the packet behind them");
+        junk = 3; after = NET_NO_PACKET; reads = 0;
+        check_eq_int(NetFirstAccepted(read), NET_NO_PACKET, "rejects and then nothing is an empty queue");
+        junk = 100000; after = 2; reads = 0;
+        check_eq_int(NetFirstAccepted(read), NET_NO_PACKET, "a flood gives up");
+        check_eq_int(reads, NET_MAX_SKIPS, "after a bounded number of reads");
+    }
+
     return check_summary("net_bounds_test");
 }
