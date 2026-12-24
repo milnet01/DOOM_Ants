@@ -67,9 +67,12 @@ void D_StartTitle (void);
 // DOOM-0060 game-select (see docs/specs/DOOM-0060-game-select.md).
 // Family codes (IWAD_DOOM1 / IWAD_DOOM2) come from iwad_detect.h.
 //
-// The IWAD, gamemode and gamemission; remembers the game and notes which are
-// installed. Call once at boot.
+// The IWAD, gamemode and gamemission; notes which games are installed. Call once
+// at boot.
 void D_IdentifyGame (void);
+// The next launch defaults to this IWAD. Call once it has loaded: a bad file that is
+// remembered would stop every later start (DOOM-0838).
+void D_RememberGame (void);
 // Set when an IWAD flag is given, even -iwad with no name; keeps the chooser hidden.
 extern boolean iwadFromFlag;
 void D_DetectIwads (void);              // scan for installed IWADs (call once at boot)

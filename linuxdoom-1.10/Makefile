@@ -384,7 +384,8 @@ generated:	$(SHADER_HDRS) $(ASSET_HDRS)
 # flags so the one OBJS list and pattern rules are reused unchanged. Winsock
 # (-lws2_32) replaces BSD sockets; vulkan-1.dll ships with the user's GPU
 # driver, so it is linked (-lvulkan-1) but not bundled. Static libgcc/libstdc++
-# keep the GCC runtime out of the distributable. The scripts name the same prefix
+# keep the GCC runtime out of the distributable. The 8 MB stack is Linux's: the BSP
+# walks recurse, and a big map's tree can be deep (DOOM-0838). The scripts name the same prefix
 # in packaging/windows-dlls.sh.
 WIN_PREFIX=../mingw-deps/prefix
 windows:	generated
@@ -395,7 +396,7 @@ windows:	generated
 	  SDL_CFLAGS="-I$(WIN_PREFIX)/include -I$(WIN_PREFIX)/include/SDL2" \
 	  SDL_LIBS="-L$(WIN_PREFIX)/lib -lSDL2_mixer -lSDL2" \
 	  VULKAN_LIBS="-L$(WIN_PREFIX)/lib -lvulkan-1" \
-	  LDFLAGS="-static-libgcc -static-libstdc++" \
+	  LDFLAGS="-static-libgcc -static-libstdc++ -Wl,--stack,8388608" \
 	  EXTRALIBS="-lws2_32" \
 	  mingw/doom_ants.exe
 

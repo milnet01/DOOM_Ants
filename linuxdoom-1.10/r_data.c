@@ -509,20 +509,13 @@ void R_GenerateLookup (int texnum)
 	    // Use the cached block.
 	    collump[x] = -1;	
 	    colofs[x] = texturecompositesize[texnum];
-	    
-	    if (texturecompositesize[texnum] > 0x10000-texture->height)
-	    {
-		I_Error ("R_GenerateLookup: texture %i is >64k",
-			 texnum);
-	    }
-	    
 	    texturecompositesize[texnum] += texture->height;
 	}
     }
 
-    // DOOM-0496: copies go after the columns above, so id's 64k test still
-    // sees exactly id's composite. The offsets are unsigned int, so the
-    // copies need no limit of their own. Read topdelta before length: an
+    // DOOM-0496: copies go after the columns above. The offsets are unsigned
+    // int, and a texture's sides are shorts, so id's 64k limit is gone and none
+    // is needed. Read topdelta before length: an
     // empty column's 0xff may be the lump's last byte.
     for (x=0 ; x<texture->width ; x++)
     {

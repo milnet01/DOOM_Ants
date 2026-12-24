@@ -40,6 +40,7 @@ rcsid[] __attribute__((used)) = "$Id: p_setup.c,v 1.5 1997/02/03 22:45:12 b1 Exp
 #include "w_wad.h"
 
 #include "doomdef.h"
+#include "blockmap_build.h"
 #include "level_bounds.h"
 #include "p_local.h"
 
@@ -89,10 +90,10 @@ side_t*		sides;
 // Blockmap size.
 int		bmapwidth;
 int		bmapheight;	// size in mapblocks
-short*		blockmap;	// int for larger maps
+int*		blockmap;
 // offsets in blockmap are from here
-short*		blockmaplump;		
-// DOOM-0370: shorts in the BLOCKMAP lump, so the iterator can bound its walk
+int*		blockmaplump;		
+// DOOM-0370: entries in blockmaplump, so the iterator can bound its walk
 int		blockmapsize;
 // origin of block map
 fixed_t		bmaporgx;
@@ -633,26 +634,71 @@ void P_LoadSideDefs (int lump)
 
 
 //
+// P_BuildBlockMap
+// Makes blockmaplump from the map's lines, for a map with no usable BLOCKMAP
+// lump. Returns its length in entries.
+//
+static int P_BuildBlockMap (void)
+{
+    blockline_t*	bl;
+    blockgrid_t		grid;
+    int*		count;
+    int64_t		size;
+    int			i;
+
+    bl = P_LevelAlloc (numlines, sizeof(*bl), "blockmap lines");
+    for (i=0 ; i<numlines ; i++)
+    {
+	bl[i].x1 = lines[i].v1->x >> FRACBITS;
+	bl[i].y1 = lines[i].v1->y >> FRACBITS;
+	bl[i].x2 = lines[i].v2->x >> FRACBITS;
+	bl[i].y2 = lines[i].v2->y >> FRACBITS;
+    }
+
+    grid = BlockGrid (bl, numlines);
+    count = P_LevelAlloc (grid.width*grid.height, sizeof(*count), "blockmap counts");
+    size = BlockTableSize (bl, numlines, &grid, count);
+    if (size > MAXINT)
+	I_Error ("P_SetupLevel: the map needs too large a blockmap");
+    blockmaplump = P_LevelAlloc ((int)size, sizeof(*blockmaplump), "blockmap");
+    BlockTableFill (bl, numlines, &grid, count, blockmaplump);
+
+    Z_Free (count);
+    Z_Free (bl);
+    printf ("P_LoadBlockMap: built a %dx%d blockmap\n", grid.width, grid.height);
+    return (int)size;
+}
+
+
+//
 // P_LoadBlockMap
 //
 void P_LoadBlockMap (int lump)
 {
-    int		i;
-    int		count;
-	
-    blockmaplump = W_CacheLumpNum (lump,PU_LEVEL);
-    blockmap = blockmaplump+4;
+    int			i;
+    int			count;
+    const short*	data;
+
+    // DOOM-0838: a lump too short for its four-short header, or too long for
+    // its own 16-bit offsets to reach the end of, gives no usable table.
     count = W_LumpLength (lump)/2;
+    if (count < 4 || count > 0x10000)
+	count = P_BuildBlockMap ();
+    else
+    {
+	blockmaplump = P_LevelAlloc (count, sizeof(*blockmaplump), "blockmap");
+	data = W_CacheLumpNum (lump,PU_CACHE);
+	// The header is signed. Offsets and line numbers are not, so those above
+	// 32767 in a big map read right; 0xffff ends a list.
+	for (i=0 ; i<count ; i++)
+	{
+	    const short	value = SHORT(data[i]);
 
-    // The four-short header is read below; a truncated BLOCKMAP lump would
-    // otherwise be read past its end.
-    if (count < 4)
-	I_Error ("P_SetupLevel: BLOCKMAP lump is %d shorts, need at least 4",
-		 count);
+	    blockmaplump[i] = i < 4 || value == -1 ? value : (unsigned short)value;
+	}
+    }
 
-    for (i=0 ; i<count ; i++)
-	blockmaplump[i] = SHORT(blockmaplump[i]);
-
+    blockmap = blockmaplump+4;
     bmaporgx = blockmaplump[0]<<FRACBITS;
     bmaporgy = blockmaplump[1]<<FRACBITS;
     bmapwidth = blockmaplump[2];
@@ -744,8 +790,9 @@ static void P_SetSectorBoxes (void)
 	}
 
 	// set the degenmobj_t to the middle of the bounding box
-	sector->soundorg.x = (bbox[BOXRIGHT]+bbox[BOXLEFT])/2;
-	sector->soundorg.y = (bbox[BOXTOP]+bbox[BOXBOTTOM])/2;
+	// (64-bit: the sum of two coordinates past 16384 does not fit an int)
+	sector->soundorg.x = (fixed_t)(((int64_t)bbox[BOXRIGHT]+bbox[BOXLEFT])/2);
+	sector->soundorg.y = (fixed_t)(((int64_t)bbox[BOXTOP]+bbox[BOXBOTTOM])/2);
 		
 	// adjust bounding box to map blocks
 	block = (bbox[BOXTOP]-bmaporgy+MAXRADIUS)>>MAPBLOCKSHIFT;
@@ -912,15 +959,15 @@ P_SetupLevel
 	
     // Each load reads what an earlier one built: vertexes and sidedefs
     // before linedefs, sectors before sidedefs and the tag lists, linedefs
-    // before segs. REJECT is sized by numsectors, and P_GroupLines needs all
-    // of them plus the blockmap origin.
-    P_LoadBlockMap (lumpnum+ML_BLOCKMAP);
+    // before segs and the blockmap. REJECT is sized by numsectors, and
+    // P_GroupLines needs all of them plus the blockmap origin.
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);
     P_InitTagLists ();
     P_LoadSideDefs (lumpnum+ML_SIDEDEFS);
 
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
+    P_LoadBlockMap (lumpnum+ML_BLOCKMAP);
     P_LoadSubsectors (lumpnum+ML_SSECTORS);
     P_LoadNodes (lumpnum+ML_NODES);
     P_LoadSegs (lumpnum+ML_SEGS);

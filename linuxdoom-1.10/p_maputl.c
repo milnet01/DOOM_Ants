@@ -449,7 +449,7 @@ P_BlockLinesIterator
   boolean(*func)(line_t*) )
 {
     int			offset;
-    unsigned short*	list;
+    int*		list;
     line_t*		ld;
 	
     if (x<0
@@ -462,19 +462,17 @@ P_BlockLinesIterator
     
     offset = y*bmapwidth+x;
 	
-    // Offsets and line numbers are unsigned 16-bit, so those above 32767
-    // in a big PWAD map read right; 0xffff (-1) ends a list.
-    offset = (unsigned short) *(blockmap+offset);
+    offset = *(blockmap+offset);	// -1 ends a list
 
     // DOOM-0370: the offset, and the line indices it leads to, both come from
     // the WAD. Bound the walk by the lump so a crafted offset or a missing -1
     // terminator cannot run past it, and bound each index by lines[] so the
     // validcount write below cannot land outside the array.
-    if (offset >= blockmapsize)
+    if (offset < 0 || offset >= blockmapsize)
 	return true;
 
-    for ( list = (unsigned short*) blockmaplump+offset ;
-	  list < (unsigned short*) blockmaplump+blockmapsize && *list != 0xffff ;
+    for ( list = blockmaplump+offset ;
+	  list < blockmaplump+blockmapsize && *list != -1 ;
 	  list++)
     {
 	if (*list >= numlines)

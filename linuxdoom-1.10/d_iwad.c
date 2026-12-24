@@ -474,13 +474,17 @@ void D_RelaunchWithIwad (const char* iwadpath)
 #endif
 }
 
-// The IWAD, and from it gamemode and gamemission; remembers it for next launch.
+// The IWAD, and from it gamemode and gamemission.
 void D_IdentifyGame (void)
 {
     IdentifyVersion ();
     if (gamemode == commercial)
 	gamemission = D_InferGamemission (wadfiles[0]);	// DOOM-0463
     D_DetectIwads ();       // DOOM-0060: note which games are installed (for the chooser)
+}
+
+void D_RememberGame (void)
+{
     // DOOM-0060: remember the game that just loaded, so the next launch defaults to
     // it instead of the doom2-first auto-detect. wadfiles[0] is the IWAD.
     // DOOM-0483: a test or measurement run leaves the player's choice alone.

@@ -48,9 +48,9 @@ mobjinfo_t	mobjinfo[NUMMOBJTYPES];
 fixed_t		bmaporgx, bmaporgy;
 int		bmapwidth, bmapheight;
 mobj_t**	blocklinks;
-short*		blockmap;
+int*		blockmap;
 int		blockmapsize;
-short*		blockmaplump;
+int*		blockmaplump;
 int		numlines;
 line_t*		lines;
 boolean		playeringame[MAXPLAYERS];
@@ -211,7 +211,7 @@ static sector_t	back_sec;
 static vertex_t	wall_v1;
 static vertex_t	wall_v2;
 static line_t	wall;
-static short	wall_blockmap[3] = { 1, 0, -1 };	// block 0's list: line 0, end
+static int	wall_blockmap[3] = { 1, 0, -1 };	// block 0's list: line 0, end
 
 static void build_wall (wall_e kind)
 {

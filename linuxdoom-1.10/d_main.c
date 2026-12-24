@@ -1416,6 +1416,7 @@ void D_DoomMain (void)
     D_AddCommandLineWads ();
     D_ParseStartParms ();
     D_LoadSettingsAndWads ();
+    D_RememberGame ();
     D_PrintStartupBanner ();
     D_CheckModifiedGame ();
     D_InitSubsystems ();
