@@ -420,6 +420,7 @@ extern "C" void  I_ShutdownGraphicsForVulkan(void);
 extern "C" [[noreturn]] void I_Error(const char* error, ...);
 extern "C" void I_Quit(void);
 extern "C" int M_CheckParm(const char* check);   // m_argv.c — for -rtverify (step 4d)
+extern "C" void M_PinShotSettings(void);          // m_misc.c — for -shotverify
 #ifdef DOOM_DEV
 extern "C" void G_DevShotInfo(const char* pngpath, int w, int h);   // g_devtools.c — DOOM-0501
 #endif
@@ -8511,12 +8512,12 @@ int rb_wet = 1;
 // DOOM-0011: volumetric-fog strength dial (the `;` key; persisted as rt_fog). 0 = off,
 // 1 = Low, 2 = Med, 3 = High. Drives pc.misc6.z on the RT path (modes 4/6, either tier);
 // 0 skips the whole air-march (byte-identical to fog-off, INV-8). Default 2 ("Med"), the
-// user's pick 2026-09-25 (spec Q10); m_misc.c's rt_fog row and the golden pin match it.
+// user's pick 2026-09-25 (spec Q10); m_misc.c's rt_fog row matches it.
 int rb_fog = 2;
 
 // DOOM-0331 L1: bloom strength dial (persisted as rt_bloom; menu row only, no debug
 // key -- see the spec's §9). 0 = Off, 1 = Low, 2 = Medium, 3 = High. Default 2, so the
-// effect ships visible (§3 decision 4) and is pinned in the -shotverify block below.
+// effect ships visible (§3 decision 4); its m_misc.c row is tagged for -shotverify.
 // Read only through CurrentBloomPreset, which clamps it.
 int rb_bloom = 2;
 
@@ -13738,44 +13739,12 @@ static void ReadGpuTimers()
     }
 }
 
-// DOOM-0208: pin a canonical, config-independent RT configuration for the
-// golden-image gate. The shot modes render the normal path, which otherwise
-// inherits ~/.doomrc — so a play-test tweak (a brighter rt_brightness, a
-// stuck-on flashlight, a flipped effect toggle) silently poisons the golden.
-// Force the shipped defaults (m_misc.c default table) so a capture is
-// reproducible regardless of the user's live config, on both -shotverify
-// (bless) and -shotcompare (compare). A new setting that changes the traced
-// image gets a line here, at its m_misc.c default.
-static void PinShotVerifySettings()
-{
-    rb_rtdebug = 6; rb_rtdebug_menu = 0; rb_profile = 0;
-    rb_upscaler = 1; rb_renderscale = 50; rb_exposure = 10; rb_sharpness = 0;
-    rb_drs = 0;   // DOOM-0596: a golden frame is drawn at a fixed size
-    rb_detile = 2; rb_filth = 1; rb_wet = 1;
-    // DOOM-0331 INV-7: bloom ships on by default (§3 decision 4), so an
-    // unpinned dial would let ~/.doomrc back into the golden -- the same
-    // leak the rt_fog note below records. Pin it to the m_misc.c default.
-    rb_bloom = 2;
-    rb_flashlight = 0;
-    // DOOM-0011 shipped rt_fog (m_misc.c default 2) AFTER this pin was
-    // written; fog drives the volumetric march, so leaving it unpinned
-    // let the user's ~/.doomrc fog level back into the golden -- the
-    // exact leak this block exists to close. NOTE: the current golden
-    // predates fog, so re-blessing is still owed (tracked on DOOM-0202).
-    rb_fog = 2;
-    // DOOM-0548: the Shine and Surface Detail rows feed misc7, so pin them too.
-    rb_specular = 1; rb_surface_detail = 1;
-    // DOOM-0491: gamma runs on the swapchain image, after finalImage is copied, so
-    // this pin does not change the capture, only what the window shows.
-    usegamma = 0;
-}
-
 // DOOM-0202: -shotverify arm + warmup counter, called every present. Decide — before this
 // frame records — whether it captures: armed AND the RT view is active AND the denoiser has had
 // kShotWarmup rendered frames to settle on the static spawn view. The copy is recorded
 // inside RecordRtTrace; the PNG write + exit happen after present (FinishShotVerify).
 // Two side effects beyond the flag. The first call reads the command line and, for a shot run,
-// overwrites the user's settings (PinShotVerifySettings). And a watchdog exits the process
+// overwrites the user's settings (M_PinShotSettings). And a watchdog exits the process
 // if the RT view never becomes ready (launched in Solid, or no level warped in),
 // so a misconfigured run ends instead of spinning forever.
 static void ArmShotVerify(bool rtActive)
@@ -13784,7 +13753,7 @@ static void ArmShotVerify(bool rtActive)
     {
         rb_shotverify = (M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")) ? 1 : 0;
         if (rb_shotverify == 1)
-            PinShotVerifySettings();
+            M_PinShotSettings();
     }
     g.shotCapture = false;
     if (rb_shotverify == 1)

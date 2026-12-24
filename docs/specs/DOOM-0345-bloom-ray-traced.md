@@ -1093,8 +1093,7 @@ hides is at most one fp16 rounding step wide.
 - **The `-shotcompare` golden image — a re-bless is owed, and it is not this
   feature's to grant.** The golden is captured in the RT view, so this spec moves
   it further than DOOM-0331 does. This adds to an existing debt rather than
-  creating one: the pin block's own comment records that a re-bless is already
-  owed for `rt_fog`. R3 records that it is owed and leaves the decision to
+  creating one: a re-bless is already owed for `rt_fog`. R3 records that it is owed and leaves the decision to
   DOOM-0202, which owns the golden.
 - `docs/specs/DOOM-0011-fix-ledger.md` — no change, but read row 9.4 before doing
   R3: it is the record of this project getting a profiler widening wrong, and §5's

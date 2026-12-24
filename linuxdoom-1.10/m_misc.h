@@ -58,6 +58,9 @@ void M_ScreenShot (void);
 void M_LoadDefaults (void);
 
 void M_SaveDefaults (void);
+
+// Set every setting that changes a golden image to its pinned value.
+void M_PinShotSettings (void);
 // True for a run that must not write the config on exit: a test run whose
 // settings are pinned for the test, not chosen by the player (-bootsmoke, -shotverify, -shotcompare).
 extern boolean	M_NoSaveDefaults;
