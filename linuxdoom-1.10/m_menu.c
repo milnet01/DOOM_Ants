@@ -68,6 +68,8 @@ rcsid[] __attribute__((used)) = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp 
 #include "st_stuff.h"    // ST_Y: 320x200 status-bar top, the classic HUD-safe bound (DOOM-0206 L6)
 #include "ui_map.h"      // UI x to display x through the widescreen offset (DOOM-0676)
 #include "menu_text.h"   // the crisp menu's draw queue (rb_text_*, rb_menu_*, rb_display_*)
+#include "menu_layout.h" // where the Options menu's rows and banner start
+#include "weapon_wheel.h" // DOOM-0804: the controller's weapon wheel
 #include "menu_slider.h" // MenuSliderFill: a slider's filled width
 
 
@@ -202,7 +204,7 @@ menu_t  MainDef =
 // F5 keybind still calls it, so the handler + detailLevel var/config stay, only
 // the row is gone). The FPS row is de-duplicated: it lived here AND in the Video
 // menu -- it now lives only in the Video menu (3D tiers) and the Classic-only
-// RendererDef (see rm_fps), so Options no longer carries it. The "Video" row
+// ClassicVideoDef (see rm_fps), so Options no longer carries it. The "Video" row
 // stays -- it is the sole entry into the render menu (M_RendererMenu).
 enum
 {
@@ -246,7 +248,7 @@ menu_t  OptionsDef =
     &MainDef,
     OptionsMenu,
     M_DrawOptions,
-    60,37,
+    60,OPTIONS_ROWS_Y,
     0
 };
 
@@ -593,8 +595,11 @@ void M_DrawOptions(void)
 {
     int i;
 
-    // Title banner kept as art (INV-7 exempt).
-    V_DrawPatchDirect (108,15,0,W_CacheLumpName("M_OPTTTL",PU_CACHE));
+    // Title banner kept as art (INV-7 exempt). OptionsDef.y is the slid-up one here.
+    const int bannerY = MenuBannerY(OptionsDef.y);
+
+    if (bannerY >= 0)
+	V_DrawPatchDirect (108,bannerY,0,W_CacheLumpName("M_OPTTTL",PU_CACHE));
 
     // Uniform hu_font row labels (INV-7) -- one size for every Options row.
     // Bounded by numitems, not opt_end, so the DOOM-0294 Developer row draws
@@ -609,10 +614,10 @@ void M_DrawOptions(void)
 		(char *)M_MessagesName());
 
     // DOOM-0206 (L3): the "Video" row (label from optionsLabels[renderer]) opens
-    // the crisp VideoDef in the 3D tiers, the classic RendererDef in Classic
+    // the crisp VideoDef in the 3D tiers, ClassicVideoDef in Classic
     // (M_RendererMenu branches on rendermode). The value shows the active tier.
     // (v2 §4.6: the FPS row that used to sit here was removed -- it now lives in
-    // the Video menu / RendererDef only.)
+    // the Video menu / ClassicVideoDef only.)
     M_WriteText(OptionsDef.x + 88,OptionsDef.y+LINEHEIGHT*renderer,
 		(char *)RB_ModeMenuName(rendermode));
 
@@ -723,7 +728,7 @@ float crispScale = CRISP_SCALE;
 // 3D tier (M_MenuIsCrisp == membership). Everything else — the bespoke fullscreen
 // help screens (ReadDef1/2), the DOOM 1-vs-2 chooser (GameSelectDef), and (for now)
 // Load/Save with their editable slots — falls through to the classic bitmap path,
-// exactly as under Classic. RendererDef is only ever current under Classic
+// exactly as under Classic. ClassicVideoDef is only ever current under Classic
 // (M_RendererMenu routes 3D -> VideoDef); DOOM-0211 lists it so Classic draws it
 // crisp once the SDL presenter has its font.
 static const crispmenu_t crispMenus[] =
@@ -738,7 +743,7 @@ static const crispmenu_t crispMenus[] =
     { &SoundDef,   "SOUND VOLUME",   soundLabels,   M_SoundCrispValue },
     { &VideoDef,   "VIDEO",          videoLabels,   M_VideoCrispValue,
       M_VideoSyncRows, M_VideoRowHidden },
-    { &RendererDef, "VIDEO",         rendererLabels, M_RendererCrispValue }
+    { &ClassicVideoDef, "VIDEO",         rendererLabels, M_RendererCrispValue }
 #ifdef DOOM_DEV
     , { &DeveloperDef, "DEVELOPER",  developerLabels, M_DevCrispValue }
 #endif
@@ -801,6 +806,37 @@ static int M_CrispShownRows(const crispmenu_t* d, int nItems, int* vis, int* sel
     return nVis;
 }
 
+// Place a value menu's two columns so that no label runs into its value or slider,
+// shrinking the menu's text on a picture too narrow for them at full size.
+static void M_CrispValueColumns(const crispmenu_t* d, int nItems, crisplayout_t* lay)
+{
+    int textW = 0, barRowW = 0, j;
+
+    for (j = 0 ; j < nItems ; j++)
+    {
+	crispval_t cv;
+	int w = rb_text_width(d->labels[j], crispScale);
+
+	cv.str = ""; cv.slider = 0; cv.num = 0; cv.den = 1; cv.centered = 0; cv.valcol = 0;
+	if (d->menu->menuitems[j].status != -1)		// a heading or hidden row has no value
+	    d->valueFn(j, &cv);
+	if (cv.slider)
+	{
+	    if (w > barRowW) barRowW = w;
+	    continue;
+	}
+	if (cv.centered)
+	    continue;
+	if (cv.str && cv.str[0])
+	    w += rb_text_width(cv.str, crispScale);
+	if (w > textW) textW = w;
+    }
+
+    crispScale *= MenuValueColumns(lay->dispW, textW, barRowW, MenuColumnGap(lay->rowH),
+				   MenuColumnMargin(lay->rowH), &lay->colX, &lay->valRightX);
+    lay->rowH = rb_text_line_height(crispScale);
+}
+
 // Fill in lay's columns and row positions from its dispW and rowH.
 static void M_CrispPlaceRows(const crispmenu_t* d, int nItems, crisplayout_t* lay)
 {
@@ -813,6 +849,9 @@ static void M_CrispPlaceRows(const crispmenu_t* d, int nItems, crisplayout_t* la
 
     lay->colX      = lay->dispW / 4;               // label column of a value menu
     lay->valRightX = lay->dispW - lay->dispW / 4;  // right-aligned value column
+    // A menu with a width() lays its own columns out in its frame().
+    if (!labelOnly && !d->width)
+	M_CrispValueColumns(d, nItems, lay);
     lay->rowsTopY  = lay->rowH * 3;                // the title, then one blank row
     if (labelOnly)
     {
@@ -1273,8 +1312,9 @@ void M_WriteTextScaled(int x, int y, char* string, int scale)
 //
 // An input event as the menu key it stands for, or -1. The pad's stick and the
 // mouse step like the arrow keys, each held back by its own repeat delay; pad
-// and mouse buttons select and go back. Call it once per event: it keeps the
-// repeat delays, the pad's buttons and the mouse's motion between calls.
+// and mouse buttons select and go back, once per press. Call it once per event:
+// it keeps the repeat delays, the buttons held and the mouse's motion between
+// calls.
 //
 static int M_EventToKey(event_t* ev)
 {
@@ -1337,49 +1377,54 @@ static int M_EventToKey(event_t* ev)
     }
     else
     {
-	if (ev->type == ev_mouse && mousewait < I_GetTime())
+	if (ev->type == ev_mouse)
 	{
-	    // mousey/mousex sum the motion; lasty/lastx hold the sum the next step
-	    // is measured from. A step moves both on together, which drops any
-	    // motion past the step instead of counting it toward the next one.
-	    mousey += ev->data3;
-	    if (mousey < lasty-30)
+	    // Every ev_mouse carries the button state. Read outside the mousewait
+	    // gate, so a press just after a step is not lost.
+	    int	pressed = CTL_MousePresses (ev->data1);
+
+	    if (mousewait < I_GetTime())
 	    {
-		ch = KEY_DOWNARROW;
-		mousewait = I_GetTime() + 5;
-		mousey = lasty -= 30;
+		// mousey/mousex sum the motion; lasty/lastx hold the sum the next step
+		// is measured from. A step moves both on together, which drops any
+		// motion past the step instead of counting it toward the next one.
+		mousey += ev->data3;
+		if (mousey < lasty-30)
+		{
+		    ch = KEY_DOWNARROW;
+		    mousewait = I_GetTime() + 5;
+		    mousey = lasty -= 30;
+		}
+		else if (mousey > lasty+30)
+		{
+		    ch = KEY_UPARROW;
+		    mousewait = I_GetTime() + 5;
+		    mousey = lasty += 30;
+		}
+
+		mousex += ev->data2;
+		if (mousex < lastx-30)
+		{
+		    ch = KEY_LEFTARROW;
+		    mousewait = I_GetTime() + 5;
+		    mousex = lastx -= 30;
+		}
+		else if (mousex > lastx+30)
+		{
+		    ch = KEY_RIGHTARROW;
+		    mousewait = I_GetTime() + 5;
+		    mousex = lastx += 30;
+		}
 	    }
-	    else if (mousey > lasty+30)
-	    {
-		ch = KEY_UPARROW;
-		mousewait = I_GetTime() + 5;
-		mousey = lasty += 30;
-	    }
-		
-	    mousex += ev->data2;
-	    if (mousex < lastx-30)
-	    {
-		ch = KEY_LEFTARROW;
-		mousewait = I_GetTime() + 5;
-		mousex = lastx -= 30;
-	    }
-	    else if (mousex > lastx+30)
-	    {
-		ch = KEY_RIGHTARROW;
-		mousewait = I_GetTime() + 5;
-		mousex = lastx += 30;
-	    }
-		
-	    // Every ev_mouse carries the button state, so a held button acts again
-	    // once mousewait runs out, unlike the pad's. i_video.c posts ev_mouse
-	    // only on motion or a button change, so one held still does not repeat.
-	    if (ev->data1&1)
+
+	    // A click also holds the steps back, so the hand's jerk does not move
+	    // the cursor.
+	    if (pressed&1)
 	    {
 		ch = KEY_ENTER;
 		mousewait = I_GetTime() + 15;
 	    }
-			
-	    if (ev->data1&2)
+	    if (pressed&2)
 	    {
 		ch = KEY_BACKSPACE;
 		mousewait = I_GetTime() + 15;
@@ -1865,6 +1910,66 @@ static void M_DrawClassicMenu(void)
 }
 
 //
+// DOOM-0804: the weapon wheel's pictures, one sheet (weapon_wheel.h) built from the
+// WAD's pickups; the fist and pistol have none, so theirs are the first-person ones.
+// Both presenters upload it. NULL when there is no memory for it.
+const unsigned char* M_WheelSheetRGBA(int* out_w, int* out_h)
+{
+    static const char* const lumps[NUMWEAPONS] =
+    {
+	"PUNGA0", "PISGA0", "SHOTA0", "MGUNA0", "LAUNA0",
+	"PLASA0", "BFUGA0", "CSAWA0", "SGN2A0"
+    };
+    static unsigned char* sheet;
+
+    if (!sheet)
+    {
+	sheet = (unsigned char*)calloc((size_t)WW_SHEET_W * WW_SHEET_H, 4);
+	if (!sheet)
+	    return NULL;
+	for (int i = 0; i < NUMWEAPONS; i++)
+	{
+	    int			w = 0, h = 0;
+	    unsigned char*	pic = M_DecodePatchRGBA(lumps[i], 100, &w, &h);
+
+	    WW_SheetAdd(sheet, i, pic, w, h);
+	    free(pic);
+	}
+    }
+    *out_w = WW_SHEET_W; *out_h = WW_SHEET_H;
+    return sheet;
+}
+
+
+// DOOM-0804: queue the weapon wheel while it is open.
+static void M_DrawWeaponWheel(void)
+{
+    ww_view_t	view;
+    int		forced = 0;	// -devwheel's place + 1 (1: nothing pointed); 0: not asked for
+
+#ifdef DOOM_DEV
+    // -devwheel N draws it with place N pointed at (0: none), with no pad, for captures.
+    const int	p = M_CheckParm("-devwheel");
+
+    if (p && p < myargc - 1 && gamestate == GS_LEVEL)
+    {
+	forced = atoi(myargv[p + 1]) + 1;
+	if (forced < 1 || forced > WW_PLACES + 1)
+	    forced = 1;
+    }
+#endif
+    if ((!WW_Open() && !forced) || !mt_font_ready())
+	return;
+    G_WheelView(&view);
+    rb_text_begin();
+    rb_menu_text_active = 1;
+    if (forced)
+	WW_DrawPointed(&view, forced - 2);
+    else
+	WW_Draw(&view);
+}
+
+
 // M_Drawer
 // Called after the view has been rendered,
 // but before it has been blitted.
@@ -1887,7 +1992,10 @@ void M_Drawer (void)
     }
 
     if (!menuactive)
+    {
+	M_DrawWeaponWheel();
 	return;
+    }
 
     // DOOM-0206 (v2 §4.6): a crisp menu (any tier; M_MenuIsCrisp) draws itself in display pixels --
     // dim, title, rows, values, sliders AND skull -- via M_DrawCrispMenu, which doesn't align

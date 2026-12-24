@@ -69,7 +69,7 @@ Current allocation (verify against `pathtrace.comp` before relying on it):
 | `misc` | mode | width | height | numWall (flat-id offset) |
 | `misc2` | emitter count | probe count | muzzle-flash strobe (float bits; 0 = not firing) | flashlight on/off |
 | `misc3` | sample-seed base | spp this dispatch | estimator (0 = power-NEE, 1 = brute-force) | SVGF frame parity (`r_vulkan.cpp` `RecordRtTrace`; indexes the G-buffer ping-pong in `pathtrace.comp`) |
-| `misc4` | sprite material base (numWall+numFlat) | omniStart | numSectors (DOOM-0119 REJECT cull, 0 = off) | sky wall-tex bindless id (0xFFFFFFFF = procedural sky) |
+| `misc4` | sprite material base (numWall+numFlat) | omniStart | REJECT matrix dimension, `g.rejectSectors` (DOOM-0119 cull, 0 = off) | sky wall-tex bindless id (0xFFFFFFFF = procedural sky) |
 | `misc5` | world-grime overlay bindless id | de-tile quality (0 off / 1 2-tap / 2 4-tap) | dirt-colour texture bindless id | filth master toggle |
 | `misc6` | ripple/wisp time (float bits, seconds) — **shared**: DOOM-0183 liquid ripples *and* DOOM-0011 fog-wisp drift, so it must stay written unconditionally | bit 0 wet toggle (`rb_wet`); bit 1 room light off (`RoomLightOff`, DOOM-0642); bit 2 surface glow off (`GlowOff`) | fog strength `rb_fog` 0..3 (DOOM-0011) | hell-haze density (float bits; DOOM-0011, reserved 0 until L4) |
 | `misc7` | surface detail (DOOM-0273; 1 on, 0 off or no maps made) | specular on/off (DOOM-0103, `SpecularLane`) | surface-map base in `materialTex[]` (`RB_MaterialCount()`) | HD mip bias, float bits: log2(display / render height) (DOOM-0598) |
@@ -86,8 +86,9 @@ is why `misc7` starts at byte 240.
 
 `misc5`/`misc6` are the DOOM-0179/0181/0183/0011 lanes; the earlier lanes are
 DOOM-0009/0100 foundations; `misc7` is DOOM-0273's. **`misc6` is full and so are both pad
-words** — DOOM-0300 spent the second one. `misc7` brought the range to 256 B, the
-documented device limit, so no lane can be appended and no slot is free.
+words** — DOOM-0300 spent the second one. `misc7` brought the range to 256 B, all
+that `DeviceHasRT` asks a device for (Vulkan promises 128), so no lane can be appended and
+no slot is free.
 
 ## RT correctness gate
 

@@ -81,19 +81,17 @@ Three pieces, each small and reusing existing machinery.
 directory and candidate names `IdentifyVersion()` already uses (the `access()`
 sequence at d_main.c:767–818, candidate paths built at d_main.c:673–690) and
 records **one representative path per family**, independently of which one got
-loaded. When several WADs of a family coexist, the **first** by this fixed
-preference order wins (the order is part of the [unit-test acceptance](#verification)):
-- **DOOM 1** family — preference `doomu.wad` → `doom.wad` → `doom1.wad`
-  (retail → registered → shareware — best/most-complete version first; retail's
-  episode 4 "Thy Flesh Consumed" is a superset. This matches `IdentifyVersion`'s own
-  `access()` order, which checks `doomu` before `doom`, d_main.c:799–811).
-- **DOOM 2** family — preference `doom2.wad` → `doom2f.wad` → `plutonia.wad` →
-  `tnt.wad` (English retail commercial first; `doom2f` is the French `doom2` — note
-  this deliberately diverges from `IdentifyVersion`'s raw order, which checks
-  `doom2f` first).
-- **Amended 2026-10-22 (DOOM-0494):** each family ends with Freedoom —
-  `freedoom1.wad` last in DOOM 1, `freedoom2.wad` last in DOOM 2 — so id's own
-  data wins when both are present.
+loaded. When several WADs of a family coexist, the **first** in
+`IWAD_CANDIDATES` (iwad_detect.h) wins. It is the one list of IWAD names, and
+`IdentifyVersion` searches it in the same order (DOOM-0745):
+- **DOOM 1** family — `doomu.wad` → `doom.wad` → `doom1.wad` (retail →
+  registered → shareware; retail's episode 4 "Thy Flesh Consumed" is a
+  superset) → `freedoom1.wad`.
+- **DOOM 2** family — `doom2.wad` → `doom2f.wad` → `plutonia.wad` →
+  `tnt.wad` → `freedoom2.wad`. The English game comes first, so with it
+  and French `doom2f.wad` both present the game loads and offers the English one.
+
+Freedoom is last in each family, so id's own data wins when both are present.
 
 The per-candidate classification is a **pure helper** `D_IwadFamily(const char*
 filename)` → {DOOM 1, DOOM 2, none} that `D_DetectIwads()` applies to each candidate;
@@ -278,11 +276,10 @@ Each backed by a read of current source (house rule 13):
   auto-detect.** d_main.c:702–724 (`commercial`/`shareware`/`retail`/`registered`
   by substring; `D_AddFile(iwad); return;`).
 - **Auto-detect order and candidate paths.** Candidate paths built at
-  d_main.c:673–690; the `access()` check order at d_main.c:767–818 — `doom2f`,
-  `doom2`, `plutonia`, `tnt`, `doomu`, `doom`, `doom1`, searched under `$DOOMWADDIR`
+  d_main.c:673–690; the `access()` check order at d_main.c:767–818 — `doom2`,
+  `doom2f`, `plutonia`, `tnt`, `doomu`, `doom`, `doom1`, searched under `$DOOMWADDIR`
   (default `.`). This is the exact candidate set `D_DetectIwads()` reuses (with the
-  family preference order defined in [Approach §1](#approach), which is *not* the
-  raw `access()` order — the picker prefers English `doom2` over French `doom2f`).
+  order within each family given in [Approach §1](#approach)).
 - **The config path is shared across games.** d_main.c:699 sets
   `basedefault = "$HOME/.doomrc"` unconditionally, before the `-iwad` branch — so a
   relaunch preserves settings.
@@ -430,3 +427,4 @@ a list of prior findings; entries are count-summaries so a re-read stays indepen
 - **impl (2026-12-03, DOOM-0674)** — not a review; no reviewer dispatched. The POSIX relaunch now also closes the frame ledger and leaves the net game before `execv`, and i_net.c opens its sockets close-on-exec; Step 3 and the flow sketch say so. Checked by bounds_wiring_test's DOOM-0674 block, seen red before the fix.
 - **impl (2026-12-19, DOOM-0764)** — not a review; no reviewer dispatched. Dropped the out-of-scope bullet on French `doom2f.wad` across a switch: `D_SetLanguageFromIwad` now sets the language on the `-iwad`, remembered-game and auto-detect paths alike. Checked by iwad_language_test, seen red before the fix.
 - **impl (2026-12-22, DOOM-0779)** — not a review; no reviewer dispatched. Decision A2, Approach §3, Components and the test steps now put "Game Select" in the main menu, as `M_AddGameSelectRow` builds it. Read against `MainMenu[]`, `M_Init` and m_menu_game.c.
+- **impl (2026-12-23, DOOM-0745)** — not a review; no reviewer dispatched. The picker and IdentifyVersion now share one list and order, English `doom2.wad` before `doom2f.wad`. Checked by iwad_pick_test over every combination of the names.

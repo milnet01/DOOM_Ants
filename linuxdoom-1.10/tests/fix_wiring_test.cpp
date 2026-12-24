@@ -449,7 +449,8 @@ static void doom_0377()
     }
     // DOOM-0653 moved the draw itself into neePickStatic: its global draw scales u
     // by cdfMax and divides the slot-13 pdf by it.
-    if (get_body("pt_common.glsl", ptc, "neePickStatic", &b))
+    const std::string lp = scrape_strip_code(slurp("shaders/formulas/light_pick.glsl"));
+    if (get_body("light_pick.glsl", lp, "neePickStatic", &b))
     {
         const std::string compact = nows(b);
         bool uDraw = false, pdfDiv = false;
@@ -466,7 +467,7 @@ static void doom_0377()
         check(pdfDiv, "DOOM-0377: the pdf read from slot 13u is divided by cdfMax");
     }
     else
-        check(false, "DOOM-0377: pt_common.glsl still defines neePickStatic");
+        check(false, "DOOM-0377: light_pick.glsl still defines neePickStatic");
 }
 
 // ---- DOOM-0378: the packed view depth (DIRECT alpha) tells sprites, the weapon
@@ -706,6 +707,70 @@ static void doom_0229()
     }
 }
 
+// ---- DOOM-0806: the cap path bakes the fog lights in slices. A mover that never
+// settles re-arms every tic, so that bake must hold the map state it began with and
+// must not be dropped for the movement.
+static void doom_0806()
+{
+    const std::string vk = scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp");
+    std::string b;
+    if (get_body("r_vulkan.cpp", vk, "RecordSeepRefresh", &b))
+    {
+        const std::string c = nows(b);
+        check(c.find("StartFogLightBake(dt,true);") != std::string::npos,
+              "DOOM-0806: the cap path starts a sliced bake that holds the map state");
+        check(c.find("BuildFogLightGrid();") == std::string::npos,
+              "DOOM-0806: no whole bake runs inside a played frame");
+    }
+    if (get_body("r_vulkan.cpp", vk, "ServiceFogLightBake", &b))
+        check(nows(b).find("g.fogTimer.armed&&!s_fogBake.held") != std::string::npos,
+              "DOOM-0806: a moving plane does not drop a held bake");
+}
+
+// ---- DOOM-0842: a map's bounce light is baked from its own lamps. Baked before Ultra's
+// lamp models loaded, it used the last level's, or none on the first. Past the emitter
+// buffer's room, the frame and the bake each choose which lights to keep.
+static void doom_0842()
+{
+    // BuildProbes ends in the bake. The empty map's own BuildProbes call bakes nothing, so
+    // the level's is the last one.
+    std::string b;
+    if (body_nows("r_vulkan.cpp", "RB_Vulkan_BuildLevel", &b))
+    {
+        const size_t art = b.find("EnsureHdMaterials();"), bake = b.rfind("BuildProbes();");
+        check(art != std::string::npos && bake != std::string::npos && art < bake,
+              "DOOM-0842: the level's HD art and models load before its light bake");
+    }
+    body_has("r_vulkan.cpp", "RB_Vulkan_TierChanged",
+             "if(g.levelMesh&&(RB_WallReliefLoaded()||RB_Vulkan_HdArtFound()))",
+             "DOOM-0842: a switch to or from Ultra bakes the light again");
+    in_order("r_vulkan.cpp", "BuildDynamicEmitters", "nee_keep_nearest(", "FinalizeEmitters(&emit",
+             "DOOM-0842: a frame with too many sprite lights keeps the nearest");
+    in_order("r_vulkan.cpp", "RunGiBake", "nee_keep_strongest(", "FinalizeEmitters(&thingEmit",
+             "DOOM-0842: a bake with too many lights keeps the strongest");
+    if (body_nows("r_mesh.c", "RB_BuildBakeLights", &b))
+        check(b.find("returnn;") != std::string::npos && b.find("returnn;") == b.rfind("returnn;"),
+              "DOOM-0842: the bake is told how many light vertices the level needs");
+}
+
+// ---- DOOM-0746: wall and flat lights and sprite lights are accepted by one rule. The
+// static test let an infinite weight in.
+static void doom_0746()
+{
+    body_has("r_vulkan.cpp", "StaticTriLe", "returnnee_weight_ok(*w)?le:nullptr;",
+             "DOOM-0746: a wall or flat light passes the shared weight rule");
+    body_has("r_vulkan.cpp", "AppendSpriteEmitter", "if(!nee_weight_ok(w))returnfalse;",
+             "DOOM-0746: a sprite or model light passes the shared weight rule");
+}
+
+// ---- DOOM-0558: the message about HD materials dropped for memory names the ceiling
+// they were held to, which is the budget less the overlays' share.
+static void doom_0558()
+{
+    body_has("r_vulkan.cpp", "LoadHdMaterials", "wanted-nLoaded,ceilingMB,kHdBudgetMB);",
+             "DOOM-0558: the over-budget message names the ceiling applied");
+}
+
 int main()
 {
     doom_0479();
@@ -724,6 +789,10 @@ int main()
     doom_0142();
     doom_0364();
     doom_0229();
+    doom_0806();
+    doom_0842();
+    doom_0746();
+    doom_0558();
 
     return check_summary("fix_wiring");
 }

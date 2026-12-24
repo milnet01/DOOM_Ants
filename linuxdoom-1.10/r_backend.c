@@ -525,8 +525,8 @@ void RB_Init(void)
     // DOOM-0380: to the BEST available tier (INV-3), not straight to Classic --
     // that sent a Vulkan-capable but non-RT machine asking for Ultra all the way
     // back to the software renderer with Solid sitting unused.
-    if (!RB_ModeAvailable(rendermode))
-        rendermode = RB_BestAvailableAtOrBelow(rendermode);
+    if (!RB_ModeAvailable((rendermode_t)rendermode))
+        rendermode = RB_BestAvailableAtOrBelow((rendermode_t)rendermode);
 
     // Sanitise the persisted Ultra path-tracer view (DOOM-0116): the `~` cycle
     // only ever yields a GfxRtViewIsValid view (5 is the headless verify path), so a
@@ -541,8 +541,13 @@ void RB_Init(void)
     // so a fresh config starts on the smooth raster path.
     RB_ApplyTierRt();
 
+    active = &backends[rendermode];
+    if (active->Init)
+        active->Init();
+
     // DOOM-0747: the headless ray-traced checks wait for a 3D present, which
     // Classic never makes, so they would spin forever. Say so and stop instead.
+    // Asked after Init, which falls back to Classic when no device can present.
     if (rendermode == RB_CLASSIC &&
         (M_CheckParm("-rtverify") || M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")))
     {
@@ -550,10 +555,6 @@ void RB_Init(void)
                         "(renderer 1 or 2 in the config); this run is set to Classic.\n");
         exit(2);
     }
-
-    active = &backends[rendermode];
-    if (active->Init)
-        active->Init();
 
     // If a map was already loaded before we got here (the -warp autostart path
     // runs P_SetupLevel before D_DoomLoop inits the back-end), build its scene
@@ -617,7 +618,7 @@ void RB_SetMode(rendermode_t mode)
 
 rendermode_t RB_RequestedMode(void)
 {
-    return rb_pendingMode != RB_NUMMODES ? rb_pendingMode : rendermode;
+    return rb_pendingMode != RB_NUMMODES ? rb_pendingMode : (rendermode_t)rendermode;
 }
 
 boolean RB_ApplyPendingMode(void)

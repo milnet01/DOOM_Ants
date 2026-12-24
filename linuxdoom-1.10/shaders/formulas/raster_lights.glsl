@@ -12,7 +12,12 @@
 // RASTER_LIGHT_FLOATS there documents the layout: 32-bit words holding a header (RG_*
 // below), each cell's list of every light that reaches it, and the lights,
 // RASTER_LIGHT_FLOATS words each.
+// tests/light_glsl_test.cpp compiles this file as C++: it declares LightsRO itself and
+// makes RL_OUT a reference.
+#ifndef GLSL_AS_CPP
+#define RL_OUT(T) out T
 layout(buffer_reference, scalar) readonly buffer LightsRO { uint u[]; };
+#endif
 // Header words. MUST match r_vulkan.cpp's RG_* enum.
 const uint RG_ORIGIN_X = 0u, RG_ORIGIN_Y = 1u, RG_INV_CELL = 2u, RG_W = 3u, RG_H = 4u,
            RG_IDX = 5u, RG_STATIC_LIGHTS = 6u, RG_CELLS = 7u, RG_DYN_LIGHTS = 8u,
@@ -82,7 +87,7 @@ RasterCell rasterCellAt(LightsRO L, vec2 p)
 // the light, lit its colour times its falloff (no facing term), and reach and pool what the
 // caller sorts it by: reach > 0 a pickup's own pool, < 0 a lamp, 0 neither.
 bool rasterLightAt(LightsRO L, RasterCell c, uint k, vec3 pos, vec2 wallP,
-                   out vec3 dir, out vec3 lit, out float reach, out float pool)
+                   RL_OUT(vec3) dir, RL_OUT(vec3) lit, RL_OUT(float) reach, RL_OUT(float) pool)
 {
     dir = vec3(0.0); lit = vec3(0.0); reach = 0.0; pool = 0.0;
     bool  st = k < c.ns;

@@ -32,6 +32,14 @@ static inline int NetRecvNoPacketWinsock (int err)
 	|| err == NET_WSAECONNRESET;
 }
 
+// Windows: whether that failure used up something queued, so that more may be
+// waiting behind it. Only an empty queue ends a read pass.
+static inline int NetRecvSkippedWinsock (int err)
+{
+    return err == NET_WSAEMSGSIZE
+	|| err == NET_WSAECONNRESET;
+}
+
 // POSIX: `err` is errno. EAGAIN and EWOULDBLOCK may differ; either means empty.
 static inline int NetRecvNoPacketPosix (int err)
 {

@@ -44,7 +44,7 @@ int		consoleplayer;
 boolean		deathmatch;
 mapthing_t	deathmatchstarts[MAX_DM_STARTS];
 mapthing_t*	deathmatch_p;
-boolean		demoplayback, demorecording;
+boolean		demoplayback, demorecording, netkeeps1997;
 fixed_t		finesine[5*FINEANGLES/4];
 fixed_t*	finecosine = &finesine[FINEANGLES/4];
 skill_t		gameskill;
@@ -69,6 +69,7 @@ fixed_t P_AproxDistance (fixed_t, fixed_t) { return 0; }
 boolean P_CheckPosition (mobj_t*, fixed_t, fixed_t) { return true; }
 int P_Random (void) { return 0; }
 void P_RemoveThinker (thinker_t*) {}
+void P_SweepRemovedMobj (void) {}
 void P_SetThingPosition (mobj_t*) {}
 void P_SetupPsprites (player_t*) {}
 void P_SlideMove (mobj_t*) {}

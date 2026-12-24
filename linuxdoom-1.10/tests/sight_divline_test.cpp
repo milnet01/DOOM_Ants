@@ -16,7 +16,7 @@
 #pragma GCC diagnostic pop
 
 // ---- Stubs for what p_sight.c links against ----
-boolean		demoplayback, demorecording;
+boolean		demoplayback, demorecording, netkeeps1997;
 int		validcount;
 int		numnodes;
 node_t*		nodes;

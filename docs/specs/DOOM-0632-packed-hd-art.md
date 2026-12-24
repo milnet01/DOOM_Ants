@@ -129,7 +129,8 @@ slashes: `heroes/…/x_alb.png`, `models/SOUL_alb.png`, `overlays/grunge.png`.
 | `pad` | 3 bytes | 0 |
 
 A level's unpacked size is never stored. The reader computes it from `format`, `width`, `height`
-and the level number, and a `codec` 0 record whose `storedBytes` differs is refused.
+and the level number. A `codec` 0 record whose `storedBytes` differs is refused, and so is a
+compressed record whose `storedBytes` exceeds LZ4's compress bound for it.
 
 **Each level is addressed on its own, and the reader assumes nothing about where levels sit in
 the data.** That is the hook DOOM-0628 needs: it can read every picture's small levels first, and
@@ -320,7 +321,8 @@ The three limits are design targets, not measurements.
   are wrong: bad magic, unknown version, `fileBytes` unequal to the real length, tables or names
   past the end, an entry with zero or over-`kHdMaxEdge` size, an unknown format, a level count
   that is not the full chain, a `firstMip` run past the mip table, a level whose bytes fall
-  outside the data or overlap the tables, a `codec` 0 level of the wrong length, names out of
+  outside the data or overlap the tables, a `codec` 0 level of the wrong length, a compressed level
+  longer than the compressor's bound for it, names out of
   order. Broken by any size taken from the file and used before it is checked. *Test:*
   `tests/hd_pack_test.cpp` builds one valid pack and one mutation per case; each must be refused
   and the valid one accepted. Run once under the address sanitiser by hand; `make test` builds without it.

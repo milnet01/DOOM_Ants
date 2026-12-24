@@ -27,6 +27,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_net.c,v 1.3 1997/02/03
 
 
 #include <stddef.h>		// offsetof
+#include "m_argv.h"
 #include "m_menu.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -78,6 +79,8 @@ int		nodeforplayer[MAXPLAYERS];
 // so must never hold -1. net_bounds.h's NetNodeSpeaksFor holds the rule.
 static int	boundplayer[MAXNETNODES];
 static int	boundnode[MAXPLAYERS];
+
+boolean		netkeeps1997;
 
 int             maketic;
 int		skiptics;
@@ -175,6 +178,33 @@ HSendPacket
     I_NetCmd ();
 }
 
+// One datagram off the socket, for HGetPacket: its node with netbuffer filled,
+// NET_NO_PACKET, or NET_REJECTED.
+static int ReadPacket (void)
+{
+    doomcom->command = CMD_GET;
+    I_NetCmd ();
+
+    if (doomcom->remotenode < 0)
+	return doomcom->remotenode;
+
+    if (doomcom->datalength != NetbufferSize ())
+    {
+	if (debugfile)
+	    fprintf (debugfile,"bad packet length %i\n",doomcom->datalength);
+	return NET_REJECTED;
+    }
+
+    if (NetbufferChecksum () != (netbuffer->checksum&NCMD_CHECKSUM) )
+    {
+	if (debugfile)
+	    fprintf (debugfile,"bad packet checksum\n");
+	return NET_REJECTED;
+    }
+
+    return doomcom->remotenode;
+}
+
 //
 // HGetPacket
 // Returns false if no packet is waiting
@@ -195,25 +225,8 @@ boolean HGetPacket (void)
     if (demoplayback)
 	return false;
 		
-    doomcom->command = CMD_GET;
-    I_NetCmd ();
-    
-    if (doomcom->remotenode == -1)
+    if (NetFirstAccepted (ReadPacket) == NET_NO_PACKET)
 	return false;
-
-    if (doomcom->datalength != NetbufferSize ())
-    {
-	if (debugfile)
-	    fprintf (debugfile,"bad packet length %i\n",doomcom->datalength);
-	return false;
-    }
-	
-    if (NetbufferChecksum () != (netbuffer->checksum&NCMD_CHECKSUM) )
-    {
-	if (debugfile)
-	    fprintf (debugfile,"bad packet checksum\n");
-	return false;
-    }
 
     if (debugfile)
     {
@@ -518,7 +531,8 @@ void D_ArbitrateNetStart (void)
 		// loop below says how.
 		if (netbuffer->player != VERSION)
 		    I_Error ("Different DOOM versions cannot play a net game!");
-		startskill = netbuffer->retransmitfrom & 15;
+		startskill = NetStartSkill (netbuffer->retransmitfrom);
+		netkeeps1997 = NetStartKeeps1997 (netbuffer->retransmitfrom);
 		deathmatch = (netbuffer->retransmitfrom & 0xc0) >> 6;
 		nomonsters = (netbuffer->retransmitfrom & 0x20) > 0;
 		respawnparm = (netbuffer->retransmitfrom & 0x10) > 0;
@@ -530,19 +544,22 @@ void D_ArbitrateNetStart (void)
     }
     else
     {
-	// key player, send the setup info
+	// key player, send the setup info. G_RecordDemo has not run yet, so
+	// ask the command line whether this machine records.
+	i = M_CheckParm ("-record");
+	netkeeps1997 = i && i < myargc-1;
 	printf ("sending network start info...\n");
 	do
 	{
 	    CheckAbort ();
 	    // A setup packet carries no tics, so its fields carry the game:
-	    // retransmitfrom = skill (bits 0-3), respawn (0x10), nomonsters
-	    // (0x20) and deathmatch (bits 6-7); starttic = net_setup.h's
-	    // episode and map;
+	    // retransmitfrom = net_setup.h's skill and 1997-rules flag (bits
+	    // 0-3), respawn (0x10), nomonsters (0x20) and deathmatch (bits
+	    // 6-7); starttic = net_setup.h's episode and map;
 	    // player = VERSION, so different builds refuse each other.
 	    for (i=0 ; i<doomcom->numnodes ; i++)
 	    {
-		netbuffer->retransmitfrom = startskill;
+		netbuffer->retransmitfrom = NetStartPackSkill (startskill, netkeeps1997);
 		if (deathmatch)
 		    netbuffer->retransmitfrom |= (deathmatch<<6);
 		if (nomonsters)

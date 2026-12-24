@@ -212,6 +212,19 @@ int main()
         check(d.pct > 60 && d.pct <= 65, "a rise is a short step");
     }
 
+    // ---- Dynamic: a rise that proved too slow is undone in one drop (DOOM-0841) ----
+    {
+        const float budget = 1000.0f / 30.0f;
+        drs_t d;
+        DrsReset(&d, 60);
+        while (d.pct == 60)
+            DrsStep(&d, 1.0f, budget);
+        const int risen = d.pct;
+        while (d.pct == risen)
+            DrsStep(&d, budget * DRS_AIM * 1.01f, budget);   // only just over its aim
+        check(d.pct <= 60, "a failed rise goes back to where it started, not part of the way");
+    }
+
     // ---- Dynamic: a frame the floor cannot save stays at the floor ----
     {
         drs_t d;
@@ -279,6 +292,8 @@ int main()
         check(scrape_call_pos(row, "RsTaauRenderSize") != std::string::npos
               && scrape_call_pos(row, "TaauActive") != std::string::npos,
               "the Render Scale row names the TAAU size when TAAU is on");
+        check(nows(row).find("elseif(g.lastRtActive){*drawW=*outW;*drawH=*outH;}") != std::string::npos,
+              "and the full size when the traced view has no upscaler (DOOM-0844)");
     }
 
     // ---- The renderer feeds DrsStep the measured GPU time --------------------
@@ -286,6 +301,8 @@ int main()
     // controller above is tested against.
     {
         const std::string vk = nows(scrape_read_stripped(DOOM_TESTS_ROOT "/r_vulkan.cpp"));
+        check(vk.find("for(uint32_ti=nq;i-->0;)ts[i]=(ts[i]-ts[0])&g.timestampMask;constdoublek=") != std::string::npos,
+              "timestamps are taken in the queue's valid bits before any are compared (DOOM-0844)");
         check(vk.find("constdoublek=(double)g.timestampPeriod/1.0e6;") != std::string::npos,
               "the renderer converts timestamp ticks to ms");
         check(vk.find("DrsStep(&g.drs,(float)((double)(ts[g.profRasterFrame?(uint32_t)TS_HUD_END"

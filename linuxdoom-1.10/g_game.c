@@ -28,6 +28,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include <stdlib.h>
 #include <stdint.h>
 #include <limits.h>
+#include <unistd.h>	// access
 
 #include "doomdef.h" 
 #include "doomstat.h"
@@ -78,6 +79,10 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "save_signature.h"
 #include "demo_bounds.h"
 #include "weapon_slot.h"
+#include "input_tap.h"
+#include "weapon_wheel.h"	// DOOM-0804: the controller's weapon wheel
+#include "d_items.h"	// weaponinfo: which ammo each weapon uses
+#include "menu_text.h"	// mt_font_ready
 #include "fast_monsters.h"
 #include "save_name.h"
 #include "range_limits.h"	// ClampTicMove
@@ -186,6 +191,10 @@ int             turnheld;				// for accelerative turning
 boolean		mousearray[4]; 
 boolean*	mousebuttons = &mousearray[1];		// allow [-1]
 
+// DOOM-0835: a press lasts until a tic has seen it (input_tap.h).
+static unsigned char	keytaps[NUMKEYS];
+static unsigned char	mousetaps[3];
+
 // mouse values are used once
 int             mousex;
 int		mousey;
@@ -250,6 +259,35 @@ G_DoubleClicked
     return false;
 }
 
+// DOOM-0804: what the weapon wheel is told about the game.
+void G_WheelView (ww_view_t* v)
+{
+    extern boolean	chat_on;	// hu_stuff.c
+    const player_t*	p = &players[consoleplayer];
+    int			i;
+
+    memset (v, 0, sizeof *v);
+    v->notinlevel = gamestate != GS_LEVEL;
+    v->loading = gameaction != ga_nothing;
+    v->menu = menuactive;
+    v->paused = paused;
+    v->dead = p->playerstate != PST_LIVE;
+    v->demo = demoplayback;
+    v->automap = automapactive;
+    v->chat = chat_on;
+    v->nofont = !mt_font_ready ();
+    v->inhand = p->readyweapon;
+    v->berserk = p->powers[pw_strength] != 0;
+    v->mode = gamemode;
+    for (i=0 ; i<NUMWEAPONS ; i++)
+    {
+	const ammotype_t	ammo = weaponinfo[i].ammo;
+
+	v->owned[i] = p->weaponowned[i];
+	v->ammo[i] = ammo == am_noammo ? -1 : p->ammo[ammo];
+    }
+}
+
 //
 // G_BuildTiccmd
 // Builds a ticcmd from all of the available inputs. Demo playback and
@@ -280,13 +318,22 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 
     strafe = CTL_Down (ctl_strafe, gamekeydown) || mousebuttons[mousebstrafe];
     speed = CTL_Down (ctl_speed, gamekeydown);
+
+    // DOOM-0804: step the weapon wheel. While it has the right stick, the stick
+    // does not turn.
+    ww_view_t		view;
+    G_WheelView (&view);
+    const int		wheelpick =
+	WW_Tic (&view, CTL_Down (ctl_weaponwheel, gamekeydown),
+		CTL_KeyDown (ctl_weaponwheel, gamekeydown) || CTL_PadHeld (ctl_weaponwheel));
+    const int		turn = WW_OwnsStick () ? 0 : joyxmove;
  
     forward = side = 0;
     
     // use two stage accelerative turning
     // on the keyboard and joystick
-    if (joyxmove < 0
-	|| joyxmove > 0  
+    if (turn < 0
+	|| turn > 0  
 	|| turnright
 	|| turnleft) 
 	turnheld += ticdup; 
@@ -311,9 +358,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    //	fprintf(stderr, "strafe left\n");
 	    side -= sidemove[speed]; 
 	}
-	if (joyxmove > 0) 
+	if (turn > 0) 
 	    side += sidemove[speed]; 
-	if (joyxmove < 0) 
+	if (turn < 0) 
 	    side -= sidemove[speed]; 
  
     } 
@@ -323,9 +370,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    cmd->angleturn -= angleturn[tspeed]; 
 	if (turnleft) 
 	    cmd->angleturn += angleturn[tspeed]; 
-	if (joyxmove > 0) 
+	if (turn > 0) 
 	    cmd->angleturn -= angleturn[tspeed]; 
-	if (joyxmove < 0) 
+	if (turn < 0) 
 	    cmd->angleturn += angleturn[tspeed]; 
     } 
  
@@ -372,6 +419,15 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    break;
 	}
 
+    // DOOM-0804: the wheel's pick goes out like a number key, unless a weapon key won.
+    // Pending cycle steps would step off the weapon just picked.
+    if (wheelpick >= 0 && !(cmd->buttons & BT_CHANGE))
+    {
+	cmd->buttons |= BT_CHANGE;
+	cmd->buttons |= wheelpick<<BT_WEAPONSHIFT;
+	weaponcycle = 0;
+    }
+
     // DOOM-0153: next / previous weapon, if a weapon's own key or button didn't already
     // pick a weapon this tic. Consume one step per tic so a fast scroll switches one
     // weapon at a time (can't outrun the switch animation); leftovers carry over.
@@ -380,7 +436,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	player_t*	p = &players[consoleplayer];
 	int		dir = (weaponcycle > 0) ? 1 : -1;
 	int		slot = WeaponCycleSlot (p->weaponowned,
-						WeaponSlot (p->readyweapon), dir);
+						WeaponSlot (p->pendingweapon == wp_nochange
+							    ? p->readyweapon
+							    : p->pendingweapon), dir);
 
 	cmd->buttons |= BT_CHANGE;
 	cmd->buttons |= (slot << BT_WEAPONSHIFT) & BT_WEAPONMASK;
@@ -415,6 +473,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	cmd->angleturn -= mousex*0x8;
 
     mousex = mousey = 0;
+
+    TapsSeen (gamekeydown, keytaps, NUMKEYS);
+    TapsSeen (mousebuttons, mousetaps, 3);
 	 
     if (forward > MAXPLMOVE) 
 	forward = MAXPLMOVE; 
@@ -518,10 +579,13 @@ void G_DoLoadLevel (void)
     
     // clear cmd building stuff
     memset (gamekeydown, 0, sizeof(gamekeydown)); 
+    memset (keytaps, 0, sizeof(keytaps));
     joyxmove = joyymove = 0; 
+    WW_Reset ();	// DOOM-0804: its button must be pressed again in this level
     mousex = mousey = 0; 
     sendpause = sendsave = paused = false; 
     memset (mousearray, 0, sizeof(mousearray));
+    memset (mousetaps, 0, sizeof(mousetaps));
 } 
  
  
@@ -593,35 +657,39 @@ boolean G_Responder (event_t* ev)
 	if (ev->data1 <NUMKEYS) 
 	{
 	    // A held key repeats its press, so only the first one steps the weapon.
-	    if (!gamekeydown[ev->data1] && gamestate == GS_LEVEL && !menuactive)
+	    if ((!gamekeydown[ev->data1] || (keytaps[ev->data1] & TAP_UP))
+		&& gamestate == GS_LEVEL && !menuactive)
 	    {
 		if (CTL_KeyIs (ctl_nextweapon, ev->data1))
 		    weaponcycle++;
 		else if (CTL_KeyIs (ctl_prevweapon, ev->data1))
 		    weaponcycle--;
 	    }
-	    gamekeydown[ev->data1] = true; 
+	    TapSet (&gamekeydown[ev->data1], &keytaps[ev->data1], true);
 	}
 	return true;    // eat key down events 
  
       case ev_keyup: 
 	if (ev->data1 <NUMKEYS) 
-	    gamekeydown[ev->data1] = false; 
+	    TapSet (&gamekeydown[ev->data1], &keytaps[ev->data1], false);
 	return false;   // always let key up events filter down 
 		 
       case ev_mouse: 
 	// While the Controls menu waits for an input, a release counts and nothing else:
 	// the click that chose the row is still down.
-	if (CTL_WaitingFor () >= 0)
 	{
-	    if (!(ev->data1 & 1)) mousebuttons[0] = false;
-	    if (!(ev->data1 & 2)) mousebuttons[1] = false;
-	    if (!(ev->data1 & 4)) mousebuttons[2] = false;
-	    return true;
+	    const boolean	waiting = CTL_WaitingFor () >= 0;
+
+	    for (int i=0 ; i<3 ; i++)
+	    {
+		const boolean	held = (ev->data1 >> i) & 1;
+
+		if (!waiting || !held)
+		    TapSet (&mousebuttons[i], &mousetaps[i], held);
+	    }
+	    if (waiting)
+		return true;
 	}
-	mousebuttons[0] = ev->data1 & 1; 
-	mousebuttons[1] = ev->data1 & 2; 
-	mousebuttons[2] = ev->data1 & 4; 
 	mousex = ev->data2*(mouseSensitivity+5)/10; 
 	mousey = ev->data3*(mouseSensitivity+5)/10; 
 	return true;    // eat events 
@@ -659,6 +727,7 @@ void G_Ticker (void)
     int		i;
     int		buf; 
     ticcmd_t*	cmd;
+    boolean	playing;
     
     // do player reborns if needed
     for (i=0 ; i<MAXPLAYERS ; i++) 
@@ -707,6 +776,7 @@ void G_Ticker (void)
     // get commands, check consistancy,
     // and build new consistancy check
     buf = (gametic/ticdup)%BACKUPTICS; 
+    playing = demoplayback;
  
     for (i=0 ; i<MAXPLAYERS ; i++)
     {
@@ -747,6 +817,11 @@ void G_Ticker (void)
 	}
     }
     
+    // The demo ended in this tic. Its level must not run on: the players may
+    // all have left it, and P_LookForPlayers needs one.
+    if (playing && !demoplayback)
+	return;
+
     // check for special buttons
     for (i=0 ; i<MAXPLAYERS ; i++)
     {
@@ -766,6 +841,10 @@ void G_Ticker (void)
 					 
 		  case BTS_SAVEGAME: 
 		  {
+		    // A demo is a lump of any WAD, and the save slots are the
+		    // player's. Saving changes nothing in the level.
+		    if (demoplayback)
+			break;
 		    // The mask carries 0-7, and a peer's packet can carry any of
 		    // them, but the menu has SAVEGAME_SLOTS: a save to slot 6 or 7
 		    // could never be loaded.
@@ -973,7 +1052,15 @@ void G_DeathMatchSpawnPlayer (int playernum)
 	} 
     } 
  
-    // no good spot, so the player will probably get stuck 
+    // no good spot, so the player will probably get stuck: at their own
+    // start, or, in play on a map with none, at the spot drawn last. A demo
+    // keeps id's 1997 rule, which uses the entry whether the map set it or not.
+    if (!DEMO_KEEPS_1997_RULES && !playerstartplaced[playernum])
+    {
+	deathmatchstarts[i].type = playernum+1;
+	P_SpawnPlayer (&deathmatchstarts[i]);
+	return;
+    }
     P_SpawnPlayer (&playerstarts[playernum]); 
 } 
 
@@ -1009,9 +1096,12 @@ void G_DoReborn (int playernum)
 	    return; 
 	}
 	
-	// try to spawn at one of the other players spots 
+	// try to spawn at one of the other players spots. Play takes only
+	// spots this map placed; a demo keeps id's 1997 rule and tries all.
 	for (i=0 ; i<MAXPLAYERS ; i++)
 	{
+	    if (!DEMO_KEEPS_1997_RULES && !playerstartplaced[i])
+		continue;
 	    if (G_CheckSpot (playernum, &playerstarts[i]) ) 
 	    { 
 		playerstarts[i].type = playernum+1;	// fake as other player 
@@ -1293,19 +1383,28 @@ static void G_SaveSignature (char* out)
 // segfaulted. gamestate moves here, not in D_StartTitle, which only raises a
 // flag D_DoomLoop reads on its NEXT pass, after this call has reached P_Ticker.
 // The test is the body, not gamestate: GS_LEVEL is the first enumerator, so
-// an untouched gamestate already reads as "in a level".
+// an untouched gamestate already reads as "in a level". The players' messages
+// show only in a level, so outside one the reason goes in a menu box.
 //
-static void G_RefuseLoad (void)
+static void G_RefuseLoad (char* why)
 {
+    static char	box[80];
+
     free (savebuffer);
     savebuffer = NULL;
-
-    players[consoleplayer].message = GGLOADFAIL;
 
     if (!players[consoleplayer].mo)
     {
         gamestate = GS_DEMOSCREEN;
         D_StartTitle ();
+    }
+
+    if (gamestate == GS_LEVEL)
+	players[consoleplayer].message = why;
+    else
+    {
+	snprintf (box, sizeof(box), "%s\n\n%s", why, PRESSKEY);
+	M_StartMessage (box, NULL, false);
     }
 }
 
@@ -1318,6 +1417,15 @@ void G_DoLoadGame (void)
     char	vcheck[VERSIONSIZE];
 
     gameaction = ga_nothing;
+
+    // M_ReadFile quits the game on a file it cannot open, and a quickload can
+    // name a slot whose first save failed.
+    if (access (savename, R_OK))
+    {
+	printf ("G_DoLoadGame: cannot read %s\n", savename);
+	G_RefuseLoad (GGLOADMISSING);
+	return;
+    }
 
     // DOOM-0255: vanilla discarded this length, so nothing downstream knew where
     // the file ended and every read below walked the heap on faith. A .dsg is
@@ -1335,7 +1443,7 @@ void G_DoLoadGame (void)
     if (length < SAVE_HEADER_SIZE)
     {
 	printf ("G_DoLoadGame: %s is too short to be a save\n", savename);
-	G_RefuseLoad ();
+	G_RefuseLoad (GGLOADFAIL);
 	return;
     }
     // skip the description field
@@ -1350,7 +1458,7 @@ void G_DoLoadGame (void)
 	// nothing to tell it apart from a load that worked. DOOM-0400: and with
 	// -loadgame it left the game with no level, which G_RefuseLoad handles.
 	printf ("G_DoLoadGame: %s is not a \"%s\" save\n", savename, vcheck);
-	G_RefuseLoad ();
+	G_RefuseLoad (GGLOADFAIL);
 	return;
     }
     save_p += VERSIONSIZE;
@@ -1372,7 +1480,7 @@ void G_DoLoadGame (void)
 	    printf ("G_DoLoadGame: %s was written by a build whose data layout "
 		    "differs from this one -- refusing it rather than reading "
 		    "it as this build's structs\n", savename);
-	    G_RefuseLoad ();
+	    G_RefuseLoad (GGLOADFAIL);
 	    return;
 	}
     }
@@ -1387,7 +1495,7 @@ void G_DoLoadGame (void)
     {
 	printf ("G_DoLoadGame: %s has no player %d in it -- refusing it\n",
 		savename, consoleplayer + 1);
-	G_RefuseLoad ();
+	G_RefuseLoad (GGLOADFAIL);
 	return;
     }
 
@@ -1396,6 +1504,15 @@ void G_DoLoadGame (void)
     gamemap = *save_p++;
     for (i=0 ; i<MAXPLAYERS ; i++)
 	playeringame[i] = *save_p++;
+
+    // A demo playing behind the menu set these from its own header.
+    if (demoplayback)
+    {
+	respawnparm = false;
+	fastparm = false;
+	nomonsters = false;
+	deathmatch = false;
+    }
 
     // load a base level 
     G_InitNew (gameskill, gameepisode, gamemap); 
@@ -1729,6 +1846,14 @@ void G_RecordDemo (char* name)
     int             i; 
     int				maxsize;
 	
+    // Recording keeps id's 1997 rules, and every machine in a net game must
+    // keep the same ones. Only the key player's setup packet can ask for them.
+    if (netgame && !netkeeps1997)
+    {
+	fprintf (stderr, "-record: not recording; in a net game player 1 must also use -record\n");
+	return;
+    }
+
     usergame = false;
     // -record takes an unbounded command-line name. One that does not fit is
     // refused: cut short, the demo would be written to some other file.

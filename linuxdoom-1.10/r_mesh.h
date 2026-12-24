@@ -165,8 +165,9 @@ typedef struct
 // is pure magenta (255,0,255), unused by any DOOM HUD/menu/font art.
 #define RB_OVERLAY_KEY  251
 
-// DOOM-0612: verts[first .. first+count) are wall vertices that never move and
-// share one texture source, so the per-tic scan checks them once (static_runs.h).
+// DOOM-0612: verts[first .. first+count) are still wall vertices of one sidedef slot,
+// or cap corners of one sector plane (DOOM-0807), so the per-tic scan checks them once
+// (static_runs.h).
 typedef struct
 {
     int first, count;
@@ -305,6 +306,11 @@ void       RB_FreeSeepField(rb_seep_t* field);
 // untouched) when the cell holds no air at all -- a wall, the void ring, or a shut door.
 // The fog-light bake uses it to place its sight-test sample inside real air.
 int RB_SeepCellAir(const rb_seep_t* field, int ix, int iy, float* fz, float* cz);
+// DOOM-0806: every sector's floor and ceiling height (fixed_t), one int each into
+// arrays of numsectors. Copy takes them; Swap trades them with the live map and, called
+// again, trades them back, so line-of-sight tests can run against a held state.
+void RB_CopySectorHeights(int* floorz, int* ceilz);
+void RB_SwapSectorHeights(int* floorz, int* ceilz);
 // DOOM-0652 B5: the same question for one world point: 1 with its sector's floor and
 // ceiling when (x, y) is in a room's air, 0 inside a wall, past the map or in a shut door.
 int RB_PointAir(float x, float y, float* fz, float* cz);
@@ -532,7 +538,8 @@ extern int rb_spritesSpectre;
 // shootable or anything spawned in play. Each writes what RB_BuildSprites gives it, its
 // billboard or its model's lights, and only triangles flagged RB_MESH_EMISSIVE. The GI bake
 // reads them as omni lights, so a billboard's facing does not matter. Returns the vertex
-// count, at most maxverts.
+// count the level needs. One past maxverts means some were left out: call again with that
+// much room.
 int RB_BuildBakeLights(rb_vertex_t* out, int maxverts);
 
 // DOOM-0539: one more model drawn for a sprite; with several, each Thing shows one (DOOM-0641).

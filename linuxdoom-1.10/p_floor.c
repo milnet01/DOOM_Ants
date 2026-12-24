@@ -26,6 +26,8 @@ static const char
 rcsid[] __attribute__((used)) = "$Id: p_floor.c,v 1.4 1997/02/03 16:47:54 b1 Exp $";
 
 
+#include <stdint.h>
+
 #include "z_zone.h"
 #include "doomdef.h"
 #include "p_local.h"
@@ -172,7 +174,11 @@ T_MovePlane
 						
 	  case 1:
 	    // UP
-	    if (sector->ceilingheight + speed > dest)
+	    // A door in a room with no neighbour heads for nearly the highest
+	    // height an int holds, and a fast one's last sum wraps: id's
+	    // ceiling jumped to the lowest height, which demos keep.
+	    if ((DEMO_KEEPS_1997_RULES ? sector->ceilingheight + speed
+				       : (int64_t)sector->ceilingheight + speed) > dest)
 	    {
 		lastpos = sector->ceilingheight;
 		sector->ceilingheight = dest;
@@ -395,19 +401,17 @@ EV_DoFloor
 	    floor->floordestheight = 
 		P_FindLowestFloorSurrounding(sec);
 	    floor->texture = sec->floorpic;
-	    // DOOM-0398: texture and newspecial are copied together into the
-	    // sector when the move finishes, but only texture had a value for
-	    // the case where no neighbour matches the destination height --
-	    // Z_Malloc does not zero, so the sector took a garbage special and
-	    // P_PlayerInSpecialSector aborted the game on it. Seed both from
-	    // the sector's own state; the loop below overwrites both or neither.
+	    // Texture and newspecial are copied into the sector together when
+	    // the move finishes. Seed both from the sector: the loop below
+	    // overwrites both, or neither when no neighbour is at the
+	    // destination height.
 	    floor->newspecial = sec->special;
 
-	    // DOOM-0665: id reassigned `sec` to the neighbour here, so the loop
-	    // bound became the neighbour's line count while twoSided and getSide
-	    // still walked this sector's lines -- past their end when the
-	    // neighbour had more. The neighbour is `other`; `sec` stays put.
-	    // Demos keep id's bound, capped at this sector's own lines.
+	    // The neighbour is `other`, so `sec` and its lines stay put. A
+	    // demo keeps id's 1997 rule, which takes the loop bound from the
+	    // neighbour. Past this sector's own lines that reads on into the
+	    // next sectors': P_GroupLines lays them all in one buffer, in
+	    // sector order, whose end is the only cap.
 	    linebound = sec->linecount;
 	    for (i = 0; i < linebound; i++)
 	    {
@@ -419,8 +423,14 @@ EV_DoFloor
 			other = getSector(secnum,i,0);
 
 		    if (DEMO_KEEPS_1997_RULES)
-			linebound = other->linecount < sec->linecount
-				    ? other->linecount : sec->linecount;
+		    {
+			const sector_t*	last = &sectors[numsectors-1];
+			int		left = last->lines + last->linecount
+					       - sec->lines;
+
+			linebound = other->linecount < left
+				    ? other->linecount : left;
+		    }
 
 		    if (other->floorheight == floor->floordestheight)
 		    {

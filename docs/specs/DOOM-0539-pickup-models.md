@@ -174,8 +174,8 @@ of sprites it can show, its Things' and the items its monsters drop when they di
 (`RB_MarkLevelSprites`; `tests/model_drops_test.cpp` holds its drop table to `P_KillMobj`;
 DOOM-0626). `g.spriteVertCap` and `g.sprWorldVertCap`
 both grow by the 12000-triangle budget's 36000 vertices plus room for the light triangles.
-`SPR_EMIT_MAX` grows from 1024 to 2048: `nee_merge_emitters` drops what passes it, and MAP18's 290
-pickups at 4 lights pass 1024. No new dependency.
+`SPR_EMIT_MAX` grows from 1024 to 2048, as MAP18's 290 pickups at 4 lights pass 1024. Past it a
+frame keeps the lights nearest the eye and the bounce bake the strongest (DOOM-0842). No new dependency.
 
 ## 6. Performance budget
 

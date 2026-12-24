@@ -100,7 +100,7 @@ int main()
 	  "the first copy is freed when a key is given twice");
     check_eq_int(g_bad_frees, 0, "no block is freed that was not allocated");
 
-    // --- A line cut by the reader's %99[^\n] keeps its text. ---
+    // --- A value with no closing quote keeps its text. ---
     const std::string longtext(98, 'x');
     check_eq_int(set("str", "\"" + longtext), 1, "a string cut before its closing quote is applied");
     check(str && longtext == str, "a string with no closing quote keeps every character");

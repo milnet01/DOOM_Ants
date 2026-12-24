@@ -1,8 +1,8 @@
 // blockmap_offset_test.cpp — P_BlockLinesIterator (p_maputl.c) on a BLOCKMAP
 // lump past 32767 entries.
 //
-// The lump holds unsigned 16-bit values: each block's offset into the lump,
-// then that block's line numbers, ended by 0xffff. Read as signed short, an
+// The lump holds unsigned 16-bit values, which P_LoadBlockMap widens: each
+// block's offset, then that block's line numbers, ended by -1. Read as signed short, an
 // offset or a line number above 32767 turned negative, and the block's lines
 // were skipped: things walked through them. Maps that big could not be
 // loaded by the 1997 game, so no demo depends on how they read.
@@ -30,9 +30,9 @@ fixed_t FixedDiv (fixed_t, fixed_t) { return 0; }
 fixed_t		bmaporgx, bmaporgy;
 int		bmapwidth, bmapheight;
 mobj_t**	blocklinks;
-short*		blockmap;
+int*		blockmap;
 int		blockmapsize;
-short*		blockmaplump;
+int*		blockmaplump;
 int		numlines;
 line_t*		lines;
 int		validcount;
@@ -49,16 +49,16 @@ static boolean note_line (line_t* ld)
 int main ()
 {
     // A 1x1 blockmap whose only block's list starts at entry 40000 and holds
-    // line 40000, then the 0xffff end marker.
+    // line 40000, then the -1 end marker.
     const int		far = 40000;
-    std::vector<unsigned short>	lump (far + 2);
+    std::vector<int>	lump (far + 2);
     std::vector<line_t>		map_lines (far + 1);
 
     lump[4] = far;			// the one block's offset
     lump[far] = far;			// its one line
-    lump[far + 1] = 0xffff;		// end of the list
+    lump[far + 1] = -1;		// end of the list
 
-    blockmaplump = (short*) lump.data ();
+    blockmaplump = lump.data ();
     blockmap = blockmaplump + 4;
     blockmapsize = (int) lump.size ();
     bmapwidth = bmapheight = 1;
@@ -75,7 +75,7 @@ int main ()
     // The same line, listed from an offset under 32768.
     lump[4] = 5;
     lump[5] = far;
-    lump[6] = 0xffff;
+    lump[6] = -1;
     seen.clear ();
     validcount++;
     P_BlockLinesIterator (0, 0, note_line);

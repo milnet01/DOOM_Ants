@@ -460,9 +460,8 @@ Not touched: all `r_*.c` software-renderer internals, all UI drawing logic
   relative-MSE tolerance (exact threshold owned by DOOM-0009 INV-6: ≤ 0.5%
   rel-MSE @ a brute-force reference, 4096-spp default, raise if noisy).
   *Test:* white-furnace / known-scene convergence check.
-- **INV-7** No magic constants in path-tracer shaders — every tuning curve traces
-  to a Workbench-exported `shaders/formulas/*` artifact. *Test:* grep the shaders;
-  numeric tuning literals live only in generated formula files.
+- **INV-7** A curve exported from the Formula Workbench is never edited by hand;
+  DOOM-0009 INV-7 is the full rule. *Test:* as there.
 - **INV-8** Vulkan runs clean under `VK_LAYER_KHRONOS_validation` (no
   errors/leaks) across level-load + play + exit on the dev machine.
   *Test:* none automated; play and quit with `VK_LAYER_KHRONOS_validation` installed;

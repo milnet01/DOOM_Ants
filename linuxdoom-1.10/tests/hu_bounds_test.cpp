@@ -3,7 +3,8 @@
 // Why this exists: HU_Responder copied chat_macros[c] into
 // `static char lastmessage[HU_MAXLINELENGTH+1]` (81 bytes) with strcpy. A
 // macro comes from ~/.doomrc, where M_LoadDefaults reads up to 97 characters
-// (`%99[^\n]` less the two quotes), so a hand-edited macro overran the buffer.
+// (CONFIG_VALUE_SIZE less the NUL and the two quotes), so a hand-edited macro
+// overran the buffer.
 // (The index half, B2, was checked and found not live: `c` is an unsigned
 // char, so a key below '0' wraps above 9 and the existing check refuses it.)
 //

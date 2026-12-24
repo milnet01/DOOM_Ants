@@ -428,122 +428,9 @@ float rayLift(vec3 p)
 
 // DOOM-0653: the traced view's per-cell light lists, written by light_grid.h's
 // BuildNeeCellLists in the layout nee_sampling.h describes (uint words, floats bit-cast).
-// Every name below MUST equal nee_sampling.h's (shader_mirror_test.cpp).
 layout(buffer_reference, scalar) readonly buffer NeeLists { uint w[]; };
 
-// DOOM-0722: the sprite lights' cell lists, after the emitCount sector words in EmitSec.
-// Layout and reasoning: nee_sampling.h (each name MUST equal its, shader_mirror_test.cpp).
-const uint  NEE_SPR_HDR_CELLS  = 0u;
-const uint  NEE_SPR_HDR_LIGHTS = 1u;
-const uint  NEE_SPR_HDR_WORDS  = 2u;
-const float NEE_GLOBAL_FRAC    = 0.1;
-const uint  NEE_HDR_CELLS      = 0u;
-const uint  NEE_HDR_EMITTERS   = 1u;
-const uint  NEE_HDR_CELL_AT    = 2u;
-const uint  NEE_HDR_ENTRY_AT   = 3u;
-const uint  NEE_HDR_CLUSTER_AT = 4u;
-const uint  NEE_HDR_TRI_AT     = 5u;
-const uint  NEE_HDR_EMIT_AT    = 6u;
-const uint  NEE_ENTRY_WORDS    = 3u;
-const uint  NEE_NO_CLUSTER     = 0xFFFFFFFFu;
-
-// The hit cell's list: its first entry and its count (nee_sampling.h's nee_cell_list).
-// No lists (a null nee), neeCell < 0 (the bake), or lists built for another static set,
-// give count 0. Read once per hit, not per sample: each read is a trip to memory.
-uint neeCellList(NeeLists nee, int neeCell, uint omniStart, out uint first)
-{
-    first = 0u;
-    if (neeCell < 0 || all(equal(uvec2(nee), uvec2(0u))) || nee.w[NEE_HDR_EMITTERS] != omniStart
-        || uint(neeCell) >= nee.w[NEE_HDR_CELLS])
-        return 0u;
-    uint c = nee.w[NEE_HDR_CELL_AT] + 2u * uint(neeCell);
-    first = nee.w[c];
-    return nee.w[c + 1u];
-}
-
-// The mixture pick of one static emitter (nee_sampling.h's nee_pick_mixture is the copy
-// the tests read). With probability NEE_GLOBAL_FRAC, the global draw over [0, omniStart);
-// otherwise a cluster from the hit's cell list (first, count; neeCellList), then a triangle
-// in it. `pdf` is the mixture's, so the sample is unbiased whichever draw made it (spec
-// INV-1). An empty list gives the global draw alone, exactly as before DOOM-0653 (INV-4).
-// cdfMax is the static prefix's top cdf.
-// Its three searches and directNEEVerify's are one lower-bound binary search (first index
-// whose key is not below the target), each over its own array and stride.
-uint neePickStatic(Emitters emit, uint omniStart, float cdfMax, NeeLists nee, uint first,
-                   uint count, inout uint seed, out float pdf)
-{
-    float a  = count > 0u ? NEE_GLOBAL_FRAC : 1.0;
-    float u0 = rnd(seed);
-    uint  k;
-    uint  entry = NEE_NO_CLUSTER;       // the list entry the cluster draw took, if it ran
-    // An empty list must take the global draw, which reads no NeeLists; u0 < a alone
-    // would leave that to rnd never returning 1.0.
-    if (count == 0u || u0 < a)
-    {
-        float u  = (u0 / a) * cdfMax;
-        uint  lo = 0u, hi = omniStart - 1u;
-        while (lo < hi)                         // lower bound: global cdf
-        {
-            uint mid = (lo + hi) >> 1u;
-            if (emit.e[mid * 14u + 12u] < u) lo = mid + 1u;
-            else                             hi = mid;
-        }
-        k = lo;
-    }
-    else
-    {
-        float u  = (u0 - a) / (1.0 - a);
-        uint  en = nee.w[NEE_HDR_ENTRY_AT];
-        uint  lo = first, hi = first + count - 1u;
-        while (lo < hi)                         // lower bound: the cell's cluster cdf
-        {
-            uint mid = (lo + hi) >> 1u;
-            if (uintBitsToFloat(nee.w[en + mid * NEE_ENTRY_WORDS + 1u]) < u) lo = mid + 1u;
-            else                                                             hi = mid;
-        }
-        entry = lo;
-        uint cl = nee.w[NEE_HDR_CLUSTER_AT] + 2u * nee.w[en + lo * NEE_ENTRY_WORDS];
-        uint tr = nee.w[NEE_HDR_TRI_AT];
-        float u1 = rnd(seed);
-        uint tlo = nee.w[cl], thi = nee.w[cl] + nee.w[cl + 1u] - 1u;
-        while (tlo < thi)                       // lower bound: the cluster's triangle cdf
-        {
-            uint mid = (tlo + thi) >> 1u;
-            if (uintBitsToFloat(nee.w[tr + 2u * mid + 1u]) < u1) tlo = mid + 1u;
-            else                                                  thi = mid;
-        }
-        k = nee.w[tr + 2u * tlo];
-    }
-    float pg = emit.e[k * 14u + 13u] / max(cdfMax, 1e-8);
-    pdf = pg;
-    if (count > 0u)
-    {
-        // The cell's share of k's cluster. The cluster draw knows its entry; after the
-        // global draw, a binary search on cluster id finds it (ids are unique in a list).
-        uint  em = nee.w[NEE_HDR_EMIT_AT] + 2u * k;
-        uint  ck = nee.w[em];
-        float cellShare = 0.0;
-        if (entry != NEE_NO_CLUSTER)
-            cellShare = uintBitsToFloat(nee.w[nee.w[NEE_HDR_ENTRY_AT] + entry * NEE_ENTRY_WORDS + 2u])
-                      * uintBitsToFloat(nee.w[em + 1u]);
-        else if (ck != NEE_NO_CLUSTER)
-        {
-            uint en = nee.w[NEE_HDR_ENTRY_AT];
-            uint lo = first, hi = first + count;
-            while (lo < hi)                     // lower bound: cluster id in the list
-            {
-                uint mid = (lo + hi) >> 1u;
-                if (nee.w[en + mid * NEE_ENTRY_WORDS] < ck) lo = mid + 1u;
-                else                                        hi = mid;
-            }
-            if (lo < first + count && nee.w[en + lo * NEE_ENTRY_WORDS] == ck)
-                cellShare = uintBitsToFloat(nee.w[en + lo * NEE_ENTRY_WORDS + 2u])
-                          * uintBitsToFloat(nee.w[em + 1u]);
-        }
-        pdf = NEE_GLOBAL_FRAC * pg + (1.0 - NEE_GLOBAL_FRAC) * cellShare;
-    }
-    return k;
-}
+#include "formulas/light_pick.glsl"   // the light picks and their NEE_* layout names
 
 // The unified bindless material id: walls (masked mid-walls too) by texnum, flats after the
 // walls (flatBase = numWall), sprites after the flats (spriteBase = numWall + numFlat). A
@@ -627,36 +514,6 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
     return Le * G * inv;                        // unshadowed estimate (pre-BRDF)
 }
 
-// DOOM-0722: the tail's draw from the sprite lights' table at s[tab, tab + 2n): a sprite light
-// (counted from omniStart) by power, pdfSel its chance. nee_spr_pick mirrors it for the tests.
-// The search is a lower bound, as neePickStatic's are.
-uint neePickOmni(EmitSec emitSec, uint tab, uint n, float u01, out float pdfSel)
-{
-    uint a = 0u, b = n - 1u;
-    while (a < b)
-    {
-        uint mid = (a + b) >> 1;
-        if (uintBitsToFloat(emitSec.s[tab + 2u * mid]) < u01) a = mid + 1u;
-        else                                                  b = mid;
-    }
-    pdfSel = uintBitsToFloat(emitSec.s[tab + 2u * a + 1u]);
-    return a;
-}
-
-// DOOM-0722: whether a cell's ascending sprite list s[at, at + count) holds light i, by a
-// lower bound as neePickStatic's searches.
-bool sprListHas(EmitSec emitSec, uint at, uint count, uint i)
-{
-    uint a = 0u, b = count;
-    while (a < b)
-    {
-        uint m = (a + b) >> 1;
-        if (emitSec.s[at + m] < i) a = m + 1u;
-        else                       b = m;
-    }
-    return a < count && emitSec.s[at + a] == i;
-}
-
 // Shadow ray toward a sampled emitter point: true if a world-BLAS surface blocks it.
 // Opaque any-hit, terminate on first hit. tMax just short of the light so the emitter
 // face itself doesn't self-occlude. Cull mask 0x01 | 0x04 = the world BLAS and the sky
@@ -665,16 +522,17 @@ bool sprListHas(EmitSec emitSec, uint at, uint count, uint i)
 // so the lid itself never blocks one. Sprite billboards (mask 0x02) are alpha-cut-outs and
 // do not occlude light in this increment, so shadow rays skip them entirely. (DOOM-0120: split out so the RIS omni
 // path and the direct sampleEmitter path cast the byte-identical occlusion ray.)
+#include "formulas/shadow_ray.glsl"
 bool occluded(vec3 hitP, vec3 n, vec3 wi, float dist)
 {
     float lift = rayLift(hitP);
+    vec3  origin, dir;
+    float tMax;
+    if (!shadowRay(hitP, n, wi, dist, lift, origin, dir, tMax)) return false;
     rayQueryEXT sq;
     rayQueryInitializeEXT(sq, topAS,
         gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x01u | 0x04u,
-        // tMax never below tMin (DOOM-0093): a sample point within three lifts of the
-        // surface gave tMax < tMin, which a ray query may not be initialised with. A zero-length
-        // ray hits nothing, which is the right answer for a light that close.
-        hitP + n * lift, lift, wi, max(dist - 2.0 * lift, lift));
+        origin, lift, dir, tMax);
     while (rayQueryProceedEXT(sq)) {}
     return rayQueryGetIntersectionTypeEXT(sq, true)
            != gl_RayQueryCommittedIntersectionNoneEXT;
@@ -912,50 +770,50 @@ vec3 cosineHemisphere(vec3 n, inout uint seed)
 // the invariant explicitly excludes. The display/bake path (shadeSurface) keeps its
 // clamp; only this verify path drops it.
 
-// One power-importance NEE sample over the FULL emitter set [0, emitCount), unclamped,
-// weighted by 1/pdf. DOOM-0653 (spec 4.4): with probability cdfMax, the static share of
-// the merged table, it makes shadeSurface's own static pick (neePickStatic), weighted by
-// cdfMax times its pdf; otherwise it picks a sprite light by the merged cdf. So -rtverify
-// checks the shipped static pick, not a stand-in. The sprites' production path is the RIS
-// loop (DOOM-0120), which this does not mirror. omniStart only sets how sampleEmitter
-// interprets a picked emitter (oriented < omniStart, omni >=); directAllLights passes the
-// same omniStart, so the importance identity holds (INV-6).
+// One NEE sample over the FULL emitter set [0, emitCount), unclamped: one draw from each
+// half of it. The static half [0, omniStart) takes shadeSurface's own pick (neePickStatic,
+// DOOM-0653 spec 4.4), so -rtverify checks the shipped pick, not a stand-in. The sprite half
+// takes a uniform draw. A power draw over the merged table seldom reached the sprite
+// lights, so a pixel beside one took rare, huge samples and two such runs disagreed with
+// each other (DOOM-0814). The sprites' production path is the RIS loop (DOOM-0120), which
+// this does not mirror. omniStart only sets how sampleEmitter interprets a picked emitter
+// (oriented < omniStart, omni >=); directAllLights passes the same omniStart, so the
+// importance identity holds (INV-6).
 // DOOM-0103: both estimators add the same specular term, so -rtverify covers the lobe;
 // v, rough, f0, specSet and ctrlFlags are shadeSurface's.
+vec3 neeVerifySample(uint k, float pdf, vec3 hitP, vec3 n, vec3 albedo, uint omniStart,
+                     Emitters emit, vec3 v, float rough, vec3 f0, uint specSet, uint ctrlFlags,
+                     inout uint seed)
+{
+    vec3  wi;
+    vec3  c = sampleEmitter(k, hitP, n, pdf, omniStart, emit, wi, seed);
+    vec3  r = albedo * (1.0 / PI) * c;
+    if (specOn(specSet, ctrlFlags)) r += specBrdf(n, v, wi, rough, f0) * c;
+    return r;
+}
+
 vec3 directNEEVerify(vec3 hitP, vec3 n, vec3 albedo, uint emitCount,
                      uint omniStart, Emitters emit, NeeLists nee, int neeCell, vec3 v,
                      float rough, vec3 f0, uint specSet, uint ctrlFlags, inout uint seed)
 {
-    if (emitCount == 0u) return vec3(0.0);
+    vec3  r = vec3(0.0);
     float cdfMax = omniStart > 0u ? emit.e[(omniStart - 1u) * 14u + 12u] : 0.0;
-    float u      = rnd(seed);
-    uint  lo;
-    float pdf;
-    // With no sprite lights the static share is the whole table, so u past a cdfMax that
-    // rounded below 1 must not reach the sprite search: it would read record emitCount.
-    if (u < cdfMax || omniStart >= emitCount)
+    if (cdfMax > 0.0)
     {
-        uint neeFirst;
-        uint neeCount = neeCellList(nee, neeCell, omniStart, neeFirst);
-        lo  = neePickStatic(emit, omniStart, cdfMax, nee, neeFirst, neeCount, seed, pdf);
-        pdf *= cdfMax;
+        uint  neeFirst;
+        uint  neeCount = neeCellList(nee, neeCell, omniStart, neeFirst);
+        float pdf;
+        uint  k = neePickStatic(emit, omniStart, cdfMax, nee, neeFirst, neeCount, seed, pdf);
+        r += neeVerifySample(k, pdf, hitP, n, albedo, omniStart, emit, v, rough, f0,
+                             specSet, ctrlFlags, seed);
     }
-    else
+    if (emitCount > omniStart)
     {
-        uint hi = emitCount - 1u;
-        lo = omniStart;
-        while (lo < hi)                         // lower bound, as in neePickStatic: sprite cdf
-        {
-            uint mid = (lo + hi) >> 1u;
-            if (emit.e[mid * 14u + 12u] < u) lo = mid + 1u;
-            else                             hi = mid;
-        }
-        pdf = emit.e[lo * 14u + 13u];
+        uint sprN = emitCount - omniStart;
+        uint k = omniStart + min(uint(rnd(seed) * float(sprN)), sprN - 1u);
+        r += neeVerifySample(k, 1.0 / float(sprN), hitP, n, albedo, omniStart, emit, v, rough,
+                             f0, specSet, ctrlFlags, seed);
     }
-    vec3  wi;
-    vec3  c = sampleEmitter(lo, hitP, n, pdf, omniStart, emit, wi, seed);
-    vec3  r = albedo * (1.0 / PI) * c;
-    if (specOn(specSet, ctrlFlags)) r += specBrdf(n, v, wi, rough, f0) * c;
     return r;
 }
 

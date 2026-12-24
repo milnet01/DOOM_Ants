@@ -44,6 +44,7 @@ rcsid[] __attribute__((used)) = "$Id: hu_stuff.c,v 1.4 1997/02/03 16:47:52 b1 Ex
 #include "s_sound.h"
 
 #include "doomstat.h"
+#include "r_backend.h"	// rendermode
 
 // Data.
 #include "dstrings.h"
@@ -67,6 +68,8 @@ rcsid[] __attribute__((used)) = "$Id: hu_stuff.c,v 1.4 1997/02/03 16:47:52 b1 Ex
 #define HU_INPUTY	(HU_MSGY + HU_MSGHEIGHT*(SHORT(hu_font[0]->height) +1))
 #define HU_INPUTWIDTH	64
 #define HU_INPUTHEIGHT	1
+
+#define HU_FPSY		2	// the frame-rate counter's row
 
 
 
@@ -96,6 +99,10 @@ char*	player_names[] =
 static player_t*	plr;
 patch_t*		hu_font[HU_FONTSIZE];
 static hu_textline_t	w_title;
+// No text of their own: the rows the frame-rate counter and the secret popup
+// draw on, so HU_Erase can restore the border there.
+static hu_textline_t	w_fpsrows;
+static hu_textline_t	w_secretrows;
 boolean			chat_on;
 static hu_itext_t	w_chat;
 static boolean		always_off = false;
@@ -414,6 +421,11 @@ void HU_Init(void)
 	hu_font[i] = (patch_t *) W_CacheLumpName(buffer, PU_STATIC);
     }
 
+    HUlib_initTextLine(&w_fpsrows, 0, HU_FPSY, hu_font, HU_FONTSTART);
+    HUlib_initTextLine(&w_secretrows, 0,
+		       (ORIGHEIGHT - SHORT(hu_font[0]->height)) / 2,	// centre of the screen
+		       hu_font, HU_FONTSTART);
+
 }
 
 void HU_Stop(void)
@@ -550,7 +562,7 @@ void HU_DrawFPS(void)
     // takes x in that space, so the corners are the screen's own, not the edges
     // of the 320-wide HUD canvas centred inside a widescreen frame.
     lw = SCREENWIDTH / HIRES;
-    y = 2;                                          // a few px from the top
+    y = HU_FPSY;
     switch (fpsCorner)
     {
       case 2: x = (lw - w) / 2; break;              // top-centre
@@ -569,6 +581,8 @@ void HU_DrawFPS(void)
 	V_DrawPatchAbs(x, y, 0, hu_font[c]);
 	x += SHORT(hu_font[c]->width);
     }
+    // Only Classic keeps screens[0] from one frame to the next.
+    w_fpsrows.needsupdate = rendermode == RB_CLASSIC;
 }
 
 //
@@ -641,7 +655,7 @@ static void HU_drawSecret(void)
     w = HU_TextWidth(msg);
 
     x = (ORIGWIDTH  - w) / 2;
-    y = (ORIGHEIGHT - SHORT(hu_font[0]->height)) / 2;	// centre of the screen
+    y = w_secretrows.y;
 
     for (p=msg ; *p ; p++)
     {
@@ -654,6 +668,7 @@ static void HU_drawSecret(void)
 	V_DrawPatchTranslated(x, y, 0, hu_font[c], secret_gold);
 	x += SHORT(hu_font[c]->width);
     }
+    w_secretrows.needsupdate = rendermode == RB_CLASSIC;
 }
 
 void HU_Erase(void)
@@ -662,6 +677,8 @@ void HU_Erase(void)
     HUlib_eraseSText(&w_message);
     HUlib_eraseIText(&w_chat);
     HUlib_eraseTextLine(&w_title);
+    HUlib_eraseTextLine(&w_fpsrows);
+    HUlib_eraseTextLine(&w_secretrows);
 
 }
 

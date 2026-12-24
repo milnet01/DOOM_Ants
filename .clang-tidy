@@ -1,0 +1,38 @@
+# clang-tidy settings. Without a check list clang-tidy enables nothing and fails
+# or reports nothing, so this is what makes a run mean something.
+#
+# Narrow on purpose: only checks whose hit is usually a real bug. Style,
+# modernising and naming checks would bury id's 1997 C.
+#
+# A --checks= option on the command line adds to this list; -*,... replaces it.
+#
+# Each entry:
+#   clang-analyzer-core, -unix, -cplusplus: path analysis for null and
+#     uninitialised use, bad frees and leaks.
+#   bugprone-*: a mistake visible in the source, such as a wrong sizeof, a
+#     missing comma in a table or a loop that cannot end.
+Checks: >
+  -*,
+  clang-analyzer-core.*,
+  clang-analyzer-unix.*,
+  clang-analyzer-cplusplus.*,
+  bugprone-incorrect-roundings,
+  bugprone-infinite-loop,
+  bugprone-macro-repeated-side-effects,
+  bugprone-multiple-statement-macro,
+  bugprone-not-null-terminated-result,
+  bugprone-redundant-branch-condition,
+  bugprone-sizeof-expression,
+  bugprone-suspicious-memory-comparison,
+  bugprone-suspicious-memset-usage,
+  bugprone-suspicious-missing-comma,
+  bugprone-suspicious-semicolon,
+  bugprone-swapped-arguments,
+  bugprone-terminating-continue,
+  bugprone-too-small-loop-variable,
+  bugprone-use-after-move
+WarningsAsErrors: ''
+# Report headers of the engine itself, not system or third-party ones.
+HeaderFilterRegex: 'linuxdoom-1\.10/'
+# Third-party single-header libraries, which this project does not patch.
+ExcludeHeaderFilterRegex: '(stb_[a-z_]+|lz4(hc)?|bc7enc|frameledger)\.h$'

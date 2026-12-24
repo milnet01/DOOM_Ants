@@ -2,6 +2,7 @@
 // setup packet (net_setup.h). The starttic byte used to carry episode*64 + map,
 // so episode 4 wrapped to 0 and the other players started episode 0.
 #include "check_util.h"
+#include "scrape_util.h"
 #include "../net_setup.h"
 
 int main ()
@@ -35,6 +36,27 @@ int main ()
     check_eq_int (NetStartEpisode (NetStartPack (9, 1)), 4, "episode 9 is sent as episode 4");
     check_eq_int (NetStartEpisode (NetStartPack (2, 99)), 2, "a map past 63 does not change the episode");
     check_eq_int (NetStartMap (NetStartPack (2, 99)), 63, "a map past 63 is sent as 63");
+
+    // A recording machine keeps id's 1997 rules, so all of them must (DOOM-0834).
+    for (int skill = 0; skill <= 4; skill++)
+	for (int keeps = 0; keeps <= 1; keeps++)
+	{
+	    const unsigned char b = NetStartPackSkill (skill, keeps) | 0xf0;
+	    check (NetStartSkill (b) == skill && NetStartKeeps1997 (b) == keeps,
+		   "every skill round-trips with the 1997-rules flag, whatever the other bits");
+	}
+    check_eq_int (NetStartPackSkill (4, 0), 4, "with no recording the skill is the value id sent");
+
+    const std::string root = DOOM_TESTS_ROOT;
+    std::string body;
+    check (scrape_body_of (scrape_strip_code (scrape_read (root + "/d_net.c")), "D_ArbitrateNetStart", &body)
+	   && scrape_call_pos (body, "NetStartPackSkill") != std::string::npos
+	   && scrape_call_pos (body, "NetStartKeeps1997") != std::string::npos,
+	   "the key player sends the 1997-rules flag and the others read it");
+    check (scrape_body_of (scrape_strip_code (scrape_read (root + "/g_game.c")), "G_RecordDemo", &body)
+	   && body.find ("netkeeps1997") != std::string::npos
+	   && body.find ("netkeeps1997") < body.find ("demorecording"),
+	   "a net game records only when every machine keeps the 1997 rules");
 
     return check_summary ("net_setup_test");
 }

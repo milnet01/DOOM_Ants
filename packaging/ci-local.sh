@@ -41,6 +41,9 @@
 #   packaging/ci-local.sh --docs       # documentation-only push: skip if the last CI
 #                                      # run passed (needs ANTS_PUSH_REFS), else run all
 #   packaging/ci-local.sh --classify-docs < paths   # exit 0 if every path is docs
+#   packaging/ci-local.sh --shaders    # only the shader warnings check, on this tree
+#
+# The shader warnings check is the one step build.yml does not run.
 #
 # Exit codes: 0 PASSED (or a documentation-only skip); 1 FAILED; 2 PARTIAL -- what
 # ran was green, but a check could not run here (it is named in the banner). A
@@ -96,15 +99,45 @@ APT_CACHE_WINDOWS="$SCRATCH/cache/ci-apt-windows"
 MODE="auto"
 DOCS_MODE=0
 CLASSIFY_DOCS=0
+SHADERS_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --native)    MODE="native" ;;
     --container) MODE="container" ;;
     --docs)      DOCS_MODE=1 ;;
     --classify-docs) CLASSIFY_DOCS=1 ;;   # handled below, before anything else runs
-    *) echo "usage: $0 [--native|--container] [--docs] | --classify-docs" >&2; exit 2 ;;
+    --shaders)   SHADERS_ONLY=1 ;;
+    *) echo "usage: $0 [--native|--container] [--docs] | --classify-docs | --shaders" >&2; exit 2 ;;
   esac
 done
+
+# --- --shaders: every shader again, with warnings as errors -------------------------
+# The build stops on a shader that will not compile but lets a warning through.
+# make's dry run supplies the glslc commands, variants included, so there is no
+# second shader list here. Both gate modes call this inside the exported tree.
+shader_check() {
+  local cmds cmd count=0 failed=0
+  cmds="$(make --no-print-directory -C linuxdoom-1.10 -n -B generated |
+    sed -n 's/ -MD -MF [^ ]* -MT [^ ]*//; s| -o [^ ]*\.spv$| -o /dev/null|; /^glslc .*--target-env/p')"
+  while IFS= read -r cmd; do
+    [ -n "$cmd" ] || continue
+    count=$((count + 1))
+    (cd linuxdoom-1.10 && bash -c "$cmd -Werror") || failed=1
+  done <<<"$cmds"
+  if [ "$count" -eq 0 ]; then
+    echo "shader check FAILED: make listed no glslc command, so nothing was checked" >&2
+    return 1
+  fi
+  if [ "$failed" != 0 ]; then
+    echo "shader check FAILED (see glslc's messages above)" >&2
+    return 1
+  fi
+  echo "    shader check PASSED ($count compiles, no warnings)"
+}
+if [ "$SHADERS_ONLY" = 1 ]; then
+  shader_check
+  exit
+fi
 
 # --- documentation-only pushes ------------------------------------------------------
 # ONE path list: build.yml's paths-ignore on its push trigger. GitHub skips the
@@ -246,6 +279,8 @@ native_linux_job() {
   echo "    (APPROXIMATES CI; use the default container mode for an exact match)"
   echo "==> Build (Linux): make"
   make -C "$WORK/linuxdoom-1.10"
+  echo "==> Shader warnings check"
+  "$WORK/packaging/ci-local.sh" --shaders
   progress_step
   echo "==> Unit tests: make test"
   make -C "$WORK/linuxdoom-1.10" test
@@ -333,6 +368,7 @@ container_jobs() {
     apt_cached autoclean -y >/dev/null
     echo "container: $(gcc --version | head -1)"
     make -C linuxdoom-1.10
+    packaging/ci-local.sh --shaders
     make -C linuxdoom-1.10 test
     packaging/boot-smoke.sh /usr/share/games/doom/freedoom1.wad
   '

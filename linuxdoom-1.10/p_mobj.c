@@ -412,7 +412,10 @@ P_NightmareRespawn (mobj_t* mobj)
     y = mobj->spawnpoint.y << FRACBITS; 
 
     // somthing is occupying it's position?
-    if (!P_CheckPosition (mobj, x, y) ) 
+    // A demo keeps id's test, which uses the body's own size: crushed to gibs
+    // that is 0, and the monster can appear stuck in a player.
+    if (!(DEMO_KEEPS_1997_RULES ? P_CheckPosition (mobj, x, y)
+				: P_CorpseFitsAlive (mobj, x, y)))
 	return;	// no respwan
 
     // spawn a teleport fog at old spot
@@ -591,6 +594,32 @@ P_SpawnMobj
 
 
 //
+// P_NeverNamed
+// True for the kinds of thing that no target, tracer, soundtarget or attacker
+// ever names. They are most of what is removed, and a sweep for each would
+// cost a crowded map; a kind not listed here is swept, which is always safe.
+//
+static boolean P_NeverNamed (const mobj_t* mobj)
+{
+    if (mobj->info->flags & (MF_MISSILE | MF_SPECIAL))
+	return true;
+
+    switch (mobj->type)
+    {
+      case MT_PUFF:
+      case MT_BLOOD:
+      case MT_SMOKE:
+      case MT_TFOG:
+      case MT_IFOG:
+      case MT_SPAWNFIRE:
+	return true;
+      default:
+	return false;
+    }
+}
+
+
+//
 // P_RemoveMobj
 //
 
@@ -630,6 +659,9 @@ void P_RemoveMobj (mobj_t* mobj)
 	p_skullcount--;
     else if (mobj->type == MT_TELEPORTMAN)
 	P_TeleportMenChanged ();
+
+    if (!P_NeverNamed (mobj))
+	P_SweepRemovedMobj ();
     
     // free block
     P_RemoveThinker ((thinker_t*)mobj);
@@ -716,6 +748,10 @@ void P_SpawnPlayer (mapthing_t* mthing)
 
     int			i;
 
+    // An entry no map has placed has type 0: it names no player.
+    if (mthing->type < 1 || mthing->type > MAXPLAYERS)
+	return;
+
     // not playing?
     if (!playeringame[mthing->type-1])
 	return;					
@@ -797,6 +833,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
     {
 	// save spots for respawning in network games
 	playerstarts[mthing->type-1] = *mthing;
+	playerstartplaced[mthing->type-1] = true;
 	if (!deathmatch)
 	    P_SpawnPlayer (mthing);
 

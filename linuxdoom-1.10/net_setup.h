@@ -1,4 +1,7 @@
-// net_setup.h -- the episode and map in a net start's setup packet.
+// net_setup.h -- the game's settings in a net start's setup packet.
+//
+// The skill shares the retransmitfrom byte with flags d_net.c packs. A skill
+// needs bits 0-2; bit 3 says that the key player records a demo.
 //
 // D_ArbitrateNetStart sends the game in doomdata_t's tic fields, and the
 // episode and map share the one starttic byte: episode in bits 6-7, map in
@@ -8,6 +11,21 @@
 // so an older build of this engine still reads episodes 1-3 correctly.
 #ifndef __NET_SETUP__
 #define __NET_SETUP__
+
+static inline unsigned char NetStartPackSkill (int skill, int keeps1997)
+{
+    return (unsigned char) ((skill & 7) | (keeps1997 ? 8 : 0));
+}
+
+static inline int NetStartSkill (unsigned char retransmitfrom)
+{
+    return retransmitfrom & 7;
+}
+
+static inline int NetStartKeeps1997 (unsigned char retransmitfrom)
+{
+    return (retransmitfrom & 8) != 0;
+}
 
 // The episode is clamped to 1-4 first, as G_InitNew clamps it, so the peers
 // start the episode the key player starts. Maps above 63 do not fit.

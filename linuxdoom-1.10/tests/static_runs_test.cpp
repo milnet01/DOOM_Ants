@@ -1,12 +1,13 @@
-// static_runs_test.cpp — DOOM-0612: which vertices the per-tic scan may check
-// once per wall.
+// static_runs_test.cpp — DOOM-0612 / DOOM-0807: which vertices the per-tic scan may
+// check once per run.
 //
 // Why this exists: RB_UpdateMeshHeights checks a run of still wall vertices
 // once and writes its texture id to the whole run. That is only the old
 // per-vertex answer if every vertex in the run reads the same sidedef slot,
 // holds the same id to begin with, and never moves. A run that took in a
 // moving vertex would leave its z frozen; a run spanning two walls would paint
-// one wall's switch onto the other.
+// one wall's switch onto the other. Floor and ceiling cap corners share one
+// answer too, but only with corners of the same sector plane.
 //
 // Contract:
 //   1  A run is consecutive still wall vertices (not flat, vtexside >= 0,
@@ -15,6 +16,8 @@
 //      in none.
 //   3  Runs shorter than minlen are left out; the count pass (out NULL) and
 //      the fill pass agree.
+//   4  A run of cap corners (flat, no sidedef, on a floor or ceiling plane) keeps
+//      to one vsector, vplane and texnum. A filled step is in none.
 #include <cstdio>
 #include <string>
 
@@ -35,6 +38,17 @@ rb_vertex_t wallv(int side, int slot, int tex)
     v.vtexslot = slot;
     v.texnum   = tex;
     v.vplane   = RB_PLANE_NONE;
+    return v;
+}
+
+rb_vertex_t capv(int sec, int plane, int tex)
+{
+    rb_vertex_t v = {};
+    v.flags    = RB_MESH_FLAT;
+    v.vtexside = -1;
+    v.vsector  = sec;
+    v.vplane   = plane;
+    v.texnum   = tex;
     return v;
 }
 
@@ -77,6 +91,31 @@ int main()
         check_eq_int(runs[3].count, 2, "1: a run reaching the last vertex is kept");
         check(!RB_IsStaticWallVert(&moving), "2: a vertex on a moving plane is not still");
         check(!RB_IsStaticWallVert(&flat), "2: a flat is not a still wall vertex");
+    }
+
+    // ---- 4: floor and ceiling caps -----------------------------------------
+    {
+        rb_vertex_t v[16];
+        int k = 0;
+        for (int i = 0; i < 3; i++) v[k++] = capv(5, RB_PLANE_FLOOR, 8);   // 0-2: one run
+        for (int i = 0; i < 2; i++) v[k++] = capv(5, RB_PLANE_CEIL, 8);    // 3-4: other plane
+        for (int i = 0; i < 2; i++) v[k++] = capv(6, RB_PLANE_CEIL, 8);    // 5-6: other sector
+        for (int i = 0; i < 2; i++) v[k++] = capv(6, RB_PLANE_CEIL, 9);    // 7-8: other texnum
+        rb_vertex_t step = capv(6, RB_PLANE_FLOOR_STEP, 9);
+        step.vtexside = 4;
+        step.vtexslot = RB_TEXSLOT_FLOORPIC;
+        v[k++] = step;                                                     // 9-10: filled steps
+        v[k++] = step;
+        v[k++] = wallv(4, RB_TEXSLOT_FLOORPIC, 9);                         // 11: a still wall
+
+        rb_vrun_t runs[16];
+        const int n = RB_FindStaticRuns(v, k, 2, runs);
+        check_eq_int(n, 4, "4: a run per sector plane and texnum");
+        check_eq_int(runs[0].count, 3, "4: the floor's corners are one run");
+        check_eq_int(runs[1].first, 3, "4: the ceiling starts its own run");
+        check_eq_int(runs[2].first, 5, "4: another sector starts its own run");
+        check_eq_int(runs[3].first, 7, "4: another texnum starts its own run");
+        check_eq_int(runs[3].count, 2, "4: a filled step ends the run and is in none");
     }
 
     // ---- 3: minlen, and the two passes agree --------------------------------

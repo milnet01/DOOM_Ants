@@ -41,6 +41,19 @@ inputs: `4*knee + 1e-4` is never 0 for a non-negative knee, and
 reflects in its own colour (Vestige 3D_E-0813; DOOM-0517). More of the library (GGX/VNDF, Fresnel-Schlick,
 MIS power heuristic, RR survival, …) comes online as later DOOM-0009 steps land.
 
+## Hand-written — `light_pick.glsl`
+
+The traced view's light picks: `neeCellList`, `neePickStatic`, `neePickOmni` and
+`sprListHas`, with the `NEE_*` layout names. `tests/nee_glsl.h` compiles this file as
+C++ for `tests/nee_sampling_test.cpp` and `tests/light_grid_test.cpp`. The buffers'
+writers are `nee_sampling.h` and `light_grid.h`; the spec is
+`docs/specs/DOOM-0653-cell-light-pick.md`.
+
+## Hand-written — `shadow_ray.glsl`
+
+`shadowRay`, the start, direction and length of the ray from a lit point to a light.
+`tests/shadow_ray_test.cpp` compiles this file as C++.
+
 ## Hand-written — `pbr_neutral_tonemap.glsl`
 
 Khronos **PBR Neutral** tone mapper. It is a piecewise, cross-channel `vec3`

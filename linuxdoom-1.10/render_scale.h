@@ -265,7 +265,11 @@ static inline int DrsStep (drs_t* d, float gpuMs, float budgetMs)
 
 	if (d->sinceRise <= DRS_RISE_FRAMES)
 	{
-	    // The rise just made was the mistake: back under where it started.
+	    // The rise just made was the mistake: back to where it started, or
+	    // below. Short of that, a second drop would read as a heavier scene
+	    // and forget the doubled wait.
+	    if (want > d->fromPct)
+		want = d->fromPct;
 	    d->cap    = d->fromPct;
 	    d->capFor = d->capFor ? d->capFor * 2 : DRS_CAP_FRAMES;
 	    if (d->capFor > DRS_CAP_MAX) d->capFor = DRS_CAP_MAX;

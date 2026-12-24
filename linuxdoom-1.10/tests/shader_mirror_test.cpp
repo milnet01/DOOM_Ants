@@ -237,11 +237,11 @@ int main()
     }
 
     // DOOM-0653: the NEE cell lists' global share and buffer layout, which
-    // nee_sampling.h's nee_pick_mixture and pt_common.glsl's neePickStatic both read.
+    // light_grid.h writes (by nee_sampling.h's names) and light_pick.glsl reads.
     {
         const std::string ns = scrape_read_stripped(DOOM_TESTS_ROOT "/nee_sampling.h");
-        const std::string pc = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
-        check(!ns.empty() && !pc.empty(), "nee_sampling.h and pt_common.glsl are readable");
+        const std::string pc = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/light_pick.glsl");
+        check(!ns.empty() && !pc.empty(), "nee_sampling.h and light_pick.glsl are readable");
         const char* names[] = { "NEE_GLOBAL_FRAC", "NEE_HDR_CELLS", "NEE_HDR_EMITTERS",
                                 "NEE_HDR_CELL_AT", "NEE_HDR_ENTRY_AT", "NEE_HDR_CLUSTER_AT",
                                 "NEE_HDR_TRI_AT", "NEE_HDR_EMIT_AT", "NEE_ENTRY_WORDS",

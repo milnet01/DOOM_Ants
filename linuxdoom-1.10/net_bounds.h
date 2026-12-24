@@ -77,6 +77,16 @@ static inline int NetConsolePlayerFits (int consoleplayer, int numplayers)
     return consoleplayer >= 0 && consoleplayer < numplayers;
 }
 
+// DOOM-0839: the slot `-net`'s player number names, from 0, or -1 when `text` is
+// not a single digit from 1. Reading only the first character took an address
+// given without a number as player 1 with no hosts.
+static inline int NetPlayerNumber (const char* text)
+{
+    if (text[0] < '1' || text[0] > '9' || text[1])
+	return -1;
+    return text[0] - '1';
+}
+
 // DOOM-0665: the first tic NetUpdate resends to a node. A peer's retransmit
 // request sets `resendto` from one byte, which ExpandTics can widen to a tic
 // in the future or far in the past. NetUpdate sends maketic - resendto tics,
@@ -110,6 +120,30 @@ static inline int NetNodeSpeaksFor (int* boundplayer, int* boundnode,
     boundplayer[node] = player;
     boundnode[player] = node;
     return 1;
+}
+
+// DOOM-0839: what reading the socket found, when it is not a node's packet.
+#define NET_NO_PACKET	(-1)	// nothing waiting
+#define NET_REJECTED	(-2)	// a datagram was read and refused
+#define NET_MAX_SKIPS	64	// refused datagrams one call reads past
+
+// Reads until a packet is accepted or nothing is waiting, so that junk from any
+// host does not pass for an empty queue and starve the peers' packets behind
+// it. It gives up after NET_MAX_SKIPS rejects, so a flood cannot stall a frame.
+// `read` takes one datagram and returns its node, NET_NO_PACKET or
+// NET_REJECTED; this returns the node, or NET_NO_PACKET.
+static inline int NetFirstAccepted (int (*read) (void))
+{
+    int		i;
+    int		node;
+
+    for (i=0 ; i<NET_MAX_SKIPS ; i++)
+    {
+	node = read ();
+	if (node != NET_REJECTED)
+	    return node;
+    }
+    return NET_NO_PACKET;
 }
 
 // ExpandTics: a packet carries only the low byte of a tic number, and this

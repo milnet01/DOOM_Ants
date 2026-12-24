@@ -20,8 +20,6 @@ static void doom_0672()
              "DOOM-0672: A_VileTarget spawns the fire at the target's y");
     body_has("p_enemy.c", "A_BrainExplode", "z=128*FRACUNIT+",
              "DOOM-0672: A_BrainExplode's base height is 128 map units, not 128/65536");
-    body_has("p_enemy.c", "A_PainShootSkull", "if(count>=20)return;",
-             "DOOM-0672: a pain elemental stops at 20 lost souls");
     body_has("p_enemy.c", "A_KeenDie", "line_tjunk={0};",
              "DOOM-0672: A_KeenDie's line is zeroed");
     body_has("p_enemy.c", "P_BossDeathSpecial", "line_tjunk={0};",
@@ -35,8 +33,6 @@ static void doom_0672()
              "DOOM-0672: P_SubRandom takes the left draw first");
     body_has("p_spec.c", "P_SpawnSpecials", "i<myargc-1",
              "DOOM-0672: -timer reads its operand only when one follows");
-    body_has("p_ceilng.c", "EV_DoCeiling", "if(P_AddActiveCeiling(ceiling))rtn=1;",
-             "DOOM-0672: a declined ceiling does not count as activated");
     body_lacks("p_switch.c", "P_ChangeSwitchTexture", "buttonlist->soundorg",
                "DOOM-0672: a switch sound plays from its own line, not buttonlist[0]");
     body_has("p_switch.c", "P_ChangeSwitchTexture", "soundorg=(mobj_t*)&line->frontsector->soundorg;",
@@ -67,6 +63,14 @@ static void doom_0672()
              "DOOM-0522: line intercepts go through P_NewIntercept");
     body_has("p_maputl.c", "PIT_AddThingIntercepts", "in=P_NewIntercept(",
              "DOOM-0522: thing intercepts go through P_NewIntercept");
+}
+
+// DOOM-0802: the flags respawn_start_test clears by hand are cleared for real
+// before each map's things load.
+static void doom_0802()
+{
+    body_has("p_setup.c", "P_SetupLevel", "memset(playerstartplaced,0,sizeofplayerstartplaced);P_LoadThings(",
+             "DOOM-0802: a new map forgets which player starts were placed");
 }
 
 // DOOM-0673 (full-review batch 10): software-renderer and video-output fixes.
@@ -187,7 +191,7 @@ static void doom_0675()
              "DOOM-0675: a string default strips a closing quote only when it has one");
     body_lacks("config_bounds.h", "ConfigSetDefault", "strparm[len-1]=0",
                "DOOM-0675: a string default no longer drops its last character blind");
-    body_has("m_misc.c", "M_LoadDefaults", "M_SetDefault(def,strparm)",
+    body_has("m_misc.c", "M_LoadDefaults", "ConfigLoadFile(defaultfile,M_SetDefault)",
              "DOOM-0675: each config line goes through M_SetDefault");
     body_has("m_misc.c", "M_CreateTemp", "O_EXCL",
              "DOOM-0675: the temp file is created, never opened through what is there");
@@ -202,10 +206,10 @@ static void doom_0675()
              "DOOM-0675: M_ReadFile refuses a file whose size an int cannot hold");
     in_order("m_misc.c", "M_ScreenShot", "memcpy(palette,", "WritePCXfile(",
              "DOOM-0675: the screenshot copies PLAYPAL before WritePCXfile allocates");
-    body_has("m_misc.c", "M_ScreenShot", "if(WritePCXfile(",
+    body_has("m_misc.c", "M_ScreenShot", "got=WritePCXfile(",
              "DOOM-0675: the screenshot message follows the write's result");
-    body_has("m_misc.c", "WritePCXfile", "ok=M_WriteNewFile(",
-             "DOOM-0675: WritePCXfile keeps the write's result (M_WriteNewFile since DOOM-0755)");
+    body_has("m_misc.c", "WritePCXfile", "got=NewFileWriteNumbered(",
+             "DOOM-0675: WritePCXfile keeps the write's result (new_file.h since DOOM-0840)");
 
     for (const char* t : { "mobj_t", "player_t", "ceiling_t", "vldoor_t", "floormove_t",
                            "plat_t", "lightflash_t", "strobe_t", "glow_t" })
@@ -224,7 +228,7 @@ static void doom_0675()
     in_order("g_game.c", "G_DoLoadGame", "if(length<SAVE_HEADER_SIZE)", "strncmp(",
              "DOOM-0675: the header length is checked before the version is read");
 
-    body_has("p_saveg.c", "P_ArchiveSpecials", "activeplats[i]==(plat_t*)th",
+    body_has("p_saveg.c", "P_ArchiveSpecials", "P_IsActivePlat(th)",
              "DOOM-0675: a platform in stasis is archived");
     body_has("p_saveg.c", "P_UnArchiveMobj", "mobj->sprite=mobj->state->sprite",
              "DOOM-0675: a loaded mobj's sprite comes from its checked state");
@@ -353,13 +357,55 @@ static void doom_0676()
              "DOOM-0676: idclev hands cht_GetParam its buffer size");
 }
 
+// DOOM-0837: what a demo lump or a broken save may not do. G_Ticker and the load
+// need a level, so these read the source; fireflicker_save_test runs the save checks.
+static void doom_0837()
+{
+    in_order("g_game.c", "G_Ticker", "caseBTS_SAVEGAME:{if(demoplayback)break;", "gameaction=ga_savegame;",
+             "DOOM-0837: a demo cannot write the player's save slots");
+    in_order("g_game.c", "G_Ticker", "playing=demoplayback;", "G_ReadDemoTiccmd(cmd);",
+             "DOOM-0837: the tic notes that a demo plays before it reads the demo");
+    in_order("g_game.c", "G_Ticker", "if(playing&&!demoplayback)return;", "P_Ticker();",
+             "DOOM-0837: the level does not run on once its demo has ended");
+    body_has("s_sound.c", "S_UpdateSounds", "if(listener&&c->origin&&",
+             "DOOM-0837: positional sounds need a listener's body");
+    in_order("g_game.c", "G_DoLoadGame", "G_RefuseLoad(GGLOADMISSING);return;", "M_ReadFile(",
+             "DOOM-0837: a save that cannot be read is refused before M_ReadFile quits on it");
+    body_has("g_game.c", "G_RefuseLoad", "M_StartMessage(box,NULL,false);",
+             "DOOM-0837: outside a level the refusal shows in a menu box");
+    in_order("g_game.c", "G_DoLoadGame", "if(demoplayback){respawnparm=false;", "G_InitNew(",
+             "DOOM-0837: a loaded save does not keep a title demo's rules");
+    body_has("g_game.c", "G_BuildTiccmd", "WeaponSlot(p->pendingweapon==wp_nochange?p->readyweapon:p->pendingweapon)",
+             "DOOM-0837: a second wheel notch steps on from the weapon being raised");
+}
+
+// DOOM-0842: the renderer's caches live in VulkanState, which a shutdown resets.
+static void doom_0842()
+{
+    body_has("r_vulkan.cpp", "BuildRasterPointLights", "g.rasterPrevGridGen==g.rasterGridGen",
+             "DOOM-0842: the moving lights' cache key is reset with the lists it describes");
+    body_lacks("r_vulkan.cpp", "BuildRasterPointLights", "staticstd::vector",
+               "DOOM-0842: no moving-light cache outlives a renderer shutdown");
+}
+
+// DOOM-0839: stray packets. PacketGet needs a socket, so these read the source.
+static void doom_0839()
+{
+    body_has("i_net.c", "PacketGet", "for(i=1;i<doomcom->numnodes;i++)",
+             "DOOM-0839: a packet from 0.0.0.0 is not taken for this machine's own node");
+}
+
 int main()
 {
     doom_0672();
+    doom_0802();
     doom_0673();
     doom_0674();
     doom_0675();
     doom_0676();
+    doom_0837();
+    doom_0839();
+    doom_0842();
 
     return check_summary("review_wiring");
 }

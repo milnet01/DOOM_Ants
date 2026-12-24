@@ -114,7 +114,7 @@ extern menu_t		ReadDef1;
 extern menu_t		EpiDef;
 extern menu_t		NewDef;
 extern menu_t		GameSelectDef;
-extern menu_t		RendererDef;
+extern menu_t		ClassicVideoDef;
 extern menu_t		VideoDef;
 #ifdef DOOM_DEV
 extern menu_t		DeveloperDef;
@@ -208,7 +208,6 @@ void M_WriteTextScaled(int x, int y, char *string, int scale);
 int  M_StringWidth(char *string);
 int  M_StringHeight(char *string);
 void M_StartControlPanel(void);
-void M_StartMessage(char *string,void *routine,boolean input);
 void M_ClearMenus (void);
 
 // DOOM-0060 game-select chooser.

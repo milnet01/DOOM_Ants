@@ -1,14 +1,17 @@
-// plat_slots_test.cpp — EV_DoPlat in p_plats.c when activeplats[] is full.
+// plat_slots_test.cpp — EV_DoPlat in p_plats.c past id's limit of MAXPLATS lifts.
 //
-// activeplats[] holds MAXPLATS moving lifts. How many sectors one line's tag
-// starts at once is WAD data, so a map can ask for more. The extra sectors
-// must stay still, keep their floor, flat and special, and the game must go
-// on: no I_Error, no thinker left behind for a sector that never moves.
+// How many sectors one line's tag starts at once is WAD data, so a map can ask
+// for more than MAXPLATS. Play starts, stops, wakes and loads them all: a line
+// that works once is spent whether or not its lift moved, so a declined lift
+// can leave a map impossible to finish. A demo keeps the limit: the extra
+// sectors stay still, keep their floor, flat and special, a warning is written,
+// and the game goes on, with no I_Error and no thinker left behind.
 //
 // Single-TU include of p_plats.c. P_FindIdleSectorFromLineTag and
 // P_SpawnSectorThinker are small copies of p_spec.c's; everything else it
 // links against is stubbed.
 #include "check_util.h"
+#include "capture_stderr.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -47,7 +50,7 @@ void I_Error (char* error, ...)
 sector_t*	sectors = mapsectors;
 int		numsectors = NUMSEC;
 int		leveltime;
-boolean		demoplayback, demorecording;
+boolean		demoplayback, demorecording, netkeeps1997;
 void P_AddThinker (thinker_t*) { thinkers++; }
 void P_RemoveThinker (thinker_t*) { thinkers--; }
 int P_Random (void) { return 0; }
@@ -77,8 +80,10 @@ void* (P_SpawnSectorThinker) (size_t size, sector_t* sec, actionf_p1 func)
 
 static void reset_map (void)
 {
+    for (int i = 0; i < NUMSEC; i++)
+	if (mapsectors[i].specialdata)
+	    P_RemoveActivePlat ((plat_t*) mapsectors[i].specialdata);
     std::memset (mapsectors, 0, sizeof mapsectors);
-    std::memset (activeplats, 0, sizeof activeplats);
     for (int i = 0; i < NUMSEC; i++)
     {
 	mapsectors[i].tag = 1;
@@ -88,31 +93,70 @@ static void reset_map (void)
     thinkers = 0;
 }
 
-static int active_count (void)
+// Lifts whose thinker has a function: a stopped one has none.
+static int moving_count (void)
 {
     int	n = 0;
-    for (int i = 0; i < MAXPLATS; i++)
-	n += activeplats[i] != NULL;
+    for (int i = 0; i < NUMSEC; i++)
+	n += mapsectors[i].specialdata
+	     && ((plat_t*) mapsectors[i].specialdata)->thinker.function.acv != NULL;
     return n;
 }
 
-static void check_overflow (plattype_e type, const char* name)
+static int start_all (plattype_e type, std::string* warned)
 {
-    line_t	front = {};
-    sector_t	frontsec = {};
-    char	msg[200];
+    static sector_t	frontsec;
+    line_t		front = {};
+    int			rtn = 0;
 
-    reset_map ();
     frontsec.floorpic = 9;
     front.tag = 1;
     front.frontsector = &frontsec;
+    *warned = stderr_of ([&] { rtn = EV_DoPlat (&front, type, 24); });
+    return rtn;
+}
 
-    int	rtn = EV_DoPlat (&front, type, 24);
+// Play: every sector of the tag gets its lift, and every lift answers its tag.
+static void check_play (plattype_e type, const char* name)
+{
+    line_t	line = {};
+    std::string	warned;
+    char	msg[200];
 
+    reset_map ();
+    line.tag = 1;
+    const int rtn = start_all (type, &warned);
+    std::snprintf (msg, sizeof msg, "play, %s: the line reports it acted", name);
+    check_eq_int (rtn, 1, msg);
+    std::snprintf (msg, sizeof msg, "play, %s: every tagged sector's lift starts, past id's limit", name);
+    check_eq_int (moving_count (), NUMSEC, msg);
+    std::snprintf (msg, sizeof msg, "play, %s: one thinker per lift", name);
+    check_eq_int (thinkers, NUMSEC, msg);
+    std::snprintf (msg, sizeof msg, "play, %s: nothing is warned about", name);
+    check_eq_str (warned, "", msg);
+
+    EV_StopPlat (&line);
+    std::snprintf (msg, sizeof msg, "play, %s: every lift stops", name);
+    check_eq_int (moving_count (), 0, msg);
+    P_ActivatePlatsInStasis (1);
+    std::snprintf (msg, sizeof msg, "play, %s: every stopped lift wakes", name);
+    check_eq_int (moving_count (), NUMSEC, msg);
+}
+
+// Demo: MAXPLATS lifts start and the rest of the sectors stay as they were.
+static void check_demo (plattype_e type, const char* name)
+{
+    std::string	warned;
+    char	msg[200];
+
+    reset_map ();
+    const int rtn = start_all (type, &warned);
+    std::snprintf (msg, sizeof msg, "%s: a declined lift is warned about", name);
+    check (warned.find ("EV_DoPlat") != std::string::npos, msg);
     std::snprintf (msg, sizeof msg, "%s: the lifts that fit started, so the line reports it acted", name);
     check_eq_int (rtn, 1, msg);
-    std::snprintf (msg, sizeof msg, "%s: every activeplats slot is filled", name);
-    check_eq_int (active_count (), MAXPLATS, msg);
+    std::snprintf (msg, sizeof msg, "%s: id's limit of lifts move", name);
+    check_eq_int (moving_count (), MAXPLATS, msg);
     std::snprintf (msg, sizeof msg, "%s: one thinker per started lift, none for a declined sector", name);
     check_eq_int (thinkers, MAXPLATS, msg);
     for (int i = MAXPLATS; i < NUMSEC; i++)
@@ -122,19 +166,65 @@ static void check_overflow (plattype_e type, const char* name)
 	std::snprintf (msg, sizeof msg, "%s: declined sector %d keeps its floor flat and special", name, i);
 	check (mapsectors[i].floorpic == 7 && mapsectors[i].special == 5, msg);
     }
-
-    // A full table declines a later line too, and says it did nothing.
-    line_t	other = front;
-    other.tag = 2;
-    mapsectors[NUMSEC-1].tag = 2;
     std::snprintf (msg, sizeof msg, "%s: a later line with no free slot reports it did nothing", name);
-    check_eq_int (EV_DoPlat (&other, type, 24), 0, msg);
+    check_eq_int (start_all (type, &warned), 0, msg);
+}
+
+// The savegame loader adds each lift it reads through P_AddActivePlat.
+static void check_load (void)
+{
+    static plat_t	loaded[NUMSEC];
+    line_t		line = {};
+
+    reset_map ();
+    line.tag = 1;
+    for (int i = 0; i < NUMSEC; i++)
+    {
+	loaded[i].sector = &mapsectors[i];
+	loaded[i].tag = 1;
+	loaded[i].thinker.function.acp1 = (actionf_p1) T_PlatRaise;
+	mapsectors[i].specialdata = &loaded[i];
+	P_AddActivePlat (&loaded[i]);
+    }
+    EV_StopPlat (&line);
+    check_eq_int (moving_count (), 0, "a save with more lifts than id's limit loads them all");
+}
+
+// A lift turned back by a crush waits a count of 0 at the bottom: the "and
+// change" types' wait. Play starts it up again; a demo keeps id's rule, which
+// counts past 0 and leaves it waiting.
+static void check_zero_wait (boolean demo)
+{
+    sector_t	sec = {};
+    plat_t	plat = {};
+    char	msg[200];
+
+    demoplayback = demo;
+    plat.sector = &sec;
+    plat.type = raiseAndChange;
+    plat.status = waiting;
+    plat.count = 0;
+    T_PlatRaise (&plat);
+    std::snprintf (msg, sizeof msg, "%s: a lift with a zero wait %s", demo ? "demo" : "play",
+		   demo ? "goes on waiting, as in 1997" : "starts up again");
+    check_eq_int (plat.status, demo ? waiting : up, msg);
+    demoplayback = false;
 }
 
 int main ()
 {
-    check_overflow (downWaitUpStay, "downWaitUpStay");
-    check_overflow (raiseToNearestAndChange, "raiseToNearestAndChange");
-    check_overflow (perpetualRaise, "perpetualRaise");
+    check_zero_wait (false);
+    check_zero_wait (true);
+    check_play (downWaitUpStay, "downWaitUpStay");
+    check_play (raiseToNearestAndChange, "raiseToNearestAndChange");
+    check_play (perpetualRaise, "perpetualRaise");
+    // The list play grew stays grown: a demo after it still stops at the limit.
+    demoplayback = true;
+    check_demo (downWaitUpStay, "downWaitUpStay, demo playback");
+    demoplayback = false;
+    demorecording = true;
+    check_demo (perpetualRaise, "perpetualRaise, demo recording");
+    demorecording = false;
+    check_load ();
     return check_summary ("plat_slots_test");
 }

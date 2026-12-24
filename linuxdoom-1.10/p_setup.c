@@ -40,6 +40,7 @@ rcsid[] __attribute__((used)) = "$Id: p_setup.c,v 1.5 1997/02/03 22:45:12 b1 Exp
 #include "w_wad.h"
 
 #include "doomdef.h"
+#include "blockmap_build.h"
 #include "level_bounds.h"
 #include "p_local.h"
 
@@ -89,10 +90,10 @@ side_t*		sides;
 // Blockmap size.
 int		bmapwidth;
 int		bmapheight;	// size in mapblocks
-short*		blockmap;	// int for larger maps
+int*		blockmap;
 // offsets in blockmap are from here
-short*		blockmaplump;		
-// DOOM-0370: shorts in the BLOCKMAP lump, so the iterator can bound its walk
+int*		blockmaplump;		
+// DOOM-0370: entries in blockmaplump, so the iterator can bound its walk
 int		blockmapsize;
 // origin of block map
 fixed_t		bmaporgx;
@@ -115,6 +116,7 @@ byte*		rejectmatrix;
 mapthing_t	deathmatchstarts[MAX_DM_STARTS];
 mapthing_t*	deathmatch_p;
 mapthing_t	playerstarts[MAXPLAYERS];
+boolean		playerstartplaced[MAXPLAYERS];
 // DOOM-0399: allocate one per-level array, refusing a count whose byte size
 // Z_Malloc's int parameter cannot hold. The product is computed in size_t and
 // does not overflow -- it is the CALL that truncates, returning a small block
@@ -196,6 +198,22 @@ static int P_WadIndex (int value, int count, const char* what)
     return value;
 }
 
+// A map's vertex, line, sidedef and seg numbers and counts are the format's 16
+// bits read unsigned, so a map can pass 32767 of each. Every index made from
+// one is still range-checked.
+static int P_MapNumber (short value)
+{
+    return (unsigned short) SHORT(value);
+}
+
+// A linedef's sidedef number, where 0xFFFF means "no side" (-1).
+static int P_SideNumber (short value)
+{
+    const int	n = P_MapNumber (value);
+
+    return n == 0xFFFF ? -1 : n;
+}
+
 //
 // P_LoadSegs
 //
@@ -217,12 +235,14 @@ void P_LoadSegs (int lump)
     li = segs;
     for (i=0 ; i<numsegs ; i++, li++, ml++)
     {
-	li->v1 = &vertexes[P_WadIndex (SHORT(ml->v1), numvertexes, "seg vertex")];
-	li->v2 = &vertexes[P_WadIndex (SHORT(ml->v2), numvertexes, "seg vertex")];
+	li->v1 = &vertexes[P_WadIndex (P_MapNumber (ml->v1), numvertexes,
+				       "seg vertex")];
+	li->v2 = &vertexes[P_WadIndex (P_MapNumber (ml->v2), numvertexes,
+				       "seg vertex")];
 
 	li->angle = (SHORT(ml->angle))<<16;
 	li->offset = (SHORT(ml->offset))<<16;
-	linedef = P_WadIndex (SHORT(ml->linedef), numlines, "seg linedef");
+	linedef = P_WadIndex (P_MapNumber (ml->linedef), numlines, "seg linedef");
 	ldef = &lines[linedef];
 	li->linedef = ldef;
 	// A seg's side selector is 0 or 1; any other value would read past
@@ -294,8 +314,8 @@ void P_LoadSubsectors (int lump)
     
     for (i=0 ; i<numsubsectors ; i++, ss++, ms++)
     {
-	ss->numlines = SHORT(ms->numsegs);
-	ss->firstline = SHORT(ms->firstseg);
+	ss->numlines = P_MapNumber (ms->numsegs);
+	ss->firstline = P_MapNumber (ms->firstseg);
     }
 	
     Z_Free (data);
@@ -504,9 +524,9 @@ void P_LoadLineDefs (int lump)
 	// DOOM-0254 completion: these two were the one pair of WAD-supplied indices
 	// the original hardening pass missed. P_LoadSegs already guards its vertex
 	// indices the same way (see above); a linedef's are no more trustworthy.
-	v1 = ld->v1 = &vertexes[P_WadIndex (SHORT(mld->v1), numvertexes,
+	v1 = ld->v1 = &vertexes[P_WadIndex (P_MapNumber (mld->v1), numvertexes,
 					    "linedef vertex")];
-	v2 = ld->v2 = &vertexes[P_WadIndex (SHORT(mld->v2), numvertexes,
+	v2 = ld->v2 = &vertexes[P_WadIndex (P_MapNumber (mld->v2), numvertexes,
 					    "linedef vertex")];
 	ld->dx = v2->x - v1->x;
 	ld->dy = v2->y - v1->y;
@@ -545,8 +565,8 @@ void P_LoadLineDefs (int lump)
 	    ld->bbox[BOXTOP] = v1->y;
 	}
 
-	ld->sidenum[0] = SHORT(mld->sidenum[0]);
-	ld->sidenum[1] = SHORT(mld->sidenum[1]);
+	ld->sidenum[0] = P_SideNumber (mld->sidenum[0]);
+	ld->sidenum[1] = P_SideNumber (mld->sidenum[1]);
 
 	// -1 means "no side"; anything else must name a real sidedef.
 	// DOOM-0422: the index is bounds-checked below, but -1 -- "no sidedef at
@@ -614,26 +634,71 @@ void P_LoadSideDefs (int lump)
 
 
 //
+// P_BuildBlockMap
+// Makes blockmaplump from the map's lines, for a map with no usable BLOCKMAP
+// lump. Returns its length in entries.
+//
+static int P_BuildBlockMap (void)
+{
+    blockline_t*	bl;
+    blockgrid_t		grid;
+    int*		count;
+    int64_t		size;
+    int			i;
+
+    bl = P_LevelAlloc (numlines, sizeof(*bl), "blockmap lines");
+    for (i=0 ; i<numlines ; i++)
+    {
+	bl[i].x1 = lines[i].v1->x >> FRACBITS;
+	bl[i].y1 = lines[i].v1->y >> FRACBITS;
+	bl[i].x2 = lines[i].v2->x >> FRACBITS;
+	bl[i].y2 = lines[i].v2->y >> FRACBITS;
+    }
+
+    grid = BlockGrid (bl, numlines);
+    count = P_LevelAlloc (grid.width*grid.height, sizeof(*count), "blockmap counts");
+    size = BlockTableSize (bl, numlines, &grid, count);
+    if (size > MAXINT)
+	I_Error ("P_SetupLevel: the map needs too large a blockmap");
+    blockmaplump = P_LevelAlloc ((int)size, sizeof(*blockmaplump), "blockmap");
+    BlockTableFill (bl, numlines, &grid, count, blockmaplump);
+
+    Z_Free (count);
+    Z_Free (bl);
+    printf ("P_LoadBlockMap: built a %dx%d blockmap\n", grid.width, grid.height);
+    return (int)size;
+}
+
+
+//
 // P_LoadBlockMap
 //
 void P_LoadBlockMap (int lump)
 {
-    int		i;
-    int		count;
-	
-    blockmaplump = W_CacheLumpNum (lump,PU_LEVEL);
-    blockmap = blockmaplump+4;
+    int			i;
+    int			count;
+    const short*	data;
+
+    // DOOM-0838: a lump too short for its four-short header, or too long for
+    // its own 16-bit offsets to reach the end of, gives no usable table.
     count = W_LumpLength (lump)/2;
+    if (count < 4 || count > 0x10000)
+	count = P_BuildBlockMap ();
+    else
+    {
+	blockmaplump = P_LevelAlloc (count, sizeof(*blockmaplump), "blockmap");
+	data = W_CacheLumpNum (lump,PU_CACHE);
+	// The header is signed. Offsets and line numbers are not, so those above
+	// 32767 in a big map read right; 0xffff ends a list.
+	for (i=0 ; i<count ; i++)
+	{
+	    const short	value = SHORT(data[i]);
 
-    // The four-short header is read below; a truncated BLOCKMAP lump would
-    // otherwise be read past its end.
-    if (count < 4)
-	I_Error ("P_SetupLevel: BLOCKMAP lump is %d shorts, need at least 4",
-		 count);
+	    blockmaplump[i] = i < 4 || value == -1 ? value : (unsigned short)value;
+	}
+    }
 
-    for (i=0 ; i<count ; i++)
-	blockmaplump[i] = SHORT(blockmaplump[i]);
-
+    blockmap = blockmaplump+4;
     bmaporgx = blockmaplump[0]<<FRACBITS;
     bmaporgy = blockmaplump[1]<<FRACBITS;
     bmapwidth = blockmaplump[2];
@@ -725,8 +790,9 @@ static void P_SetSectorBoxes (void)
 	}
 
 	// set the degenmobj_t to the middle of the bounding box
-	sector->soundorg.x = (bbox[BOXRIGHT]+bbox[BOXLEFT])/2;
-	sector->soundorg.y = (bbox[BOXTOP]+bbox[BOXBOTTOM])/2;
+	// (64-bit: the sum of two coordinates past 16384 does not fit an int)
+	sector->soundorg.x = (fixed_t)(((int64_t)bbox[BOXRIGHT]+bbox[BOXLEFT])/2);
+	sector->soundorg.y = (fixed_t)(((int64_t)bbox[BOXTOP]+bbox[BOXBOTTOM])/2);
 		
 	// adjust bounding box to map blocks
 	block = (bbox[BOXTOP]-bmaporgy+MAXRADIUS)>>MAPBLOCKSHIFT;
@@ -893,15 +959,15 @@ P_SetupLevel
 	
     // Each load reads what an earlier one built: vertexes and sidedefs
     // before linedefs, sectors before sidedefs and the tag lists, linedefs
-    // before segs. REJECT is sized by numsectors, and P_GroupLines needs all
-    // of them plus the blockmap origin.
-    P_LoadBlockMap (lumpnum+ML_BLOCKMAP);
+    // before segs and the blockmap. REJECT is sized by numsectors, and
+    // P_GroupLines needs all of them plus the blockmap origin.
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);
     P_InitTagLists ();
     P_LoadSideDefs (lumpnum+ML_SIDEDEFS);
 
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
+    P_LoadBlockMap (lumpnum+ML_BLOCKMAP);
     P_LoadSubsectors (lumpnum+ML_SSECTORS);
     P_LoadNodes (lumpnum+ML_NODES);
     P_LoadSegs (lumpnum+ML_SEGS);
@@ -911,6 +977,8 @@ P_SetupLevel
 
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;
+    // playerstarts[] keeps the last map's entries: only the flags are cleared.
+    memset (playerstartplaced, 0, sizeof playerstartplaced);
     P_LoadThings (lumpnum+ML_THINGS);
     
     // if deathmatch, randomly spawn the active players

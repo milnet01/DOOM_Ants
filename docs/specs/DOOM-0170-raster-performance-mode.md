@@ -45,9 +45,9 @@ RT-**off** back-end the two 3D tiers sit on, mirroring DOOM-0009 as the RT-on on
 ## Contents
 
 - §1 Goal — §2 Where this sits (tier × RT) — §3 Architecture (the pass pipeline)
-- §4 Subsystems: 4.1 point lights · 4.2 probe bounce · 4.3 SSAO · 4.4 key-light
+- §4 Design: 4.1 point lights · 4.2 probe bounce · 4.3 SSAO · 4.4 key-light
   shadow map · 4.5 blob shadows · 4.6 scoped SSR
-- §5 Data reuse & new resources — §6 Performance budget (Constants table) &
+- §5 Data & resources — §6 Performance budget (Constants table) &
   fallbacks — §7 Build order (layers L1–L3) — §8 Invariants — §9 Open questions
 
 ---
@@ -88,7 +88,7 @@ animation beyond what the existing emitter list already carries (DOOM-0010's
 richer dynamics); any change to the RT-on path (it must stay byte-for-byte
 unaffected — INV-4). HD art is DOOM-0042, not here.
 
-## 2. Where this sits — the tier × RT model
+## 2. Where this sits
 
 The tier × RT settings model is defined once in **DOOM-0009 §2** and is not
 restated here. The single fact this spec relies on: with RT **off**, `rb_rtdebug`
@@ -112,20 +112,21 @@ buffer when `rtActive` is false:
 
 [every RT-off frame]
   Pass A  Key-light shadow map   depth-only render from the dominant light (the "key light") (§4.4)
-  Pass B  Main geometry pass     mesh.frag extended → THREE offscreen targets:
-                                   • DIRECT   (HDR): albedo × sector-light × dist
-                                              + Σ nearest point lights       (§4.1)
+  Pass B  Main geometry pass     mesh.frag extended → TWO offscreen targets:
+                                   • DIRECT   (HDR): Σ nearest point lights  (§4.1)
                                               + dominant light × Pass-A shadow (§4.4)
-                                   • INDIRECT (HDR): baked-probe bounce / ambient (§4.2)
+                                              + the whole shade of sprites and the weapon
+                                   • AMBIENT  (HDR): world albedo × sector-light × dist
+                                              + baked-probe bounce (§4.2)
                                    • NORMAL+SHINE (packed): view normal + shine bit (§4.6; planned, L3)
                                  (+ the existing depth attachment)
-                                 The direct/indirect split lets Pass E apply AO fully to
-                                 the indirect term and partly to the direct (§4.3).
+                                 The direct/ambient split lets Pass E apply AO fully to
+                                 the ambient term and partly to the direct (§4.3).
   Pass B′ Blob shadows           soft dark oval decals under things, composited into
-                                 DIRECT and INDIRECT before the screen passes read it (§4.5)
+                                 DIRECT and AMBIENT before the screen passes read it (§4.5)
   Pass C  SSAO (half-res)        from the depth in DIRECT's alpha → AO texture       (§4.3)
   Pass D  Scoped SSR (half-res)  shine-flagged texels ray-march depth/DIRECT        (§4.6)
-  Pass E  Composite → swapchain  AOd×DIRECT + AO×INDIRECT + shine·reflection, tonemap;
+  Pass E  Composite → swapchain  AOd×DIRECT + AO×AMBIENT + shine·reflection, tonemap;
                                  (AOd = mix(1, AO, AO_DIRECT_WEIGHT), §4.3)
                                  then the existing 2D overlay (HUD/menu) on top
 ```
@@ -137,10 +138,10 @@ as the raster path draws them today, DOOM-0008). Their silhouettes additionally 
 anchor, §4.5). No separate sprite pass is added.
 
 **Why offscreen targets are new.** Passes C–E read what Pass B wrote, so Pass B
-must render into off-screen images (a DIRECT and an INDIRECT HDR target + a
-normal/shine target, sharing the existing depth attachment) rather than straight to
+must render into off-screen images (a DIRECT and an AMBIENT HDR target, plus a
+planned normal/shine target, sharing the existing depth attachment) rather than straight to
 the swapchain; Pass E is the one that writes the swapchain image and hands it to the
-overlay. Splitting direct from indirect is what lets §4.3 darken ambient fully and direct
+overlay. Splitting direct from ambient is what lets §4.3 darken ambient fully and direct
 light only partly — a single combined colour target could not. This
 is the one structural change; each individual effect below is small.
 
@@ -150,7 +151,7 @@ queries); where no bake exists (non-RT GPU, or a bake that produced nothing) the
 bounce term falls back to a flat ambient floor (§4.2), so nothing crashes and the
 worst case degrades to "today's look + point lights + SSAO + shadows".
 
-## 4. Subsystems
+## 4. Design
 
 ### 4.1 Dynamic point lights (reuse the NEE emitter list)
 
@@ -298,8 +299,9 @@ shade   += albedo * indirect
   so a normal play frame never triggers a bake. `RunGiBake` is **synchronous/blocking**
   (DOOM-0009 §4.1) — it runs under the level-load screen, not mid-play, so it is
   **excluded from INV-3's steady-state frame-time bar** (rough one-time cost: tens of
-  ms, hidden by the load). A mid-session tier or RT toggle reuses that load-time bake
-  — no re-bake, no hitch — since the probes were baked at load regardless of tier. The
+  ms, hidden by the load). A mid-session RT toggle reuses that load-time bake — no
+  re-bake, no hitch. A tier change with the HD art installed rebuilds the level and bakes
+  again: Ultra's walls and lamps differ (DOOM-0541, DOOM-0842). The
   per-frame path stays a single probe lookup. On a non-RT GPU there is no bake at all
   (next bullet).
 - **Fallback:** where `g.probeCount == 0` (no bake — non-RT GPU, or empty result),
@@ -313,13 +315,13 @@ resolution**. It rebuilds each pixel's view-space position from the forward dept
 Pass B packs into the DIRECT target's alpha, takes the normal from that position's
 screen-space derivatives, samples a hemisphere of `KERNEL` depth taps, and writes a
 single-channel AO factor. Pass E removes the noise with a 4-tap bilinear box blur
-as it reads the AO (`formulas/scene_recombine.glsl`). Pass E multiplies the **INDIRECT** target
+as it reads the AO (`formulas/scene_recombine.glsl`). Pass E multiplies the **AMBIENT** target
 (the §4.2 ambient/bounce term) by AO, and the DIRECT target by a partial AO,
 `mix(1, AO, AO_DIRECT_WEIGHT)` with the weight 0.5 (`formulas/scene_recombine.glsl`).
 The partial term makes contact shadows read on point-lit floors, where DIRECT
 dominates, while lamp beams, sprites and the weapon (pure DIRECT, AO near 1) stay
 bright. Amended 2026-12-12: this section first kept AO off DIRECT entirely, which
-left AO nearly invisible on DOOM's emitter-lit floors. This is exactly why Pass B keeps direct and indirect in separate targets
+left AO nearly invisible on DOOM's emitter-lit floors. This is exactly why Pass B keeps direct and ambient in separate targets
 (§3): AO on a single combined colour would be physically wrong. No per-light cost;
 cost is a fixed fraction of the frame.
 
@@ -344,7 +346,7 @@ direction/colour in its map data — deriving one is deferred; see §9 Q2.)
 
 Independent of the key light, each monster / barrel / dropped item gets a soft dark
 oval decal projected onto the floor beneath it (a cheap textured quad, built
-alongside the Pass-B billboard draw). It darkens the **DIRECT** and **INDIRECT** targets
+alongside the Pass-B billboard draw). It darkens the **DIRECT** and **AMBIENT** targets
 by the same alpha (`blob.frag`; the thing blocks light from every source) in
 **Pass B′** (§3), after
 the geometry pass and before the screen-space passes read it, so SSAO and SSR see a
@@ -353,7 +355,7 @@ Pass A is skipped), so nothing floats. Radius scales with the thing's size; the
 decal fades with the sector light so it never reads as a hard black spot.
 
 - **Blob and SSAO stack (§4.3).** Both darken the same contact patch: the blob
-  darkens both targets, AO darkens INDIRECT fully and DIRECT at `AO_DIRECT_WEIGHT`.
+  darkens both targets, AO darkens AMBIENT fully and DIRECT at `AO_DIRECT_WEIGHT`.
   Amended 2026-12-12: the first design kept them on different targets; darkening
   ambient only made blobs vanish on emitter-lit floors.
 
@@ -369,32 +371,34 @@ blends the reflection in, weighted by the shine flag; off-screen or missed rays 
 back to the probe/sky colour so edges never go black. All other surfaces are matte
 (zero SSR cost).
 
-## 5. Data reuse and new resources
+## 5. Data & resources
 
 **Reused as-is (no new build cost):** `g.emitBuf`/`g.emitCount` (§4.1),
 `g.probeBuf`/`g.triSsBuf` (§4.2), `g.subSecBuf` + the REJECT matrix (§4.1), the
 existing depth attachment, the `mesh.vert`/`mesh.frag` pipeline and material atlas.
 
-**New per-frame GPU resources:** a DIRECT and an INDIRECT HDR colour target + a
+**New per-frame GPU resources:** a DIRECT and an AMBIENT HDR colour target + a
 packed NORMAL+SHINE target for Pass B (planned, L3; RGBA16F: view-normal in rgb, shine flag in
 alpha); a 2048² depth shadow map (Pass A); half-res
 AO and SSR targets (Pass C/D). Full-res targets are sized to the render-scale
 resolution, half-res to half of it; all allocated once and resized with the
-swapchain. **Rough VRAM at 1080p (RGBA16F full-res):** DIRECT+INDIRECT ≈ 2×16 MB,
+swapchain. **Rough VRAM at 1080p (RGBA16F full-res):** DIRECT+AMBIENT ≈ 2×16 MB,
 NORMAL+SHINE ≈ 16 MB, shadow map (D32) ≈ 16 MB, half-res AO (R8) ≈ 1 MB + SSR
 (RGBA16F) ≈ 4 MB → **≈ 69 MB**, comfortably within the reference GPU's 8 GB. Plus one new per-frame SSBO: the
 per-subsector light list (§4.1), ≈ `numSubsectors × N × 32 B` (≈ 1 MB on a large map).
 
 **New shaders:** `shadow_depth.vert/.frag` (Pass A), `ssao.frag` (Pass C; its blur runs in Pass E),
 `ssr.comp` (Pass D), `composite.comp` or `.frag` (Pass E); `mesh.frag` extended
-(§4.1/4.2/4.4 shading + the three-target output). New descriptor bindings on the
+(§4.1/4.2/4.4 shading + the two-target output). New descriptor bindings on the
 raster set for the per-subsector light list, `probeBuf`, `subSec`, and the shadow map.
 
 **New per-vertex attribute:** flat subsector id (§4.2). **New per-material bit:**
 shine flag (§4.6). **New CPU per-frame pass:** the per-subsector light-list build
 (§4.1), after `FinalizeEmitters`.
 
-## 6. Performance budget and fallbacks (the 60 FPS floor is hard)
+## 6. Performance budget
+
+The 60 FPS floor is hard. Fallbacks are listed at the end of this section.
 
 **Constants and budgets** (pinned here; tuning ranges live in §9):
 
@@ -444,7 +448,7 @@ guarantees):
   no dominant light → no shadow map (§4.4); SSR miss → probe/sky fallback (§4.6);
   non-RT GPU → the whole stack still runs minus the RT-baked bounce.
 
-## 7. Build order — verifiable layers (each rebuilt + play-tested before the next)
+## 7. Build order
 
 The design is one system, but it ships in layers so there is a smooth, playable
 checkpoint early and each layer lands against a small diff.

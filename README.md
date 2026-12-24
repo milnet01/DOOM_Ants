@@ -37,6 +37,12 @@ To choose which key or controller button does what, open **Options**, then
 keeps its newest two keys and its newest two buttons, and the menu draws the
 buttons as they look on your controller.
 
+With a controller, hold the left shoulder button to bring up the weapon wheel.
+Point the right stick at a weapon and let go of the button to switch to it. To
+keep your weapon, let go without pointing, or press the right face button
+(circle on PlayStation, B on Xbox). The game does not pause, and the left stick
+still moves you.
+
 ## Choose how it looks
 
 The game starts in Classic. To change that, open **Options**, then **Video**,

@@ -239,7 +239,7 @@ existing item handlers (incl. DOOM-0205's `M_Change*`) and adds the missing
 **Ray Tracing** row. **Entry is tier-conditional:** the Options menu's entry row
 — relabelled **"Video"** (from today's "Renderer") to avoid clashing with the
 tier-selector row inside — opens `VideoDef` in the 3D tiers and the existing
-`RendererDef` in Classic, via a `rendermode` branch in that row's handler
+`ClassicVideoDef` in Classic, via a `rendermode` branch in that row's handler
 (`M_RendererMenu`). This branch and the tier re-route below are the navigation
 edits; the classic menus' **structure and routing** stay intact for Classic —
 the two shared fixes (HUD-safe, uniform size) are draw-time only (INV-1).
@@ -248,10 +248,10 @@ the two shared fixes (HUD-safe, uniform size) are draw-time only (INV-1).
 `M_ChangeRenderer` (→ `RB_SetMode`, cycling Classic→Solid→Ultra). Because the
 *skin* is tied to the tier, a tier change that crosses the **Classic↔3D**
 boundary re-routes `currentMenu`: cycling to Classic from `VideoDef` swaps to
-`RendererDef` (classic skin); cycling to a 3D tier from `RendererDef` swaps to
+`ClassicVideoDef` (classic skin); cycling to a 3D tier from `ClassicVideoDef` swaps to
 `VideoDef`. A **Solid↔Ultra** change keeps the same `VideoDef` (no re-route —
 avoids a needless cursor jump). `M_ChangeRenderer` is shared with Classic's
-`RendererDef` tier row, so this edit touches a Classic-reachable handler — but
+`ClassicVideoDef` tier row, so this edit touches a Classic-reachable handler — but
 the swap only fires on the Classic↔3D transition, so INV-1 (VideoDef never shown
 under `RB_CLASSIC`) holds. The cursor is kept on the tier row across the swap by
 setting `itemOn` to the destination's tier-row index — `M_SetupNextMenu` alone
@@ -367,7 +367,7 @@ crisp). The Classic *tier* is unaffected (see below).
   a normal row-list menu, so `M_MenuIsCrisp()` must return **false** for all three
   (keep their `routine()` draw in every tier), or the crisp renderer would replace
   their content with an empty glyph menu. (These three are the complete set: under
-  a 3D tier every other reachable menu is a row-list menu — `RendererDef`/`EffectsDef`
+  a 3D tier every other reachable menu is a row-list menu — `ClassicVideoDef`/`EffectsDef`
   are never current in 3D since `M_RendererMenu` routes 3D → `VideoDef`.) Likewise
   the yes/no **message prompts** (`messageToPrint`: Quit / End Game / overwrite
   confirmations) are not `menu_t`s and return before the crisp branch — they stay
@@ -426,20 +426,20 @@ crisp). The Classic *tier* is unaffected (see below).
     Options menu (`OptionsMenu[showfps]`, `M_ChangeFPS`) and the consolidated Video
     menu (`VideoMenu[vid_fps]`, same `M_ChangeFPS`). Resolve cleanly by **removing
     the FPS row from `OptionsMenu` (all tiers)** and **adding an FPS row to the
-    Classic-only `RendererDef`** (Options → Renderer) so Classic retains access;
+    Classic-only `ClassicVideoDef`** (Options → Renderer) so Classic retains access;
     the Video menu already carries FPS for the 3D tiers. **Do NOT remove the
     Options "Video" row** — it is the *only* entry into the render menu
-    (`M_RendererMenu` → `VideoDef` in 3D / `RendererDef` in Classic), so removing it
+    (`M_RendererMenu` → `VideoDef` in 3D / `ClassicVideoDef` in Classic), so removing it
     would strand that whole menu. This avoids any draw-time row-hiding (which
     `M_Responder` cannot honour — it skips only `status == -1`, at input time).
     Draw refs to update (parallel to the Detail list): drop `M_DrawOptions`'s manual
     `"FPS:"` + `fpsPosNames[fpsCorner]` draw at `LINEHEIGHT*showfps` and the
     `showfps` `options_e` entry; add a value line for the new FPS row in
-    `M_DrawRendererMenu` (add the `rm_fps` `renderer_e` entry + `RendererMenu[]`
+    `M_DrawRendererMenu` (add the `rm_fps` `classicvideo_e` entry + `RendererMenu[]`
     `menuitem_t`, e.g. before `rm_brightness`). (`showfps` is only an `options_e`
     enum entry being removed — there is no `showfps` variable; the real var
     `fpsCorner` + its `fps_corner` config stay, still backing the Video-menu FPS
-    row and the new RendererDef one.)
+    row and the new ClassicVideoDef one.)
 - **Invariants:** INV-1 (Classic tier bitmap/red + shared fixes) holds — v2's
   crisp draw is 3D-only; the item-array edits change *which rows exist*, not the
   Classic draw style. INV-2 (HUD-safe, all tiers) — the generic crisp renderer
@@ -506,7 +506,7 @@ path (it happens only on resize, never during play).
   Ray Tracing row + its `M_ChangeRayTracing` handler) + the tier-conditional
   entry branch + the tier re-route, and route the crisp skin for `VideoDef`.
   Verify: every §4.5 row present in the 3D tiers, Classic still opens
-  `RendererDef` unchanged, `OptionsDef`/`SoundDef` still render classic, values
+  `ClassicVideoDef` unchanged, `OptionsDef`/`SoundDef` still render classic, values
   live, changes persist to `~/.doomrc`.
 - **L4** — `itemOn`-derived scrolling viewport + indicators. Verify: the full
   Video list is reachable by cursor with the selection always visible and never
@@ -523,9 +523,9 @@ path (it happens only on resize, never during play).
     menus appear in-game, where DOOM-0148 always draws the bar; the short no-bar
     menus like Load/Save get the full 200, per §4.3's current-bar-aware bound).
     Crucially, the overlap §3 cites comes from the **routine-drawn** menus, **not**
-    the generic patch loop: `RendererDef`/`EffectsDef` have all-empty `name` fields
+    the generic patch loop: `ClassicVideoDef`/`EffectsDef` have all-empty `name` fields
     — every row is `M_WriteText`/`M_DrawThermo` emitted by
-    `M_DrawRendererMenu`/`M_DrawEffectsMenu` at fixed Y (e.g. `RendererDef` at
+    `M_DrawRendererMenu`/`M_DrawEffectsMenu` at fixed Y (e.g. `ClassicVideoDef` at
     `y=60` puts its Brightness thermo at `60 + 16*8 = 188`, below 168) — and
     `M_DrawOptions`/`M_DrawSound` position their value columns and thermometers the
     same way. So the fix is **path-based, not generic-loop-based**: an
@@ -535,11 +535,11 @@ path (it happens only on resize, never during play).
     Y-offset the routines consult, or by scrolling/relocating the affected menu).
     **Thermometer rows (`status == 2`) occupy TWO `LINEHEIGHT`s** — the slider
     draws on a separate row below its label (`M_DrawThermo(… LINEHEIGHT*(idx+1) …)`,
-    e.g. Options `M_SCRNSZ`/`M_MSENS`, RendererDef Brightness) — so the capacity/
+    e.g. Options `M_SCRNSZ`/`M_MSENS`, ClassicVideoDef Brightness) — so the capacity/
     offset must budget two rows for each such item, not one, or a slider (the exact
     overlap §3 reports) can still land in the band. The clip fires whenever the
     320×200 classic path draws a menu — **including the classic-path Options/Sound
-    menus shown under a 3D tier** (`RendererDef` is never classic-path under a 3D
+    menus shown under a 3D tier** (`ClassicVideoDef` is never classic-path under a 3D
     tier — it re-routes to `VideoDef` there; the clip is keyed on the draw path,
     not `rendermode`). Invariant: no element of any Classic menu, however drawn,
     sits below the bound (INV-2).
@@ -565,16 +565,16 @@ path (it happens only on resize, never during play).
 
 - **INV-1** — *(Annotated for DOOM-0211. The bitmap rendering below now holds
   only for the fallback, where the menu font is not ready. The menu-structure
-  clause is superseded on every path: `RendererDef` lists Renderer, Widescreen,
+  clause is superseded on every path: `ClassicVideoDef` lists Renderer, Widescreen,
   Fill Screen, FPS Counter and Back, and `EffectsDef` no longer exists.)*
   Classic tier (`RB_CLASSIC`) keeps its bitmap-font rendering
   (`M_WriteText` / `V_DrawPatch`), red styling, and existing menu structure
-  (`RendererDef` / `EffectsDef`, reached via the tier-conditional entry row,
+  (`ClassicVideoDef` / `EffectsDef`, reached via the tier-conditional entry row,
   §4.5). Classic does **not** get the crisp glyph font, the dimmed backdrop, or
   the `VideoDef` consolidation. The changes to Classic are the two shared
   fixes — the HUD-safe bound (INV-2) and uniform per-menu **row** size (INV-7) —
   **plus one v2 structural edit (§4.6):** an FPS row is added to Classic's
-  `RendererDef` (so Classic keeps FPS access after the row is removed from Options),
+  `ClassicVideoDef` (so Classic keeps FPS access after the row is removed from Options),
   and Graphic Detail is removed from Options. The Classic draw *style* (bitmap/red,
   banners) is unchanged; only that row content differs. Its
   title/header banner art is kept on every menu, and its red row styling is
@@ -586,7 +586,7 @@ path (it happens only on resize, never during play).
   text because a patch cannot be scaled to the row size. Classic is therefore no
   longer byte-for-byte identical: a deliberate, minimal change per the user's
   requirement.
-  *Test:* `linuxdoom-1.10/tests/classic_menu_test.cpp` asserts `RendererDef`'s rows and
+  *Test:* `linuxdoom-1.10/tests/classic_menu_test.cpp` asserts `ClassicVideoDef`'s rows and
   that `EffectsDef` is gone; the Classic styling is checked by eye.
 - **INV-2** — In **every** tier's menu (Classic, Solid, Ultra), **no menu element
   (glyph, patch, slider, cursor, backdrop, indicator) is ever drawn inside the
@@ -596,21 +596,18 @@ path (it happens only on resize, never during play).
   showing, in every tier; anything drawn on the bar is a breach.
 - **INV-3** — Every render toggle in the DOOM-0205 inventory appears in the
   consolidated Video menu, each bound to the same variable its hotkey flips, so
-  menu/hotkey/`~/.doomrc` stay consistent. (The Ray Tracing row is bound to
-  `rb_rtdebug`/`rt_view` like the others, but has the restart-survival caveat in
-  §4.5 — RT-in-Solid is per-session because `RB_ApplyTierRt` reclaims the tier
-  default at boot.)
+  menu/hotkey/`~/.doomrc` stay consistent.
   *Test:* none automated; by reading `M_VideoRowValue` against the `defaults[]` table in
   `m_misc.c`.
 - **INV-4** — The redesign ADDS a new consolidated `VideoDef` `menu_t` (its item
   array + a new `M_ChangeRayTracing` handler + the tier-conditional entry branch
-  in `M_RendererMenu` + a `currentMenu` re-route in `M_ChangeRenderer` on a
+  in `M_RendererMenu` + a `currentMenu` re-route in `M_RendererChanged` on a
   Classic↔3D tier change) and a crisp draw skin + `itemOn`-derived scrolling. It
   does **not** change the existing classic menus' item lists (v1), the `itemOn`
   cursor-*movement* semantics, `M_Responder`, or persistence — those are reused
   unchanged. **v2 relaxation (§4.6):** the two content fixes DO edit the shared
   Options/Renderer item arrays (remove Graphic Detail + FPS from Options, add FPS
-  to `RendererDef`); the `itemOn` cursor-*movement* semantics, `M_Responder`, and
+  to `ClassicVideoDef`); the `itemOn` cursor-*movement* semantics, `M_Responder`, and
   persistence remain untouched. The entry branch routes through the existing `M_SetupNextMenu`; the
   tier re-route sets `currentMenu`/`itemOn` **directly** (equivalent to
   `M_SetupNextMenu` plus the `itemOn =` cursor-pin — done inline because

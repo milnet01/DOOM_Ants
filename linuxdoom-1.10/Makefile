@@ -39,9 +39,10 @@ OPTFLAGS=-O2 -fno-strict-aliasing -fno-strict-overflow -flto=auto
 # DOOM-0452: the language standards and defines are named so that
 # packaging/windows-smoke.sh reads them (`make print-CSTD`) instead of keeping a
 # copy -- its copy had drifted to -std=gnu++20 without -Wall.
-# -std=gnu11: this is 1997 C89. gnu11 keeps the K&R idioms it relies on
-# (empty () = unspecified args for the action-function table in info.c)
-# that C23 — gcc's current default — would reject.
+# -std=gnu11: this is 1997 C89, and C23 — gcc's current default — rejects two things in
+# it: doomtype.h's `false` and `true` enum constants, which are keywords there, so every
+# file that includes it fails; and the action-function table in info.c, whose empty () then means no
+# arguments rather than unspecified ones.
 CSTD=-std=gnu11
 CXXSTD=-std=c++23
 DEFS=-DNORMALUNIX -DLINUX
@@ -150,6 +151,7 @@ OBJS=				\
 		$(O)/g_game.o			\
 		$(O)/g_devtools.o		\
 		$(O)/controls.o		\
+		$(O)/weapon_wheel.o		\
 		$(O)/m_menu.o			\
 		$(O)/m_menu_controls.o		\
 		$(O)/m_menu_game.o		\
@@ -311,6 +313,13 @@ $(O)/%_test:	tests/%_test.cpp | $(O) $(ASSET_HDRS)
 # deleted from RB_HdPackParse reads past a table, which a plain build may not notice.
 $(O)/hd_pack_test:	TEST_CXXFLAGS += -fsanitize=address,undefined -fno-sanitize-recover=all
 
+# DOOM-0234: this one feeds the WAD, music and packet readers damaged input; it includes C files.
+$(O)/fuzz_parsers_test:	TEST_CXXFLAGS += -fpermissive -w -fsanitize=address,undefined -fno-sanitize-recover=all
+
+# It includes p_setup.c, a C file that takes void* without a cast. -w silences
+# only that test's compile; the engine build still warns on p_setup.c.
+$(O)/big_map_index_test:	TEST_CXXFLAGS += -fpermissive -w
+
 # Build all tests (parallel-friendly: the binaries are prerequisites, so -j builds
 # them concurrently) then run every one, even after a failure, and list each failing
 # binary at the end; any failure fails the target. Each run is capped at TEST_TIMEOUT
@@ -362,8 +371,12 @@ $(O)/hdpack:	hdpack.cpp bc7enc.cpp rb_image.c lz4.c lz4hc.c | $(O)
 
 # Link with the C++ driver (g++) so libstdc++ is pulled in for the Vulkan
 # back-end. Linking the C objects this way is harmless.
-$(O)/$(BIN):	$(OBJS) $(O)/i_main.o
-	$(CXX) $(LDFLAGS) $(OBJS) $(O)/i_main.o \
+# RES_OBJ is empty but for the Windows build, which links its manifest through it.
+$(O)/windows_res.o:	windows.rc windows.manifest | $(O)
+	$(WINDRES) windows.rc -O coff -o $@
+
+$(O)/$(BIN):	$(OBJS) $(O)/i_main.o $(RES_OBJ)
+	$(CXX) $(LDFLAGS) $(OBJS) $(O)/i_main.o $(RES_OBJ) \
 	-o $(O)/$(BIN) $(LIBS) $(EXTRALIBS)
 
 # The generated headers rb_shaders.cpp and r_vulkan.cpp #include: the shaders (GLSL -> SPIR-V -> C
@@ -379,7 +392,8 @@ generated:	$(SHADER_HDRS) $(ASSET_HDRS)
 # flags so the one OBJS list and pattern rules are reused unchanged. Winsock
 # (-lws2_32) replaces BSD sockets; vulkan-1.dll ships with the user's GPU
 # driver, so it is linked (-lvulkan-1) but not bundled. Static libgcc/libstdc++
-# keep the GCC runtime out of the distributable. The scripts name the same prefix
+# keep the GCC runtime out of the distributable. The 8 MB stack is Linux's: the BSP
+# walks recurse, and a big map's tree can be deep (DOOM-0838). The scripts name the same prefix
 # in packaging/windows-dlls.sh.
 WIN_PREFIX=../mingw-deps/prefix
 windows:	generated
@@ -390,8 +404,9 @@ windows:	generated
 	  SDL_CFLAGS="-I$(WIN_PREFIX)/include -I$(WIN_PREFIX)/include/SDL2" \
 	  SDL_LIBS="-L$(WIN_PREFIX)/lib -lSDL2_mixer -lSDL2" \
 	  VULKAN_LIBS="-L$(WIN_PREFIX)/lib -lvulkan-1" \
-	  LDFLAGS="-static-libgcc -static-libstdc++" \
+	  LDFLAGS="-static-libgcc -static-libstdc++ -Wl,--stack,8388608" \
 	  EXTRALIBS="-lws2_32" \
+	  WINDRES=x86_64-w64-mingw32-windres RES_OBJ=mingw/windows_res.o \
 	  mingw/doom_ants.exe
 
 # DOOM-0502: a frameledger run file names the commit it was built from. The stamp

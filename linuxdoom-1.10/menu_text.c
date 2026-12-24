@@ -18,18 +18,21 @@ static rb_atlas_font_t font;
 static int fontReady;
 static int cursorReady, cursorW, cursorH;
 static int logoReady, logoW, logoH;
+static int wheelReady;
 static int dispW, dispH;
 
 static mt_vertex_t textVerts[MT_TEXT_CAP];
 static mt_vertex_t cursorVerts[MT_SPRITE_CAP];
 static mt_vertex_t logoVerts[MT_SPRITE_CAP];
-static int nText, nCursor, nLogo;
+static mt_vertex_t wheelVerts[MT_SPRITE_CAP];
+static int nText, nCursor, nLogo, nWheel;
 
 rb_atlas_font_t* mt_font(void)          { return &font; }
 void mt_set_font_ready(int ready)       { fontReady = ready; }
 int  mt_font_ready(void)                { return fontReady; }
 void mt_set_cursor(int ready, int w, int h) { cursorReady = ready; cursorW = w; cursorH = h; }
 void mt_set_logo(int ready, int w, int h)   { logoReady = ready; logoW = w; logoH = h; }
+void mt_set_wheel(int ready)            { wheelReady = ready; }
 void mt_set_display(int w, int h)       { dispW = w; dispH = h; }
 
 void mt_reset(void)
@@ -39,13 +42,15 @@ void mt_reset(void)
     fontReady = 0;
     cursorReady = cursorW = cursorH = 0;
     logoReady = logoW = logoH = 0;
+    wheelReady = 0;
     dispW = dispH = 0;
-    nText = nCursor = nLogo = 0;
+    nText = nCursor = nLogo = nWheel = 0;
 }
 
 const mt_vertex_t* mt_text_verts(int* n)   { *n = nText;   return textVerts; }
 const mt_vertex_t* mt_cursor_verts(int* n) { *n = nCursor; return cursorVerts; }
 const mt_vertex_t* mt_logo_verts(int* n)   { *n = nLogo;   return logoVerts; }
+const mt_vertex_t* mt_wheel_verts(int* n)  { *n = nWheel;  return wheelVerts; }
 
 /* Append one quad (two triangles: a0 a1 a2, a0 a2 a3) to a list; a full list
    drops it, as the presenter's capacity clip dropped the tail before. */
@@ -65,7 +70,7 @@ static void PushQuad(mt_vertex_t* list, int* n, int cap,
 
 void rb_text_begin(void)
 {
-    nText = nCursor = nLogo = 0;
+    nText = nCursor = nLogo = nWheel = 0;
 }
 
 int rb_text_width(const char* s, float scale)
@@ -165,6 +170,45 @@ void rb_menu_fill(int x, int y, int w, int h, unsigned rgba)
     v = 0.5f / (float)font.h;
     PushQuad(textVerts, &nText, MT_TEXT_CAP,
              (float)x, (float)y, (float)(x+w), (float)(y+h), u, v, u, v,
+             (unsigned char)((rgba >> 24) & 0xFF), (unsigned char)((rgba >> 16) & 0xFF),
+             (unsigned char)((rgba >>  8) & 0xFF), (unsigned char)( rgba        & 0xFF));
+}
+
+/* DOOM-0804: a solid shape with four free corners, in order round it, and a colour at each, so
+   an edge can fade. Two triangles, 0 1 2 and 0 2 3, in the text list like rb_menu_fill. */
+void rb_menu_fill4(const float xy[8], const unsigned rgba[4])
+{
+    static const int corner[6] = { 0, 1, 2, 0, 2, 3 };
+    int i;
+
+    if (!fontReady || nText + 6 > MT_TEXT_CAP) return;
+    for (i = 0; i < 6; i++)
+    {
+        const int c = corner[i];
+        mt_vertex_t* p = &textVerts[nText++];
+        p->x = xy[2 * c];
+        p->y = xy[2 * c + 1];
+        p->u = 0.5f / (float)font.w;    /* texel (0,0), as rb_menu_fill */
+        p->v = 0.5f / (float)font.h;
+        p->r = (unsigned char)((rgba[c] >> 24) & 0xFF);
+        p->g = (unsigned char)((rgba[c] >> 16) & 0xFF);
+        p->b = (unsigned char)((rgba[c] >>  8) & 0xFF);
+        p->a = (unsigned char)( rgba[c]        & 0xFF);
+    }
+}
+
+/* DOOM-0804: part of the weapon wheel's picture sheet, u0,v0 to u1,v1, at x,y sized w x h
+   and tinted. Its own list, drawn last, so a picture draws over the wheel. */
+int rb_menu_wheel_ready(void)
+{
+    return wheelReady;
+}
+
+void rb_menu_draw_wheel(float x, float y, float w, float h,
+                        float u0, float v0, float u1, float v1, unsigned rgba)
+{
+    if (!wheelReady) return;
+    PushQuad(wheelVerts, &nWheel, MT_SPRITE_CAP, x, y, x + w, y + h, u0, v0, u1, v1,
              (unsigned char)((rgba >> 24) & 0xFF), (unsigned char)((rgba >> 16) & 0xFF),
              (unsigned char)((rgba >>  8) & 0xFF), (unsigned char)( rgba        & 0xFF));
 }

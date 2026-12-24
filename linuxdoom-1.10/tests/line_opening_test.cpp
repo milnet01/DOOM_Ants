@@ -27,9 +27,9 @@ fixed_t FixedDiv (fixed_t, fixed_t) { return 0; }
 fixed_t		bmaporgx, bmaporgy;
 int		bmapwidth, bmapheight;
 mobj_t**	blocklinks;
-short*		blockmap;
+int*		blockmap;
 int		blockmapsize;
-short*		blockmaplump;
+int*		blockmaplump;
 int		numlines;
 line_t*		lines;
 int		validcount;

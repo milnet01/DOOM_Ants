@@ -670,7 +670,7 @@ static void doom_0665_crafted_input()
         if (get_body("p_doors.c", dr, "EV_VerticalDoor", &b))
         {
             const std::string c = nows(b);
-            before(c, "!=(actionf_p1)T_VerticalDoor)return;", "door=(vldoor_t*)sec->specialdata",
+            before(c, "!=(actionf_p1)T_VerticalDoor){", "return;}door=(vldoor_t*)sec->specialdata",
                    "DOOM-0665: EV_VerticalDoor returns on a sector thinker that is not a door, before casting it");
             const size_t sd = c.find("if(sec->specialdata)");
             const size_t spawn = c.find("P_SpawnSectorThinker");

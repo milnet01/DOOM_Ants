@@ -194,6 +194,20 @@ void P_ArchivePlayers (void)
 
 
 
+// The states below S_BLOOD1 are weapon states: their actions take a player_t*,
+// and the others' a mobj_t*. So a saved player's weapon may name only the first
+// kind and a saved thing only the second. Things may also hold S_NULL.
+#define NUMWEAPONSTATES	S_BLOOD1
+
+static state_t* P_SaveMobjState (const state_t* saved)
+{
+    int	n = P_SaveIndex ((int)(intptr_t)saved, NUMSTATES, "mobj state");
+
+    if (n != S_NULL && n < NUMWEAPONSTATES)
+	I_Error ("P_UnArchiveThinkers: save gives a thing the weapon state %d", n);
+    return &states[n];
+}
+
 //
 // P_UnArchivePlayers
 //
@@ -236,13 +250,24 @@ void P_UnArchivePlayers (void)
 	    P_SaveIndex (players[i].fixedcolormap, NUMCOLORMAPS + 1,
 			 "fixedcolormap");
 
+	// The status bar and the screen tints index tables from these with
+	// no lower bound of their own, and take weaponowned as 0 or 1.
+	if (players[i].health < 0)
+	    players[i].health = 0;
+	if (players[i].damagecount < 0)
+	    players[i].damagecount = 0;
+	if (players[i].bonuscount < 0)
+	    players[i].bonuscount = 0;
+	for (j=0 ; j<NUMWEAPONS ; j++)
+	    players[i].weaponowned[j] = players[i].weaponowned[j] != 0;
+
 	for (j=0 ; j<NUMPSPRITES ; j++)
 	{
 	    if (players[i]. psprites[j].state)
 	    {
 		players[i]. psprites[j].state
 		    = &states[ P_SaveIndex ((int)(intptr_t)players[i].psprites[j].state,
-					    NUMSTATES, "psprite state") ];
+					    NUMWEAPONSTATES, "psprite state") ];
 	    }
 	}
     }
@@ -499,8 +524,7 @@ static void P_UnArchiveMobj (void)
     mobj = Z_Malloc (sizeof(*mobj), PU_LEVEL, NULL);
     memcpy (mobj, save_p, sizeof(*mobj));
     save_p += sizeof(*mobj);
-    mobj->state = &states[P_SaveIndex ((int)(intptr_t)mobj->state,
-				       NUMSTATES, "mobj state")];
+    mobj->state = P_SaveMobjState (mobj->state);
     // DOOM-0675: sprite and frame came raw from the file and index
     // sprites[] and its frames when drawn. Only P_SetMobjState and
     // P_SpawnMobj write them, both from the state, so they are taken
@@ -691,21 +715,9 @@ void P_ArchiveSpecials (void)
 	// Both are saved, or a stopped one would never wake after a load.
 	if (th->function.acv == (actionf_v)NULL)
 	{
-	    for (i = 0; i < MAXCEILINGS;i++)
-		if (activeceilings[i] == (ceiling_t *)th)
-		    break;
-	    
-	    if (i<MAXCEILINGS)
-	    {
+	    if (P_IsActiveCeiling (th))
 		P_ArchiveSpecial (th, tc_ceiling);
-		continue;
-	    }
-
-	    for (i = 0; i < MAXPLATS; i++)
-		if (activeplats[i] == (plat_t *)th)
-		    break;
-
-	    if (i<MAXPLATS)
+	    else if (P_IsActivePlat (th))
 		P_ArchiveSpecial (th, tc_plat);
 	    continue;
 	}

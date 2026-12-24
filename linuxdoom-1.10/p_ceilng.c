@@ -29,6 +29,7 @@ rcsid[] __attribute__((used)) = "$Id: p_ceilng.c,v 1.4 1997/02/03 16:47:53 b1 Ex
 #include "p_local.h"
 
 #include "s_sound.h"
+#include "grow_list.h"
 
 // State.
 #include "doomstat.h"
@@ -42,7 +43,32 @@ rcsid[] __attribute__((used)) = "$Id: p_ceilng.c,v 1.4 1997/02/03 16:47:53 b1 Ex
 //
 
 
-ceiling_t*	activeceilings[MAXCEILINGS];
+// Every ceiling that moves or is stopped; NULL marks a free slot. A new one
+// takes the first free slot.
+static ceiling_t**	activeceilings;
+static int		numceilingslots;
+
+
+// Forget every ceiling: a new level starts.
+void P_ClearActiveCeilings (void)
+{
+    int		i;
+
+    for (i = 0;i < numceilingslots;i++)
+	activeceilings[i] = NULL;
+}
+
+// Is this thinker a listed ceiling, moving or stopped? A stopped one has no
+// function to tell it by.
+boolean P_IsActiveCeiling (const void* thinker)
+{
+    int		i;
+
+    for (i = 0;i < numceilingslots;i++)
+	if (thinker && activeceilings[i] == thinker)
+	    return true;
+    return false;
+}
 
 
 //
@@ -201,6 +227,7 @@ EV_DoCeiling
 	sec = &sectors[secnum];
 	
 	// new ceiling thinker
+	rtn = 1;
 	ceiling = P_SpawnSectorThinker (sizeof(*ceiling), sec, (actionf_p1) T_MoveCeiling);
 	ceiling->sector = sec;
 	// lowerAndCrush leaves crush false, as vanilla does and demos need: it
@@ -240,11 +267,7 @@ EV_DoCeiling
 		
 	ceiling->tag = sec->tag;
 	ceiling->type = type;
-	// A declined ceiling moves nothing, so it must not count as activated,
-	// or the switch flips with no effect. One that moved still counts when
-	// a later sector is declined.
-	if (P_AddActiveCeiling(ceiling))
-	    rtn = 1;
+	P_AddActiveCeiling(ceiling);
     }
     return rtn;
 }
@@ -253,28 +276,23 @@ EV_DoCeiling
 //
 // Add an active ceiling
 //
-boolean P_AddActiveCeiling(ceiling_t* c)
+void P_AddActiveCeiling(ceiling_t* c)
 {
     int		i;
     
-    for (i = 0; i < MAXCEILINGS;i++)
-    {
+    for (i = 0; i < numceilingslots;i++)
 	if (activeceilings[i] == NULL)
-	{
-	    activeceilings[i] = c;
-	    return true;
-	}
-    }
+	    break;
 
-    // DOOM-0398: no free slot. Falling off the end left the caller's sector
-    // owning a ceiling P_RemoveActiveCeiling can never find, so the sector
-    // was unusable for the rest of the level and its thinker ran forever.
-    // The sibling P_AddActivePlat I_Errors here, but how many ceilings a map
-    // opens at once is WAD data, and aborting the game on it is worse than
-    // declining the ceiling. Undo the registration EV_DoCeiling made instead.
-    c->sector->specialdata = NULL;
-    P_RemoveThinker (&c->thinker);
-    return false;
+    // Past id's limit a demo keeps the 1997 rule: the ceiling moves although
+    // no slot lists it, so nothing can stop it or free its sector.
+    if (DEMO_KEEPS_1997_RULES && i >= MAXCEILINGS)
+	return;
+
+    if (i == numceilingslots)
+	activeceilings = (ceiling_t **)GrowList (activeceilings, &numceilingslots,
+						 sizeof(*activeceilings));
+    activeceilings[i] = c;
 }
 
 
@@ -286,7 +304,7 @@ void P_RemoveActiveCeiling(ceiling_t* c)
 {
     int		i;
 	
-    for (i = 0;i < MAXCEILINGS;i++)
+    for (i = 0;i < numceilingslots;i++)
     {
 	if (activeceilings[i] == c)
 	{
@@ -307,7 +325,7 @@ void P_ActivateInStasisCeiling(line_t* line)
 {
     int		i;
 	
-    for (i = 0;i < MAXCEILINGS;i++)
+    for (i = 0;i < numceilingslots;i++)
     {
 	if (activeceilings[i]
 	    && (activeceilings[i]->tag == line->tag)
@@ -332,7 +350,7 @@ int	EV_CeilingCrushStop(line_t	*line)
     int		rtn;
 	
     rtn = 0;
-    for (i = 0;i < MAXCEILINGS;i++)
+    for (i = 0;i < numceilingslots;i++)
     {
 	if (activeceilings[i]
 	    && (activeceilings[i]->tag == line->tag)

@@ -79,6 +79,11 @@ int main()
               (std::string("the engine reads the listed flag ") + flag).c_str());
     }
 
+    // DOOM-0844: the golden-image runs pin settings, so they must not save them.
+    check(std::regex_search(scrape_read_stripped(DOOM_TESTS_ROOT "/d_main.c"),
+              std::regex("M_CheckParm *\\(\"-shotverify\"\\) *\\|\\| *M_CheckParm *\\(\"-shotcompare\"\\)\\)\\s*M_NoSaveDefaults *= *true")),
+          "a golden-image run does not save its pinned settings");
+
     // 5. The write is guarded.
     const std::string iwad = scrape_read_stripped(DOOM_TESTS_ROOT "/d_iwad.c");
     // Every call, not one: count the calls (the definition excluded) and the guarded ones.

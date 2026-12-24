@@ -238,6 +238,11 @@ boolean CTL_PadDown (int action)
     return PadIn (action, padaction);
 }
 
+boolean CTL_PadHeld (int action)
+{
+    return PadIn (action, padheld);
+}
+
 boolean CTL_PadPressed (int action)
 {
     return PadIn (action, padpressed);
@@ -352,6 +357,15 @@ int CTL_MouseButtons (int held)
     swallowed &= held;
     lastheld = held;
     return held & ~swallowed;
+}
+
+int CTL_MousePresses (int held)
+{
+    static int	lastheld;
+    int		pressed = held & ~lastheld;
+
+    lastheld = held;
+    return pressed;
 }
 
 unsigned CTL_PadPoll (unsigned held, boolean menuopen)

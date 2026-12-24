@@ -54,6 +54,11 @@ void M_Init (void);
 // does nothing if menu is already up.
 void M_StartControlPanel (void);
 
+// Shows `string`, which must stay valid, in a box over the screen until a key
+// is pressed. `routine`, or NULL, is called with that key; `input` true
+// means only y, n, space, Escape or Enter (which counts as y) close the box.
+void M_StartMessage(char *string,void *routine,boolean input);
+
 // DOOM-0060: open the DOOM 1 / DOOM 2 game-select chooser. Called by D_DoomMain
 // at boot (when both games are installed) and by the main-menu "Game Select" item.
 void M_OpenGameSelect (void);
