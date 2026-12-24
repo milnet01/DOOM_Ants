@@ -15103,6 +15103,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   release, so Wayland, new controllers and Joy-Con names would get worse, and the dependency standard
   asks for the latest stable. Decided: build the current SDL2 or sdl2-compat with SDL3, and SDL_mixer,
   from source inside that container, then drop the Joy-Con guards.
+  2026-12-24: reworked on branch b45-appimage: the container builds SDL3
+  3.4.22, sdl2-compat 2.32.76, SDL2_mixer 2.8.2 and the Vulkan loader
+  from checked sources, and the engine compiles with Ubuntu 22.04's own
+  compiler. The full build and its start-up tests are queued as job
+  d0823; merge only when they pass.
   **Layman:** The Linux download refuses to start on most Linux systems that are not brand new, because it was built on a very new one.
   Kind: package.
   Source: review.
@@ -15168,6 +15173,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   views interleaved at the same render scale (rt_profile, solid timing);
   keep it on any gain, else close with the numbers. The change is
   docs/private/full-review-2026-12-17/d0827-recompute.py (local only).
+  2026-12-24: on branch b45-0827, with shared helpers instead of copied
+  lines. Job d45shots times it against its parent in both views; merge
+  on any gain.
   **Layman:** A small change to the bounced-light code makes the graphics programs smaller; a timed test will show whether it also makes the game faster.
   Kind: perf.
   Source: measured while settling C60 of batch 42 (DOOM-0796), 2026-12-23.
@@ -15376,6 +15384,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2026-12-24: all points but 6 (the sky bake in one frame, developer
   flags only) are written and merged on b44-merge; a run on a graphics
   card is owed.
+  2026-12-24: point 6 left as it is, a technical call: the one-frame sky
+  bake runs only with developer flags, so no player meets it.
   **Layman:** On some graphics cards the ray-traced view could fail to start instead of falling back to the normal view.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15409,6 +15419,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Solid/Ultra switch now rebuilds the level when HD art is installed.
   Left: 7 (the bounce pass as one submission; measure first).
   Graphics-card runs owed.
+  2026-12-24: point 7 done on b45-s: each bounce pass now runs in slices
+  of 8192 probes, one submission each. Logged times: 57 ms at most for a
+  pass over 25,624 probes on this card, so nothing was near the 2 s
+  limit here; a slow card on a huge map could have been. All points are
+  written; graphics-card runs owed.
   **Layman:** After switching between the classic and new looks, lights could go wrong. Ultra also starts more slowly than it needs to.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15526,6 +15541,10 @@ stay in their phase sections; this heading holds only work still to come.
   level 0; the comment above HD_TEX still says "always reads the top
   level"; DOOM-0042's spec still says the clamp defaults to 1024 px
   where kHdMaxEdge is 4096.
+  2026-12-24: branch b44-e-0458 filters the traced view's dirt overlays
+  with distance. Still pictures are unchanged and the timings were too
+  noisy to judge; job d45shots measures the shimmer while moving and
+  times both in turn. Merge only if it helps.
   **Layman:** Far-away walls in Ultra sparkle and crawl as you move, because the game has no smaller copies of its HD textures to use at a distance.
   Kind: implement.
   Source: DOOM-0410 split, review-code 2026-09-01 lane vk-materials.
@@ -15945,7 +15964,7 @@ defect visible before a player finds it.
   Kind: refactor.
   Source: indie-review-2026-07-26 vk-frame.
 
-- 📋 [DOOM-0268] **Place the player anywhere on any map and capture it headlessly.**
+- ✅ [DOOM-0268] **Place the player anywhere on any map and capture it headlessly.**
   User request 2026-07-27, after DOOM-0267 cost two wrong fixes: every diagnosis had to be
   reasoned from source because the bug only reproduced at one spot that only a human could walk
   to, and every candidate fix needed a play-test round-trip to disprove.
@@ -16001,6 +16020,13 @@ defect visible before a player finds it.
   playing.
   2026-12-22 (DOOM-0782): back to planned. Part 1 (-warpto) shipped; Part 2, a
   render path with no window, has not been started.
+  2026-12-24: closed. Part 2's aim, a capture that needs no person and
+  opens no window on the desktop, is met another way:
+  scripts/ab_capture.sh runs the engine on a private display with the
+  real graphics card (xwfb-run and cage). A render path with no window
+  at all is not needed for it. Finding good spots is DOOM-0288; more
+  reference pictures is DOOM-0202. Release note (2026-12-24): no
+  CHANGELOG entry; a developer tool.
 
 - 📋 [DOOM-0275] **Every debug hotkey should report its new state on screen, not only to the terminal.**
   Found when the user pressed a key mid-play-test and had no way to tell
@@ -16162,6 +16188,10 @@ defect visible before a player finds it.
   Sequence: after any further DOOM-0297 follow-up. Doing (2) first is
   cheaper and answers more -- it is one extra estimator run and a
   comparison, against authoring a whole scene for (1).
+  2026-12-24: part 2 is on b45-s: -rtverify doubles the reference's
+  samples and fails when it moves by the bar or more. Its first runs, on
+  both games, are in job d45shots. Part 1, the authored test room, is
+  still open.
   **Layman:** The renderer's accuracy self-test is missing two checks its own design document says it has.
   Kind: test.
   Source: cold-eyes-2026-08-02.
@@ -19270,6 +19300,11 @@ defect visible before a player finds it.
   weapon guards in main; rewrite those checks to read the struct's
   fields. Prove with ab_capture (same-build control pair) and
   shaderstats VGPRs unchanged.
+  2026-12-24: built and merged on b45-s: shadeSurface takes SurfaceHit
+  and SceneLights; the trace's modes and sky branches are their own
+  functions, taking ViewRay and TriangleHit. Correction: shadeSurface is
+  in pt_common.glsl, and bounds_wiring_test reads no shader. Owed:
+  pictures and -rtverify on the graphics card.
   **Layman:** Tidy the longest lighting code on the graphics card so it is easier to change.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
@@ -19282,6 +19317,9 @@ defect visible before a player finds it.
   out in mode 3 and in bake.comp; the sky fog in-scatter line twice;
   one body for the detile blend; the POM step loop twice (each reads a
   different height map, so share it with the map as a parameter).
+  2026-12-24: built and merged on b45-s. detileNormalTS keeps its own
+  loop, as joining it would change its arithmetic. Owed: pictures, with
+  DOOM-0735.
   **Layman:** Tidy repeated pieces of the graphics-card code so a fix lands everywhere at once.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0694).
@@ -20613,6 +20651,10 @@ against.
   counter half shipped with fps_window_test. This is the profiler half:
   the `\` CPU profiler's buckets and the rb_profile GPU pass timings
   have no test. DOOM-0359's measurements read both.
+  2026-12-24: on branch b45-s prof_table_test holds the profiler's
+  printed lines to its pass tables, and the CPU sums now restart when
+  the profiler comes on; before, the first line covered one frame and
+  said 1 fps.
   **Layman:** Nothing yet checks that the speed profilers add up their numbers correctly.
   Kind: test.
   Source: split from DOOM-0507, 2026-11-09.
@@ -22413,10 +22455,14 @@ in CLAUDE.md describes.
   Kind: feature.
   Source: user-request-2026-07-23.
 
-- 📋 [DOOM-0251] **pt_common.glsl carries forward-staged fog helpers that are dead until DOOM-0011 L2-L4.**
+- ✅ [DOOM-0251] **pt_common.glsl carries forward-staged fog helpers that are dead until DOOM-0011 L2-L4.**
   fogPhaseHG() is defined but never called, and kFogAnisotropy, kFogPoolHeight, kSunDir, kGooTint, kHellTint and kTorchShaftStrength have zero references (pt_common.glsl:41-46,52-56). Verified by grep across shaders/. The comments tag them L2/L3/L4, so this is deliberate staging rather than an oversight — left in place. Fold each into the layer that uses it as DOOM-0011 lands, or drop them if the design moves on.
   2026-12-24: all but one of these are used now. kGooTint is the one
   left; remove it once the shader tidy on DOOM-0735 and 0736 is merged.
+  2026-12-24: every name but kGooTint is used now. That one stays on
+  purpose: its comment in pt_common.glsl and the DOOM-0310 spec keep it
+  for tinting goo air per march sample. Release note (2026-12-24): no
+  CHANGELOG entry; nothing a player sees.
   **Layman:** Some shader code was written early for a feature that isn't built yet, so it currently does nothing.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
@@ -27711,6 +27757,9 @@ controls they expect to rebind.
   digits and ASCII punctuation only, so other letters need a fallback.
   The network sends one byte a character: keep that. Reach it with a test
   that types through HU_Responder.
+  2026-12-24: fixed on branch b45-s: chat takes the text the keyboard
+  typed, in the player's own layout; accented letters become plain ones.
+  Owed: one try on a non-US layout in a net game.
   **Layman:** In a multiplayer game, players with non-English keyboards cannot type some letters and numbers in chat.
   Kind: fix.
   Source: found while settling C178 of batch 42 (DOOM-0796), 2026-12-23.
