@@ -2,6 +2,7 @@
 #include <cstring>
 #include <string>
 
+#include "../start_args.h"
 #include "check_util.h"
 #include "scrape_util.h"
 
@@ -22,6 +23,15 @@ int main()
     // units under -dup, and froze the world there.
     check(compact("d_main.c", "D_DoomLoop").find("rendermode!=RB_CLASSIC&&ticdup==1;") != std::string::npos,
           "the uncapped loop runs only when a tic command covers one tic");
+
+    // -turbo's number is optional: a following flag is not it.
+    check_eq_int(StartTurboScale("-warp"), 200, "-turbo before another flag keeps its default");
+    check_eq_int(StartTurboScale(nullptr), 200, "-turbo at the end keeps its default");
+    check_eq_int(StartTurboScale("120"), 120, "-turbo's number is taken");
+    check_eq_int(StartTurboScale("1"), 10, "too slow a scale is raised to the floor");
+    check_eq_int(StartTurboScale("9999"), 400, "too fast a scale is held to the ceiling");
+    check(compact("d_main.c", "D_ParseCdromAndTurbo").find("StartTurboScale(") != std::string::npos,
+          "-turbo is read through StartTurboScale");
 
     return check_summary("start_args");
 }

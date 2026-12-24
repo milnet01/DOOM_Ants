@@ -85,6 +85,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_main.c,v 1.8 1997/02/0
 #include "run_ledger.h"	// RL_Ext: the view_lag row (DOOM-0359)
 #include "bot_play.h"
 #include "range_limits.h"	// LevelTimerTics
+#include "start_args.h"	// DOOM-0839: -turbo's number, a response file's BOM
 
 void D_DoomLoop (void);
 
@@ -1017,14 +1018,8 @@ static void D_ParseCdromAndTurbo (void)
     // turbo option
     if ( (p=M_CheckParm ("-turbo")) )
     {
-	int     scale = 200;
-	
-	if (p<myargc-1)
-	    scale = atoi (myargv[p+1]);
-	if (scale < 10)
-	    scale = 10;
-	if (scale > 400)
-	    scale = 400;
+	int     scale = StartTurboScale (p<myargc-1 ? myargv[p+1] : NULL);
+
 	printf ("turbo scale: %i%%\n",scale);
 	forwardmove[0] = forwardmove[0]*scale/100;
 	forwardmove[1] = forwardmove[1]*scale/100;
