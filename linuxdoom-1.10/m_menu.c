@@ -806,6 +806,37 @@ static int M_CrispShownRows(const crispmenu_t* d, int nItems, int* vis, int* sel
     return nVis;
 }
 
+// Place a value menu's two columns so that no label runs into its value or slider,
+// shrinking the menu's text on a picture too narrow for them at full size.
+static void M_CrispValueColumns(const crispmenu_t* d, int nItems, crisplayout_t* lay)
+{
+    int textW = 0, barRowW = 0, j;
+
+    for (j = 0 ; j < nItems ; j++)
+    {
+	crispval_t cv;
+	int w = rb_text_width(d->labels[j], crispScale);
+
+	cv.str = ""; cv.slider = 0; cv.num = 0; cv.den = 1; cv.centered = 0; cv.valcol = 0;
+	if (d->menu->menuitems[j].status != -1)		// a heading or hidden row has no value
+	    d->valueFn(j, &cv);
+	if (cv.slider)
+	{
+	    if (w > barRowW) barRowW = w;
+	    continue;
+	}
+	if (cv.centered)
+	    continue;
+	if (cv.str && cv.str[0])
+	    w += rb_text_width(cv.str, crispScale);
+	if (w > textW) textW = w;
+    }
+
+    crispScale *= MenuValueColumns(lay->dispW, textW, barRowW, MenuColumnGap(lay->rowH),
+				   MenuColumnMargin(lay->rowH), &lay->colX, &lay->valRightX);
+    lay->rowH = rb_text_line_height(crispScale);
+}
+
 // Fill in lay's columns and row positions from its dispW and rowH.
 static void M_CrispPlaceRows(const crispmenu_t* d, int nItems, crisplayout_t* lay)
 {
@@ -818,6 +849,9 @@ static void M_CrispPlaceRows(const crispmenu_t* d, int nItems, crisplayout_t* la
 
     lay->colX      = lay->dispW / 4;               // label column of a value menu
     lay->valRightX = lay->dispW - lay->dispW / 4;  // right-aligned value column
+    // A menu with a width() lays its own columns out in its frame().
+    if (!labelOnly && !d->width)
+	M_CrispValueColumns(d, nItems, lay);
     lay->rowsTopY  = lay->rowH * 3;                // the title, then one blank row
     if (labelOnly)
     {

@@ -15,4 +15,44 @@ static inline int MenuBannerY (int rowsY)
     return OPTIONS_BANNER_Y - (OPTIONS_ROWS_Y - rowsY);
 }
 
+// The room between a crisp menu's columns, and left of them for the skull.
+static inline int MenuColumnGap (int rowH)	{ return rowH / 4; }
+static inline int MenuColumnMargin (int rowH)	{ return rowH * 3 / 2; }
+
+// The label and value columns of a crisp menu that has values: the label column's
+// left edge and the value column's right edge, on a dispW-wide picture. textW is
+// the widest label with its value string; barRowW the widest label of a slider
+// row, or 0, its bar being a fifth of the picture. gap goes between the two,
+// margin is the room the skull needs at the left.
+//
+// The columns sit at the quarters while every row fits there. On a narrower
+// picture they move apart, and past the margins the text shrinks: the return is
+// the factor to shrink it by, with gap and margin.
+static inline float MenuValueColumns (int dispW, int textW, int barRowW, int gap,
+				      int margin, int* colX, int* valRightX)
+{
+    const int	barW = dispW / 5;
+    int		need = barRowW && barRowW + barW > textW ? barRowW + barW : textW;
+    float	f = 1.0f;
+
+    *colX      = dispW / 4;
+    *valRightX = dispW - dispW / 4;
+    if (need <= *valRightX - *colX)
+	return f;
+
+    need += gap;
+    if (need + 2 * margin <= dispW)
+	*colX = (dispW - need) / 2;
+    else
+    {
+	// The bar is a share of the picture, so it does not shrink with the text.
+	f = (float)dispW / (float)(textW + gap + 2 * margin);
+	if (barRowW && (float)(dispW - barW) / (float)(barRowW + gap + 2 * margin) < f)
+	    f = (float)(dispW - barW) / (float)(barRowW + gap + 2 * margin);
+	*colX = (int)((float)margin * f);
+    }
+    *valRightX = dispW - *colX;
+    return f;
+}
+
 #endif
