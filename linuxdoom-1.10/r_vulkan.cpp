@@ -8251,11 +8251,12 @@ static bool LoadHdMaterials(bool usePack)
     int wanted = 0;
     for (int id = 0; id < N; id++) if (table[id].usePBR) wanted++;
     std::vector<int> order(N, -1); int nLoaded = 0;
+    const float ceilingMB = kHdBudgetMB - overlayMB;
     rb_apply_budget(table.data(), N, traffic.data(), estMB.data(), isHero.data(),
-                    kHdBudgetMB - overlayMB, order.data(), &nLoaded);
+                    ceilingMB, order.data(), &nLoaded);
     if (nLoaded < wanted)   // rb_apply_budget flips these to paletted silently (DOOM-0410)
-        printf("DOOM-0042: %d material(s) dropped to paletted (over the %.0f MB budget).\n",
-               wanted - nLoaded, kHdBudgetMB);
+        printf("DOOM-0042: %d material(s) dropped to paletted (over the %.0f MB the overlays "
+               "leave of the %.0f MB budget).\n", wanted - nLoaded, ceilingMB, kHdBudgetMB);
 
     // 6. Decode ONLY what the budget kept, in descending-traffic order, and assign map
     //    slots. Cap the total image count at the bindless-array bound: if a material's

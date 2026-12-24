@@ -763,6 +763,14 @@ static void doom_0746()
              "DOOM-0746: a sprite or model light passes the shared weight rule");
 }
 
+// ---- DOOM-0558: the message about HD materials dropped for memory names the ceiling
+// they were held to, which is the budget less the overlays' share.
+static void doom_0558()
+{
+    body_has("r_vulkan.cpp", "LoadHdMaterials", "wanted-nLoaded,ceilingMB,kHdBudgetMB);",
+             "DOOM-0558: the over-budget message names the ceiling applied");
+}
+
 int main()
 {
     doom_0479();
@@ -784,6 +792,7 @@ int main()
     doom_0806();
     doom_0842();
     doom_0746();
+    doom_0558();
 
     return check_summary("fix_wiring");
 }
