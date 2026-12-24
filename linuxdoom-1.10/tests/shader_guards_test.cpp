@@ -82,10 +82,12 @@ int main()
           "no sky closed form uses the bare kSkyShaftStrength gain");
     {
         size_t n = 0;
-        for (size_t i = pt.find("kFogColor * skyFogGain(dir) * (1.0 - trans)"); i != std::string::npos;
-             i = pt.find("kFogColor * skyFogGain(dir) * (1.0 - trans)", i + 1))
+        for (size_t i = pt.find("skyFogInscatter(dir, trans)"); i != std::string::npos;
+             i = pt.find("skyFogInscatter(dir, trans)", i + 1))
             n++;
-        check_eq_int((long)n, 2, "both sky closed forms (modes 4 and 6) use skyFogGain");
+        check_eq_int((long)n, 2, "both sky closed forms (modes 4 and 6) take skyFogInscatter");
+        check(has(body(pt, "skyFogInscatter"), "kFogColor * skyFogGain(dir) * (1.0 - trans)"),
+              "skyFogInscatter uses skyFogGain");
         check(has(body(pt, "skyFogGain"), "sunPhaseGain(rd)") &&
               has(body(pt, "marchFog"), "sunPhaseGain(rd)"),
               "the sky closed form and the march share sunPhaseGain");

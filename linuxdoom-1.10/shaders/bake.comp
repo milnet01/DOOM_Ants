@@ -97,9 +97,8 @@ vec3 bakeHitRadiance(rayQueryEXT rq, vec3 P, vec3 wi, vec3 n, uint i0, bool boun
 {
     int   texnum = floatBitsToInt(pc.verts.v[i0 + VERT_TEX]);
     int   flags  = floatBitsToInt(pc.verts.v[i0 + VERT_FLAGS]);
-    // MATERIAL_ID's rule (pt_common.glsl); the bake's rays meet no sprites.
-    uint  id     = ((flags & FLAG_FLAT) != 0) ? (pc.misc.y + uint(texnum))
-                                              : uint(texnum);
+    // The bake's rays meet no sprites, so it needs no sprite base.
+    uint  id     = MATERIAL_ID(texnum, flags, false, 0u, pc.misc.y);
 
     // Barycentric-interpolate the UV (flat-shaded normal, but per-vertex UVs)
     // so the bake reflects the same per-texel albedo the megakernel does —

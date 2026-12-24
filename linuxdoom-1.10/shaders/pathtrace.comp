@@ -952,11 +952,17 @@ float skyFogGain(vec3 rd)
 // The sky backdrop's fog transmittance, from the eye like the surface fog (DOOM-0574). Open
 // sky has constant outdoor density over the whole view distance, so a closed form is exact
 // and needs no march (DOOM-0011 L1b §4.6a). Modes 4 and 6 add the same in-scatter to it,
-// kFogColor * skyFogGain(dir) * (1.0 - trans); rb_fog > 0 is checked by the caller.
+// skyFogInscatter; rb_fog > 0 is checked by the caller.
 float skyFogTransmittance(vec3 eye, vec3 dir)
 {
     float strength = fogStrengthScale(pc.misc6.z);
     return exp(-skyFogOpticalDepth(eye, dir, strength));
+}
+
+// Linear radiance the sky's fog adds, from that transmittance.
+vec3 skyFogInscatter(vec3 dir, float trans)
+{
+    return kFogColor * skyFogGain(dir) * (1.0 - trans);
 }
 
 // Returns (inscatter.rgb, transmittance). Linear radiance. rb_fog>0 checked by the caller.
@@ -1724,9 +1730,7 @@ void main()
             int   flags  = floatBitsToInt(vb.v[i0 + VERT_FLAGS]);
             float light  = vb.v[i0 + VERT_LIGHT];
 
-            // MATERIAL_ID's rule (pt_common.glsl), in int arithmetic.
-            int  id    = isSprite ? (int(pc.misc4.x) + texnum)
-                       : (((flags & FLAG_FLAT) != 0) ? (int(pc.misc.w) + texnum) : texnum);
+            uint id    = MATERIAL_ID(texnum, flags, isSprite, pc.misc4.x, pc.misc.w);
             vec2 sz    = vec2(textureSize(materialTex[nonuniformEXT(id)], 0));
             float idx  = texture(materialTex[nonuniformEXT(id)], hitUV / sz).r * 255.0;
             vec3 albedo = texture(paletteTex, vec2((idx + 0.5) / 256.0, 0.5)).rgb;
@@ -1817,7 +1821,7 @@ void main()
                 float trans     = skyFogTransmittance(eye, dir);
                 // skyFogGain: the in-scatter gain open-sky air gets in the world march, so
                 // the sky and the walls in front of it haze at one brightness (INV-10).
-                vec3  inscatter = kFogColor * skyFogGain(dir) * (1.0 - trans);   // L1c tone
+                vec3  inscatter = skyFogInscatter(dir, trans);
                 imageStore(fogImg, ivec2(px) / 2, vec4(inscatter, trans));
             }
             return;
@@ -1837,8 +1841,7 @@ void main()
                 // the world does, then tone-encode -- so the seam matches by construction.
                 vec3 skyLin = vec3(srgbToLinear(colour.r), srgbToLinear(colour.g),
                                    srgbToLinear(colour.b));
-                colour = toneExposeEncode(skyLin * trans
-                                    + kFogColor * skyFogGain(dir) * (1.0 - trans), EXPOSURE_EV);   // L1c tone
+                colour = toneExposeEncode(skyLin * trans + skyFogInscatter(dir, trans), EXPOSURE_EV);
             }
         }
         else                 colour = vec3(0.02, 0.02, 0.05);
