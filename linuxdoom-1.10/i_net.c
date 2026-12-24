@@ -375,7 +375,10 @@ void I_InitNetwork (void)
 #endif
 
     // parse player number and host list
-    doomcom->consoleplayer = myargv[i+1][0]-'1';
+    doomcom->consoleplayer = NetPlayerNumber (myargv[i+1]);
+    if (doomcom->consoleplayer < 0)
+	I_Error ("I_InitNetwork: -net needs a player number before the hosts, "
+		 "e.g. -net 1 <host> ...; got %s", myargv[i+1]);
 
     doomcom->numnodes = 1;	// this node for sure
 	

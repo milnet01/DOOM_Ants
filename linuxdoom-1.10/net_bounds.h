@@ -77,6 +77,16 @@ static inline int NetConsolePlayerFits (int consoleplayer, int numplayers)
     return consoleplayer >= 0 && consoleplayer < numplayers;
 }
 
+// DOOM-0839: the slot `-net`'s player number names, from 0, or -1 when `text` is
+// not a single digit from 1. Reading only the first character took an address
+// given without a number as player 1 with no hosts.
+static inline int NetPlayerNumber (const char* text)
+{
+    if (text[0] < '1' || text[0] > '9' || text[1])
+	return -1;
+    return text[0] - '1';
+}
+
 // DOOM-0665: the first tic NetUpdate resends to a node. A peer's retransmit
 // request sets `resendto` from one byte, which ExpandTics can widen to a tic
 // in the future or far in the past. NetUpdate sends maketic - resendto tics,

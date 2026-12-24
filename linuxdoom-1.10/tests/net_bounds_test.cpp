@@ -219,5 +219,14 @@ int main()
         check_eq_int(reads, NET_MAX_SKIPS, "after a bounded number of reads");
     }
 
+    // --- DOOM-0839: -net's player number is one digit, never the start of an address. ---
+    check_eq_int(NetPlayerNumber("1"), 0, "player 1 is slot 0");
+    check_eq_int(NetPlayerNumber("4"), 3, "player 4 is slot 3");
+    check_eq_int(NetPlayerNumber("192.168.1.5"), -1, "an address is not a player number");
+    check_eq_int(NetPlayerNumber(".10.0.0.1"), -1, "nor is a dotted one");
+    check_eq_int(NetPlayerNumber("12"), -1, "two digits are refused");
+    check_eq_int(NetPlayerNumber("0"), -1, "there is no player 0");
+    check_eq_int(NetPlayerNumber(""), -1, "an empty word is refused");
+
     return check_summary("net_bounds_test");
 }
