@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- **INV-1:** Classic keeps its bitmap/red rendering + menu structure; gets ONLY the two shared fixes (HUD-safe, uniform font). No glyph font / dim / VideoDef in Classic. *(Superseded by DOOM-0211: Classic draws the crisp skin and dim through SDL where the menu font is ready, with the bitmap menu as fallback; `RendererDef` is cut to five rows and `EffectsDef` is gone.)*
+- **INV-1:** Classic keeps its bitmap/red rendering + menu structure; gets ONLY the two shared fixes (HUD-safe, uniform font). No glyph font / dim / VideoDef in Classic. *(Superseded by DOOM-0211: Classic draws the crisp skin and dim through SDL where the menu font is ready, with the bitmap menu as fallback; `ClassicVideoDef` is cut to five rows and `EffectsDef` is gone.)*
 - **INV-2 (all tiers):** no menu element ever drawn inside the status-bar band; scroll instead. Hard user requirement.
 - **INV-3:** every DOOM-0205 render toggle appears in VideoDef, bound to the same var its hotkey flips.
 - **INV-4:** additions only (VideoDef menu_t + `M_ChangeRayTracing` + entry branch in `M_RendererMenu` + `currentMenu` re-route in `M_ChangeRenderer` + crisp skin + scroll). No edits to `M_Responder`, `itemOn` movement semantics, or persistence.
@@ -126,10 +126,10 @@
 
 - [ ] **Step 1:** Add `extern int rb_rtdebug; extern int rb_rtdebug_menu;` (if not already), and a `videoitem_e` enum + `VideoMenu[]` array in single-column order matching spec §4.5: Renderer(tier, `M_ChangeRenderer`), Ray Tracing(`M_ChangeRayTracing`), Upscaler, Render Scale, Brightness(status 2), spacer `— Effects —`(status -1), Flashlight, SSAO, De-tile, Dirt&Grime, Wet Liquid, spacer `— Display —`(status -1), Widescreen, Fill Screen, FPS Counter, spacer `— Developer —`(status -1), Debug Views, Profiler, Back(`M_VideoBack`). Reuse the DOOM-0205 `M_Change*` routines.
 - [ ] **Step 2:** `M_ChangeRayTracing(int choice){ choice=0; extern int rb_rtdebug_menu, rb_rtdebug; if (rb_rtdebug_menu) return; rb_rtdebug = (rb_rtdebug==6)?0:6; }` (no-op when Debug Views owns it). `M_VideoBack` returns to Options.
-- [ ] **Step 3:** In `M_RendererMenu` (Options entry row, relabelled "Video"): `if (rendermode==RB_CLASSIC) M_SetupNextMenu(&RendererDef); else M_SetupNextMenu(&VideoDef);`
-- [ ] **Step 4:** In `M_ChangeRenderer`, after `RB_SetMode(next)`: if the skin class crossed Classic↔3D and `currentMenu` is Video/Renderer, swap `currentMenu` to the matching menu_t and set `itemOn` to the tier row index (VideoDef/RendererDef). Skip on Solid↔Ultra.
+- [ ] **Step 3:** In `M_RendererMenu` (Options entry row, relabelled "Video"): `if (rendermode==RB_CLASSIC) M_SetupNextMenu(&ClassicVideoDef); else M_SetupNextMenu(&VideoDef);`
+- [ ] **Step 4:** In `M_ChangeRenderer`, after `RB_SetMode(next)`: if the skin class crossed Classic↔3D and `currentMenu` is Video/Renderer, swap `currentMenu` to the matching menu_t and set `itemOn` to the tier row index (VideoDef/ClassicVideoDef). Skip on Solid↔Ultra.
 - [ ] **Step 5:** `M_DrawVideoMenu`: draw title + each row's label (left) and value (right, via a small helper mapping each row to its live var → string: `rb_upscaler?"TAAU":"Off"`, `detileNames[rb_detile]`, On/Off, `RB_ModeName(rendermode)`, `rb_rtdebug==6?"On":"Off"` greyed if `rb_rtdebug_menu`, etc.) through `rb_text_draw` at one glyph size (INV-7); Brightness via the bar primitive; headings via `rb_text_draw` (weight/caps, same size).
-- [ ] **Step 6:** Build + run (drive via L5 harness / user): in Ultra, Options→Video shows all §4.5 rows with live values; toggling each flips the var + persists to `~/.doomrc`; cycling Renderer to Classic swaps to RendererDef. `make test` green. **Commit** `DOOM-0206: consolidated Video menu + Ray Tracing row + tier routing (L3)`.
+- [ ] **Step 6:** Build + run (drive via L5 harness / user): in Ultra, Options→Video shows all §4.5 rows with live values; toggling each flips the var + persists to `~/.doomrc`; cycling Renderer to Classic swaps to ClassicVideoDef. `make test` green. **Commit** `DOOM-0206: consolidated Video menu + Ray Tracing row + tier routing (L3)`.
 
 ---
 

@@ -116,7 +116,7 @@ property of the *view*, and Solid's smoothness a protected property — hence th
 Classic is excluded structurally rather than by a flag: `backends[RB_CLASSIC]`
 (`r_backend.c`) routes present to `Classic_Present`, which never enters
 `RB_Vulkan_Present`, so no Vulkan pass of any kind runs. The menu row is
-excluded the same way — `M_SetupNextMenu(rendermode==RB_CLASSIC ? &RendererDef
+excluded the same way — `M_SetupNextMenu(rendermode==RB_CLASSIC ? &ClassicVideoDef
 : &VideoDef)` means `VideoDef`, which owns the Render Effects rows, is never
 shown under Classic.
 
@@ -1152,9 +1152,9 @@ played in, which is how a "Solid" measurement silently becomes an Ultra one.
   # expect: 0 - the Bloom row must live in VideoMenu, which Classic never shows
   ```
   *Breaks when:* a bloom read is added to the software renderer or the present
-  path it shares, or the `Bloom` row is added to `RendererDef` — the menu Classic
+  path it shares, or the `Bloom` row is added to `ClassicVideoDef` — the menu Classic
   actually gets, per
-  `M_SetupNextMenu(rendermode==RB_CLASSIC ? &RendererDef : &VideoDef)`.
+  `M_SetupNextMenu(rendermode==RB_CLASSIC ? &ClassicVideoDef : &VideoDef)`.
 
 - **INV-2** — `rb_bloom == 0` restores the current picture **byte for byte** on
   the raster chain. No extract, blur or combine is recorded, and the combine sits

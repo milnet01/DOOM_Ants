@@ -68,6 +68,7 @@ rcsid[] __attribute__((used)) = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp 
 #include "st_stuff.h"    // ST_Y: 320x200 status-bar top, the classic HUD-safe bound (DOOM-0206 L6)
 #include "ui_map.h"      // UI x to display x through the widescreen offset (DOOM-0676)
 #include "menu_text.h"   // the crisp menu's draw queue (rb_text_*, rb_menu_*, rb_display_*)
+#include "menu_layout.h" // where the Options menu's rows and banner start
 #include "weapon_wheel.h" // DOOM-0804: the controller's weapon wheel
 #include "menu_slider.h" // MenuSliderFill: a slider's filled width
 
@@ -203,7 +204,7 @@ menu_t  MainDef =
 // F5 keybind still calls it, so the handler + detailLevel var/config stay, only
 // the row is gone). The FPS row is de-duplicated: it lived here AND in the Video
 // menu -- it now lives only in the Video menu (3D tiers) and the Classic-only
-// RendererDef (see rm_fps), so Options no longer carries it. The "Video" row
+// ClassicVideoDef (see rm_fps), so Options no longer carries it. The "Video" row
 // stays -- it is the sole entry into the render menu (M_RendererMenu).
 enum
 {
@@ -247,7 +248,7 @@ menu_t  OptionsDef =
     &MainDef,
     OptionsMenu,
     M_DrawOptions,
-    60,37,
+    60,OPTIONS_ROWS_Y,
     0
 };
 
@@ -594,8 +595,11 @@ void M_DrawOptions(void)
 {
     int i;
 
-    // Title banner kept as art (INV-7 exempt).
-    V_DrawPatchDirect (108,15,0,W_CacheLumpName("M_OPTTTL",PU_CACHE));
+    // Title banner kept as art (INV-7 exempt). OptionsDef.y is the slid-up one here.
+    const int bannerY = MenuBannerY(OptionsDef.y);
+
+    if (bannerY >= 0)
+	V_DrawPatchDirect (108,bannerY,0,W_CacheLumpName("M_OPTTTL",PU_CACHE));
 
     // Uniform hu_font row labels (INV-7) -- one size for every Options row.
     // Bounded by numitems, not opt_end, so the DOOM-0294 Developer row draws
@@ -610,10 +614,10 @@ void M_DrawOptions(void)
 		(char *)M_MessagesName());
 
     // DOOM-0206 (L3): the "Video" row (label from optionsLabels[renderer]) opens
-    // the crisp VideoDef in the 3D tiers, the classic RendererDef in Classic
+    // the crisp VideoDef in the 3D tiers, ClassicVideoDef in Classic
     // (M_RendererMenu branches on rendermode). The value shows the active tier.
     // (v2 §4.6: the FPS row that used to sit here was removed -- it now lives in
-    // the Video menu / RendererDef only.)
+    // the Video menu / ClassicVideoDef only.)
     M_WriteText(OptionsDef.x + 88,OptionsDef.y+LINEHEIGHT*renderer,
 		(char *)RB_ModeMenuName(rendermode));
 
@@ -724,7 +728,7 @@ float crispScale = CRISP_SCALE;
 // 3D tier (M_MenuIsCrisp == membership). Everything else — the bespoke fullscreen
 // help screens (ReadDef1/2), the DOOM 1-vs-2 chooser (GameSelectDef), and (for now)
 // Load/Save with their editable slots — falls through to the classic bitmap path,
-// exactly as under Classic. RendererDef is only ever current under Classic
+// exactly as under Classic. ClassicVideoDef is only ever current under Classic
 // (M_RendererMenu routes 3D -> VideoDef); DOOM-0211 lists it so Classic draws it
 // crisp once the SDL presenter has its font.
 static const crispmenu_t crispMenus[] =
@@ -739,7 +743,7 @@ static const crispmenu_t crispMenus[] =
     { &SoundDef,   "SOUND VOLUME",   soundLabels,   M_SoundCrispValue },
     { &VideoDef,   "VIDEO",          videoLabels,   M_VideoCrispValue,
       M_VideoSyncRows, M_VideoRowHidden },
-    { &RendererDef, "VIDEO",         rendererLabels, M_RendererCrispValue }
+    { &ClassicVideoDef, "VIDEO",         rendererLabels, M_RendererCrispValue }
 #ifdef DOOM_DEV
     , { &DeveloperDef, "DEVELOPER",  developerLabels, M_DevCrispValue }
 #endif
@@ -802,6 +806,37 @@ static int M_CrispShownRows(const crispmenu_t* d, int nItems, int* vis, int* sel
     return nVis;
 }
 
+// Place a value menu's two columns so that no label runs into its value or slider,
+// shrinking the menu's text on a picture too narrow for them at full size.
+static void M_CrispValueColumns(const crispmenu_t* d, int nItems, crisplayout_t* lay)
+{
+    int textW = 0, barRowW = 0, j;
+
+    for (j = 0 ; j < nItems ; j++)
+    {
+	crispval_t cv;
+	int w = rb_text_width(d->labels[j], crispScale);
+
+	cv.str = ""; cv.slider = 0; cv.num = 0; cv.den = 1; cv.centered = 0; cv.valcol = 0;
+	if (d->menu->menuitems[j].status != -1)		// a heading or hidden row has no value
+	    d->valueFn(j, &cv);
+	if (cv.slider)
+	{
+	    if (w > barRowW) barRowW = w;
+	    continue;
+	}
+	if (cv.centered)
+	    continue;
+	if (cv.str && cv.str[0])
+	    w += rb_text_width(cv.str, crispScale);
+	if (w > textW) textW = w;
+    }
+
+    crispScale *= MenuValueColumns(lay->dispW, textW, barRowW, MenuColumnGap(lay->rowH),
+				   MenuColumnMargin(lay->rowH), &lay->colX, &lay->valRightX);
+    lay->rowH = rb_text_line_height(crispScale);
+}
+
 // Fill in lay's columns and row positions from its dispW and rowH.
 static void M_CrispPlaceRows(const crispmenu_t* d, int nItems, crisplayout_t* lay)
 {
@@ -814,6 +849,9 @@ static void M_CrispPlaceRows(const crispmenu_t* d, int nItems, crisplayout_t* la
 
     lay->colX      = lay->dispW / 4;               // label column of a value menu
     lay->valRightX = lay->dispW - lay->dispW / 4;  // right-aligned value column
+    // A menu with a width() lays its own columns out in its frame().
+    if (!labelOnly && !d->width)
+	M_CrispValueColumns(d, nItems, lay);
     lay->rowsTopY  = lay->rowH * 3;                // the title, then one blank row
     if (labelOnly)
     {

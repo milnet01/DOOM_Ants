@@ -114,7 +114,7 @@ extern menu_t		ReadDef1;
 extern menu_t		EpiDef;
 extern menu_t		NewDef;
 extern menu_t		GameSelectDef;
-extern menu_t		RendererDef;
+extern menu_t		ClassicVideoDef;
 extern menu_t		VideoDef;
 #ifdef DOOM_DEV
 extern menu_t		DeveloperDef;
