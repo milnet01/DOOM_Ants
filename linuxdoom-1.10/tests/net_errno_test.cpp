@@ -20,6 +20,10 @@ int main()
     check(NetRecvNoPacketWinsock(10038) == 0, "WSAENOTSOCK stays fatal");
     check(NetRecvNoPacketWinsock(10050) == 0, "WSAENETDOWN stays fatal");
 
+    check(NetRecvSkippedWinsock(10040) != 0 && NetRecvSkippedWinsock(10054) != 0,
+	  "an oversized datagram or a peer's refusal is skipped, not the end of the queue");
+    check(NetRecvSkippedWinsock(10035) == 0, "an empty poll ends the queue");
+
     // --- POSIX: errno. ---
     check(NetRecvNoPacketPosix(EAGAIN) != 0, "EAGAIN is no packet");
     check(NetRecvNoPacketPosix(EWOULDBLOCK) != 0, "EWOULDBLOCK is no packet");

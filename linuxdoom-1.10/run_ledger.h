@@ -92,8 +92,9 @@ void RL_Shown (long long frame, double ms);
 
 // Ends the frame being drawn at now_ms, with no frame/wall, writes the close line
 // and rewrites the header with the end-of-run readings. Does not close f. Below 0
-// keeps a reading's slot at its opening value.
-void RL_Finish (double now_ms, double load_end, double gpu_busy_end);
+// keeps a reading's slot at its opening value. Returns 0 when a write to f failed
+// at any point of the run, else 1; with no run open, 1.
+int  RL_Finish (double now_ms, double load_end, double gpu_busy_end);
 
 // sha256:<hex> of a file into out (at least 72 bytes), and its size. Returns 1
 // on success.

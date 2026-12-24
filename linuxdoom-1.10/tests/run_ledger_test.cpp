@@ -204,7 +204,7 @@ int main()
     check(RL_Open(f, &r, 1 << 16, 0) == 1, "a run with no limit opens");
     RL_FrameBegin(0.0);
     RL_FrameBegin(10.0);
-    RL_Finish(25.0, -1, -1);
+    check(RL_Finish(25.0, -1, -1) == 1, "a run written whole says so");
     {
         const std::string quit = slurp(f);
         check(has(quit, ",,0,frame,wall,0,10.000\n"), "the ended frame has a wall");
@@ -230,6 +230,17 @@ int main()
         check(!has(full, "\"rows_dropped\":0,"), "the dropped rows were counted");
     }
     fclose(f);
+
+    // DOOM-0839: a write the disk refused is reported, not passed over.
+    if (std::FILE* full = std::fopen("/dev/full", "wb"))
+    {
+        r = facts();
+        check(RL_Open(full, &r, 1 << 16, 0) == 1, "a run on a full disk opens");
+        RL_FrameBegin(0.0);
+        RL_FrameBegin(10.0);
+        check(RL_Finish(20.0, -1, -1) == 0, "a run that could not be written says so");
+        std::fclose(full);
+    }
 
     // A failed open leaves nothing active.
     f = temp_file();

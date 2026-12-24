@@ -178,6 +178,33 @@ HSendPacket
     I_NetCmd ();
 }
 
+// One datagram off the socket, for HGetPacket: its node with netbuffer filled,
+// NET_NO_PACKET, or NET_REJECTED.
+static int ReadPacket (void)
+{
+    doomcom->command = CMD_GET;
+    I_NetCmd ();
+
+    if (doomcom->remotenode < 0)
+	return doomcom->remotenode;
+
+    if (doomcom->datalength != NetbufferSize ())
+    {
+	if (debugfile)
+	    fprintf (debugfile,"bad packet length %i\n",doomcom->datalength);
+	return NET_REJECTED;
+    }
+
+    if (NetbufferChecksum () != (netbuffer->checksum&NCMD_CHECKSUM) )
+    {
+	if (debugfile)
+	    fprintf (debugfile,"bad packet checksum\n");
+	return NET_REJECTED;
+    }
+
+    return doomcom->remotenode;
+}
+
 //
 // HGetPacket
 // Returns false if no packet is waiting
@@ -198,25 +225,8 @@ boolean HGetPacket (void)
     if (demoplayback)
 	return false;
 		
-    doomcom->command = CMD_GET;
-    I_NetCmd ();
-    
-    if (doomcom->remotenode == -1)
+    if (NetFirstAccepted (ReadPacket) == NET_NO_PACKET)
 	return false;
-
-    if (doomcom->datalength != NetbufferSize ())
-    {
-	if (debugfile)
-	    fprintf (debugfile,"bad packet length %i\n",doomcom->datalength);
-	return false;
-    }
-	
-    if (NetbufferChecksum () != (netbuffer->checksum&NCMD_CHECKSUM) )
-    {
-	if (debugfile)
-	    fprintf (debugfile,"bad packet checksum\n");
-	return false;
-    }
 
     if (debugfile)
     {

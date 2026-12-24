@@ -85,6 +85,7 @@ static const char rcsid[] __attribute__((used)) = "$Id: d_main.c,v 1.8 1997/02/0
 #include "run_ledger.h"	// RL_Ext: the view_lag row (DOOM-0359)
 #include "bot_play.h"
 #include "range_limits.h"	// LevelTimerTics
+#include "start_args.h"	// DOOM-0839: -turbo's number, a response file's BOM
 
 void D_DoomLoop (void);
 
@@ -551,8 +552,9 @@ void D_DoomLoop (void)
 	// interpolated in-between frame paced by vsync, so the camera is smooth above
 	// 35 FPS while the simulation stays locked to 35 Hz. Net/demo/Classic keep the
 	// classic tic-locked path (sync + demo determinism + no wasted software redraws).
+	// -dup takes it too: maketic then counts commands, not tics.
 	boolean uncapped = !singletics && !netgame && !demoplayback
-			 && !demorecording && rendermode != RB_CLASSIC;
+			 && !demorecording && rendermode != RB_CLASSIC && ticdup == 1;
 	int ticBefore = gametic;
 
 	D_RunDueTics (uncapped);
@@ -863,7 +865,8 @@ void FindResponseFile (void)
 	    myargv[0] = firstargv;
 			
 	    infile = file;
-	    indexinfile = k = 0;
+	    indexinfile = 0;
+	    k = StartBomLength (file, size);
 	    indexinfile++;  // SKIP PAST ARGV[0] (KEEP IT)
 	    do
 	    {
@@ -1016,14 +1019,8 @@ static void D_ParseCdromAndTurbo (void)
     // turbo option
     if ( (p=M_CheckParm ("-turbo")) )
     {
-	int     scale = 200;
-	
-	if (p<myargc-1)
-	    scale = atoi (myargv[p+1]);
-	if (scale < 10)
-	    scale = 10;
-	if (scale > 400)
-	    scale = 400;
+	int     scale = StartTurboScale (p<myargc-1 ? myargv[p+1] : NULL);
+
 	printf ("turbo scale: %i%%\n",scale);
 	forwardmove[0] = forwardmove[0]*scale/100;
 	forwardmove[1] = forwardmove[1]*scale/100;

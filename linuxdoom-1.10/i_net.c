@@ -226,7 +226,14 @@ void PacketGet (void)
     {
 	if (!NET_RECV_NO_PACKET (socket_errno))
 	    I_Error ("GetPacket: %s", socket_strerror(socket_errno));
-	doomcom->remotenode = -1;		// no packet
+#ifdef _WIN32
+	// A datagram too big, or a peer's port not open yet, is not an empty
+	// queue.
+	doomcom->remotenode = NetRecvSkippedWinsock (socket_errno)
+	    ? NET_REJECTED : NET_NO_PACKET;
+#else
+	doomcom->remotenode = NET_NO_PACKET;
+#endif
 	return;
     }
 
@@ -249,15 +256,16 @@ void PacketGet (void)
 	first = 0;
     }
 
-    // find remote node number
-    for (i=0 ; i<doomcom->numnodes ; i++)
+    // find remote node number. Not from node 0, this machine: its address
+    // was never set, so a packet from 0.0.0.0 would pass as the local player.
+    for (i=1 ; i<doomcom->numnodes ; i++)
 	if ( fromaddress.sin_addr.s_addr == sendaddress[i].sin_addr.s_addr )
 	    break;
 
     if (i == doomcom->numnodes)
     {
 	// packet is not from one of the players (new game broadcast)
-	doomcom->remotenode = -1;		// no packet
+	doomcom->remotenode = NET_REJECTED;
 	return;
     }
 	
@@ -271,7 +279,7 @@ void PacketGet (void)
     // over-reads sw.cmds). Drop the malformed packet.
     if (netbuffer->numtics > BACKUPTICS)
     {
-	doomcom->remotenode = -1;
+	doomcom->remotenode = NET_REJECTED;
 	return;
     }
 
@@ -281,7 +289,7 @@ void PacketGet (void)
 			     (int)offsetof(doomdata_t, cmds),
 			     (int)sizeof(sw.cmds[0])))
     {
-	doomcom->remotenode = -1;
+	doomcom->remotenode = NET_REJECTED;
 	return;
     }
 
@@ -367,7 +375,10 @@ void I_InitNetwork (void)
 #endif
 
     // parse player number and host list
-    doomcom->consoleplayer = myargv[i+1][0]-'1';
+    doomcom->consoleplayer = NetPlayerNumber (myargv[i+1]);
+    if (doomcom->consoleplayer < 0)
+	I_Error ("I_InitNetwork: -net needs a player number before the hosts, "
+		 "e.g. -net 1 <host> ...; got %s", myargv[i+1]);
 
     doomcom->numnodes = 1;	// this node for sure
 	

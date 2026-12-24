@@ -35,7 +35,7 @@ int		gameepisode = 1, gamemap = 1;
 gamestate_t	gamestate = GS_LEVEL;
 int		rendermode = RB_CLASSIC;
 int		SCREENWIDTH = 320;
-char*		wadfiles[1] = { nullptr };
+char*		wadfiles[2] = { nullptr, nullptr };
 int		myargc = 0;
 char**		myargv = nullptr;
 
@@ -135,6 +135,28 @@ int main()
     check (printed (out, [] { D_LedgerFinish (); }).empty(),
 	   "a finish after the run closed (a later quit) says nothing");
     std::remove (path.c_str());
+
+    // --- DOOM-0839: a full disk is said, not passed over. ---
+    ledger_path = "/dev/full";
+    ledger_failed = false;
+    D_LedgerOpen ();
+    check (RL_Active (), "the ledger opens on a full disk");
+    said = printed (out, [] { D_LedgerFinish (); });
+    check (said.find ("-frameledger: /dev/full was not written whole") != std::string::npos,
+	   "a run file that could not be written is named");
+
+    // --- DOOM-0839: the header names a WAD, not the folders it is in. ---
+    {
+	const std::string wad = std::string (DOOM_TESTS_ROOT) + "/linux/C:\\Users\\bob\\doom.wad";
+	std::fclose (std::fopen (wad.c_str (), "wb"));
+	wadfiles[0] = const_cast<char*> (wad.c_str ());
+	char inputs[512];
+	D_BuildInputs (inputs, sizeof inputs);
+	wadfiles[0] = nullptr;
+	std::remove (wad.c_str ());
+	check (std::string (inputs).find ("\"name\":\"doom.wad\"") != std::string::npos,
+	       "a Windows path is cut at its last backslash too");
+    }
 
     // --- C119: the timedemo's end finishes the ledger before I_Error. ---
     std::string b;

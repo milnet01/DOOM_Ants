@@ -353,6 +353,20 @@ void refusals()
         put<uint32_t>(f, m1 + 8, get<uint32_t>(f, m1 + 8) - 1);
         check(accepted(f), "a compressed level shorter than its unpacked size parses");
     }
+    // A sparse file could otherwise have the reader allocate gigabytes for one small level.
+    // The bytes appended give the longer level somewhere to end inside the file.
+    {
+        std::vector<unsigned char> f = good;
+        const uint32_t level = get<uint32_t>(f, m1 + 8);
+        const uint32_t most = (uint32_t)LZ4_compressBound((int)level);
+        f.resize(f.size() + most + 1, 0);
+        put<uint64_t>(f, 24, f.size());
+        f[m1 + 12] = RB_HDPACK_LZ4;
+        put<uint32_t>(f, m1 + 8, most);
+        check(accepted(f), "a compressed level as long as the compressor can make it parses");
+        put<uint32_t>(f, m1 + 8, most + 1);
+        check(!accepted(f), "a compressed level longer than that is refused");
+    }
 }
 
 void decision()
@@ -523,6 +537,18 @@ void options()
     check(parse({"hdpack", "root", "--fast", "1"}, &a, &bad) == RB_HDPACK_ARGS_UNKNOWN && bad == 2,
           "an unknown option is reported");
 
+    // DOOM-0840: a --jobs value past a few per core would abort on thread creation.
+    check_eq_int(RB_HdPackJobs("3", 8), 3, "a sensible --jobs is taken as given");
+    check_eq_int(RB_HdPackJobs("1000000", 8), 32, "--jobs is held to four per core");
+    check_eq_int(RB_HdPackJobs("0", 8), 1, "--jobs is at least one");
+    check_eq_int(RB_HdPackJobs("16", 0), 4, "an unknown core count counts as one");
+
+    // DOOM-0840: a name in a pack is untrusted, and --list prints it.
+    check(RB_HdPackShownName("a\x1b[2J\nb\x7f.png", 12) == std::string("a?[2J?b?.png"),
+          "control characters in a name are not printed");
+    check(RB_HdPackShownName("walls/caf\xc3\xa9.png", 15) == std::string("walls/caf\xc3\xa9.png"),
+          "other bytes of a name are printed as they are");
+
     const std::string src = scrape_strip_comments(scrape_read(DOOM_TESTS_ROOT "/hdpack.cpp"));
     std::string body;
     check(scrape_body_of(src, "main", &body), "hdpack.cpp defines main");
@@ -530,6 +556,12 @@ void options()
           "the baker reads its options through RB_HdPackArgs");
     check(scrape_call_pos(body, "RB_HdPackListLine") != std::string::npos,
           "the baker reads its --files list through RB_HdPackListLine");
+    check(scrape_call_pos(body, "RB_HdPackJobs") != std::string::npos,
+          "the baker bounds --jobs through RB_HdPackJobs");
+    std::string shown;
+    check(scrape_body_of(src, "list", &shown)
+              && scrape_call_pos(shown, "RB_HdPackShownName") != std::string::npos,
+          "--list prints names through RB_HdPackShownName");
 }
 
 }  // namespace

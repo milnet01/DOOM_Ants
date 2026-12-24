@@ -191,7 +191,7 @@ static void doom_0675()
              "DOOM-0675: a string default strips a closing quote only when it has one");
     body_lacks("config_bounds.h", "ConfigSetDefault", "strparm[len-1]=0",
                "DOOM-0675: a string default no longer drops its last character blind");
-    body_has("m_misc.c", "M_LoadDefaults", "M_SetDefault(def,strparm)",
+    body_has("m_misc.c", "M_LoadDefaults", "ConfigLoadFile(defaultfile,M_SetDefault)",
              "DOOM-0675: each config line goes through M_SetDefault");
     body_has("m_misc.c", "M_CreateTemp", "O_EXCL",
              "DOOM-0675: the temp file is created, never opened through what is there");
@@ -206,10 +206,10 @@ static void doom_0675()
              "DOOM-0675: M_ReadFile refuses a file whose size an int cannot hold");
     in_order("m_misc.c", "M_ScreenShot", "memcpy(palette,", "WritePCXfile(",
              "DOOM-0675: the screenshot copies PLAYPAL before WritePCXfile allocates");
-    body_has("m_misc.c", "M_ScreenShot", "if(WritePCXfile(",
+    body_has("m_misc.c", "M_ScreenShot", "got=WritePCXfile(",
              "DOOM-0675: the screenshot message follows the write's result");
-    body_has("m_misc.c", "WritePCXfile", "ok=M_WriteNewFile(",
-             "DOOM-0675: WritePCXfile keeps the write's result (M_WriteNewFile since DOOM-0755)");
+    body_has("m_misc.c", "WritePCXfile", "got=NewFileWriteNumbered(",
+             "DOOM-0675: WritePCXfile keeps the write's result (new_file.h since DOOM-0840)");
 
     for (const char* t : { "mobj_t", "player_t", "ceiling_t", "vldoor_t", "floormove_t",
                            "plat_t", "lightflash_t", "strobe_t", "glow_t" })
@@ -388,6 +388,13 @@ static void doom_0842()
                "DOOM-0842: no moving-light cache outlives a renderer shutdown");
 }
 
+// DOOM-0839: stray packets. PacketGet needs a socket, so these read the source.
+static void doom_0839()
+{
+    body_has("i_net.c", "PacketGet", "for(i=1;i<doomcom->numnodes;i++)",
+             "DOOM-0839: a packet from 0.0.0.0 is not taken for this machine's own node");
+}
+
 int main()
 {
     doom_0672();
@@ -397,6 +404,7 @@ int main()
     doom_0675();
     doom_0676();
     doom_0837();
+    doom_0839();
     doom_0842();
 
     return check_summary("review_wiring");
