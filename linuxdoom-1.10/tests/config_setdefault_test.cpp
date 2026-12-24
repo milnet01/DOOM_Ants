@@ -49,9 +49,9 @@ static int num, other;
 static char* str;
 
 static default_t table[] = {
-    { (char*)"num", &num, 5, 0, 0 },
-    { (char*)"other", &other, 9, 0, 0 },
-    { (char*)"str", (int*)&str, (intptr_t)kLiteral, 0, 0 },
+    { (char*)"num", &num, 5 },
+    { (char*)"other", &other, 9 },
+    { (char*)"str", (int*)&str, (intptr_t)kLiteral },
 };
 static const int kRows = 3;
 

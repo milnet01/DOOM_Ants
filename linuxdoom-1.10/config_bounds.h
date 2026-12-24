@@ -101,9 +101,23 @@ typedef struct
     char*	name;
     int*	location;
     intptr_t	defaultvalue;		// holds an int, or a char* for string defaults
-    int		scantranslate;		// PC scan code hack
-    int		untranslated;		// lousy hack
+    int		shot;			// SHOT_*: what a golden-image run does with it
 } default_t;
+
+// What -shotverify and -shotcompare set a row to. A row that leaves the column
+// out is SHOT_KEEP and keeps the player's value.
+enum { SHOT_KEEP, SHOT_DEFAULT, SHOT_ZERO };
+
+// Set every tagged row, so the player's config cannot change a golden image.
+static inline void ConfigPinShot (default_t* defaults, int numdefaults)
+{
+    int		i;
+
+    for (i=0 ; i<numdefaults ; i++)
+	if (defaults[i].shot != SHOT_KEEP)
+	    *defaults[i].location = defaults[i].shot == SHOT_ZERO
+		? 0 : (int)defaults[i].defaultvalue;
+}
 
 // DOOM-0384: is this setting a string? A setting's KIND is fixed by the table,
 // never by the file. defaultvalue holds a char* for a string default, which

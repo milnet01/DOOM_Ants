@@ -2153,7 +2153,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   today **by construction** (like INV-7 — no golden needed). Two *distinct*
   `-shotcompare` roles, not to be conflated: **(a)** the DOOM-0208 canonical config
   pins effect toggles to their **shipped defaults** (`rb_detile=2, rb_filth=1,
-  rb_wet=1`, `r_vulkan.cpp` `RB_Vulkan_Present`), so when fog ships it pins `rb_fog` to *its*
+  rb_wet=1`, the `SHOT_DEFAULT` rows of `m_misc.c`'s `defaults[]`), so when fog ships it pins `rb_fog` to *its*
   shipped default (§5) and the golden is **re-blessed *with* subtle fog** — the gate
   then guards the fog *look* (exactly how DOOM-0183 re-blessed for wet). **(b)** The
   fog-*off* byte-identity is structural; if an empirical check is wanted, a temporary

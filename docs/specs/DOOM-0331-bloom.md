@@ -1347,12 +1347,10 @@ h=int(a.shape[0]*0.805);print(numpy.abs(a[h:]-b[h:]).max())" on.png off.png
   `printf` argument list is widened without its format string.
 
 - **INV-7** — the `-shotverify` / `-shotcompare` golden gate stays
-  config-independent. `rb_bloom` is pinned to its shipped default in the
-  DOOM-0208 pin block, beside `rb_fog` and the rest.
-  *Test:* `awk '/DOOM-0208: pin a canonical/,/^        \}/' linuxdoom-1.10/r_vulkan.cpp | grep -c rb_bloom`
-  → `1` (today: `0`, verified).
-  *Breaks when:* a new look dial ships unpinned — the exact leak that block's
-  own comment records happening with `rt_fog`.
+  config-independent. `rb_bloom` is pinned to its shipped default by the
+  `SHOT_DEFAULT` tag on its row in `m_misc.c`'s `defaults[]` (DOOM-0733).
+  *Test:* `linuxdoom-1.10/tests/shot_pin_test.cpp`.
+  *Breaks when:* a new look dial ships untagged.
 
 - **INV-8** — the threshold, knee and intensity presets exist in exactly one
   place, and every chain reads that one. This is the invariant DOOM-0345 is most
@@ -1643,10 +1641,9 @@ checkable — with only one bucket added on this chain, "the format string names
   the Solid arm of any look A/B can run.
 - **The `-shotcompare` golden image — a re-bless is owed, and it is not this
   feature's to grant.** Shipping `bloom = 2` by default (§3 decision 4) and
-  pinning it in the DOOM-0208 block (INV-7) means every `-shotcompare` run differs
+  pinning it (INV-7) means every `-shotcompare` run differs
   from the stored golden until that golden is re-captured. This adds to an
-  existing debt rather than creating one: the pin block's own comment records that
-  a re-bless is already owed for `rt_fog`. So L4 records that the re-bless is owed
+  existing debt rather than creating one: a re-bless is already owed for `rt_fog`. So L4 records that the re-bless is owed
   and leaves the decision to DOOM-0202, which owns the golden; it must not
   re-bless as a side effect of shipping bloom.
 - `docs/specs/DOOM-0011-fix-ledger.md` — no change, but read row 9.4 before doing

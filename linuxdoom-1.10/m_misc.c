@@ -297,6 +297,9 @@ extern char*	chat_macros[];
 
 
 
+// The fourth column tags the settings that change the picture a golden-image run
+// captures (M_PinShotSettings). A new one that does takes SHOT_DEFAULT. The
+// renderer row is not tagged: the run's own config chooses the tier to capture.
 default_t	defaults[] =
 {
     {"mouse_sensitivity",&mouseSensitivity, 5},
@@ -305,26 +308,26 @@ default_t	defaults[] =
     {"show_messages",&showMessages, 1},
     {"fps_corner",&fpsCorner, 0},
     {"renderer",&rendermode, RB_CLASSIC},
-    {"upscaler",&rb_upscaler, 1},		// DOOM-0090: default Ultra to TAAU @ 50%
-    {"render_scale",&rb_renderscale, 50},	// so it boots playable, not 8 FPS at native
-    {"render_scale_dynamic",&rb_drs, 1},	// DOOM-0596: the scale follows the frame time
+    {"upscaler",&rb_upscaler, 1, SHOT_DEFAULT},		// DOOM-0090: default Ultra to TAAU @ 50%
+    {"render_scale",&rb_renderscale, 50, SHOT_DEFAULT},	// so it boots playable, not 8 FPS at native
+    {"render_scale_dynamic",&rb_drs, 1, SHOT_ZERO},	// DOOM-0596: the scale follows the frame time
     {"rt_pace",&rt_pace, 1},		// DOOM-0277: the traced view shows frames on an even beat
-    {"rt_brightness",&rb_exposure, 10},
-    {"rt_sharpness",&rb_sharpness, 0},	// DOOM-0599: adds shimmer, so off by default
-    {"flashlight",&rb_flashlight, 0},
+    {"rt_brightness",&rb_exposure, 10, SHOT_DEFAULT},
+    {"rt_sharpness",&rb_sharpness, 0, SHOT_DEFAULT},	// DOOM-0599: adds shimmer, so off by default
+    {"flashlight",&rb_flashlight, 0, SHOT_DEFAULT},
     {"ssao",&rb_ssao, 1},			// DOOM-0170 L2b: raster contact shadows, default on
-    {"rt_view",&rb_rtdebug, 6},
-    {"rt_debug_views",&rb_rtdebug_menu, 0},
-    {"widescreen",&widescreen, 1},		// DOOM-0147 Part C: 0 = force 4:3 (restart)
+    {"rt_view",&rb_rtdebug, 6, SHOT_DEFAULT},
+    {"rt_debug_views",&rb_rtdebug_menu, 0, SHOT_DEFAULT},
+    {"widescreen",&widescreen, 1, SHOT_DEFAULT},		// DOOM-0147 Part C: 0 = force 4:3 (restart)
     {"fillstretch",&fillstretch, 0},		// DOOM-0147 Part C: 1 = stretch to fill (live)
-    {"rt_profile",&rb_profile, 0},
-    {"rt_detile",&rb_detile, 2},		// DOOM-0181: de-tile quality, default 4-tap
-    {"surface_detail",&rb_surface_detail, 1},	// DOOM-0273: derived surface maps, default on
-    {"specular",&rb_specular, 1},		// DOOM-0103: specular highlights, default on
-    {"rt_filth",&rb_filth, 1},		// DOOM-0187: dirt-stain filth, default on
-    {"rt_wet",&rb_wet, 1},		// DOOM-0183: wet-liquid layers, default on
-    {"rt_fog",&rb_fog, 2},		// DOOM-0011: volumetric fog strength 0..3, default Med
-    {"rt_bloom",&rb_bloom, 2},		// DOOM-0331: bloom strength 0..3, default Medium
+    {"rt_profile",&rb_profile, 0, SHOT_DEFAULT},
+    {"rt_detile",&rb_detile, 2, SHOT_DEFAULT},		// DOOM-0181: de-tile quality, default 4-tap
+    {"surface_detail",&rb_surface_detail, 1, SHOT_DEFAULT},	// DOOM-0273: derived surface maps, default on
+    {"specular",&rb_specular, 1, SHOT_DEFAULT},		// DOOM-0103: specular highlights, default on
+    {"rt_filth",&rb_filth, 1, SHOT_DEFAULT},		// DOOM-0187: dirt-stain filth, default on
+    {"rt_wet",&rb_wet, 1, SHOT_DEFAULT},		// DOOM-0183: wet-liquid layers, default on
+    {"rt_fog",&rb_fog, 2, SHOT_DEFAULT},		// DOOM-0011: volumetric fog strength 0..3, default Med
+    {"rt_bloom",&rb_bloom, 2, SHOT_DEFAULT},		// DOOM-0331: bloom strength 0..3, default Medium
     // DOOM-0617: the graphics preset and ray-tracing settings (r_backend.h).
     {"gfx_preset",&gfx_preset, 0},		// 0 Low .. 3 Ultra, 4 Custom; written from the rows
     {"rt_mode",&rt_mode, 0},			// 0 Off, 1 Effects, 2 Full
@@ -364,7 +367,7 @@ default_t	defaults[] =
 
 
 
-    {"usegamma",&usegamma, 0},
+    {"usegamma",&usegamma, 0, SHOT_DEFAULT},
 
     {"chatmacro0", (int *) &chat_macros[0], (intptr_t) HUSTR_CHATMACRO0 },
     {"chatmacro1", (int *) &chat_macros[1], (intptr_t) HUSTR_CHATMACRO1 },
@@ -513,6 +516,16 @@ static void M_ClampSetting (int* location, int lo, int hi)
 
 
 //
+// M_PinShotSettings
+// For -shotverify and -shotcompare: sets every setting tagged in defaults[].
+//
+void M_PinShotSettings (void)
+{
+    ConfigPinShot (defaults, numdefaults);
+}
+
+
+//
 // M_LoadDefaults
 //
 extern byte	scantokey[128];
@@ -614,6 +627,11 @@ void M_LoadDefaults (void)
 	rt_ao      = s.rtAo;
 	rt_quality = s.rtQuality;
     }
+
+    // Here for the settings start-up reads once (widescreen); the renderer
+    // pins again on its first frame.
+    if (M_CheckParm ("-shotverify") || M_CheckParm ("-shotcompare"))
+	M_PinShotSettings ();
 }
 
 
