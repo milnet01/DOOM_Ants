@@ -60,6 +60,9 @@ if [ ! -f "$CFG" ] || [ ! -r "$CFG" ]; then
     echo "FAIL $NAME — config $CFG is not a readable file"; exit 1
 fi
 
+# Read before the run: the engine rewrites its config on exit. No row means Classic.
+ASKED="$(awk '$1 == "renderer" { v = $2 } END { print v + 0 }' "$CFG")"
+
 rm -rf dev-shots
 # Ultra silently renders PALETTED art without this; the log line below is the check.
 export DOOMASSETDIR="$REPO/assets/ultra/"
@@ -82,6 +85,13 @@ fi
 
 if [ ! -f dev-shots/shot-0001.png ]; then
     echo "FAIL $NAME — no shot written"; tail -5 "$OUT/$NAME.log"; exit 1
+fi
+# DOOM-0624: a run that fell back to another tier still writes a picture. A Classic one
+# is a different size, and was once taken for a sizing fault. The capture's own note
+# lists the settings it was drawn with.
+DREW="$(awk '$1 == "renderer" { v = $2 } END { print v }' dev-shots/shot-0001.txt 2>/dev/null || true)"
+if [ "$DREW" != "$ASKED" ]; then
+    echo "FAIL $NAME — the config asked for renderer $ASKED, the picture was drawn by renderer ${DREW:-unknown} (0 Classic, 1 Ultra, 2 Solid)"; exit 1
 fi
 mv dev-shots/shot-0001.png "$OUT/$NAME.png"
 # Only Ultra (renderer 1) loads HD art, so only Ultra owes the log line — EnsureHdMaterials
