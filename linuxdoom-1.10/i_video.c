@@ -39,6 +39,7 @@
 #include "gfx_settings.h" // the `~` key: gfxRtModeNames (DOOM-0617), GfxStepRtView
 #include "g_game.h"      // G_ScreenShot: the Classic tier's half of that key
 #include "rb_image.h"    // rb_devshot_path: shared -devshot naming (DOOM-0294)
+#include "chat_text.h"
 #include "window_fit.h"
 #include "menu_text.h"   // DOOM-0211: the crisp menu queue this file draws under Classic
 #include "weapon_wheel.h" // DOOM-0804: the wheel reads the right stick
@@ -827,6 +828,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	  case SDL_KEYDOWN:  case SDL_KEYUP:
 	  case SDL_MOUSEMOTION: case SDL_MOUSEWHEEL:
 	  case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP:
+	  case SDL_TEXTINPUT:
 	    return;
 	  default:
 	    break;
@@ -851,6 +853,21 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	event.data1 = xlatekey(&sdlevent->key.keysym);
 	if (event.data1)
 	    D_PostEvent(&event);
+	break;
+
+      // DOOM-0828: what the keys typed in the player's own layout, for chat. Only a net
+      // game has chat, and a held movement key types too, so the rest is dropped here.
+      case SDL_TEXTINPUT:
+	if (netgame)
+	{
+	    const char*	text = sdlevent->text.text;
+	    unsigned	c;
+
+	    event.type = ev_text;
+	    while ((c = ChatNextCodePoint(&text)))
+		if ((event.data1 = ChatCharFor(c)))
+		    D_PostEvent(&event);
+	}
 	break;
 
       case SDL_MOUSEBUTTONDOWN:
@@ -939,10 +956,15 @@ void I_StartFrame (void)
 //
 void I_StartTic (void)
 {
+    extern boolean chat_on;             // hu_stuff.c
     SDL_Event sdlevent;
 
     if (!window)
 	return;
+
+    // SDL starts with text input on, except where it would open a screen keyboard.
+    if (chat_on && !SDL_IsTextInputActive())
+	SDL_StartTextInput();
 
     while (SDL_PollEvent(&sdlevent))
 	I_GetEvent(&sdlevent);
