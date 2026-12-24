@@ -79,6 +79,7 @@ rcsid[] __attribute__((used)) = "$Id: m_misc.c,v 1.6 1997/02/03 22:45:10 b1 Exp 
 #include "dstrings.h"
 
 #include "m_misc.h"
+#include "new_file.h"	// the screenshot's name and write (DOOM-0840)
 
 // Renderer back-end selection (DOOM-0026) — persisted via defaults[] below.
 #include "r_backend.h"
@@ -112,28 +113,6 @@ M_WriteFile
 	return false;
 		
     return true;
-}
-
-
-//
-// M_WriteNewFile
-// DOOM-0755: M_WriteFile, but only into a file that does not exist yet. The
-// screenshot name is checked first and opened later, so a symlink planted at it
-// would have had O_TRUNC write through it; this create is exclusive instead.
-//
-static boolean M_WriteNewFile (char const* name, void* source, int length)
-{
-    int		handle;
-    int		count;
-
-    handle = open (name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_BINARY,
-		   0666);
-    if (handle == -1)
-	return false;
-
-    count = write (handle, source, length);
-    close (handle);
-    return count >= length;
 }
 
 
@@ -673,11 +652,13 @@ typedef struct
 //
 // WritePCXfile
 //
-// Returns whether the file was written, so M_ScreenShot can say so.
+// Writes to the first free name the two digits at filename[at] can spell, and
+// returns new_file.h's result, so M_ScreenShot can say what happened.
 //
-static boolean
+static int
 WritePCXfile
 ( char*		filename,
+  int		at,
   byte*		data,
   int		width,
   int		height,
@@ -685,7 +666,7 @@ WritePCXfile
 {
     int		i;
     int		length;
-    boolean	ok;
+    int		got;
     pcx_t*	pcx;
     byte*	pack;
 	
@@ -729,10 +710,10 @@ WritePCXfile
     
     // write output file
     length = pack - (byte *)pcx;
-    ok = M_WriteNewFile (filename, pcx, length);
+    got = NewFileWriteNumbered (filename, at, pcx, length);
 
     Z_Free (pcx);
-    return ok;
+    return got;
 }
 
 
@@ -741,7 +722,7 @@ WritePCXfile
 //
 void M_ScreenShot (void)
 {
-    int		i;
+    int		got;
     byte*	linear;
     char	lbmname[12];
     byte	palette[768];
@@ -750,30 +731,20 @@ void M_ScreenShot (void)
     linear = screens[2];
     I_ReadScreen (linear);
     
-    // find a file name to save it to
+    // WritePCXfile picks the number.
     strcpy(lbmname,"DOOM00.pcx");
-		
-    for (i=0 ; i<=99 ; i++)
-    {
-	lbmname[4] = i/10 + '0';
-	lbmname[5] = i%10 + '0';
-	if (access(lbmname,0) == -1)
-	    break;	// file doesn't exist
-    }
-    if (i==100)
-	I_Error ("M_ScreenShot: Couldn't create a PCX");
-    
+
     // DOOM-0675: copied, because PLAYPAL is cached PU_CACHE and the Z_Malloc
     // inside WritePCXfile may purge it before the palette is written.
     memcpy (palette, W_CacheLumpName ("PLAYPAL",PU_CACHE), sizeof(palette));
 
     // save the pcx file
-    if (WritePCXfile (lbmname, linear,
-		      SCREENWIDTH, SCREENHEIGHT,
-		      palette))
-	players[consoleplayer].message = "screen shot";
-    else
-	players[consoleplayer].message = "screen shot failed";
+    got = WritePCXfile (lbmname, 4, linear,
+			SCREENWIDTH, SCREENHEIGHT,
+			palette);
+    if (got == NEWFILE_TAKEN)
+	I_Error ("M_ScreenShot: Couldn't create a PCX");
+    players[consoleplayer].message = got ? "screen shot" : "screen shot failed";
 }
 
 

@@ -206,10 +206,10 @@ static void doom_0675()
              "DOOM-0675: M_ReadFile refuses a file whose size an int cannot hold");
     in_order("m_misc.c", "M_ScreenShot", "memcpy(palette,", "WritePCXfile(",
              "DOOM-0675: the screenshot copies PLAYPAL before WritePCXfile allocates");
-    body_has("m_misc.c", "M_ScreenShot", "if(WritePCXfile(",
+    body_has("m_misc.c", "M_ScreenShot", "got=WritePCXfile(",
              "DOOM-0675: the screenshot message follows the write's result");
-    body_has("m_misc.c", "WritePCXfile", "ok=M_WriteNewFile(",
-             "DOOM-0675: WritePCXfile keeps the write's result (M_WriteNewFile since DOOM-0755)");
+    body_has("m_misc.c", "WritePCXfile", "got=NewFileWriteNumbered(",
+             "DOOM-0675: WritePCXfile keeps the write's result (new_file.h since DOOM-0840)");
 
     for (const char* t : { "mobj_t", "player_t", "ceiling_t", "vldoor_t", "floormove_t",
                            "plat_t", "lightflash_t", "strobe_t", "glow_t" })

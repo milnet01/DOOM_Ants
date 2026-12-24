@@ -87,12 +87,12 @@ int main()
     {
         const std::string wp = body("m_misc.c", "WritePCXfile");
         check(scrape_call_pos(wp, "M_WriteFile") == std::string::npos
-                  && scrape_call_pos(wp, "M_WriteNewFile") != std::string::npos,
-              "WritePCXfile writes through M_WriteNewFile, not M_WriteFile");
-        const std::string nf = body("m_misc.c", "M_WriteNewFile");
+                  && scrape_call_pos(wp, "NewFileWriteNumbered") != std::string::npos,
+              "WritePCXfile writes through new_file.h, not M_WriteFile");
+        const std::string nf = body("new_file.h", "NewFileWrite");
         check(nf.find("O_EXCL") != std::string::npos && nf.find("O_NOFOLLOW") != std::string::npos
                   && nf.find("O_TRUNC") == std::string::npos,
-              "M_WriteNewFile creates exclusively, never through a symlink, never truncating");
+              "NewFileWrite creates exclusively, never through a symlink, never truncating");
     }
 
     // P_CheckSight's reject bit index s1*numsectors+s2 overflowed int past 46340 sectors.
