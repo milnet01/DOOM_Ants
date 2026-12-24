@@ -143,6 +143,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 RB_SHADER(mesh_vert)
 RB_SHADER(mesh_frag)
 RB_SHADER(mesh_overlay_frag)
+RB_SHADER(predepth_vert)
 RB_SHADER(shadow_vert)
 RB_SHADER(shadow_frag)
 RB_SHADER(blob_vert)
@@ -601,6 +602,7 @@ struct VulkanState
     VkRenderPass          shadowPass       = VK_NULL_HANDLE;
     VkFramebuffer         shadowFb         = VK_NULL_HANDLE;
     VkPipeline            shadowPipeline   = VK_NULL_HANDLE;
+    VkPipeline            preDepthPipeline = VK_NULL_HANDLE;   // DOOM-0811
     VkPipelineLayout      shadowPipeLayout = VK_NULL_HANDLE;
     VkDescriptorSetLayout shadowDsLayout   = VK_NULL_HANDLE;   // set 1 for the world pipeline
     VkDescriptorPool      shadowDsPool     = VK_NULL_HANDLE;
@@ -5938,6 +5940,47 @@ static void BuildShadowPipeline(const VkGraphicsPipelineCreateInfo& pci,
     vkDestroyShaderModule(g.device, svFrag, nullptr);
 }
 
+// DOOM-0811: predepth.vert alone, into the scene pass's depth. Its depth is pushed a hair
+// further away, so the shaded draw's own LESS test passes where the two draws meet and
+// still settles which of two coplanar faces wins.
+static void BuildPreDepthPipeline(const VkGraphicsPipelineCreateInfo& pci,
+                                  const VkPipelineShaderStageCreateInfo* stages,
+                                  const VkVertexInputAttributeDescription* attrs,
+                                  const VkPipelineVertexInputStateCreateInfo& vin,
+                                  const VkPipelineRasterizationStateCreateInfo& rs,
+                                  const VkPipelineColorBlendStateCreateInfo& cbScene)
+{
+    VkShaderModule vert = MakeShader(predepth_vert_spv, predepth_vert_spv_len);
+    VkPipelineShaderStageCreateInfo stage = stages[0];
+    stage.module = vert;
+
+    VkPipelineRasterizationStateCreateInfo pdRs = rs;
+    pdRs.depthBiasEnable         = VK_TRUE;
+    pdRs.depthBiasConstantFactor = 8.0f;
+    pdRs.depthBiasSlopeFactor    = 0.1f;
+
+    // No fragment stage, so nothing may reach the colour targets.
+    const VkPipelineColorBlendAttachmentState none[2] = {};
+    VkPipelineColorBlendStateCreateInfo pdCb = cbScene;
+    pdCb.pAttachments = none;
+
+    // predepth.vert reads only the position, normal and flags.
+    const VkVertexInputAttributeDescription pdAttrs[3] = { attrs[0], attrs[1], attrs[5] };
+    VkPipelineVertexInputStateCreateInfo pdVin = vin;
+    pdVin.vertexAttributeDescriptionCount = 3;
+    pdVin.pVertexAttributeDescriptions = pdAttrs;
+
+    VkGraphicsPipelineCreateInfo pdPci = pci;
+    pdPci.stageCount          = 1;
+    pdPci.pStages             = &stage;
+    pdPci.pVertexInputState   = &pdVin;
+    pdPci.pRasterizationState = &pdRs;
+    pdPci.pColorBlendState    = &pdCb;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pdPci, nullptr,
+                                    &g.preDepthPipeline), "vkCreateGraphicsPipelines(predepth)");
+    vkDestroyShaderModule(g.device, vert, nullptr);
+}
+
 // DOOM-0170 L2d: blob-shadow decal pipeline. Reuses mesh.vert (world MVP path) + the
 // world pipeline layout/push, but blob.frag paints a soft dark oval and the state
 // ALPHA-BLENDS it onto the floor: depth test ON (a wall in front occludes it; it sits
@@ -6351,6 +6394,8 @@ void CreatePipeline()
     skyDs.depthWriteEnable = VK_FALSE;
 
     BuildWorldPipelines(pci, stages, rs, ds, skyDs, cba, cbScene, cb, fragOverlay);
+
+    BuildPreDepthPipeline(pci, stages, attrs, vin, rs, cbScene);
 
     BuildShadowPipeline(pci, stages, attrs, vin, rs, ds);
 
@@ -14037,10 +14082,18 @@ static void RecordRasterWorld(uint32_t sceneW, uint32_t sceneH)
         VkPipeline worldPipe = (rb_wireframe && g.wirePipeline) ? g.wirePipeline
                              : g.hdBuilt ? (noSpec ? g.hdNoSpecPipeline : g.hdPipeline)
                              : (noSpec ? g.noSpecPipeline : g.pipeline);
+        if (g.vbuf && g.vertexCount)
+            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &off);
+        // DOOM-0811: the level's depth first. Not under the wireframe view, whose lines would
+        // then hide behind the walls they outline.
+        if (g.vbuf && g.vertexCount && worldPipe != g.wirePipeline)
+        {
+            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.preDepthPipeline);
+            vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
+        }
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
         if (g.vbuf && g.vertexCount)
         {
-            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &off);
             vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
         }
         // DOOM-0162: draw the DOOM-0141 sky occluder mesh (the RT sky backdrop --
@@ -15187,6 +15240,7 @@ static void DestroyViewPasses()
     if (g.bloomBlurDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bloomBlurDsLayout, nullptr);
     // DOOM-0170 L2c flashlight shadow map (size-independent; built once in CreateShadowResources).
     if (g.shadowPipeline)   vkDestroyPipeline(g.device, g.shadowPipeline, nullptr);
+    if (g.preDepthPipeline) vkDestroyPipeline(g.device, g.preDepthPipeline, nullptr);
     if (g.shadowPipeLayout) vkDestroyPipelineLayout(g.device, g.shadowPipeLayout, nullptr);
     if (g.shadowDsPool)     vkDestroyDescriptorPool(g.device, g.shadowDsPool, nullptr);
     if (g.shadowDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.shadowDsLayout, nullptr);
