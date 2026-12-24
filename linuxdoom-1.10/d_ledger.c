@@ -144,8 +144,13 @@ static void D_BuildInputs (char* out, size_t n)
     {
 	char hash[72], name[128];
 	long long bytes;
-	const char* base = strrchr (wadfiles[i], '/');
-	base = base ? base + 1 : wadfiles[i];
+	// Both separators: a Windows path would otherwise go in whole, with the
+	// account name in it.
+	const char* base = wadfiles[i];
+	const char* c;
+	for (c = base; *c; c++)
+	    if (*c == '/' || *c == '\\')
+		base = c + 1;
 	if (!RL_HashFile (wadfiles[i], hash, &bytes))
 	    continue;
 	fled_json_escape (name, sizeof name, base);
@@ -305,8 +310,12 @@ void D_LedgerFinish (void)
 	return;
     if (RL_Active ())
     {
-	RL_Finish (D_LedgerNowMs (), D_ReadLoad (), D_ReadGpuBusy ());
-	fclose (ledger_file);
+	const int whole = RL_Finish (D_LedgerNowMs (), D_ReadLoad (),
+				     D_ReadGpuBusy ());
+	// fclose writes what stdio still holds, so it can fail too.
+	if (fclose (ledger_file) != 0 || !whole)
+	    printf ("-frameledger: %s was not written whole; the disk may be "
+		    "full.\n", ledger_path);
 	ledger_file = NULL;
     }
     else if (!ledger_failed)	// a failed open already said why

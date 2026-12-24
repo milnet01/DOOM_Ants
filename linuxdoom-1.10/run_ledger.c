@@ -334,13 +334,13 @@ void RL_Shown (long long frame, double ms)
 	fled_row (&rl.writer, RL_SegmentOf (frame), frame, "frame", "shown_interval", 0, ms);
 }
 
-void RL_Finish (double now_ms, double load_end, double gpu_busy_end)
+int RL_Finish (double now_ms, double load_end, double gpu_busy_end)
 {
     const int past_limit = rl.limit && rl.frame == rl.limit;
     long long frames;
 
     if (!rl.active)
-	return;
+	return 1;
     frames = past_limit ? rl.limit : rl.frame + 1;
     if (rl.frame >= 0 && !past_limit)
 	RL_CloseFrame (now_ms, 0);		// a quit: the frame being drawn is the last
@@ -368,6 +368,7 @@ void RL_Finish (double now_ms, double load_end, double gpu_busy_end)
     free (rl.buf);
     rl.buf = NULL;
     rl.active = 0;
+    return !ferror (rl.file);	// sticky: any write of the run sets it
 }
 
 // SHA-256 (FIPS 180-4), so two runs can prove they loaded the same WAD. The
