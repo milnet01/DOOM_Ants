@@ -395,6 +395,14 @@ static void doom_0839()
              "DOOM-0839: a packet from 0.0.0.0 is not taken for this machine's own node");
 }
 
+// DOOM-0419: -rtverify's printed pass bar is the one it tests against.
+static void doom_0419()
+{
+    body_has("r_vulkan.cpp", "RB_RtVerify", "(bar%.2f%%)", "DOOM-0419: the direct-light line prints a value", true);
+    body_has("r_vulkan.cpp", "RB_RtVerify", "bar*100.0", "DOOM-0419: and the value is bar");
+    body_lacks("r_vulkan.cpp", "RB_RtVerify", "(bar0.50%%)", "DOOM-0419: no literal bar is left", true);
+}
+
 int main()
 {
     doom_0672();
@@ -406,6 +414,7 @@ int main()
     doom_0837();
     doom_0839();
     doom_0842();
+    doom_0419();
 
     return check_summary("review_wiring");
 }

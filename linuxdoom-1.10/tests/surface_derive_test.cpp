@@ -109,7 +109,7 @@ static std::string py_top_level(const std::string& py, const std::string& head)
 // pbr_derive.py's height and normal code, as INV-1's tables were generated from. When it
 // changes on purpose, re-run the generator command above, paste its three tables, and
 // set this to the hash the test prints.
-static const uint64_t kRefSourceHash = 0x5288f26ad216bb47ull;
+static const uint64_t kRefSourceHash = 0xedbe3e8bdac24b93ull;
 
 // The text of the block that opens at the first '{' at or after `from`, braces included.
 static std::string block_at(const std::string& s, size_t from)
@@ -260,6 +260,16 @@ int main()
         };
         check_eq_int((int)std::size(surf::kLiquidFlats), (int)std::size(liquids),
                      "INV-3: kLiquidFlats lists exactly the seven liquid flats");
+        // DOOM-0832: the liquids filth stays off hold every glowing one, and no rock.
+        const auto unpainted = [](const char* name) {
+            for (const char* u : surf::kUnpaintedFlats) if (!std::strcmp(u, name)) return true;
+            return false;
+        };
+        for (const surf::LiquidFlat& f : surf::kLiquidFlats)
+            check(unpainted(f.name), "DOOM-0832: filth stays off each glowing liquid");
+        for (const char* n : { "BLOOD1", "FWATER4", "SWATER1", "SLIME08" })
+            check(unpainted(n), "DOOM-0832: filth stays off blood, water and slime");
+        check(!unpainted("SLIME09") && !unpainted("RROCK05"), "DOOM-0832: animated rock still takes filth");
         for (const auto& l : liquids) {
             char what[80];
             std::snprintf(what, sizeof what, "INV-3: the liquid %s gets a flat map", l.name);

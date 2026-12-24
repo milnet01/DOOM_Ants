@@ -603,32 +603,50 @@ void risSprite(uint k, float scale, vec3 hitP, vec3 n, vec3 albedo, uint omniSta
     }
 }
 
+// The surface point shadeSurface lights.
+struct SurfaceHit
+{
+    vec3  hitP;         // shading point: shadow rays start here
+    vec3  n;            // shading normal
+    vec3  albedo;       // a metal's caller passes albedo times (1 - metal): no matte light
+    uint  id;           // material id, for the Le table
+    float emisMask;     // emisWeight's signed weight; read only when addEmission
+    uint  hitSec;       // owning sector, 0xFFFFFFFF = unknown -> no REJECT cull
+    int   neeCell;      // the hit's cell of the light lists; -1 = the global pick
+    vec3  v;            // unit direction to the eye; 0 in the bake
+    float rough;        // surface roughness
+    vec3  f0;           // specF0 (DOOM-0517)
+    uint  specSet;      // to specOn; 0 in the bake, so it adds no highlight (INV-2)
+    uint  ctrlFlags;    // to specOn: the material's MatCtrl.flags
+};
+
+// The lights and the tables that pick among them, the same for every surface in a frame.
+struct SceneLights
+{
+    uint     emitCount;
+    uint     omniStart;     // [omniStart, emitCount) are the sprite lights
+    Emitters emit;
+    MatEmis  matEmis;
+    uint     numSectors;    // REJECT matrix dimension; 0 = cull off
+    EmitSec  emitSec;       // also carries the sprite lights' cell lists (DOOM-0722)
+    Reject   reject;
+    NeeLists nee;           // the traced view's cell lists (DOOM-0653)
+};
+
 // Reflected radiance leaving a hit surface toward the viewer/probe: optionally the
 // surface's own emission, plus NEE direct light (power-importance emitter pick,
 // hard ray-traced shadows, firefly-clamped per sample). Excludes any tonemapping
-// (the integrator stays in linear radiance). `albedo` is decoded once by the
-// caller and passed in; `nSamples` shadow rays are averaged. `addEmission` is true
-// for the camera frame (a lamp you look at glows) and false for the GI bake (so the
-// probes store INDIRECT-only radiance — the directly-visible emitter term is the
-// frame's NEE job, double-counted if folded into the cache too).
-// DOOM-0119: hitSec is the owning sector of the shading point (0xFFFFFFFF = unknown
-// -> no cull); numSectors is the REJECT matrix dimension (0 = cull off). emitSec +
-// reject are the cull buffers. They gate ONLY the omnidirectional sprite loop below;
-// the GI bake passes numSectors 0, so it culls none of its sprite lights.
-// DOOM-0722: emitSec also carries the sprite lights' cell lists, read at neeCell.
-// DOOM-0653: nee and neeCell are the traced view's cell lists and the hit's cell, which
-// the static pick mixes in (neePickStatic); the bake passes neeCell -1, the global pick.
+// (the integrator stays in linear radiance). The surface is `h`, the light data `sc`;
+// `h.albedo` is decoded once by the caller; `nSamples` shadow rays are averaged.
+// `addEmission` is true for the camera frame (a lamp you look at glows) and false for
+// the GI bake (so the probes store INDIRECT-only radiance — the directly-visible emitter
+// term is the frame's NEE job, double-counted if folded into the cache too).
+// DOOM-0119: the REJECT cull gates ONLY the omnidirectional sprite loop below; the GI
+// bake passes numSectors 0, so it culls none of its sprite lights.
 // DOOM-0103: `spec` receives the specular sum, kept apart from the returned matte light
-// and never multiplied by albedo. v is the unit direction to the eye, rough the
-// surface's roughness, f0 its specF0 (DOOM-0517); specSet and ctrlFlags go to specOn.
-// The bake passes v = 0 and specSet 0, so it adds none (INV-2). A metal's caller passes
-// albedo times (1 - metal), so a metal casts no matte light.
-vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
-                  uint omniStart, Emitters emit, MatEmis matEmis, uint nSamples,
-                  bool addEmission, float emisMask, uint hitSec, uint numSectors,
-                  EmitSec emitSec, Reject reject, NeeLists nee, int neeCell, vec3 v,
-                  float rough, vec3 f0, uint specSet, uint ctrlFlags, out vec3 spec,
-                  inout uint seed)
+// and never multiplied by albedo.
+vec3 shadeSurface(SurfaceHit h, SceneLights sc, uint nSamples, bool addEmission,
+                  out vec3 spec, inout uint seed)
 {
     spec = vec3(0.0);
     // Self-emission (linear) from the per-material Le table, scaled by `emisMask`.
@@ -640,9 +658,9 @@ vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
     // term is the frame's NEE job), so this only shapes the directly-visible glow.
     // DOOM-0511: emisMask is emisWeight's SIGNED weight, and shownEmission decides how
     // bright the emitter looks; the Le it casts below is unchanged.
-    vec3 L = addEmission ? shownEmission(vec3(matEmis.m[id * 3u + 0u],
-                                              matEmis.m[id * 3u + 1u],
-                                              matEmis.m[id * 3u + 2u]), albedo, emisMask)
+    vec3 L = addEmission ? shownEmission(vec3(sc.matEmis.m[h.id * 3u + 0u],
+                                              sc.matEmis.m[h.id * 3u + 1u],
+                                              sc.matEmis.m[h.id * 3u + 2u]), h.albedo, h.emisMask)
                          : vec3(0.0);
 
     // Direct lighting splits by emitter kind (DOOM-0084). The MANY static wall/flat
@@ -656,28 +674,28 @@ vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
     // draw, so no double-count with the explicit loop).
     if (nSamples > 0u)
     {
-        if (omniStart > 0u)              // power-importance-sample the static set
+        if (sc.omniStart > 0u)              // power-importance-sample the static set
         {
             vec3 direct = vec3(0.0), sdirect = vec3(0.0);
             // DOOM-0377: the table covers the merged set, so the static prefix tops out at
             // cdfMax = 1 - P(sprite lights), not 1; the pick renormalises to it. DOOM-0653:
             // the pick mixes the global draw with the hit cell's list (neePickStatic).
-            float cdfMax = emit.e[(omniStart - 1u) * 14u + 12u];
+            float cdfMax = sc.emit.e[(sc.omniStart - 1u) * 14u + 12u];
             uint  neeFirst;
-            uint  neeCount = neeCellList(nee, neeCell, omniStart, neeFirst);
+            uint  neeCount = neeCellList(sc.nee, h.neeCell, sc.omniStart, neeFirst);
             for (uint si = 0u; si < nSamples; si++)
             {
                 if (cdfMax <= 0.0) break;     // no static emitter has any power
                 float pdf;
-                uint  lo = neePickStatic(emit, omniStart, cdfMax, nee, neeFirst, neeCount,
+                uint  lo = neePickStatic(sc.emit, sc.omniStart, cdfMax, sc.nee, neeFirst, neeCount,
                                          seed, pdf);
                 vec3  wi;
-                vec3  c   = sampleEmitter(lo, hitP, n, pdf, omniStart, emit, wi, seed);
-                vec3  rad = albedo * (1.0 / PI) * c; // reflected radiance (Lambert)
+                vec3  c   = sampleEmitter(lo, h.hitP, h.n, pdf, sc.omniStart, sc.emit, wi, seed);
+                vec3  rad = h.albedo * (1.0 / PI) * c; // reflected radiance (Lambert)
                 direct += min(rad, vec3(FIREFLY_MAX)); // firefly clamp, PER CHANNEL: a saturated light desaturates rather than dims
                 // DOOM-0103: the same sample and shadow ray, clamped on its own.
-                if (specOn(specSet, ctrlFlags))
-                    sdirect += min(specBrdf(n, v, wi, rough, f0) * c, vec3(FIREFLY_MAX));
+                if (specOn(h.specSet, h.ctrlFlags))
+                    sdirect += min(specBrdf(h.n, h.v, wi, h.rough, h.f0) * c, vec3(FIREFLY_MAX));
             }
             L    += direct  / float(nSamples);
             spec += sdirect / float(nSamples);
@@ -697,35 +715,35 @@ vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
         float selDist = 0.0, selTgt = 0.0, selScale = 1.0, wsum = 0.0;
         // DOOM-0722: with a list for the hit's cell, weigh the cell's sprite lights and one
         // tail draw over all of them (nee_sampling.h); without one, every sprite light.
-        uint sprN = emitCount - omniStart, sprTab = emitCount + NEE_SPR_HDR_WORDS;
+        uint sprN = sc.emitCount - sc.omniStart, sprTab = sc.emitCount + NEE_SPR_HDR_WORDS;
         uint sprAt = 0u, sprCount = sprN;
         bool listed = false;
-        if (neeCell >= 0 && sprN > 0u && any(notEqual(uvec2(emitSec), uvec2(0u))))
+        if (h.neeCell >= 0 && sprN > 0u && any(notEqual(uvec2(sc.emitSec), uvec2(0u))))
         {
-            uint cells = emitSec.s[emitCount + NEE_SPR_HDR_CELLS];
-            if (uint(neeCell) < cells && emitSec.s[emitCount + NEE_SPR_HDR_LIGHTS] == sprN)
+            uint cells = sc.emitSec.s[sc.emitCount + NEE_SPR_HDR_CELLS];
+            if (uint(h.neeCell) < cells && sc.emitSec.s[sc.emitCount + NEE_SPR_HDR_LIGHTS] == sprN)
             {
                 uint cellAt = sprTab + 2u * sprN;
-                uint c      = cellAt + 2u * uint(neeCell);
-                sprAt    = cellAt + 2u * cells + emitSec.s[c];
-                sprCount = emitSec.s[c + 1u];
+                uint c      = cellAt + 2u * uint(h.neeCell);
+                sprAt    = cellAt + 2u * cells + sc.emitSec.s[c];
+                sprCount = sc.emitSec.s[c + 1u];
                 listed   = true;
             }
         }
         for (uint i = 0u; i < sprCount; i++)
         {
-            uint k = omniStart + (listed ? emitSec.s[sprAt + i] : i);
-            risSprite(k, 1.0, hitP, n, albedo, omniStart, emit, hitSec, numSectors, emitSec,
-                      reject, f0, specSet, ctrlFlags, selRefl, selC, selWi, selDist, selTgt,
+            uint k = sc.omniStart + (listed ? sc.emitSec.s[sprAt + i] : i);
+            risSprite(k, 1.0, h.hitP, h.n, h.albedo, sc.omniStart, sc.emit, h.hitSec, sc.numSectors, sc.emitSec,
+                      sc.reject, h.f0, h.specSet, h.ctrlFlags, selRefl, selC, selWi, selDist, selTgt,
                       selScale, wsum, seed);
         }
         if (listed && sprCount < sprN)
         {
             float pj;
-            uint  i = neePickOmni(emitSec, sprTab, sprN, rnd(seed), pj);
-            if (pj > 0.0 && !sprListHas(emitSec, sprAt, sprCount, i))
-                risSprite(omniStart + i, 1.0 / pj, hitP, n, albedo, omniStart, emit, hitSec, numSectors,
-                          emitSec, reject, f0, specSet, ctrlFlags, selRefl, selC, selWi,
+            uint  i = neePickOmni(sc.emitSec, sprTab, sprN, rnd(seed), pj);
+            if (pj > 0.0 && !sprListHas(sc.emitSec, sprAt, sprCount, i))
+                risSprite(sc.omniStart + i, 1.0 / pj, h.hitP, h.n, h.albedo, sc.omniStart, sc.emit, h.hitSec, sc.numSectors,
+                          sc.emitSec, sc.reject, h.f0, h.specSet, h.ctrlFlags, selRefl, selC, selWi,
                           selDist, selTgt, selScale, wsum, seed);
         }
         // One shadow ray to the survivor; reweight by wsum/selTgt so E[estimate] equals
@@ -733,11 +751,11 @@ vec3 shadeSurface(vec3 hitP, vec3 n, vec3 albedo, uint id, uint emitCount,
         // any target that is above 0 wherever a light adds matte or highlight; f0 is never
         // 0, so sguess is above 0 wherever the lobe is on and the light reaches the surface.
         // selScale is the survivor's own (1, or the tail's 1 / chance), as its target has it.
-        if (selTgt > 0.0 && !occluded(hitP, n, selWi, selDist)) {
+        if (selTgt > 0.0 && !occluded(h.hitP, h.n, selWi, selDist)) {
             float wgt = selScale * wsum / selTgt;
             L += selRefl * wgt;
-            if (specOn(specSet, ctrlFlags))
-                spec += min(specBrdf(n, v, selWi, rough, f0) * selC, vec3(FIREFLY_MAX)) * wgt;
+            if (specOn(h.specSet, h.ctrlFlags))
+                spec += min(specBrdf(h.n, h.v, selWi, h.rough, h.f0) * selC, vec3(FIREFLY_MAX)) * wgt;
         }
     }
     return L;

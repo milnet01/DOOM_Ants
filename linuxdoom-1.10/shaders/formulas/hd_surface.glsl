@@ -119,19 +119,9 @@ vec3 detile(uint mapIdx, vec2 sUV, vec2 g) {
     return mix(mix(s00, s10, b.x), mix(s01, s11, b.x), b.y);
 }
 
-// DOOM-0181 L2: scalar (.r) de-tile, for the AO, roughness and metal maps. The same blend as
-// detile() kept in scalars; a change to the cells it reads belongs in both, and in
-// detileNormalTS's loop.
-float detileR(uint mapIdx, vec2 sUV, vec2 g) {
-    ivec2 cell = ivec2(floor(g));
-    vec2 b = detileWeights(g);
-    float s00 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(0,0))).r;
-    float s10 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(1,0))).r;
-    if (detileTaps() < 4) return mix(s00, s10, b.x);
-    float s01 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(0,1))).r;
-    float s11 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(1,1))).r;
-    return mix(mix(s00, s10, b.x), mix(s01, s11, b.x), b.y);
-}
+// DOOM-0181 L2: scalar (.r) de-tile, for the AO, roughness and metal maps. detileNormalTS
+// walks the cells itself, so a change to the cells detile() reads belongs there too.
+float detileR(uint mapIdx, vec2 sUV, vec2 g) { return detile(mapIdx, sUV, g).r; }
 
 // DOOM-0181 L2: tangent-space normal de-tile. Unpack the normal PER cell and negate its X on a
 // mirrored cell (INV-2 — a horizontal flip reverses tangent handedness, so relief points the
@@ -145,7 +135,7 @@ vec3 detileNormalTS(uint mapIdx, vec2 sUV, vec2 g) {
         ivec2 corner = (taps < 4) ? ivec2(i, 0) : ivec2(i & 1, i >> 1);
         ivec2 c = cell + corner;
         vec3  h  = hash3(c);                                  // once per cell (DOOM-0439)
-        vec3  tn = HD_TEX(mapIdx, detileCellUVh(sUV, h)).xyz * 2.0 - 1.0;
+        vec3  tn = hdUnpackNormal(HD_TEX(mapIdx, detileCellUVh(sUV, h)).xyz);
         if (h.z < kDetileMirrorProb) tn.x = -tn.x;            // mirror flips tangent handedness
         float wx = (corner.x == 0) ? (1.0 - b.x) : b.x;
         float wy = (taps < 4) ? 1.0 : ((corner.y == 0) ? (1.0 - b.y) : b.y);
@@ -183,21 +173,9 @@ vec2 hdParallaxUV(MatCtrl mc, vec2 baseUV, vec3 T, vec3 B, vec3 n, vec3 dir, vec
                       * (deep ? clamp(mc.pomDepth / 8.0, 1.0, 3.0) : 1.0));
     vec2  maxOff = deep ? (vT.xy / nv) * mc.pomDepth * vec2(mc.uvScale, mc.uvScaleV) / texSz
                         : vT.xy * kPomHeightScale;
-    float layer = 1.0 / float(steps);
-    // Seed prev/cur from the TRUE height at the march origin (curD=0), so a first-step break
-    // (a sharp peak) bisects against the real surface, not a placeholder gap of 1.0.
-    float curH = HD_HEIGHT(mc.maps[6], baseUV).r;   // white = raised
-    float prevH = curH;
-    vec2  curUV = baseUV, prevUV = baseUV;
-    float curD = 0.0, prevD = 0.0;
-    for (int i = 0; i < steps; i++) {
-        prevUV = curUV; prevH = curH; prevD = curD;
-        curD += layer;                           // marched depth 0..1
-        curUV = baseUV - maxOff * curD;
-        curH = HD_HEIGHT(mc.maps[6], curUV).r;
-        if (curD >= (1.0 - curH)) break;         // ray dipped below the height field
-    }
-    return pomRefine(prevUV, curUV, prevH, curH, prevD, curD);   // surface_detail.glsl
+#define HD_HEIGHT_AT(uv) HD_HEIGHT(mc.maps[6], uv).r
+    POM_MARCH_RETURN(HD_HEIGHT_AT, baseUV, maxOff, steps);   // surface_detail.glsl
+#undef HD_HEIGHT_AT
 }
 
 // DOOM-0181 L3: parallax-occlusion march in de-tiled space (§4.4). Compute the dominant cell's
@@ -284,11 +262,13 @@ vec3 stainColour(uint gid, vec2 wUV, vec3 n, vec3 albedo, float sel)
     return mix(dirt, kSootColour, smoothstep(0.82, 0.97, blot) * 0.5);
 }
 
-vec3 applyGrime(vec3 albedo, vec3 hitP, vec3 n, float ao, out float gooWet)
+// ctrlFlags is the material's MatCtrl.flags.
+vec3 applyGrime(vec3 albedo, vec3 hitP, vec3 n, float ao, uint ctrlFlags, out float gooWet)
 {
     gooWet = 0.0;                                        // DOOM-0183 L5: green-goo puddle coverage
-    // Liquids (nukage/slime — a saturated-green albedo) are not a paintable surface: no dirt, no
-    // goo, no crevice grime lands on flowing liquid. Leave them untouched (user 2026-07-16).
+    // Liquids are not a paintable surface: no dirt, no goo, no crevice grime lands on flowing
+    // liquid (user 2026-07-16). The flag names DOOM's own; the green test catches a PWAD's.
+    if ((ctrlFlags & kCtrlNoFilth) != 0u) return albedo;
     if (albedo.g > albedo.r * 1.15 && albedo.g > albedo.b * 1.15) return albedo;
     vec2 wUV = detileWorldUV(hitP, n);                    // dominant-axis world projection (shared)
     uint gid = HD_GRIME_ID;

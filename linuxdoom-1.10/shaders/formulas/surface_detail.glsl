@@ -82,6 +82,25 @@ vec2 pomRefine(vec2 prevUV, vec2 curUV, float prevH, float curH, float prevD, fl
     return mix(prevUV, curUV, clamp(t, 0.0, 1.0));
 }
 
+// The march surfParallaxUV and hd_surface.glsl's hdParallaxUV end with: step from uv0 into
+// the surface until the ray dips below the height field, then refine. HEIGHT_AT(uv) is a
+// macro reading the caller's height map, white = raised. Returns from the enclosing function.
+// Seeding prev and cur from the true height at uv0 lets a first-step break (a sharp peak)
+// bisect against the real surface.
+#define POM_MARCH_RETURN(HEIGHT_AT, uv0, maxOff, steps)                               \
+    float layer = 1.0 / float(steps);                                                 \
+    float curH = HEIGHT_AT(uv0), prevH = curH;                                        \
+    vec2  curUV = uv0, prevUV = uv0;                                                  \
+    float curD = 0.0, prevD = 0.0;                                                    \
+    for (int i = 0; i < steps; i++) {                                                 \
+        prevUV = curUV; prevH = curH; prevD = curD;                                   \
+        curD += layer;                               /* marched depth 0..1 */         \
+        curUV = uv0 - maxOff * curD;                                                  \
+        curH = HEIGHT_AT(curUV);                                                      \
+        if (curD >= (1.0 - curH)) break;             /* dipped below the field */     \
+    }                                                                                 \
+    return pomRefine(prevUV, curUV, prevH, curH, prevD, curD)
+
 // Traced view: hdParallaxUV's march over the derived height — steps into the surface
 // until the ray dips below the height field, then one bisection. Primary hit only, no
 // self-shadowing. viewTS is the unit direction toward the eye in the tangent frame.
@@ -93,18 +112,9 @@ vec2 surfParallaxUV(uint id, vec2 uv01, vec3 viewTS)
     // Offset limiting, as in surfOffsetUV: dividing by nv slid the march by whole
     // tiles at grazing views, wrapping onto another part of the texture (DOOM-0527).
     vec2  maxOff = viewTS.xy * surfDepthUV(id);
-    float layer  = 1.0 / float(steps);
-    float curH = surfHeight(id, uv01), prevH = curH;
-    vec2  curUV = uv01, prevUV = uv01;
-    float curD = 0.0, prevD = 0.0;
-    for (int i = 0; i < steps; i++) {
-        prevUV = curUV; prevH = curH; prevD = curD;
-        curD += layer;
-        curUV = uv01 - maxOff * curD;
-        curH = surfHeight(id, curUV);
-        if (curD >= (1.0 - curH)) break;
-    }
-    return pomRefine(prevUV, curUV, prevH, curH, prevD, curD);
+#define SURF_HEIGHT_AT(uv) surfHeight(id, uv)
+    POM_MARCH_RETURN(SURF_HEIGHT_AT, uv01, maxOff, steps);
+#undef SURF_HEIGHT_AT
 }
 
 // Rasterised view: parallax offset mapping with offset limiting, one height read. Height

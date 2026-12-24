@@ -39,5 +39,31 @@ int main()
     body_has("r_vulkan.cpp", "LoadHdMaterials", "if(needBc)printf(",
              "C25: the count of BC-refused pictures is logged");
 
+    // DOOM-0842: the bounce bake runs in slices, one submission each, that together cover
+    // every probe; a dispatch with an offset needs the pipeline's flag.
+    body_has("r_vulkan.cpp", "RunGiBake", "for(uint32_tat=0;at<groups;at+=BAKE_SLICE){VkCommandBuffercb=BeginOneTime();",
+             "0842: each slice of the bake is its own submission");
+    body_has("r_vulkan.cpp", "RunGiBake", "vkCmdDispatchBase(cb,at,0,0,std::min(BAKE_SLICE,groups-at),1,1);",
+             "0842: the slices cover every probe once");
+    body_has("r_vulkan.cpp", "CreateBakePipeline", "VK_PIPELINE_CREATE_DISPATCH_BASE_BIT",
+             "0842: the bake's pipeline allows an offset dispatch");
+
+    // DOOM-0008 INV-5: a scene where nothing moves never rebuilds or refits the world's
+    // geometry. The refit has one call, behind the mark only a moved plane sets.
+    std::string vk;
+    for (char c : scrape_blank(slurp("r_vulkan.cpp"), true))
+        if (!std::isspace((unsigned char)c)) vk += c;
+    auto count_of = [](const std::string& s, const char* t) {
+        int n = 0;
+        for (size_t p = s.find(t); p != std::string::npos; p = s.find(t, p + 1)) n++;
+        return n;
+    };
+    check_eq_int(count_of(vk, "RecordRefitAS(g.cmd)"), 1, "INV-5: one call refits the world");
+    check(vk.find("if(g.blasDirty){RecordRefitAS(g.cmd);") != std::string::npos,
+          "INV-5: the refit waits for the moved mark");
+    check_eq_int(count_of(vk, "g.blasDirty=true"), 1, "INV-5: one place sets the moved mark");
+    check(vk.find("if(upd&RB_UPD_MOVED)g.blasDirty=true;") != std::string::npos,
+          "INV-5: only a moved floor, ceiling or wall sets it");
+
     return check_summary("vk_resources_wiring");
 }

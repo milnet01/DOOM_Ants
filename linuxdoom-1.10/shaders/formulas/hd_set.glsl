@@ -16,6 +16,10 @@ struct MatCtrl {
 layout(set = HD_SET, binding = 0, std430) readonly buffer MatCtrlBuf { MatCtrl ctrl[]; };
 layout(set = HD_SET, binding = 1) uniform sampler2D hdTex[];   // bindless RGBA8 PBR maps
 
+// A normal map's texel as a tangent-space normal, for a frame whose B is dP/dV. The art is
+// OpenGL's way up, +y towards the top of the picture, and V runs down it (DOOM-0833).
+vec3 hdUnpackNormal(vec3 rgb) { return (rgb * 2.0 - 1.0) * vec3(1.0, -1.0, 1.0); }
+
 // POM march depth (Task 14): the parallax offset spans at most this fraction of one UV tile.
 const float kPomHeightScale = 0.06;
 
@@ -24,3 +28,4 @@ const float kPomHeightScale = 0.06;
 // bits (specular.glsl, pathtrace.comp) and GLOW_WHOLE (pathtrace.comp).
 const uint kCtrlPom      = 1u;    // RB_FLAG_POM
 const uint kCtrlNoDetile = 32u;   // RB_FLAG_NO_DETILE
+const uint kCtrlNoFilth  = 512u;  // RB_FLAG_NO_FILTH

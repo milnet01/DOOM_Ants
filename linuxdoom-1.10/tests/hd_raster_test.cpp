@@ -54,7 +54,7 @@ int main()
           "hd_set.glsl declares the HD map array as hdTex[]");
     const char* const kTex  = R"(HD_TEX\(i, uv\))";
     const char* const kTexW = R"(HD_TEX_W\(i, w, k, off\))";
-    check(defines(pt, kTex, "textureGrad\\(hdTex\\[") > 0 && defines(pt, kTexW, "textureLod\\(hdTex\\[") > 0,
+    check(defines(pt, kTex, "textureGrad\\(hdTex\\[") > 0 && defines(pt, kTexW, "textureGrad\\(hdTex\\[") > 0,
           "pathtrace.comp's HD_TEX macros sample hdTex");
     check(defines(mf, kTex, "textureGrad\\(hdTex\\[") > 0 && defines(mf, kTexW, "textureGrad\\(hdTex\\[") > 0,
           "mesh.frag's HD_TEX macros sample hdTex");

@@ -39,7 +39,8 @@ typedef enum
     ev_mouse,
     ev_joystick,
     ev_mousewheel,	// DOOM-0153: one wheel notch; data1 = +1 (up) / -1 (down)
-    ev_action		// DOOM-0803: a pad button bound to the action data1 (control_t) went down
+    ev_action,		// DOOM-0803: a pad button bound to the action data1 (control_t) went down
+    ev_text		// DOOM-0828: chat text; data1 = the character, as chat_text.h gives it
 } evtype_t;
 
 // Event structure.

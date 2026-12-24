@@ -67,7 +67,8 @@ extern	lumpinfo_t*	lumpinfo;
 extern	int		numlumps;
 
 void    W_InitMultipleFiles (char** filenames);
-void    W_Reload (void);
+// True when there was a ~ file to reread.
+boolean W_Reload (void);
 
 int	W_CheckNumForName (char* name);
 int	W_GetNumForName (char* name);

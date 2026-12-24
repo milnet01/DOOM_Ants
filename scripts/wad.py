@@ -40,6 +40,23 @@ def read_directory(path):
     return data, directory
 
 
+def map_lumps(data, directory, marker):
+    """The lumps of one map as {name: payload}; None when there is no such map.
+
+    The last marker of that name wins, as in the engine.
+    """
+    found = [i for i, (name, _, _) in enumerate(directory)
+             if name.upper() == marker.upper()]
+    if not found:
+        return None
+    out = {}
+    for name, off, size in directory[found[-1] + 1:found[-1] + 1 + len(MAP_LUMPS)]:
+        if name.upper() not in MAP_LUMPS:
+            break
+        out[name.upper()] = data[off:off + size]
+    return out
+
+
 def write_pwad(path, lumps):
     """Write a PWAD: 12-byte header, lump payloads, then the directory.
 

@@ -70,6 +70,13 @@ vec3 giEvalSH(vec4 r, vec4 g, vec4 b, vec3 n)
     return max(vec3(dot(r, Y), dot(g, Y), dot(b, Y)), vec3(0.0));
 }
 
+// One colour channel's four SH coefficients (0 R, 1 G, 2 B) of the record at b.
+vec4 giProbeSH(ProbesRO pr, uint b, uint channel)
+{
+    uint o = GI_PROBE_SH + 4u * channel;
+    return vec4(pr.p[b + o], pr.p[b + (o + 1u)], pr.p[b + (o + 2u)], pr.p[b + (o + 3u)]);
+}
+
 // The bounce light at world point pos on a surface facing n: the SH of the 8 lattice
 // corners around pos + n * GI_PROBE_NBIAS, blended trilinearly and evaluated once (the
 // evaluation is linear, so this equals blending the corners' light). A corner with no
@@ -138,10 +145,9 @@ vec3 giIrradianceAt(ProbesRO pr, vec3 pos, vec3 n)
             continue;
         uint  b = rb[k];
         float w = rw[k];
-        // The SH, GI_PROBE_SH onward: R[4] G[4] B[4].
-        sR += w * vec4(pr.p[b +  4u], pr.p[b +  5u], pr.p[b +  6u], pr.p[b +  7u]);
-        sG += w * vec4(pr.p[b +  8u], pr.p[b +  9u], pr.p[b + 10u], pr.p[b + 11u]);
-        sB += w * vec4(pr.p[b + 12u], pr.p[b + 13u], pr.p[b + 14u], pr.p[b + 15u]);
+        sR += w * giProbeSH(pr, b, 0u);
+        sG += w * giProbeSH(pr, b, 1u);
+        sB += w * giProbeSH(pr, b, 2u);
         wS += w;
     }
     if (wS > 0.0) return giEvalSH(sR / wS, sG / wS, sB / wS, n);

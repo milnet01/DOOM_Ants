@@ -279,7 +279,7 @@ void readSurface(int id, vec2 sz, bool worldSurf, inout vec2 uv01, inout vec3 sh
         if (frame && mc.maps[1] >= 0)
         {
             const vec3 tn = detileFor(mc) ? detileNormalTS(uint(mc.maps[1]), sUV, dG)
-                                       : HD_TEX(mc.maps[1], sUV).xyz * 2.0 - 1.0;
+                                       : hdUnpackNormal(HD_TEX(mc.maps[1], sUV).xyz);
             shadeN  = normalize(tn.x * T + tn.y * B + tn.z * n);
         }
     }
@@ -450,13 +450,13 @@ void addWorldLights(vec3 albedo, vec3 shadeN, inout vec3 ambient, inout vec3 dir
 // DOOM-0182: in Ultra the filth lands on every world surface, HD or paletted, as in the
 // trace. It works in linear; this pass, like the palette, is display-encoded. A pickup
 // model (DOOM-0539) takes its colour from its HD map here and no filth: it stays a sprite.
-vec3 hdAndFilthAlbedo(vec3 albedo, bool hd, vec3 hdCol, bool worldSurf, inout float hdOcc)
+vec3 hdAndFilthAlbedo(vec3 albedo, bool hd, vec3 hdCol, bool worldSurf, uint ctrlFlags, inout float hdOcc)
 {
     vec3 lin = hd ? hdCol : vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g), srgbToLinear(albedo.b));
     if (worldSurf && filthOn())
     {
         float gooWet;
-        lin = applyGrime(lin, vWorldPos, normalize(vNormal), hdOcc, gooWet);
+        lin = applyGrime(lin, vWorldPos, normalize(vNormal), hdOcc, ctrlFlags, gooWet);
     }
     // Filth can lift a texel past 1.0, harmless in the trace's HDR but not to this pass,
     // whose sector term and bloom threshold assume albedo tops out at 1.0.
@@ -585,7 +585,8 @@ void main()
     }
 
     if (kHdPipeline && (worldSurf || hd))
-        albedo = hdAndFilthAlbedo(albedo, hd, hdCol, worldSurf, hdOcc);
+        albedo = hdAndFilthAlbedo(albedo, hd, hdCol, worldSurf,
+                                  id < ctrl.length() ? ctrl[id].flags : 0u, hdOcc);
 #endif
 
     // Classic DOOM shades every surface by sector light + distance ONLY -- there

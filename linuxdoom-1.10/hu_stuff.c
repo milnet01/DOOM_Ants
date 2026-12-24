@@ -311,107 +311,12 @@ char *mapnamest[] =	// TNT WAD map names.
 };
 
 
-const char*	shiftxform;
-
-// i_video.c sends the key symbol of the player's own layout, so letters need no
-// remapping in any language. With French DOOM II, Shift gives the AZERTY
-// character on the comma, semicolon, colon and equals keys; digits and most
-// other symbols stay as they are.
-const char french_shiftxform[] =
-{
-    0,
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-    11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-    21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-    31,
-    ' ', '!', '"', '#', '$', '%', '&',
-    '"', // shift-'
-    '(', ')', '*', '+',
-    '?', // shift-,
-    '_', // shift--
-    '>', // shift-.
-    '?', // shift-/
-    '0', // shift-0
-    '1', // shift-1
-    '2', // shift-2
-    '3', // shift-3
-    '4', // shift-4
-    '5', // shift-5
-    '6', // shift-6
-    '7', // shift-7
-    '8', // shift-8
-    '9', // shift-9
-    '/',
-    '.', // shift-;
-    '<',
-    '+', // shift-=
-    '>', '?', '@',
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
-    'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    '[', // shift-[
-    '!', // shift-backslash - OH MY GOD DOES WATCOM SUCK
-    ']', // shift-]
-    '"', '_',
-    '\'', // shift-`
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
-    'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    '{', '|', '}', '~', 127
-
-};
-
-const char english_shiftxform[] =
-{
-
-    0,
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-    11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-    21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-    31,
-    ' ', '!', '"', '#', '$', '%', '&',
-    '"', // shift-'
-    '(', ')', '*', '+',
-    '<', // shift-,
-    '_', // shift--
-    '>', // shift-.
-    '?', // shift-/
-    ')', // shift-0
-    '!', // shift-1
-    '@', // shift-2
-    '#', // shift-3
-    '$', // shift-4
-    '%', // shift-5
-    '^', // shift-6
-    '&', // shift-7
-    '*', // shift-8
-    '(', // shift-9
-    ':',
-    ':', // shift-;
-    '<',
-    '+', // shift-=
-    '>', '?', '@',
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
-    'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    '[', // shift-[
-    '!', // shift-backslash - OH MY GOD DOES WATCOM SUCK
-    ']', // shift-]
-    '"', '_',
-    '\'', // shift-`
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
-    'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    '{', '|', '}', '~', 127
-};
-
 void HU_Init(void)
 {
 
     int		i;
     int		j;
     char	buffer[9];
-
-    if (language == french)
-	shiftxform = french_shiftxform;
-    else
-	shiftxform = english_shiftxform;
 
     // load the heads-up font
     j = HU_FONTSTART;
@@ -699,7 +604,7 @@ static void HU_ReceiveChat(int i)
     else
     {
 	if (c >= 'a' && c <= 'z')
-	    c = shiftxform[c];
+	    c -= 'a' - 'A';		// the font has capitals only; a macro may not
 	rc = HUlib_keyInIText(&w_inputbuffer[i], c);
 	if (rc && c == KEY_ENTER)
 	{
@@ -814,8 +719,9 @@ boolean HU_Responder(event_t *ev)
     static char		lastmessage[HU_MAXLINELENGTH+1];
     char*		macromessage;
     boolean		eatkey = false;
-    static boolean	shiftdown = false;
     static boolean	altdown = false;
+    static boolean	ctrldown = false;
+    static int		opener;		// the chat key, while the press that opened chat lasts
     unsigned char 	c;
     int			i;
     int			numplayers;
@@ -834,17 +740,29 @@ boolean HU_Responder(event_t *ev)
     for (i=0 ; i<MAXPLAYERS ; i++)
 	numplayers += playeringame[i];
 
-    // xlatekey in i_video.c sends KEY_RSHIFT for both Shift keys.
-    if (ev->data1 == KEY_RSHIFT)
+    // DOOM-0828: typed text, already in the player's layout and the chat font's range.
+    // The key that opens chat types its own letter; that one is not part of the line.
+    if (ev->type == ev_text)
     {
-	shiftdown = ev->type == ev_keydown;
-	return false;
+	if (!chat_on)
+	    return false;
+	if (!opener && HUlib_keyInIText(&w_chat, ev->data1))
+	    HU_queueChatChar(ev->data1);
+	return true;
     }
-    else if (ev->data1 == KEY_RALT || ev->data1 == KEY_LALT)
+
+    if (ev->type != ev_keydown && ev->type != ev_keyup)
+	return false;
+    if (ev->type == ev_keydown || ev->data1 == opener)
+	opener = 0;
+
+    if (ev->data1 == KEY_RALT || ev->data1 == KEY_LALT)
     {
 	altdown = ev->type == ev_keydown;
 	return false;
     }
+    if (ev->data1 == KEY_RCTRL)
+	ctrldown = ev->type == ev_keydown;
 
     if (ev->type != ev_keydown)
 	return false;
@@ -860,6 +778,7 @@ boolean HU_Responder(event_t *ev)
 	else if (netgame && ev->data1 == HU_INPUTTOGGLE)
 	{
 	    eatkey = chat_on = true;
+	    opener = ev->data1;
 	    HUlib_resetIText(&w_chat);
 	    HU_queueChatChar(HU_BROADCAST);
 	}
@@ -874,6 +793,7 @@ boolean HU_Responder(event_t *ev)
 		    if (playeringame[i] && i!=consoleplayer)
 		    {
 			eatkey = chat_on = true;
+			opener = ev->data1;
 			HUlib_resetIText(&w_chat);
 			HU_queueChatChar(i+1);
 			break;
@@ -899,8 +819,8 @@ boolean HU_Responder(event_t *ev)
     else
     {
 	c = ev->data1;
-	// send a macro
-	if (altdown)
+	// send a macro. Windows reports AltGr, which types characters, as Ctrl with Alt.
+	if (altdown && !ctrldown)
 	{
 	    c = c - '0';
 	    if (c > 9)
@@ -926,10 +846,9 @@ boolean HU_Responder(event_t *ev)
 	}
 	else
 	{
-	    // DOOM-0254: shiftxform[] covers the 128 ASCII codes only, but c can
-	    // be any key code (arrows and function keys are >= 0x80).
-	    if ((shiftdown || (c >= 'a' && c <= 'z')) && c < 128)
-		c = shiftxform[c];
+	    // A character comes as ev_text; its key is only kept from the game.
+	    if (c >= ' ' && c < KEY_BACKSPACE)
+		return true;
 	    eatkey = HUlib_keyInIText(&w_chat, c);
 	    if (eatkey)
 	    {

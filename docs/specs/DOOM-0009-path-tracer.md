@@ -421,10 +421,8 @@ with different meanings — don't conflate across specs.)
   neighbouring clauses need their wording corrected by it rather than left standing:
   - The base paragraph's reference-convergence check says "doubling it to **8192 spp**",
     which is now arithmetically impossible for `commercial` (its reference is 16384 spp).
-    Read it as **doubling that gamemode's own reference spp**. It is also no longer
-    IWAD-independent, since the reference count now varies by row. ⚠ **And it appears never
-    to have been implemented** — `RB_RtVerify` runs three estimators and no doubling pass,
-    and `8192` occurs nowhere in the engine. Recorded as a gap (**DOOM-0306**), not asserted as in force.
+    Read it as **doubling that gamemode's own reference spp**, which is what `RB_RtVerify`
+    does (DOOM-0306): it prints the shift and fails the verdict when the shift reaches the bar.
   - The white-furnace bar is **`max |mean − 1.0| < 1e-3`**, a per-pixel deviation, *not* a
     rel-MSE — so the base paragraph's "≤ 0.5% rel-MSE on the white-furnace + …" states the
     wrong metric for that half. The ≤ 0.5% figure governs the NEE-vs-reference gate alone.

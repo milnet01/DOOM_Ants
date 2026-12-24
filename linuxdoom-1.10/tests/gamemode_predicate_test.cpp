@@ -11,11 +11,10 @@
 // commercial` and are correct, which is what makes the single odd one out read
 // as a typo rather than a decision.
 //
-// DOOM-0464: HU_Init and HU_Responder both say `if (french)`. `french` is an
+// DOOM-0464: HU_Init and HU_Responder both said `if (french)`. `french` is an
 // enumerator of Language_t (doomdef.h), the second one, so it is the constant 1
-// and the test is always true — every player, in every language, gets the
-// French AZERTY chat keys. HU_Init always loads french_shiftxform, and
-// HU_Responder always ran the chat key through an AZERTY letter map, so typing
+// and the test was always true — every player, in every language, got the
+// French AZERTY chat keys. HU_Responder always ran the chat key through an AZERTY letter map, so typing
 // 'a' in a chat message sent 'Q'. The correct form is `language ==
 // french` (the global is `language`, doomstat.h), which is exactly how
 // M_QuitDOOM's `language != english` is written — that one is a comparison,

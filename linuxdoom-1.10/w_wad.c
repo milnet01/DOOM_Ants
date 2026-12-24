@@ -394,7 +394,7 @@ void W_AddFile (char *filename)
 // Flushes any of the reloadable lumps in memory
 //  and reloads the directory.
 //
-void W_Reload (void)
+boolean W_Reload (void)
 {
     wadinfo_t		header;
     int			lumpcount;
@@ -406,7 +406,7 @@ void W_Reload (void)
     filelump_t*		fileinfo_heap;
 
     if (!reloadname)
-	return;
+	return false;
 		
     if ( (handle = open (reloadname,O_RDONLY | O_BINARY | O_CLOEXEC)) == -1)
 	I_Error ("W_Reload: couldn't open %s",reloadname);
@@ -452,6 +452,7 @@ void W_Reload (void)
     free (fileinfo_heap);
 
     close (handle);
+    return true;
 }
 
 

@@ -30,8 +30,8 @@ filth **on all non-sprite world surfaces** in the Ultra ray-traced view.
 > 3. **A real dirt colour texture was added** (`dirt.png`, `misc5.z`) plus 10
 >    baked hero AO maps — §5's "no new images" no longer holds (revised).
 > 4. **Green-goo puddles** pool on floors near the goo room (§4.3).
-> 5. **Liquids are never painted** — a saturated-green albedo early-returns from
->    `applyGrime` (INV-10), so no dirt/goo/crevice grime lands on flowing nukage.
+> 5. **Liquids are never painted** — `applyGrime` returns early for them (INV-10),
+>    so no dirt/goo/crevice grime lands on flowing liquid.
 
 **Depends on:**
 - **DOOM-0042** (Ultra HD PBR materials) — provides the HD material set this
@@ -274,7 +274,7 @@ de-tiled albedo):
   `smoothstep(kStainThresh, kStainThresh − kStainEdge, g)` cuts a hard-edged stain
   mask (`kStainEdge = 0.07` — small band = defined edge, not a fading dot). The
   stain colour comes from `stainColour(gid, wUV, n, albedo)` and is mixed over the
-  grounded albedo at `stain · kStainOpacity` (`kStainOpacity = 0.82`).
+  grounded albedo at `stain · kStainOpacity`.
 
 **`stainColour` — non-uniform, multi-hue dirt (`:599`):**
 - **Green-goo puddles (floors only).** On up-facing surfaces (`n.z > 0.6`) that
@@ -296,9 +296,8 @@ de-tiled albedo):
 - **Missing overlay.** When no grunge overlay is loaded (`gid == 0xFFFFFFFF`),
   `grungeFbm`/stains are skipped (there is nothing to sample), but the crevice
   term still darkens recesses from `ao` alone.
-- **Liquid guard.** `applyGrime` early-returns the albedo untouched for a
-  saturated-green (liquid) surface **before** any term runs (INV-10) — no dirt,
-  goo, or crevice grime on flowing nukage/slime.
+- **Liquid guard.** `applyGrime` returns the albedo untouched for a liquid
+  **before** any term runs (INV-10).
 
 **Dials:** `kGrimeStrength` (grounding depth), `kGrimeCrevice` (AO coupling),
 `kStainThresh`/`kStainEdge`/`kStainOpacity` (stain coverage, edge hardness,
@@ -484,10 +483,10 @@ passed the §6 gate and the look was user-accepted (2026-07-17).
   coloured stains, no crevice darkening.
   *Test:* none automated; by reading `primaryHitSurface`: each de-tile call needs
   `usePBR != 0u`, and the `applyGrime` call does not.
-- **INV-6:** Filth only darkens/tints within the existing grime clamp
-  (`clamp(m, 0.35, 1.65)`, `pathtrace.comp:639`), biased toward the dark end; it
-  never brightens a surface beyond that ceiling (it must always read as dirt).
-  *Test:* none automated; by reading the `clamp` in `applyGrime`.
+- **INV-6:** The grounding and crevice term scales a surface only within
+  `clamp(m, 0.35, 1.65)`. A stain is mixed over that at `kStainOpacity`, so a stain
+  on a surface darker than dirt can lighten it, up to the stain's own colour.
+  *Test:* none automated; by reading the `clamp` and the `mix` in `applyGrime`.
 - **INV-7:** Crevice coupling uses the same AO the ambient term uses; filth still
   applies at base strength where AO ≈ 1 (open surfaces).
   *Test:* none automated; by reading `applyGrime` and the `ao` each caller passes it.
@@ -504,11 +503,12 @@ passed the §6 gate and the look was user-accepted (2026-07-17).
   *Test:* `-rtverify` prints `VERDICT: PASS`, and the `static_assert` on
   `kRtVerifyPushBytes` compiles.
 - **INV-10:** Filth is applied only to **non-sprite, non-liquid** world surfaces.
-  Sprites are excluded at the call site (`if (!isSprite)`); liquids (a
-  saturated-green albedo, `g > r·1.15 && g > b·1.15`) early-return from `applyGrime`
-  before any term runs — no dirt, goo, or crevice grime on flowing nukage/slime.
-  *Test:* none automated; by reading the `!isSprite` guard on the `applyGrime` call and
-  that function's green early return.
+  Sprites are excluded at the call site (`if (!isSprite)`). `applyGrime` returns
+  early, before any term runs, for a material flagged `RB_FLAG_NO_FILTH` (the liquid
+  flats and falls named in `surface_derive.h`'s `kUnpainted*`), and for any
+  saturated-green albedo, which catches a PWAD's own slime.
+  *Test:* `tests/surface_derive_test.cpp` (the names) and `tests/shader_guards_test.cpp`
+  (the early return and both callers).
 - **INV-11:** Green-goo puddles form only on **up-facing floors** (`n.z > 0.6`) and
   never on an already-green surface — the goo pools *near* the liquid, not *on* it.
   *Test:* none automated; by reading the `n.z > 0.6 && !green` guard in `stainColour`.

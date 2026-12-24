@@ -1125,7 +1125,7 @@ static void D_ParseStartParms (void)
 	// pin into the player's config.
 	M_NoSaveDefaults = true;
     }
-    // The golden-image runs pin their settings too (PinShotVerifySettings), and
+    // The golden-image runs pin their settings too (M_PinShotSettings), and
     // closing the window during one saves on the way out.
     if (M_CheckParm ("-shotverify") || M_CheckParm ("-shotcompare"))
 	M_NoSaveDefaults = true;

@@ -67,7 +67,7 @@ vec3 specBrdf(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0)
         return vec3(0.0);
     vec3  h     = normalize(v + l);
     float NdotH = max(dot(n, h), 0.0);
-    float VdotH = max(dot(v, h), 0.0);
+    float VdotH = clamp(dot(v, h), 0.0, 1.0);   // rounded past 1, safePow gives NaN
     float r     = max(roughness, kSpecRoughMin);
     float alpha = r * r;
     return ggxDistributionParam(NdotH, alpha)

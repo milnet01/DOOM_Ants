@@ -143,6 +143,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 RB_SHADER(mesh_vert)
 RB_SHADER(mesh_frag)
 RB_SHADER(mesh_overlay_frag)
+RB_SHADER(predepth_vert)
 RB_SHADER(shadow_vert)
 RB_SHADER(shadow_frag)
 RB_SHADER(blob_vert)
@@ -420,6 +421,7 @@ extern "C" void  I_ShutdownGraphicsForVulkan(void);
 extern "C" [[noreturn]] void I_Error(const char* error, ...);
 extern "C" void I_Quit(void);
 extern "C" int M_CheckParm(const char* check);   // m_argv.c — for -rtverify (step 4d)
+extern "C" void M_PinShotSettings(void);          // m_misc.c — for -shotverify
 #ifdef DOOM_DEV
 extern "C" void G_DevShotInfo(const char* pngpath, int w, int h);   // g_devtools.c — DOOM-0501
 #endif
@@ -600,6 +602,7 @@ struct VulkanState
     VkRenderPass          shadowPass       = VK_NULL_HANDLE;
     VkFramebuffer         shadowFb         = VK_NULL_HANDLE;
     VkPipeline            shadowPipeline   = VK_NULL_HANDLE;
+    VkPipeline            preDepthPipeline = VK_NULL_HANDLE;   // DOOM-0811
     VkPipelineLayout      shadowPipeLayout = VK_NULL_HANDLE;
     VkDescriptorSetLayout shadowDsLayout   = VK_NULL_HANDLE;   // set 1 for the world pipeline
     VkDescriptorPool      shadowDsPool     = VK_NULL_HANDLE;
@@ -818,6 +821,7 @@ struct VulkanState
     double      cpuBuildMs[3]   = { 0, 0, 0 };
     int         cpuFrames       = 0;
     int         cpuLastReport   = 0;
+    bool        cprofWasOn      = false;  // the CPU timers at the last present
 
     VkDebugUtilsMessengerEXT debug = VK_NULL_HANDLE;
 
@@ -3138,10 +3142,12 @@ static void CreateComputeLayout(const VkDescriptorSetLayout* setLayouts, uint32_
 
 // A compute pipeline from a module the caller keeps (the megakernel's variants).
 static void CreateComputePipe(VkShaderModule cs, VkPipelineLayout layout,
-                              const VkSpecializationInfo* si, const char* pass, VkPipeline* out)
+                              const VkSpecializationInfo* si, const char* pass, VkPipeline* out,
+                              VkPipelineCreateFlags flags = 0)
 {
     VkComputePipelineCreateInfo cpci = {};
     cpci.sType                     = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    cpci.flags                     = flags;
     cpci.stage.sType               = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     cpci.stage.stage               = VK_SHADER_STAGE_COMPUTE_BIT;
     cpci.stage.module              = cs;
@@ -3154,10 +3160,10 @@ static void CreateComputePipe(VkShaderModule cs, VkPipelineLayout layout,
 
 // A compute pipeline from SPIR-V; the module lives only as long as the build.
 static void CreateComputePipe(const unsigned char* code, unsigned len, VkPipelineLayout layout,
-                              const char* pass, VkPipeline* out)
+                              const char* pass, VkPipeline* out, VkPipelineCreateFlags flags = 0)
 {
     VkShaderModule cs = MakeShader(code, len);
-    CreateComputePipe(cs, layout, nullptr, pass, out);
+    CreateComputePipe(cs, layout, nullptr, pass, out, flags);
     vkDestroyShaderModule(g.device, cs, nullptr);
 }
 
@@ -3461,7 +3467,8 @@ void CreateBakePipeline()
     // uvec4 (omniStart) = 128 bytes, the most every device must allow.
     VkDescriptorSetLayout setLayouts[2] = { g.bakeDsLayout, g.dsLayout };
     CreateComputeLayout(setLayouts, 2, sizeof(BakePush), "bake", &g.bakePipeLayout);
-    CreateComputePipe(bake_comp_spv, bake_comp_spv_len, g.bakePipeLayout, "bake", &g.bakePipeline);
+    CreateComputePipe(bake_comp_spv, bake_comp_spv_len, g.bakePipeLayout, "bake", &g.bakePipeline,
+                      VK_PIPELINE_CREATE_DISPATCH_BASE_BIT);   // RunGiBake dispatches it in slices
 }
 
 // SVGF descriptor-set layout (DOOM-0009 build step 6). Created BEFORE the
@@ -4968,7 +4975,7 @@ static_assert(offsetof(SceneUboData, misc) == 96, "misc follows hd, as in mesh.f
 // the world renders into from the torch's viewpoint, plus its render pass, framebuffer,
 // sampler, the lightVP uniform buffer mesh.frag reads, and the set-1 descriptor. All
 // size-independent (never rebuilt on resize), so this runs once at init. The shadow
-// PIPELINE is built in CreatePipeline (it reuses that function's vertex-input state);
+// PIPELINE is built in BuildShadowPipeline (from CreatePipeline's vertex-input state);
 // this only needs g.shadowPass + g.shadowPipeLayout ready before then. Requires the
 // command pool (the one-time layout park) + g.dsLayout (the shadow pipeline layout binds
 // set 0 for the material array), so RB_Vulkan_Init calls it after CreateDescriptors.
@@ -5740,6 +5747,510 @@ void RepointSceneTargetDescriptors()
     vkUpdateDescriptorSets(g.device, 4, blw, 0, nullptr);
 }
 
+// The world pipeline, its mesh.frag variants and the weapon's twin, compiled together.
+static void BuildWorldPipelines(const VkGraphicsPipelineCreateInfo& pci,
+                                const VkPipelineShaderStageCreateInfo* stages,
+                                const VkPipelineRasterizationStateCreateInfo& rs,
+                                const VkPipelineDepthStencilStateCreateInfo& ds,
+                                const VkPipelineDepthStencilStateCreateInfo& skyDs,
+                                const VkPipelineColorBlendAttachmentState& cba,
+                                const VkPipelineColorBlendStateCreateInfo& cbScene,
+                                const VkPipelineColorBlendStateCreateInfo& cb,
+                                VkShaderModule fragOverlay)
+{
+    // DOOM-0769: the world pipeline, its variants and the weapon's twin each compile
+    // mesh.frag, about 100 ms apiece with no shader cache and 15 ms from the driver's. Each
+    // is queued here and built on a worker thread below. Everything a queued info points at
+    // must keep its value until those threads have joined. pci itself is never changed: each
+    // variant copies it and sets what differs.
+    struct QueuedPipeline { VkGraphicsPipelineCreateInfo info; VkPipeline* out; const char* what; VkResult result; };
+    std::vector<QueuedPipeline> queued;
+    auto queue = [&](const VkGraphicsPipelineCreateInfo& info, VkPipeline* out, const char* what) {
+        queued.push_back({ info, out, what, VK_ERROR_UNKNOWN });
+    };
+    queue(pci, &g.pipeline, "vkCreateGraphicsPipelines");
+
+    // mesh.frag's bool specialization constants, by constant_id. A variant turns on a run of
+    // specOnEntries; the rest keep the shader's default, off.
+    enum : uint32_t { SPEC_HD_PIPELINE = 0, SPEC_SPECTRE_MASK = 1, SPEC_NO_SPECULAR = 2 };
+    const VkBool32 specOn = VK_TRUE;
+    const VkSpecializationMapEntry specOnEntries[3] = {
+        { SPEC_SPECTRE_MASK, 0, sizeof specOn },
+        { SPEC_NO_SPECULAR,  0, sizeof specOn },
+        { SPEC_HD_PIPELINE,  0, sizeof specOn },
+    };
+    auto specRun = [&](uint32_t first, uint32_t count) {
+        return VkSpecializationInfo{ count, &specOnEntries[first], sizeof specOn, &specOn };
+    };
+
+    // DOOM-0182: the same, with mesh.frag's kHdPipeline on. Sky, weapon and sprites never
+    // read an HD map, so only the world gets a twin.
+    const VkSpecializationInfo hdSi = specRun(2, 1);
+    VkPipelineShaderStageCreateInfo hdStages[2] = { stages[0], stages[1] };
+    hdStages[1].pSpecializationInfo = &hdSi;
+    VkGraphicsPipelineCreateInfo hdPci = pci;
+    hdPci.pStages = hdStages;
+    queue(hdPci, &g.hdPipeline, "vkCreateGraphicsPipelines(hd)");
+
+    // DOOM-0680: both again with mesh.frag's kNoSpecular on, drawn while the Specular
+    // setting is off. The setting is uniform for the frame, so the shader would skip the
+    // highlight anyway, but compiled out the light loop runs about 8% faster.
+    const VkSpecializationInfo nsPlain = specRun(1, 1);
+    const VkSpecializationInfo nsHd = specRun(1, 2);
+    VkPipelineShaderStageCreateInfo nsStages[2] = { stages[0], stages[1] };
+    VkPipelineShaderStageCreateInfo hdNsStages[2] = { stages[0], stages[1] };
+    nsStages[1].pSpecializationInfo = &nsPlain;
+    hdNsStages[1].pSpecializationInfo = &nsHd;
+    VkGraphicsPipelineCreateInfo nsPci = pci, hdNsPci = pci;
+    nsPci.pStages = nsStages;
+    hdNsPci.pStages = hdNsStages;
+    queue(nsPci, &g.noSpecPipeline, "vkCreateGraphicsPipelines(no spec)");
+    queue(hdNsPci, &g.hdNoSpecPipeline, "vkCreateGraphicsPipelines(hd, no spec)");
+
+    // DOOM-0508: mesh.frag's kSpectreMask on, writing alpha and nothing else. Both targets
+    // take the same mask because differing ones need the independentBlend feature. No depth
+    // write, so what stands behind a Spectre was drawn and stays bendable. Alpha blends by
+    // MAX: AMBIENT's mark (2 + phase) beats every alpha behind it, and DIRECT's -1.0 loses
+    // to every depth tag but a world sprite's, so the sky keeps its far tag (DOOM-0550).
+    const VkSpecializationInfo maskSi = specRun(0, 1);
+    VkPipelineShaderStageCreateInfo maskStages[2] = { stages[0], stages[1] };
+    maskStages[1].pSpecializationInfo = &maskSi;
+    VkPipelineColorBlendAttachmentState cbaMask[2] = { cba, cba };
+    for (VkPipelineColorBlendAttachmentState& a : cbaMask)
+    {
+        a.colorWriteMask      = VK_COLOR_COMPONENT_A_BIT;
+        a.blendEnable         = VK_TRUE;
+        a.srcColorBlendFactor = a.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        a.dstColorBlendFactor = a.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        a.colorBlendOp        = a.alphaBlendOp        = VK_BLEND_OP_MAX;
+    }
+    VkPipelineColorBlendStateCreateInfo cbMask = cbScene;
+    cbMask.pAttachments = cbaMask;
+    VkPipelineDepthStencilStateCreateInfo dsMask = ds;
+    dsMask.depthWriteEnable = VK_FALSE;
+    VkGraphicsPipelineCreateInfo maskPci = pci;
+    maskPci.pStages = maskStages;
+    maskPci.pColorBlendState = &cbMask;
+    maskPci.pDepthStencilState = &dsMask;
+    queue(maskPci, &g.spectrePipeline, "vkCreateGraphicsPipelines(spectre)");
+
+    // Sky variant: identical, but with depth test + write off so the full-screen
+    // backdrop always paints and never occludes the world drawn over it.
+    VkGraphicsPipelineCreateInfo skyPci = pci;
+    skyPci.pDepthStencilState = &skyDs;
+    queue(skyPci, &g.skyPipeline, "vkCreateGraphicsPipelines(sky)");
+
+    // Wireframe variant of the world pipeline (debug view). Same mesh shaders and
+    // depth-tested state, only polygonMode LINE, in its own copy of rs. Skipped without
+    // the feature.
+    VkPipelineRasterizationStateCreateInfo wireRs = rs;
+    wireRs.polygonMode = VK_POLYGON_MODE_LINE;
+    if (g.wireSupported)
+    {
+        VkGraphicsPipelineCreateInfo wirePci = pci;
+        wirePci.pRasterizationState = &wireRs;
+        queue(wirePci, &g.wirePipeline, "vkCreateGraphicsPipelines(wire)");
+    }
+
+    // DOOM-0170 L2a step 3: 8-bit twin of the world pipeline for the RT weapon overlay.
+    // The scene pipelines above target the float g.scenePass, so they cannot draw onto the
+    // 8-bit swapchain; RecordRtOverlay draws the weapon over the traced blit and needs a
+    // renderPass-compatible pipeline. Identical state (FILL, depth-on) — only the pass
+    // differs.
+    VkGraphicsPipelineCreateInfo rwPci = pci;
+    rwPci.pColorBlendState = &cb;   // DOOM-0170 L2b: 1 attachment for the swapchain renderPass
+    rwPci.renderPass = g.renderPass;
+    // DOOM-0170 L2b — the weapon overlay uses the SINGLE_TARGET mesh.frag (combined colour to
+    // location 0) so it matches this 1-attachment pass.
+    VkPipelineShaderStageCreateInfo rwStages[2] = { stages[0], stages[1] };
+    rwStages[1].module = fragOverlay;
+    rwPci.pStages = rwStages;
+    queue(rwPci, &g.rtWeaponPipeline, "vkCreateGraphicsPipelines(rtWeapon)");
+
+    {
+        // Up to four at once, as the surface-map derive runs (DOOM-0681).
+        std::atomic<int> next{ 0 };
+        auto build = [&]() {
+            for (int i; (i = next++) < (int)queued.size();)
+                queued[i].result = vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &queued[i].info,
+                                                             nullptr, queued[i].out);
+        };
+        const unsigned extra = std::min(3u, std::max(1u, std::thread::hardware_concurrency()) - 1);
+        std::vector<std::thread> builders;
+        AddThreads(builders, extra, build);
+        build();
+        for (std::thread& t : builders)
+            t.join();
+#ifdef __GLIBC__
+        // What the driver's compiler allocated on each builder thread stays in that thread's
+        // malloc arena after the thread ends; hand it back, or the game holds it all session.
+        malloc_trim(0);
+#endif
+        for (const QueuedPipeline& q : queued)
+            Check(q.result, q.what);
+    }
+}
+
+// DOOM-0170 L2c: flashlight cast-shadow map depth pass (Pass A). Same mesh vertex
+// layout (reuses `vin`), but shadow shaders, no colour attachment (depth-only), a
+// depth bias against shadow acne, and the g.shadowPass/g.shadowPipeLayout built in
+// CreateShadowResources. Rendered each torch-on frame before the scene pass.
+static void BuildShadowPipeline(const VkGraphicsPipelineCreateInfo& pci,
+                                const VkPipelineShaderStageCreateInfo* stages,
+                                const VkVertexInputAttributeDescription* attrs,
+                                const VkPipelineVertexInputStateCreateInfo& vin,
+                                const VkPipelineRasterizationStateCreateInfo& rs,
+                                const VkPipelineDepthStencilStateCreateInfo& ds)
+{
+    VkShaderModule svVert = MakeShader(shadow_vert_spv, shadow_vert_spv_len);
+    VkShaderModule svFrag = MakeShader(shadow_frag_spv, shadow_frag_spv_len);
+    VkPipelineShaderStageCreateInfo svStages[2] = { stages[0], stages[1] };
+    svStages[0].module = svVert;
+    svStages[1].module = svFrag;
+
+    VkPipelineRasterizationStateCreateInfo svRs = rs;   // FILL, cull-none
+    svRs.depthBiasEnable = VK_TRUE;
+    svRs.depthBiasConstantFactor = 1.25f;   // push casters slightly further from the
+    svRs.depthBiasSlopeFactor    = 1.75f;   // light so self-shadow acne does not creep
+
+    VkPipelineColorBlendStateCreateInfo svCb = {};   // depth-only: zero colour attachments
+    svCb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    svCb.attachmentCount = 0;
+
+    // shadow.vert consumes only position/UV/texnum/flags (no normal, no sector light),
+    // so describe just those 4 attributes — same binding/stride, fewer locations — to
+    // keep the validator quiet about unconsumed inputs.
+    VkVertexInputAttributeDescription svAttrs[4] = { attrs[0], attrs[2], attrs[4], attrs[5] };
+    VkPipelineVertexInputStateCreateInfo svVin = vin;
+    svVin.vertexAttributeDescriptionCount = 4;
+    svVin.pVertexAttributeDescriptions = svAttrs;
+
+    VkGraphicsPipelineCreateInfo svPci = pci;
+    svPci.pStages = svStages;
+    svPci.pVertexInputState = &svVin;
+    svPci.pRasterizationState = &svRs;
+    svPci.pColorBlendState = &svCb;
+    svPci.pDepthStencilState = &ds;
+    svPci.layout = g.shadowPipeLayout;
+    svPci.renderPass = g.shadowPass;
+    svPci.subpass = 0;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &svPci, nullptr,
+                                    &g.shadowPipeline), "vkCreateGraphicsPipelines(shadow)");
+    vkDestroyShaderModule(g.device, svVert, nullptr);
+    vkDestroyShaderModule(g.device, svFrag, nullptr);
+}
+
+// DOOM-0811: predepth.vert alone, into the scene pass's depth. Its depth is pushed a hair
+// further away, so the shaded draw's own LESS test passes where the two draws meet and
+// still settles which of two coplanar faces wins.
+static void BuildPreDepthPipeline(const VkGraphicsPipelineCreateInfo& pci,
+                                  const VkPipelineShaderStageCreateInfo* stages,
+                                  const VkVertexInputAttributeDescription* attrs,
+                                  const VkPipelineVertexInputStateCreateInfo& vin,
+                                  const VkPipelineRasterizationStateCreateInfo& rs,
+                                  const VkPipelineColorBlendStateCreateInfo& cbScene)
+{
+    VkShaderModule vert = MakeShader(predepth_vert_spv, predepth_vert_spv_len);
+    VkPipelineShaderStageCreateInfo stage = stages[0];
+    stage.module = vert;
+
+    VkPipelineRasterizationStateCreateInfo pdRs = rs;
+    pdRs.depthBiasEnable         = VK_TRUE;
+    pdRs.depthBiasConstantFactor = 8.0f;
+    pdRs.depthBiasSlopeFactor    = 0.1f;
+
+    // No fragment stage, so nothing may reach the colour targets.
+    const VkPipelineColorBlendAttachmentState none[2] = {};
+    VkPipelineColorBlendStateCreateInfo pdCb = cbScene;
+    pdCb.pAttachments = none;
+
+    // predepth.vert reads only the position, normal and flags.
+    const VkVertexInputAttributeDescription pdAttrs[3] = { attrs[0], attrs[1], attrs[5] };
+    VkPipelineVertexInputStateCreateInfo pdVin = vin;
+    pdVin.vertexAttributeDescriptionCount = 3;
+    pdVin.pVertexAttributeDescriptions = pdAttrs;
+
+    VkGraphicsPipelineCreateInfo pdPci = pci;
+    pdPci.stageCount          = 1;
+    pdPci.pStages             = &stage;
+    pdPci.pVertexInputState   = &pdVin;
+    pdPci.pRasterizationState = &pdRs;
+    pdPci.pColorBlendState    = &pdCb;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &pdPci, nullptr,
+                                    &g.preDepthPipeline), "vkCreateGraphicsPipelines(predepth)");
+    vkDestroyShaderModule(g.device, vert, nullptr);
+}
+
+// DOOM-0170 L2d: blob-shadow decal pipeline. Reuses mesh.vert (world MVP path) + the
+// world pipeline layout/push, but blob.frag paints a soft dark oval and the state
+// ALPHA-BLENDS it onto the floor: depth test ON (a wall in front occludes it; it sits
+// on the floor it is emitted 1 unit above) but depth WRITE OFF, so blobs never occlude
+// the billboards or each other and only darken what is already drawn. Same g.scenePass.
+static void BuildBlobPipeline(const VkGraphicsPipelineCreateInfo& pci,
+                              const VkPipelineShaderStageCreateInfo* stages,
+                              const VkVertexInputAttributeDescription* attrs,
+                              const VkPipelineVertexInputStateCreateInfo& vin,
+                              const VkPipelineRasterizationStateCreateInfo& rs,
+                              const VkPipelineDepthStencilStateCreateInfo& ds)
+{
+    VkShaderModule blVert = MakeShader(blob_vert_spv, blob_vert_spv_len);
+    VkShaderModule blFrag = MakeShader(blob_frag_spv, blob_frag_spv_len);
+    VkPipelineShaderStageCreateInfo blStages[2] = { stages[0], stages[1] };
+    blStages[0].module = blVert;
+    blStages[1].module = blFrag;
+
+    // blob.vert consumes only position/UV/light; describe just those 3 attributes
+    // (same binding/stride) so the validator sees no unconsumed vertex inputs.
+    VkVertexInputAttributeDescription blAttrs[3] = { attrs[0], attrs[2], attrs[3] };
+    VkPipelineVertexInputStateCreateInfo blVin = vin;
+    blVin.vertexAttributeDescriptionCount = 3;
+    blVin.pVertexAttributeDescriptions    = blAttrs;
+
+    VkPipelineDepthStencilStateCreateInfo blDs = ds;
+    blDs.depthWriteEnable = VK_FALSE;   // decals don't occlude; overlapping blobs blend
+
+    // DOOM-0170 L2b — two attachments (AMBIENT + DIRECT), both the SAME alpha-blend state
+    // (the independentBlend feature is not enabled, so all attachments must be identical).
+    // blob.frag writes the SAME darkening alpha to both attachments, so the shared blend
+    // darkens ambient and direct alike and the total floor light drops. (Darkening only
+    // AMBIENT was the first cut; blobs then vanished on emitter-lit floors where DIRECT
+    // dominates — see blob.frag's header.)
+    VkPipelineColorBlendAttachmentState blAtt = {};
+    blAtt.blendEnable         = VK_TRUE;
+    blAtt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    blAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    blAtt.colorBlendOp        = VK_BLEND_OP_ADD;   // out = 0*a + dst*(1-a) = darkened floor
+    blAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    blAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    blAtt.alphaBlendOp        = VK_BLEND_OP_ADD;
+    blAtt.colorWriteMask      = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+                              | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendAttachmentState blAtts[2] = { blAtt, blAtt };
+    VkPipelineColorBlendStateCreateInfo blCb = {};
+    blCb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    blCb.attachmentCount  = 2;
+    blCb.pAttachments     = blAtts;
+
+    VkGraphicsPipelineCreateInfo blPci = pci;
+    blPci.pStages             = blStages;
+    blPci.pVertexInputState   = &blVin;   // trimmed to pos/uv/light
+    blPci.pRasterizationState = &rs;    // FILL, cull-none
+    blPci.pDepthStencilState  = &blDs;
+    blPci.pColorBlendState    = &blCb;
+    blPci.layout              = g.pipelineLayout;
+    blPci.renderPass          = g.scenePass;
+    blPci.subpass             = 0;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &blPci, nullptr,
+                                    &g.blobPipeline), "vkCreateGraphicsPipelines(blob)");
+    vkDestroyShaderModule(g.device, blVert, nullptr);
+    vkDestroyShaderModule(g.device, blFrag, nullptr);
+}
+
+// The 2D overlay: the HUD and menus, drawn over the finished 3D view.
+static void BuildOverlayPipeline(const VkGraphicsPipelineCreateInfo& ovPci)
+{
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ovPci, nullptr,
+                                    &g.overlayPipeline), "vkCreateGraphicsPipelines(overlay)");
+}
+
+// DOOM-0379 palette flash: the overlay's full-screen triangle, blended as
+// out = bias + scale * dst. The shader writes bias (factor ONE); the blend
+// constants carry scale (factor CONSTANT_COLOR), set per frame. Alpha is kept.
+static void BuildTintPipeline(const VkGraphicsPipelineCreateInfo& ovPci,
+                              const VkPipelineShaderStageCreateInfo* ovStages,
+                              const VkPipelineColorBlendAttachmentState& cba,
+                              const VkPipelineColorBlendStateCreateInfo& cb,
+                              const VkPipelineDynamicStateCreateInfo& dynState)
+{
+    VkPushConstantRange tpcr = {};
+    tpcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    tpcr.size       = 4 * sizeof(float);
+    VkPipelineLayoutCreateInfo tplci = {};
+    tplci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    tplci.pushConstantRangeCount = 1;
+    tplci.pPushConstantRanges    = &tpcr;
+    Check(vkCreatePipelineLayout(g.device, &tplci, nullptr, &g.tintPipeLayout),
+          "vkCreatePipelineLayout(tint)");
+
+    VkShaderModule tFrag = MakeShader(tint_frag_spv, tint_frag_spv_len);
+    VkPipelineShaderStageCreateInfo tStages[2] = { ovStages[0], ovStages[1] };
+    tStages[1].module = tFrag;
+
+    VkPipelineColorBlendAttachmentState tcba = cba;
+    tcba.blendEnable         = VK_TRUE;
+    tcba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    tcba.dstColorBlendFactor = VK_BLEND_FACTOR_CONSTANT_COLOR;
+    tcba.colorBlendOp        = VK_BLEND_OP_ADD;
+    tcba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    tcba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    tcba.alphaBlendOp        = VK_BLEND_OP_ADD;
+    VkPipelineColorBlendStateCreateInfo tcb = cb;
+    tcb.pAttachments = &tcba;
+
+    VkDynamicState tdyn[3] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
+                               VK_DYNAMIC_STATE_BLEND_CONSTANTS };
+    VkPipelineDynamicStateCreateInfo tdynState = dynState;
+    tdynState.dynamicStateCount = 3;
+    tdynState.pDynamicStates    = tdyn;
+
+    VkGraphicsPipelineCreateInfo tpci = ovPci;
+    tpci.pStages          = tStages;
+    tpci.pColorBlendState = &tcb;
+    tpci.pDynamicState    = &tdynState;
+    tpci.layout           = g.tintPipeLayout;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &tpci, nullptr,
+                                    &g.tintPipeline), "vkCreateGraphicsPipelines(tint)");
+    vkDestroyShaderModule(g.device, tFrag, nullptr);
+}
+
+// DOOM-0379 screen melt: the overlay's full-screen triangle, opaque, drawing the old
+// world (binding 0) moved down by the column offsets (binding 1). Push: cols, rows.
+// The offsets buffer is written by vkCmdUpdateBuffer in the frame that uses it, so no
+// host write can land while an earlier frame still reads it.
+static void BuildWipePipeline(const VkGraphicsPipelineCreateInfo& ovPci,
+                              const VkPipelineShaderStageCreateInfo* ovStages,
+                              const VkPipelineColorBlendStateCreateInfo& cb,
+                              const VkPipelineDynamicStateCreateInfo& dynState)
+{
+    VkDescriptorSetLayoutBinding wb[2] = {};
+    wb[0].binding         = 0;
+    wb[0].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    wb[0].descriptorCount = 1;
+    wb[0].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+    wb[1] = wb[0];
+    wb[1].binding         = 1;
+    wb[1].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    CreatePassDescriptorSets(wb, 2, "wipe", &g.wipeDsLayout, &g.wipeDsPool, { &g.wipeDs });
+
+    CreateRtBuffer(sizeof g.wipeY,
+                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &g.wipeColBuf, &g.wipeColMem, "wipe");
+    VkDescriptorBufferInfo bi = { g.wipeColBuf, 0, VK_WHOLE_SIZE };
+    VkWriteDescriptorSet w = {};
+    w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w.dstSet          = g.wipeDs;
+    w.dstBinding      = 1;
+    w.descriptorCount = 1;
+    w.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    w.pBufferInfo     = &bi;
+    vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
+
+    VkPushConstantRange wpcr = {};
+    wpcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    wpcr.size       = 2 * sizeof(int32_t);
+    VkPipelineLayoutCreateInfo wplci = {};
+    wplci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    wplci.setLayoutCount         = 1;
+    wplci.pSetLayouts            = &g.wipeDsLayout;
+    wplci.pushConstantRangeCount = 1;
+    wplci.pPushConstantRanges    = &wpcr;
+    Check(vkCreatePipelineLayout(g.device, &wplci, nullptr, &g.wipePipeLayout),
+          "vkCreatePipelineLayout(wipe)");
+
+    VkShaderModule wFrag = MakeShader(wipe_frag_spv, wipe_frag_spv_len);
+    VkPipelineShaderStageCreateInfo wStages[2] = { ovStages[0], ovStages[1] };
+    wStages[1].module = wFrag;
+    VkGraphicsPipelineCreateInfo wpci = ovPci;
+    wpci.pStages          = wStages;
+    wpci.pColorBlendState = &cb;
+    wpci.pDynamicState    = &dynState;
+    wpci.layout           = g.wipePipeLayout;
+    wpci.renderPass       = g.renderPass;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &wpci, nullptr,
+                                    &g.wipePipeline), "vkCreateGraphicsPipelines(wipe)");
+    vkDestroyShaderModule(g.device, wFrag, nullptr);
+}
+
+// DOOM-0491 gamma: the overlay's full-screen triangle, opaque, drawing the finished
+// frame's copy (binding 0) through the curve. Push: the exponent.
+static void BuildGammaPipeline(const VkGraphicsPipelineCreateInfo& ovPci,
+                               const VkPipelineShaderStageCreateInfo* ovStages,
+                               const VkPipelineColorBlendStateCreateInfo& cb,
+                               const VkPipelineDynamicStateCreateInfo& dynState)
+{
+    VkDescriptorSetLayoutBinding gb = {};
+    gb.binding         = 0;
+    gb.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    gb.descriptorCount = 1;
+    gb.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+    CreatePassDescriptorSets(&gb, 1, "gamma", &g.gammaDsLayout, &g.gammaDsPool, { &g.gammaDs });
+
+    VkPushConstantRange gpcr = {};
+    gpcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    gpcr.size       = sizeof(float);
+    VkPipelineLayoutCreateInfo gplci = {};
+    gplci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    gplci.setLayoutCount         = 1;
+    gplci.pSetLayouts            = &g.gammaDsLayout;
+    gplci.pushConstantRangeCount = 1;
+    gplci.pPushConstantRanges    = &gpcr;
+    Check(vkCreatePipelineLayout(g.device, &gplci, nullptr, &g.gammaPipeLayout),
+          "vkCreatePipelineLayout(gamma)");
+
+    VkShaderModule gFrag = MakeShader(gamma_frag_spv, gamma_frag_spv_len);
+    VkPipelineShaderStageCreateInfo gStages[2] = { ovStages[0], ovStages[1] };
+    gStages[1].module = gFrag;
+    VkGraphicsPipelineCreateInfo gpci = ovPci;
+    gpci.pStages          = gStages;
+    gpci.pColorBlendState = &cb;
+    gpci.pDynamicState    = &dynState;
+    gpci.layout           = g.gammaPipeLayout;
+    gpci.renderPass       = g.renderPass;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &gpci, nullptr,
+                                    &g.gammaPipeline), "vkCreateGraphicsPipelines(gamma)");
+    vkDestroyShaderModule(g.device, gFrag, nullptr);
+}
+
+// DOOM-0716: the in-place gamma pass. Push: the exponent.
+static void BuildGammaInPlacePipeline()
+{
+    if (g.storageNoFormat)
+    {
+        VkDescriptorSetLayoutBinding gb = {};
+        gb.binding         = 0;
+        gb.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        gb.descriptorCount = 1;
+        gb.stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
+        VkDescriptorSet* s = g.gammaInPlaceDs;
+        static_assert(VulkanState::kGammaSets == 8, "one set per entry below");
+        CreatePassDescriptorSets(&gb, 1, "gammaInPlace", &g.gammaInPlaceDsLayout, &g.gammaInPlacePool,
+                                 { &s[0], &s[1], &s[2], &s[3], &s[4], &s[5], &s[6], &s[7] });
+        CreateComputeLayout(&g.gammaInPlaceDsLayout, 1, sizeof(float), "gammaInPlace",
+                            &g.gammaInPlaceLayout);
+        CreateComputePipe(gamma_inplace_comp_spv, gamma_inplace_comp_spv_len, g.gammaInPlaceLayout,
+                          "gammaInPlace", &g.gammaInPlacePipe);
+    }
+}
+
+// The composite: the off-screen scene drawn into the swapchain.
+static void BuildCompositePipeline(const VkGraphicsPipelineCreateInfo& ovPci,
+                                   const VkPipelineShaderStageCreateInfo* coStages)
+{
+    VkGraphicsPipelineCreateInfo coPci = ovPci;
+    coPci.pStages = coStages;
+    coPci.layout = g.compositePipeLayout;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &coPci, nullptr,
+                                    &g.compositePipeline), "vkCreateGraphicsPipelines(composite)");
+}
+
+// DOOM-0170 L2b — the SSAO pass pipeline: reuses composite.vert (the same full-screen
+// triangle) with ssao.frag, into the half-res g.aoPass, binding only g.aoPipeLayout (the
+// 1-sampler SSAO set + its push block). Vertexless, depth off, 1 opaque R8 attachment.
+static void BuildSsaoPipeline(const VkGraphicsPipelineCreateInfo& ovPci,
+                              const VkPipelineShaderStageCreateInfo* coStages)
+{
+    VkShaderModule ssaoFrag = MakeShader(ssao_frag_spv, ssao_frag_spv_len);
+    VkPipelineShaderStageCreateInfo aoStages[2] = { coStages[0], coStages[1] };
+    aoStages[1].module = ssaoFrag;
+    VkGraphicsPipelineCreateInfo aoPci = ovPci;
+    aoPci.pStages = aoStages;
+    aoPci.layout = g.aoPipeLayout;
+    aoPci.renderPass = g.aoPass;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &aoPci, nullptr,
+                                    &g.aoPipeline), "vkCreateGraphicsPipelines(ssao)");
+    vkDestroyShaderModule(g.device, ssaoFrag, nullptr);
+}
+
 void CreatePipeline()
 {
     VkShaderModule vert = MakeShader(mesh_vert_spv, mesh_vert_spv_len);
@@ -5872,247 +6383,23 @@ void CreatePipeline()
     pci.layout = g.pipelineLayout;
     // DOOM-0170 L2a step 3: the world/sky/wire pipelines render into the HDR off-screen
     // scene target, so they are built against the float g.scenePass (not the 8-bit
-    // swapchain renderPass). rtWeaponPipeline below rebuilds this config against renderPass
+    // swapchain renderPass). BuildWorldPipelines rebuilds this config against renderPass
     // for the RT weapon overlay.
     pci.renderPass = g.scenePass;
     pci.subpass = 0;
 
-    // DOOM-0769: the world pipeline, its variants and the weapon's twin each compile
-    // mesh.frag, about 100 ms apiece with no shader cache and 15 ms from the driver's. Each
-    // is queued here and built on a worker thread below. Everything a queued info points at
-    // must keep its value until those threads have joined. pci itself is never changed: each
-    // variant copies it and sets what differs.
-    struct QueuedPipeline { VkGraphicsPipelineCreateInfo info; VkPipeline* out; const char* what; VkResult result; };
-    std::vector<QueuedPipeline> queued;
-    auto queue = [&](const VkGraphicsPipelineCreateInfo& info, VkPipeline* out, const char* what) {
-        queued.push_back({ info, out, what, VK_ERROR_UNKNOWN });
-    };
-    queue(pci, &g.pipeline, "vkCreateGraphicsPipelines");
-
-    // mesh.frag's bool specialization constants, by constant_id. A variant turns on a run of
-    // specOnEntries; the rest keep the shader's default, off.
-    enum : uint32_t { SPEC_HD_PIPELINE = 0, SPEC_SPECTRE_MASK = 1, SPEC_NO_SPECULAR = 2 };
-    const VkBool32 specOn = VK_TRUE;
-    const VkSpecializationMapEntry specOnEntries[3] = {
-        { SPEC_SPECTRE_MASK, 0, sizeof specOn },
-        { SPEC_NO_SPECULAR,  0, sizeof specOn },
-        { SPEC_HD_PIPELINE,  0, sizeof specOn },
-    };
-    auto specRun = [&](uint32_t first, uint32_t count) {
-        return VkSpecializationInfo{ count, &specOnEntries[first], sizeof specOn, &specOn };
-    };
-
-    // DOOM-0182: the same, with mesh.frag's kHdPipeline on. Sky, weapon and sprites never
-    // read an HD map, so only the world gets a twin.
-    const VkSpecializationInfo hdSi = specRun(2, 1);
-    VkPipelineShaderStageCreateInfo hdStages[2] = { stages[0], stages[1] };
-    hdStages[1].pSpecializationInfo = &hdSi;
-    VkGraphicsPipelineCreateInfo hdPci = pci;
-    hdPci.pStages = hdStages;
-    queue(hdPci, &g.hdPipeline, "vkCreateGraphicsPipelines(hd)");
-
-    // DOOM-0680: both again with mesh.frag's kNoSpecular on, drawn while the Specular
-    // setting is off. The setting is uniform for the frame, so the shader would skip the
-    // highlight anyway, but compiled out the light loop runs about 8% faster.
-    const VkSpecializationInfo nsPlain = specRun(1, 1);
-    const VkSpecializationInfo nsHd = specRun(1, 2);
-    VkPipelineShaderStageCreateInfo nsStages[2] = { stages[0], stages[1] };
-    VkPipelineShaderStageCreateInfo hdNsStages[2] = { stages[0], stages[1] };
-    nsStages[1].pSpecializationInfo = &nsPlain;
-    hdNsStages[1].pSpecializationInfo = &nsHd;
-    VkGraphicsPipelineCreateInfo nsPci = pci, hdNsPci = pci;
-    nsPci.pStages = nsStages;
-    hdNsPci.pStages = hdNsStages;
-    queue(nsPci, &g.noSpecPipeline, "vkCreateGraphicsPipelines(no spec)");
-    queue(hdNsPci, &g.hdNoSpecPipeline, "vkCreateGraphicsPipelines(hd, no spec)");
-
-    // DOOM-0508: mesh.frag's kSpectreMask on, writing alpha and nothing else. Both targets
-    // take the same mask because differing ones need the independentBlend feature. No depth
-    // write, so what stands behind a Spectre was drawn and stays bendable. Alpha blends by
-    // MAX: AMBIENT's mark (2 + phase) beats every alpha behind it, and DIRECT's -1.0 loses
-    // to every depth tag but a world sprite's, so the sky keeps its far tag (DOOM-0550).
-    const VkSpecializationInfo maskSi = specRun(0, 1);
-    VkPipelineShaderStageCreateInfo maskStages[2] = { stages[0], stages[1] };
-    maskStages[1].pSpecializationInfo = &maskSi;
-    VkPipelineColorBlendAttachmentState cbaMask[2] = { cba, cba };
-    for (VkPipelineColorBlendAttachmentState& a : cbaMask)
-    {
-        a.colorWriteMask      = VK_COLOR_COMPONENT_A_BIT;
-        a.blendEnable         = VK_TRUE;
-        a.srcColorBlendFactor = a.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        a.dstColorBlendFactor = a.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        a.colorBlendOp        = a.alphaBlendOp        = VK_BLEND_OP_MAX;
-    }
-    VkPipelineColorBlendStateCreateInfo cbMask = cbScene;
-    cbMask.pAttachments = cbaMask;
-    VkPipelineDepthStencilStateCreateInfo dsMask = ds;
-    dsMask.depthWriteEnable = VK_FALSE;
-    VkGraphicsPipelineCreateInfo maskPci = pci;
-    maskPci.pStages = maskStages;
-    maskPci.pColorBlendState = &cbMask;
-    maskPci.pDepthStencilState = &dsMask;
-    queue(maskPci, &g.spectrePipeline, "vkCreateGraphicsPipelines(spectre)");
-
-    // Sky variant: identical, but with depth test + write off so the full-screen
-    // backdrop always paints and never occludes the world drawn over it.
+    // Depth test + write off, for the sky backdrop and every full-screen pipeline below.
     VkPipelineDepthStencilStateCreateInfo skyDs = ds;
     skyDs.depthTestEnable  = VK_FALSE;
     skyDs.depthWriteEnable = VK_FALSE;
-    VkGraphicsPipelineCreateInfo skyPci = pci;
-    skyPci.pDepthStencilState = &skyDs;
-    queue(skyPci, &g.skyPipeline, "vkCreateGraphicsPipelines(sky)");
 
-    // Wireframe variant of the world pipeline (debug view). Same mesh shaders and
-    // depth-tested state, only polygonMode LINE, in its own copy of rs. Skipped without
-    // the feature.
-    VkPipelineRasterizationStateCreateInfo wireRs = rs;
-    wireRs.polygonMode = VK_POLYGON_MODE_LINE;
-    if (g.wireSupported)
-    {
-        VkGraphicsPipelineCreateInfo wirePci = pci;
-        wirePci.pRasterizationState = &wireRs;
-        queue(wirePci, &g.wirePipeline, "vkCreateGraphicsPipelines(wire)");
-    }
+    BuildWorldPipelines(pci, stages, rs, ds, skyDs, cba, cbScene, cb, fragOverlay);
 
-    // DOOM-0170 L2a step 3: 8-bit twin of the world pipeline for the RT weapon overlay.
-    // The scene pipelines above target the float g.scenePass, so they cannot draw onto the
-    // 8-bit swapchain; RecordRtOverlay draws the weapon over the traced blit and needs a
-    // renderPass-compatible pipeline. Identical state (FILL, depth-on) — only the pass
-    // differs.
-    VkGraphicsPipelineCreateInfo rwPci = pci;
-    rwPci.pColorBlendState = &cb;   // DOOM-0170 L2b: 1 attachment for the swapchain renderPass
-    rwPci.renderPass = g.renderPass;
-    // DOOM-0170 L2b — the weapon overlay uses the SINGLE_TARGET mesh.frag (combined colour to
-    // location 0) so it matches this 1-attachment pass.
-    VkPipelineShaderStageCreateInfo rwStages[2] = { stages[0], stages[1] };
-    rwStages[1].module = fragOverlay;
-    rwPci.pStages = rwStages;
-    queue(rwPci, &g.rtWeaponPipeline, "vkCreateGraphicsPipelines(rtWeapon)");
+    BuildPreDepthPipeline(pci, stages, attrs, vin, rs, cbScene);
 
-    {
-        // Up to four at once, as the surface-map derive runs (DOOM-0681).
-        std::atomic<int> next{ 0 };
-        auto build = [&]() {
-            for (int i; (i = next++) < (int)queued.size();)
-                queued[i].result = vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &queued[i].info,
-                                                             nullptr, queued[i].out);
-        };
-        const unsigned extra = std::min(3u, std::max(1u, std::thread::hardware_concurrency()) - 1);
-        std::vector<std::thread> builders;
-        AddThreads(builders, extra, build);
-        build();
-        for (std::thread& t : builders)
-            t.join();
-#ifdef __GLIBC__
-        // What the driver's compiler allocated on each builder thread stays in that thread's
-        // malloc arena after the thread ends; hand it back, or the game holds it all session.
-        malloc_trim(0);
-#endif
-        for (const QueuedPipeline& q : queued)
-            Check(q.result, q.what);
-    }
+    BuildShadowPipeline(pci, stages, attrs, vin, rs, ds);
 
-    // DOOM-0170 L2c: flashlight cast-shadow map depth pass (Pass A). Same mesh vertex
-    // layout (reuses `vin`), but shadow shaders, no colour attachment (depth-only), a
-    // depth bias against shadow acne, and the g.shadowPass/g.shadowPipeLayout built in
-    // CreateShadowResources. Rendered each torch-on frame before the scene pass.
-    {
-        VkShaderModule svVert = MakeShader(shadow_vert_spv, shadow_vert_spv_len);
-        VkShaderModule svFrag = MakeShader(shadow_frag_spv, shadow_frag_spv_len);
-        VkPipelineShaderStageCreateInfo svStages[2] = { stages[0], stages[1] };
-        svStages[0].module = svVert;
-        svStages[1].module = svFrag;
-
-        VkPipelineRasterizationStateCreateInfo svRs = rs;   // FILL, cull-none
-        svRs.depthBiasEnable = VK_TRUE;
-        svRs.depthBiasConstantFactor = 1.25f;   // push casters slightly further from the
-        svRs.depthBiasSlopeFactor    = 1.75f;   // light so self-shadow acne does not creep
-
-        VkPipelineColorBlendStateCreateInfo svCb = {};   // depth-only: zero colour attachments
-        svCb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-        svCb.attachmentCount = 0;
-
-        // shadow.vert consumes only position/UV/texnum/flags (no normal, no sector light),
-        // so describe just those 4 attributes — same binding/stride, fewer locations — to
-        // keep the validator quiet about unconsumed inputs.
-        VkVertexInputAttributeDescription svAttrs[4] = { attrs[0], attrs[2], attrs[4], attrs[5] };
-        VkPipelineVertexInputStateCreateInfo svVin = vin;
-        svVin.vertexAttributeDescriptionCount = 4;
-        svVin.pVertexAttributeDescriptions = svAttrs;
-
-        VkGraphicsPipelineCreateInfo svPci = pci;
-        svPci.pStages = svStages;
-        svPci.pVertexInputState = &svVin;
-        svPci.pRasterizationState = &svRs;
-        svPci.pColorBlendState = &svCb;
-        svPci.pDepthStencilState = &ds;
-        svPci.layout = g.shadowPipeLayout;
-        svPci.renderPass = g.shadowPass;
-        svPci.subpass = 0;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &svPci, nullptr,
-                                        &g.shadowPipeline), "vkCreateGraphicsPipelines(shadow)");
-        vkDestroyShaderModule(g.device, svVert, nullptr);
-        vkDestroyShaderModule(g.device, svFrag, nullptr);
-    }
-
-    // DOOM-0170 L2d: blob-shadow decal pipeline. Reuses mesh.vert (world MVP path) + the
-    // world pipeline layout/push, but blob.frag paints a soft dark oval and the state
-    // ALPHA-BLENDS it onto the floor: depth test ON (a wall in front occludes it; it sits
-    // on the floor it is emitted 1 unit above) but depth WRITE OFF, so blobs never occlude
-    // the billboards or each other and only darken what is already drawn. Same g.scenePass.
-    {
-        VkShaderModule blVert = MakeShader(blob_vert_spv, blob_vert_spv_len);
-        VkShaderModule blFrag = MakeShader(blob_frag_spv, blob_frag_spv_len);
-        VkPipelineShaderStageCreateInfo blStages[2] = { stages[0], stages[1] };
-        blStages[0].module = blVert;
-        blStages[1].module = blFrag;
-
-        // blob.vert consumes only position/UV/light; describe just those 3 attributes
-        // (same binding/stride) so the validator sees no unconsumed vertex inputs.
-        VkVertexInputAttributeDescription blAttrs[3] = { attrs[0], attrs[2], attrs[3] };
-        VkPipelineVertexInputStateCreateInfo blVin = vin;
-        blVin.vertexAttributeDescriptionCount = 3;
-        blVin.pVertexAttributeDescriptions    = blAttrs;
-
-        VkPipelineDepthStencilStateCreateInfo blDs = ds;
-        blDs.depthWriteEnable = VK_FALSE;   // decals don't occlude; overlapping blobs blend
-
-        // DOOM-0170 L2b — two attachments (AMBIENT + DIRECT), both the SAME alpha-blend state
-        // (the independentBlend feature is not enabled, so all attachments must be identical).
-        // blob.frag writes the SAME darkening alpha to both attachments, so the shared blend
-        // darkens ambient and direct alike and the total floor light drops. (Darkening only
-        // AMBIENT was the first cut; blobs then vanished on emitter-lit floors where DIRECT
-        // dominates — see blob.frag's header.)
-        VkPipelineColorBlendAttachmentState blAtt = {};
-        blAtt.blendEnable         = VK_TRUE;
-        blAtt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-        blAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        blAtt.colorBlendOp        = VK_BLEND_OP_ADD;   // out = 0*a + dst*(1-a) = darkened floor
-        blAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-        blAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        blAtt.alphaBlendOp        = VK_BLEND_OP_ADD;
-        blAtt.colorWriteMask      = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
-                                  | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        VkPipelineColorBlendAttachmentState blAtts[2] = { blAtt, blAtt };
-        VkPipelineColorBlendStateCreateInfo blCb = {};
-        blCb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-        blCb.attachmentCount  = 2;
-        blCb.pAttachments     = blAtts;
-
-        VkGraphicsPipelineCreateInfo blPci = pci;
-        blPci.pStages             = blStages;
-        blPci.pVertexInputState   = &blVin;   // trimmed to pos/uv/light
-        blPci.pRasterizationState = &rs;    // FILL, cull-none
-        blPci.pDepthStencilState  = &blDs;
-        blPci.pColorBlendState    = &blCb;
-        blPci.layout              = g.pipelineLayout;
-        blPci.renderPass          = g.scenePass;
-        blPci.subpass             = 0;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &blPci, nullptr,
-                                        &g.blobPipeline), "vkCreateGraphicsPipelines(blob)");
-        vkDestroyShaderModule(g.device, blVert, nullptr);
-        vkDestroyShaderModule(g.device, blFrag, nullptr);
-    }
+    BuildBlobPipeline(pci, stages, attrs, vin, rs, ds);
 
     // 2D HUD/menu compositor: own shaders, no vertex input (a full-screen
     // triangle generated from gl_VertexIndex), depth off, drawn last over the
@@ -6132,160 +6419,14 @@ void CreatePipeline()
     ovPci.pDepthStencilState = &skyDs;       // depth test + write off
     ovPci.pColorBlendState = &cb;
     ovPci.renderPass = g.renderPass;
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &ovPci, nullptr,
-                                    &g.overlayPipeline), "vkCreateGraphicsPipelines(overlay)");
+    BuildOverlayPipeline(ovPci);
 
-    // DOOM-0379 palette flash: the overlay's full-screen triangle, blended as
-    // out = bias + scale * dst. The shader writes bias (factor ONE); the blend
-    // constants carry scale (factor CONSTANT_COLOR), set per frame. Alpha is kept.
-    {
-        VkPushConstantRange tpcr = {};
-        tpcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        tpcr.size       = 4 * sizeof(float);
-        VkPipelineLayoutCreateInfo tplci = {};
-        tplci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        tplci.pushConstantRangeCount = 1;
-        tplci.pPushConstantRanges    = &tpcr;
-        Check(vkCreatePipelineLayout(g.device, &tplci, nullptr, &g.tintPipeLayout),
-              "vkCreatePipelineLayout(tint)");
+    BuildTintPipeline(ovPci, ovStages, cba, cb, dynState);
 
-        VkShaderModule tFrag = MakeShader(tint_frag_spv, tint_frag_spv_len);
-        VkPipelineShaderStageCreateInfo tStages[2] = { ovStages[0], ovStages[1] };
-        tStages[1].module = tFrag;
+    BuildWipePipeline(ovPci, ovStages, cb, dynState);
 
-        VkPipelineColorBlendAttachmentState tcba = cba;
-        tcba.blendEnable         = VK_TRUE;
-        tcba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-        tcba.dstColorBlendFactor = VK_BLEND_FACTOR_CONSTANT_COLOR;
-        tcba.colorBlendOp        = VK_BLEND_OP_ADD;
-        tcba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-        tcba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        tcba.alphaBlendOp        = VK_BLEND_OP_ADD;
-        VkPipelineColorBlendStateCreateInfo tcb = cb;
-        tcb.pAttachments = &tcba;
-
-        VkDynamicState tdyn[3] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
-                                   VK_DYNAMIC_STATE_BLEND_CONSTANTS };
-        VkPipelineDynamicStateCreateInfo tdynState = dynState;
-        tdynState.dynamicStateCount = 3;
-        tdynState.pDynamicStates    = tdyn;
-
-        VkGraphicsPipelineCreateInfo tpci = ovPci;
-        tpci.pStages          = tStages;
-        tpci.pColorBlendState = &tcb;
-        tpci.pDynamicState    = &tdynState;
-        tpci.layout           = g.tintPipeLayout;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &tpci, nullptr,
-                                        &g.tintPipeline), "vkCreateGraphicsPipelines(tint)");
-        vkDestroyShaderModule(g.device, tFrag, nullptr);
-    }
-
-    // DOOM-0379 screen melt: the overlay's full-screen triangle, opaque, drawing the old
-    // world (binding 0) moved down by the column offsets (binding 1). Push: cols, rows.
-    // The offsets buffer is written by vkCmdUpdateBuffer in the frame that uses it, so no
-    // host write can land while an earlier frame still reads it.
-    {
-        VkDescriptorSetLayoutBinding wb[2] = {};
-        wb[0].binding         = 0;
-        wb[0].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        wb[0].descriptorCount = 1;
-        wb[0].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        wb[1] = wb[0];
-        wb[1].binding         = 1;
-        wb[1].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        CreatePassDescriptorSets(wb, 2, "wipe", &g.wipeDsLayout, &g.wipeDsPool, { &g.wipeDs });
-
-        CreateRtBuffer(sizeof g.wipeY,
-                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &g.wipeColBuf, &g.wipeColMem, "wipe");
-        VkDescriptorBufferInfo bi = { g.wipeColBuf, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet w = {};
-        w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet          = g.wipeDs;
-        w.dstBinding      = 1;
-        w.descriptorCount = 1;
-        w.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        w.pBufferInfo     = &bi;
-        vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
-
-        VkPushConstantRange wpcr = {};
-        wpcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        wpcr.size       = 2 * sizeof(int32_t);
-        VkPipelineLayoutCreateInfo wplci = {};
-        wplci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        wplci.setLayoutCount         = 1;
-        wplci.pSetLayouts            = &g.wipeDsLayout;
-        wplci.pushConstantRangeCount = 1;
-        wplci.pPushConstantRanges    = &wpcr;
-        Check(vkCreatePipelineLayout(g.device, &wplci, nullptr, &g.wipePipeLayout),
-              "vkCreatePipelineLayout(wipe)");
-
-        VkShaderModule wFrag = MakeShader(wipe_frag_spv, wipe_frag_spv_len);
-        VkPipelineShaderStageCreateInfo wStages[2] = { ovStages[0], ovStages[1] };
-        wStages[1].module = wFrag;
-        VkGraphicsPipelineCreateInfo wpci = ovPci;
-        wpci.pStages          = wStages;
-        wpci.pColorBlendState = &cb;
-        wpci.pDynamicState    = &dynState;
-        wpci.layout           = g.wipePipeLayout;
-        wpci.renderPass       = g.renderPass;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &wpci, nullptr,
-                                        &g.wipePipeline), "vkCreateGraphicsPipelines(wipe)");
-        vkDestroyShaderModule(g.device, wFrag, nullptr);
-    }
-
-    // DOOM-0491 gamma: the overlay's full-screen triangle, opaque, drawing the finished
-    // frame's copy (binding 0) through the curve. Push: the exponent.
-    {
-        VkDescriptorSetLayoutBinding gb = {};
-        gb.binding         = 0;
-        gb.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        gb.descriptorCount = 1;
-        gb.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-        CreatePassDescriptorSets(&gb, 1, "gamma", &g.gammaDsLayout, &g.gammaDsPool, { &g.gammaDs });
-
-        VkPushConstantRange gpcr = {};
-        gpcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        gpcr.size       = sizeof(float);
-        VkPipelineLayoutCreateInfo gplci = {};
-        gplci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        gplci.setLayoutCount         = 1;
-        gplci.pSetLayouts            = &g.gammaDsLayout;
-        gplci.pushConstantRangeCount = 1;
-        gplci.pPushConstantRanges    = &gpcr;
-        Check(vkCreatePipelineLayout(g.device, &gplci, nullptr, &g.gammaPipeLayout),
-              "vkCreatePipelineLayout(gamma)");
-
-        VkShaderModule gFrag = MakeShader(gamma_frag_spv, gamma_frag_spv_len);
-        VkPipelineShaderStageCreateInfo gStages[2] = { ovStages[0], ovStages[1] };
-        gStages[1].module = gFrag;
-        VkGraphicsPipelineCreateInfo gpci = ovPci;
-        gpci.pStages          = gStages;
-        gpci.pColorBlendState = &cb;
-        gpci.pDynamicState    = &dynState;
-        gpci.layout           = g.gammaPipeLayout;
-        gpci.renderPass       = g.renderPass;
-        Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &gpci, nullptr,
-                                        &g.gammaPipeline), "vkCreateGraphicsPipelines(gamma)");
-        vkDestroyShaderModule(g.device, gFrag, nullptr);
-    }
-    // DOOM-0716: the in-place gamma pass. Push: the exponent.
-    if (g.storageNoFormat)
-    {
-        VkDescriptorSetLayoutBinding gb = {};
-        gb.binding         = 0;
-        gb.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        gb.descriptorCount = 1;
-        gb.stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSet* s = g.gammaInPlaceDs;
-        static_assert(VulkanState::kGammaSets == 8, "one set per entry below");
-        CreatePassDescriptorSets(&gb, 1, "gammaInPlace", &g.gammaInPlaceDsLayout, &g.gammaInPlacePool,
-                                 { &s[0], &s[1], &s[2], &s[3], &s[4], &s[5], &s[6], &s[7] });
-        CreateComputeLayout(&g.gammaInPlaceDsLayout, 1, sizeof(float), "gammaInPlace",
-                            &g.gammaInPlaceLayout);
-        CreateComputePipe(gamma_inplace_comp_spv, gamma_inplace_comp_spv_len, g.gammaInPlaceLayout,
-                          "gammaInPlace", &g.gammaInPlacePipe);
-    }
+    BuildGammaPipeline(ovPci, ovStages, cb, dynState);
+    BuildGammaInPlacePipeline();
     vkDestroyShaderModule(g.device, ovVert, nullptr);
     vkDestroyShaderModule(g.device, ovFrag, nullptr);
 
@@ -6298,25 +6439,9 @@ void CreatePipeline()
     VkPipelineShaderStageCreateInfo coStages[2] = { ovStages[0], ovStages[1] };
     coStages[0].module = coVert;
     coStages[1].module = coFrag;
-    VkGraphicsPipelineCreateInfo coPci = ovPci;
-    coPci.pStages = coStages;
-    coPci.layout = g.compositePipeLayout;
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &coPci, nullptr,
-                                    &g.compositePipeline), "vkCreateGraphicsPipelines(composite)");
+    BuildCompositePipeline(ovPci, coStages);
 
-    // DOOM-0170 L2b — the SSAO pass pipeline: reuses composite.vert (the same full-screen
-    // triangle) with ssao.frag, into the half-res g.aoPass, binding only g.aoPipeLayout (the
-    // 1-sampler SSAO set + its push block). Vertexless, depth off, 1 opaque R8 attachment.
-    VkShaderModule ssaoFrag = MakeShader(ssao_frag_spv, ssao_frag_spv_len);
-    VkPipelineShaderStageCreateInfo aoStages[2] = { coStages[0], coStages[1] };
-    aoStages[1].module = ssaoFrag;
-    VkGraphicsPipelineCreateInfo aoPci = ovPci;
-    aoPci.pStages = aoStages;
-    aoPci.layout = g.aoPipeLayout;
-    aoPci.renderPass = g.aoPass;
-    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &aoPci, nullptr,
-                                    &g.aoPipeline), "vkCreateGraphicsPipelines(ssao)");
-    vkDestroyShaderModule(g.device, ssaoFrag, nullptr);
+    BuildSsaoPipeline(ovPci, coStages);
 
     vkDestroyShaderModule(g.device, coVert, nullptr);
     vkDestroyShaderModule(g.device, coFrag, nullptr);
@@ -7891,6 +8016,15 @@ static void FlagLiquidFlats(rb_matctrl_t* table, int N)
         int id = FlatMaterialId(e.name, g.matNumWall, g.matNumFlat);
         if (id >= 0 && id < N) table[id].flags |= e.bit;
     }
+    for (const char* name : surf::kUnpaintedFlats) {   // DOOM-0832
+        const int id = FlatMaterialId(name, g.matNumWall, g.matNumFlat);
+        if (id >= 0 && id < N) table[id].flags |= RB_FLAG_NO_FILTH;
+    }
+    for (const char* name : surf::kUnpaintedWalls) {   // a wall's unified id is its texnum
+        char nm[9]; strncpy(nm, name, 8); nm[8] = '\0';
+        const int id = R_CheckTextureNumForName(nm);
+        if (id >= 0 && id < N) table[id].flags |= RB_FLAG_NO_FILTH;
+    }
 }
 
 // DOOM-0659/0660: flag the materials whose glow shows by a rule of its own: walls whose
@@ -8511,12 +8645,12 @@ int rb_wet = 1;
 // DOOM-0011: volumetric-fog strength dial (the `;` key; persisted as rt_fog). 0 = off,
 // 1 = Low, 2 = Med, 3 = High. Drives pc.misc6.z on the RT path (modes 4/6, either tier);
 // 0 skips the whole air-march (byte-identical to fog-off, INV-8). Default 2 ("Med"), the
-// user's pick 2026-09-25 (spec Q10); m_misc.c's rt_fog row and the golden pin match it.
+// user's pick 2026-09-25 (spec Q10); m_misc.c's rt_fog row matches it.
 int rb_fog = 2;
 
 // DOOM-0331 L1: bloom strength dial (persisted as rt_bloom; menu row only, no debug
 // key -- see the spec's §9). 0 = Off, 1 = Low, 2 = Medium, 3 = High. Default 2, so the
-// effect ships visible (§3 decision 4) and is pinned in the -shotverify block below.
+// effect ships visible (§3 decision 4); its m_misc.c row is tagged for -shotverify.
 // Read only through CurrentBloomPreset, which clamps it.
 int rb_bloom = 2;
 
@@ -10962,6 +11096,10 @@ void RunGiBake()
     CreateRtBuffer(probeBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                    &readBuf, &readMem, "probeRead", VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    // DOOM-0842: one submission a slice, so that no huge map's pass can outlast a driver's
+    // watchdog (Windows allows 2 s). 8192 probes take about 18 ms on an RX 6600.
+    const uint32_t BAKE_SLICE = 128u;   // workgroups of 64 probes
+    const uint32_t groups     = (g.probeCount + 63) / 64;
     for (int b = 0; b < BOUNCES; b++)
     {
         const double passT0 = CpuNowMs();
@@ -10969,27 +11107,30 @@ void RunGiBake()
         bp.probeAddr      = BufferAddress(wbuf);
         bp.prevProbeAddr  = BufferAddress(rbuf);
 
-        VkCommandBuffer cb = BeginOneTime();
-        if (b > 0)
-            RecordPriorSubmitBarrier(cb);   // the last bounce's probes and direct light
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g.bakePipeline);
-        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                g.bakePipeLayout, 0, 2, sets, 0, nullptr);
-        vkCmdPushConstants(cb, g.bakePipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(bp), &bp);
-        vkCmdDispatch(cb, (g.probeCount + 63) / 64, 1, 1);
-        if (b == BOUNCES - 1)   // the CPU reads the final bounce back below, from a copy
+        for (uint32_t at = 0; at < groups; at += BAKE_SLICE)
         {
-            VkMemoryBarrier mb = {};
-            mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-            mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
-            VkBufferCopy cpy = { 0, 0, probeBytes };
-            vkCmdCopyBuffer(cb, wbuf, readBuf, 1, &cpy);
-            RecordHostReadBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            VkCommandBuffer cb = BeginOneTime();
+            if (b > 0 || at > 0)
+                RecordPriorSubmitBarrier(cb);   // the last bounce's probes and direct light
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g.bakePipeline);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                    g.bakePipeLayout, 0, 2, sets, 0, nullptr);
+            vkCmdPushConstants(cb, g.bakePipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(bp), &bp);
+            vkCmdDispatchBase(cb, at, 0, 0, std::min(BAKE_SLICE, groups - at), 1, 1);
+            if (b == BOUNCES - 1 && at + BAKE_SLICE >= groups)
+            {   // the CPU reads the final bounce back below, from a copy
+                VkMemoryBarrier mb = {};
+                mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+                mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                     VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+                VkBufferCopy cpy = { 0, 0, probeBytes };
+                vkCmdCopyBuffer(cb, wbuf, readBuf, 1, &cpy);
+                RecordHostReadBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            }
+            EndOneTime(cb);   // waits idle: this slice is done before the next reads it
         }
-        EndOneTime(cb);   // waits idle: this bounce is done before the next reads it
         passMs[b] = CpuNowMs() - passT0;
         std::swap(wbuf, rbuf);
     }
@@ -11094,13 +11235,15 @@ bool RB_RtVerify()
     // makes the accumulator's last write visible. No one submission runs long enough to
     // trip the GPU's timeout watchdog (a single all-dispatches submit device-loses on the
     // heavier all-lights estimator). All accumulator ops run in GENERAL (clear/storage/copy).
-    auto runEstimator = [&](uint32_t estimator, uint32_t dispatches, uint32_t sppPer,
+    // Runs dispatches first..last-1. A `first` above 0 adds to what is already there.
+    auto runEstimator = [&](uint32_t estimator, uint32_t first, uint32_t last, uint32_t sppPer,
                             std::vector<float>& out)
     {
         pc.misc3[1] = sppPer;
         pc.misc3[2] = estimator;
 
         VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        if (first == 0u)
         {
             VkCommandBuffer cb = BeginOneTime();
             VkClearColorValue zero = {};
@@ -11108,7 +11251,7 @@ bool RB_RtVerify()
             EndOneTime(cb);
         }
 
-        for (uint32_t d = 0; d < dispatches; d++)
+        for (uint32_t d = first; d < last; d++)
         {
             pc.misc3[0] = d * sppPer;       // advance the per-sample seed base
             VkCommandBuffer cb = BeginOneTime();
@@ -11150,10 +11293,11 @@ bool RB_RtVerify()
     const bool doom2   = (gamemode == kGameModeCommercial);
     const uint32_t neeD   = doom2 ? 4096u : 256u;   // x64 spp: 262144 vs 16384
     const uint32_t bruteD = doom2 ?  256u :  64u;   // x64 spp:  16384 vs  4096
-    std::vector<float> nee, brute, furnace;
-    runEstimator(0u, neeD,   64u, nee);     // power-NEE
-    runEstimator(1u, bruteD, 64u, brute);   // brute force (all lights), low variance
-    runEstimator(2u,   4u, 64u, furnace);   // white furnace:        256 spp (exact)
+    std::vector<float> nee, brute, brute2, furnace;
+    runEstimator(0u, 0u, neeD,   64u, nee);     // power-NEE
+    runEstimator(1u, 0u, bruteD, 64u, brute);   // brute force (all lights), low variance
+    runEstimator(1u, bruteD, 2u * bruteD, 64u, brute2);   // the same, carried on to twice the samples
+    runEstimator(2u, 0u, 4u, 64u, furnace);     // white furnace:        256 spp (exact)
 
     // rel-MSE between the two converged direct-light images over pixels both hit:
     // sum (nee-brute)^2 / sum brute^2, summed over RGB.
@@ -11167,23 +11311,32 @@ bool RB_RtVerify()
                std::isfinite(v[3]);
     };
     int    nonFinitePx = 0;
-    double num = 0.0, den = 0.0;
-    int    litPx = 0;
-    for (uint32_t i = 0; i < pxCount; i++)
+    // Returns -1 when nothing was measured.
+    auto relMse = [&](const std::vector<float>& img, const std::vector<float>& ref, int& litPx)
     {
-        const float* a = &nee[(size_t)i * 4];
-        const float* b = &brute[(size_t)i * 4];
-        if (!finite4(a) || !finite4(b)) { nonFinitePx++; continue; }
-        if (a[3] <= 0.0f || b[3] <= 0.0f) continue;     // background (a primary miss)
-        litPx++;
-        for (int ch = 0; ch < 3; ch++)
+        double num = 0.0, den = 0.0;
+        litPx = 0;
+        for (uint32_t i = 0; i < pxCount; i++)
         {
-            double ma = a[ch] / a[3], mb = b[ch] / b[3];
-            num += (ma - mb) * (ma - mb);
-            den += mb * mb;
+            const float* a = &img[(size_t)i * 4];
+            const float* b = &ref[(size_t)i * 4];
+            if (!finite4(a) || !finite4(b)) { nonFinitePx++; continue; }
+            if (a[3] <= 0.0f || b[3] <= 0.0f) continue;     // background (a primary miss)
+            litPx++;
+            for (int ch = 0; ch < 3; ch++)
+            {
+                double ma = a[ch] / a[3], mb = b[ch] / b[3];
+                num += (ma - mb) * (ma - mb);
+                den += mb * mb;
+            }
         }
-    }
-    double relMSE = (den > 0.0) ? num / den : 0.0;
+        return den > 0.0 ? num / den : -1.0;
+    };
+    int litPx = 0, refPx = 0;
+    const double relMSE = relMse(nee, brute, litPx);
+    // DOOM-0306: the reference counts as converged only when doubling its samples moves
+    // it by less than the bar. A shift over the bar says raise bruteD, not suspect the NEE.
+    const double refShift = relMse(brute, brute2, refPx);
 
     // White furnace: every hit pixel's converged mean must be 1.0 (brdf*cos/pdf==1).
     double furnMaxDev = 0.0;
@@ -11217,9 +11370,10 @@ bool RB_RtVerify()
     // that all integrate to zero radiance -- and zero used to satisfy both bars.
     // A run that verified nothing was textually identical to one that verified
     // everything, except in litPx, which nobody was told to read.
-    const bool haveDirect  = (litPx > 0 && den > 0.0);
+    const bool haveDirect  = (relMSE >= 0.0);
     const bool haveFurnace = (furnPx > 0);
     const bool directPass  = haveDirect  && (relMSE <= bar);
+    const bool refPass     = refShift >= 0.0 && refShift < bar;
     const bool furnacePass = haveFurnace && (furnMaxDev < 1e-3);
 
     // DOOM-0748: the settings and art the run used, so a failure can be re-run as it was.
@@ -11234,11 +11388,15 @@ bool RB_RtVerify()
                rb_asset_root(), RB_HDPACK_NAME, pf ? "present" : "absent");
     }
     printf("[rtverify] INV-6 direct-light rel-MSE = %.4f%% over %d of %u px "
-           "(%s: power-NEE %u spp vs brute-force/all-lights %u spp): %s (bar 0.50%%)\n",
-           relMSE * 100.0, litPx, pxCount, doom2 ? "commercial" : "doom1",
+           "(%s: power-NEE %u spp vs brute-force/all-lights %u spp): %s (bar %.2f%%)\n",
+           haveDirect ? relMSE * 100.0 : 0.0, litPx, pxCount, doom2 ? "commercial" : "doom1",
            neeD * 64u, bruteD * 64u,
            !haveDirect ? "INCONCLUSIVE - nothing measured"
-                       : (directPass ? "PASS" : "FAIL"));
+                       : (directPass ? "PASS" : "FAIL"),
+           bar * 100.0);
+    printf("[rtverify] reference shift when its samples are doubled = %.4f%% over %d of %u px: %s\n",
+           refShift >= 0.0 ? refShift * 100.0 : 0.0, refPx, pxCount,
+           refShift < 0.0 ? "INCONCLUSIVE - nothing measured" : (refPass ? "PASS" : "FAIL"));
     printf("[rtverify] white-furnace max deviation from 1.0 = %.6f over %d of %u px: %s\n",
            furnMaxDev, furnPx, pxCount,
            !haveFurnace ? "INCONCLUSIVE - nothing measured"
@@ -11246,7 +11404,7 @@ bool RB_RtVerify()
     const bool finitePass = (nonFinitePx == 0);
     printf("[rtverify] non-finite accumulated texels = %d: %s\n",
            nonFinitePx, finitePass ? "PASS" : "FAIL");
-    const bool pass = directPass && furnacePass && finitePass;
+    const bool pass = directPass && refPass && furnacePass && finitePass;
     printf("[rtverify] VERDICT: %s\n", pass ? "PASS" : "FAIL");
     fflush(stdout);
 
@@ -13738,44 +13896,12 @@ static void ReadGpuTimers()
     }
 }
 
-// DOOM-0208: pin a canonical, config-independent RT configuration for the
-// golden-image gate. The shot modes render the normal path, which otherwise
-// inherits ~/.doomrc — so a play-test tweak (a brighter rt_brightness, a
-// stuck-on flashlight, a flipped effect toggle) silently poisons the golden.
-// Force the shipped defaults (m_misc.c default table) so a capture is
-// reproducible regardless of the user's live config, on both -shotverify
-// (bless) and -shotcompare (compare). A new setting that changes the traced
-// image gets a line here, at its m_misc.c default.
-static void PinShotVerifySettings()
-{
-    rb_rtdebug = 6; rb_rtdebug_menu = 0; rb_profile = 0;
-    rb_upscaler = 1; rb_renderscale = 50; rb_exposure = 10; rb_sharpness = 0;
-    rb_drs = 0;   // DOOM-0596: a golden frame is drawn at a fixed size
-    rb_detile = 2; rb_filth = 1; rb_wet = 1;
-    // DOOM-0331 INV-7: bloom ships on by default (§3 decision 4), so an
-    // unpinned dial would let ~/.doomrc back into the golden -- the same
-    // leak the rt_fog note below records. Pin it to the m_misc.c default.
-    rb_bloom = 2;
-    rb_flashlight = 0;
-    // DOOM-0011 shipped rt_fog (m_misc.c default 2) AFTER this pin was
-    // written; fog drives the volumetric march, so leaving it unpinned
-    // let the user's ~/.doomrc fog level back into the golden -- the
-    // exact leak this block exists to close. NOTE: the current golden
-    // predates fog, so re-blessing is still owed (tracked on DOOM-0202).
-    rb_fog = 2;
-    // DOOM-0548: the Shine and Surface Detail rows feed misc7, so pin them too.
-    rb_specular = 1; rb_surface_detail = 1;
-    // DOOM-0491: gamma runs on the swapchain image, after finalImage is copied, so
-    // this pin does not change the capture, only what the window shows.
-    usegamma = 0;
-}
-
 // DOOM-0202: -shotverify arm + warmup counter, called every present. Decide — before this
 // frame records — whether it captures: armed AND the RT view is active AND the denoiser has had
 // kShotWarmup rendered frames to settle on the static spawn view. The copy is recorded
 // inside RecordRtTrace; the PNG write + exit happen after present (FinishShotVerify).
 // Two side effects beyond the flag. The first call reads the command line and, for a shot run,
-// overwrites the user's settings (PinShotVerifySettings). And a watchdog exits the process
+// overwrites the user's settings (M_PinShotSettings). And a watchdog exits the process
 // if the RT view never becomes ready (launched in Solid, or no level warped in),
 // so a misconfigured run ends instead of spinning forever.
 static void ArmShotVerify(bool rtActive)
@@ -13784,7 +13910,7 @@ static void ArmShotVerify(bool rtActive)
     {
         rb_shotverify = (M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")) ? 1 : 0;
         if (rb_shotverify == 1)
-            PinShotVerifySettings();
+            M_PinShotSettings();
     }
     g.shotCapture = false;
     if (rb_shotverify == 1)
@@ -13956,10 +14082,18 @@ static void RecordRasterWorld(uint32_t sceneW, uint32_t sceneH)
         VkPipeline worldPipe = (rb_wireframe && g.wirePipeline) ? g.wirePipeline
                              : g.hdBuilt ? (noSpec ? g.hdNoSpecPipeline : g.hdPipeline)
                              : (noSpec ? g.noSpecPipeline : g.pipeline);
+        if (g.vbuf && g.vertexCount)
+            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &off);
+        // DOOM-0811: the level's depth first. Not under the wireframe view, whose lines would
+        // then hide behind the walls they outline.
+        if (g.vbuf && g.vertexCount && worldPipe != g.wirePipeline)
+        {
+            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.preDepthPipeline);
+            vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
+        }
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
         if (g.vbuf && g.vertexCount)
         {
-            vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &off);
             vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
         }
         // DOOM-0162: draw the DOOM-0141 sky occluder mesh (the RT sky backdrop --
@@ -14539,12 +14673,19 @@ static void RunRtVerifyGate()
     }
 }
 
+static void ResetCpuSums(int now)
+{
+    for (int ci = 0; ci < 5; ci++) g.cpuMs[ci] = 0.0;
+    for (int ci = 0; ci < 3; ci++) g.cpuBuildMs[ci] = 0.0;
+    g.cpuFrames = 0;
+    g.cpuLastReport = now;
+}
+
 // Print the CPU-side segment averages (g.cpuMs, g.cpuBuildMs) once a second while the
 // profiler is on, then start the sums afresh.
 static void ReportCpuProfile()
 {
     int nowc = I_GetTimeMS();
-    if (g.cpuLastReport == 0) g.cpuLastReport = nowc;
     if (rb_profile && nowc - g.cpuLastReport >= 1000 && g.cpuFrames > 0)
     {
         const double f = 1.0 / (double)g.cpuFrames;
@@ -14556,10 +14697,7 @@ static void ReportCpuProfile()
                "(avg/frame; lights = NEE emitter refill + per-subsector point-light cull)\n",
                g.cpuMs[1] * f, g.cpuBuildMs[0] * f, g.cpuBuildMs[1] * f, g.cpuBuildMs[2] * f);
         fflush(stdout);
-        for (int ci = 0; ci < 5; ci++) g.cpuMs[ci] = 0.0;
-        for (int ci = 0; ci < 3; ci++) g.cpuBuildMs[ci] = 0.0;
-        g.cpuFrames = 0;
-        g.cpuLastReport = nowc;
+        ResetCpuSums(nowc);
     }
 }
 
@@ -14578,6 +14716,10 @@ extern "C" void RB_Vulkan_Present(void)
     // once here so all segments share the flag even if rb_profile flips mid-frame.
     // DOOM-0502: a benchmark run reads the same timers; only the prints stay on the toggle.
     const bool cprof = rb_profile || RL_Active();
+    // Start afresh when they come on, or the first line spans the time they were off.
+    if (cprof && !g.cprofWasOn)
+        ResetCpuSums(I_GetTimeMS());
+    g.cprofWasOn = cprof;
     const double tPresent0 = cprof ? CpuNowMs() : 0.0;
     const double buildMs0 = g.cpuMs[1];
 
@@ -15098,6 +15240,7 @@ static void DestroyViewPasses()
     if (g.bloomBlurDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bloomBlurDsLayout, nullptr);
     // DOOM-0170 L2c flashlight shadow map (size-independent; built once in CreateShadowResources).
     if (g.shadowPipeline)   vkDestroyPipeline(g.device, g.shadowPipeline, nullptr);
+    if (g.preDepthPipeline) vkDestroyPipeline(g.device, g.preDepthPipeline, nullptr);
     if (g.shadowPipeLayout) vkDestroyPipelineLayout(g.device, g.shadowPipeLayout, nullptr);
     if (g.shadowDsPool)     vkDestroyDescriptorPool(g.device, g.shadowDsPool, nullptr);
     if (g.shadowDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.shadowDsLayout, nullptr);

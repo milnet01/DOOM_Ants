@@ -33,7 +33,7 @@ Copied from the spec. Every task's requirements include these.
 
 Every task verifies with some subset of:
 
-1. **Build:** `make -C linuxdoom-1.10 -j"$(nproc)"` — no new warnings.
+1. **Build:** `make -C linuxdoom-1.10` — no new warnings.
 2. **Regression:** `make -C linuxdoom-1.10 test` — green. **`make` does not
    build the tests; only `make test` does.** Rebuild before trusting a test
    you just changed.

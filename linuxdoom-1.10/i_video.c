@@ -39,6 +39,8 @@
 #include "gfx_settings.h" // the `~` key: gfxRtModeNames (DOOM-0617), GfxStepRtView
 #include "g_game.h"      // G_ScreenShot: the Classic tier's half of that key
 #include "rb_image.h"    // rb_devshot_path: shared -devshot naming (DOOM-0294)
+#include "chat_text.h"
+#include "window_fit.h"
 #include "menu_text.h"   // DOOM-0211: the crisp menu queue this file draws under Classic
 #include "weapon_wheel.h" // DOOM-0804: the wheel reads the right stick
 #include "rb_vulkan.h"   // the rb_* settings the hotkeys flip, and the light lab's LAB_* bits
@@ -56,8 +58,9 @@ static SDL_Texture*	texture;
 static Uint32		palette[256];
 
 // Integer window scale: a windowed game opens at SCREENWIDTH*scale by
-// SCREENHEIGHT*scale.
+// SCREENHEIGHT*scale, or smaller where the screen cannot hold that (I_CreateWindow).
 static int		scale = 2;
+static boolean		scaleasked;	// the player chose the size: -2, -3 or -scale
 
 static void I_ClassicMenuRect(void);   // DOOM-0211: defined above I_FinishUpdate
 
@@ -825,6 +828,7 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	  case SDL_KEYDOWN:  case SDL_KEYUP:
 	  case SDL_MOUSEMOTION: case SDL_MOUSEWHEEL:
 	  case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP:
+	  case SDL_TEXTINPUT:
 	    return;
 	  default:
 	    break;
@@ -849,6 +853,21 @@ static void I_GetEvent(SDL_Event* sdlevent)
 	event.data1 = xlatekey(&sdlevent->key.keysym);
 	if (event.data1)
 	    D_PostEvent(&event);
+	break;
+
+      // DOOM-0828: what the keys typed in the player's own layout, for chat. Only a net
+      // game has chat, and a held movement key types too, so the rest is dropped here.
+      case SDL_TEXTINPUT:
+	if (netgame)
+	{
+	    const char*	text = sdlevent->text.text;
+	    unsigned	c;
+
+	    event.type = ev_text;
+	    while ((c = ChatNextCodePoint(&text)))
+		if ((event.data1 = ChatCharFor(c)))
+		    D_PostEvent(&event);
+	}
 	break;
 
       case SDL_MOUSEBUTTONDOWN:
@@ -937,10 +956,15 @@ void I_StartFrame (void)
 //
 void I_StartTic (void)
 {
+    extern boolean chat_on;             // hu_stuff.c
     SDL_Event sdlevent;
 
     if (!window)
 	return;
+
+    // SDL starts with text input on, except where it would open a screen keyboard.
+    if (chat_on && !SDL_IsTextInputActive())
+	SDL_StartTextInput();
 
     while (SDL_PollEvent(&sdlevent))
 	I_GetEvent(&sdlevent);
@@ -1450,11 +1474,17 @@ static SDL_Window* I_CreateWindow(Uint32 extraflags)
     Uint32 flags = extraflags | (I_WantFullscreen()
 				 ? SDL_WINDOW_FULLSCREEN_DESKTOP
 				 : SDL_WINDOW_RESIZABLE);
+    int		w = SCREENWIDTH*scale;
+    int		h = SCREENHEIGHT*scale;
+    SDL_Rect	area;
+
+    if (!scaleasked && SDL_GetDisplayUsableBounds(0, &area) == 0)
+	FitWindow(&w, &h, area.w, area.h);
 
     return SDL_CreateWindow(
 	"DOOM",
 	SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-	SCREENWIDTH*scale, SCREENHEIGHT*scale,
+	w, h,
 	flags);
 }
 
@@ -1617,6 +1647,7 @@ void I_InitGraphics(void)
 	if (scale < 1) scale = 1;
 	if (scale > 8) scale = 8;
     }
+    scaleasked = M_CheckParm("-2") || M_CheckParm("-3") || M_CheckParm("-scale");
 
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) < 0)
 	I_Error("I_InitGraphics: SDL video init failed: %s", SDL_GetError());

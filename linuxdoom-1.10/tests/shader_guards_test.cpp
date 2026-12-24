@@ -5,6 +5,7 @@
 // blanked (scrape_util.h) and asserts the guard's shape, or the absence of the form it
 // replaced. Each names the defect it stops coming back.
 
+#include "../rb_materials.h"   // RB_FLAG_*
 #include "scrape_util.h"
 
 #include <cmath>
@@ -81,10 +82,12 @@ int main()
           "no sky closed form uses the bare kSkyShaftStrength gain");
     {
         size_t n = 0;
-        for (size_t i = pt.find("kFogColor * skyFogGain(dir) * (1.0 - trans)"); i != std::string::npos;
-             i = pt.find("kFogColor * skyFogGain(dir) * (1.0 - trans)", i + 1))
+        for (size_t i = pt.find("skyFogInscatter(ray.dir, trans)"); i != std::string::npos;
+             i = pt.find("skyFogInscatter(ray.dir, trans)", i + 1))
             n++;
-        check_eq_int((long)n, 2, "both sky closed forms (modes 4 and 6) use skyFogGain");
+        check_eq_int((long)n, 2, "both sky closed forms (modes 4 and 6) take skyFogInscatter");
+        check(has(body(pt, "skyFogInscatter"), "kFogColor * skyFogGain(dir) * (1.0 - trans)"),
+              "skyFogInscatter uses skyFogGain");
         check(has(body(pt, "skyFogGain"), "sunPhaseGain(rd)") &&
               has(body(pt, "marchFog"), "sunPhaseGain(rd)"),
               "the sky closed form and the march share sunPhaseGain");
@@ -218,6 +221,27 @@ int main()
     // DOOM-0761 C51: a picked record with no chance gives no light, not area / 0.
     check(has(body(pc, "emitterContribUnshadowed"), "if (!(pdfSel > 0.0)) return vec3(0.0);"),
           "emitterContribUnshadowed returns no light for a zero pdfSel");
+
+    // DOOM-0833: an HD normal map's +y is up the picture and V runs down it, so every read
+    // goes through hdUnpackNormal, which turns y over.
+    const std::string set = code("shaders/formulas/hd_set.glsl");
+    check(has(body(set, "hdUnpackNormal"), "(rgb * 2.0 - 1.0) * vec3(1.0, -1.0, 1.0)"),
+          "hdUnpackNormal turns an OpenGL map's y over");
+    for (const std::string* s : { &pt, &hs, &mf })
+        check(has(*s, "hdUnpackNormal(HD_TEX(") && !has(*s, ".xyz * 2.0 - 1.0"),
+              "HD normals are read through hdUnpackNormal alone");
+
+    // DOOM-0832: no filth on a liquid, whatever its colour: applyGrime leaves a flagged
+    // material before any term, and both views hand it the material's flags.
+    const std::string gr = body(hs, "applyGrime");
+    check(gr.find("(ctrlFlags & kCtrlNoFilth) != 0u) return albedo") < gr.find("detileWorldUV("),
+          "applyGrime returns a flagged liquid untouched, before any term");
+    check(has(set, "kCtrlNoFilth  = 512u"), "hd_set.glsl's kCtrlNoFilth is RB_FLAG_NO_FILTH");
+    static_assert(RB_FLAG_NO_FILTH == 512u);
+    check(has(pt, "applyGrime(h.albedo, h.hitP, tri.n, h.ao, h.mc.flags, h.gooWet)"),
+          "the trace hands applyGrime the material's flags");
+    check(has(mf, "ctrl[id].flags : 0u, hdOcc)") && has(body(mf, "hdAndFilthAlbedo"), "hdOcc, ctrlFlags, gooWet)"),
+          "the rasterised view hands applyGrime the material's flags");
 
     return check_summary("shader_guards_test");
 }

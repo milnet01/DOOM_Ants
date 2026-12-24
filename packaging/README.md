@@ -44,6 +44,11 @@ both downloads hold exactly those files, that pack's pictures, and LZ4's licence
 packaging/build-appimage.sh <version>   # -> packaging/build/doom_ants-<version>-x86_64.AppImage
 ```
 
+It needs podman or docker, plus `glslc` and `xxd`. The host compiles the
+shaders, bakes the art and stages the files. Inside an Ubuntu container,
+`appimage-libs.sh` then builds SDL and the Vulkan loader from pinned sources, and
+`appimage-inner.sh` compiles the program and packages both.
+
 - `doom_ants.desktop`, `doom_ants.png` — committed launcher entry + icon.
 - `build-appimage.sh` — builds the binary, bundles libraries (linuxdeploy) and
   packages the AppImage (appimagetool). The toolchain is pinned to release tags
@@ -53,9 +58,11 @@ packaging/build-appimage.sh <version>   # -> packaging/build/doom_ants-<version>
 - `SOUNDFONT=/path/to.sf2 packaging/build-appimage.sh ...` swaps the bundled
   soundfont (e.g. the full 142 MB FluidR3_GM for higher-quality music).
 
-**Portability note:** an AppImage bundles libraries but not the system glibc,
-so it inherits the *build host's* glibc floor. Build on the oldest distro you
-want to support for the widest reach.
+**The oldest system it runs on:** an AppImage bundles libraries but not the
+system's glibc, so it needs the glibc of wherever it was built.
+`appimage-floor.sh` names that release, the oldest Ubuntu LTS still in free
+standard support, and its glibc. The build and `release.sh` both fail if any
+program or library inside needs a newer one.
 
 ## Windows (DOOM-0006)
 
