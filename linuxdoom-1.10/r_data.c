@@ -963,6 +963,24 @@ void R_UncacheFlat (byte* flat)
 
 
 //
+// R_ReloadTextures
+// After W_Reload reread the ~ file: the column offsets and any built composite
+// came from the patches it replaced (DOOM-0838).
+//
+void R_ReloadTextures (void)
+{
+    int		i;
+
+    for (i=0 ; i<numtextures ; i++)
+    {
+	if (texturecomposite[i])
+	    Z_Free (texturecomposite[i]);
+	R_GenerateLookup (i);
+    }
+}
+
+
+//
 // R_InitSpriteLumps
 // Finds the width and hoffset of all sprites in the wad,
 //  so the sprite does not need to be cached completely
