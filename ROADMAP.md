@@ -15303,6 +15303,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
      included. Split on backslash too.
   7. A response file starting with a byte-order mark loses its first flag.
   8. -turbo followed by another flag reads it as 0 and crawls.
+  2026-12-24: all eight points are written and merged on b44-merge. Not
+  yet run in a real net game.
   **Layman:** Stray network traffic could disturb a network game, and a few start commands misbehave.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
@@ -15325,6 +15327,10 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   9. models.csv has no row cap.
   10. Baker: a folder that cannot be read gives a partial pack and exit 0;
       --jobs has no upper limit; --list prints raw names.
+  2026-12-24: all points but 4 are written and merged on b44-merge.
+  Point 4 (accented paths on Windows): no path is opened as UTF-8 there.
+  Recommended: a UTF-8 code-page manifest in the Windows build, which
+  covers every fopen with no source change; test it on the Windows box.
   **Layman:** A damaged settings file could hang the game or lose your settings, and Ultra art may not load on Windows from a folder with accented letters.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
