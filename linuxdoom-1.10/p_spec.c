@@ -54,6 +54,7 @@ rcsid[] __attribute__((used)) = "$Id: p_spec.c,v 1.6 1997/02/03 22:45:12 b1 Exp 
 #include "sounds.h"
 
 #include "range_limits.h"	// LevelTimerTics
+#include "grow_list.h"
 #include "hu_stuff.h"	// DOOM-0158: HU_TriggerSecret (centred secret popup)
 
 
@@ -140,10 +141,9 @@ anim_t*		lastanim;
 //
 //      Animating line specials
 //
-#define MAXLINEANIMS            64
-
-extern  short	numlinespecials;
-extern  line_t*	linespeciallist[MAXLINEANIMS];
+static line_t**	linespeciallist;	// the map's scrolling lines
+static int	numlinespecials;
+static int	maxlinespecials;	// how many linespeciallist has room for
 
 
 
@@ -177,10 +177,15 @@ void P_InitPicAnims (void)
 	lastanim->istexture = animdefs[i].istexture;
 	lastanim->numpics = lastanim->picnum - lastanim->basepic + 1;
 
+	// The numbers follow lump order, so a PWAD that replaces only the first
+	// frame puts it after the last. Its flat or wall then stands still.
 	if (lastanim->numpics < 2)
-	    I_Error ("P_InitPicAnims: bad cycle from %s to %s",
+	{
+	    fprintf (stderr, "P_InitPicAnims: bad cycle from %s to %s, not animated\n",
 		     animdefs[i].startname,
 		     animdefs[i].endname);
+	    continue;
+	}
 	
 	lastanim->speed = animdefs[i].speed;
 	lastanim++;
@@ -1106,9 +1111,13 @@ void P_PlayerInSpecialSector (player_t* player)
 	// DOOM-0158: announce the find with a centred gold HUD popup + a distinct
 	// chime. HU_TriggerSecret draws the message itself (separate from the
 	// top-left plr->message feed); the sound is global (S_StartSound(NULL,...)).
-	// Both surface in Classic, Solid and Ultra.
-	HU_TriggerSecret();
-	S_StartSound(NULL, sfx_itmbk);
+	// Both surface in Classic, Solid and Ultra. Every machine in a net game
+	// runs this for each player, so only the finder's own announces it.
+	if (player == &players[consoleplayer])
+	{
+	    HU_TriggerSecret();
+	    S_StartSound(NULL, sfx_itmbk);
+	}
 	break;
 			
       case 11:
@@ -1221,6 +1230,17 @@ void P_UpdateSpecials (void)
 
 
 
+// Is this sector a donut's ring, already rising?
+static boolean P_IsRisingRing (const sector_t* sec)
+{
+    const thinker_t*	mover = (const thinker_t *) sec->specialdata;
+
+    return mover
+	&& mover->function.acp1 == (actionf_p1) T_MoveFloor
+	&& ((const floormove_t *) mover)->type == donutRaise;
+}
+
+
 //
 // Special Stuff that can not be categorized
 // A donut is three sectors, each inside the next: s1, the tagged hole, is
@@ -1236,6 +1256,7 @@ int EV_DoDonut(line_t*	line)
     int			secnum;
     int			rtn;
     int			i;
+    boolean		ringbusy;
     floormove_t*	floor;
 	
     secnum = -1;
@@ -1258,6 +1279,13 @@ int EV_DoDonut(line_t*	line)
 	// returns NULL here -- skip rather than deref (every other caller guards this).
 	if (!s2)
 	    continue;
+	// The ring may have a mover: id gave it a second one, and the two
+	// fought over its floor, which demos keep. In play a lift or the like
+	// puts the donut off until a later press; a ring that another hole of
+	// this donut raises needs no second mover, so only this hole starts.
+	ringbusy = s2->specialdata && !DEMO_KEEPS_1997_RULES;
+	if (ringbusy && !P_IsRisingRing (s2))
+	    continue;
 	for (i = 0;i < s2->linecount;i++)
 	{
 	    // DOOM-0138: skip lines that aren't two-sided, or whose back sector is s1.
@@ -1270,15 +1298,18 @@ int EV_DoDonut(line_t*	line)
 	    s3 = s2->lines[i]->backsector;
 	    
 	    //	Spawn rising slime
-	    floor = (floormove_t*) P_SpawnSectorThinker (sizeof(*floor), s2, (actionf_p1) T_MoveFloor);
-	    floor->type = donutRaise;
-	    floor->crush = false;
-	    floor->direction = 1;
-	    floor->sector = s2;
-	    floor->speed = FLOORSPEED / 2;
-	    floor->texture = s3->floorpic;
-	    floor->newspecial = 0;
-	    floor->floordestheight = s3->floorheight;
+	    if (!ringbusy)
+	    {
+		floor = (floormove_t*) P_SpawnSectorThinker (sizeof(*floor), s2, (actionf_p1) T_MoveFloor);
+		floor->type = donutRaise;
+		floor->crush = false;
+		floor->direction = 1;
+		floor->sector = s2;
+		floor->speed = FLOORSPEED / 2;
+		floor->texture = s3->floorpic;
+		floor->newspecial = 0;
+		floor->floordestheight = s3->floorheight;
+	    }
 	    
 	    //	Spawn lowering donut-hole
 	    floor = (floormove_t*) P_SpawnSectorThinker (sizeof(*floor), s1, (actionf_p1) T_MoveFloor);
@@ -1300,10 +1331,6 @@ int EV_DoDonut(line_t*	line)
 //
 // SPECIAL SPAWNING
 //
-
-short		numlinespecials;
-line_t*		linespeciallist[MAXLINEANIMS];
-
 
 //
 // P_SpawnSpecials
@@ -1414,13 +1441,14 @@ void P_SpawnSpecials (void)
 	  case 48:
 	    // EFFECT FIRSTCOL SCROLL+
 	    // P_UpdateSpecials scrolls these lines: a new scroller goes there too.
-	    // DOOM-0369: MAXLINEANIMS entries only, and large maps exceed it.
 	    // A line with no front sidedef would make the per-tic textureoffset
 	    // write land on sides[-1]. P_LoadLineDefs refuses one, so that test
 	    // is defence in depth.
-	    if (numlinespecials < MAXLINEANIMS
-		&& lines[i].sidenum[0] != -1)
+	    if (lines[i].sidenum[0] != -1)
 	    {
+		if (numlinespecials == maxlinespecials)
+		    linespeciallist = (line_t **)GrowList (linespeciallist, &maxlinespecials,
+							   sizeof(*linespeciallist));
 		linespeciallist[numlinespecials] = &lines[i];
 		numlinespecials++;
 	    }
@@ -1430,12 +1458,9 @@ void P_SpawnSpecials (void)
 
     
     //	Init other misc stuff
-    for (i = 0;i < MAXCEILINGS;i++)
-	activeceilings[i] = NULL;
+    P_ClearActiveCeilings ();
+    P_ClearActivePlats ();
 
-    for (i = 0;i < MAXPLATS;i++)
-	activeplats[i] = NULL;
-    
     for (i = 0;i < MAXBUTTONS;i++)
 	memset(&buttonlist[i],0,sizeof(button_t));
 }

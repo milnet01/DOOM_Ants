@@ -402,11 +402,24 @@ EV_VerticalDoor
 	  case	27:
 	  case	28:
 	  case	117:
-	    // DOOM-0665: a lift or crusher may own the sector; id read it as a
-	    // door and wrote its direction through the wrong fields.
+	    // A lift or crusher may own the sector. id read it as a door: in
+	    // his 32-bit build a door's direction lay where a lift keeps its
+	    // wait, so a press left the lift waiting for good at its next stop.
+	    // A demo keeps that for a lift.
 	    if (((thinker_t*)sec->specialdata)->function.acp1
 		!= (actionf_p1) T_VerticalDoor)
+	    {
+		if (DEMO_KEEPS_1997_RULES && P_IsActivePlat (sec->specialdata))
+		{
+		    plat_t*	plat = (plat_t*) sec->specialdata;
+
+		    if (plat->wait == -1)
+			plat->wait = 1;
+		    else if (thing->player)
+			plat->wait = -1;
+		}
 		return;
+	    }
 	    door = (vldoor_t*) sec->specialdata;
 	    if (door->direction == -1)
 		door->direction = 1;	// go back up

@@ -33,6 +33,7 @@ rcsid[] __attribute__((used)) = "$Id: p_plats.c,v 1.5 1997/02/03 22:45:12 b1 Exp
 #include "p_local.h"
 
 #include "s_sound.h"
+#include "grow_list.h"
 
 // State.
 #include "doomstat.h"
@@ -42,7 +43,43 @@ rcsid[] __attribute__((used)) = "$Id: p_plats.c,v 1.5 1997/02/03 22:45:12 b1 Exp
 #include "sounds.h"
 
 
-plat_t*		activeplats[MAXPLATS];
+// Every lift that moves, waits or is stopped; NULL marks a free slot. A new
+// lift takes the first free one, the order demos were made with.
+static plat_t**	activeplats;
+static int	numplatslots;
+
+
+// The first free slot, or numplatslots when none is.
+static int P_FirstFreePlatSlot (void)
+{
+    int		i;
+
+    for (i = 0;i < numplatslots;i++)
+	if (activeplats[i] == NULL)
+	    break;
+    return i;
+}
+
+// Forget every lift: a new level starts.
+void P_ClearActivePlats (void)
+{
+    int		i;
+
+    for (i = 0;i < numplatslots;i++)
+	activeplats[i] = NULL;
+}
+
+// Is this thinker a lift, moving or stopped? A stopped one has no function to
+// tell it by.
+boolean P_IsActivePlat (const void* thinker)
+{
+    int		i;
+
+    for (i = 0;i < numplatslots;i++)
+	if (thinker && activeplats[i] == thinker)
+	    return true;
+    return false;
+}
 
 
 
@@ -134,17 +171,6 @@ void T_PlatRaise(plat_t* plat)
 }
 
 
-// Is there room in activeplats for one more moving plat?
-static boolean P_PlatSlotFree (void)
-{
-    int		i;
-
-    for (i = 0;i < MAXPLATS;i++)
-	if (activeplats[i] == NULL)
-	    return true;
-    return false;
-}
-
 //
 // Do Platforms
 //  "amount" is only used for SOME platforms.
@@ -179,11 +205,11 @@ EV_DoPlat
     {
 	sec = &sectors[secnum];
 
-	// How many sectors one tag starts is WAD data. A full activeplats
-	// leaves the rest of them still, checked before anything about the
-	// sector or the random number sequence changes. A demo does the same:
-	// id's game quit here, so no demo can depend on what follows.
-	if (!P_PlatSlotFree ())
+	// How many sectors one tag starts is WAD data, so play takes them all.
+	// id's game quit past MAXPLATS. A demo made here leaves the rest
+	// still, checked before anything about the sector or the random number
+	// sequence changes.
+	if (DEMO_KEEPS_1997_RULES && P_FirstFreePlatSlot () >= MAXPLATS)
 	{
 	    fprintf (stderr, "EV_DoPlat: no free plat slot, lift declined\n");
 	    break;
@@ -270,7 +296,7 @@ void P_ActivatePlatsInStasis(int tag)
 {
     int		i;
 	
-    for (i = 0;i < MAXPLATS;i++)
+    for (i = 0;i < numplatslots;i++)
 	if (activeplats[i]
 	    && (activeplats[i])->tag == tag
 	    && (activeplats[i])->status == in_stasis)
@@ -285,7 +311,7 @@ void EV_StopPlat(line_t* line)
 {
     int		j;
 	
-    for (j = 0;j < MAXPLATS;j++)
+    for (j = 0;j < numplatslots;j++)
 	if (activeplats[j]
 	    && ((activeplats[j])->status != in_stasis)
 	    && ((activeplats[j])->tag == line->tag))
@@ -300,21 +326,18 @@ void EV_StopPlat(line_t* line)
 
 void P_AddActivePlat(plat_t* plat)
 {
-    int		i;
-    
-    for (i = 0;i < MAXPLATS;i++)
-	if (activeplats[i] == NULL)
-	{
-	    activeplats[i] = plat;
-	    return;
-	}
-    I_Error ("P_AddActivePlat: no more plats!");
+    int		slot = P_FirstFreePlatSlot ();
+
+    if (slot == numplatslots)
+	activeplats = (plat_t **)GrowList (activeplats, &numplatslots,
+					   sizeof(*activeplats));
+    activeplats[slot] = plat;
 }
 
 void P_RemoveActivePlat(plat_t* plat)
 {
     int		i;
-    for (i = 0;i < MAXPLATS;i++)
+    for (i = 0;i < numplatslots;i++)
 	if (plat == activeplats[i])
 	{
 	    (activeplats[i])->sector->specialdata = NULL;

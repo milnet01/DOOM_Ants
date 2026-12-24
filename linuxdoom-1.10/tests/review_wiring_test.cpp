@@ -33,8 +33,6 @@ static void doom_0672()
              "DOOM-0672: P_SubRandom takes the left draw first");
     body_has("p_spec.c", "P_SpawnSpecials", "i<myargc-1",
              "DOOM-0672: -timer reads its operand only when one follows");
-    body_has("p_ceilng.c", "EV_DoCeiling", "if(P_AddActiveCeiling(ceiling))rtn=1;",
-             "DOOM-0672: a declined ceiling does not count as activated");
     body_lacks("p_switch.c", "P_ChangeSwitchTexture", "buttonlist->soundorg",
                "DOOM-0672: a switch sound plays from its own line, not buttonlist[0]");
     body_has("p_switch.c", "P_ChangeSwitchTexture", "soundorg=(mobj_t*)&line->frontsector->soundorg;",
@@ -230,7 +228,7 @@ static void doom_0675()
     in_order("g_game.c", "G_DoLoadGame", "if(length<SAVE_HEADER_SIZE)", "strncmp(",
              "DOOM-0675: the header length is checked before the version is read");
 
-    body_has("p_saveg.c", "P_ArchiveSpecials", "activeplats[i]==(plat_t*)th",
+    body_has("p_saveg.c", "P_ArchiveSpecials", "P_IsActivePlat(th)",
              "DOOM-0675: a platform in stasis is archived");
     body_has("p_saveg.c", "P_UnArchiveMobj", "mobj->sprite=mobj->state->sprite",
              "DOOM-0675: a loaded mobj's sprite comes from its checked state");

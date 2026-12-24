@@ -70,11 +70,22 @@ int P_SubRandom (void) { return 0; }
 subsector_t* R_PointInSubsector (fixed_t, fixed_t) { return NULL; }
 angle_t R_PointToAngle2 (fixed_t, fixed_t, fixed_t, fixed_t) { return 0; }
 void S_StartSound (void*, int) {}
-boolean P_CheckSight (mobj_t*, mobj_t*) { return false; }
+boolean P_CheckSight (mobj_t* t1, mobj_t* t2)
+{
+    check (t1 && t2, "P_CheckSight is asked about two things that exist");
+    return false;
+}
 boolean P_SetMobjState (mobj_t* mo, statenum_t st) { mo->state = &states[st]; return true; }
 void P_JitterTics (mobj_t*, int) {}
 boolean P_TryMove (mobj_t*, fixed_t, fixed_t) { return true; }
-mobj_t* P_NextMobj (mobj_t*) { return NULL; }
+// The map's things, for P_NextMobj's walk.
+static std::vector<mobj_t>	things;
+mobj_t* P_NextMobj (mobj_t* mo)
+{
+    const size_t	next = mo ? mo - things.data () + 1 : 0;
+
+    return next < things.size () ? &things[next] : NULL;
+}
 int EV_DoDoor (line_t*, vldoor_e) { return 0; }
 int EV_DoFloor (line_t*, floor_e) { return 0; }
 fixed_t P_AimLineAttack (mobj_t*, angle_t, fixed_t) { return 0; }
@@ -162,21 +173,33 @@ static void init_info ()
 static int cube_flight (bool demo)
 {
     mobj_t	brain = {};
-    mobj_t	targ = {};
     mobj_t	cube = {};
 
     set_mode (demo);
     gameskill = sk_medium;
-    targ.x = 512*FRACUNIT;
+    things.assign (1, mobj_t ());
+    things[0].type = MT_BOSSTARGET;
+    things[0].x = 512*FRACUNIT;
     states[NUMSTATES-1].tics = 3;
     cube.state = &states[NUMSTATES-1];
     cube.momy = 250;				// 10 units a tic at angle 0
     missile = &cube;
-    braintargets[0] = &targ;
-    numbraintargets = 1;
-    braintargeton = 0;
+    P_FindBrainTargets ();
     A_BrainSpit (&brain);
     return cube.reactiontime;
+}
+
+// How many of a map's 40 spots a boss brain aims at.
+static int brain_targets (bool demo)
+{
+    set_mode (demo);
+    things.assign (40, mobj_t ());
+    for (mobj_t& spot : things)
+	spot.type = MT_BOSSTARGET;
+    P_FindBrainTargets ();
+    for (int i = 0; i < numbraintargets; i++)
+	check (braintargets[i] == &things[i], "the brain's targets are the map's spots, in order");
+    return numbraintargets;
 }
 
 // ---- C144: the lost soul's path ----
@@ -270,6 +293,10 @@ int main ()
 	check_eq_int (cube_flight (demo), demo ? 0 : 1,
 		      say (demo, "R56: a cube level with its target in y flies 1 count in play, 0 (never lands) in a demo"));
 
+	// DOOM-0843
+	check_eq_int (brain_targets (demo), demo ? 32 : 40,
+		      say (demo, "a boss brain aims at every spot in play, id's first 32 in a demo"));
+
 	// R57
 	{
 	    mobj_t	rev = {};
@@ -307,6 +334,16 @@ int main ()
 	    A_VileTarget (&vile);
 	    check (!spawned.empty () && spawned[0].y == (demo ? 100 : 200)*FRACUNIT,
 		   say (demo, "C141: the vile's fire spawns at the target's y in play, its x in a demo"));
+	}
+
+	// DOOM-0843: a flame whose vile was removed, but not its victim
+	{
+	    mobj_t	flame = {};
+	    mobj_t	victim = {};
+
+	    flame.tracer = &victim;
+	    set_mode (demo);
+	    A_Fire (&flame);
 	}
 
 	// C142: a crushed corpse (height and radius 0)

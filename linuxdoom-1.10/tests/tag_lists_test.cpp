@@ -41,13 +41,15 @@ int		numlines;
 int		myargc;
 char**		myargv;
 int		leveltime, totalsecret;
+player_t	players[MAXPLAYERS];
+int		consoleplayer;
 boolean		deathmatch;
 boolean		demoplayback, demorecording, netkeeps1997;
 int*		texturetranslation;
 int*		flattranslation;
 button_t	buttonlist[MAXBUTTONS];
-ceiling_t*	activeceilings[MAXCEILINGS];
-plat_t*		activeplats[MAXPLATS];
+void P_ClearActiveCeilings (void) {}
+void P_ClearActivePlats (void) {}
 int M_CheckParm (char*) { return 0; }
 int R_CheckTextureNumForName (char*) { return 0; }
 int R_TextureNumForName (char*) { return 0; }

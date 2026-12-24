@@ -1,13 +1,10 @@
-// ceiling_activate_test.cpp — EV_DoCeiling's answer when activeceilings[] fills.
+// ceiling_activate_test.cpp — EV_DoCeiling in p_ceilng.c past id's limit of
+// MAXCEILINGS moving ceilings.
 //
-// P_AddActiveCeiling declines a ceiling when every slot is taken. EV_DoCeiling
-// returns whether the line did anything: the switch flips, and a one-shot line
-// loses its special, only on a nonzero answer. So a line whose first sector
-// moved and whose second was declined did act, and must say so; a line whose
-// every sector was declined did nothing.
-//
-// In play a declined ceiling is warned about. A demo keeps id's 1997 rule: it
-// moves, listed nowhere, and nothing is written.
+// Play lists every ceiling, so the lines that stop and restart them reach them
+// all, and the line that started them reports that it acted: a one-shot line
+// is spent either way. A demo keeps id's 1997 rule: a ceiling past the limit
+// moves, listed nowhere, so nothing stops it.
 //
 // Single-TU include of p_ceilng.c. P_FindIdleSectorFromLineTag and
 // P_SpawnSectorThinker are small copies of p_spec.c's; everything else it
@@ -33,7 +30,7 @@ struct VoidPtr { void* p; template<class T> operator T*() const { return (T*)p; 
 #undef P_SpawnSectorThinker
 
 // ---- The map under test ----
-#define NUMSEC	4
+#define NUMSEC	(MAXCEILINGS + 3)
 static sector_t		mapsectors[NUMSEC];
 static int		thinkers;	// added minus removed
 
@@ -71,53 +68,59 @@ void* (P_SpawnSectorThinker) (size_t size, sector_t* sec, actionf_p1 func)
     return th;
 }
 
-static ceiling_t	placeholder;
-
-// A map with two sectors tagged 1, and all but 'free' ceiling slots taken.
-static void reset_map (int free)
+// Takes every ceiling off the list and gives every sector tag 1.
+static void reset_map (void)
 {
+    for (int i = 0; i < NUMSEC; i++)
+	if (mapsectors[i].specialdata)
+	    P_RemoveActiveCeiling ((ceiling_t*) mapsectors[i].specialdata);
     std::memset (mapsectors, 0, sizeof mapsectors);
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < NUMSEC; i++)
 	mapsectors[i].tag = 1;
-    for (int i = 0; i < MAXCEILINGS; i++)
-	activeceilings[i] = i < MAXCEILINGS - free ? &placeholder : NULL;
     thinkers = 0;
+}
+
+// Ceilings whose thinker has a function: a stopped one has none.
+static int moving_count (void)
+{
+    int	n = 0;
+    for (int i = 0; i < NUMSEC; i++)
+	n += mapsectors[i].specialdata
+	     && ((ceiling_t*) mapsectors[i].specialdata)->thinker.function.acv != NULL;
+    return n;
 }
 
 int main ()
 {
     line_t	line = {};
+    int		rtn = 0;
+    std::string	warned;
+
     line.tag = 1;
 
-    reset_map (1);
-    check_eq_int (EV_DoCeiling (&line, lowerToFloor), 1,
-		  "first sector moved, second declined: the line reports it acted");
-    check (mapsectors[0].specialdata != NULL && mapsectors[1].specialdata == NULL,
-	   "first sector moved, second declined: only the first sector is claimed");
-    check_eq_int (thinkers, 1, "first sector moved, second declined: one thinker left running");
+    warned = (reset_map (), stderr_of ([&] { rtn = EV_DoCeiling (&line, crushAndRaise); }));
+    check_eq_int (rtn, 1, "play: the line reports it acted");
+    check_eq_int (moving_count (), NUMSEC, "play: every tagged ceiling moves, past id's limit");
+    check_eq_int (thinkers, NUMSEC, "play: one thinker per ceiling");
+    check_eq_str (warned, "", "play: nothing is warned about");
+    check_eq_int (EV_CeilingCrushStop (&line), 1, "play: the stop line reports it acted");
+    check_eq_int (moving_count (), 0, "play: every ceiling stops");
+    P_ActivateInStasisCeiling (&line);
+    check_eq_int (moving_count (), NUMSEC, "play: every stopped ceiling restarts");
 
-    reset_map (0);
-    int	rtn = 1;
-    std::string warned = stderr_of ([&] { rtn = EV_DoCeiling (&line, lowerToFloor); });
-    check_eq_int (rtn, 0, "every sector declined: the line reports it did nothing");
-    check (warned.find ("P_AddActiveCeiling") != std::string::npos,
-	   "every sector declined: a declined ceiling is warned about");
-    check_eq_int (thinkers, 0, "every sector declined: no thinker left running");
-
-    reset_map (2);
-    check_eq_int (EV_DoCeiling (&line, lowerToFloor), 1, "both sectors moved: the line reports it acted");
-
-    // A demo keeps id's 1997 rule: the ceiling over the limit moves, untracked.
+    // The list play grew stays grown: a demo after it still lists id's limit.
     for (boolean* mode : { &demoplayback, &demorecording })
     {
+	reset_map ();
 	*mode = true;
-	reset_map (0);
-	warned = stderr_of ([&] { rtn = EV_DoCeiling (&line, lowerToFloor); });
-	check_eq_int (rtn, 1, "demo, every slot taken: the line reports it acted");
-	check (mapsectors[0].specialdata != NULL && mapsectors[1].specialdata != NULL,
-	       "demo, every slot taken: both sectors are claimed");
-	check_eq_int (thinkers, 2, "demo, every slot taken: both thinkers run");
-	check_eq_str (warned, "", "demo, every slot taken: nothing is warned about");
+	warned = stderr_of ([&] { rtn = EV_DoCeiling (&line, crushAndRaise); });
+	check_eq_int (rtn, 1, "demo: the line reports it acted");
+	check_eq_int (moving_count (), NUMSEC, "demo: a ceiling past the limit moves too");
+	check_eq_int (thinkers, NUMSEC, "demo: one thinker per ceiling");
+	check_eq_str (warned, "", "demo: nothing is warned about");
+	EV_CeilingCrushStop (&line);
+	check_eq_int (moving_count (), NUMSEC - MAXCEILINGS,
+		      "demo: only the listed ceilings stop");
 	*mode = false;
     }
 

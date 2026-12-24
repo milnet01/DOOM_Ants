@@ -69,8 +69,8 @@ byte*		savebuffer;
 sector_t*	sectors;
 int		numsectors;
 thinker_t	thinkercap;
-ceiling_t*	activeceilings[MAXCEILINGS];
-plat_t*		activeplats[MAXPLATS];
+boolean P_IsActiveCeiling (const void*) { return false; }
+boolean P_IsActivePlat (const void*) { return false; }
 static int	random_value;
 int P_Random (void) { return random_value; }
 void P_AddThinker (thinker_t* t)
@@ -101,7 +101,7 @@ void T_MoveCeiling (ceiling_t*) {}
 void T_VerticalDoor (vldoor_t*) {}
 void T_MoveFloor (floormove_t*) {}
 void T_PlatRaise (plat_t*) {}
-boolean P_AddActiveCeiling (ceiling_t*) { return true; }
+void P_AddActiveCeiling (ceiling_t*) {}
 void P_AddActivePlat (plat_t*) {}
 int P_FindIdleSectorFromLineTag (const line_t*, int) { return -1; }
 sector_t* getNextSector (line_t*, sector_t*) { return NULL; }

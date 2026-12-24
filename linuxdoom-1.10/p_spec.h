@@ -327,10 +327,7 @@ typedef struct
 
 #define PLATWAIT		3
 #define PLATSPEED		FRACUNIT
-#define MAXPLATS		30
-
-
-extern plat_t*	activeplats[MAXPLATS];
+#define MAXPLATS		30	// id's limit, which only a demo keeps
 
 void    T_PlatRaise(plat_t*	plat);
 
@@ -340,7 +337,9 @@ EV_DoPlat
   plattype_e	type,
   int		amount );
 
-void    P_AddActivePlat(plat_t* plat);	// I_Error when no slot is free
+void    P_AddActivePlat(plat_t* plat);
+void    P_ClearActivePlats (void);
+boolean P_IsActivePlat (const void* thinker);
 void    P_RemoveActivePlat(plat_t* plat);
 void    EV_StopPlat(line_t* line);
 void    P_ActivatePlatsInStasis(int tag);
@@ -457,9 +456,7 @@ typedef struct
 
 #define CEILSPEED		FRACUNIT
 #define CEILWAIT		150
-#define MAXCEILINGS		30
-
-extern ceiling_t*	activeceilings[MAXCEILINGS];
+#define MAXCEILINGS		30	// id's limit, which only a demo keeps
 
 int
 EV_DoCeiling
@@ -467,7 +464,9 @@ EV_DoCeiling
   ceiling_e	type );
 
 void    T_MoveCeiling (ceiling_t* ceiling);
-boolean P_AddActiveCeiling(ceiling_t* c);	// false: no slot, c removed (play only)
+void    P_AddActiveCeiling(ceiling_t* c);
+void    P_ClearActiveCeilings (void);
+boolean P_IsActiveCeiling (const void* thinker);
 void    P_RemoveActiveCeiling(ceiling_t* c);
 int	EV_CeilingCrushStop(line_t* line);
 void    P_ActivateInStasisCeiling(line_t* line);

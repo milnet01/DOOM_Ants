@@ -28,6 +28,7 @@ rcsid[] __attribute__((used)) = "$Id: p_tick.c,v 1.4 1997/02/03 16:47:55 b1 Exp 
 #include "p_local.h"
 
 #include "doomstat.h"
+#include "r_state.h"		// sectors
 
 
 int	leveltime;
@@ -46,12 +47,28 @@ int	leveltime;
 thinker_t	thinkercap;
 
 
+// Removed thinkers, unlinked from the list and chained through next, that a
+// mobj pointer may still name. P_FreeRemoved frees them.
+static thinker_t*	unfreed;
+
+// P_FreeRemoved runs at the end of this many more tics.
+static int		sweepsdue;
+
+
 //
 // P_InitThinkers
 //
 void P_InitThinkers (void)
 {
+    int		i;
+
     thinkercap.prev = thinkercap.next  = &thinkercap;
+
+    // The things of the old list are gone, and a player may still name one.
+    unfreed = NULL;
+    sweepsdue = 0;
+    for (i = 0; i < MAXPLAYERS; i++)
+	players[i].attacker = NULL;
 
     // DOOM-0682: what is kept beside the list starts again with it.
     p_skullcount = 0;
@@ -103,6 +120,74 @@ void P_RemoveThinker (thinker_t* thinker)
 }
 
 
+//
+// P_SweepRemovedMobj
+// A thing that something may name was removed. It is unlinked this tic, or the
+// next when its turn in P_RunThinkers has passed, so both tics are swept.
+//
+void P_SweepRemovedMobj (void)
+{
+    sweepsdue = 2;
+}
+
+
+//
+// P_SweepName
+// Play forgets a removed thing. A demo goes on reading it, as id's game did,
+// so there its block is marked, prev naming itself, to be kept.
+//
+static void P_SweepName (mobj_t** name)
+{
+    thinker_t*	th = (thinker_t *)*name;
+
+    if (!th || th->function.acv != (actionf_v)(-1))
+	return;
+    if (!DEMO_KEEPS_1997_RULES)
+	*name = NULL;
+    else if (th->prev == NULL)	// unlinked, so prev is spare
+	th->prev = th;
+}
+
+
+//
+// P_FreeRemoved
+// Sweeps every pointer that names a thing for longer than one call, then
+// frees the unlinked blocks that no pointer needs.
+//
+static void P_FreeRemoved (void)
+{
+    mobj_t*	mo;
+    thinker_t**	link;
+    thinker_t*	th;
+    int		i;
+
+    for (mo = P_NextMobj (NULL); mo; mo = P_NextMobj (mo))
+    {
+	P_SweepName (&mo->target);
+	P_SweepName (&mo->tracer);
+    }
+    for (i = 0; i < numsectors; i++)
+	P_SweepName (&sectors[i].soundtarget);
+    for (i = 0; i < MAXPLAYERS; i++)
+	P_SweepName (&players[i].attacker);
+
+    link = &unfreed;
+    while ((th = *link) != NULL)
+    {
+	if (th->prev == th)
+	{
+	    th->prev = NULL;	// unmarked, for the next sweep
+	    link = &th->next;
+	}
+	else
+	{
+	    *link = th->next;
+	    Z_Free (th);
+	}
+    }
+}
+
+
 
 
 
@@ -149,7 +234,15 @@ void P_RunThinkers (void)
 	    // time to remove it
 	    currentthinker->next->prev = currentthinker->prev;
 	    currentthinker->prev->next = currentthinker->next;
-	    Z_Free (currentthinker);
+	    if (sweepsdue)
+	    {
+		// Something may name it: P_FreeRemoved decides.
+		currentthinker->prev = NULL;
+		currentthinker->next = unfreed;
+		unfreed = currentthinker;
+	    }
+	    else
+		Z_Free (currentthinker);
 	    currentthinker = nextthinker;
 	}
 	else
@@ -163,6 +256,12 @@ void P_RunThinkers (void)
 
 	    currentthinker = currentthinker->next;
 	}
+    }
+
+    if (sweepsdue)
+    {
+	sweepsdue--;
+	P_FreeRemoved ();
     }
 }
 

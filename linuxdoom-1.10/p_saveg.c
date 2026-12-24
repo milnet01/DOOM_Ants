@@ -715,21 +715,9 @@ void P_ArchiveSpecials (void)
 	// Both are saved, or a stopped one would never wake after a load.
 	if (th->function.acv == (actionf_v)NULL)
 	{
-	    for (i = 0; i < MAXCEILINGS;i++)
-		if (activeceilings[i] == (ceiling_t *)th)
-		    break;
-	    
-	    if (i<MAXCEILINGS)
-	    {
+	    if (P_IsActiveCeiling (th))
 		P_ArchiveSpecial (th, tc_ceiling);
-		continue;
-	    }
-
-	    for (i = 0; i < MAXPLATS; i++)
-		if (activeplats[i] == (plat_t *)th)
-		    break;
-
-	    if (i<MAXPLATS)
+	    else if (P_IsActivePlat (th))
 		P_ArchiveSpecial (th, tc_plat);
 	    continue;
 	}

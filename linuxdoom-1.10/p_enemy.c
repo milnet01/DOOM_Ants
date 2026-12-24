@@ -31,6 +31,7 @@ rcsid[] __attribute__((used)) = "$Id: p_enemy.c,v 1.5 1997/02/03 22:45:11 b1 Exp
 #include "m_random.h"
 #include "m_bbox.h"
 #include "i_system.h"
+#include "grow_list.h"
 
 #include "doomdef.h"
 #include "p_local.h"
@@ -1312,19 +1313,7 @@ boolean PIT_VileCheck (mobj_t*	thing)
 	corpsehit->height >>= 2;
     }
     else
-    {
-	// Test the fit at the size it will stand at once raised. A corpse
-	// crushed to gibs has height and radius 0 (PIT_ChangeSector), so its
-	// height times four is not that size.
-	fixed_t	height = corpsehit->height;
-	fixed_t	radius = corpsehit->radius;
-
-	corpsehit->height = thing->info->height;
-	corpsehit->radius = thing->info->radius;
-	check = P_CheckPosition (corpsehit, corpsehit->x, corpsehit->y);
-	corpsehit->height = height;
-	corpsehit->radius = radius;
-    }
+	check = P_CorpseFitsAlive (corpsehit, corpsehit->x, corpsehit->y);
 
     if (!check)
 	return true;		// doesn't fit here
@@ -1442,8 +1431,9 @@ void A_Fire (mobj_t* actor)
     mobj_t*	dest;
     unsigned	an;
 		
+    // Either may have been removed: P_FreeRemoved then clears the pointer.
     dest = actor->tracer;
-    if (!dest)
+    if (!dest || !actor->target)
 	return;
 		
     // don't move it if the vile lost sight
@@ -2084,9 +2074,10 @@ A_CloseShotgun2
 
 
 
-#define MAXBRAINTARGETS	32
+#define MAXBRAINTARGETS	32	// id's limit, which only a demo keeps
 
-mobj_t*		braintargets[MAXBRAINTARGETS];
+mobj_t**	braintargets;
+static int	maxbraintargets;	// how many braintargets has room for
 int		numbraintargets;
 int		braintargeton;
 
@@ -2106,10 +2097,13 @@ void P_FindBrainTargets (void)
     {
 	if (m->type == MT_BOSSTARGET )
 	{
-	    // DOOM-0369: numbraintargets is the next object in memory, so an
-	    // overrun corrupts the loop's own bound. Cap the spot list.
-	    if (numbraintargets == MAXBRAINTARGETS)
+	    // id's list held MAXBRAINTARGETS and ran past its end; a demo
+	    // stops there. Play takes every spot the map has.
+	    if (DEMO_KEEPS_1997_RULES && numbraintargets == MAXBRAINTARGETS)
 		break;
+	    if (numbraintargets == maxbraintargets)
+		braintargets = (mobj_t **)GrowList (braintargets, &maxbraintargets,
+						    sizeof(*braintargets));
 
 	    braintargets[numbraintargets] = m;
 	    numbraintargets++;
