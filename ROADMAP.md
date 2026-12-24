@@ -15334,6 +15334,9 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Point 4 (accented paths on Windows): no path is opened as UTF-8 there.
   Recommended: a UTF-8 code-page manifest in the Windows build, which
   covers every fopen with no source change; test it on the Windows box.
+  2026-12-24: point 4 is fixed too, with a UTF-8 manifest, proved with a
+  small program on the Windows 10 test machine. All ten points are on
+  b44-merge; the engine built with it still has to run on Windows.
   **Layman:** A damaged settings file could hang the game or lose your settings, and Ultra art may not load on Windows from a folder with accented letters.
   Kind: fix.
   Source: code review since 2026-12-17, run 2026-12-23.
