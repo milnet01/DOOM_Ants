@@ -145,10 +145,11 @@ sub-Makefile is not built by CI or the default `make`, so it's out of scope):
   `LINUXDEPLOY_TAG`, `APPIMAGETOOL_TAG` and `RUNTIME_TAG` assignments in
   build-appimage.sh; DOOM-0259). They are downloaded and then executed, so these
   ARE pins a sweep must check and bump. So are the `SDL3_VER`, `SDL2COMPAT_VER`,
-  `SDL2_MIXER_VER` and `VULKAN_VER` sources beside them, which
+  `SDL2_MIXER_VER`, `FLUIDSYNTH_VER`, `GCEM_VER` (the commit that FluidSynth release
+  names) and `VULKAN_VER` sources beside them, which
   `packaging/appimage-libs.sh` builds in an Ubuntu container. To bump one: change it, run the script, and
   verify the sha256 it prints against the upstream release page before
-  committing it. FluidSynth and the other bundled libs are that Ubuntu release's own
+  committing it. The other bundled libs are that Ubuntu release's own
   (`packaging/appimage-floor.sh`).
 - `linuxdoom-1.10/stb_image.h` v2.34 (PNG decoder for the HD materials, DOOM-0042),
   `stb_image_write.h` v1.19 (PNG writer for screenshots, DOOM-0202) and

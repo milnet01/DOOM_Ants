@@ -85,6 +85,11 @@ SDL3_VER=3.4.22
 SDL3_SHA=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
 SDL2COMPAT_VER=2.32.76
 SDL2COMPAT_SHA=36494b2094f0db24abdc8881c00ac584dc2e2b610d32cb2ffcd6aeac61eea936
+FLUIDSYNTH_VER=2.6.4
+FLUIDSYNTH_SHA=ee31ce876b17ab2d0e65f8f53269e99994e9b0621bf870dfdd1d2da750a10f9f
+# FluidSynth's maths header, at the commit that FluidSynth release names as its submodule.
+GCEM_VER=012ae73c6d0a2cb09ffe86475f5c6fba3926e200
+GCEM_SHA=34ab0ee87a9eb26d3087fa9b49c2572ea8ee03db0c9705b83648301a3a3fc172
 SDL2_MIXER_VER=2.8.2
 SDL2_MIXER_SHA=938dff531d00ace2296557a6599abe6f34599e2f34f0a4a08a397e2ccac8b8f7
 VULKAN_VER=1.4.370.0
@@ -106,6 +111,9 @@ source_file sdl2-compat "$SDL2COMPAT_VER" \
     "$LIBSDL/sdl2-compat/releases/download/release-$SDL2COMPAT_VER/sdl2-compat-$SDL2COMPAT_VER.tar.gz" "$SDL2COMPAT_SHA"
 source_file SDL2_mixer "$SDL2_MIXER_VER" \
     "$LIBSDL/SDL_mixer/releases/download/release-$SDL2_MIXER_VER/SDL2_mixer-$SDL2_MIXER_VER.tar.gz" "$SDL2_MIXER_SHA"
+source_file FluidSynth "$FLUIDSYNTH_VER" \
+    "https://github.com/FluidSynth/fluidsynth/archive/refs/tags/v$FLUIDSYNTH_VER.tar.gz" "$FLUIDSYNTH_SHA"
+source_file gcem "$GCEM_VER" "https://github.com/kthohr/gcem/archive/$GCEM_VER.tar.gz" "$GCEM_SHA"
 source_file Vulkan-Headers "$VULKAN_VER" \
     "$KHRONOS/Vulkan-Headers/archive/refs/tags/vulkan-sdk-$VULKAN_VER.tar.gz" "$VULKAN_HEADERS_SHA"
 source_file Vulkan-Loader "$VULKAN_VER" \
