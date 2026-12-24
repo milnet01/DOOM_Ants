@@ -256,7 +256,7 @@ vec3 hdAlbedo(MatCtrl mc, uint id, vec2 hitUV, vec2 sUV)
 }
 
 // DOOM-0042 (Task 11): world-space shading normal for an HD material — unpacks the tangent-
-// space normal map (OpenGL Y+, no green flip) at the shared `sUV` and rotates it into world
+// space normal map (hdUnpackNormal) at the shared `sUV` and rotates it into world
 // space with the precomputed frame (T,B from hdTangentFrame). Returns the geometric normal
 // `n` unchanged when the material has no normal map (maps[1] < 0) or isn't HD, so a flat
 // bring-up normal is an exact null result. Used as the LIGHTING normal; the caller keeps the
@@ -264,7 +264,7 @@ vec3 hdAlbedo(MatCtrl mc, uint id, vec2 hitUV, vec2 sUV)
 vec3 hdShadingNormal(MatCtrl mc, uint id, vec2 sUV, vec3 n, vec3 T, vec3 B)
 {
     if (mc.usePBR == 0u || mc.maps[1] < 0) return n;
-    vec3 tn = HD_TEX(mc.maps[1], sUV).xyz * 2.0 - 1.0;
+    vec3 tn = hdUnpackNormal(HD_TEX(mc.maps[1], sUV).xyz);
     return normalize(tn.x * T + tn.y * B + tn.z * n);
 }
 
@@ -1162,7 +1162,7 @@ struct PrimaryHit {
 vec3 hdNormalTS(PrimaryHit h)
 {
     if (detileFor(h.mc)) return detileNormalTS(uint(h.mc.maps[1]), h.sUV, h.dG);
-    return HD_TEX(h.mc.maps[1], h.sUV).xyz * 2.0 - 1.0;
+    return hdUnpackNormal(HD_TEX(h.mc.maps[1], h.sUV).xyz);
 }
 
 // DOOM-0539: a hit's material row. A sprite lump's HD row belongs to its model, so a billboard

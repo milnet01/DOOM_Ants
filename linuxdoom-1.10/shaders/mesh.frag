@@ -279,7 +279,7 @@ void readSurface(int id, vec2 sz, bool worldSurf, inout vec2 uv01, inout vec3 sh
         if (frame && mc.maps[1] >= 0)
         {
             const vec3 tn = detileFor(mc) ? detileNormalTS(uint(mc.maps[1]), sUV, dG)
-                                       : HD_TEX(mc.maps[1], sUV).xyz * 2.0 - 1.0;
+                                       : hdUnpackNormal(HD_TEX(mc.maps[1], sUV).xyz);
             shadeN  = normalize(tn.x * T + tn.y * B + tn.z * n);
         }
     }

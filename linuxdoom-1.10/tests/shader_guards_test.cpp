@@ -219,5 +219,14 @@ int main()
     check(has(body(pc, "emitterContribUnshadowed"), "if (!(pdfSel > 0.0)) return vec3(0.0);"),
           "emitterContribUnshadowed returns no light for a zero pdfSel");
 
+    // DOOM-0833: an HD normal map's +y is up the picture and V runs down it, so every read
+    // goes through hdUnpackNormal, which turns y over.
+    const std::string set = code("shaders/formulas/hd_set.glsl");
+    check(has(body(set, "hdUnpackNormal"), "(rgb * 2.0 - 1.0) * vec3(1.0, -1.0, 1.0)"),
+          "hdUnpackNormal turns an OpenGL map's y over");
+    for (const std::string* s : { &pt, &hs, &mf })
+        check(has(*s, "hdUnpackNormal(HD_TEX(") && !has(*s, ".xyz * 2.0 - 1.0"),
+              "HD normals are read through hdUnpackNormal alone");
+
     return check_summary("shader_guards_test");
 }

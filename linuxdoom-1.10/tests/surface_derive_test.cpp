@@ -109,7 +109,7 @@ static std::string py_top_level(const std::string& py, const std::string& head)
 // pbr_derive.py's height and normal code, as INV-1's tables were generated from. When it
 // changes on purpose, re-run the generator command above, paste its three tables, and
 // set this to the hash the test prints.
-static const uint64_t kRefSourceHash = 0x5288f26ad216bb47ull;
+static const uint64_t kRefSourceHash = 0xedbe3e8bdac24b93ull;
 
 // The text of the block that opens at the first '{' at or after `from`, braces included.
 static std::string block_at(const std::string& s, size_t from)

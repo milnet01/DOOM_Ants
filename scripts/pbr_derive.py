@@ -263,8 +263,8 @@ def derive_height(rgb, w, h):
 
 
 def derive_normal(rgb, w, h, strength=2.0):
-    """Sobel gradient of the height field, encoded OpenGL Y+ (rgb = (-gx,-gy,1)/|.| *0.5+0.5).
-    n.y is kept un-flipped to match the shader's Y+ tangent-space unpack. Texture wraps."""
+    """Sobel gradient of the height field, encoded (rgb = (-gx,-gy,1)/|.| *0.5+0.5), so +y runs
+    down the picture as V does. opengl_normal turns it over for a file. Texture wraps."""
     hf = _height_field(rgb, w, h)
     out = bytearray(w * h * 3)
     for y in range(h):
@@ -281,6 +281,14 @@ def derive_normal(rgb, w, h, strength=2.0):
             out[o + 1] = int((ny * 0.5 + 0.5) * 255 + 0.5)
             out[o + 2] = int((nz * 0.5 + 0.5) * 255 + 0.5)
     return bytes(out), 3
+
+
+def opengl_normal(rgb):
+    """derive_normal's pixels with green turned over: +y up the picture, which every HD normal
+    map file has (hd_set.glsl's hdUnpackNormal; DOOM-0833)."""
+    out = bytearray(rgb)
+    out[1::3] = bytes(255 - g for g in out[1::3])
+    return bytes(out)
 
 
 def derive_ao(rgb, w, h, radius=4, strength=1.0):
@@ -377,7 +385,7 @@ def derive_albedo(rgb, w, h, sprite=False):
 # suffix -> deriver. Signature (rgb, w, h) except roughness/metallic (need the name).
 _DERIVERS = {
     "alb": lambda rgb, w, h, name: derive_albedo(rgb, w, h),
-    "nrm": lambda rgb, w, h, name: derive_normal(rgb, w, h),
+    "nrm": lambda rgb, w, h, name: (opengl_normal(derive_normal(rgb, w, h)[0]), 3),
     "rgh": lambda rgb, w, h, name: derive_roughness(rgb, w, h, name),
     "met": lambda rgb, w, h, name: derive_metallic(rgb, w, h, name),
     "ao":  lambda rgb, w, h, name: derive_ao(rgb, w, h),

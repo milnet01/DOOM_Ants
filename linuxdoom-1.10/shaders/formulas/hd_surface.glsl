@@ -145,7 +145,7 @@ vec3 detileNormalTS(uint mapIdx, vec2 sUV, vec2 g) {
         ivec2 corner = (taps < 4) ? ivec2(i, 0) : ivec2(i & 1, i >> 1);
         ivec2 c = cell + corner;
         vec3  h  = hash3(c);                                  // once per cell (DOOM-0439)
-        vec3  tn = HD_TEX(mapIdx, detileCellUVh(sUV, h)).xyz * 2.0 - 1.0;
+        vec3  tn = hdUnpackNormal(HD_TEX(mapIdx, detileCellUVh(sUV, h)).xyz);
         if (h.z < kDetileMirrorProb) tn.x = -tn.x;            // mirror flips tangent handedness
         float wx = (corner.x == 0) ? (1.0 - b.x) : b.x;
         float wy = (taps < 4) ? 1.0 : ((corner.y == 0) ? (1.0 - b.y) : b.y);
