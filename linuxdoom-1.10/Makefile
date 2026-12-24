@@ -85,6 +85,7 @@ O=linux
 # files). rb_shaders.cpp #includes the generated *.spv.h headers.
 SHADER_DIR=shaders
 SHADER_SRCS=$(SHADER_DIR)/mesh.vert $(SHADER_DIR)/mesh.frag \
+		$(SHADER_DIR)/predepth.vert \
 		$(SHADER_DIR)/shadow.vert $(SHADER_DIR)/shadow.frag \
 		$(SHADER_DIR)/blob.vert $(SHADER_DIR)/blob.frag \
 		$(SHADER_DIR)/overlay.vert $(SHADER_DIR)/overlay.frag \

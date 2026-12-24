@@ -26,6 +26,7 @@
 #include "shaders/mesh.vert.spv.h"
 #include "shaders/mesh.frag.spv.h"
 #include "shaders/mesh_overlay.frag.spv.h"   // DOOM-0170 L2b: 1-output variant (RT weapon overlay)
+#include "shaders/predepth.vert.spv.h"      // DOOM-0811: the raster view's depth first
 #include "shaders/shadow.vert.spv.h"
 #include "shaders/shadow.frag.spv.h"
 #include "shaders/blob.vert.spv.h"
