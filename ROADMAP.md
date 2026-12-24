@@ -15148,6 +15148,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2026-12-24: The first AppImage failed on a plain Ubuntu 22.04:
   Ubuntu's FluidSynth needs libjack. FluidSynth 2.6.4 is now built from
   source without sound drivers; job d0823b repeats the run.
+  2026-12-24: job d0823b waits in the shared queue.
   **Layman:** The Linux download refuses to start on most Linux systems that are not brand new, because it was built on a very new one.
   Kind: package.
   Source: review.
@@ -15973,6 +15974,9 @@ defect visible before a player finds it.
   Only nee_sampling_test.cpp references an INV. DOOM-0026 (spec:290-319) and DOOM-0008 (spec:426-471) are both shipped and both defer their conformance test to "gated on CI having a WAD" — that gate no longer exists: build.yml installs freedoom and boots the engine headless (DOOM-0203). CPU-testable today: DOOM-0026 INV-1/INV-3, DOOM-0008 INV-3/INV-5, DOOM-0181 INV-9 (push-constant layout), the rb_fog 0..3 clamp.
   2026-12-24: Merged: tests for DOOM-0026 INV-1 and INV-3 and DOOM-0181
   INV-9. Left: DOOM-0008 INV-3 and INV-5.
+  2026-12-24: INV-5 is tested on branch b45-s. INV-3 gets no test of its
+  own, a technical call: the golden picture covers that four-line
+  lookup. Close when batch 45 merges.
   **Layman:** Several finished features list rules they must obey, but nothing automatically checks them.
   Kind: test.
   Source: debt-sweep-2026-07-26.
