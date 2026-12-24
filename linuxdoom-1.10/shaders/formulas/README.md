@@ -49,6 +49,11 @@ C++ for `tests/nee_sampling_test.cpp` and `tests/light_grid_test.cpp`. The buffe
 writers are `nee_sampling.h` and `light_grid.h`; the spec is
 `docs/specs/DOOM-0653-cell-light-pick.md`.
 
+## Hand-written — `shadow_ray.glsl`
+
+`shadowRay`, the start, direction and length of the ray from a lit point to a light.
+`tests/shadow_ray_test.cpp` compiles this file as C++.
+
 ## Hand-written — `pbr_neutral_tonemap.glsl`
 
 Khronos **PBR Neutral** tone mapper. It is a piecewise, cross-channel `vec3`

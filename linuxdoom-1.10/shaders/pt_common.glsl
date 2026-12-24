@@ -522,16 +522,17 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
 // so the lid itself never blocks one. Sprite billboards (mask 0x02) are alpha-cut-outs and
 // do not occlude light in this increment, so shadow rays skip them entirely. (DOOM-0120: split out so the RIS omni
 // path and the direct sampleEmitter path cast the byte-identical occlusion ray.)
+#include "formulas/shadow_ray.glsl"
 bool occluded(vec3 hitP, vec3 n, vec3 wi, float dist)
 {
     float lift = rayLift(hitP);
+    vec3  origin, dir;
+    float tMax;
+    if (!shadowRay(hitP, n, wi, dist, lift, origin, dir, tMax)) return false;
     rayQueryEXT sq;
     rayQueryInitializeEXT(sq, topAS,
         gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x01u | 0x04u,
-        // tMax never below tMin (DOOM-0093): a sample point within three lifts of the
-        // surface gave tMax < tMin, which a ray query may not be initialised with. A zero-length
-        // ray hits nothing, which is the right answer for a light that close.
-        hitP + n * lift, lift, wi, max(dist - 2.0 * lift, lift));
+        origin, lift, dir, tMax);
     while (rayQueryProceedEXT(sq)) {}
     return rayQueryGetIntersectionTypeEXT(sq, true)
            != gl_RayQueryCommittedIntersectionNoneEXT;

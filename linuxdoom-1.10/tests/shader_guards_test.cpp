@@ -51,11 +51,12 @@ int main()
                   (float)0xFFFFFFFFu * (1.0f / 4294967296.0f) == 1.0f,
                   "the 24-bit form stays below 1.0 where the 32-bit form reaches it");
 
-    // DOOM-0663: occluded lifts by rayLift and clamps tMax to the lift. The muzzle flash
-    // and flashlight cast their shadow ray through it.
+    // DOOM-0663, DOOM-0836: occluded casts shadowRay's ray (shadow_ray_test.cpp) with rayLift's
+    // lift. The muzzle flash and flashlight cast their shadow ray through it.
     const std::string occ = body(pc, "occluded");
-    check(has(occ, "rayLift(hitP)") && has(occ, "max(dist - 2.0 * lift, lift)"),
-          "occluded lifts by rayLift and clamps tMax to the lift");
+    check(has(occ, "rayLift(hitP)") && has(occ, "shadowRay(hitP, n, wi, dist, lift, origin, dir, tMax)")
+          && has(occ, "origin, lift, dir, tMax)"),
+          "occluded lifts by rayLift and casts shadowRay's ray");
     check(!has(pt, "n * 1e-3"), "pathtrace.comp casts no fixed-lift ray of its own");
     check(scrape_call_pos(body(pt, "muzzleFlashDelta"), "occluded") != std::string::npos,
           "muzzleFlashDelta casts occluded()'s ray");
