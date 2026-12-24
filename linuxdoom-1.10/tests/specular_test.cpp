@@ -69,7 +69,8 @@ static float clamp(float x, float lo, float hi) { return min(max(x, lo), hi); }
     float t = clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
-static float pow(float b, float e) { return std::pow(b, e); }
+// GLSL leaves pow undefined below a base of 0, and a card's exp2(e * log2(b)) gives NaN.
+static float pow(float b, float e) { return b < 0.0f ? NAN : std::pow(b, e); }
 static float sqrt(float x) { return std::sqrt(x); }
 static float abs(float x) { return std::fabs(x); }
 static float floor(float x) { return std::floor(x); }
@@ -319,6 +320,15 @@ int main()
     }
     std::printf("  [INV-1] worst relative error vs Walter/Heitz/Schlick: %.2e\n", worst);
     check(worst < 1e-4, "specBrdf matches published GGX x height-correlated Smith x Schlick");
+
+    // A light exactly along the view: rounding can put VdotH just above 1.
+    int notFinite = 0;
+    for (int i = -40; i <= 40; i++)
+        for (int j = -40; j <= 40; j++) {
+            const D3 d = unit({i / 17.0, j / 23.0, 1.0});
+            if (!std::isfinite(shader(n, d, d, 0.5f))) notFinite++;
+        }
+    check_eq_int(notFinite, 0, "a light along the view gives a finite highlight");
 
     const D3 v = unit({0.6, 0, 0.8}), l = unit({-0.3, 0.2, 0.9});
     check(shader(n, v, l, 0.5f) != shader(n, v, l, 0.8f), "specBrdf reads its roughness");
