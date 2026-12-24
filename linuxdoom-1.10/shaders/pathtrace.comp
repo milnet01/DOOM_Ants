@@ -1141,6 +1141,28 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
 // specialization constant and these helpers are inlined, so each pipeline still dead-strips
 // the branch it cannot reach.
 
+// The primary ray as it reached what it hit.
+struct ViewRay {
+    vec3  origin;       // the eye, or where a Spectre bent the ray
+    vec3  dir;
+    vec3  eye;          // fog is marched from here (DOOM-0556, DOOM-0574)
+    float spectreTint;  // DOOM-0508: 1 and 0 unless the ray passed through a Spectre
+    float spectreT;     // eye to Spectre
+};
+
+// The triangle a primary ray hit, as main reads it off the ray query.
+struct TriangleHit {
+    Verts vb;           // the world's vertices, or the sprites'
+    uint  i0;           // its first float in vb
+    int   prim;
+    bool  isSprite;
+    vec2  hitUV;        // texel UV at the hit
+    vec3  n;            // unit, the shading normal before any map
+    vec3  p0, p1, p2;
+    vec2  uv0, uv1, uv2;
+    float tHit;
+};
+
 // The surface a primary ray hit: material, sampling UV and tangent frame, de-tiled albedo and
 // AO, grime, and whether it may self-emit.
 struct PrimaryHit {
@@ -1181,33 +1203,31 @@ MatCtrl hitCtrl(uint id, bool isSprite, int flags)
     return mc;
 }
 
-PrimaryHit primaryHitSurface(Verts vb, uint i0, bool isSprite, vec2 hitUV, vec3 n,
-                             vec3 p0, vec3 p1, vec3 p2, vec2 uv0, vec2 uv1, vec2 uv2,
-                             vec3 origin, vec3 dir, float tHit)
+PrimaryHit primaryHitSurface(TriangleHit tri, ViewRay ray)
 {
     PrimaryHit h;
-    int texnum = floatBitsToInt(vb.v[i0 + VERT_TEX]);
-    h.flags    = floatBitsToInt(vb.v[i0 + VERT_FLAGS]);
-    h.id       = MATERIAL_ID(texnum, h.flags, isSprite, pc.misc4.x, pc.misc.w);
+    int texnum = floatBitsToInt(tri.vb.v[tri.i0 + VERT_TEX]);
+    h.flags    = floatBitsToInt(tri.vb.v[tri.i0 + VERT_FLAGS]);
+    h.id       = MATERIAL_ID(texnum, h.flags, tri.isSprite, pc.misc4.x, pc.misc.w);
     // DOOM-0042 shared HD prologue (Tasks 11/14): the base UV, tangent frame, and POM
     // march are computed ONCE per hit, then every map (albedo/normal/AO/emissive)
     // samples at the resulting `sUV` so relief self-occludes consistently. The whole
     // block is gated on usePBR, so a paletted hit does NO extra work and keeps sUV = hitUV
     // (hdAlbedo's paletted branch reads hitUV itself).
-    h.mc   = hitCtrl(h.id, isSprite, h.flags);
-    h.sUV  = hitUV;                         // paletted default (unused by the paletted branch)
+    h.mc   = hitCtrl(h.id, tri.isSprite, h.flags);
+    h.sUV  = tri.hitUV;                         // paletted default (unused by the paletted branch)
     h.surf = false;
-    h.T    = n; h.B = n;
-    h.tHit = tHit;                          // DOOM-0181: hitP feeds the detile world-key
-    h.hitP = origin + dir * tHit;
+    h.T    = tri.n; h.B = tri.n;
+    h.tHit = tri.tHit;                          // DOOM-0181: hitP feeds the detile world-key
+    h.hitP = ray.origin + ray.dir * tri.tHit;
     // DOOM-0439: the de-tile world key, once per hit. Every consumer below is gated on
     // usePBR && detileOn(), so the same gate here keeps paletted hits free of it.
-    h.dG   = (h.mc.usePBR != 0u && detileFor(h.mc)) ? detileWorldUV(h.hitP, n) / kDetileWorldCell
+    h.dG   = (h.mc.usePBR != 0u && detileFor(h.mc)) ? detileWorldUV(h.hitP, tri.n) / kDetileWorldCell
                                                : vec2(0.0);
     hdLod = 0.0; hdTexLod = 0.0; hdGx = vec2(0.0); hdGy = vec2(0.0);
     if (h.mc.usePBR != 0u) {
-        vec2 baseUV = hdBaseUV(h.id, hitUV, h.mc);
-        hdTangentFrame(n, p0, p1, p2, uv0, uv1, uv2, h.T, h.B);
+        vec2 baseUV = hdBaseUV(h.id, tri.hitUV, h.mc);
+        hdTangentFrame(tri.n, tri.p0, tri.p1, tri.p2, tri.uv0, tri.uv1, tri.uv2, h.T, h.B);
         const vec2 texSz = vec2(textureSize(materialTex[nonuniformEXT(h.id)], 0));
         // DOOM-0598: sized from the albedo map, else the normal map; the hdLod = 0 above
         // keeps a hit with neither from reading the previous hit's level.
@@ -1219,39 +1239,39 @@ PrimaryHit primaryHitSurface(Verts vb, uint i0, bool isSprite, vec2 hitUV, vec3 
             // The world's rate blurred the barrel's bands away.
             // DOOM-0553: the coarser of the two axes, as a mip level is isotropic; a "0.25x0.5"
             // row scales them apart. The finer axis is the anisotropic filter's (hdGx/hdGy).
-            const float w     = tHit * hdPixelAngle;
+            const float w     = tri.tHit * hdPixelAngle;
             vec2        k     = vec2(h.mc.uvScale / texSz.x, h.mc.uvScaleV / texSz.y);
             const vec2  lodSz = vec2(textureSize(hdTex[nonuniformEXT(lodMap)], 0));
             float       fw    = w * max(k.x * lodSz.x, k.y * lodSz.y);
-            if (isSprite && (h.flags & FLAG_MODEL) != 0) {
-                const vec2 d1 = uv1 - uv0, d2 = uv2 - uv0;
+            if (tri.isSprite && (h.flags & FLAG_MODEL) != 0) {
+                const vec2 d1 = tri.uv1 - tri.uv0, d2 = tri.uv2 - tri.uv0;
                 k  = vec2(sqrt(abs(d1.x * d2.y - d1.y * d2.x) * k.x * k.y
-                               / max(length(cross(p1 - p0, p2 - p0)), 1e-8)));
+                               / max(length(cross(tri.p1 - tri.p0, tri.p2 - tri.p0)), 1e-8)));
                 fw = w * k.x * lodSz.x;
             }
             hdLod    = log2(max(fw, 1.0));
-            hdTexLod = log2(max(fw / sqrt(max(abs(dot(dir, n)), 0.2)), 1.0));
+            hdTexLod = log2(max(fw / sqrt(max(abs(dot(ray.dir, tri.n)), 0.2)), 1.0));
             // DOOM-0600: the footprint's axes in base-UV units. The long axis's 1/|cos| is
             // capped at 64; past the sampler's 16x the hardware widens the level itself.
-            vec3        ax = dir - n * dot(dir, n);
+            vec3        ax = ray.dir - tri.n * dot(ray.dir, tri.n);
             ax = dot(ax, ax) > 1e-8 ? normalize(ax) : h.T;   // head-on: any surface axis
-            const vec3  ay = cross(n, ax);
-            hdGx = vec2(dot(ax, h.T), dot(ax, h.B)) * k * (w / max(abs(dot(dir, n)), 1.0 / 64.0));
+            const vec3  ay = cross(tri.n, ax);
+            hdGx = vec2(dot(ax, h.T), dot(ax, h.B)) * k * (w / max(abs(dot(ray.dir, tri.n)), 1.0 / 64.0));
             hdGy = vec2(dot(ay, h.T), dot(ay, h.B)) * k * w;
         }
         // DOOM-0181 L3: march POM in the de-tiled coordinate so relief registers with the
         // de-tiled albedo/normal/AO (§4.4); else the plain-space POM march.
         h.sUV = detileFor(h.mc)
-              ? detilePOM(h.mc, baseUV, h.T, h.B, n, dir, h.dG, texSz)
-              : hdParallaxUV(h.mc, baseUV, h.T, h.B, n, dir, texSz);
+              ? detilePOM(h.mc, baseUV, h.T, h.B, tri.n, ray.dir, h.dG, texSz)
+              : hdParallaxUV(h.mc, baseUV, h.T, h.B, tri.n, ray.dir, texSz);
     } else if (h.mc.usePBR == 0u && surfHas(h.id)) {
         // DOOM-0273: no HD maps, so the derived map. sUV is in 0..1 tile space here, and
         // the paletted colour below is read at the same marched UV, so colour and relief
         // stay aligned (INV-4). An HD material never comes here (INV-6).
         h.surf = true;
-        hdTangentFrame(n, p0, p1, p2, uv0, uv1, uv2, h.T, h.B);
-        vec3 vT = normalize(vec3(dot(-dir, h.T), dot(-dir, h.B), dot(-dir, n)));
-        h.sUV = surfParallaxUV(h.id, hitUV / surfTexSize(h.id), vT);
+        hdTangentFrame(tri.n, tri.p0, tri.p1, tri.p2, tri.uv0, tri.uv1, tri.uv2, h.T, h.B);
+        vec3 vT = normalize(vec3(dot(-ray.dir, h.T), dot(-ray.dir, h.B), dot(-ray.dir, tri.n)));
+        h.sUV = surfParallaxUV(h.id, tri.hitUV / surfTexSize(h.id), vT);
     }
     // DOOM-0181 L1: de-tile the albedo when the dial is on and this is an HD albedo map;
     // else the unchanged hdAlbedo path (paletted / no-albedo hits stay byte-identical).
@@ -1262,7 +1282,7 @@ PrimaryHit primaryHitSurface(Verts vb, uint i0, bool isSprite, vec2 hitUV, vec3 
     } else if (h.mc.usePBR == 0u && h.surf) {
         h.albedo = decodeAlbedo(h.id, h.sUV * surfTexSize(h.id));   // texels at the marched UV
     } else {
-        h.albedo = hdAlbedo(h.mc, h.id, hitUV, h.sUV);   // HD if usePBR, else paletted
+        h.albedo = hdAlbedo(h.mc, h.id, tri.hitUV, h.sUV);   // HD if usePBR, else paletted
     }
     hdFine(false);
     // DOOM-0619: rising bubbles in a marked model's liquid. The glow map only says where the
@@ -1300,12 +1320,12 @@ PrimaryHit primaryHitSurface(Verts vb, uint i0, bool isSprite, vec2 hitUV, vec3 
     // DOOM-0179/0181 grime + filth (all world surfaces; misc5.w toggle), applied to the
     // albedo itself, so mode 6's stored galbedo carries the mottle. n is geometric here.
     h.gooWet = 0.0;
-    if (!isSprite && filthOn()) h.albedo = applyGrime(h.albedo, h.hitP, n, h.ao, h.mc.flags, h.gooWet);
+    if (!tri.isSprite && filthOn()) h.albedo = applyGrime(h.albedo, h.hitP, tri.n, h.ao, h.mc.flags, h.gooWet);
     // DOOM-0084: world surfaces self-emit as before; a sprite self-emits only
     // if it's a fullbright light Thing (lamp/torch/barrel), so ammo pickups and
     // monsters don't glow. The per-texel value mask then keeps the glow on the
     // bright pixels (lamp top, not the dark stand).
-    h.addEmis = !noSurfaceGlow() && (isSprite ? ((h.flags & FLAG_EMISSIVE) != 0) : true);
+    h.addEmis = !noSurfaceGlow() && (tri.isSprite ? ((h.flags & FLAG_EMISSIVE) != 0) : true);
     return h;
 }
 
@@ -1440,25 +1460,87 @@ SpecIn primarySpecIn(PrimaryHit h, vec3 dir, vec3 n)
     return SpecIn(-dir, rough, setting, h.mc.flags, specF0(h.albedo, metal), 1.0 - metal);
 }
 
+// The frame's lights, for shadeSurface.
+SceneLights frameLights()
+{
+    SceneLights sc;
+    sc.emitCount = pc.misc2.x; sc.omniStart = pc.misc4.y;
+    sc.emit = pc.emit; sc.matEmis = pc.matEmis;
+    sc.numSectors = pc.misc4.z; sc.emitSec = pc.emitSec; sc.reject = pc.reject;
+    sc.nee = NeeLists(seep.neeAddr);
+    return sc;
+}
+
+// A primary hit as shadeSurface takes it, with the albedo its matte light is scaled by.
+SurfaceHit primarySurfaceHit(PrimaryHit h, PrimaryLight s, SpecIn sp, vec3 albedo)
+{
+    SurfaceHit sh;
+    sh.hitP = s.shadeP; sh.n = s.shadeN; sh.albedo = albedo; sh.id = h.id;
+    sh.emisMask = 1.0;   // unused: both callers pass addEmission false
+    sh.hitSec = s.hitSec;
+    sh.neeCell = neeCellAt(s.shadeP);
+    sh.v = sp.v; sh.rough = sp.rough; sh.f0 = sp.f0;
+    sh.specSet = sp.setting; sh.ctrlFlags = sp.ctrlFlags;
+    return sh;
+}
+
+// Mode 4's primary hit: the display path. Returns the tonemapped pixel.
+// NEE direct lighting (build step 3c): decode the surface albedo into linear space, then
+// shade it (power-importance NEE direct light, hard shadows) via the shared shadeSurface()
+// — the SAME math the GI bake runs at each probe-ray hit. The surface and lighting inputs
+// are shared with mode 6 (DOOM-0439, above).
+vec3 shadeDisplay(TriangleHit tri, ViewRay ray, uvec2 px, uint imgW)
+{
+    PrimaryHit h = primaryHitSurface(tri, ray);
+    h.albedo *= ray.spectreTint;   // DOOM-0508
+    uint seed = px.x + px.y * imgW + 1u;
+    PrimaryLight s = primaryHitLighting(h, tri.isSprite, tri.prim, tri.n);
+    SpecIn sp = primarySpecIn(h, ray.dir, tri.n);
+    vec3 spec;
+    // No emission here: it is added below, from the undimmed albedo.
+    vec3 L = shadeSurface(primarySurfaceHit(h, s, sp, h.albedo * sp.diffW), frameLights(),
+                          NEE_SAMPLES, false, spec, seed);
+    L = primaryHitAddTerms(L, h, s, tri.n, tri.vb.v[tri.i0 + VERT_LIGHT], h.albedo, sp, true, spec);   // display: keeps albedo
+    L += spec;   // DOOM-0103: not multiplied by albedo, as the composite adds hspec
+    // The glow shows the undimmed albedo, as mode 6's composite does: diffW dims
+    // only the matte light (DOOM-0439, DOOM-0517).
+    if (h.addEmis)
+        L += shownEmission(vec3(pc.matEmis.m[h.id * 3u + 0u], pc.matEmis.m[h.id * 3u + 1u],
+                                pc.matEmis.m[h.id * 3u + 2u]), h.albedo, h.emisW);
+
+    // DOOM-0042 (Task 13): HD self-radiance on the primary hit. Added after the lit
+    // terms so an emissive panel glows regardless of scene light. vec3(0) for materials
+    // with no emissive map, so ordinary walls are unchanged.
+    // DOOM-0642: the sky-only base shows no surface glow, this one included.
+    if (!noSurfaceGlow()) L += hdEmissive(h.mc, h.id, h.sUV) * kEmissiveScale;
+
+    if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
+    if (pc.misc6.z != 0u) {                  // rb_fog strength; 0 = skip entirely (INV-8)
+        FogHit fh = FogHit(h.hitP, tri.n, uint(h.flags), h.mc.flags);
+        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, fh);
+        L = L * fog.a + fog.rgb;             // linear radiance, before tonemap (§4.6)
+    }
+    return toneExposeEncode(L, EXPOSURE_EV);
+}
+
 // Mode 5's primary hit: verify accumulate (build step 4d, INV-6). Integrate DIRECT-ONLY
 // radiance (no self-emission, no GI) with the estimator in misc3.z, summing spp samples
 // into the float accum image. The host drives many dispatches with advancing seed bases
 // to converge each estimator, then compares power-NEE vs brute-force for the rel-MSE bar.
 // Writes ONLY the accum image (rgb = radiance sum, a = sample count); no display output.
-void verifyAccumulate(rayQueryEXT rq, Verts vb, uint i0, bool isSprite, vec2 hitUV, vec3 n,
-                      vec3 origin, vec3 dir, uvec2 px)
+void verifyAccumulate(TriangleHit tri, ViewRay ray, uvec2 px)
 {
-    int   texnum = floatBitsToInt(vb.v[i0 + VERT_TEX]);
-    int   flags  = floatBitsToInt(vb.v[i0 + VERT_FLAGS]);
-    uint  id     = MATERIAL_ID(texnum, flags, isSprite, pc.misc4.x, pc.misc.w);
+    int   texnum = floatBitsToInt(tri.vb.v[tri.i0 + VERT_TEX]);
+    int   flags  = floatBitsToInt(tri.vb.v[tri.i0 + VERT_FLAGS]);
+    uint  id     = MATERIAL_ID(texnum, flags, tri.isSprite, pc.misc4.x, pc.misc.w);
+    vec3  n      = tri.n;
     // Verify integrates DIRECT radiance with the geometric normal (an INV-6 math
     // self-test, not the HD look): base-UV albedo, no POM / normal / AO. Base UV is
     // computed only for an HD hit; a paletted hit samples raw hitUV (no extra work).
-    MatCtrl mc  = hitCtrl(id, isSprite, flags);
-    vec2    sUV = (mc.usePBR != 0u) ? hdBaseUV(id, hitUV, mc) : hitUV;
-    vec3    albedo = hdAlbedo(mc, id, hitUV, sUV);   // HD if usePBR, else paletted
-    float tHit   = rayQueryGetIntersectionTEXT(rq, true);
-    vec3  hitP   = origin + dir * tHit;
+    MatCtrl mc  = hitCtrl(id, tri.isSprite, flags);
+    vec2    sUV = (mc.usePBR != 0u) ? hdBaseUV(id, tri.hitUV, mc) : tri.hitUV;
+    vec3    albedo = hdAlbedo(mc, id, tri.hitUV, sUV);   // HD if usePBR, else paletted
+    vec3  hitP   = ray.origin + ray.dir * tri.tHit;
 
     uint  spp = pc.misc3.y;
     vec3  sum = vec3(0.0);
@@ -1470,10 +1552,10 @@ void verifyAccumulate(rayQueryEXT rq, Verts vb, uint i0, bool isSprite, vec2 hit
         if (pc.misc3.z == 0u)
             sum += directNEEVerify(hitP, n, albedo, pc.misc2.x, pc.misc4.y, pc.emit,
                                    NeeLists(seep.neeAddr), neeCellAt(hitP),
-                                   -dir, kSpecRoughMin, vec3(kSpecF0), 1u, mc.flags, seed);
+                                   -ray.dir, kSpecRoughMin, vec3(kSpecF0), 1u, mc.flags, seed);
         else if (pc.misc3.z == 1u)
             sum += directAllLights(hitP, n, albedo, pc.misc2.x, pc.misc4.y, pc.emit,
-                                   -dir, kSpecRoughMin, vec3(kSpecF0), 1u, mc.flags, seed);
+                                   -ray.dir, kSpecRoughMin, vec3(kSpecF0), 1u, mc.flags, seed);
         else
         {
             // White-furnace math check: one cosine bounce into a constant
@@ -1500,14 +1582,11 @@ void verifyAccumulate(rayQueryEXT rq, Verts vb, uint i0, bool isSprite, vec2 hit
 // the composite). Writes the SVGF G-buffer instead of a display pixel.
 // HD emissive is NOT added here; the composite keeps DOOM's per-material
 // fullbright emission (see hdEmissive).
-void shadeFeed(rayQueryEXT rq, Verts vb, uint i0, int prim, bool isSprite, vec2 hitUV, vec3 n,
-               vec3 p0, vec3 p1, vec3 p2, vec2 uv0, vec2 uv1, vec2 uv2,
-               vec3 origin, vec3 dir, vec3 eye, float spectreTint, float spectreT, uvec2 px)
+void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
 {
-    PrimaryHit h = primaryHitSurface(vb, i0, isSprite, hitUV, n, p0, p1, p2,
-                                     uv0, uv1, uv2, origin, dir,
-                                     rayQueryGetIntersectionTEXT(rq, true));
-    h.albedo *= spectreTint;   // DOOM-0508
+    const vec3 n = tri.n;
+    PrimaryHit h = primaryHitSurface(tri, ray);
+    h.albedo *= ray.spectreTint;   // DOOM-0508
 
     // build step 6c (half-resolution lighting): the G-buffer (position /
     // normal / albedo) is written at FULL resolution for EVERY pixel — it
@@ -1543,7 +1622,7 @@ void shadeFeed(rayQueryEXT rq, Verts vb, uint i0, int prim, bool isSprite, vec2 
         // the grid pixel marches this block's fog texel
     } else if (pc.misc6.z != 0u) {
         FogHit fh = FogHit(h.hitP, n, uint(h.flags), h.mc.flags);
-        vec4 fog = marchFog(eye, dir, h.tHit + spectreT, fh);
+        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, fh);
         imageStore(fogImg, ivec2(px) / 2, fog);
     } else {
         imageStore(fogImg, ivec2(px) / 2, vec4(0.0, 0.0, 0.0, 1.0));
@@ -1562,7 +1641,7 @@ void shadeFeed(rayQueryEXT rq, Verts vb, uint i0, int prim, bool isSprite, vec2 
     // (gnorm.xyz) stays GEOMETRIC (the SVGF edge-stopping wants low-frequency normals, not
     // the high-frequency map detail, or it treats bumps as edges and under-denoises),
     // and gpos stored the TRUE hitP, so only the shadow rays use the lifted point.
-    SpecIn sp = primarySpecIn(h, dir, n);
+    SpecIn sp = primarySpecIn(h, ray.dir, n);
     // With the lobe off there is no highlight to trace, so the other three
     // pixels skip NEE as they did before DOOM-0597. DOOM-0678: and the shading
     // normal too: gnorm.w stores no tilt, which only the highlight's filter reads.
@@ -1572,7 +1651,7 @@ void shadeFeed(rayQueryEXT rq, Verts vb, uint i0, int prim, bool isSprite, vec2 
         imageStore(gspec,  ivec2(px), vec4(vec3(0.0), sp.rough));
         return;
     }
-    PrimaryLight s = primaryHitLighting(h, isSprite, prim, n);
+    PrimaryLight s = primaryHitLighting(h, tri.isSprite, tri.prim, n);
     {   // DOOM-0603: gnorm.xyz stays geometric; gnorm.w carries the shading normal's
         // tilt in n's tangent plane, 5 bits a component (exact in fp16), plus 1 so
         // 0 means "no tilt stored". Only the specular filter's bump stop reads it.
@@ -1583,14 +1662,11 @@ void shadeFeed(rayQueryEXT rq, Verts vb, uint i0, int prim, bool isSprite, vec2 
         imageStore(gnorm[par], ivec2(px), vec4(n, qd.x * 32.0 + qd.y + 1.0));
     }
     vec3 spec;
-    vec3 illum = shadeSurface(s.shadeP, s.shadeN, vec3(sp.diffW), h.id, pc.misc2.x, pc.misc4.y,
-                              pc.emit, pc.matEmis, NEE_SAMPLES, false,
-                              1.0,   // addEmission is false here: the composite
-                                     // re-adds emission from galbedo.a instead
-                              s.hitSec, pc.misc4.z, pc.emitSec, pc.reject,
-                              NeeLists(seep.neeAddr), neeCellAt(s.shadeP), sp.v, sp.rough, sp.f0, sp.setting, sp.ctrlFlags, spec, seed);
+    // No emission here: the composite re-adds it from galbedo.a.
+    vec3 illum = shadeSurface(primarySurfaceHit(h, s, sp, vec3(sp.diffW)), frameLights(),
+                              NEE_SAMPLES, false, spec, seed);
     // Demodulated: the composite re-applies albedo, so modAlbedo is vec3(1.0).
-    illum = primaryHitAddTerms(illum, h, s, n, vb.v[i0 + VERT_LIGHT], vec3(1.0), sp, gridPx, spec);
+    illum = primaryHitAddTerms(illum, h, s, n, tri.vb.v[tri.i0 + VERT_LIGHT], vec3(1.0), sp, gridPx, spec);
 
     if (any(isnan(illum)) || any(isinf(illum))) illum = vec3(0.0);
     imageStore(gillum, ivec2(px), vec4(illum, gridPx ? 1.0 : 0.0));
@@ -1598,6 +1674,48 @@ void shadeFeed(rayQueryEXT rq, Verts vb, uint i0, int prim, bool isSprite, vec2 
     // carries the lobe's roughness, which sets how long its history may run.
     if (any(isnan(spec)) || any(isinf(spec))) spec = vec3(0.0);
     imageStore(gspec, ivec2(px), vec4(spec, sp.rough));
+}
+
+// Mode 6's sky pixel. matId < 0 flags it; the stored sky colour passes through the
+// denoiser and the composite emits it raw (no tonemap).
+void feedSky(ViewRay ray, uvec2 px, uint imgW, uint imgH)
+{
+    uint par = pc.misc3.w;
+    imageStore(gpos[par],  ivec2(px), vec4(0.0, 0.0, 0.0, -1.0));
+    imageStore(gnorm[par], ivec2(px), vec4(0.0, 0.0, 1.0, 0.0));
+    imageStore(galbedo,    ivec2(px), vec4(0.0));
+    imageStore(gillum,     ivec2(px), vec4(skyPanorama(px, imgW, imgH) * ray.spectreTint, 0.0));
+    // The sky's fog, half-res: one write per 2x2 grid block (mirrors the surface
+    // path's even/even gate above); svgf_composite.comp has no pt_common consts, so
+    // the value must be computed here. svgf_composite.comp's sky branch folds it
+    // through fetchFog with no further wiring.
+    if (pc.misc6.z != 0u && ((px.x | px.y) & 1u) == 0u) {
+        float trans     = skyFogTransmittance(ray.eye, ray.dir);
+        // skyFogGain: the in-scatter gain open-sky air gets in the world march, so
+        // the sky and the walls in front of it haze at one brightness (INV-10).
+        vec3  inscatter = skyFogInscatter(ray.dir, trans);
+        imageStore(fogImg, ivec2(px) / 2, vec4(inscatter, trans));
+    }
+}
+
+// Mode 4's sky pixel.
+vec3 displaySky(ViewRay ray, uvec2 px, uint imgW, uint imgH)
+{
+    vec3 colour = skyPanorama(px, imgW, imgH) * ray.spectreTint;
+    // The same sky fog as mode 6's, full-res here (no half-res grid to gate on).
+    if (pc.misc6.z != 0u) {
+        float trans    = skyFogTransmittance(ray.eye, ray.dir);
+        // COLOUR SPACE (Q24b): skyPanorama returns a DISPLAY-encoded colour, but the
+        // in-scatter is LINEAR radiance -- the same units the world march works in.
+        // Adding them directly put the identical fog colour on screen ~2.5x darker on
+        // the sky than on a wall (0.19 vs 0.48 at High), which is why the mountains
+        // read as clearer than the walls in front of them. Decode, fold in linear like
+        // the world does, then tone-encode -- so the seam matches by construction.
+        vec3 skyLin = vec3(srgbToLinear(colour.r), srgbToLinear(colour.g),
+                           srgbToLinear(colour.b));
+        colour = toneExposeEncode(skyLin * trans + skyFogInscatter(ray.dir, trans), EXPOSURE_EV);
+    }
+    return colour;
 }
 
 void main()
@@ -1662,6 +1780,8 @@ void main()
     const bool isSky = committed
                        && rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true) == 2;
 
+    const ViewRay ray = ViewRay(origin, dir, eye, spectreTint, spectreT);
+
     vec3 colour;
     if (committed && !isSky)
     {
@@ -1708,6 +1828,9 @@ void main()
         vec3 p1 = vertPos(vb, i0, 1u);
         vec3 p2 = vertPos(vb, i0, 2u);
 
+        TriangleHit tri = TriangleHit(vb, i0, prim, isSprite, hitUV, n, p0, p1, p2, uv0, uv1, uv2,
+                                      rayQueryGetIntersectionTEXT(rq, true));
+
         if (mode == 2u)
         {
             // White furnace: one cosine-weighted bounce, constant env L = 1,
@@ -1739,55 +1862,16 @@ void main()
         }
         else if (mode == 4u)
         {
-            // NEE direct lighting (build step 3c): the display path. Decode the surface
-            // albedo into linear space, then shade it (self-emission + power-importance NEE
-            // direct, hard shadows) via the shared shadeSurface() — the SAME math the GI
-            // bake runs at each probe-ray hit. The surface and lighting inputs are shared
-            // with mode 6 (DOOM-0439, above main).
-            PrimaryHit h = primaryHitSurface(vb, i0, isSprite, hitUV, n, p0, p1, p2,
-                                             uv0, uv1, uv2, origin, dir,
-                                             rayQueryGetIntersectionTEXT(rq, true));
-            h.albedo *= spectreTint;   // DOOM-0508
-            uint seed = px.x + px.y * imgW + 1u;
-            PrimaryLight s = primaryHitLighting(h, isSprite, prim, n);
-            SpecIn sp = primarySpecIn(h, dir, n);
-            vec3 spec;
-            vec3 L = shadeSurface(s.shadeP, s.shadeN, h.albedo * sp.diffW, h.id, pc.misc2.x, pc.misc4.y,
-                                  pc.emit, pc.matEmis, NEE_SAMPLES, false,
-                                  1.0,   // emission is added below, from the undimmed albedo
-                                  s.hitSec, pc.misc4.z, pc.emitSec, pc.reject,
-                                  NeeLists(seep.neeAddr), neeCellAt(s.shadeP), sp.v, sp.rough, sp.f0, sp.setting, sp.ctrlFlags, spec, seed);
-            L = primaryHitAddTerms(L, h, s, n, vb.v[i0 + VERT_LIGHT], h.albedo, sp, true, spec);   // display: keeps albedo
-            L += spec;   // DOOM-0103: not multiplied by albedo, as the composite adds hspec
-            // The glow shows the undimmed albedo, as mode 6's composite does: diffW dims
-            // only the matte light (DOOM-0439, DOOM-0517).
-            if (h.addEmis)
-                L += shownEmission(vec3(pc.matEmis.m[h.id * 3u + 0u], pc.matEmis.m[h.id * 3u + 1u],
-                                        pc.matEmis.m[h.id * 3u + 2u]), h.albedo, h.emisW);
-
-            // DOOM-0042 (Task 13): HD self-radiance on the primary hit. Added after the lit
-            // terms so an emissive panel glows regardless of scene light. vec3(0) for materials
-            // with no emissive map, so ordinary walls are unchanged.
-            // DOOM-0642: the sky-only base shows no surface glow, this one included.
-            if (!noSurfaceGlow()) L += hdEmissive(h.mc, h.id, h.sUV) * kEmissiveScale;
-
-            if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
-            if (pc.misc6.z != 0u) {                  // rb_fog strength; 0 = skip entirely (INV-8)
-                FogHit fh = FogHit(h.hitP, n, uint(h.flags), h.mc.flags);
-                vec4 fog = marchFog(eye, dir, h.tHit + spectreT, fh);
-                L = L * fog.a + fog.rgb;             // linear radiance, before tonemap (§4.6)
-            }
-            colour = toneExposeEncode(L, EXPOSURE_EV);
+            colour = shadeDisplay(tri, ray, px, imgW);
         }
         else if (mode == 5u)
         {
-            verifyAccumulate(rq, vb, i0, isSprite, hitUV, n, origin, dir, px);
+            verifyAccumulate(tri, ray, px);
             return;                                 // verify writes accum only
         }
         else if (mode == 6u)
         {
-            shadeFeed(rq, vb, i0, prim, isSprite, hitUV, n, p0, p1, p2, uv0, uv1, uv2,
-                      origin, dir, eye, spectreTint, spectreT, px);
+            shadeFeed(tri, ray, px);
             return;                                 // feed writes the G-buffer only
         }
         else
@@ -1806,44 +1890,11 @@ void main()
         if      (mode == 5u) return;
         else if (mode == 6u)
         {
-            // Sky in the denoise feed: matId < 0 flags it; the stored sky colour passes
-            // through the denoiser and the composite emits it raw (no tonemap).
-            uint par = pc.misc3.w;
-            imageStore(gpos[par],  ivec2(px), vec4(0.0, 0.0, 0.0, -1.0));
-            imageStore(gnorm[par], ivec2(px), vec4(0.0, 0.0, 1.0, 0.0));
-            imageStore(galbedo,    ivec2(px), vec4(0.0));
-            imageStore(gillum,     ivec2(px), vec4(skyPanorama(px, imgW, imgH) * spectreTint, 0.0));
-            // The sky's fog, half-res: one write per 2x2 grid block (mirrors the surface
-            // path's even/even gate above); svgf_composite.comp has no pt_common consts, so
-            // the value must be computed here. svgf_composite.comp's sky branch folds it
-            // through fetchFog with no further wiring.
-            if (pc.misc6.z != 0u && ((px.x | px.y) & 1u) == 0u) {
-                float trans     = skyFogTransmittance(eye, dir);
-                // skyFogGain: the in-scatter gain open-sky air gets in the world march, so
-                // the sky and the walls in front of it haze at one brightness (INV-10).
-                vec3  inscatter = skyFogInscatter(dir, trans);
-                imageStore(fogImg, ivec2(px) / 2, vec4(inscatter, trans));
-            }
+            feedSky(ray, px, imgW, imgH);
             return;
         }
         else if (mode == 2u) colour = vec3(1.0);
-        else if (mode == 4u)
-        {
-            colour = skyPanorama(px, imgW, imgH) * spectreTint;
-            // The same sky fog as mode 6's, full-res here (no half-res grid to gate on).
-            if (pc.misc6.z != 0u) {
-                float trans    = skyFogTransmittance(eye, dir);
-                // COLOUR SPACE (Q24b): skyPanorama returns a DISPLAY-encoded colour, but the
-                // in-scatter is LINEAR radiance -- the same units the world march works in.
-                // Adding them directly put the identical fog colour on screen ~2.5x darker on
-                // the sky than on a wall (0.19 vs 0.48 at High), which is why the mountains
-                // read as clearer than the walls in front of them. Decode, fold in linear like
-                // the world does, then tone-encode -- so the seam matches by construction.
-                vec3 skyLin = vec3(srgbToLinear(colour.r), srgbToLinear(colour.g),
-                                   srgbToLinear(colour.b));
-                colour = toneExposeEncode(skyLin * trans + skyFogInscatter(dir, trans), EXPOSURE_EV);
-            }
-        }
+        else if (mode == 4u) colour = displaySky(ray, px, imgW, imgH);
         else                 colour = vec3(0.02, 0.02, 0.05);
     }
 

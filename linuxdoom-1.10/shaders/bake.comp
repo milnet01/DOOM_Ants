@@ -127,12 +127,20 @@ vec3 bakeHitRadiance(rayQueryEXT rq, vec3 P, vec3 wi, vec3 n, uint i0, bool boun
     if (bounce)
         Li = albedo * giIrradianceAt(pc.prevProbes, hitP, n);
     else
-        Li = shadeSurface(hitP, n, albedo, id, pc.misc.z, pc.misc2.x,
-                          pc.emit, pc.matEmis, BAKE_NEE, false,
-                          1.0,   // unused: addEmission is false for the bake
-                          0xFFFFFFFFu, 0u, pc.emitSec, pc.reject,
-                          NeeLists(uvec2(0u)), -1,   // DOOM-0653: the global pick
-                          vec3(0.0), 1.0, vec3(kSpecF0), 0u, 0u, noSpec, seed);
+    {
+        SurfaceHit h;
+        h.hitP = hitP; h.n = n; h.albedo = albedo; h.id = id;
+        h.emisMask = 1.0;   // unused: addEmission is false for the bake
+        h.hitSec = 0xFFFFFFFFu;
+        h.neeCell = -1;     // DOOM-0653: the global pick
+        h.v = vec3(0.0); h.rough = 1.0; h.f0 = vec3(kSpecF0); h.specSet = 0u; h.ctrlFlags = 0u;
+        SceneLights sc;
+        sc.emitCount = pc.misc.z; sc.omniStart = pc.misc2.x;
+        sc.emit = pc.emit; sc.matEmis = pc.matEmis;
+        sc.numSectors = 0u; sc.emitSec = pc.emitSec; sc.reject = pc.reject;
+        sc.nee = NeeLists(uvec2(0u));
+        Li = shadeSurface(h, sc, BAKE_NEE, false, noSpec, seed);
+    }
     return Li;
 }
 

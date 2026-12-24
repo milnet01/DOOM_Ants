@@ -82,8 +82,8 @@ int main()
           "no sky closed form uses the bare kSkyShaftStrength gain");
     {
         size_t n = 0;
-        for (size_t i = pt.find("skyFogInscatter(dir, trans)"); i != std::string::npos;
-             i = pt.find("skyFogInscatter(dir, trans)", i + 1))
+        for (size_t i = pt.find("skyFogInscatter(ray.dir, trans)"); i != std::string::npos;
+             i = pt.find("skyFogInscatter(ray.dir, trans)", i + 1))
             n++;
         check_eq_int((long)n, 2, "both sky closed forms (modes 4 and 6) take skyFogInscatter");
         check(has(body(pt, "skyFogInscatter"), "kFogColor * skyFogGain(dir) * (1.0 - trans)"),
@@ -238,7 +238,7 @@ int main()
           "applyGrime returns a flagged liquid untouched, before any term");
     check(has(set, "kCtrlNoFilth  = 512u"), "hd_set.glsl's kCtrlNoFilth is RB_FLAG_NO_FILTH");
     static_assert(RB_FLAG_NO_FILTH == 512u);
-    check(has(pt, "applyGrime(h.albedo, h.hitP, n, h.ao, h.mc.flags, h.gooWet)"),
+    check(has(pt, "applyGrime(h.albedo, h.hitP, tri.n, h.ao, h.mc.flags, h.gooWet)"),
           "the trace hands applyGrime the material's flags");
     check(has(mf, "ctrl[id].flags : 0u, hdOcc)") && has(body(mf, "hdAndFilthAlbedo"), "hdOcc, ctrlFlags, gooWet)"),
           "the rasterised view hands applyGrime the material's flags");

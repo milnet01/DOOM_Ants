@@ -400,45 +400,63 @@ int main()
         check_eq_int(bad, 0, what);
     }
 
-    // INV-2: the bake passes a zero view direction to every shadeSurface call and never
-    // calls specBrdf itself. Where v sits is read from shadeSurface's own definition.
+    // INV-2: the bake gives every shadeSurface call a zero view direction and never
+    // calls specBrdf itself. shadeSurface reads the view from its SurfaceHit's `v`.
     {
         const std::string ptc = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/pt_common.glsl");
-        const std::string sig = "vec3 shadeSurface(";
-        size_t d = ptc.find(sig);
-        check(d != std::string::npos, "pt_common.glsl defines shadeSurface");
-        // callArgs drops all whitespace, so a parameter is its type and name run together.
-        std::vector<std::string> params;
-        if (d != std::string::npos) params = callArgs(ptc, d + sig.size() - 1);
-        size_t vAt = params.size();
-        for (size_t i = 0; i < params.size(); ++i) if (params[i] == "vec3v") vAt = i;
-        check(vAt < params.size(), "shadeSurface takes a view direction `vec3 v`");
+        // All whitespace dropped, so a field is its type and name run together.
+        auto squash = [](const std::string& s) {
+            std::string out;
+            for (char c : s) if (!std::isspace((unsigned char)c)) out += c;
+            return out;
+        };
+        auto structBody = [&](const char* name) {
+            size_t at = ptc.find(std::string("struct ") + name);
+            size_t end = at == std::string::npos ? at : ptc.find("};", at);
+            return end == std::string::npos ? std::string() : squash(ptc.substr(at, end - at));
+        };
+        const std::string hitT = structBody("SurfaceHit"), lightsT = structBody("SceneLights");
+        check(hitT.find("vec3v;") != std::string::npos,
+              "SurfaceHit carries the view direction `vec3 v`");
         // DOOM-0664: the bake once passed these two swapped, so light Things gave
         // almost no bounce. bake.comp's push constants: misc.z = count, misc2.x = omniStart.
-        size_t countAt = params.size(), omniAt = params.size();
-        for (size_t i = 0; i < params.size(); ++i) {
-            if (params[i] == "uintemitCount") countAt = i;
-            if (params[i] == "uintomniStart") omniAt = i;
-        }
-        check(countAt < params.size() && omniAt < params.size(),
-              "shadeSurface takes `uint emitCount` and `uint omniStart`");
+        check(lightsT.find("uintemitCount;") != std::string::npos &&
+              lightsT.find("uintomniStart;") != std::string::npos,
+              "SceneLights carries `uint emitCount` and `uint omniStart`");
+        check(squash(ptc).find("vec3shadeSurface(SurfaceHith,SceneLightssc,") != std::string::npos,
+              "shadeSurface takes a SurfaceHit and a SceneLights");
 
         const std::string bake = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/bake.comp");
         check(!bake.empty(), "bake.comp is readable");
+        const std::string flat = squash(bake);
+        // Whether every write of var.field before `call` gives it `value`, with at least
+        // one; values are compared as spelled (whitespace aside), not evaluated.
+        auto fieldIs = [&](size_t call, const std::string& var, const char* field, const char* value) {
+            const std::string lhs = var + "." + field + "=";
+            int writes = 0;
+            for (size_t at = flat.find(lhs); at != std::string::npos && at < call;
+                 at = flat.find(lhs, at + 1)) {
+                if (at > 0 && scrape_is_ident(flat[at - 1])) continue;
+                const size_t from = at + lhs.size();
+                if (flat.substr(from, flat.find(';', from) - from) != value) return false;
+                ++writes;
+            }
+            return writes > 0;
+        };
         int n = 0, bad = 0, swapped = 0;
-        // The view argument is compared as spelled (whitespace aside), not by value.
-        for (size_t at = bake.find("shadeSurface("); at != std::string::npos;
-             at = bake.find("shadeSurface(", at + 1)) {
-            auto a = callArgs(bake, at + std::string("shadeSurface").size());
+        for (size_t at = flat.find("shadeSurface("); at != std::string::npos;
+             at = flat.find("shadeSurface(", at + 1)) {
+            auto a = callArgs(flat, at + std::string("shadeSurface").size());
             ++n;
-            if (a.size() != params.size() || vAt >= a.size() || a[vAt] != "vec3(0.0)") ++bad;
-            if (a.size() != params.size() || a[countAt] != "pc.misc.z" || a[omniAt] != "pc.misc2.x")
+            if (a.size() < 2 || !fieldIs(at, a[0], "v", "vec3(0.0)")) ++bad;
+            if (a.size() < 2 || !fieldIs(at, a[1], "emitCount", "pc.misc.z")
+                             || !fieldIs(at, a[1], "omniStart", "pc.misc2.x"))
                 ++swapped;
         }
         std::printf("  [INV-2] bake.comp: %d shadeSurface call(s), %d without a zero view\n", n, bad);
         check(n > 0, "bake.comp calls shadeSurface");
-        check_eq_int(bad, 0, "every bake shadeSurface call passes vec3(0.0) as the view direction");
-        check_eq_int(swapped, 0, "DOOM-0664: every bake shadeSurface call passes "
+        check_eq_int(bad, 0, "every bake shadeSurface call takes vec3(0.0) as the view direction");
+        check_eq_int(swapped, 0, "DOOM-0664: every bake shadeSurface call takes "
                             "emitCount = pc.misc.z and omniStart = pc.misc2.x");
         check(bake.find("specBrdf(") == std::string::npos, "bake.comp never calls specBrdf");
     }
