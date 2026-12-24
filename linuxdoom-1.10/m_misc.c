@@ -618,6 +618,7 @@ void M_LoadDefaults (void)
     // and Upscaler cycle with (v + 1) % n. fpsCorner's 3 is NUM_FPS_CORNERS-1
     // (m_menu_video.c).
     M_ClampSetting (&showMessages, 0, 1);
+    M_ClampSetting (&mouseSensitivity, 0, 9);
     M_ClampSetting (&rb_exposure, RB_EXPOSURE_MIN, RB_EXPOSURE_MAX);
     M_ClampSetting (&rb_sharpness, RB_SHARPNESS_MIN, RB_SHARPNESS_MAX);
     M_ClampSetting (&fpsCorner, 0, 3);

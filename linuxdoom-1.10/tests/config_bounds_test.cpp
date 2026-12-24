@@ -141,6 +141,7 @@ int main()
             { "rb_exposure", "RB_EXPOSURE_MIN,RB_EXPOSURE_MAX" },
             { "rb_sharpness", "RB_SHARPNESS_MIN,RB_SHARPNESS_MAX" },
             { "fpsCorner", "0,3" }, { "rb_upscaler", "0,1" },
+            { "mouseSensitivity", "0,9" },
         };
         for (const auto& w : want)
         {
