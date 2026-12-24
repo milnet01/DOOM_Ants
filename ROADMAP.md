@@ -14984,6 +14984,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   identical on E1M1 and MAP24 in both looks; GPU frame time 3.58 to 2.70
   ms and 3.04 to 2.40 ms in Ultra, 1.98 to 1.42 ms and 2.49 to 1.61 ms
   in Solid. The partial mesh draw is not started.
+  2026-12-24, correction: the note above calls the pictures identical in
+  both looks. That is unproven: -shotverify pins and photographs the
+  traced view, which the pre-pass does not touch. The timings stand;
+  they ran in the raster view. Job d0836 now takes raster pictures with
+  -devshot at ten spots, with a control pair.
   **Layman:** The non-ray-traced view could gain up to about a millisecond and a half per frame on big maps.
   Kind: perf.
   Source: full review 2026-12-17, finding C41 (DOOM-0769).
