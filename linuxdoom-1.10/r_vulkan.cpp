@@ -7942,6 +7942,9 @@ static void SetHdAssetExeDir()
 // One pickup model whose .dmdl loaded; LoadHdMaterials keeps it only if its art survives.
 struct HdLoadedModel { int sprite; int id; rb_model_t model; std::string name; };
 
+// Every models.csv row may load a file, so a runaway list stops here (DOOM-0840).
+static constexpr size_t kMaxHdModels = 1024;
+
 // Step 2b of LoadHdMaterials, DOOM-0539: pickup models. Each models.csv row loads its
 // .dmdl and takes the control row of its sprite's first lump, which is the id its triangles carry. Sprites the WAD lacks
 // are the other game's and are skipped; a bad .dmdl leaves its sprite a billboard (INV-4).
@@ -7974,6 +7977,11 @@ static void LoadHdModelRows(int N, std::vector<rb_matrow_t>& rows, std::vector<i
             const bool ok = df && RB_ModelRead(df, &model);
             if (df) fclose(df);
             if (!ok) { printf("DOOM-0539: %s: refused - %s stays a sprite.\n", file, spr); continue; }
+            if (models.size() >= kMaxHdModels) {
+                printf("DOOM-0840: %s: over %d models - the rest are not loaded.\n", modelCsv, (int)kMaxHdModels);
+                RB_ModelFree(&model);
+                break;
+            }
             if (!isModel[id]) {     // a sprite's later rows are variants on the same maps (DOOM-0641)
                 rb_matrow_t row = {};
                 std::strcpy(row.name, spr);
