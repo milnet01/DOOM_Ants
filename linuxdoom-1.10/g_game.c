@@ -79,6 +79,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "save_signature.h"
 #include "demo_bounds.h"
 #include "weapon_slot.h"
+#include "input_tap.h"
 #include "weapon_wheel.h"	// DOOM-0804: the controller's weapon wheel
 #include "d_items.h"	// weaponinfo: which ammo each weapon uses
 #include "menu_text.h"	// mt_font_ready
@@ -189,6 +190,10 @@ int             turnheld;				// for accelerative turning
  
 boolean		mousearray[4]; 
 boolean*	mousebuttons = &mousearray[1];		// allow [-1]
+
+// DOOM-0835: a press lasts until a tic has seen it (input_tap.h).
+static unsigned char	keytaps[NUMKEYS];
+static unsigned char	mousetaps[3];
 
 // mouse values are used once
 int             mousex;
@@ -468,6 +473,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	cmd->angleturn -= mousex*0x8;
 
     mousex = mousey = 0;
+
+    TapsSeen (gamekeydown, keytaps, NUMKEYS);
+    TapsSeen (mousebuttons, mousetaps, 3);
 	 
     if (forward > MAXPLMOVE) 
 	forward = MAXPLMOVE; 
@@ -571,11 +579,13 @@ void G_DoLoadLevel (void)
     
     // clear cmd building stuff
     memset (gamekeydown, 0, sizeof(gamekeydown)); 
+    memset (keytaps, 0, sizeof(keytaps));
     joyxmove = joyymove = 0; 
     WW_Reset ();	// DOOM-0804: its button must be pressed again in this level
     mousex = mousey = 0; 
     sendpause = sendsave = paused = false; 
     memset (mousearray, 0, sizeof(mousearray));
+    memset (mousetaps, 0, sizeof(mousetaps));
 } 
  
  
@@ -647,35 +657,39 @@ boolean G_Responder (event_t* ev)
 	if (ev->data1 <NUMKEYS) 
 	{
 	    // A held key repeats its press, so only the first one steps the weapon.
-	    if (!gamekeydown[ev->data1] && gamestate == GS_LEVEL && !menuactive)
+	    if ((!gamekeydown[ev->data1] || (keytaps[ev->data1] & TAP_UP))
+		&& gamestate == GS_LEVEL && !menuactive)
 	    {
 		if (CTL_KeyIs (ctl_nextweapon, ev->data1))
 		    weaponcycle++;
 		else if (CTL_KeyIs (ctl_prevweapon, ev->data1))
 		    weaponcycle--;
 	    }
-	    gamekeydown[ev->data1] = true; 
+	    TapSet (&gamekeydown[ev->data1], &keytaps[ev->data1], true);
 	}
 	return true;    // eat key down events 
  
       case ev_keyup: 
 	if (ev->data1 <NUMKEYS) 
-	    gamekeydown[ev->data1] = false; 
+	    TapSet (&gamekeydown[ev->data1], &keytaps[ev->data1], false);
 	return false;   // always let key up events filter down 
 		 
       case ev_mouse: 
 	// While the Controls menu waits for an input, a release counts and nothing else:
 	// the click that chose the row is still down.
-	if (CTL_WaitingFor () >= 0)
 	{
-	    if (!(ev->data1 & 1)) mousebuttons[0] = false;
-	    if (!(ev->data1 & 2)) mousebuttons[1] = false;
-	    if (!(ev->data1 & 4)) mousebuttons[2] = false;
-	    return true;
+	    const boolean	waiting = CTL_WaitingFor () >= 0;
+
+	    for (int i=0 ; i<3 ; i++)
+	    {
+		const boolean	held = (ev->data1 >> i) & 1;
+
+		if (!waiting || !held)
+		    TapSet (&mousebuttons[i], &mousetaps[i], held);
+	    }
+	    if (waiting)
+		return true;
 	}
-	mousebuttons[0] = ev->data1 & 1; 
-	mousebuttons[1] = ev->data1 & 2; 
-	mousebuttons[2] = ev->data1 & 4; 
 	mousex = ev->data2*(mouseSensitivity+5)/10; 
 	mousey = ev->data3*(mouseSensitivity+5)/10; 
 	return true;    // eat events 

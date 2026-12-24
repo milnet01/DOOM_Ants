@@ -789,15 +789,20 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 // The mouse motion of the current I_StartTic drain, not yet posted.
 static int mouse_dx, mouse_dy;
 
-// Post the summed motion as one ev_mouse, with the buttons as they are now.
+// The buttons the events drained so far leave down. SDL_GetMouseState answers for the
+// whole queue, so a click drained in one go would read as never down (DOOM-0835).
+static Uint32 mouse_held;
+
+// Post the summed motion as one ev_mouse, after the drain, when SDL's own answer is right.
 static void I_PostMouseMotion(void)
 {
     event_t event;
 
     if (!mouse_dx && !mouse_dy)
 	return;
+    mouse_held = SDL_GetMouseState(NULL, NULL);
     event.type = ev_mouse;
-    event.data1 = mousebuttons(SDL_GetMouseState(NULL, NULL));
+    event.data1 = mousebuttons(mouse_held);
     // x4 as the X11 layer scaled it; a multiply, because << on the negative
     // half of every motion is undefined in C.
     event.data2 = mouse_dx * 4;
@@ -848,8 +853,12 @@ static void I_GetEvent(SDL_Event* sdlevent)
 
       case SDL_MOUSEBUTTONDOWN:
       case SDL_MOUSEBUTTONUP:
+	if (sdlevent->type == SDL_MOUSEBUTTONDOWN)
+	    mouse_held |= SDL_BUTTON(sdlevent->button.button);
+	else
+	    mouse_held &= ~SDL_BUTTON(sdlevent->button.button);
 	event.type = ev_mouse;
-	event.data1 = mousebuttons(SDL_GetMouseState(NULL, NULL));
+	event.data1 = mousebuttons(mouse_held);
 	event.data2 = event.data3 = 0;
 	D_PostEvent(&event);
 	break;
