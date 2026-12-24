@@ -62,14 +62,14 @@ LIBS=$(SDL_LIBS) $(VULKAN_LIBS) -lm
 
 # Parallel compile, but capped by FREE RAM so the build can never exhaust memory and
 # hang the machine. A heavy C++ TU here peaks ~300 MB; we budget a generous 1 GB/job,
-# so jobs = min(cores, MemAvailable_GB), floor 1. On a roomy box this is all cores; on
-# a tight-RAM box it auto-throttles down instead of OOM-thrashing. Override explicitly
+# so jobs = min(4, cores, MemAvailable_GB), floor 1. The 4 leaves room for whatever else
+# the machine is doing; a tight-RAM box throttles down further. Override explicitly
 # with `make -jN` (or `-j1` for serial). mold threads the LINK step separately (brief,
 # low RAM) — this cap is only about the compile processes, the real memory risk.
 # Safe to parallelise now that the .d files above complete the dependency graph.
 JOBS:=$(shell n=$$(nproc 2>/dev/null || echo 4); \
 	m=$$(awk '/MemAvailable/{print int($$2/1048576)}' /proc/meminfo 2>/dev/null); \
-	[ -z "$$m" ] && m=$$n; j=$$m; [ "$$j" -gt "$$n" ] && j=$$n; [ "$$j" -lt 1 ] && j=1; echo $$j)
+	[ -z "$$m" ] && m=$$n; j=$$m; [ "$$j" -gt "$$n" ] && j=$$n; [ "$$j" -gt 4 ] && j=4; [ "$$j" -lt 1 ] && j=1; echo $$j)
 MAKEFLAGS+=-j$(JOBS)
 
 # Output binary name and any platform-extra link libs. The Windows cross-build
