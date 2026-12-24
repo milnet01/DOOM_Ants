@@ -15813,6 +15813,8 @@ defect visible before a player finds it.
   Decided 2026-12-23 by the session (a technical call): no open-ended fuzzer. Add one test
   that flips bytes of a crafted WAD and of a packet from a fixed seed, under
   the address checker, so it repeats exactly.
+  2026-12-24: fuzz_parsers_test is written, proved against broken guards
+  and merged on b44-merge; make test is owed.
   **Layman:** Automated tests that throw deliberately-broken WADs and packets at the game to prove the new guards hold.
   Kind: test.
   Source: indie-review 2026-07-23 (follow-up to DOOM-0212..0215).
@@ -15870,10 +15872,12 @@ defect visible before a player finds it.
   compile_commands.json` (c692438) supplies them to a sweep.
   Release note (2026-12-22): no CHANGELOG entry; analysis tooling.
 
-- 📋 [DOOM-0249] **Decide a policy for the ~1000 cppcheck style findings on id Software's 1997 tree.**
+- ✅ [DOOM-0249] **Decide a policy for the ~1000 cppcheck style findings on id Software's 1997 tree.**
   The full audit returned 2291 findings; ~1000 are cppcheck style on the original engine (316 staticLinkage, 219 variableScope, 93+68 constPointer, 64 unusedFunction). None were fixed in the debt sweep: mass-editing id's code violates the surgical-edit rule and would bury real signal in churn. Needs a deliberate policy — an .audit_allowlist.json baseline suppressing these rules on the pre-fork files so NEW findings stand out, versus a one-off cleanup sweep. Prefer the baseline.
   Decided 2026-12-23 by the session (a technical call): a baseline, not a clean-up. Suppress
   these style rules on id's original files only, so a new finding stands out.
+  Release note (2026-12-24): no CHANGELOG entry; a developer tool
+  setting only.
   **Layman:** The bug-scanner raises a thousand minor style complaints about the original 1997 code, drowning out real problems.
   Kind: chore.
   Source: debt-sweep-2026-07-26.
