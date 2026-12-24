@@ -539,6 +539,8 @@ static int emit_relief_wall(builder_t* bld, const seg_t* seg, int texnum, int fl
     int              i, n = 0, built;
     const int        verts0 = bld->count, ssid0 = bld->ssidcount;
 
+    // PEG_MID is a sheet with open space on both sides (a grate, a walk-through secret
+    // wall): the depth goes in behind the face, so it would stick out on the far side.
     if (rendermode != RB_RT3D || !relief_count || !relief_moves || pegkind == PEG_MID || vbot <= c.vtop
         || relief_verts > RB_RELIEF_MAX_LEVEL_VERTS)
         return 0;
