@@ -8,6 +8,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **A weapon wheel on the controller's L1 button** (DOOM-0804)
+  Hold L1 and push the right stick towards a weapon, then let go. The
+  wheel has seven places, one for each number key, and shows the ammo
+  you have for each. It works in all three looks, and the button can be
+  changed in the Controls menu.
+
 - **A weapon wheel for the controller** (DOOM-0804)
   Hold the left shoulder button to see your weapons in a ring, with their
   ammo. Point the right stick at one and let go to switch to it. The game
@@ -228,6 +234,55 @@ All notable changes to DOOM_Ants are documented here. The format follows
   before, 0.06 ms after.
 
 ### Fixed
+
+- **A downloaded map or save file can no longer harm your game** (DOOM-0837)
+  A demo inside a map could overwrite one of your saves from the title
+  screen, and a tampered save could crash the game. Quickload after a
+  failed quicksave no longer quits, and a refused save now says so.
+
+- **Very large community maps load and play properly** (DOOM-0838, DOOM-0820)
+  Maps past the 1997 limits could be refused, lose solid walls, have
+  silent doors, or stop the game at start.
+
+- **Doors, lifts and monsters misbehave less often** (DOOM-0843)
+  A crash with arch-viles is gone, a monster no longer respawns inside
+  you on Nightmare, and a busy map no longer uses up a switch without
+  moving anything. Every scrolling wall now scrolls. Recorded demos keep
+  the 1997 rules.
+
+- **A quick click or key tap is never missed** (DOOM-0835)
+  A press and release within one frame used to do nothing.
+
+- **A held mouse button no longer answers the Quit prompt** (DOOM-0822)
+  Menus now act once for each click. The rabbit ending also fills a wide
+  screen, and the frame counter leaves no digits behind in Classic.
+
+- **Net games stay in step when one player records a demo** (DOOM-0834)
+  Player 1's recording now sets the rules for everyone. Another player's
+  -record is refused with a message.
+
+- **Net games shrug off stray packets, and odd start options work** (DOOM-0839)
+  Junk traffic could stall a net game's start. -dup 2 no longer freezes a
+  single-player game, and -turbo followed by another option no longer
+  makes you crawl.
+
+- **Co-op players respawn only where the current map has a start** (DOOM-0802)
+
+- **A damaged settings file no longer hangs the game or loses your settings** (DOOM-0840)
+  Only the bad line is dropped. On Windows, folders with accented letters
+  now work, so Ultra finds its art there.
+
+- **Switching looks no longer loses lights** (DOOM-0842)
+  Going to Classic and back could drop moving lights. A map's bounced
+  light is now always the same, whatever you played before it.
+
+- **A card that cannot run the ray-traced view falls back cleanly** (DOOM-0841)
+  Ultra also starts sooner, as it no longer loads its art twice.
+
+- **The Render Scale row shows the size really drawn** (DOOM-0844)
+
+- **The glow in fog keeps up on a slow machine** (DOOM-0845)
+  It could stop changing while a crusher or lift moved.
 
 - **Cheats with an F in them can be typed, and F works on the map** (DOOM-0803)
   The flashlight key swallowed every F, so IDKFA and IDFA never worked and
