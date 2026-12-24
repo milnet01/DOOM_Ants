@@ -668,6 +668,80 @@ static void check_rounded_widths()
     }
 }
 
+// One emitter record whose first corner is (x, y); a billboard's two halves share it.
+static void push_light(std::vector<float>& rec, float x, float y)
+{
+    float r[NEE_EMIT_STRIDE] = {};
+    r[0] = x; r[1] = y;
+    rec.insert(rec.end(), r, r + NEE_EMIT_STRIDE);
+}
+
+// DOOM-0842: with more sprite lights than room, a frame keeps the nearest and a bake the
+// strongest, whatever order they come in.
+static void check_keep_lights()
+{
+    std::vector<int> keep;
+
+    // 1000 lamps of two halves along x, listed far end first; the eye is at x = 0.
+    std::vector<float> rec, wgt;
+    for (int i = 999; i >= 0; i--)
+        for (int half = 0; half < 2; half++)
+        {
+            push_light(rec, i * 10.0f, 0.0f);
+            wgt.push_back(i == 990 ? 80.0f : 10.0f);   // one strong lamp, far away
+        }
+    const int n = (int)wgt.size();
+
+    nee_keep_nearest(rec.data(), n, 200, 0.0f, 0.0f, keep);
+    float far = 0.0f;
+    for (int k : keep) far = std::max(far, rec[(size_t)k * NEE_EMIT_STRIDE]);
+    check_eq_int((int)keep.size(), 200, "DOOM-0842: the frame fills the room it has");
+    check(far == 990.0f, "DOOM-0842: the frame keeps the nearest lamps, both halves of each");
+    check(std::is_sorted(keep.begin(), keep.end()), "DOOM-0842: the kept lights stay in order");
+
+    nee_keep_nearest(rec.data(), n, n, 0.0f, 0.0f, keep);
+    check_eq_int((int)keep.size(), n, "DOOM-0842: with room for all, all are kept");
+    nee_keep_nearest(rec.data(), n, -5, 0.0f, 0.0f, keep);
+    check(keep.empty(), "DOOM-0842: no room keeps none");
+
+    nee_keep_strongest(rec.data(), wgt.data(), n, 1000, keep);
+    int strong = 0, quarter[4] = {}, halves = 0;
+    for (size_t k = 0; k < keep.size(); k++)
+    {
+        strong += wgt[(size_t)keep[k]] > 50.0f;
+        quarter[keep[k] * 4 / n]++;
+        halves += (keep[k] & 1) == 0 && k + 1 < keep.size() && keep[k + 1] == keep[k] + 1;
+    }
+    check_eq_int(strong, 2, "DOOM-0842: the bake keeps the strong lamp");
+    check_eq_int(halves, 500, "DOOM-0842: the bake keeps lamps whole");
+    check(*std::min_element(quarter, quarter + 4) >= 150,
+          "DOOM-0842: equal lamps are thinned over the whole map, not cut at one end");
+
+    // The same lamps listed the other way round: the bake must choose the same ones.
+    std::vector<float> recB, wgtB;
+    for (int i = n - 1; i >= 0; i--)
+    {
+        push_light(recB, rec[(size_t)i * NEE_EMIT_STRIDE], 0.0f);
+        wgtB.push_back(wgt[(size_t)i]);
+    }
+    std::vector<int> keepB;
+    nee_keep_strongest(recB.data(), wgtB.data(), n, 1000, keepB);
+    std::vector<float> xa, xb;
+    for (int k : keep)  xa.push_back(rec[(size_t)k * NEE_EMIT_STRIDE]);
+    for (int k : keepB) xb.push_back(recB[(size_t)k * NEE_EMIT_STRIDE]);
+    std::sort(xa.begin(), xa.end());
+    std::sort(xb.begin(), xb.end());
+    check(xa == xb, "DOOM-0842: the bake's choice does not depend on the list's order");
+
+    nee_keep_records(wgt, 1, keep);
+    nee_keep_records(rec, NEE_EMIT_STRIDE, keep);
+    bool moved = wgt.size() == keep.size() && rec.size() == keep.size() * NEE_EMIT_STRIDE;
+    std::vector<float> xc;
+    for (size_t k = 0; moved && k < keep.size(); k++) xc.push_back(rec[k * NEE_EMIT_STRIDE]);
+    std::sort(xc.begin(), xc.end());
+    check(moved && xc == xa, "DOOM-0842: the kept records move down together");
+}
+
 int main()
 {
     std::printf("nee_sampling_test (DOOM-0009 step 3c-3): power-importance NEE is unbiased\n");
@@ -723,6 +797,14 @@ int main()
 
     std::printf("- sprite light range (DOOM-0722)\n");
     check_sprite_range();
+
+    std::printf("- which weights make a light (DOOM-0746)\n");
+    check(nee_weight_ok(1e-30f) && nee_weight_ok(1e30f), "DOOM-0746: any positive finite weight is a light");
+    check(!nee_weight_ok(0.0f) && !nee_weight_ok(-1.0f), "DOOM-0746: a zero or negative weight is not");
+    check(!nee_weight_ok(INFINITY) && !nee_weight_ok(NAN), "DOOM-0746: a non-finite weight is not");
+
+    std::printf("- sprite lights past the limit (DOOM-0842)\n");
+    check_keep_lights();
 
     std::printf("- per-cell mixture pick (DOOM-0653)\n");
     check_mixture();

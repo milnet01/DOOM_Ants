@@ -39,9 +39,10 @@ OPTFLAGS=-O2 -fno-strict-aliasing -fno-strict-overflow -flto=auto
 # DOOM-0452: the language standards and defines are named so that
 # packaging/windows-smoke.sh reads them (`make print-CSTD`) instead of keeping a
 # copy -- its copy had drifted to -std=gnu++20 without -Wall.
-# -std=gnu11: this is 1997 C89. gnu11 keeps the K&R idioms it relies on
-# (empty () = unspecified args for the action-function table in info.c)
-# that C23 — gcc's current default — would reject.
+# -std=gnu11: this is 1997 C89, and C23 — gcc's current default — rejects two things in
+# it: doomtype.h's `false` and `true` enum constants, which are keywords there, so every
+# file that includes it fails; and the action-function table in info.c, whose empty () then means no
+# arguments rather than unspecified ones.
 CSTD=-std=gnu11
 CXXSTD=-std=c++23
 DEFS=-DNORMALUNIX -DLINUX

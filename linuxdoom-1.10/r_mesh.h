@@ -538,7 +538,8 @@ extern int rb_spritesSpectre;
 // shootable or anything spawned in play. Each writes what RB_BuildSprites gives it, its
 // billboard or its model's lights, and only triangles flagged RB_MESH_EMISSIVE. The GI bake
 // reads them as omni lights, so a billboard's facing does not matter. Returns the vertex
-// count, at most maxverts.
+// count the level needs. One past maxverts means some were left out: call again with that
+// much room.
 int RB_BuildBakeLights(rb_vertex_t* out, int maxverts);
 
 // DOOM-0539: one more model drawn for a sprite; with several, each Thing shows one (DOOM-0641).

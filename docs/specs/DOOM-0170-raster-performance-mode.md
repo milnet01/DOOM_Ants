@@ -299,8 +299,9 @@ shade   += albedo * indirect
   so a normal play frame never triggers a bake. `RunGiBake` is **synchronous/blocking**
   (DOOM-0009 §4.1) — it runs under the level-load screen, not mid-play, so it is
   **excluded from INV-3's steady-state frame-time bar** (rough one-time cost: tens of
-  ms, hidden by the load). A mid-session tier or RT toggle reuses that load-time bake
-  — no re-bake, no hitch — since the probes were baked at load regardless of tier. The
+  ms, hidden by the load). A mid-session RT toggle reuses that load-time bake — no
+  re-bake, no hitch. A tier change with the HD art installed rebuilds the level and bakes
+  again: Ultra's walls and lamps differ (DOOM-0541, DOOM-0842). The
   per-frame path stays a single probe lookup. On a non-RT GPU there is no bake at all
   (next bullet).
 - **Fallback:** where `g.probeCount == 0` (no bake — non-RT GPU, or empty result),

@@ -133,6 +133,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "render_scale.h"   // DOOM-0596 / DOOM-0622: RsRenderSize, DrsStep
 #include "frame_pace.h"     // DOOM-0277: the traced view's even frame rate
 #include "effects_clock.h"  // EffectsClockWrap: the effects clock's hourly wrap
+#include "fog_bake_timer.h" // DOOM-0845: when the fog-light grid is baked again
 
 // The compiled shaders, embedded as byte arrays (Makefile: GLSL -> SPIR-V -> xxd -i).
 // rb_shaders.cpp #includes the generated headers that define them, so a shader edit
@@ -443,6 +444,7 @@ void BuildFogLightGrid();
 void StartFogLightBake(float dt, bool holdState);
 void DropStaleFogLightBake();
 void ServiceFogLightBake(float dt);
+bool FogLightBakeHeld();
 void CancelFogLightBake();
 void BuildSkyVis();         // DOOM-0651
 
@@ -1171,14 +1173,10 @@ struct VulkanState
     // DOOM-0296: the fog-light grid is baked from live door heights, so a plane that moves
     // invalidates it exactly as it does the clearance above. Armed on the same RB_UPD_MOVED
     // signal, but NOT serviced on the same frame: the bake is 3.6 ms and a 1.83 s door is
-    // ~80 traced frames, so it waits for the planes to stop (kFogLightSettle) and re-bakes
-    // once. `fogLightWait` is the escape hatch for a mover that never stops -- a crusher
-    // reverses at pastdest with no wait state -- and is deliberately NOT reset by re-arming,
-    // because it measures how long the bake has been owed rather than how long since the
-    // last movement. Spec DOOM-0011 4.4's DOOM-0296 amendment; INV-14.
-    bool                  fogLightArmed = false;
-    float                 fogLightStill = 0.0f;   // seconds since a plane last moved
-    float                 fogLightWait  = 0.0f;   // seconds this bake has been owed
+    // ~80 traced frames, so it waits for the planes to stop and re-bakes once, or bakes
+    // anyway for a mover that never stops -- a crusher reverses at pastdest with no wait
+    // state (fog_bake_timer.h). Spec DOOM-0011 4.4's DOOM-0296 amendment; INV-14.
+    FogBakeTimer          fogTimer;
     // DOOM-0011 L3: the per-cell torch list, riding the SEEP GRID's cells (same origin,
     // same cell size, same dims -- so it reuses the seep UBO's transform and adds none of
     // its own). Set 0, binding 6. Baked at level load: which static emitters can actually
@@ -2325,7 +2323,7 @@ void CreateGpuTimerPool()
     }
 }
 
-// glibc only exposes M_PI under -std=gnu*, not strict -std=c++17 (this TU);
+// The Windows cross-compiler hides M_PI under a strict -std=c++ setting, which CXXSTD is;
 // keep our own so the build doesn't depend on feature-test macros.
 constexpr float kPi = 3.14159265358979323846f;
 
@@ -2620,7 +2618,8 @@ void DestroyAccelerationStructures()
 static const VkGeometryFlagsKHR kNonOpaqueGeom = 0;
 
 // DOOM-0084: per-frame budget of emissive-sprite emitter triangles appended to the
-// static set (2 per emissive sprite quad, 1 per model light). Excess (rare) is clamped and logged.
+// static set (2 per emissive sprite quad, 1 per model light). Past it (rare) a frame keeps the
+// nearest and the bake the strongest, and each says so (DOOM-0842).
 static const uint32_t SPR_EMIT_MAX = 2048;
 
 // The vertex buffers RB_BuildSprites fills: ~4096 billboards, 6 verts each, DOOM-0539's
@@ -4360,11 +4359,10 @@ void UploadSeepField(rb_seep_t* f)
     g.clearanceDirty = false;
     // DOOM-0296: a new level's grid is baked outright by BuildFogLightGrid further down the
     // load path, so nothing may be left armed from the previous map. This is the ONLY place
-    // the three are cleared -- the other `g.seepDirty = false` is the mid-play re-flood in
+    // the timer is cleared from outside -- the other `g.seepDirty = false` is the mid-play re-flood in
     // RecordSeepRefresh, which fires on every door and where clearing them would disarm the
     // bake on exactly the event that should arm it.
-    g.fogLightArmed = false;
-    g.fogLightStill = g.fogLightWait = 0.0f;
+    g.fogTimer = FogBakeTimer();
     CancelFogLightBake();                // DOOM-0359: its rows read the field freed below
 
     // Ownership transfer: the previous level's field (and its geometry cache) goes here.
@@ -4441,15 +4439,6 @@ void UploadSeepField(rb_seep_t* f)
 // and "roll in" is what was actually asked for. The inverse works for free: a door
 // that shuts eases the seep back out rather than snapping the room clear.
 static const float kSeepEaseTau = 0.32f;   // seconds; ~95% of the way there in 1 s
-
-// DOOM-0296. Neither is measurable -- what they trade is a wait against a hitch, and no
-// profiler produces that -- so both are play-test dials. kFogLightMaxWait IS argued: a
-// 128-unit door at VDOORSPEED (2 units/tic) takes 64 tics = 1.83 s, so 4.0 s clears any
-// ordinary door and only a travel over ~280 units trips it mid-motion, which self-corrects
-// because the cap path leaves the arm set. kFogLightSettle is a first guess: a few traced
-// frames, long enough that a door's last tic and its stop are not two bakes.
-static const float kFogLightSettle  = 0.15f;   // seconds of stillness before the re-bake
-static const float kFogLightMaxWait = 4.0f;    // ...or bake anyway; a crusher never settles
 
 // Copy `offset` onward in the seep staging buffer into one of the seep-grid images.
 static void RecordSeepStagingCopy(VkCommandBuffer cb, VkImage image, VkDeviceSize offset)
@@ -4640,28 +4629,18 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     // P_CheckSightTrace runs on the render thread between tics -- the same window
     // RB_BuildSeepField uses two blocks up.
     ServiceFogLightBake(dt);                     // DOOM-0359 / DOOM-0806: a sliced bake carries on
-    if (g.fogLightArmed)
+    switch (FogBakeTick(g.fogTimer, dt, FogLightBakeHeld()))
     {
-        g.fogLightStill += dt;
-        g.fogLightWait  += dt;
-        if (g.fogLightStill >= kFogLightSettle)
-        {
-            StartFogLightBake(dt, false);        // planes stopped: the bake that counts
-            g.fogLightArmed = false;
-            g.fogLightStill = g.fogLightWait = 0.0f;
-        }
-        else if (g.fogLightWait >= kFogLightMaxWait)
-        {
-            // A mover that never settles (a crusher reverses at pastdest with no wait
-            // state) would otherwise leave the feature dead on that map. Deliberately
-            // does NOT clear fogLightArmed: on a merely-long travel this records the
-            // half-open state, and leaving the arm set is what lets the settle path
-            // above bake again with the door finished. Clearing it here would make
-            // that half-open answer permanent. The bake holds the map as it is now,
-            // because the mover goes on while its rows are spread over frames (DOOM-0806).
-            StartFogLightBake(dt, true);
-            g.fogLightWait = 0.0f;
-        }
+    case FOG_BAKE_NONE:
+        break;
+    case FOG_BAKE_SETTLED:
+        StartFogLightBake(dt, false);
+        break;
+    case FOG_BAKE_OVERDUE:
+        // The bake holds the map as it is now, because the mover goes on while its rows
+        // are spread over frames (DOOM-0806).
+        StartFogLightBake(dt, true);
+        break;
     }
 
     // Either half moving is enough. The eased half needs a copy every frame until it
@@ -8272,11 +8251,12 @@ static bool LoadHdMaterials(bool usePack)
     int wanted = 0;
     for (int id = 0; id < N; id++) if (table[id].usePBR) wanted++;
     std::vector<int> order(N, -1); int nLoaded = 0;
+    const float ceilingMB = kHdBudgetMB - overlayMB;
     rb_apply_budget(table.data(), N, traffic.data(), estMB.data(), isHero.data(),
-                    kHdBudgetMB - overlayMB, order.data(), &nLoaded);
+                    ceilingMB, order.data(), &nLoaded);
     if (nLoaded < wanted)   // rb_apply_budget flips these to paletted silently (DOOM-0410)
-        printf("DOOM-0042: %d material(s) dropped to paletted (over the %.0f MB budget).\n",
-               wanted - nLoaded, kHdBudgetMB);
+        printf("DOOM-0042: %d material(s) dropped to paletted (over the %.0f MB the overlays "
+               "leave of the %.0f MB budget).\n", wanted - nLoaded, ceilingMB, kHdBudgetMB);
 
     // 6. Decode ONLY what the budget kept, in descending-traffic order, and assign map
     //    slots. Cap the total image count at the bindless-array bound: if a material's
@@ -8551,8 +8531,8 @@ int rb_devshot = 0;
 
 extern "C" void RB_Vulkan_TierChanged(void)
 {
-    // Ultra builds its HD set lazily at the next Present (EnsureHdMaterials), so
-    // entering it needs nothing. Leaving it must not keep the set: pathtrace.comp
+    // Ultra builds its HD set with the level, or at the next Present (EnsureHdMaterials),
+    // so entering it needs nothing here. Leaving it must not keep the set: pathtrace.comp
     // samples it in Solid's traced view too. InitHdDefault rebuilds the default
     // set, and BuildHdSet frees Ultra's first (after a device wait-idle).
     if (g.device == VK_NULL_HANDLE) return;
@@ -8563,9 +8543,10 @@ extern "C" void RB_Vulkan_TierChanged(void)
         g.hdBuilt = g.hdLoaded = false;
     }
     // DOOM-0541: only Ultra's walls have real depth, so the level's mesh differs by tier.
-    // Not cheap: with relief art loaded, every tier change waits for the device to go
-    // idle and rebuilds the whole level (mesh, acceleration structures, bakes).
-    if (g.levelMesh && RB_WallReliefLoaded())
+    // DOOM-0842: with HD art so does the bounce light, which Ultra bakes from its lamp
+    // models. Not cheap: with either, every tier change waits for the device to go idle
+    // and rebuilds the whole level (mesh, acceleration structures, bakes).
+    if (g.levelMesh && (RB_WallReliefLoaded() || RB_Vulkan_HdArtFound()))
         RB_Vulkan_BuildLevel();
 }
 
@@ -8996,11 +8977,18 @@ static bool AppendSpriteEmitter(const rb_vertex_t* tri, std::vector<float>& emit
     const float lr = le[0] * gain, lg = le[1] * gain, lb = le[2] * gain;
     const float area = TriArea(&tri[0].x, &tri[1].x, &tri[2].x);
     const float w    = emis::luminance(lr, lg, lb) * area;
-    if (!(w > 0.0f) || !std::isfinite(w))
-        return false;                            // DOOM-0407: pdf 0 -> Inf in the shader; DOOM-0547: Inf weight
+    if (!nee_weight_ok(w))
+        return false;
     PushEmitter(emit, tri, lr, lg, lb);
     wgt.push_back(w);
     return true;
+}
+
+// How many sprite lights the emitter buffer holds after the static set. SPR_EMIT_MAX at
+// level load, and fewer once a switch has grown the static set.
+static int SpriteEmitRoom()
+{
+    return (int)g.emitCap - (int)g.staticWgt.size();
 }
 
 // DOOM-0084: each frame, scan this frame's world-sprite billboards (already
@@ -9058,6 +9046,20 @@ void BuildDynamicEmitters(bool gpuCopy = true)
         litSprites++;
         maxLe = std::max(maxLe, emis::value(le[0], le[1], le[2]));
     }
+    // DOOM-0842: more lights than room, so keep the nearest. Only such a frame pays for the
+    // choice. The merge would cut the list's end, whichever rooms that is.
+    static std::vector<int> keep;
+    const uint32_t dropped = (uint32_t)std::max(0, (int)litSprites - std::max(0, SpriteEmitRoom()));
+    if (dropped)
+    {
+        nee_keep_nearest(emit.data(), (int)litSprites, SpriteEmitRoom(),
+                         g.lastView.x, g.lastView.y, keep);
+        nee_keep_records(emit, NEE_EMIT_STRIDE, keep);
+        nee_keep_records(wgt, 1, keep);
+        nee_keep_records(dynReach, 1, keep);
+        if (gpuCopy)
+            nee_keep_records(dynSec, 1, keep);
+    }
     FinalizeEmitters(&emit, &wgt, &dynSec, gpuCopy);
     g.frameDynReach.swap(dynReach);
 
@@ -9081,6 +9083,9 @@ void BuildDynamicEmitters(bool gpuCopy = true)
         printf("RB_Vulkan NEE: %u static + %u sprite emitters (sprite maxLe %.2f, "
                "CDF sprite share %.4f%% -> now sampled directly).\n",
                (uint32_t)g.staticWgt.size(), litSprites, maxLe, frac * 100.0);
+        if (dropped)
+            printf("RB_Vulkan NEE: %u of those sprite emitters are past the limit; the nearest "
+                   "are kept.\n", dropped);
         fflush(stdout);
     }
 }
@@ -9095,10 +9100,10 @@ static bool IsLiquidTri(const rb_vertex_t* tri)
 // One level-mesh triangle as a static NEE emitter: its Le, with *w its power weight
 // (luminance(Le) * area), or null when it is no light. kinds has bit 1 for walls and bit 2
 // for flats (the light lab's switches, DOOM-0650); a triangle of a kind switched off, a
-// material outside the table, a material with no Le, or a zero weight is no light.
-// DOOM-0407: a zero-weight record gets pdf 0, and the shader divides by it. nee_build_cdf's
-// uniform fallback fires only when EVERY weight is zero. A zero-area triangle emits
-// nothing, so dropping it is exact (as ClusterStaticFogLights already does).
+// material outside the table, a material with no Le, or a weight nee_weight_ok refuses is no
+// light. nee_build_cdf's uniform fallback fires only when EVERY weight is zero, so a zero
+// one must go here. A zero-area triangle emits nothing, so dropping it is exact (as
+// ClusterStaticFogLights already does).
 // BuildStaticEmitterSet and RetexStaticEmitters both ask here, so a retexture keeps the
 // set a full scan would build. *w is written only once the material gives light, so a
 // caller that presets it can tell a lit triangle of zero area (*w == 0, DOOM-0713's
@@ -9117,7 +9122,7 @@ static const float* StaticTriLe(const rb_vertex_t* tri, int kinds, float* w)
         return nullptr;   // material isn't a light source
     const float area = TriArea(&tri[0].x, &tri[1].x, &tri[2].x);
     *w = emis::luminance(le[0], le[1], le[2]) * area;
-    return (*w > 0.0f) ? le : nullptr;
+    return nee_weight_ok(*w) ? le : nullptr;
 }
 
 // Fill the cached static NEE emitter set (g.staticEmit/g.staticWgt) from a mesh
@@ -10687,6 +10692,12 @@ void DropStaleFogLightBake()
         CancelFogLightBake();
 }
 
+// Whether a bake that holds the map state it began with is still being worked through.
+bool FogLightBakeHeld()
+{
+    return s_fogBake.held;
+}
+
 // Runs a whole bake in one call, at level load.
 void BuildFogLightGrid()
 {
@@ -10727,7 +10738,7 @@ void ServiceFogLightBake(float dt)
 {
     if (!s_fogBake.active)
         return;
-    if (g.fogLightArmed && !s_fogBake.held)
+    if (g.fogTimer.armed && !s_fogBake.held)
     {
         CancelFogLightBake();
         return;
@@ -10873,9 +10884,25 @@ void RunGiBake()
     if (LightKindOn(LAB_LAMPS))
     {
         std::vector<rb_vertex_t> tv((size_t)SPR_EMIT_MAX * 3u);
-        const int nv = RB_BuildBakeLights(tv.data(), (int)tv.size());
+        int nv = RB_BuildBakeLights(tv.data(), (int)tv.size());
+        if (nv > (int)tv.size())
+        {
+            tv.resize((size_t)nv);
+            nv = RB_BuildBakeLights(tv.data(), (int)tv.size());
+        }
         for (int t = 0; t + 2 < nv; t += 3)
             AppendSpriteEmitter(&tv[(size_t)t], thingEmit, thingWgt);
+        // DOOM-0842: a rule with no camera in it, so the same map bakes the same light.
+        const int all = (int)thingWgt.size(), room = SpriteEmitRoom();
+        if (all > room)
+        {
+            std::vector<int> keep;
+            nee_keep_strongest(thingEmit.data(), thingWgt.data(), all, room, keep);
+            nee_keep_records(thingEmit, NEE_EMIT_STRIDE, keep);
+            nee_keep_records(thingWgt, 1, keep);
+            printf("RB_Vulkan: GI bake lights — %d of %d from light Things are past the limit; "
+                   "the strongest are kept.\n", all - (int)keep.size(), all);
+        }
     }
     FinalizeEmitters(&thingEmit, &thingWgt);
     const uint32_t omniStart = std::min((uint32_t)g.staticWgt.size(), g.emitCount);
@@ -11601,8 +11628,8 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     }
 
     // DOOM-0042: a new map uses a different texnum set, so invalidate the HD material
-    // build. EnsureHdMaterials rebuilds it (in Ultra) at the next Present, freeing the
-    // prior set then — so the old set stays valid until replaced (no unbound window).
+    // build. EnsureHdMaterials rebuilds it (in Ultra) before the light bake below, freeing
+    // the prior set then — so the old set stays valid until replaced (no unbound window).
     g.hdBuilt = false;
 
     // The texture atlas is WAD-global; build + upload it on the first level only.
@@ -11745,6 +11772,11 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     // rides that grid and sight-tests from its per-cell floors), which is why it sits
     // here rather than beside either one.
     BuildFogLightGrid();
+
+    // DOOM-0842: the bake below lights the level with its lamps, and in Ultra those are the
+    // models this loads. Left to the first Present, the bake would see the last level's models,
+    // or none on the first level, and the light would depend on what was played before.
+    EnsureHdMaterials();
 
     // Build step 4b-i: place this level's GI probes on their lattice. (The bake that
     // fills them — 4b-ii — runs after this; 4c reads them in the megakernel.)
@@ -13225,10 +13257,7 @@ static void BuildFrameReheight(bool cprof, bool ownTotal)
         // height, not only when openrange crosses zero. Keyed to the flip detector instead,
         // a lift rising in front of a torch would leave the grid lighting air THROUGH it,
         // which is the one error direction this defect otherwise never takes.
-        // Only `fogLightStill` is reset here. `fogLightWait` measures how long the bake has
-        // been owed, so re-arming must not restart it or a crusher would never reach the cap.
-        g.fogLightArmed = true;
-        g.fogLightStill = 0.0f;
+        FogBakeMoved(g.fogTimer);
     }
     // `ownTotal` when this is called on its own from the present path (traced, pre-fence):
     // that time is outside BuildFrameInputs' own span, and leaving it out of the total made
