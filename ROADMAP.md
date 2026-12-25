@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=847 -->
+<!-- ants-roadmap-id-high-water: DOOM=848 -->
 
 # Roadmap
 
@@ -21506,6 +21506,29 @@ against.
   **Layman:** The ray-traced views could run a little faster by not checking shadows from glowing walls and floors that the map says you cannot see from where the light would land.
   Kind: perf.
   Source: ExperiRays H8 result, 2026-12-24; user-request-2026-12-25.
+  Lanes: renderer, shaders.
+
+- 📋 [DOOM-0848] **Measure whether the sprite-light lists make the traced view flicker, and cure it if so.**
+  ExperiRays put DOOM-0722's lists in its copy of our method
+  (results/H1/2026-12-25-ray-and-lamp-lists): the light pass is 25 to 63%
+  faster on eight still views, but noisier. With the ambient floor,
+  flicker rises on seven of eight, by up to 56%. Without it, flicker
+  doubles on doom.wad E1M1's and E1M6's starts, and FLIP is 18 to 19%
+  worse on both E1M6 views.
+  Not measured here: DOOM-0722's own check compared mean brightness, not
+  flicker, and our view adds the bounce light and TAAU.
+  Lead, unproven: the tail draw. It is picked by power, not distance, and
+  where it wins the reservoir its light is multiplied by at least
+  1 / its chance (shadeSurface's wgt), after the FIREFLY_MAX clamp. The
+  single sprite shadow ray is older than the lists, so it alone cannot be
+  the cause.
+  Work: compare flicker with the lists on and off, with and without
+  -sourcedlight, on E1M1 and E1M6. Do it before DOOM-0642 removes the
+  floor. ExperiRays was asked on 2026-12-25 to test cures; read its result
+  first.
+  **Layman:** A recent speed-up for lamps may make the ray-traced views flicker more, mostly in dark rooms; this checks it and fixes it if so.
+  Kind: investigate.
+  Source: ExperiRays H1 result, 2026-12-25.
   Lanes: renderer, shaders.
 
 ## 0.12.0 — Light and materials
