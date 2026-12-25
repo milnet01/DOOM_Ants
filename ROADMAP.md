@@ -27027,6 +27027,12 @@ in CLAUDE.md describes.
   which the weapon skips. Frame time unchanged (Solid, scale 100). Owed:
   the user's look at the B5 and B6 sheets (Scratchpad d0642/b5/sheets,
   d0642/b6/sheets). Next: B7.
+  2026-12-25, read in the code while answering ExperiRays: in the traced
+  view a glowing wall, floor or ceiling takes its light from its texture
+  alone (StaticTriLe), not from the sector's light level. So a flickering
+  or strobing sector flickers there only through the ambient floor, and
+  removing the floor (B7) stops it. Decide before B7 whether such lights
+  should follow their sector's level.
   **Layman:** A room with no lamp, glowing panel, window or sky should be quite dark instead of evenly lit from nowhere.
   Kind: investigate.
   Source: user-request-2026-11-20.
