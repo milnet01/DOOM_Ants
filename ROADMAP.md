@@ -27661,7 +27661,7 @@ in CLAUDE.md describes.
   Source: found during DOOM-0321, 2026-12-25.
   Lanes: renderer, lighting.
 
-- 📋 [DOOM-0851] **Make the flesh floors and walls look like real flesh in Ultra.**
+- 🚧 [DOOM-0851] **Make the flesh floors and walls look like real flesh in Ultra.**
   User, 2026-12-25: "For the fleshy levels, if we can make it look like
   real flesh on Ultra, that will be great", and of the hell levels: "The
   more atmospheric it is, the better."
@@ -27676,6 +27676,15 @@ in CLAUDE.md describes.
   look at those: light glowing softly through thin skin, and a slow pulse.
   Both are effects, so Solid gets them too. The floors must not cast light
   again (DOOM-0850).
+  2026-12-25: the four floors are done (SFLR6_1, SFLR6_4, SFLR7_1,
+  SFLR7_4), built by floors/doom_sflr6.py in the shared Blender Scripts.
+  The user asked for less visible tiling, so one tangle now covers
+  256 x 256 units (uv_scale 0.25) instead of 64 x 64, and the four floors
+  share it, so the guts run on where two of them meet. This gives up the
+  original's exact layout. Wet shine, folds and depth needed no engine
+  change. Cost in E3M1's yard at 4270x2000, render scale 50: 0.44 ms more
+  in the trace pass, 1.05 ms more in the raster scene pass. The user has
+  yet to rule on the look. Left: the walls listed above.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.

@@ -8,6 +8,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Ultra's flesh floors look like real guts** (DOOM-0851)
+  The hell levels' flesh floors are now wet, folded coils with veins, pale
+  spots and dark blood in the gaps. The pattern repeats every 256 units
+  instead of every 64, so it no longer reads as tiles.
+
 - **Chat works with every keyboard layout** (DOOM-0828)
   It types what your keys say, on a French or German keyboard too.
   Accented letters appear as plain ones.
