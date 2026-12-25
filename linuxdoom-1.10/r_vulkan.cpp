@@ -6657,6 +6657,10 @@ using surf::kLiquidFlats;
 static const char* const kGlowLineFlats[] = { "GATE1", "GATE2", "GATE3" };
 static const float kGlowLineLe[3] = { 0.12f, 0.01f, 0.01f };
 
+// DOOM-0850: flesh, not light. A few of their texels are near-white, which is all the
+// derive asks of a flat, and it gave them about 17 times lava's Le.
+static const char* const kUnlitFlats[] = { "SFLR6_1", "SFLR7_1", "SFLR7_4" };
+
 // A flat's unified material id -- numWall + (lump - firstflat), the textured-decode id
 // ordering -- or -1 when this WAD lacks the flat.
 static int FlatMaterialId(const char* name, int numWall, int numFlat)
@@ -6701,8 +6705,8 @@ static void ForceLiquidEmissive(const rb_atlas_t* a, std::vector<float>& out)
 // this decodes the palette once and walks every atlas tile through it. On the way it
 // applies the overrides: walls emit only if on the curated wall-light list (DOOM-0307),
 // scaled by their cast strength (DOOM-0511); then nukage/lava get their forced glow
-// (ForceLiquidEmissive, which also refills g.gooMatIds) and the GATE1-3 teleporter
-// flats theirs (DOOM-0660). The id ordering matches RB_BuildAtlas (walls, then flats,
+// (ForceLiquidEmissive, which also refills g.gooMatIds), the GATE1-3 teleporter
+// flats theirs (DOOM-0660), and the flesh floors none (DOOM-0850). The id ordering matches RB_BuildAtlas (walls, then flats,
 // then sprites), so the shader indexes Le by the same unified id the textured decode uses.
 static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out)
 {
@@ -6757,6 +6761,11 @@ static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out
         const int id = FlatMaterialId(name, a->numwall, a->numflat);
         if (id >= 0 && (size_t)(id * 3 + 2) < out.size())
             for (int c = 0; c < 3; c++) out[(size_t)id * 3 + c] = kGlowLineLe[c];
+    }
+    for (const char* name : kUnlitFlats) {      // DOOM-0850
+        const int id = FlatMaterialId(name, a->numwall, a->numflat);
+        if (id >= 0 && (size_t)(id * 3 + 2) < out.size())
+            for (int c = 0; c < 3; c++) out[(size_t)id * 3 + c] = 0.0f;
     }
 }
 
