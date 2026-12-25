@@ -21526,6 +21526,17 @@ against.
   -sourcedlight, on E1M1 and E1M6. Do it before DOOM-0642 removes the
   floor. ExperiRays was asked on 2026-12-25 to test cures; read its result
   first.
+  2026-12-25: ExperiRays found the cause and a cure in its copy
+  (results/H1/2026-12-25-lamp-list-cures; floor off, three still views).
+  The tail draw causes nearly all of the flicker. NEE_SPR_CUTOFF at 0.0025
+  for 0.01 brings flicker from 37 to 104% above the old method down to 0.5
+  to 33%, and FLIP within 3%, and still saves 38 to 56% of the pass.
+  Try that first. Its lists hold about three times the entries: MAP17's
+  fullest cell held 50 of 64 (bac5159), so count the cut cells there and
+  try NEE_SPR_CELL_LIGHTS at 128, and check the lists fit kSprListWords.
+  A tail per cell was closer still but takes about 16 ms of CPU to build:
+  do not port it as it is. A second ray and a second clamp did not help.
+  Not measured there: the floor on, motion, a big map.
   **Layman:** A recent speed-up for lamps may make the ray-traced views flicker more, mostly in dark rooms; this checks it and fixes it if so.
   Kind: investigate.
   Source: ExperiRays H1 result, 2026-12-25.
