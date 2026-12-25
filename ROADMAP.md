@@ -14928,6 +14928,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   before any build here.
   Waiting-on: user (is a little more shimmer on shiny surfaces worth about a fifth less trace time?,
   2026-12-23). Recommended: look for an answer in ExperiRays first, then judge captures.
+  2026-12-26, ExperiRays' first answer (EXRAY-0368,
+  results/H3/2026-12-26-still-views/ there): 2 samples for 4 off the grid
+  takes 5% to 9% off its H1 pass, equal in all 40 comparisons; 1 for 4 takes
+  8% to 15% off but flickers more on two of ten views. Not enough to decide
+  yet: the lab's WAD surfaces have roughness 1 and flat normals, so no sharp
+  highlight was tested, and these two settings were not run with the camera
+  turning. Asked ExperiRays for shiny surfaces and a turn. If 2 for 4 holds
+  there, captures here and the user's look call come next.
   **Layman:** The ray-traced view could run about a fifth faster by tracing fewer shadow rays for shine on three of every four pixels, but highlights may shimmer more. This is a look decision for you.
   Kind: perf.
   Source: full review 2026-12-17, finding C56 (DOOM-0768).
