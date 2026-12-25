@@ -237,6 +237,14 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Fog no longer whites out rooms with lava or glowing floors** (DOOM-0321)
+  In the ray-traced view the mist over lava could hide the whole room, and
+  monsters in it. You can now see through it, and the mist in the hell
+  levels is red, up to the skyline.
+
+- **Fleshy ground in the hell levels no longer shines like a floodlight** (DOOM-0850)
+  Those levels are darker now, lit by their sky and their real lights.
+
 - **The Linux download runs on older systems** (DOOM-0823)
   It now needs only a system as new as Ubuntu 22.04.
 

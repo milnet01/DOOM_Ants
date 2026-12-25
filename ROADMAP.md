@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=848 -->
+<!-- ants-roadmap-id-high-water: DOOM=850 -->
 
 # Roadmap
 
@@ -22170,6 +22170,8 @@ in CLAUDE.md describes.
   look.
   2026-11-02: DOOM-0536 shipped on the user's look, so the red-sky comments
   (too bright, fog should be thicker) can now be taken up; not started.
+  2026-12-25: DOOM-0321 is fixed, so the hell tint and density look call
+  (Q7/Q20) is no longer blocked.
 
 - 🚧 [DOOM-0042] **Add a second, high-fidelity art set (DOOM 3 / sci-fi-horror look) selectable alongside the classic art.**
   Two art options for the 3D renderer: (1) DOOM's original art converted to 3D (the DOOM-0008 path, already in progress); (2) a replacement HD art set inspired by DOOM 3 and sci-fi horror generally. LEVEL LAYOUT IS UNCHANGED — same map geometry/segs/sectors and UVs; only the textures, flats, sprites and their materials are swapped. Implies a material-source abstraction (a 'theme' the renderer selects) layered on the bindless material pipeline, plus real PBR maps (albedo/normal/roughness/metallic/emissive) for the HD set rather than flat paletted albedo. LICENSING CONSTRAINT: id Software's DOOM 3 assets are proprietary and CANNOT be shipped in this GPL-v2 repo. Sourcing options to decide with the user: freely/CC0-licensed HD texture+sprite packs, community packs with compatible licences, AI-generated art, or an optional separately-distributed asset pack the user supplies locally. Open decision: which sourcing route. Depends on the bindless material seam and the path tracer (DOOM-0009).
@@ -23252,7 +23254,7 @@ in CLAUDE.md describes.
   specs' fixture lines need updating in the same change, or a later session
   will trust a fixture that no longer holds.
 
-- 📋 [DOOM-0321] **Volumetric fog blows out to pure white across long open sight lines, losing its tint entirely.**
+- ✅ [DOOM-0321] **Volumetric fog blows out to pure white across long open sight lines, losing its tint entirely.**
   User play-test 2026-08-04, Ultra + ray tracing on, render_scale 50,
   rt_fog Med, on an open hell landscape: "Something is definitely causing
   the white blown out colour." Their captures show the lower half of the
@@ -23375,6 +23377,17 @@ in CLAUDE.md describes.
   nearly invisible; with fog off it is plain to see. A build from before
   DOOM-0836 looks the same. The lava itself is pale and flat even with
   fog off.
+  User, 2026-12-25: the fog in the hell levels should be reddish. So the
+  fix must keep the red at every dial setting, on open views too.
+  2026-12-25, shipped (1819900). The cause was not the long sight line:
+  with the glowing-surface light removed, all three test views cleared.
+  Each glowing floor was baked as one point lamp whose strength grew with
+  its area; on E3M1 one floor triangle came out about 170 times the map's
+  median light. The light is now spread over its own size, lava lost a
+  gain meant for nukage, and the sky's fog takes the hell tint. DOOM-0850
+  was the other half on E3M1. E1M1's courtyard fog is still a pale grey
+  at Medium: that is the sky's own fog, a brightness choice
+  (kSkyShaftStrength), not this defect.
 
 - ✅ [DOOM-0323] **The armour bonus's pulsing green eyes derive Le=0, so DOOM-0157's faint path never fires for the one sprite it was written for.**
   User 2026-08-04, having identified the pickup as SPR_BON2 from a
@@ -24955,6 +24968,7 @@ in CLAUDE.md describes.
   scene (ground, walls, the skull door, the weapon) takes the sky's
   red, and the scene stays dark, not bright. Same target as the
   earlier red-sky reference: the sky's colour lights the level.
+  User, 2026-12-25: "I want the fog in the hell levels to be redish."
   **Layman:** Fog should take its colour from the sky above it; under a red hell sky it currently shows white.
   Kind: fix.
   Source: user-request-2026-10-26.
@@ -27607,6 +27621,43 @@ in CLAUDE.md describes.
   **Layman:** In the ray-traced view, a little light from one outdoor area can shine over a wall into the next one, which the original game never shows.
   Kind: fix.
   Source: in-session-2026-12-15 (ExperiRays H8 ask B).
+
+- 📋 [DOOM-0849] **Coloured lights and coloured glass light the scene, and the fog, in their own colour.**
+  User, 2026-12-25: "we need to support coloured lights and coloured
+  glass (although I don't think DOOM has any glass windows) which in turn
+  should also affect the colour of the fog."
+  Lights: the fog's light list already holds an RGB colour per light, so
+  first check on a map which light kinds reach it (lit wall panels,
+  liquids, torches, pickups, projectiles) and fill the gaps. Every kind
+  must tint surfaces and air alike. Related: DOOM-0112 (pickups),
+  DOOM-0185 (key doors), DOOM-0102 (projectiles), DOOM-0095 (muzzle
+  flashes), DOOM-0330 (green air over a toxic pool).
+  Glass: nothing models light passing through a coloured surface. First
+  look for see-through textures in the WADs that would count as glass. If
+  there are none, it matters only for added maps: decide then whether to
+  build it. The red of the hell levels' fog is DOOM-0321 and DOOM-0509,
+  not this item.
+  2026-12-25, read in the code: the fog's light list takes walls and
+  flats only (ClusterStaticFogLights reads the static emitters), so
+  torches, lamps and other sprites do not colour the fog today.
+  **Layman:** A green torch, a red lamp or light through coloured glass should tint the walls, the floor and the mist around it.
+  Kind: feature.
+  Source: user-request-2026-12-25.
+  Lanes: renderer, shaders, fog.
+
+- ✅ [DOOM-0850] **The flesh floors SFLR6_1, SFLR7_1 and SFLR7_4 light rooms as if they were lamps.**
+  Flats still take the peak gate that DOOM-0307 replaced for walls: a
+  few near-white texels make the whole floor a light. SFLR6_1 derives Le
+  9.5/3.9/1.7 against lava's forced 0.55/0.19/0.03, on 24 floors in
+  doom.wad and 9 in doom2.wad. On E3M1's opening yard it whites out the
+  fog (DOOM-0321) and floodlights the level. The other flats that pass
+  the gate (FLOOR1_7, TLITE6_*, FLAT22, RROCK02) are real lights.
+  2026-12-25: shipped (188f301). E3M1 is much darker for it, lit by its
+  red sky and real lamps; the user has not yet looked.
+  **Layman:** In some hell levels the fleshy ground shone like a floodlight, about 17 times stronger than lava. It is ordinary ground and should be lit, not glow.
+  Kind: fix.
+  Source: found during DOOM-0321, 2026-12-25.
+  Lanes: renderer, lighting.
 
 ## 0.13.0 — The player's experience
 
