@@ -27685,6 +27685,8 @@ in CLAUDE.md describes.
   change. Cost in E3M1's yard at 4270x2000, render scale 50: 0.44 ms more
   in the trace pass, 1.05 ms more in the raster scene pass. The user has
   yet to rule on the look. Left: the walls listed above.
+  2026-12-25: the user approved the floors' look from the screenshots
+  ("it looks awesome"). The walls follow in the same red.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.
