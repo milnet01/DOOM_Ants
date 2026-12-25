@@ -86,8 +86,10 @@ int main()
              i = pt.find("skyFogInscatter(ray.dir, trans)", i + 1))
             n++;
         check_eq_int((long)n, 2, "both sky closed forms (modes 4 and 6) take skyFogInscatter");
-        check(has(body(pt, "skyFogInscatter"), "kFogColor * skyFogGain(dir) * (1.0 - trans)"),
-              "skyFogInscatter uses skyFogGain");
+        check(has(body(pt, "skyFogInscatter"), "kFogColor * fogMediumTint() * skyFogGain(dir) * (1.0 - trans)"),
+              "skyFogInscatter uses skyFogGain and the medium's tint");
+        check(has(body(pt, "marchFog"), "mediumTint = fogMediumTint()"),
+              "the march and the sky closed form share the medium's tint (DOOM-0321)");
         check(has(body(pt, "skyFogGain"), "sunPhaseGain(rd)") &&
               has(body(pt, "marchFog"), "sunPhaseGain(rd)"),
               "the sky closed form and the march share sunPhaseGain");

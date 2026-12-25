@@ -446,16 +446,19 @@ decidable before the first frame, so the march reads a table instead of searchin
 
 **What the bake produces** (`BuildFogLightGrid`, `r_vulkan.cpp`). Static emitter triangles are
 clustered to lights on a lattice of `RB_FOG_LIGHT_CLUSTER` = 64 units. A light sits at its
-triangles' area-weighted centroid and its intensity is `sum(Le · area)`, with a liquid
-pool's triangles multiplied by `RB_FOG_LIGHT_GOO_GAIN`. A light of zero intensity is
-dropped. Each light gets `lum` = that intensity's max channel and a
+triangles' area-weighted centroid and its intensity is `sum(Le · area)`, with a nukage
+pool's triangles multiplied by `RB_FOG_LIGHT_GOO_GAIN`; lava takes no gain, since its `Le` is
+already several times nukage's. A light of zero intensity is dropped. Each light also gets
+`softR2` = `FogLightSoftR2(area)` (`fog_light.h`), a quarter of its area and never under 32²:
+intensity grows with area, so under a fixed radius a large floor lit the air far brighter
+than itself (DOOM-0321). Each light gets `lum` = that intensity's max channel and a
 `reach = sqrt(lum / RB_FOG_LIGHT_CUTOFF)` (cutoff `0.04`), capped at
 `RB_FOG_LIGHT_MAXREACH` = 512 units. Then, for each cell of the **seep grid** (§4.3a's
 field, reused whole — same dims and cell size, so no transform of its own) that has air
 (`RB_SeepCellAir`):
 
 - rank every light whose reach covers the cell by its **unoccluded contribution at this
-  cell** — `lum · win² / (d² + kTorchSoftR2)`, deliberately the *same* windowed curve
+  cell** — `lum · win² / (d² + softR2)`, deliberately the *same* windowed curve
   `torchInscatter` evaluates, so the two agree about which light matters. **Not by raw
   brightness**: a dim near lamp outranks a bright far one, and the cell-boundary
   continuity below depends on the ranking matching the march's falloff;
@@ -468,12 +471,12 @@ field, reused whole — same dims and cell size, so no transform of its own) tha
   **fraction that passes is kept as a soft visibility `vis`** — a sample landing inside a
   wall simply fails, which is what grades the cell at a wall's edge instead of stepping;
 - keep the first `kFogLightsPerCell` (= 2) that anything sees, as two `vec4`s:
-  `(pos.xyz, reach)` and `(Le.rgb, vis)`.
+  `(pos.xyz, reach)` and `(intensity.rgb · vis, softR2)`.
 
 **What the march does** (`torchInscatter`, `pathtrace.comp`). One indexed read —
 `fogLightCell(p.xy)` — then per kept light a windowed inverse square
-`w = clamp(1 − (d²/reach²)², 0, 1)`, `fall = w² / (d² + kTorchSoftR2)`, times
-`4π · fogPhaseHG(cos θ, kFogAnisotropy)`, times `Le · vis`. The window reaches exactly zero
+`w = clamp(1 − (d²/reach²)², 0, 1)`, `fall = w² / (d² + softR2)`, times
+`4π · fogPhaseHG(cos θ, kFogAnisotropy)`, times the stored intensity. The window reaches exactly zero
 at the light's own baked reach, which is what lets the list be finite without the cut
 showing as a ring in the air. The sum is scaled by `kTorchShaftStrength` = **0.047** — the
 emitter-side gain, twin to the sky's `kSkyShaftStrength` = 0.85; its derivation lives in
@@ -520,7 +523,7 @@ for that index instead. Stated because §4.2 once scheduled `kFogSteps` 24 → *
 constrains the retune. It does not.
 
 Why this term and not the others: it is the smooth one. A windowed inverse square whose
-peak is capped by `kTorchSoftR2` (a 32-unit softening radius, stored squared) has no
+peak is capped by its softening radius (32 units or more) has no
 feature finer than that radius, while
 the density it multiplies carries every sharp thing in the model — the wisps, the floor
 layer's knee, the seep grade at a threshold. Two things in the torch term are **not**
@@ -1405,7 +1408,7 @@ colour-frozen.
     and **`kTorchFalloff`** (§4.3/§4.4). **`kFogFloorFallback` was never needed** and is not in the
     tree — the outdoor reference is the per-level `pc.fogFloorZ` and the indoor one is
     camera-relative (§4.3).  **`kTorchFalloff` is discharged, corrected 2026-08-02:** it
-    shipped as **`kTorchSoftR2`** (= `32.0 * 32.0`, `pt_common.glsl`), the softening radius
+    shipped as each light's baked **`softR2`** (`fog_light.h`), the softening radius
     SQUARED in the falloff denominator, so no constant of that name is owed. **`kFogDepthSigma`** (L5's bilateral guide, §4.6 — a
     distance in **world units** between two hit positions, not a depth ratio) is the **one
     exception: it is declared in `svgf_composite.comp` itself, NOT in `pt_common.glsl`**, because
@@ -1415,7 +1418,7 @@ colour-frozen.
     the most load-bearing constant in L2 and previously missing from this list),
     **`kWispSquashZ`**, **`kWispTexels`**,
     `kFogMaxDist`, **`kFogSkyDist`**, `kFogBaseDensity`, `kSunDir`, `kSkyShaftStrength`,
-    `kTorchShaftStrength` (= 0.047), **`kTorchSoftR2`** (= `32.0 * 32.0`),
+    `kTorchShaftStrength` (= 0.047),
     `kIndoorFogScale`, `kFogPoolHeight`, **`kFogIndoorPool`**,
     `kEyeAboveFloor`, `kFogAnisotropy`, `kGooTint`, `kHellTint`, **`kFogLightsPerCell`**
     (= 2 — L3's per-cell light budget, and the constant that bounds its per-sample cost),
@@ -1440,7 +1443,7 @@ colour-frozen.
     `dMax` are all **in the tree now** rather than pending. **L1e shipped, so its three constants are in the tree too**
     (`kFloorFogDensity`, `kFloorFogPool`, `kFloorFogRange` — `marchFog` calls
     `floorFogDensity()`), and so is L4's `kAreaDensity`. `kTorchFalloff` shipped as
-    `kTorchSoftR2`.
+    the baked `softR2`.
     **The two octave velocities changed again on 2026-08-01 (DOOM-0300), and the reason
     matters more than the numbers**: `kWispVel1` ships **`15 · (8, 3, 1)`** and `kWispVel2`
     ships **`−kWispVel1`**, so the "deliberately slower second octave" noted above is no

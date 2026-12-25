@@ -133,6 +133,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "render_scale.h"   // DOOM-0596 / DOOM-0622: RsRenderSize, DrsStep
 #include "frame_pace.h"     // DOOM-0277: the traced view's even frame rate
 #include "effects_clock.h"  // EffectsClockWrap: the effects clock's hourly wrap
+#include "fog_light.h"      // DOOM-0321: a big light lights the fog no brighter than itself
 #include "fog_bake_timer.h" // DOOM-0845: when the fog-light grid is baked again
 
 // The compiled shaders, embedded as byte arrays (Makefile: GLSL -> SPIR-V -> xxd -i).
@@ -1344,9 +1345,9 @@ struct VulkanState
     // pool light + cast shadows onto their surroundings via the same NEE path.
     std::vector<float> staticEmit;                  // cached static emitter records
     std::vector<float> staticWgt;                   // cached static power weights
-    // DOOM-0330: one byte per static emitter record — "this triangle is nukage/lava".
+    // DOOM-0330: one byte per static emitter record — "this triangle is nukage".
     // Parallel to staticWgt (same order, same length), read by ClusterStaticFogLights.
-    std::vector<uint8_t> staticEmitLiquid;
+    std::vector<uint8_t> staticEmitGoo;
     // DOOM-0497: each static emitter's subsector (the mesh's tri_ss), parallel to
     // staticWgt: the room each one's light faces (ClusterStaticLights).
     std::vector<int32_t> staticEmitSs;
@@ -1359,7 +1360,7 @@ struct VulkanState
     // (ascending): a lit lift side while the lift is down. RetexStaticEmitters checks them
     // each time, since a plane move can open one up without retexturing it.
     std::vector<int32_t> staticZeroLit;
-    std::vector<int>     liquidMatIds;              // unified ids of the liquid flats
+    std::vector<int>     gooMatIds;                 // unified ids of the nukage flats
 
     // GI bake probes (DOOM-0009 build step 4, DOOM-0652 B3). The probes stand on a 3D
     // lattice (BuildProbes), baked once per level load; the buffer's layout is
@@ -6671,13 +6672,15 @@ static int FlatMaterialId(const char* name, int numWall, int numFlat)
 // OVERWRITING whatever the peak-gated derive produced. This is the whole cast-light
 // mechanism (INV-7): a material with Le>0 enters the NEE emitter set (BuildStaticEmitterSet)
 // and self-glows on the primary ray, with no new light type. Delivers DOOM-0083.
-// Side effect: it clears and refills g.liquidMatIds, the fog-light bake's list of pools.
+// Side effect: it clears and refills g.gooMatIds, the fog-light bake's list of nukage
+// pools. Lava is not on it: its Le is already about three times nukage's, and with the
+// goo's fog gain on top it hid whole rooms (DOOM-0321).
 static void ForceLiquidEmissive(const rb_atlas_t* a, std::vector<float>& out)
 {
     // DOOM-0330: the resolved ids are recorded as well as written. The fog-light bake needs
-    // "is this emitter a pool?" and this is the one place that already knows, by the same
+    // "is this emitter a nukage pool?" and this is the one place that already knows, by the same
     // name lookup — a second table would be a second answer waiting to disagree.
-    g.liquidMatIds.clear();
+    g.gooMatIds.clear();
     for (const auto& e : kLiquidFlats) {
         int id = FlatMaterialId(e.name, a->numwall, a->numflat);
         if (id < 0) continue;
@@ -6686,7 +6689,8 @@ static void ForceLiquidEmissive(const rb_atlas_t* a, std::vector<float>& out)
             out[id * 3 + 0] = le[0];
             out[id * 3 + 1] = le[1];
             out[id * 3 + 2] = le[2];
-            g.liquidMatIds.push_back(id);
+            if (e.bit != RB_FLAG_LIQUID_LAVA)
+                g.gooMatIds.push_back(id);
         }
     }
 }
@@ -6697,7 +6701,7 @@ static void ForceLiquidEmissive(const rb_atlas_t* a, std::vector<float>& out)
 // this decodes the palette once and walks every atlas tile through it. On the way it
 // applies the overrides: walls emit only if on the curated wall-light list (DOOM-0307),
 // scaled by their cast strength (DOOM-0511); then nukage/lava get their forced glow
-// (ForceLiquidEmissive, which also refills g.liquidMatIds) and the GATE1-3 teleporter
+// (ForceLiquidEmissive, which also refills g.gooMatIds) and the GATE1-3 teleporter
 // flats theirs (DOOM-0660). The id ordering matches RB_BuildAtlas (walls, then flats,
 // then sprites), so the shader indexes Le by the same unified id the textured decode uses.
 static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out)
@@ -9224,11 +9228,11 @@ void BuildDynamicEmitters(bool gpuCopy = true)
     }
 }
 
-// Is this level-mesh triangle's live texture one of the liquid flats (g.liquidMatIds)?
-static bool IsLiquidTri(const rb_vertex_t* tri)
+// Is this level-mesh triangle's live texture one of the nukage flats (g.gooMatIds)?
+static bool IsGooTri(const rb_vertex_t* tri)
 {
-    return std::find(g.liquidMatIds.begin(), g.liquidMatIds.end(), LevelMatId(tri))
-           != g.liquidMatIds.end();
+    return std::find(g.gooMatIds.begin(), g.gooMatIds.end(), LevelMatId(tri))
+           != g.gooMatIds.end();
 }
 
 // One level-mesh triangle as a static NEE emitter: its Le, with *w its power weight
@@ -9274,7 +9278,7 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
     g.prevStaticEmit.swap(g.staticEmit);
     g.staticEmit.clear();
     g.staticWgt.clear();
-    g.staticEmitLiquid.clear();
+    g.staticEmitGoo.clear();
     g.staticEmitSs.clear();
     g.staticEmitTri.clear();
     g.staticZeroLit.clear();
@@ -9308,9 +9312,9 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
         }
         PushEmitter(g.staticEmit, tri, le[0], le[1], le[2]);
         g.staticWgt.push_back(wgt);
-        // DOOM-0330: tag the pools. Same order as staticWgt, so the fog-light bake can ask
+        // DOOM-0330: tag the nukage pools. Same order as staticWgt, so the fog-light bake can ask
         // "is emitter e a pool?" by index without carrying the material id in the record.
-        g.staticEmitLiquid.push_back(IsLiquidTri(tri) ? 1u : 0u);
+        g.staticEmitGoo.push_back(IsGooTri(tri) ? 1u : 0u);
         g.staticEmitSs.push_back(g.levelMesh->tri_ss[t]);
         g.staticEmitTri.push_back(t);
     }
@@ -9413,7 +9417,7 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
         const size_t e = (size_t)(std::lower_bound(g.staticEmitTri.begin(), g.staticEmitTri.end(), t)
                                   - g.staticEmitTri.begin());
         const rb_vertex_t* tri = &v[t * 3];
-        g.staticEmitLiquid[e] = IsLiquidTri(tri) ? 1u : 0u;
+        g.staticEmitGoo[e] = IsGooTri(tri) ? 1u : 0u;
         float* rec = &g.staticEmit[e * NEE_EMIT_STRIDE];
         if (rec[NEE_EMIT_LE] == le[0] && rec[NEE_EMIT_LE + 1] == le[1] && rec[NEE_EMIT_LE + 2] == le[2]
             && g.staticWgt[e] == w)
@@ -9524,7 +9528,8 @@ void BuildEmitterList()
 // MUST match kFogLightsPerCell (pt_common.glsl) — the buffer's stride is a function of it
 // on both sides, and a mismatch reads torches from the wrong cell rather than failing.
 static const uint32_t RB_FOG_LIGHTS_PER_CELL = 2;
-// Floats per light: x, y, z, reach, then r, g, b, vis (FogLightBake's rows write them).
+// Floats per light: x, y, z, reach, then r, g, b scaled by visibility, softening radius
+// squared (FogLightBake's rows write them).
 static const uint32_t RB_FOG_LIGHT_FLOATS    = 8;
 // Emitter triangles are clustered onto a 64-unit lattice before they become lights. Two
 // reasons, and the first is quality rather than cost: a single light panel is at least two
@@ -9550,7 +9555,7 @@ static const float    RB_FOG_LIGHT_CLUSTER = 64.0f;
 // capping shortens the glow instead of leaving a ring at 512).
 static const float    RB_FOG_LIGHT_CUTOFF   = 0.04f;
 static const float    RB_FOG_LIGHT_MAXREACH = 512.0f;
-// DOOM-0330: a pool's intensity is multiplied by this ON THE WAY INTO THE FOG GRID ONLY —
+// DOOM-0330: a nukage pool's intensity is multiplied by this ON THE WAY INTO THE FOG GRID ONLY —
 // the surface's own Le, the NEE direct light and the GI bake all keep the unscaled value.
 // A point light under-reads a broad POOL: the air just above the sheet is in its near
 // field (~1/d, not 1/d^2), and only kFogLightsPerCell of its many clusters are summed.
@@ -9594,6 +9599,7 @@ struct RbFogLight {
     float r, gr, b;         // radiant intensity = sum(Le * area) over the cluster
     float lum;              // max(r, gr, b) — what the reach and the ranking key on
     float reach;            // world units; contribution is exactly zero beyond it
+    float softR2;           // FogLightSoftR2 of the cluster's area
 };
 
 // DOOM-0652: one cluster of static emitter triangles, as both its readers need it. The
@@ -9601,7 +9607,7 @@ struct RbFogLight {
 // facing and the sector.
 struct RbLightCluster {
     float   x, y, z;        // area-weighted centroid, world units
-    float   fogI[3];        // sum(Le * area), pools scaled by RB_FOG_LIGHT_GOO_GAIN
+    float   fogI[3];        // sum(Le * area), nukage scaled by RB_FOG_LIGHT_GOO_GAIN
     float   col[3];         // sum of the triangles' raster colours (RasterLightColour)
     float   nx, ny, nz;     // area-weighted normal, each turned toward its own room
     float   area;
@@ -9708,9 +9714,9 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         if (emitCluster)
             (*emitCluster)[(size_t)e] = ci;
 
-        // DOOM-0330: pools get their fog-only gain here, per TRIANGLE rather than per
+        // DOOM-0330: nukage pools get their fog-only gain here, per TRIANGLE rather than per
         // cluster, so a cell that mixes goo with a wall panel scales only the goo's share.
-        const float poolGain = ((size_t)e < g.staticEmitLiquid.size() && g.staticEmitLiquid[(size_t)e])
+        const float gooGain = ((size_t)e < g.staticEmitGoo.size() && g.staticEmitGoo[(size_t)e])
                        ? RB_FOG_LIGHT_GOO_GAIN : 1.0f;
         float col[3];
         RasterLightColour(&rec[NEE_EMIT_LE], 0.0f, col);
@@ -9722,7 +9728,7 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         L.x  += cx * a;  L.y += cy * a;  L.z += cz * a;   // area-weighted centroid
         for (int k = 0; k < 3; k++)
         {
-            L.fogI[k] += rec[NEE_EMIT_LE + k] * a * poolGain;       // intensity = sum(Le * area)
+            L.fogI[k] += rec[NEE_EMIT_LE + k] * a * gooGain;       // intensity = sum(Le * area)
             L.col[k]  += col[k];
         }
         L.nx += nx; L.ny += ny; L.nz += nz;               // |n| = 2 * area: area-weighted
@@ -9747,7 +9753,8 @@ static std::vector<RbFogLight> ClusterStaticFogLights(int staticN)
     std::vector<RbFogLight> out;
     for (const RbLightCluster& c : ClusterStaticLights(staticN, false, RB_FOG_LIGHT_CLUSTER))
     {
-        RbFogLight L = { c.x, c.y, c.z, c.fogI[0], c.fogI[1], c.fogI[2], 0.0f, 0.0f };
+        RbFogLight L = { c.x, c.y, c.z, c.fogI[0], c.fogI[1], c.fogI[2], 0.0f, 0.0f,
+                         FogLightSoftR2(c.area) };
         L.lum = fmaxf(L.r, fmaxf(L.gr, L.b));
         if (L.lum <= 0.0f)
             continue;
@@ -10692,12 +10699,11 @@ static bool FogLightBakeRows(double budgetMs)
     // equally there by construction, so the set changing between cells is a second-order
     // step rather than a seam. Phase is left out — it depends on the view ray, which the
     // bake does not have, and it is a per-sample factor common to every light anyway.
-    const float kSoftR2 = 32.0f * 32.0f;         // kTorchSoftR2 in pt_common.glsl (shader_mirror_test)
     auto score = [&](const RbFogLight& L, float d2) -> float {
         const float r2 = L.reach * L.reach;
         if (d2 >= r2) return 0.0f;
         const float win = 1.0f - (d2 / r2) * (d2 / r2);   // squared below, as torchInscatter does
-        return L.lum * win * win / (d2 + kSoftR2);
+        return L.lum * win * win / (d2 + L.softR2);
     };
 
     if (b.held)
@@ -10773,7 +10779,7 @@ static bool FogLightBakeRows(double budgetMs)
                 const float vis = (float)seen / (float)(RB_FOG_LIGHT_SUBS * RB_FOG_LIGHT_SUBS);
                 float* e = slot + kept * RB_FOG_LIGHT_FLOATS;
                 e[0] = L.x;  e[1] = L.y;  e[2] = L.z;  e[3] = L.reach;
-                e[4] = L.r;  e[5] = L.gr; e[6] = L.b;  e[7] = vis;
+                e[4] = L.r * vis;  e[5] = L.gr * vis;  e[6] = L.b * vis;  e[7] = L.softR2;
                 kept++;
             }
             if (kept)

@@ -84,7 +84,7 @@ vec2 worldToSeepUV(vec2 worldXY)
 // entries per cell, ordered by the bake's windowed score (not raw brightness: DOOM-0011
 // 4.4) and zero-padded:
 //   posR = (world centroid xyz, reach in world units)
-//   leW  = (Le rgb, visibility weight 0..1)
+//   leS  = (intensity rgb x visibility 0..1, softening radius squared: fog_light.h)
 // A cell with fewer lights than the cap stores reach = 0 in the first unused slot, which
 // is what the loop breaks on.
 //
@@ -94,7 +94,7 @@ vec2 worldToSeepUV(vec2 worldXY)
 // bake ranks by the same falloff the march evaluates, so the two lights that trade places
 // at a boundary contribute equally there by construction.
 layout(set = 0, binding = 6, scalar) readonly buffer FogLights {
-    vec4 e[];              // 2 vec4s per light: [2*(cell*N + j)] = posR, [+1] = leW
+    vec4 e[];              // 2 vec4s per light: [2*(cell*N + j)] = posR, [+1] = leS
 } fogLights;
 
 // Cell index for a world XY. Mirrors worldToSeepUV's texel arithmetic exactly -- if the
@@ -912,7 +912,7 @@ vec3 torchInscatter(vec3 p, vec3 rd)
         vec4 posR = fogLights.e[base + j * 2];
         if (posR.w <= 0.0)
             break;                       // zero padding: an empty slot ends the list
-        vec4 leW  = fogLights.e[base + j * 2 + 1];
+        vec4 leS  = fogLights.e[base + j * 2 + 1];
 
         vec3  toL = posR.xyz - p;
         float d2  = dot(toL, toL);
@@ -926,13 +926,15 @@ vec3 torchInscatter(vec3 p, vec3 rd)
         float w   = clamp(1.0 - x * x, 0.0, 1.0);
         if (w <= 0.0)
             continue;
-        float fall = (w * w) / (d2 + kTorchSoftR2);
+        // leS.w grows with the light's own area, so air is never lit brighter than a few
+        // times the surface lighting it: a lava sheet is not a lamp (DOOM-0321).
+        float fall = (w * w) / (d2 + leS.w);
         // Same normalisation as the sun's sunGain: fogPhaseHG integrates to 1 over the
         // sphere, so 4*PI makes g = 0 reproduce the isotropic answer exactly and g = 0.40
         // spend that same energy directionally.
         float ph   = 4.0 * PI * fogPhaseHG(dot(rd, toL * inversesqrt(max(d2, 1e-6))),
                                            kFogAnisotropy);
-        sum += leW.rgb * leW.w * fall * ph;
+        sum += leS.rgb * fall * ph;
     }
     return sum * kTorchShaftStrength;
 }
@@ -946,8 +948,7 @@ float sunPhaseGain(vec3 rd)
 
 // The in-scatter gain of open-sky air, as marchFog's sky term gives it there (skyLight 1,
 // sunLit = sunPhaseGain): the sky's closed-form fog uses it, so the sky haze and the walls
-// in front of it change with heading together (DOOM-0011 INV-10). Not the hell tint: the
-// closed form leaves the area profiles out.
+// in front of it change with heading together (DOOM-0011 INV-10).
 float skyFogGain(vec3 rd)
 {
     return kSkyShaftStrength * (kSkyAmbientFrac + (1.0 - kSkyAmbientFrac) * sunPhaseGain(rd));
@@ -963,10 +964,19 @@ float skyFogTransmittance(vec3 eye, vec3 dir)
     return exp(-skyFogOpticalDepth(eye, dir, strength));
 }
 
-// Linear radiance the sky's fog adds, from that transmittance.
+// The colour the medium gives sky light: red on a hell level (misc6.w is the hell haze,
+// exactly 0 elsewhere), and exactly 1 on the rest. The walls' march and the sky behind them
+// share it, or the fog changes colour at the skyline (DOOM-0321).
+vec3 fogMediumTint()
+{
+    return uintBitsToFloat(pc.misc6.w) > 0.0 ? kHellTint : vec3(1.0);
+}
+
+// Linear radiance the sky's fog adds, from that transmittance. It takes the hell tint but
+// not the hell haze's density, which would bury the sky.
 vec3 skyFogInscatter(vec3 dir, float trans)
 {
-    return kFogColor * skyFogGain(dir) * (1.0 - trans);
+    return kFogColor * fogMediumTint() * skyFogGain(dir) * (1.0 - trans);
 }
 
 // Returns (inscatter.rgb, transmittance). Linear radiance. rb_fog>0 checked by the caller.
@@ -997,8 +1007,7 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
     // Densities add, but only hell tints (kHellTint): a goo room on a hell level takes both
     // densities and that colour.
     float haze       = uintBitsToFloat(pc.misc6.w);   // hell profile; exactly 0 elsewhere
-    vec3  mediumTint = vec3(1.0);                      // clear profile: EXACTLY 1, so the
-                                                       // no-profile frame stays bit-identical
+    vec3  mediumTint = fogMediumTint();
     float areaMult   = 0.0;                            // clear = 0, goo = 1.0 (spec §4.5)
     // DOOM-0330: goo adds density and no tint. Keyed on the primary hit, a tint turned the
     // pool's whole march green; kGooTint returns only as a property of the air, sampled per
@@ -1006,8 +1015,6 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
     if ((h.ctrlFlags & LIQUID_NUKAGE) != 0u) {
         areaMult = 1.0;                                // MatCtrl bit, NOT h.matFlags
     }
-    if (haze > 0.0)
-        mediumTint *= kHellTint;
     // The profile sum, ungated and unwisped -- `strength` and `wisp` are applied to it in
     // the sigma line below, along with everything else (DOOM-0310 §4.1).
     float areaSigma  = kAreaDensity * areaMult + haze;

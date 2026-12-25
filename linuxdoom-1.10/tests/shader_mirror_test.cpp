@@ -25,10 +25,6 @@
 //     formulas/fixed_colormap.glsl, and RB_INVERSECOLORMAP against p_user.c's
 //     INVERSECOLORMAP (DOOM-0455 INV-2). A mismatch shows the wrong powerup, or
 //     none, in the 3D views.
-//   - DOOM-0693: the fog torch list's softening radius, pt_common.glsl's kTorchSoftR2
-//     against FogLightBakeRows' kSoftR2 in r_vulkan.cpp. Both are written r * r and
-//     the scrape reads the first factor. A mismatch ranks the fog's torches by a
-//     different curve than the shader draws them with.
 //   - the fog torch list's lights per cell, pt_common.glsl's kFogLightsPerCell
 //     against RB_FOG_LIGHTS_PER_CELL in r_vulkan.cpp. A mismatch reads every cell
 //     after the first from the wrong offset.
@@ -271,10 +267,8 @@ int main()
     // DOOM-0642 B6: the rasterised muzzle flash stands where the traced one does.
     same(pt, "MUZZLE_FORWARD", vk, "MUZZLE_FORWARD");
     same(pt, "MUZZLE_DROP",    vk, "MUZZLE_DROP");
-    // DOOM-0693: the fog torch softening radius.
     {
         const std::string ptc = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/pt_common.glsl");
-        same(ptc, "kTorchSoftR2", vk, "kSoftR2");
         // The fog torch list's stride, on both sides of the buffer.
         same(ptc, "kFogLightsPerCell", vk, "RB_FOG_LIGHTS_PER_CELL");
 

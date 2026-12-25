@@ -123,8 +123,8 @@ const float kSkyShaftStrength   = 0.55;          // sky in-scatter gain (L1/L2).
 // DOOM-0011 L3: static-emitter in-scatter gain, set against the MEDIAN light, not the
 // brightest. The bake stores radiant INTENSITY (Le x emitting area), and a lava-lit cluster
 // can run many times a typical wall panel, so a gain tuned to the brightest leaves every
-// ordinary light invisible. At a median lamp the peak is intensity/kTorchSoftR2 times the
-// phase; this constant puts it several times above the sky's indoor in-scatter floor
+// ordinary light invisible. At a median lamp the peak is intensity over the light's softening
+// radius squared (fog_light.h) times the phase; this constant puts it several times above the sky's indoor in-scatter floor
 // (kSkyAmbientFrac * kIndoorSkyLight * kFogColor * kSkyShaftStrength). The measurements are
 // in docs/history/pathtrace-measurements.md.
 const float kTorchShaftStrength = 0.047;
@@ -144,13 +144,10 @@ const int   kFogLightsPerCell = 2;     // torches kept per grid cell, best bake 
                                  // match RB_FOG_LIGHTS_PER_CELL (r_vulkan.cpp) -- the
                                  // buffer's stride is a function of it on both sides
                                  // (shader_mirror_test.cpp).
-// The softening radius, SQUARED. Brightness/distance^2 blows up when a fog sample sits
-// inside the light, and a march that steps through a torch would return a single white
-// pixel-worth of energy on one sample. Adding r0^2 to the denominator caps the peak at
-// Le/r0^2 without touching the far field, which is the standard windowed-inverse-square
-// (Karis 2013 / Frostbite) rather than an invented curve. 32 units = half a DOOM flat,
-// i.e. about the size of the wall panel actually doing the emitting.
-const float kTorchSoftR2      = 32.0 * 32.0;
+// The softening radius: brightness/distance^2 blows up when a fog sample sits inside the
+// light, so a radius r0^2 is added to the denominator, the standard windowed inverse square
+// (Karis 2013 / Frostbite). r0^2 comes from each light's own area, baked with it
+// (FogLightSoftR2, fog_light.h).
 // The reach window is a SQUARED quadratic -- (1 - (d^2/R^2)^2)^2 -- written out inline in
 // torchInscatter rather than carried as an exponent constant here. A light's reach R is
 // derived per-light from its own brightness (RB_FOG_LIGHT_CUTOFF, host side) and stored

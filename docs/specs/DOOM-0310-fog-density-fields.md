@@ -45,6 +45,7 @@ L4 from.**
 
 | Loop | Tally | Outcome |
 |---|---|---|
+| **impl-4** (2026-12-25) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0321: the sky closed form takes `mediumTint` through `fogMediumTint()`, which closes Q32. |
 | **impl-3** (2026-12-21) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0773 to the as-built L4: the goo profile keys on `FogHit.ctrlFlags`, not `matFlags`; goo no longer tints (DOOM-0330), so `mediumTint` is `kHellTint` or 1 where it was `kGooTint · kHellTint` for goo on hell; §5 brought to `pt_common.glsl`. |
 | **impl-2** (2026-11-02) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0536: a cell's distance runs to the nearest point on an opening, roofed air takes `kSunSpill`, and `kSkyShaftStrength` went 0.85 to 0.55. |
 | **impl** (2026-11-02) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0536: the bank's height is graded by `seepT * seepT` instead of switching on the `.g` mask. |
@@ -884,16 +885,11 @@ against a near-white surround — exactly the SH2 street-lamp look.
 **A goo room ON a hell level takes both profiles.** The **densities add** (that is why
 §4.1's profile term is a *sum*), and `mediumTint` is `kHellTint`, since goo adds no tint.
 
-**Two obligations this hands to part 3, neither of which the sky closed form carries
-today.** Sky pixels never march, so unless part 3 acts, a hell level will put hell-tinted
-red fog on every wall and leave the sky backdrop above it **untinted and at clear-profile
-density** — a coloured skyline seam, the same defect class §4.3's floor addend raises and
-strictly more visible because it is a hue break rather than a brightness one. So: (a) does
-the closed form take the hell profile's density addend, and (b) does it take `mediumTint`?
-**The tint decision above says it must** — `mediumTint` applies to the sky term, and the
-backdrop *is* a sky term. Recorded as Q32 (§10) rather than assumed, because the alternative
-— declaring the hell profile march-only and accepting the seam — is a legitimate call the
-user may prefer once they see it.
+**The sky backdrop takes the tint too.** Sky pixels never march, so without it a hell level
+puts red fog on every wall and grey fog on the sky above. `fogMediumTint()`
+(`pathtrace.comp`) gives both the march and the sky's closed form their tint. The closed form
+does **not** take the hell profile's density: over the sky's path it would bury the sky (Q32,
+§10).
 
 `kSkyShaftStrength` sits below 1.0 (§4.4 holds its value), answering the user's *"it can be slightly
 darker though — it is quite bright when outside."* It is the right knob because it scales
@@ -964,14 +960,15 @@ looked like it was working:**
    prefixes someone already thought of.** It was written from this table's own contents,
    which makes "enumerate from the source" partly circular. Widening it to `kSky\w*` and
    `kTorch\w*` immediately turned up three real fog constants it had been blind to —
-   `kSkyAmbientFrac` (0.65), `kTorchShaftStrength` (0.047) and `kTorchSoftR2` (32²).
+   `kSkyAmbientFrac` (0.65), `kTorchShaftStrength` (0.047) and a torch softening constant that DOOM-0321 has since
+   replaced with a per-light value (part 2).
    **When adding a fog constant under a new prefix, widen the pattern in the same edit**,
    or this check goes quietly stale again.
 
 **Every name it prints is tabled above or excluded here by name, so the diff runs in both
 directions.** Part 2's: `kFogAnisotropy` (the Henyey–Greenstein phase term),
 `kFogLightsPerCell`, `kSkyAmbientFrac` (the sky's ambient/directional split) and
-`kTorchShaftStrength` / `kTorchSoftR2`. Part 3's: `kFogSkyDist` (the sky closed form's
+`kTorchShaftStrength`. Part 3's: `kFogSkyDist` (the sky closed form's
 finite extent) and `kFogDepthSigma` (the denoiser's depth weight, in
 `svgf_composite.comp`). And `RB_SEEP_MAX_SECTOR_PORTALS` (`seep_index.h`), the seep flood's
 per-sector portal cap: a level-load bound, not a fog constant.
@@ -1041,7 +1038,7 @@ degrees of the horizon. The honest levers are `kFogPoolHeight` or a sky-only den
 ## 7. Build order
 
 Everything below is **built**. All but two are user-signed-off: L4 landed 2026-08-03 and
-owes its look judgement (Q7/Q20/Q32), as does DOOM-0300's drift speed (Q31).
+owes its look judgement (Q7/Q20), as does DOOM-0300's drift speed (Q31).
 
 | Task | State |
 |---|---|
@@ -1055,7 +1052,7 @@ owes its look judgement (Q7/Q20/Q32), as does DOOM-0300's drift speed (Q31).
 | **DOOM-0281** re-flood on a real opening flip | ✅ shipped (`e868b29` + re-tune `8b41786`) |
 | **DOOM-0292** `kIndoorSkyLight` | ✅ shipped |
 | **DOOM-0300** 15× drift speed + per-level heading | ✅ shipped — **the speed owes a user look judgement** (§10) |
-| **L4** area profiles — goo / hell | ✅ built 2026-08-03 to §4.1's placement, §4.4's gate and §4.6's tint site — **look sign-off owed** (Q7/Q20/Q32). Every acceptance row below measured; the wash-out risk did not materialise at `kAreaDensity` 0.0020 |
+| **L4** area profiles — goo / hell | ✅ built 2026-08-03 to §4.1's placement, §4.4's gate and §4.6's tint site — **look sign-off owed** (Q7/Q20). Every acceptance row below measured; the wash-out risk did not materialise at `kAreaDensity` 0.0020 |
 
 **L4's acceptance rows**, since this part owns the density term it adds:
 
@@ -1206,7 +1203,7 @@ owes its look judgement (Q7/Q20/Q32), as does DOOM-0300's drift speed (Q31).
 | **Q25** | Does the floor fog need its own up-ray, or does sharing `skyExposure` suffice? | **open** — sharing is what shipped; the risk is that the floor fog is densest exactly where the aerial layer is thinnest |
 | **Q26** | Step count vs sample warp | **closed** before any shader was written — warp `t = tMax·s²`, exponent 2 |
 | **Q31** | **Is DOOM-0300's 15× drift speed right on hardware?** The measurement says SH2 restructures in ~2.2 s and ours now does ~1.5 s per cell, but nobody has judged it in play | **open — owed by the user, a genuine look call** |
-| **Q32** | Does the sky backdrop's closed form take L4's profile density addend and `mediumTint`? | **open — L4↔part-3, raised by this document (§4.6).** The tint decision says the backdrop is a sky term and so should be tinted; the alternative is declaring the hell profile march-only and accepting a coloured skyline seam. A look call |
+| **Q32** | Does the sky backdrop's closed form take L4's profile density addend and `mediumTint`? | **closed (DOOM-0321, 2026-12-25)** — it takes `mediumTint`, by the user's decision of 2026-09-25, and not the density (§4.6) |
 
 *(Q-ids are permanent because the shaders cite them. Verified sites: `Q9`, `Q12`, `Q24a`
 and `Q26` appear in `pt_common.glsl`; `Q26` also in `pathtrace.comp`. **`Q21` is cited from
