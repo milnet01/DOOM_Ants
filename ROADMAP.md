@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=850 -->
+<!-- ants-roadmap-id-high-water: DOOM=851 -->
 
 # Roadmap
 
@@ -27654,10 +27654,32 @@ in CLAUDE.md describes.
   the gate (FLOOR1_7, TLITE6_*, FLAT22, RROCK02) are real lights.
   2026-12-25: shipped (188f301). E3M1 is much darker for it, lit by its
   red sky and real lamps; the user has not yet looked.
+  User look, 2026-12-25: "The screenshots look great. The more atmospheric
+  it is, the better." The darker E3M1 stays.
   **Layman:** In some hell levels the fleshy ground shone like a floodlight, about 17 times stronger than lava. It is ordinary ground and should be lit, not glow.
   Kind: fix.
   Source: found during DOOM-0321, 2026-12-25.
   Lanes: renderer, lighting.
+
+- 📋 [DOOM-0851] **Make the flesh floors and walls look like real flesh in Ultra.**
+  User, 2026-12-25: "For the fleshy levels, if we can make it look like
+  real flesh on Ultra, that will be great", and of the hell levels: "The
+  more atmospheric it is, the better."
+  Art: self-made or CC0 (docs/standards/assets.md), sculpted in Blender
+  and baked, keeping each original's layout and colours. Start with
+  SFLR6_1, which covers E3M1's opening yard, then SFLR6_4, SFLR7_1 and
+  SFLR7_4. Walls after: SKIN2, SKINCUT, SKINEDGE, SKINFACE, SKINLOW,
+  SKINMET1/2, SKINSCAB, SKINSYMB, SKSNAKE1/2, SKSPINE1/2, SP_FACE1/2,
+  SLOPPY1/2 and SW1SKIN/SW2SKIN.
+  Surface: deep folds in the height map and a low, uneven roughness for a
+  wet shine come first and may need no engine change. Consider after a
+  look at those: light glowing softly through thin skin, and a slow pulse.
+  Both are effects, so Solid gets them too. The floors must not cast light
+  again (DOOM-0850).
+  **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
+  Kind: feature.
+  Source: user-request-2026-12-25.
+  Lanes: assets, renderer, shaders.
 
 ## 0.13.0 — The player's experience
 
