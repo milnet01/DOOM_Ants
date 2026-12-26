@@ -761,9 +761,10 @@ struct VulkanState
     VkBuffer       vbufSlot[kFramesInFlight]       = {};
     VkDeviceMemory vbufMemSlot[kFramesInFlight]    = {};
     void*          vbufMappedSlot[kFramesInFlight] = {};
-    // DOOM-0443: a RAM twin of each slot's vertex buffer, kept identical to it. Every CPU
-    // read of the level vertices goes here, not to the mapped (write-combined) copy.
-    std::vector<rb_vertex_t> vbufShadowSlot[kFramesInFlight];
+    // DOOM-0443: what each slot's vertex buffer was last given of the fields that change
+    // (DOOM-0813). Every CPU read of the level vertices goes here or to g.levelMesh->verts,
+    // not to the mapped (write-combined) copy.
+    std::vector<rb_vlive_t> vbufLiveSlot[kFramesInFlight];
     // DOOM-0569: the game tic each slot's vertices were last re-heighted for; -1 = never.
     int            reheightTic[kFramesInFlight]    = { -1, -1 };
     VkBuffer       spriteVbufSlot[kFramesInFlight]    = {};
@@ -844,7 +845,7 @@ struct VulkanState
     VkDeviceMemory vbufMemory = VK_NULL_HANDLE;
     void*          vbufMapped = nullptr;   // host-visible, kept mapped so moving
                                            // sectors re-height per frame (DOOM-0049)
-    rb_vertex_t*   vbufShadow = nullptr;   // this slot's RAM twin (DOOM-0443)
+    rb_vlive_t*    vbufLive   = nullptr;   // what this slot was last given (DOOM-0443)
     uint32_t       vertexCount = 0;
 
     // Per-frame billboard sprites (DOOM-0008): things move, so this host-visible
@@ -9449,10 +9450,9 @@ static const float* StaticTriLe(const rb_vertex_t* tri, int kinds, float* w)
 // Fill the cached static NEE emitter set (g.staticEmit/g.staticWgt) from a mesh
 // vertex array: every triangle whose material Le > 0, with a 14-float record
 // (v0[3] v1[3] v2[3] Le[3] cdf pdf) and a power weight (luminance(Le) * area).
-// `v` is the STATIC baked mesh at level load, or the LIVE per-frame vertex buffer
-// (read through its RAM twin g.vbufShadow, DOOM-0443) on a refresh after a switch press/revert or an animated-texture
-// swap changed a face's live texnum (DOOM-0082) — reading the live buffer means a
-// now-lit switch enters the light set and a reverted one drops out. The Le table
+// `v` is the level mesh, which RB_UpdateMeshHeights keeps live (DOOM-0813), so a refresh
+// after a switch press/revert or an animated-texture swap changed a face's texnum
+// (DOOM-0082) sees it: a now-lit switch enters the light set and a reverted one drops out. The Le table
 // is WAD-global (g.matEmissive); the vertex count is the mesh's (both buffers share it).
 // allKinds ignores the light lab's switches (DOOM-0650), so a level load can size the
 // emitter buffer for the walls and flats the lab may switch on later.
@@ -9645,9 +9645,8 @@ void BuildEmitterList()
         return;
 
     // Fill the cached static emitter set from the baked mesh. A later switch press
-    // or animated-texture swap re-runs BuildStaticEmitterSet on the live vertices, read
-    // through g.vbufShadow (the RAM twin of g.vbufMapped, DOOM-0443), so a now-lit switch
-    // enters the light set (DOOM-0082).
+    // or animated-texture swap re-runs BuildStaticEmitterSet on the live vertices, so a
+    // now-lit switch enters the light set (DOOM-0082).
     BuildStaticEmitterSet(g.levelMesh->verts, LightLab());
 
     // Host-visible, persistently-mapped emitter buffer sized for the static set plus
@@ -12003,11 +12002,11 @@ extern "C" void RB_Vulkan_BuildLevel(void)
         if (g.vbufMappedSlot[s]) { vkUnmapMemory(g.device, g.vbufMemSlot[s]); g.vbufMappedSlot[s] = nullptr; }
         if (g.vbufSlot[s])       { vkDestroyBuffer(g.device, g.vbufSlot[s], nullptr); g.vbufSlot[s] = VK_NULL_HANDLE; }
         if (g.vbufMemSlot[s])    { vkFreeMemory(g.device, g.vbufMemSlot[s], nullptr); g.vbufMemSlot[s] = VK_NULL_HANDLE; }
-        g.vbufShadowSlot[s].clear();
+        g.vbufLiveSlot[s] = {};   // not clear(): give the last level's memory back
         g.reheightTic[s] = -1;
     }
     g.vbuf = VK_NULL_HANDLE; g.vbufMemory = VK_NULL_HANDLE; g.vbufMapped = nullptr;
-    g.vbufShadow = nullptr;
+    g.vbufLive = nullptr;
     g.vertexCount = 0;
 
     // DOOM-0141: (re)create the sky backdrop vertex buffer for this level (the sky BLAS
@@ -12049,7 +12048,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
         // DOOM-0611: ask for the card's own memory. The first host-visible type on a
         // discrete card is system RAM, and the card then fetches every vertex across
         // the bus each frame: 2.5 ms for 97,875 triangles on the RX 6600, against 0.1.
-        // CPU reads already go to vbufShadow (DOOM-0443), so only writes touch it.
+        // CPU reads already go to vbufLive or the mesh (DOOM-0443), so only writes touch it.
         CreateRtBuffer(size, usage,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        &g.vbufSlot[s], &g.vbufMemSlot[s], "vbuf",
@@ -12060,14 +12059,20 @@ extern "C" void RB_Vulkan_BuildLevel(void)
         // (above) and shutdown.
         Check(vkMapMemory(g.device, g.vbufMemSlot[s], 0, size, 0, &g.vbufMappedSlot[s]), "vkMapMemory(vbuf)");
         std::memcpy(g.vbufMappedSlot[s], g.levelMesh->verts, (size_t)size);
-        g.vbufShadowSlot[s].assign(g.levelMesh->verts, g.levelMesh->verts + g.levelMesh->numverts);
+        std::vector<rb_vlive_t>& live = g.vbufLiveSlot[s];
+        live.reserve((size_t)g.levelMesh->numverts);
+        for (int i = 0; i < g.levelMesh->numverts; i++)
+        {
+            const rb_vertex_t& v = g.levelMesh->verts[i];
+            live.push_back({ v.z, v.v, v.texnum, v.light });
+        }
     }
     // Both slots hold identical geometry now, so the BLAS built below (from g.vbuf)
     // matches whichever slot is active on the first traced frame.
     g.vbuf       = g.vbufSlot[g.frameSlot];
     g.vbufMemory = g.vbufMemSlot[g.frameSlot];
     g.vbufMapped = g.vbufMappedSlot[g.frameSlot];
-    g.vbufShadow = g.vbufShadowSlot[g.frameSlot].data();
+    g.vbufLive   = g.vbufLiveSlot[g.frameSlot].data();
 
     g.vertexCount = (uint32_t)g.levelMesh->numverts;
 
@@ -13565,7 +13570,7 @@ static void BuildFrameReheight(bool cprof, bool ownTotal)
         return;
     g.reheightTic[g.frameSlot] = gametic;
     const double tH0 = cprof ? CpuNowMs() : 0.0;
-    int upd = RB_UpdateMeshHeights(g.levelMesh, (rb_vertex_t*)g.vbufMapped, g.vbufShadow);
+    int upd = RB_UpdateMeshHeights(g.levelMesh, (rb_vertex_t*)g.vbufMapped, g.vbufLive);
     if (upd & RB_UPD_MOVED) g.blasDirty = true;      // geometry shifted -> BLAS refit
     if ((upd & RB_UPD_STILL_MOVED) && g.rtEnabled && !g.stillWrong)
         g.stillWrong = g.asRebuild = true;           // DOOM-0808: a refit cannot show this one
@@ -13666,14 +13671,14 @@ static double PaceBeforePresent()
 
 // DOOM-0082: since the last refresh, RB_UpdateMeshHeights saw a switch press/revert (or an
 // animated flat) change a face's live texture; rebuild the static emitter set from the live
-// vertex buffer so a now-lit switch pools light — and stops when it reverts. Cheap and rare
+// vertices so a now-lit switch pools light — and stops when it reverts. Cheap and rare
 // (only on an actual texture change). Both views run it before BuildDynamicEmitters.
 static void RefreshStaticEmitters()
 {
-    if (g.worldEmitDirty && g.vbufShadow)
+    if (g.worldEmitDirty && g.levelMesh)
     {
-        if (!RetexStaticEmitters(g.vbufShadow))   // DOOM-0258
-            BuildStaticEmitterSet(g.vbufShadow);   // RAM twin of g.vbufMapped (DOOM-0443)
+        if (!RetexStaticEmitters(g.levelMesh->verts))   // DOOM-0258
+            BuildStaticEmitterSet(g.levelMesh->verts);
         g.worldEmitDirty = false;
     }
 }
@@ -13928,7 +13933,7 @@ static void ApplyLightLab()
         return;
     g.labBaked = want;
     Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(light lab)");
-    BuildStaticEmitterSet(g.vbufShadow ? g.vbufShadow : g.levelMesh->verts);
+    BuildStaticEmitterSet(g.levelMesh->verts);
     FinalizeEmitters(nullptr, nullptr);   // static only: what the bake reads
     RunGiBake();
 }
@@ -14939,7 +14944,7 @@ extern "C" void RB_Vulkan_Present(void)
     g.vbuf       = g.vbufSlot[g.frameSlot];
     g.vbufMemory = g.vbufMemSlot[g.frameSlot];
     g.vbufMapped = g.vbufMappedSlot[g.frameSlot];
-    g.vbufShadow = g.vbufShadowSlot[g.frameSlot].data();
+    g.vbufLive   = g.vbufLiveSlot[g.frameSlot].data();
     g.spriteVbuf       = g.spriteVbufSlot[g.frameSlot];
     g.spriteVbufMemory = g.spriteVbufMemSlot[g.frameSlot];
     g.spriteMapped     = g.spriteMappedSlot[g.frameSlot];

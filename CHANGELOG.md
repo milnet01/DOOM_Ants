@@ -106,6 +106,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Solid and Ultra need about a third less memory** (DOOM-0813)
+  The game kept two complete spare copies of the level in memory. It now
+  keeps only the few details that can change. On E1M1 in Ultra that takes
+  the game's own memory from 190 to 123 MB.
+
 - **The ray-traced view prepares the next frame while the graphics card works** (DOOM-0812)
   Monsters, pickups and moving lights are now readied for the next frame
   while the current one is still being drawn. Busy levels gain the most.

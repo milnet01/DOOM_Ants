@@ -645,6 +645,15 @@ static void doom_0142()
               "DOOM-0142: RB_TEXSLOT_FLOORPIC is handled after the RB_MESH_FLAT test in RB_UpdateMeshHeights");
     }
 
+    // DOOM-0813: the scan asks the mesh as well as the copy's last values. A light that
+    // flickers on and off between one copy's two scans leaves that copy right and the mesh,
+    // which the other copy's scan wrote, wrong.
+    body_has("r_mesh.c", "refresh_tex_light", "||newtex!=v->texnum", "0813: a stale mesh texture is caught");
+    body_has("r_mesh.c", "refresh_tex_light", "||float_bits_differ(v->light,newlight)", "0813: ...and light");
+    body_has("r_mesh.c", "update_cap_run", "||v->z!=newz", "0813: ...and a floor's or ceiling's height");
+    body_has("r_mesh.c", "RB_UpdateMeshHeights", "||v->z!=newz", "0813: ...and a wall corner's");
+    body_has("r_mesh.c", "RB_UpdateMeshHeights", "||float_bits_differ(v->v,newv)", "0813: ...and its texture row");
+
     // 5. emit_wall itself is unchanged: an untextured step is still not drawn as a wall.
     if (get_body("r_mesh.c", mesh, "emit_wall", &b))
     {

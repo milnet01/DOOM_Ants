@@ -2292,54 +2292,55 @@ static void note_retex(int first, int count)
 }
 
 // Give vertices [first, end), which share v's texture and light source, their live texture
-// id `newtex` and sector light, in both copies. Checked once, on `first`, and written whole.
+// id `newtex` and sector light, in the mesh, its GPU copy and `has`. Checked once, on `first`, and written whole.
 // Returns 1 when the texture changed, which the RT back-end's emitter set must follow
 // (DOOM-0082). Light moves no geometry, so it reports nothing: both views read it live.
-static inline int refresh_tex_light(const rb_vertex_t* v, int first, int end, int newtex,
-                                    rb_vertex_t* dst, rb_vertex_t* shadow)
+static inline int refresh_tex_light(rb_vertex_t* v, int first, int end, int newtex,
+                                    rb_vertex_t* dst, rb_vlive_t* has)
 {
     const float newlight = vert_live_light(v);
     int k, retex = 0;
-    if (newtex != shadow[first].texnum)
+    if (newtex != has[first].texnum || newtex != v->texnum)
     {
         for (k = first; k < end; k++)
-            shadow[k].texnum = dst[k].texnum = newtex;
+            v[k - first].texnum = has[k].texnum = dst[k].texnum = newtex;
         note_retex(first, end - first);
         retex = 1;
     }
-    if (newlight >= 0.0f && float_bits_differ(shadow[first].light, newlight))
+    if (newlight >= 0.0f && (float_bits_differ(has[first].light, newlight)
+                             || float_bits_differ(v->light, newlight)))
         for (k = first; k < end; k++)
-            shadow[k].light = dst[k].light = newlight;
+            v[k - first].light = has[k].light = dst[k].light = newlight;
     return retex;
 }
 
 // One static wall run (DOOM-0612): vertices [first, end) share one sidedef, so one
 // texture source and one sector's light (vert_light.h), and never move.
 // Returns 1 when the run's texture changed.
-static int update_static_run(const rb_vertex_t* v, int first, int end,
-                             rb_vertex_t* dst, rb_vertex_t* shadow)
+static int update_static_run(rb_vertex_t* v, int first, int end,
+                             rb_vertex_t* dst, rb_vlive_t* has)
 {
-    return refresh_tex_light(v, first, end, wall_live_tex(v, shadow[first].texnum), dst, shadow);
+    return refresh_tex_light(v, first, end, wall_live_tex(v, has[first].texnum), dst, has);
 }
 
 // One cap run (DOOM-0807): vertices [first, end) are floor or ceiling corners of one
 // sector plane, so they share picture, light and height. A flat's UVs are world x and
 // y, so height moves z alone. Returns this run's RB_UPD_* flags.
-static int update_cap_run(const rb_vertex_t* v, int first, int end,
-                          rb_vertex_t* dst, rb_vertex_t* shadow)
+static int update_cap_run(rb_vertex_t* v, int first, int end,
+                          rb_vertex_t* dst, rb_vlive_t* has)
 {
     const sector_t* sec = &sectors[v->vsector];
     const int ceil = v->vplane == RB_PLANE_CEIL;
     const float newz = (ceil ? sec->ceilingheight : sec->floorheight) / (float)FRACUNIT;
-    const int newtex = flat_live_tex(ceil ? sec->ceilingpic : sec->floorpic, shadow[first].texnum);
+    const int newtex = flat_live_tex(ceil ? sec->ceilingpic : sec->floorpic, has[first].texnum);
     int k, upd = 0;
-    if (refresh_tex_light(v, first, end, newtex, dst, shadow))
+    if (refresh_tex_light(v, first, end, newtex, dst, has))
         upd = RB_UPD_RETEX;
-    if (shadow[first].z != newz)
+    if (has[first].z != newz || v->z != newz)
         upd |= RB_UPD_MOVED;
-    if (float_bits_differ(shadow[first].z, newz))
+    if (float_bits_differ(has[first].z, newz) || float_bits_differ(v->z, newz))
         for (k = first; k < end; k++)
-            shadow[k].z = dst[k].z = newz;
+            v[k - first].z = has[k].z = dst[k].z = newz;
     return upd;
 }
 
@@ -2349,20 +2350,21 @@ static int update_cap_run(const rb_vertex_t* v, int first, int end,
 //   2. the live sector light, in the same call
 //   3. the height of a vertex on a moving plane, then the wall's V, so the texture rides
 //      with the plane it is pegged to
-int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* shadow)
+int RB_UpdateMeshHeights(rb_mesh_t* mesh, rb_vertex_t* dst, rb_vlive_t* has)
 {
     int i;
     int r = 0;              // next entry of mesh->runs (DOOM-0612)
     int moved = 0;          // any z actually changed this frame -> RT refit (step 5)
     int retex = 0;          // any live texture id changed -> NEE emitter rebuild (DOOM-0082)
     int stillMoved = 0;     // one of them was a triangle taken as still (DOOM-0808)
-    if (!mesh || !dst || !shadow)
+    if (!mesh || !dst || !has)
         return 0;
     // Doors/lifts move sector floor/ceiling heights every tic; rewrite only the
     // z of vertices tagged to a moving plane, straight to the GPU buffer (the
-    // mesh stays otherwise static). mesh->verts holds the build-time tags +
-    // base geometry; dst[i] is the live GPU vertex (z gets the current height),
-    // and shadow[i] its RAM twin, which is what gets read (DOOM-0443).
+    // mesh stays otherwise static). mesh->verts holds the tags and the level as it is now;
+    // dst[i] is one GPU copy of it, and has[i] what that copy was last given, which is
+    // what gets read (DOOM-0443). Every test below asks both: a light that flickers on and
+    // off between two tics leaves this copy right and the mesh wrong (DOOM-0813).
     // The scan covers every vertex, not only those on moving sectors, on purpose: it
     // also carries animated textures, switch swaps and sector light, which can touch any face. The
     // caller runs it once per game tic per vertex-buffer copy (DOOM-0569). A run of
@@ -2370,7 +2372,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
     // and written whole (static_runs.h). Do not narrow it further without the user.
     for (i = 0; i < mesh->numverts; i++)
     {
-        const rb_vertex_t* v = &mesh->verts[i];
+        rb_vertex_t* v = &mesh->verts[i];
         float newz;
         int newtex;
         if (r < mesh->numruns && mesh->runs[r].first == i)
@@ -2378,7 +2380,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
             const int end = i + mesh->runs[r].count;
             if (v->flags & RB_MESH_FLAT)
             {
-                const int upd = update_cap_run(v, i, end, dst, shadow);
+                const int upd = update_cap_run(v, i, end, dst, has);
                 if (upd & RB_UPD_MOVED)
                 {
                     moved = 1;
@@ -2387,7 +2389,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
                 if (upd & RB_UPD_RETEX)
                     retex = 1;
             }
-            else if (update_static_run(v, i, end, dst, shadow))
+            else if (update_static_run(v, i, end, dst, has))
                 retex = 1;
             i = end - 1;
             r++;
@@ -2398,7 +2400,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
         // the baked texnum reflects neither. Re-derive exactly what the software
         // renderer samples: texturetranslation[sidedef tex] for walls,
         // flattranslation[sector pic] for flats. Cheap: one array read per vertex.
-        newtex = shadow[i].texnum;
+        newtex = has[i].texnum;
         if (v->flags & RB_MESH_FLAT)
         {
             // A plain floor/ceiling follows its own plane's picture; a filled step
@@ -2418,7 +2420,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
             newtex = wall_live_tex(v, newtex);
         // Switches and animated textures change the live id; flicker, strobe, glow and light
         // switches the sector light (DOOM-0629).
-        if (refresh_tex_light(v, i, i + 1, newtex, dst, shadow))
+        if (refresh_tex_light(v, i, i + 1, newtex, dst, has))
             retex = 1;
         if (v->vplane == RB_PLANE_FLOOR)
             newz = sectors[v->vsector].floorheight / (float)FRACUNIT;
@@ -2433,13 +2435,13 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
                                       sectors[v->vsector].ceilingheight) / (float)FRACUNIT;
         else
             continue;
-        if (shadow[i].z != newz)
+        if (has[i].z != newz || v->z != newz)
         {
             moved = 1;          // geometry shifted -> the BLAS is now stale
             stillMoved |= i < mesh->numstill * 3;
         }
-        if (float_bits_differ(shadow[i].z, newz))
-            shadow[i].z = dst[i].z = newz;
+        if (float_bits_differ(has[i].z, newz) || float_bits_differ(v->z, newz))
+            v->z = has[i].z = dst[i].z = newz;
         // Walls: re-peg the texture to its (possibly moving) anchor plane so it
         // slides WITH a door/lift at 1 texel per world unit instead of stretching
         // or staying fixed in space. Texture row 0 sits at anchor_height +
@@ -2451,8 +2453,8 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
                         ? sectors[v->vtexsec].ceilingheight
                         : sectors[v->vtexsec].floorheight) / (float)FRACUNIT;
             float newv = (az + v->vtexoff) - newz;
-            if (float_bits_differ(shadow[i].v, newv))
-                shadow[i].v = dst[i].v = newv;
+            if (float_bits_differ(has[i].v, newv) || float_bits_differ(v->v, newv))
+                v->v = has[i].v = dst[i].v = newv;
         }
     }
     return (moved ? RB_UPD_MOVED : 0) | (retex ? RB_UPD_RETEX : 0)

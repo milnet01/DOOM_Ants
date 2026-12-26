@@ -88,7 +88,7 @@ int main()
               "3: the cap runs refresh light (update_cap_run)");
         check(calls_in("int RB_UpdateMeshHeights(", "refresh_tex_light(") >= 1,
               "3: the per-vertex walk refreshes light (RB_UpdateMeshHeights)");
-        check(src.find("update_static_run(v, i, end, dst, shadow)") != std::string::npos,
+        check(src.find("update_static_run(v, i, end, dst, has)") != std::string::npos,
               "3: RB_UpdateMeshHeights sends the static wall runs through update_static_run");
         // ...and vert_live_light takes its sector from vert_light.h, the part tested above.
         std::string live;

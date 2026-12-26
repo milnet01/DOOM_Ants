@@ -165,6 +165,15 @@ typedef struct
 // is pure magenta (255,0,255), unused by any DOOM HUD/menu/font art.
 #define RB_OVERLAY_KEY  251
 
+// DOOM-0813: the fields of a level vertex that change in play, as one GPU copy of the mesh
+// was last given them. The rest of a vertex is the same in every copy.
+typedef struct
+{
+    float z, v;
+    int   texnum;
+    float light;
+} rb_vlive_t;
+
 // DOOM-0612: verts[first .. first+count) are still wall vertices of one sidedef slot,
 // or cap corners of one sector plane (DOOM-0807), so the per-tic scan checks them once
 // (static_runs.h).
@@ -175,7 +184,8 @@ typedef struct
 
 typedef struct
 {
-    rb_vertex_t* verts;     // numverts entries, owned by this struct
+    rb_vertex_t* verts;     // numverts entries, owned by this struct; RB_UpdateMeshHeights
+                            // keeps their z, v, texnum and light as the game has them now
     int          numverts;  // always a multiple of 3
     int          numtris;   // numverts / 3
     int          numstill;  // DOOM-0808: triangles [0, numstill) are on no plane known to move
@@ -359,10 +369,10 @@ void RB_FreeMesh(rb_mesh_t* mesh);
 #define RB_UPD_RETEX    0x2
 // DOOM-0808: set beside RB_UPD_MOVED when a triangle below mesh->numstill moved after all.
 #define RB_UPD_STILL_MOVED 0x4
-// DOOM-0443: `shadow` is a RAM copy of `dst` that the caller keeps identical to it.
-// Every read comes from the shadow and a field is written to both only when it
-// changes, because `dst` is mapped GPU memory where reads are slow.
-int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* shadow);
+// DOOM-0443: `has` holds what `dst` was last given, numverts entries that the caller fills
+// from mesh->verts when it copies them to `dst`. Every read comes from there or from the mesh,
+// and `dst` is written only where a field changes: it is mapped GPU memory, slow to read.
+int RB_UpdateMeshHeights(rb_mesh_t* mesh, rb_vertex_t* dst, rb_vlive_t* has);
 // DOOM-0258: the vertex ranges whose live texture id RB_UpdateMeshHeights changed, added
 // to by every call until the caller has read them and set rb_retexN back to 0, so the
 // NEE emitter set can look at those triangles alone instead of the whole mesh. Past

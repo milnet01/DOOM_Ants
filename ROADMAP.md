@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=852 -->
+<!-- ants-roadmap-id-high-water: DOOM=853 -->
 
 # Roadmap
 
@@ -15035,8 +15035,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, finding C43 (DOOM-0769).
 
-- 📋 [DOOM-0813] **Share vertices between triangles in the level mesh to cut its memory.**
+- ✅ [DOOM-0813] **Share vertices between triangles in the level mesh to cut its memory.**
   The level mesh is non-indexed 72-byte vertices. Ultra E1M1: 605,487 vertices, about 43.6 MB per copy, five copies (the mesh, two RAM twins, two GPU-visible), about 131 MB in RAM; at the 4M-vertex relief cap one copy would be 288 MB. Sharing quad corners would save at least a third of the vertex bytes. Indexed vertices change how the path tracer reads the mesh: a design change.
+  2026-12-26: done in RAM, not by sharing vertices. Each GPU copy's twin
+  in RAM held whole 72-byte vertices; it now holds the four fields that
+  change (rb_vlive_t, 16 bytes), and the mesh itself is kept live for the
+  emitter scans. The game's anonymous memory in Ultra: E1M1 190 to 123 MB,
+  MAP24 203 to 139 MB, traced frame time unchanged. The GPU copies are
+  split off as an item of their own.
   **Layman:** The game could use noticeably less memory on detailed maps.
   Kind: perf.
   Source: full review 2026-12-17, finding C87 (DOOM-0769).
@@ -15619,6 +15625,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** Changing between Solid and Ultra in the middle of a level still pauses the picture for about a third of a second.
   Kind: perf.
   Source: split from DOOM-0810, 2026-12-26.
+
+- 💭 [DOOM-0853] **Make the level's copies on the graphics card smaller.**
+  Two copies of the level mesh sit in GPU-visible memory, 72 bytes a
+  vertex, about 43.6 MB each on Ultra E1M1. Two ways to shrink them, each
+  needing a spec, since every shader that reads a hit reads this layout:
+  leave out the fields only the CPU uses (the tags after vsector, 24 of
+  the 72 bytes), or share corners between triangles with an index buffer.
+  The first is simpler and saves a third. Worth it only if video memory
+  runs short.
+  **Layman:** The game could use less of the graphics card's memory on detailed maps.
+  Kind: perf.
+  Source: split from DOOM-0813, 2026-12-26.
 
 ## 0.9.0 — What a player meets is correct
 
