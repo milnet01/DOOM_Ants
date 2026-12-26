@@ -97,7 +97,9 @@ SFLR6_1,hero,heroes/flesh/SFLR6_1_alb.png,heroes/flesh/SFLR6_nrm.png,heroes/fles
 SFLR6_4,hero,heroes/flesh/SFLR6_4_alb.png,heroes/flesh/SFLR6_nrm.png,heroes/flesh/SFLR6_rgh.png,,heroes/flesh/SFLR6_ao.png,,heroes/flesh/SFLR6_hgt.png,0.25,pom|noDetile|depth=11.1
 SFLR7_1,hero,heroes/flesh/SFLR7_1_alb.png,heroes/flesh/SFLR6_nrm.png,heroes/flesh/SFLR6_rgh.png,,heroes/flesh/SFLR6_ao.png,,heroes/flesh/SFLR6_hgt.png,0.25,pom|noDetile|depth=11.1
 SFLR7_4,hero,heroes/flesh/SFLR7_4_alb.png,heroes/flesh/SFLR6_nrm.png,heroes/flesh/SFLR6_rgh.png,,heroes/flesh/SFLR6_ao.png,,heroes/flesh/SFLR6_hgt.png,0.25,pom|noDetile|depth=11.1
-# --- DOOM-0851 flesh walls: the snakes are the floors' guts; SKIN2 is walls/doom_skin2.py ---
+# --- DOOM-0851 flesh walls: the snakes are the floors' guts; SKIN2 is walls/doom_skin2.py, SKINFACE and SKINEDGE walls/doom_skinface.py ---
 SKSNAKE1,hero,heroes/flesh/SFLR6_1_alb.png,heroes/flesh/SFLR6_nrm.png,heroes/flesh/SFLR6_rgh.png,,heroes/flesh/SFLR6_ao.png,,heroes/flesh/SFLR6_hgt.png,0.25x0.5,pom|noDetile|flow|depth=11.1
 SKSNAKE2,hero,heroes/flesh/SFLR6_4_alb.png,heroes/flesh/SFLR6_nrm.png,heroes/flesh/SFLR6_rgh.png,,heroes/flesh/SFLR6_ao.png,,heroes/flesh/SFLR6_hgt.png,0.25x0.5,pom|noDetile|flow|depth=11.1
 SKIN2,hero,heroes/flesh/SKIN2_alb.png,heroes/flesh/SKIN2_nrm.png,heroes/flesh/SKIN2_rgh.png,,heroes/flesh/SKIN2_ao.png,,heroes/flesh/SKIN2_hgt.png,0.5,pom|noDetile|flow|depth=6.4
+SKINFACE,hero,heroes/flesh/SKINFACE_alb.png,heroes/flesh/SKINFACE_nrm.png,heroes/flesh/SKINFACE_rgh.png,,heroes/flesh/SKINFACE_ao.png,,heroes/flesh/SKINFACE_hgt.png,1.0x0.5,pom|noDetile|flow|depth=14.0
+SKINEDGE,hero,heroes/flesh/SKINEDGE_alb.png,heroes/flesh/SKINEDGE_nrm.png,heroes/flesh/SKINEDGE_rgh.png,,heroes/flesh/SKINEDGE_ao.png,,heroes/flesh/SKINEDGE_hgt.png,0.5,pom|noDetile|flow|depth=13.0

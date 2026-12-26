@@ -615,3 +615,13 @@ assets/ultra/heroes/flesh/SKIN2_ao.png  Blender-Scripts/walls/doom_skin2.py  CC0
 assets/ultra/heroes/flesh/SKIN2_hgt.png  Blender-Scripts/walls/doom_skin2.py  CC0-first-party
 assets/ultra/heroes/flesh/SKIN2_nrm.png  Blender-Scripts/walls/doom_skin2.py  CC0-first-party
 assets/ultra/heroes/flesh/SKIN2_rgh.png  Blender-Scripts/walls/doom_skin2.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINEDGE_alb.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINEDGE_ao.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINEDGE_hgt.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINEDGE_nrm.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINEDGE_rgh.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINFACE_alb.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINFACE_ao.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINFACE_hgt.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINFACE_nrm.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party
+assets/ultra/heroes/flesh/SKINFACE_rgh.png  Blender-Scripts/walls/doom_skinface.py  CC0-first-party

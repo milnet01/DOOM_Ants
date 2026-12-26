@@ -27754,6 +27754,14 @@ in CLAUDE.md describes.
   wall_span_tiles cut it at every bend. Look call on them owed. Left:
   SKINEDGE and SKINFACE next, then SKINLOW, SKINMET1/2, SKINCUT, SKINSCAB,
   SKINSYMB, SKSPINE1/2, SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
+  2026-12-26: the user is "very happy with the fleshy walls" (SKSNAKE1/2
+  and SKIN2), so that look call is closed. SKINFACE and SKINEDGE are done,
+  both by walls/doom_skinface.py: SKINFACE is raw muscle, cords and fat
+  round dark hollows; SKINEDGE is SKIN2's hide torn open over it. Cost at
+  E2M5 (28 -384 180), 4270x2000, render scale 50: about 0.1 ms more in the
+  trace pass and in the raster scene pass. Look call on these two owed.
+  Left: SKINLOW, SKINMET1/2, SKINCUT, SKINSCAB, SKINSYMB, SKSPINE1/2,
+  SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.
