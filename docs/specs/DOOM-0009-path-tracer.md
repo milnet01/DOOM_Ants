@@ -109,10 +109,12 @@ Inline **`VK_KHR_ray_query` in a compute megakernel** (per ADR 0001 and the RADV
 survey: ray-query is mature on RADV and matches the megakernel plan; the RT
 pipeline path is a later option, not Stage 2). One dispatch over screen pixels.
 
-- **Acceleration structure:** the static map = one **BLAS** built once with
-  `PREFER_FAST_TRACE | ALLOW_UPDATE`, not compacted: moving sectors refit it in
-  place, and Vulkan cannot update a compacted AS (DOOM-0128). A **TLAS rebuilt every
-  traced frame** over the world, the sky and one sprite instance; the sprites are a
+- **Acceleration structure:** the level is many **BLASes**, not compacted (DOOM-0808).
+  Every triangle on no plane known to move is in one built with `PREFER_FAST_TRACE` alone,
+  which traces faster for never having to update. Each moving sector's triangles are in
+  one of their own, built `PREFER_FAST_TRACE | ALLOW_UPDATE` and refit in place. If a
+  sector outside that set does move, the level is rebuilt as one updatable BLAS. A **TLAS
+  rebuilt every traced frame** over these, the sky and one sprite instance; the sprites are a
   throwaway triangle-soup BLAS rebuilt each traced frame (`RecordSpriteBlasAndTlas`, DOOM-0100;
   amended 2026-12-12: first designed as per-sprite instance transforms). **Moving sectors (doors/lifts)** animate via DOOM-0049's
   per-vertex plane-height patching (`RB_UpdateMeshHeights`) — and because that
@@ -534,12 +536,12 @@ spp/render-scale exposure remains genuinely open.*
   writes one spherical-harmonic (L1) irradiance probe per subsector (`bake.comp`,
   `RunGiBake`), keyed triangle → subsector → probe via `triSsBuf` — not the per-vertex
   alternative.
-- **Moving-sector AS granularity** (build step 5) — **resolved: whole-affected-BLAS
-  refit (the coarse option).** An in-place `ALLOW_UPDATE` refit re-reads the patched
-  vertex buffer on any frame `RB_UpdateMeshHeights` flags a moving door/lift; on DOOM's
-  ~2k-tri meshes it measures well under budget, so splitting rigid caps into separate
-  TLAS instances was judged unnecessary (`r_vulkan.cpp` moving-sector refit). §3 had
-  settled *that* a refit is needed; this settles the *granularity*.
+- **Moving-sector AS granularity** (build step 5) — **resolved: one BLAS per moving
+  sector, all refit together (DOOM-0808).** An in-place `ALLOW_UPDATE` refit
+  (`RecordRefitAS`) re-reads the patched vertex buffer on any frame `RB_UpdateMeshHeights`
+  flags a moving door/lift. One BLAS for all the movers was tried and is slower to trace: it spans
+  the map, so every ray searches it. §3 had settled *that* a refit is needed; this settles
+  the *granularity*.
 - **HDRI sun extraction** (soft gate — step 5 shipped without it) — **still open,
   deferred to DOOM-0043:** brightest-texel vs a fitted directional; the procedural sun
   suffices for Stage 2, so the extraction defers to DOOM-0043 (deliberate scene lights).
@@ -616,3 +618,4 @@ model. No prior-pass findings handed to reviewers — each pass cold.)*
 - **2026-06-28 — §4.4 6-c half-res reconcile (1 quick cold pass)** — Reconciled §4.4 for the build-step-6c scope decision: the live indirect bounce is baked (§4.1/§4.3), so "half-res indirect" became "half-res LIGHTING" — the live direct/NEE shadow-ray trace is cast for one even/even pixel per 2×2 block, reconstructed in the denoiser (joint-bilateral upsample at the temporal stage → à-trous), G-buffer + albedo full-res. One quick cold pass (1 lane): 2 HIGH (§7 step 6 still said "indirect"; §4.4's "+1 indirect bounce" cost formula contradicted the baked-cache reality), 1 MED (à-trous-vs-A-SVGF read as two stages not one), 2 LOW (sample-placement unspecified; sentence density). All verified + fixed: §7 step 6 → "Half-res direct/NEE trace"; line 217 → "cached indirect lookup … baked, not traced live"; à-trous named as the A-SVGF spatial filter; pinned "fixed even/even sample, straight half-res". Per user direction (move on when only verified polish remains), did not re-loop.
 - **2026-07-04 — DOOM-0057 + DOOM-0081 reconciliation (5 cold passes)** — Closed the two deferred doc-fix bundles: DOOM-0057 (align DOOM-0008 §Approach with §Geometry + this spec's §3 on moving-sector AS) and DOOM-0081 (six §3/§4/§7 polish nits). Loop 1 (2 lanes, DOOM-0008 + DOOM-0009): DOOM-0057 confirmed clean by both lanes; surfaced the now-stale §3 "DOOM-0008 is split" parenthetical + pre-existing DOOM-0008 drift (seam described as `R_VulkanBackend()` vs shipped `RB_Vulkan_*` set; settings-model superseded by §2). Loop 2: all loop-1 accuracy fixes held; found H1 — my §7 shipped-status audit now conflicted with §9's "gates step N" framing. Loop 3: §7↔§9 reconciled clean; fixed M1 (upscaler menu is Off/TAAU, not a 3-way method axis), M2 (§7-6 frame-gen cite DOOM-0048 → DOOM-0088), M3 (MIS/RR reframed **N/A** not "pending", per DOOM-0092 — resolves DOOM-0124). Loop 4: verified clean; fixed DOOM-0008 stage-table row + §2 shipped-vs-target note + INV-6 DOOM-0122 coverage-gap disclosure. Loop 5: **0 CRITICAL/HIGH**, doc-vs-code clean; last fix = supersession banner on DOOM-0008's integrator prose (MIS/RR/multi-bounce). **Verified against disk each loop:** muzzle origin (`pathtrace.comp` `muzzleFlashDelta`), synchronous `RunGiBake`, per-subsector SH-L1 bake, whole-BLAS coarse refit, `mis_power_heuristic`/`rr_survival` uncalled, Off/TAAU menu. Deferred by scope decision (surgical doc-fix, not a rewrite): §2 tier×RT prose collapse + §4.4/§3 sentence density + TOC → **DOOM-0168**; residual DOOM-0008 seam/settings-model drift → **DOOM-0167**. Stopped at the rule-14 max-loop cap with only those tracked readability items outstanding.
 - **2026-11-11 — DOOM-0597 per-pixel highlight (no reviewer dispatched; implementation fold-back)** — §4.4's half-res lighting gains one exception: every pixel traces NEE for its own specular highlight, and only the matte sum stays one per 2×2 block (DOOM-0103 §4.2 owns the detail). A shared highlight shimmered on far floors at render scale 50.
+- **2026-12-26 — DOOM-0808 split world BLAS (no reviewer dispatched; implementation fold-back)** — §3 and §9: the level's still triangles have a BLAS that never updates, and each moving sector has a small one that refits. Measured in the traced view at render scale 50: the trace pass is faster on E1M1 (about 1.2 ms) and E2M2 (about 0.5 ms) and slower on MAP24 (about 0.45 ms).

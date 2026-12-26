@@ -178,6 +178,10 @@ typedef struct
     rb_vertex_t* verts;     // numverts entries, owned by this struct
     int          numverts;  // always a multiple of 3
     int          numtris;   // numverts / 3
+    int          numstill;  // DOOM-0808: triangles [0, numstill) are on no plane known to move
+                            // (mover_split.h); the rest may. 0 when that is not known.
+    int*         movers;    // first triangle of each moving sector's lot, the last running to
+    int          nummovers; // numtris; NULL and 0 when there are none. Owned here.
     rb_vrun_t*   runs;      // numruns entries in vertex order, or NULL. Owned here.
     int          numruns;
     int*         tri_ss;    // per-triangle subsector index (numtris entries), so a
@@ -353,6 +357,8 @@ void RB_FreeMesh(rb_mesh_t* mesh);
 // now-lit switch face pools light and a reverted one stops (DOOM-0082).
 #define RB_UPD_MOVED    0x1
 #define RB_UPD_RETEX    0x2
+// DOOM-0808: set beside RB_UPD_MOVED when a triangle below mesh->numstill moved after all.
+#define RB_UPD_STILL_MOVED 0x4
 // DOOM-0443: `shadow` is a RAM copy of `dst` that the caller keeps identical to it.
 // Every read comes from the shadow and a field is written to both only when it
 // changes, because `dst` is mapped GPU memory where reads are slow.

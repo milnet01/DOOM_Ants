@@ -14963,8 +14963,16 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, finding C85 (DOOM-0769).
 
-- 📋 [DOOM-0808] **Refit only the moving surfaces' acceleration structure in the traced view, not the whole world.**
+- ✅ [DOOM-0808] **Refit only the moving surfaces' acceleration structure in the traced view, not the whole world.**
   Any moving door or lift refits the whole world BLAS (201,829 triangles on E1M1): 0.63 ms per refit, on about 11% of timedemo frames (about 0.07 ms averaged). A split into a static BLAS plus a small mover BLAS is a design change: pathtrace.comp looks up world triangles by primitive index and uses the instance custom index as a type tag (0 world, 1 sprite, 2 sky), so the mesh vertex order, pathtrace.comp, bake.comp and the AS build all move.
+  2026-12-26: the still triangles have a BLAS that never updates, and
+  each moving sector has a small one that refits (mover_split.h,
+  RecordMoverBlases; DOOM-0009 spec §3, §9). A sector the table missed
+  still shows right: the level is rebuilt as one BLAS that refits.
+  Trace pass, Ultra traced, scale 50, medians: demos E1M1, E1M2, E2M2,
+  E2M3 0.7 to 1.3 ms faster; still views E1M1 1.2 and E2M2 0.5 faster,
+  MAP24 0.45 slower. One BLAS for all the movers was tried and was 0.6
+  to 1.0 ms slower on E2M2 and MAP24, because it spans the map.
   **Layman:** Frames where a door or lift moves could be about half a millisecond faster in the ray-traced view.
   Kind: perf.
   Source: full review 2026-12-17, finding C7 (DOOM-0769).

@@ -445,7 +445,7 @@ const uint kMaxPrimaryCandidates = 256u;
 // first is not drawn: the bent ray skips every Spectre, not only the one it met.
 bool spriteCandidateOpaque(rayQueryEXT rq, bool seeThrough)
 {
-    int  prim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
+    int  prim = HIT_PRIM(rq, false);
     vec2 bc   = rayQueryGetIntersectionBarycentricsEXT(rq, false);
     uint i0   = uint(prim) * 3u * VERT_FLOATS;
     if (seeThrough && (floatBitsToInt(pc.spriteVerts.v[i0 + VERT_FLAGS]) & FLAG_SHADOW) != 0)
@@ -475,7 +475,7 @@ bool spriteCandidateOpaque(rayQueryEXT rq, bool seeThrough)
 // gl_RayFlagsOpaqueEXT and treat the grate as solid.
 bool worldCandidateOpaque(rayQueryEXT rq)
 {
-    int  prim  = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
+    int  prim  = HIT_PRIM(rq, false);
     uint i0    = uint(prim) * 3u * VERT_FLOATS;
     int  flags = floatBitsToInt(pc.verts.v[i0 + VERT_FLAGS]);
     // DOOM-0267: skip a BACK-FACING sidedef face so the primary ray passes through
@@ -500,9 +500,9 @@ bool worldCandidateOpaque(rayQueryEXT rq)
     return idx >= 0.5;            // palette index 0 == transparent
 }
 
-// The primary trace: DOOM-0100/0163: drop gl_RayFlagsOpaqueEXT. Both the world BLAS
-// (instance 0, custom index 0) and the sprite BLAS (custom index 1) are non-opaque and yield
-// triangle candidates; the sky backdrop (custom index 2) stays opaque and auto-commits.
+// The primary trace: DOOM-0100/0163: drop gl_RayFlagsOpaqueEXT. Both the world BLASes
+// (HIT_KIND 0) and the sprite BLAS (1) are non-opaque and yield
+// triangle candidates; the sky backdrop (2) stays opaque and auto-commits.
 // Sprite candidates alpha-test against the billboard cut-out; world candidates commit
 // unless they are a masked mid-wall's index-0 gap (DOOM-0163).
 // DOOM-0479: ration the candidates. Each one costs buffer reads and, for a sprite or a
@@ -522,7 +522,7 @@ void tracePrimary(rayQueryEXT rq, vec3 o, vec3 d, bool seeThrough)
                 rayQueryTerminateEXT(rq);
                 break;
             }
-            bool keep = (rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false) == 1)
+            bool keep = (HIT_KIND(rq, false) == 1)
                       ? spriteCandidateOpaque(rq, seeThrough)   // billboard sprite
                       : worldCandidateOpaque(rq);      // world wall/flat, masked mid-wall alpha-tested
             if (keep)
@@ -1770,9 +1770,9 @@ void main()
     float spectreT    = 0.0;
     if ((mode == 4u || mode == 6u)
         && rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionTriangleEXT
-        && rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true) == 1)
+        && HIT_KIND(rq, true) == 1)
     {
-        const uint si0 = uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true)) * 3u * VERT_FLOATS;
+        const uint si0 = uint(HIT_PRIM(rq, true)) * 3u * VERT_FLOATS;
         if ((floatBitsToInt(pc.spriteVerts.v[si0 + VERT_FLAGS]) & FLAG_SHADOW) != 0)
         {
             spectreT = rayQueryGetIntersectionTEXT(rq, true);
@@ -1786,30 +1786,29 @@ void main()
         }
     }
 
-    // DOOM-0141: a committed hit on the sky backdrop instance (custom index 2) is
+    // DOOM-0141: a committed hit on the sky backdrop instance (HIT_KIND 2) is
     // rendered as the sky, NOT shaded as a surface — and because it was the committed
     // (nearest) hit, it OCCLUDES geometry behind it, exactly like classic DOOM's sky.
     // It funnels into the same per-mode sky output as a true miss below.
     const bool committed = rayQueryGetIntersectionTypeEXT(rq, true)
                            == gl_RayQueryCommittedIntersectionTriangleEXT;
     const bool isSky = committed
-                       && rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true) == 2;
+                       && HIT_KIND(rq, true) == 2;
 
     const ViewRay ray = ViewRay(origin, dir, eye, spectreTint, spectreT);
 
     vec3 colour;
     if (committed && !isSky)
     {
-        // DOOM-0100: a hit is either the static world (instance 0) or a billboard
-        // sprite (instance 1). Both share the rb_vertex_t layout (18 floats/vertex),
+        // DOOM-0100: a hit is either the world or a billboard sprite. Both share the rb_vertex_t layout (18 floats/vertex),
         // so select the matching vertex buffer and decode identically below.
-        const bool isSprite = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true) == 1;
+        const bool isSprite = HIT_KIND(rq, true) == 1;
         Verts vb = isSprite ? pc.spriteVerts : pc.verts;
 
         // Baked normal from the hit triangle's first vertex (flat-shaded world faces
         // share one normal across the face; sprite billboards bake a camera-facing
         // normal). Non-indexed soup, so vertex 0 of triangle p is at p*3.
-        const int  prim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
+        const int  prim = HIT_PRIM(rq, true);
         const uint i0   = uint(prim) * 3u * VERT_FLOATS;
         vec3 n = vertNormal(vb, i0, 0u);
         n = normalize(n);

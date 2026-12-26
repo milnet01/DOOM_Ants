@@ -106,6 +106,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Ray tracing is a little faster on most maps** (DOOM-0808)
+  Doors and lifts are now kept apart from the walls and floors that never
+  move. The ray-tracing step is 5 to 9 percent quicker on most maps tested,
+  and a frame in which a door moves no longer reworks the whole level.
+  One large map, MAP24, is about 4 percent slower in that step.
+
 - **Ultra's HD art no longer stops the game while the drive is read** (DOOM-0810)
   The art file is read quietly in the background when the game starts.
   Switching from Solid to Ultra for the first time took 2 seconds or more

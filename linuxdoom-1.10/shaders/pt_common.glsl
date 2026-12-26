@@ -356,6 +356,14 @@ float emissiveMask(vec3 albedoLinear) {
 // emitter list (14 floats/record: v0[3] v1[3] v2[3] Le[3] cdf pdf) and the
 // per-material Le table (3 floats/material), all read by GPU address.
 layout(buffer_reference, scalar) readonly buffer Verts    { float v[]; };
+// What a ray query hit (c true: the committed hit, false: the candidate). HIT_KIND is 0 for the
+// world, 1 a sprite or model, 2 the sky. HIT_PRIM is the triangle in that kind's vertex buffer.
+// DOOM-0808: the world is two instances over one buffer, and the moving one starts part-way in,
+// so its first triangle rides in the custom index above the kind (r_vulkan.cpp's TlasIndex).
+#define HIT_KIND(rq, c) (rayQueryGetIntersectionInstanceCustomIndexEXT(rq, c) & 3)
+#define HIT_PRIM(rq, c) (rayQueryGetIntersectionPrimitiveIndexEXT(rq, c) \
+                         + (rayQueryGetIntersectionInstanceCustomIndexEXT(rq, c) >> 2))
+
 // Verts holds rb_vertex_t (r_mesh.h), VERT_FLOATS floats a vertex. The mesh is non-indexed,
 // so triangle p's vertex 0 starts at p * 3u * VERT_FLOATS. Field offsets in a vertex:
 const uint VERT_FLOATS = 18u;
@@ -513,7 +521,7 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
 
 // Shadow ray toward a sampled emitter point: true if a world-BLAS surface blocks it.
 // Opaque any-hit, terminate on first hit. tMax just short of the light so the emitter
-// face itself doesn't self-occlude. Cull mask 0x01 | 0x04 = the world BLAS and the sky
+// face itself doesn't self-occlude. Cull mask 0x01 | 0x04 = the world BLASes and the sky
 // backdrop (DOOM-0751): a sky seal wall stands where Classic shows a courtyard wall rising
 // to the sky, so light must not pass over it. Both endpoints sit at or below the sky lid,
 // so the lid itself never blocks one. Sprite billboards (mask 0x02) are alpha-cut-outs and

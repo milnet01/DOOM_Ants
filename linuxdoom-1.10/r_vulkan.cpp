@@ -1013,15 +1013,32 @@ struct VulkanState
     // level from the static level mesh. The TLAS holds the world, the sky backdrop and
     // the sprites (rebuilt each traced frame); a moving sector refits the world BLAS in
     // place (RecordRefitAS). All RT-gated — untouched while rtEnabled is false.
-    VkAccelerationStructureKHR blas        = VK_NULL_HANDLE;
-    VkBuffer                   blasBuf     = VK_NULL_HANDLE;
-    VkDeviceMemory             blasMem     = VK_NULL_HANDLE;
+    // DOOM-0808: the world is many. stillBlas holds the triangles on no plane known to move
+    // (rb_mesh_t.numstill) and never updates, which makes it faster to trace; each of movers
+    // holds one moving sector's and refits. stillBlas is null, or movers empty, on a level
+    // with none of that kind.
+    VkAccelerationStructureKHR stillBlas    = VK_NULL_HANDLE;
+    VkBuffer                   stillBlasBuf = VK_NULL_HANDLE;
+    VkDeviceMemory             stillBlasMem = VK_NULL_HANDLE;
+    struct MoverBlas
+    {
+        VkAccelerationStructureKHR as = VK_NULL_HANDLE;
+        uint32_t     first = 0, tris = 0;              // its triangles in the level mesh
+        VkDeviceSize buildScratch = 0, updScratch = 0;
+    };
+    std::vector<MoverBlas>     movers;
+    VkBuffer                   moverBuf     = VK_NULL_HANDLE;   // the storage of all of them
+    VkDeviceMemory             moverMem     = VK_NULL_HANDLE;
+    bool                       stillWrong   = false;   // a triangle of stillBlas moved: this level
+                                                       // keeps the whole world in one mover
+    bool                       asRebuild    = false;   // ...and the next present builds that
+    uint32_t                   tlasStatics  = 0;       // TLAS slots filled at build; sprites follow
     VkAccelerationStructureKHR tlas        = VK_NULL_HANDLE;
     VkBuffer                   tlasBuf     = VK_NULL_HANDLE;
     VkDeviceMemory             tlasMem     = VK_NULL_HANDLE;
-    VkBuffer                   tlasInstBuf = VK_NULL_HANDLE;  // kMaxTlasInstances instances, host-visible
+    VkBuffer                   tlasInstBuf = VK_NULL_HANDLE;  // room for the static instances and the sprites, host-visible
     VkDeviceMemory             tlasInstMem = VK_NULL_HANDLE;
-    void*                      tlasInstMapped = nullptr;      // [0]=world, [1]=sky if any, then sprites
+    void*                      tlasInstMapped = nullptr;      // the static instances (tlasStatics), then sprites
 
     // Moving-sector AS refit (DOOM-0009 build step 5). The BLAS/TLAS are built
     // ALLOW_UPDATE so an open door/lift (DOOM-0049 patches the vertices each frame)
@@ -1075,7 +1092,7 @@ struct VulkanState
     VkDeviceMemory             tlasBuildScratchMem = VK_NULL_HANDLE;
 
     // DOOM-0141: RT-only sky backdrop. A STATIC BLAS over the level's sky ceilings/
-    // borders (rb_mesh_t.sky), on TLAS instance 1 (custom index 2, mask 0x04)
+    // borders (rb_mesh_t.sky), on a TLAS instance of its own (HIT_SKY, mask 0x04)
     // that ONLY primary rays see — so it occludes the view like classic DOOM's sky
     // without casting shadows or perturbing the GI bake (both cull to mask 0x01).
     // The vert buffer is created in RB_Vulkan_BuildLevel (with g.vbuf); the BLAS in
@@ -2582,9 +2599,14 @@ void DestroyAccelerationStructures()
     if (g.tlasMem)     { vkFreeMemory(g.device, g.tlasMem, nullptr); g.tlasMem = VK_NULL_HANDLE; }
     if (g.tlasInstBuf) { vkDestroyBuffer(g.device, g.tlasInstBuf, nullptr); g.tlasInstBuf = VK_NULL_HANDLE; }
     if (g.tlasInstMem) { vkFreeMemory(g.device, g.tlasInstMem, nullptr); g.tlasInstMem = VK_NULL_HANDLE; }
-    if (g.blas)        { g.pfnDestroyAS(g.device, g.blas, nullptr); g.blas = VK_NULL_HANDLE; }
-    if (g.blasBuf)     { vkDestroyBuffer(g.device, g.blasBuf, nullptr); g.blasBuf = VK_NULL_HANDLE; }
-    if (g.blasMem)     { vkFreeMemory(g.device, g.blasMem, nullptr); g.blasMem = VK_NULL_HANDLE; }
+    if (g.stillBlas)    { g.pfnDestroyAS(g.device, g.stillBlas, nullptr); g.stillBlas = VK_NULL_HANDLE; }
+    if (g.stillBlasBuf) { vkDestroyBuffer(g.device, g.stillBlasBuf, nullptr); g.stillBlasBuf = VK_NULL_HANDLE; }
+    if (g.stillBlasMem) { vkFreeMemory(g.device, g.stillBlasMem, nullptr); g.stillBlasMem = VK_NULL_HANDLE; }
+    g.tlasStatics = 0;
+    for (const VulkanState::MoverBlas& m : g.movers) if (m.as) g.pfnDestroyAS(g.device, m.as, nullptr);
+    g.movers.clear();
+    if (g.moverBuf)    { vkDestroyBuffer(g.device, g.moverBuf, nullptr); g.moverBuf = VK_NULL_HANDLE; }
+    if (g.moverMem)    { vkFreeMemory(g.device, g.moverMem, nullptr); g.moverMem = VK_NULL_HANDLE; }
     // Moving-sector refit scratch (build step 5).
     if (g.blasUpdScratch)    { vkDestroyBuffer(g.device, g.blasUpdScratch, nullptr); g.blasUpdScratch = VK_NULL_HANDLE; }
     if (g.blasUpdScratchMem) { vkFreeMemory(g.device, g.blasUpdScratchMem, nullptr); g.blasUpdScratchMem = VK_NULL_HANDLE; }
@@ -2631,7 +2653,7 @@ static const uint32_t SPR_EMIT_MAX = 2048;
 // 12000 model triangles a frame, and the triangles of its lights.
 static const uint32_t kThingVertCap = 4096u * 6u + 36000u + SPR_EMIT_MAX * 3u;
 
-// DOOM-0128: the world BLAS's build flags. An UPDATE must pass exactly the flags
+// DOOM-0128: the moving BLASes' build flags. An UPDATE must pass exactly the flags
 // the AS was built with, so BuildAccelerationStructures and RecordRefitAS share
 // this one constant. ALLOW_UPDATE lets a moving door/lift refit it in place (build
 // step 5). It is deliberately NOT compacted (DOOM-0091 did): an update needs the
@@ -2647,14 +2669,19 @@ static const VkBuildAccelerationStructureFlagsKHR kWorldBlasFlags =
 static const VkBuildAccelerationStructureFlagsKHR kSpriteBlasFlags =
     VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
 
-// The TLAS's instance slots: the static ones first, then this frame's sprites straight after
-// them (TlasStaticCount), so a level with no sky keeps its sprites in the sky's slot.
-enum { TLAS_WORLD = 0, TLAS_SKY = 1 };
-static const uint32_t kMaxTlasInstances = 3;   // world, sky, sprites
-static uint32_t TlasStaticCount() { return g.skyBlas != VK_NULL_HANDLE ? 2u : 1u; }
+// The TLAS's instance slots: the static ones first, only those the level has, then this
+// frame's sprites straight after them (g.tlasStatics).
+static uint32_t TlasInstanceCap() { return (uint32_t)g.movers.size() + 3u; }   // + still world, sky, sprites
+
+// An instance's custom index: what a hit on it is, and the triangle its BLAS starts at in that
+// kind's vertex buffer. pt_common.glsl's HIT_KIND and HIT_PRIM take it apart. The field is 24
+// bits wide, so the start has 22 (kMaxInstanceStart).
+enum { HIT_WORLD = 0, HIT_SPRITE = 1, HIT_SKY = 2 };
+static const uint32_t kMaxInstanceStart = (1u << 22) - 1u;
+static uint32_t TlasIndex(uint32_t kind, uint32_t firstTri = 0) { return kind | (firstTri << 2); }
 
 // The TLAS, shared by its level-load build and its per-frame rebuild. No ALLOW_UPDATE: it
-// is fully rebuilt each traced frame (cheap for at most kMaxTlasInstances), so the sprite
+// is fully rebuilt each traced frame (cheap: a few instances and one per moving sector), so the sprite
 // instance's BLAS extents are always current.
 static const VkBuildAccelerationStructureFlagsKHR kTlasFlags =
     VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
@@ -2736,9 +2763,11 @@ static void CreateSpriteVertexBuffer()
     g.sprWorldCpu.resize(g.sprWorldVertCap);
 }
 
-// A non-indexed triangle list over rb_vertex_t, whose world position sits at byte 0.
+// A non-indexed triangle list over rb_vertex_t, whose world position sits at byte 0:
+// vertexCount vertices of vbuf from firstVertex on.
 static VkAccelerationStructureGeometryKHR TriangleGeometry(VkBuffer vbuf, uint32_t vertexCount,
-                                                           VkGeometryFlagsKHR flags)
+                                                           VkGeometryFlagsKHR flags,
+                                                           uint32_t firstVertex = 0)
 {
     VkAccelerationStructureGeometryKHR geom = {};
     geom.sType        = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
@@ -2746,11 +2775,103 @@ static VkAccelerationStructureGeometryKHR TriangleGeometry(VkBuffer vbuf, uint32
     geom.flags        = flags;
     geom.geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
     geom.geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-    geom.geometry.triangles.vertexData.deviceAddress = BufferAddress(vbuf);
+    geom.geometry.triangles.vertexData.deviceAddress =
+        BufferAddress(vbuf) + (VkDeviceAddress)firstVertex * sizeof(rb_vertex_t);
     geom.geometry.triangles.vertexStride = sizeof(rb_vertex_t);
     geom.geometry.triangles.maxVertex    = vertexCount - 1;
     geom.geometry.triangles.indexType    = VK_INDEX_TYPE_NONE_KHR;
     return geom;
+}
+
+// Record a build (or, for UPDATE, an in-place refit) of every moving sector's BLAS from g.vbuf
+// into cb. Each gets its own part of the scratch at scratchAddr. With no cb it records nothing;
+// either way it returns the scratch bytes that needs.
+static VkDeviceSize RecordMoverBlases(VkCommandBuffer cb, VkBuildAccelerationStructureModeKHR mode,
+                                      VkDeviceAddress scratchAddr)
+{
+    const bool   update = mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+    const size_t n      = g.movers.size();
+    // Kept between frames so a refit allocates nothing.
+    static std::vector<VkAccelerationStructureGeometryKHR>              geoms;
+    static std::vector<VkAccelerationStructureBuildGeometryInfoKHR>     infos;
+    static std::vector<VkAccelerationStructureBuildRangeInfoKHR>        ranges;
+    static std::vector<const VkAccelerationStructureBuildRangeInfoKHR*> pRanges;
+    geoms.resize(n); infos.resize(n); ranges.resize(n); pRanges.resize(n);
+    VkDeviceSize at = 0;
+    for (size_t i = 0; i < n; i++)
+    {
+        const VulkanState::MoverBlas& m = g.movers[i];
+        geoms[i] = TriangleGeometry(g.vbuf, m.tris * 3u, kNonOpaqueGeom, m.first * 3u);
+        // kWorldBlasFlags: an update must pass the build's flags (VUID-03759).
+        infos[i] = AsBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, kWorldBlasFlags, mode, &geoms[i]);
+        infos[i].srcAccelerationStructure  = update ? m.as : VK_NULL_HANDLE;
+        infos[i].dstAccelerationStructure  = m.as;
+        infos[i].scratchData.deviceAddress = scratchAddr + at;
+        ranges[i]  = {};
+        ranges[i].primitiveCount = m.tris;
+        pRanges[i] = &ranges[i];
+        at += AlignUp(update ? m.updScratch : m.buildScratch, g.scratchAlign);
+    }
+    if (cb && n)
+        g.pfnCmdBuildAS(cb, (uint32_t)n, infos.data(), pRanges.data());
+    return at;
+}
+
+// Build the BLAS of each moving sector's triangles, the lots mesh->movers names. With none
+// named, every triangle from `still` on is one lot. Returns their storage in bytes.
+static VkDeviceSize BuildMoverBlases(uint32_t still, uint32_t triCount)
+{
+    const bool lots = still && g.levelMesh->nummovers > 0;
+    const int  n    = lots ? g.levelMesh->nummovers : 1;
+    VkDeviceSize bytes = 0;
+    std::vector<VkDeviceSize> at, size;
+    for (int i = 0; i < n; i++)
+    {
+        VulkanState::MoverBlas m;
+        m.first = lots ? (uint32_t)g.levelMesh->movers[i] : still;
+        m.tris  = (i + 1 < n ? (uint32_t)g.levelMesh->movers[i + 1] : triCount) - m.first;
+        const VkAccelerationStructureGeometryKHR geom =
+            TriangleGeometry(g.vbuf, m.tris * 3u, kNonOpaqueGeom, m.first * 3u);
+        const VkAccelerationStructureBuildGeometryInfoKHR bgi =
+            AsBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, kWorldBlasFlags,
+                        VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, &geom);
+        const VkAccelerationStructureBuildSizesInfoKHR sizes = AsBuildSizes(&bgi, m.tris);
+        m.buildScratch = sizes.buildScratchSize;
+        m.updScratch   = sizes.updateScratchSize;
+        at.push_back(bytes);
+        size.push_back(sizes.accelerationStructureSize);
+        bytes += AlignUp(sizes.accelerationStructureSize, 256);   // an AS's offset in its buffer (VUID-03734)
+        g.movers.push_back(m);
+    }
+    CreateRtBuffer(bytes,
+                   VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR
+                   | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &g.moverBuf, &g.moverMem, "mover blas");
+    for (int i = 0; i < n; i++)
+    {
+        VkAccelerationStructureCreateInfoKHR asci = {};
+        asci.sType  = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+        asci.buffer = g.moverBuf;
+        asci.offset = at[i];
+        asci.size   = size[i];
+        asci.type   = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+        Check(g.pfnCreateAS(g.device, &asci, nullptr, &g.movers[i].as),
+              "vkCreateAccelerationStructureKHR(mover)");
+    }
+
+    VkBuffer scratchBuf = VK_NULL_HANDLE; VkDeviceMemory scratchMem = VK_NULL_HANDLE;
+    const auto build = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    CreateAsScratch(RecordMoverBlases(VK_NULL_HANDLE, build, 0), &scratchBuf, &scratchMem);
+    VkCommandBuffer cb = BeginOneTime();
+    RecordMoverBlases(cb, build, AlignUp(BufferAddress(scratchBuf), g.scratchAlign));
+    EndOneTime(cb);   // submits + waits: the builds are complete on return
+    vkDestroyBuffer(g.device, scratchBuf, nullptr);
+    vkFreeMemory(g.device, scratchMem, nullptr);
+
+    // Persistent scratch for in-place refits (build step 5), kept for the level's lifetime.
+    CreateAsScratch(RecordMoverBlases(VK_NULL_HANDLE, VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR, 0),
+                    &g.blasUpdScratch, &g.blasUpdScratchMem);
+    return bytes;
 }
 
 // The TLAS's one geometry: the instance array in g.tlasInstBuf.
@@ -2810,11 +2931,12 @@ static VkAccelerationStructureBuildSizesInfoKHR BuildStaticBlas(
     return sizes;
 }
 
-// Build the static BLAS (every level-mesh triangle) and a one-instance identity
-// TLAS over it (DOOM-0009 build step 2b). Runs once per level load after the
-// vertex buffer is uploaded; the mesh is a non-indexed triangle list with the
-// world position at byte offset 0 of rb_vertex_t. The world BLAS keeps its full
-// build size, because moving-sector refits update it in place (kWorldBlasFlags).
+// Build the world's BLASes over every level-mesh triangle, the still ones and the rest
+// (DOOM-0808), and the TLAS over them (DOOM-0009 build step 2b). Runs once per level load
+// after the vertex buffer is uploaded, and once more if a triangle taken as still moves; the
+// mesh is a non-indexed triangle list with the world position at byte offset 0 of
+// rb_vertex_t. The moving BLAS keeps its full build size, because moving-sector refits
+// update it in place (kWorldBlasFlags).
 void BuildAccelerationStructures()
 {
     DestroyAccelerationStructures();
@@ -2823,16 +2945,19 @@ void BuildAccelerationStructures()
 
     const uint32_t triCount = g.vertexCount / 3;
 
-    // ---- BLAS: the level triangles ----
-    // ALLOW_UPDATE (kWorldBlasFlags) also fills updateScratchSize.
-    const VkAccelerationStructureBuildSizesInfoKHR sizes =
-        BuildStaticBlas(TriangleGeometry(g.vbuf, g.vertexCount, kNonOpaqueGeom), triCount,
-                        kWorldBlasFlags, &g.blasBuf, &g.blasMem, &g.blas,
-                        "vkCreateAccelerationStructureKHR(blas)");
-
-    // Persistent scratch for in-place BLAS refits (build step 5); sized by the
-    // update query above. Kept for the level's lifetime so a refit allocates nothing.
-    CreateAsScratch(sizes.updateScratchSize, &g.blasUpdScratch, &g.blasUpdScratchMem);
+    // ---- BLASes: the level triangles ----
+    uint32_t still = g.stillWrong || !g.levelMesh ? 0u : (uint32_t)g.levelMesh->numstill;
+    if (triCount > kMaxInstanceStart)
+        still = 0u;                  // a lot could start past what a custom index holds
+    VkDeviceSize worldAsBytes = 0;
+    if (still)
+        worldAsBytes += BuildStaticBlas(
+            TriangleGeometry(g.vbuf, still * 3u, kNonOpaqueGeom), still,
+            VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
+            &g.stillBlasBuf, &g.stillBlasMem, &g.stillBlas,
+            "vkCreateAccelerationStructureKHR(stillBlas)").accelerationStructureSize;
+    if (triCount > still)
+        worldAsBytes += BuildMoverBlases(still, triCount);
 
     // ---- Sprite BLAS storage (DOOM-0100): a throwaway triangle-soup BLAS over
     // this frame's billboards, rebuilt each frame in RecordRtTrace. Allocate it
@@ -2854,7 +2979,7 @@ void BuildAccelerationStructures()
     g.spriteBlasAddr = AsAddress(g.spriteBlas);
 
     // ---- Sky BLAS (DOOM-0141): a STATIC, opaque backdrop BLAS over this level's sky
-    // ceilings/borders (g.skyMeshBuf, built in RB_Vulkan_BuildLevel). It rides TLAS instance 1 on
+    // ceilings/borders (g.skyMeshBuf, built in RB_Vulkan_BuildLevel). Its TLAS instance has
     // mask 0x04 (primary rays only) so it occludes the view like classic DOOM's sky
     // while shadow rays + the GI bake (mask 0x01) never hit it. Sky planes don't move,
     // so it's built once here — no per-frame rebuild, no refit. Skipped if the level
@@ -2871,27 +2996,27 @@ void BuildAccelerationStructures()
     }
     const bool skyPresent = (g.skyBlas != VK_NULL_HANDLE);
 
-    // ---- TLAS: the static world BLAS, then the static sky BLAS (DOOM-0141, mask 0x04,
+    // ---- TLAS: the world BLASes, then the static sky BLAS (DOOM-0141, mask 0x04,
     // present only when the level has sky); the per-frame sprite BLAS (mask 0x02) is
     // appended each frame in RecordSpriteBlasAndTlas. Built here with the static
     // instance(s), then rebuilt every traced frame. ----
-    const VkDeviceAddress blasAddr = AsAddress(g.blas);
-
-    CreateRtBuffer(sizeof(VkAccelerationStructureInstanceKHR) * kMaxTlasInstances,
+    CreateRtBuffer(sizeof(VkAccelerationStructureInstanceKHR) * TlasInstanceCap(),
                    VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
                    | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                    &g.tlasInstBuf, &g.tlasInstMem);
     Check(vkMapMemory(g.device, g.tlasInstMem, 0, VK_WHOLE_SIZE, 0, &g.tlasInstMapped), "vkMapMemory(tlasInst)");
     VkAccelerationStructureInstanceKHR* insts = (VkAccelerationStructureInstanceKHR*)g.tlasInstMapped;
-    std::memset(insts, 0, sizeof(VkAccelerationStructureInstanceKHR) * kMaxTlasInstances);
-    SetIdentityInstance(insts[TLAS_WORLD], 0u, 0x01, blasAddr);   // world: primary + shadow/NEE rays
+    std::memset(insts, 0, sizeof(VkAccelerationStructureInstanceKHR) * TlasInstanceCap());
+    // world: primary + shadow/NEE rays
+    if (g.stillBlas)
+        SetIdentityInstance(insts[g.tlasStatics++], TlasIndex(HIT_WORLD), 0x01, AsAddress(g.stillBlas));
+    for (const VulkanState::MoverBlas& m : g.movers)
+        SetIdentityInstance(insts[g.tlasStatics++], TlasIndex(HIT_WORLD, m.first), 0x01, AsAddress(m.as));
     // DOOM-0141: the static sky backdrop (mask 0x04 -> primary rays only;
-    // custom index 2 -> the megakernel shades it as sky). Set once; never per-frame.
+    // HIT_SKY -> the megakernel shades it as sky). Set once; never per-frame.
     if (skyPresent)
-    {
-        SetIdentityInstance(insts[TLAS_SKY], 2u, 0x04, g.skyBlasAddr);
-    }
+        SetIdentityInstance(insts[g.tlasStatics++], TlasIndex(HIT_SKY), 0x04, g.skyBlasAddr);
     // The sprite slot is left zeroed until a frame fills it.
 
     VkAccelerationStructureGeometryKHR tgeom = TlasInstancesGeometry();
@@ -2899,7 +3024,7 @@ void BuildAccelerationStructures()
     VkAccelerationStructureBuildGeometryInfoKHR tbgi =
         AsBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, kTlasFlags,
                     VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, &tgeom);
-    const VkAccelerationStructureBuildSizesInfoKHR tsizes = AsBuildSizes(&tbgi, kMaxTlasInstances);
+    const VkAccelerationStructureBuildSizesInfoKHR tsizes = AsBuildSizes(&tbgi, TlasInstanceCap());
     CreateAccelStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
                          tsizes.accelerationStructureSize, &g.tlasBuf, &g.tlasMem, &g.tlas,
                          "vkCreateAccelerationStructureKHR(tlas)");
@@ -2912,7 +3037,7 @@ void BuildAccelerationStructures()
     tbgi.scratchData.deviceAddress = AlignUp(BufferAddress(g.tlasBuildScratch), g.scratchAlign);
 
     VkAccelerationStructureBuildRangeInfoKHR trange = {};
-    trange.primitiveCount = TlasStaticCount();   // static world [+ sky] at level-load
+    trange.primitiveCount = g.tlasStatics;   // world [+ sky] at level-load
     const VkAccelerationStructureBuildRangeInfoKHR* pTrange = &trange;
 
     VkCommandBuffer cb = BeginOneTime();
@@ -2920,13 +3045,13 @@ void BuildAccelerationStructures()
     EndOneTime(cb);
     g.blasDirty = false;        // freshly built from the current heights
 
-    printf("RB_Vulkan: built BLAS (%u tris, %.1f KiB) + sky BLAS (%u tris) + TLAS (%u-instance cap, world%s live); AS %.1f KiB.\n",
-           triCount,
-           (double)sizes.accelerationStructureSize / 1024.0,
+    printf("RB_Vulkan: built BLAS (%u still + %u moving tris in %zu sectors, %.1f KiB) + sky BLAS (%u tris) + TLAS (%u-instance cap, world%s live); AS %.1f KiB.\n",
+           still, triCount - still, g.movers.size(),
+           (double)worldAsBytes / 1024.0,
            g.skyMeshVerts / 3u,
-           kMaxTlasInstances,
+           TlasInstanceCap(),
            skyPresent ? "+sky" : "",
-           (double)(sizes.accelerationStructureSize + tsizes.accelerationStructureSize
+           (double)(worldAsBytes + tsizes.accelerationStructureSize
                     + ssizes.accelerationStructureSize + skyAsBytes) / 1024.0);
     fflush(stdout);
 
@@ -2936,50 +3061,32 @@ void BuildAccelerationStructures()
     UpdateRtComputeDescriptor();
 }
 
-// Refit the world BLAS in place from the just-patched vertex buffer (DOOM-0009
+// Refit the moving BLASes in place from the just-patched vertex buffer (DOOM-0009
 // build step 5). Called when RB_UpdateMeshHeights reports a moving door/lift, so
 // the traced geometry (and its shadows) track the live world instead of the
 // build-time snapshot. An in-place UPDATE re-reads the same vertex buffer and reuses
 // the existing AS storage — far cheaper than a rebuild, and the persistent update
-// scratch means it allocates nothing. The whole-BLAS refit is the coarse option from
-// the spec's step-5 open question; on DOOM's ~2k-tri meshes it was measured well under
-// budget, so splitting rigid caps into separate TLAS instances is unnecessary. Its
-// first use prints one line with the triangle count, not a time: the update is
-// recorded into the frame's command buffer, so it has no CPU-side cost to print. The TLAS itself is rebuilt unconditionally each traced frame (for the
-// sprite instance, DOOM-0100), so it picks up the refit BLAS extents there — no TLAS
-// refit needed here.
+// scratch means it allocates nothing. It covers only the triangles that can move
+// (DOOM-0808). Its first use prints one line with their count, not a time: the update is
+// recorded into the frame's command buffer, so it has no CPU-side cost to print. The TLAS
+// itself is rebuilt unconditionally each traced frame (for the sprite instance, DOOM-0100),
+// so it picks up the refit BLAS extents there — no TLAS refit needed here.
 // DOOM-0131: it records into the caller's command buffer (RecordRtTrace passes g.cmd,
 // ahead of the TLAS rebuild) and submits nothing, so a door or lift frame does not
 // stall the GPU mid-frame.
 void RecordRefitAS(VkCommandBuffer cb)
 {
-    if (g.blas == VK_NULL_HANDLE || g.tlas == VK_NULL_HANDLE || !g.vertexCount)
+    if (g.movers.empty() || g.tlas == VK_NULL_HANDLE || !g.vertexCount)
         return;
 
-    const uint32_t triCount = g.vertexCount / 3;
-
-    // BLAS update: same geometry description as the build, mode UPDATE, src == dst.
-    VkAccelerationStructureGeometryKHR geom = TriangleGeometry(g.vbuf, g.vertexCount, kNonOpaqueGeom);
-
-    // kWorldBlasFlags: an update must pass the build's flags (VUID-03759).
-    VkAccelerationStructureBuildGeometryInfoKHR bgi =
-        AsBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, kWorldBlasFlags,
-                    VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR, &geom);
-    bgi.srcAccelerationStructure = g.blas;
-    bgi.dstAccelerationStructure = g.blas;
-    bgi.scratchData.deviceAddress = AlignUp(BufferAddress(g.blasUpdScratch), g.scratchAlign);
-
-    VkAccelerationStructureBuildRangeInfoKHR range = {};
-    range.primitiveCount = triCount;
-    const VkAccelerationStructureBuildRangeInfoKHR* pRange = &range;
-
-    g.pfnCmdBuildAS(cb, 1, &bgi, &pRange);
+    RecordMoverBlases(cb, VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR,
+                      AlignUp(BufferAddress(g.blasUpdScratch), g.scratchAlign));
 
     if (!g.refitAnnounced)
     {
         g.refitAnnounced = true;
         printf("RB_Vulkan: moving-sector world-BLAS refit active (%u tris, in-place update).\n",
-               triCount);
+               g.vertexCount / 3 - g.movers[0].first);
         fflush(stdout);
     }
 }
@@ -3016,7 +3123,7 @@ void RecordSpriteBlasAndTlas()
     // DOOM-0141: the per-frame sprite instance lands right after the static ones. Their
     // slots are filled once in BuildAccelerationStructures and persist in the mapped
     // buffer, so the rebuild here only touches the sprite slot.
-    const uint32_t base = TlasStaticCount();
+    const uint32_t base = g.tlasStatics;
 
     if (haveSpr)
     {
@@ -3036,9 +3143,9 @@ void RecordSpriteBlasAndTlas()
         g.pfnCmdBuildAS(g.cmd, 1, &sbgi, &pSr);
         asBarrier();   // TLAS rebuild below reads the sprite BLAS extents
 
-        // Custom index 1 tells the megakernel "this hit is a sprite"; mask 0x02 is primary
+        // HIT_SPRITE tells the megakernel "this hit is a sprite"; mask 0x02 is primary
         // rays only (shadow/NEE cull to 0x01).
-        SetIdentityInstance(insts[base], 1u, 0x02, g.spriteBlasAddr);
+        SetIdentityInstance(insts[base], TlasIndex(HIT_SPRITE), 0x02, g.spriteBlasAddr);
     }
     else
     {
@@ -11851,6 +11958,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
 
     g.levelMesh = RB_BuildLevelMesh();
     g.labBaked  = -1;
+    g.stillWrong = g.asRebuild = false;
 
     printf("RB_Vulkan_BuildLevel: %d triangles (%d vertices) from the map.\n",
            g.levelMesh->numtris, g.levelMesh->numverts);
@@ -13435,6 +13543,8 @@ static void BuildFrameReheight(bool cprof, bool ownTotal)
     const double tH0 = cprof ? CpuNowMs() : 0.0;
     int upd = RB_UpdateMeshHeights(g.levelMesh, (rb_vertex_t*)g.vbufMapped, g.vbufShadow);
     if (upd & RB_UPD_MOVED) g.blasDirty = true;      // geometry shifted -> BLAS refit
+    if ((upd & RB_UPD_STILL_MOVED) && g.rtEnabled && !g.stillWrong)
+        g.stillWrong = g.asRebuild = true;           // DOOM-0808: a refit cannot show this one
     if (upd & RB_UPD_RETEX) g.worldEmitDirty = true; // a face's texture swapped -> emitter rebuild
     // DOOM-0281: a plane moved, so an opening MAY have appeared or vanished -- check
     // whether one actually did. Gated on RB_UPD_MOVED because connectivity cannot change
@@ -14757,6 +14867,16 @@ extern "C" void RB_Vulkan_Present(void)
     // own one-time GPU submits, so it must run outside the frame's command buffer.
     EnsureHdMaterials();
     ApplyLightLab();   // DOOM-0650; also one-time submits, outside the frame
+    if (g.asRebuild)
+    {
+        // DOOM-0808: a sector the mesh took as still has moved. Give the level one world
+        // BLAS that can follow anything. g.vbuf is still the slot the last frame
+        // re-heighted, so it holds the move; later ones mark blasDirty as always.
+        printf("DOOM-0808: a surface taken as still has moved - the whole level now refits.\n");
+        Check(vkDeviceWaitIdle(g.device), "vkDeviceWaitIdle(still world moved)");
+        BuildAccelerationStructures();
+        g.asRebuild = false;
+    }
 
     // DOOM-0170 perf: CPU-side timing, same `\` toggle as the GPU pass timers. Captured
     // once here so all segments share the flag even if rb_profile flips mid-frame.

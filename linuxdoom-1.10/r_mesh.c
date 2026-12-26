@@ -59,6 +59,7 @@
 #include "atlas_bounds.h"
 #include "wall_relief.h"   // DOOM-0541 real depth in a wall
 #include "static_runs.h"   // DOOM-0612 runs the per-tic scan checks once
+#include "mover_split.h"   // DOOM-0808 still triangles before moving ones
 #include "vert_light.h"    // DOOM-0629 which sector's live light a vertex shows
 
 // Texture geometry tables from r_data.c (no public header declares them).
@@ -474,7 +475,8 @@ static void relief_mark_moving(void)
     }
     for (s = 0; s < numsectors; s++)
         if (sectors[s].tag == 666 || sectors[s].tag == 667     // boss deaths move these
-            || RB_ReliefSectorSpecialMoves(sectors[s].special))  // DOOM-0544: timed doors
+            || RB_ReliefSectorSpecialMoves(sectors[s].special)  // DOOM-0544: timed doors
+            || sectors[s].specialdata)   // DOOM-0808: moving now, its line perhaps already spent
             relief_moves[s] = RELIEF_MOVES;
     for (i = 0; i < numlines; i++)
     {
@@ -1172,8 +1174,7 @@ rb_mesh_t* RB_BuildLevelMesh(void)
     int i;
 
     bld.cur_ss = -1;   // untagged until a wall/cap sets it (step 4c)
-    if (rendermode == RB_RT3D && relief_count)
-        relief_mark_moving();
+    relief_mark_moving();
 
     seg2ss = seg_subsector_map();
     level_sky_lid(&bld);
@@ -1213,6 +1214,9 @@ rb_mesh_t* RB_BuildLevelMesh(void)
     mesh->numverts = bld.count;
     mesh->numtris  = bld.count / 3;
     mesh->tri_ss   = bld.ssid;   // one subsector id per triangle (step 4c)
+    // Before the runs below, which index the vertices.
+    mesh->numstill = RB_SplitMovers(bld.v, bld.ssid, mesh->numtris, relief_moves,
+                                    &mesh->movers, &mesh->nummovers);
     // DOOM-0612: two passes, one to size the array and one to fill it.
     mesh->numruns  = RB_FindStaticRuns(bld.v, bld.count, 2, NULL);
     mesh->runs     = NULL;
@@ -1240,6 +1244,7 @@ void RB_FreeMesh(rb_mesh_t* mesh)
         return;
     free(mesh->verts);
     free(mesh->tri_ss);
+    free(mesh->movers);
     free(mesh->runs);
     free(mesh->sky);
     free(mesh);
@@ -2350,6 +2355,7 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
     int r = 0;              // next entry of mesh->runs (DOOM-0612)
     int moved = 0;          // any z actually changed this frame -> RT refit (step 5)
     int retex = 0;          // any live texture id changed -> NEE emitter rebuild (DOOM-0082)
+    int stillMoved = 0;     // one of them was a triangle taken as still (DOOM-0808)
     if (!mesh || !dst || !shadow)
         return 0;
     // Doors/lifts move sector floor/ceiling heights every tic; rewrite only the
@@ -2374,7 +2380,10 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
             {
                 const int upd = update_cap_run(v, i, end, dst, shadow);
                 if (upd & RB_UPD_MOVED)
+                {
                     moved = 1;
+                    stillMoved |= i < mesh->numstill * 3;
+                }
                 if (upd & RB_UPD_RETEX)
                     retex = 1;
             }
@@ -2425,7 +2434,10 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
         else
             continue;
         if (shadow[i].z != newz)
+        {
             moved = 1;          // geometry shifted -> the BLAS is now stale
+            stillMoved |= i < mesh->numstill * 3;
+        }
         if (float_bits_differ(shadow[i].z, newz))
             shadow[i].z = dst[i].z = newz;
         // Walls: re-peg the texture to its (possibly moving) anchor plane so it
@@ -2443,7 +2455,8 @@ int RB_UpdateMeshHeights(const rb_mesh_t* mesh, rb_vertex_t* dst, rb_vertex_t* s
                 shadow[i].v = dst[i].v = newv;
         }
     }
-    return (moved ? RB_UPD_MOVED : 0) | (retex ? RB_UPD_RETEX : 0);
+    return (moved ? RB_UPD_MOVED : 0) | (retex ? RB_UPD_RETEX : 0)
+           | (stillMoved ? RB_UPD_STILL_MOVED : 0);
 }
 
 //

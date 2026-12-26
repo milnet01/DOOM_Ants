@@ -190,7 +190,7 @@ void main()
 
         // Trace the sample ray from the probe.
         rayQueryEXT rq;
-        // Mask 0x01 = the static world instance only. The sky backdrop (0x04) and
+        // Mask 0x01 = the world only, its still and moving instances both. The sky backdrop (0x04) and
         // sprite billboards (0x02) must NOT be committed here: this loop decodes
         // every hit through pc.verts (the world mesh), so a hit on either of the
         // other BLASes would read unrelated vertex data. Culling them lets a
@@ -205,7 +205,7 @@ void main()
         {
             // Flat-shaded hit-surface decode (mirrors the megakernel's primary
             // hit; layout at VERT_FLOATS). Normal faced toward the probe.
-            const int  prim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
+            const int  prim = HIT_PRIM(rq, true);
             const uint i0   = uint(prim) * 3u * VERT_FLOATS;
             vec3 n = normalize(vertNormal(pc.verts, i0, 0u));
             if (dot(n, wi) > 0.0) { n = -n; backHits++; }   // the mesh's normals face the air
