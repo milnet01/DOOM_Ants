@@ -15023,8 +15023,14 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, finding C41 (DOOM-0769).
 
-- 📋 [DOOM-0812] **Build the traced view's sprite and emitter lists before the fence wait.**
+- ✅ [DOOM-0812] **Build the traced view's sprite and emitter lists before the fence wait.**
   The traced sprite and emitter build runs after the fence, serial with the GPU. Overlapping it needs one copy per in-flight frame of the sprite and emitter buffers, which do not exist yet. Upper bound: 0.17 ms median (p90 0.25) per frame, Ultra traced E1M1 timedemo, against a 22-23 ms fence wait.
+  2026-12-26: the sprite, emitter and emitter-sector buffers have a copy
+  per frame slot (PointHostSlots), so the whole traced build runs before
+  the fence wait. Traced timedemos, three pairs each on a busy desktop:
+  the fence wait fell from 21.1-22.0 to 19.8-20.5 ms on E2M2, whose build
+  takes about 1.4 ms, and by nothing measurable on E1M1, whose build takes
+  about 0.5. Frame times were too noisy to quote a gain.
   **Layman:** A small speed-up in the ray-traced view by doing some preparation work while the graphics card is still busy.
   Kind: perf.
   Source: full review 2026-12-17, finding C43 (DOOM-0769).

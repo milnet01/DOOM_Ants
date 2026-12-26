@@ -752,10 +752,9 @@ struct VulkanState
     // input, spriteVbuf vertex input, lightBuf point-light SSBO by device address)
     // need one copy per in-flight slot: g.vbuf / g.spriteVbuf / g.lightBuf (+ memory +
     // mapped ptr) are re-pointed at slot[frameSlot] at the top of each frame, so every
-    // downstream bind / device-address / re-height site keeps using g.<name>. Build-
-    // ahead is used only in steady-state raster (Solid); a traced frame or a render-
-    // mode toggle serializes instead (see RB_Vulkan_Present) so the single-copy RT
-    // resources are never in flight -- full RT-mode overlap is a separate follow-up.
+    // downstream bind / device-address / re-height site keeps using g.<name>. Only a
+    // render-mode toggle serializes instead (see RB_Vulkan_Present). The structures the
+    // traced view builds on the GPU stay single-copy: frames never overlap there.
     static constexpr uint32_t kFramesInFlight = 2;
     static_assert(kFramesInFlight == 2, "the per-slot initialisers below spell out two slots");
     uint32_t       frameSlot = 0;
@@ -778,6 +777,17 @@ struct VulkanState
     uint32_t       lightSlotColGen[kFramesInFlight] = { ~0u, ~0u };  // ...and its colours
     uint32_t       lightSlotDynGen[kFramesInFlight] = { ~0u, ~0u };  // moving-light lists it holds
     uint32_t       lightSlotDynAt[kFramesInFlight]  = { 0, 0 };      // ...at this offset
+    // DOOM-0812: the traced frame's own host-filled buffers, so its build runs ahead too.
+    // PointHostSlots points g.sprWorldBuf / g.emitBuf / g.emitSecBuf (+ mapped) at one.
+    struct HostSlot
+    {
+        VkBuffer       buf    = VK_NULL_HANDLE;
+        VkDeviceMemory mem    = VK_NULL_HANDLE;
+        void*          mapped = nullptr;
+    };
+    HostSlot       sprWorldSlot[kFramesInFlight];
+    HostSlot       emitSlot[kFramesInFlight];
+    HostSlot       emitSecSlot[kFramesInFlight];
     bool           lastRtActive = false;   // last frame's render mode (toggle -> drain)
 
     // DOOM-0090: opt-in per-pass GPU timer (toggled by rb_profile / the `\` key).
@@ -1071,7 +1081,6 @@ struct VulkanState
     // transform variant is a perf follow-up (DOOM-0107). Same rb_vertex_t layout
     // as the world mesh, so the megakernel decodes a sprite hit identically.
     VkBuffer       sprWorldBuf       = VK_NULL_HANDLE;   // billboard verts (BLAS input + shader attrs)
-    VkDeviceMemory sprWorldMem       = VK_NULL_HANDLE;
     void*          sprWorldMapped    = nullptr;
     // DOOM-0569: the billboards are built here, in ordinary memory, and the traced frame
     // copies them to sprWorldMapped. BuildDynamicEmitters reads this copy: reading the
@@ -1351,7 +1360,6 @@ struct VulkanState
     VkBuffer       matEmisBuf = VK_NULL_HANDLE;     // GPU Le table (device address)
     VkDeviceMemory matEmisMem = VK_NULL_HANDLE;
     VkBuffer       emitBuf    = VK_NULL_HANDLE;     // emitter list (host-visible, persistent)
-    VkDeviceMemory emitMem    = VK_NULL_HANDLE;
     void*          emitMapped = nullptr;
     uint32_t       emitCount  = 0;                  // emitters this frame (static + sprites)
     uint32_t       emitCap    = 0;                  // record capacity of emitBuf
@@ -1407,7 +1415,6 @@ struct VulkanState
     VkBuffer       rejectBuf     = VK_NULL_HANDLE;
     VkDeviceMemory rejectMem     = VK_NULL_HANDLE;
     VkBuffer       emitSecBuf    = VK_NULL_HANDLE;
-    VkDeviceMemory emitSecMem    = VK_NULL_HANDLE;
     void*          emitSecMapped = nullptr;
     uint32_t       emitSecWords  = 0;            // its size: emitCap sectors + kSprListWords (DOOM-0722)
     uint32_t       rejectSectors = 0;            // REJECT matrix dimension, not the map's sector
@@ -2590,6 +2597,40 @@ void LoadRtEntryPoints()
     g.scratchAlign = asProps.minAccelerationStructureScratchOffsetAlignment;
 }
 
+// DOOM-0812: point the traced frame's host-filled buffers at this frame slot's copies.
+static void PointHostSlots()
+{
+    const uint32_t s = g.frameSlot;
+    g.sprWorldBuf = g.sprWorldSlot[s].buf;  g.sprWorldMapped = g.sprWorldSlot[s].mapped;
+    g.emitBuf     = g.emitSlot[s].buf;      g.emitMapped     = g.emitSlot[s].mapped;
+    g.emitSecBuf  = g.emitSecSlot[s].buf;   g.emitSecMapped  = g.emitSecSlot[s].mapped;
+}
+
+// One of those, a copy per slot: `bytes` each, mapped for good, read on the GPU by address.
+static void CreateHostSlots(VulkanState::HostSlot (&slots)[VulkanState::kFramesInFlight],
+                            VkDeviceSize bytes, VkBufferUsageFlags usage, const char* what)
+{
+    for (VulkanState::HostSlot& h : slots)
+    {
+        CreateRtBuffer(bytes, usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                       &h.buf, &h.mem);
+        Check(vkMapMemory(g.device, h.mem, 0, VK_WHOLE_SIZE, 0, &h.mapped), what);
+    }
+    PointHostSlots();
+}
+
+static void DestroyHostSlots(VulkanState::HostSlot (&slots)[VulkanState::kFramesInFlight])
+{
+    for (VulkanState::HostSlot& h : slots)
+    {
+        if (h.buf) vkDestroyBuffer(g.device, h.buf, nullptr);
+        if (h.mem) vkFreeMemory(g.device, h.mem, nullptr);
+        h = {};
+    }
+    PointHostSlots();
+}
+
 // Tear down the per-level acceleration structures + their buffers. Safe when none
 // exist (level rebuild, shutdown); caller guarantees the GPU is idle.
 void DestroyAccelerationStructures()
@@ -2627,9 +2668,8 @@ void DestroyAccelerationStructures()
     g.skyBlasAddr = 0;
     if (g.tlasBuildScratch)    { vkDestroyBuffer(g.device, g.tlasBuildScratch, nullptr); g.tlasBuildScratch = VK_NULL_HANDLE; }
     if (g.tlasBuildScratchMem) { vkFreeMemory(g.device, g.tlasBuildScratchMem, nullptr); g.tlasBuildScratchMem = VK_NULL_HANDLE; }
-    if (g.sprWorldBuf)       { vkDestroyBuffer(g.device, g.sprWorldBuf, nullptr); g.sprWorldBuf = VK_NULL_HANDLE; }
-    if (g.sprWorldMem)       { vkFreeMemory(g.device, g.sprWorldMem, nullptr); g.sprWorldMem = VK_NULL_HANDLE; }
-    g.sprWorldMapped = nullptr; g.tlasInstMapped = nullptr;
+    DestroyHostSlots(g.sprWorldSlot);
+    g.tlasInstMapped = nullptr;
     g.spriteBlasAddr = 0; g.sprWorldVertCount = 0;
     g.sprWorldVertCap = 0; g.sprBlasMaxTris = 0;   // their buffers are gone (DOOM-0411)
 }
@@ -2753,13 +2793,9 @@ static void CreateSpriteVertexBuffer()
 {
     g.sprWorldVertCap = kThingVertCap;
     g.sprBlasMaxTris  = g.sprWorldVertCap / 3u;
-    CreateRtBuffer((VkDeviceSize)g.sprWorldVertCap * sizeof(rb_vertex_t),
-                   VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
-                   | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                   &g.sprWorldBuf, &g.sprWorldMem);
-    Check(vkMapMemory(g.device, g.sprWorldMem, 0, VK_WHOLE_SIZE, 0, &g.sprWorldMapped),
-          "vkMapMemory(sprWorld)");
+    CreateHostSlots(g.sprWorldSlot, (VkDeviceSize)g.sprWorldVertCap * sizeof(rb_vertex_t),
+                    VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+                    "vkMapMemory(sprWorld)");
     g.sprWorldCpu.resize(g.sprWorldVertCap);
 }
 
@@ -9591,13 +9627,9 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
 // texture swap (a pressed switch) refreshes the cached set through RefreshStaticEmitters.
 void BuildEmitterList()
 {
-    if (g.emitBuf) { vkDestroyBuffer(g.device, g.emitBuf, nullptr); g.emitBuf = VK_NULL_HANDLE; }
-    if (g.emitMem) { vkFreeMemory(g.device, g.emitMem, nullptr);    g.emitMem = VK_NULL_HANDLE; }
-    if (g.emitSecBuf) { vkDestroyBuffer(g.device, g.emitSecBuf, nullptr); g.emitSecBuf = VK_NULL_HANDLE; }
-    if (g.emitSecMem) { vkFreeMemory(g.device, g.emitSecMem, nullptr);    g.emitSecMem = VK_NULL_HANDLE; }
-    g.emitSecMapped = nullptr;
+    DestroyHostSlots(g.emitSlot);
+    DestroyHostSlots(g.emitSecSlot);
     g.emitSecWords  = 0;
-    g.emitMapped = nullptr;
     g.emitCount  = 0;
     g.emitCap    = 0;
     g.staticEmit.clear();
@@ -9624,22 +9656,16 @@ void BuildEmitterList()
     g.emitCap = (uint32_t)g.staticWgt.size() + SPR_EMIT_MAX;
     if (LightLab())
         BuildStaticEmitterSet(g.levelMesh->verts);   // now the set the lab has on
-    CreateRtBuffer((VkDeviceSize)g.emitCap * NEE_EMIT_STRIDE * sizeof(float),
-                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                   &g.emitBuf, &g.emitMem);
-    Check(vkMapMemory(g.device, g.emitMem, 0, VK_WHOLE_SIZE, 0, &g.emitMapped), "vkMapMemory(emit)");
+    CreateHostSlots(g.emitSlot, (VkDeviceSize)g.emitCap * NEE_EMIT_STRIDE * sizeof(float),
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "vkMapMemory(emit)");
 
     // DOOM-0119: parallel per-emitter sector buffer (host-visible, same record cap),
     // refilled by FinalizeEmitters each frame. One uint per emitter record. Created
     // before the static-only fill below so that fill tags the static set's sentinels.
     // DOOM-0722: plus room for the sprite lights' cell lists (WriteSpriteLists).
     g.emitSecWords = g.emitCap + kSprListWords;
-    CreateRtBuffer((VkDeviceSize)g.emitSecWords * sizeof(uint32_t),
-                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                   &g.emitSecBuf, &g.emitSecMem);
-    Check(vkMapMemory(g.device, g.emitSecMem, 0, VK_WHOLE_SIZE, 0, &g.emitSecMapped), "vkMapMemory(emitSec)");
+    CreateHostSlots(g.emitSecSlot, (VkDeviceSize)g.emitSecWords * sizeof(uint32_t),
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "vkMapMemory(emitSec)");
 
     // Static-only initial fill — this is what the level-load GI bake reads (no
     // sprites at bake time); per-frame fills add the emissive sprites.
@@ -13521,13 +13547,11 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
 // (DOOM-0074).
 //
 // DOOM-0197: split out of BuildFrameInputs so the TRACED path can run this half ahead
-// of the fence. It is the only half that is ahead-safe in RT, and it is the half that
+// of the fence, before the sprite and emitter half (BuildFrameInputs). It is the half that
 // matters: measured on the RX 6600 at E1M1 the traced build is 3.57 ms and this is 3.10
 // of it. It writes g.vbufMapped, which DOOM-0074 already double-buffers per in-flight
 // slot -- so the frame still on the GPU is reading a different copy, and the megakernel's
-// own pc.vertsAddr points at that other copy too. The sprite and emitter halves write
-// single-copy buffers (sprWorldBuf, emitBuf, emitSecBuf) and must stay behind the fence
-// until those are slotted as well; they measure ~0.45 ms, so that is the remaining prize.
+// own pc.vertsAddr points at that other copy too.
 static void BuildFrameReheight(bool cprof, bool ownTotal)
 {
     if (!g.levelMesh || !g.vbufMapped)
@@ -13657,14 +13681,15 @@ static void RefreshStaticEmitters()
 // DOOM-0074: the per-frame CPU "build" — sky/sprite/weapon billboards, the NEE emitter
 // refill + per-subsector point-light cull, and moving-sector re-height. RB_Vulkan_Present
 // runs it BEFORE the top-of-frame fence wait (build-ahead: the CPU prepares the next
-// frame's data while the GPU still renders the current one) in steady-state raster, or
-// after it (serialized) on a traced / mode-changing frame. It writes the active
-// frame-slot copies of g.spriteVbuf / g.lightBuf / g.vbuf and reads live game state
+// frame's data while the GPU still renders the current one), or after it (serialized) on a
+// mode-changing frame. It writes the active
+// frame-slot copies of g.spriteVbuf / g.lightBuf / g.vbuf (traced: and of g.sprWorldBuf /
+// g.emitBuf / g.emitSecBuf) and reads live game state
 // (sectors[], sprites). `cprof` gates the CPU profiler sub-timers; the build total lands
 // in g.cpuMs[1].
 //
 // `doReheight` is false only on the traced path, where BuildFrameReheight has already
-// run ahead of the fence (DOOM-0197). There the re-height runs before the emitter refresh
+// run (DOOM-0197). There the re-height runs before the emitter refresh
 // rather than after it, so a texture swap reaches the emitter set this frame, not the next.
 static void BuildFrameInputs(bool rtActive, bool cprof, bool doReheight)
 {
@@ -14921,6 +14946,7 @@ extern "C" void RB_Vulkan_Present(void)
     g.lightBuf    = g.lightBufSlot[g.frameSlot];
     g.lightMem    = g.lightMemSlot[g.frameSlot];
     g.lightMapped = g.lightMappedSlot[g.frameSlot];
+    PointHostSlots();
 
     // Whether this frame draws the path-traced view (vs the raster/Solid path). Computed
     // before the fence so the CPU build can run ahead in steady-state raster. Same gate
@@ -14944,25 +14970,19 @@ extern "C" void RB_Vulkan_Present(void)
     if (g.paceWanted != g.swapPaced)
         g.needRecreate = true;
 
-    // Build-ahead: run the CPU build now, overlapping the previous frame's GPU. Raster
-    // runs the WHOLE build ahead. The single-copy buffers BuildFrameReheight's comment
-    // above names (g.sprWorldBuf, g.emitBuf, g.emitSecBuf) are not written by the raster
-    // branch of BuildFrameInputs (DOOM-0569, DOOM-0769), and no raster pass reads them:
-    // a raster GPU read of one would see the last traced frame's contents.
-    // A just-toggled frame runs none of the build, so its single-copy resources are
-    // never in flight across the transition either.
-    const bool buildAhead = !rtActive && !modeChanged;
-    // DOOM-0197: the traced path cannot run its whole build ahead -- the sprite and
-    // emitter buffers are still single-copy -- but the re-height can, and that is 3.10
-    // of the traced build's 3.57 ms. Before this, an RT frame was a textbook
-    // serialisation: 3.57 ms of build and THEN 19.1 ms blocked on a 19.6 ms GPU, for
-    // 23.2 ms total. Overlapping the re-height puts the frame back on the GPU's own
-    // pace. The remaining ~0.45 ms stays behind the fence.
-    const bool reheightAhead = rtActive && !modeChanged;
+    // Build-ahead: run the CPU build now, overlapping the previous frame's GPU. Everything
+    // it writes has a copy per slot (DOOM-0197 the vertices, DOOM-0812 the traced view's
+    // sprites and emitters); a rebuild of anything that has one copy waits for the device.
+    // The raster branch leaves g.sprWorldBuf, g.emitBuf and g.emitSecBuf unwritten
+    // (DOOM-0569, DOOM-0769), and no raster pass reads them.
+    // A just-toggled frame builds after the fence, as before.
+    const bool buildAhead = !modeChanged;
     if (buildAhead)
-        BuildFrameInputs(false, cprof, true);
-    else if (reheightAhead)
-        BuildFrameReheight(cprof, true);
+    {
+        if (rtActive)
+            BuildFrameReheight(cprof, true);
+        BuildFrameInputs(rtActive, cprof, !rtActive);
+    }
 
     const double tFence0 = cprof ? CpuNowMs() : 0.0;
     Check(vkWaitForFences(g.device, 1, &g.inFlight, VK_TRUE, UINT64_MAX), "vkWaitForFences(inFlight)");
@@ -14972,7 +14992,7 @@ extern "C" void RB_Vulkan_Present(void)
         PaceWaitShown();
     SvgfDumpCollect();   // DOOM-0712: -svgfdump writes the frame that just finished
     // The CPU blocks here until the PREVIOUS frame's GPU work signals the fence. With
-    // DOOM-0074 build-ahead the steady-state raster build already ran above (overlapping
+    // DOOM-0074 build-ahead the steady-state build already ran above (overlapping
     // that GPU work), so this residual wait shrinks toward max(0, GPU - build): a large
     // value still means the GPU is the long pole, ~0 means the CPU build outran it.
     if (cprof)
@@ -15005,12 +15025,10 @@ extern "C" void RB_Vulkan_Present(void)
     Check(vkResetFences(g.device, 1, &g.inFlight), "vkResetFences(inFlight)");
     Check(vkResetCommandBuffer(g.cmd, 0), "vkResetCommandBuffer");
 
-    // DOOM-0074: on a traced or just-toggled frame the build was NOT run ahead (its
-    // single-copy RT resources must not be in flight); run it now — after the fence, so
-    // the previous frame's GPU has finished reading everything. In steady-state raster
-    // it already ran before the fence (buildAhead), overlapping the GPU.
+    // DOOM-0074: on a just-toggled frame the build was NOT run ahead; run it now — after
+    // the fence, so the previous frame's GPU has finished reading everything.
     if (!buildAhead)
-        BuildFrameInputs(rtActive, cprof, !reheightAhead);
+        BuildFrameInputs(rtActive, cprof, true);
 
     // DOOM-0131: the moving-sector world-BLAS refit (build step 5) is recorded into the
     // frame command buffer inside RecordRtTrace (ahead of the TLAS rebuild). blasDirty
@@ -15284,10 +15302,8 @@ static void DestroyRtResources()
     if (g.taauDsPool)     vkDestroyDescriptorPool(g.device, g.taauDsPool, nullptr);
     if (g.taauDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.taauDsLayout, nullptr);
     // Direct-lighting buffers (step 3b): per-level emitter list + WAD-global Le table.
-    if (g.emitBuf)      vkDestroyBuffer(g.device, g.emitBuf, nullptr);
-    if (g.emitMem)      vkFreeMemory(g.device, g.emitMem, nullptr);
-    if (g.emitSecBuf)   vkDestroyBuffer(g.device, g.emitSecBuf, nullptr);
-    if (g.emitSecMem)   vkFreeMemory(g.device, g.emitSecMem, nullptr);
+    DestroyHostSlots(g.emitSlot);
+    DestroyHostSlots(g.emitSecSlot);
     if (g.matEmisBuf)   vkDestroyBuffer(g.device, g.matEmisBuf, nullptr);
     if (g.matEmisMem)   vkFreeMemory(g.device, g.matEmisMem, nullptr);
     // GI bake probes, the per-triangle subsector map (step 4), the DOOM-0119 REJECT-cull

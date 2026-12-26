@@ -106,6 +106,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **The ray-traced view prepares the next frame while the graphics card works** (DOOM-0812)
+  Monsters, pickups and moving lights are now readied for the next frame
+  while the current one is still being drawn. Busy levels gain the most.
+
 - **Ray tracing is a little faster on most maps** (DOOM-0808)
   Doors and lifts are now kept apart from the walls and floors that never
   move. The ray-tracing step is 5 to 9 percent quicker on most maps tested,
