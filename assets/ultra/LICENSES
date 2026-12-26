@@ -610,3 +610,8 @@ assets/ultra/heroes/flesh/SFLR6_nrm.png  Blender-Scripts/floors/doom_sflr6.py  C
 assets/ultra/heroes/flesh/SFLR6_rgh.png  Blender-Scripts/floors/doom_sflr6.py  CC0-first-party
 assets/ultra/heroes/flesh/SFLR7_1_alb.png  Blender-Scripts/floors/doom_sflr6.py  CC0-first-party
 assets/ultra/heroes/flesh/SFLR7_4_alb.png  Blender-Scripts/floors/doom_sflr6.py  CC0-first-party
+assets/ultra/heroes/flesh/SKIN2_alb.png  Blender-Scripts/walls/doom_skin2.py  CC0-first-party
+assets/ultra/heroes/flesh/SKIN2_ao.png  Blender-Scripts/walls/doom_skin2.py  CC0-first-party
+assets/ultra/heroes/flesh/SKIN2_hgt.png  Blender-Scripts/walls/doom_skin2.py  CC0-first-party
+assets/ultra/heroes/flesh/SKIN2_nrm.png  Blender-Scripts/walls/doom_skin2.py  CC0-first-party
+assets/ultra/heroes/flesh/SKIN2_rgh.png  Blender-Scripts/walls/doom_skin2.py  CC0-first-party

@@ -8,6 +8,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Ultra's flesh walls look like real flesh** (DOOM-0851)
+  The two walls of guts match the new flesh floors, and the skin walls are
+  wet hide with veins, folds and sores. The picture now flows round the
+  bends of a curved wall instead of being cut at each one.
+
 - **Ultra's flesh floors look like real guts** (DOOM-0851)
   The hell levels' flesh floors are now wet, folded coils with veins, pale
   spots and dark blood in the gaps. The pattern repeats every 256 units

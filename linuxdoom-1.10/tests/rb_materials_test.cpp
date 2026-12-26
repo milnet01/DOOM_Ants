@@ -67,6 +67,7 @@ static void test_comment_and_blank() {
 static void test_flags_pom_and_nopom_clears_pom() {
     check_eq_int(rb_parse_flags("pom"), RB_FLAG_POM, "flags: pom");
     check_eq_int(rb_parse_flags("pom|noPom"), RB_FLAG_NOPOM, "flags: noPom wins over pom and clears it");
+    check_eq_int(rb_parse_flags("pom|flow"), RB_FLAG_POM | RB_FLAG_FLOW, "flags: flow");
     check((rb_parse_flags("bogus") & RB_FLAG_BAD) != 0, "flags: an unknown token sets RB_FLAG_BAD");
 }
 

@@ -58,6 +58,7 @@
 #include "patch_bounds.h"
 #include "atlas_bounds.h"
 #include "wall_relief.h"   // DOOM-0541 real depth in a wall
+#include "wall_flow.h"     // DOOM-0851 one picture round a run of joined walls
 #include "static_runs.h"   // DOOM-0612 runs the per-tic scan checks once
 #include "mover_split.h"   // DOOM-0808 still triangles before moving ones
 #include "vert_light.h"    // DOOM-0629 which sector's live light a vertex shows
@@ -304,6 +305,88 @@ static int wall_span_tiles(const seg_t* seg)
                ^ (unsigned)lroundf(nx * 64.0f) * 40503u ^ (unsigned)lroundf(ny * 64.0f) * 9973u;
     h ^= h >> 15;
     return (int)(h % 24u);
+}
+
+// DOOM-0851: the flowing textures, one byte a texture, and while a mesh is being built where each
+// one's picture starts: per linedef, side and texture slot, or -1 for a wall that does not flow.
+static unsigned char* flow_tex;
+static float*         flow_u;
+#define FLOW_SLOTS 3   // RB_TEXSLOT_TOP, _MID and _BOTTOM
+
+void RB_SetFlowWalls(const int* texnums, int n)
+{
+    int i;
+    free(flow_tex);
+    flow_tex = n > 0 ? calloc((size_t)numtextures, 1) : NULL;
+    for (i = 0; flow_tex && i < n; i++)
+        if (texnums[i] > 0 && texnums[i] < numtextures)
+            flow_tex[texnums[i]] = 1;
+}
+
+// Finds every flowing wall's start. With no memory flow_u stays NULL and each wall keeps its own.
+static void flow_place_walls(void)
+{
+    rb_flow_edge_t* edges;
+    const int places = numlines * 2 * FLOW_SLOTS;
+    int*      place;   // each edge's index in flow_u
+    int       p, n = 0;
+
+    free(flow_u);
+    flow_u = NULL;
+    if (rendermode != RB_RT3D || !flow_tex)
+        return;
+    edges  = malloc((size_t)(places + 1) * sizeof *edges);
+    place  = malloc((size_t)(places + 1) * sizeof *place);
+    flow_u = malloc((size_t)(places + 1) * sizeof *flow_u);
+    for (p = 0; edges && place && flow_u && p < places; p++)
+    {
+        const line_t* ld   = &lines[p / (2 * FLOW_SLOTS)];
+        const int     back = p / FLOW_SLOTS % 2, slot = p % FLOW_SLOTS;
+        const side_t* sd;
+        int           tex;
+        flow_u[p] = -1.0f;
+        if (ld->sidenum[back] < 0)
+            continue;
+        sd  = &sides[ld->sidenum[back]];
+        tex = slot == RB_TEXSLOT_TOP ? sd->toptexture
+            : slot == RB_TEXSLOT_MID ? sd->midtexture : sd->bottomtexture;
+        if (tex <= 0 || tex >= numtextures || !flow_tex[tex])
+            continue;
+        edges[n].v1     = (int)((back ? ld->v2 : ld->v1) - vertexes);
+        edges[n].v2     = (int)((back ? ld->v1 : ld->v2) - vertexes);
+        edges[n].len    = hypotf(ld->dx / (float)FRACUNIT, ld->dy / (float)FRACUNIT);
+        edges[n].tex    = tex;
+        edges[n].sector = (int)(sd->sector - sectors);
+        edges[n].slot   = slot;
+        place[n++] = p;
+    }
+    if (!edges || !place || !flow_u || !RB_FlowWalls(edges, n, numvertexes))
+    {
+        free(flow_u);
+        flow_u = NULL;
+    }
+    for (p = 0; flow_u && p < n; p++)
+        flow_u[place[p]] = edges[p].u;
+    free(edges);
+    free(place);
+}
+
+// Sets *u0 to where the seg's picture starts and returns 1 when its wall flows, else returns 0.
+static int flow_start(const seg_t* seg, int slot, int texnum, float* u0)
+{
+    const line_t* ld = seg->linedef;
+    float         start;
+    int           back;
+    if (!flow_u || texnum >= numtextures || !flow_tex[texnum])
+        return 0;
+    back  = ld->sidenum[1] >= 0 && seg->sidedef == &sides[ld->sidenum[1]];
+    start = flow_u[((ld - lines) * 2 + back) * FLOW_SLOTS + slot];
+    if (start < 0.0f)
+        return 0;
+    // Kept small for the shaders' precision: 24 tiles is a multiple of the spans in use, as in
+    // wall_span_tiles.
+    *u0 = fmodf(start, 24.0f * (float)(texturewidthmask[texnum] + 1)) + seg->offset / (float)FRACUNIT;
+    return 1;
 }
 
 // Wall pegging kind: selects which DOOM vertical-alignment rule emit_wall
@@ -714,8 +797,9 @@ static void emit_wall(builder_t* bld, seg_t* seg, fixed_t bottomz, fixed_t topz,
 
     // U (horizontal) in DOOM texels: along the wall from the seg + sidedef
     // offset. The shader divides by texture size; REPEAT wraps.
-    u0 = (seg->offset + seg->sidedef->textureoffset) / (float)FRACUNIT
-       + wall_span_tiles(seg) * (float)(texturewidthmask[texnum] + 1);
+    if (!flow_start(seg, slot, texnum, &u0))
+        u0 = (seg->offset + seg->sidedef->textureoffset) / (float)FRACUNIT
+           + wall_span_tiles(seg) * (float)(texturewidthmask[texnum] + 1);
     u1 = u0 + len;
 
     peg = peg_wall_texture(seg, bottomz, topz, texnum, pegkind, botsec, botplane, topsec, topplane);
@@ -1178,6 +1262,7 @@ rb_mesh_t* RB_BuildLevelMesh(void)
 
     seg2ss = seg_subsector_map();
     level_sky_lid(&bld);
+    flow_place_walls();
 
     // Walls.
     for (i = 0; i < numsegs; i++)
@@ -1206,6 +1291,8 @@ rb_mesh_t* RB_BuildLevelMesh(void)
     }
 
     free(seg2ss);
+    free(flow_u);
+    flow_u = NULL;
 
     mesh = malloc(sizeof(rb_mesh_t));
     if (!mesh)

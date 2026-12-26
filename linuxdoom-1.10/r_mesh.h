@@ -566,6 +566,9 @@ void RB_ClearSpriteModels(void);
 // DOOM-0541: reads relief.csv's sunk rectangles for walls with real depth in Ultra. NULL clears them.
 void RB_LoadWallRelief(const char* path);
 int  RB_WallReliefLoaded(void);
+// DOOM-0851: Ultra's wall textures whose picture carries on round joined walls (materials.csv's
+// `flow`). The next RB_BuildLevelMesh reads them; it is a list of texture numbers, none for n = 0.
+void RB_SetFlowWalls(const int* texnums, int n);
 // A sprite name's first lump, and its number in *sprite. -1 when this WAD does not have it.
 int RB_SpriteFirstLump(const char* name, int* sprite);
 // DOOM-0626: marks the sprites this level can show, from its Things and what its monsters drop

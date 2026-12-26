@@ -27748,6 +27748,12 @@ in CLAUDE.md describes.
   yet to rule on the look. Left: the walls listed above.
   2026-12-25: the user approved the floors' look from the screenshots
   ("it looks awesome"). The walls follow in the same red.
+  2026-12-26: first walls done. SKSNAKE1/2 wear the floors' guts; SKIN2
+  is new (walls/doom_skin2.py). materials.csv has a `flow` flag: Ultra
+  carries such a picture round joined walls (wall_flow.h), since
+  wall_span_tiles cut it at every bend. Look call on them owed. Left:
+  SKINEDGE and SKINFACE next, then SKINLOW, SKINMET1/2, SKINCUT, SKINSCAB,
+  SKINSYMB, SKSPINE1/2, SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.

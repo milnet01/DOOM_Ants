@@ -37,6 +37,9 @@ enum { RB_ALB = 0, RB_NRM, RB_RGH, RB_MET, RB_AO, RB_EMIS, RB_HGT };
 /* DOOM-0832: a liquid, so Ultra's filth never lands on it. Set by name on the CPU
  * (surface_derive.h kUnpainted*); mirrors hd_set.glsl kCtrlNoFilth. */
 #define RB_FLAG_NO_FILTH 512u
+/* DOOM-0851: the picture carries on round the bends of joined walls (r_mesh.c flow_start). Read
+ * by the mesh builder only; the shaders ignore it. */
+#define RB_FLAG_FLOW 1024u
 #define RB_FLAG_BAD    0x80000000u   /* unknown flags token — caller treats row malformed */
 
 typedef struct {
@@ -78,6 +81,7 @@ static inline unsigned int rb_parse_flags(const char* field, float* depth = null
                 else if (!strcmp(tok, "noPom"))  f |= RB_FLAG_NOPOM;
                 else if (!strcmp(tok, "sprite")) f |= RB_FLAG_SPRITE;
                 else if (!strcmp(tok, "noDetile")) f |= RB_FLAG_NO_DETILE;
+                else if (!strcmp(tok, "flow"))   f |= RB_FLAG_FLOW;
                 else if (!strncmp(tok, "depth=", 6)) {
                     /* A value, not a bit. Malformed unless a positive finite decimal
                        number: hex is refused as uv_scale refuses it (DOOM-0669). */

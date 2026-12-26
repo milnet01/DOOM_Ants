@@ -8347,6 +8347,26 @@ static void LoadHdRows(std::vector<rb_matrow_t>& rows)
     }
 }
 
+// The same rows, read once: the file cannot change mid-run. Needs SetHdAssetExeDir first.
+static const std::vector<rb_matrow_t>& HdRows()
+{
+    static std::vector<rb_matrow_t> rows;
+    static bool read = false;
+    if (!read) LoadHdRows(rows);
+    read = true;
+    return rows;
+}
+
+// DOOM-0851: tells the mesh builder which of Ultra's walls carry their picture round a bend.
+static void SetFlowWalls()
+{
+    std::vector<int> flow;
+    if (rendermode == TIER_RT3D)
+        for (rb_matrow_t r : HdRows())
+            if (r.flags & RB_FLAG_FLOW) flow.push_back(R_CheckTextureNumForName(r.name));
+    RB_SetFlowWalls(flow.data(), (int)flow.size());
+}
+
 // Per unified id over the level mesh: the world area it covers, and whether any triangle
 // names it (a zero-height face has no area but still counts).
 static void SumLevelTraffic(int N, std::vector<float>& traffic, std::vector<char>& used)
@@ -8432,8 +8452,7 @@ static bool LoadHdMaterials(bool usePack)
     };
 
     // 1. Load the sidecar (absent => all paletted; not an error).
-    std::vector<rb_matrow_t> rows;
-    LoadHdRows(rows);
+    std::vector<rb_matrow_t> rows = HdRows();
 
     // 2. Resolve names -> unified ids into the control table.
     std::vector<rb_matctrl_t> table(N);
@@ -11980,6 +11999,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
         char reliefCsv[1024];
         RB_LoadWallRelief(rb_asset_path(reliefCsv, sizeof(reliefCsv), "relief.csv") ? reliefCsv : nullptr);
     }
+    SetFlowWalls();
 
     g.levelMesh = RB_BuildLevelMesh();
     g.labBaked  = -1;
