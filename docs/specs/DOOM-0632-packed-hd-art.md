@@ -185,6 +185,9 @@ The bake never runs at load. The game does not bake a missing pack.
 
 A header-only reader, `rb_hdpack.h`, shared by the game, the baker and the tests.
 
+- **Read ahead** (DOOM-0810). Starting a 3D tier reads the whole pack once on a background thread
+  and keeps none of it, so the system's file cache holds it before a load asks. The thread waits
+  while an HD load runs. Without it, or without a thread, the load reads the drive itself.
 - **Open.** Once per HD load, `EnsureHdMaterials` opens `ultra.hdpack` through `rb_asset_path` and
   validates the header and all three tables before any entry is used (INV-2). A file that fails
   is ignored whole, with one log line, and the load proceeds from PNGs.

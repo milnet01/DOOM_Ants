@@ -8065,6 +8065,34 @@ static void SetHdAssetExeDir()
     if (char* base = SDL_GetBasePath()) { rb_asset_set_exe_dir(base); SDL_free(base); }
 }
 
+// DOOM-0810: reads ultra.hdpack once, in the background, so the system holds it in spare memory
+// before a level or a tier switch asks for it. From a hard drive that first read stops the
+// picture for a second or more; from memory it is a fraction of that. It keeps nothing and
+// touches only its own statics, so it may outlive the renderer and be cut off at exit. It
+// waits while a load runs, so the two do not pull the drive's head apart.
+static std::atomic<bool> hdLoading{ false };
+static void StartHdPackReadAhead()
+{
+    static bool started = false;
+    static char path[RB_ASSET_PATH_MAX], buf[1 << 20];
+    if (started) return;
+    started = true;
+    SetHdAssetExeDir();
+    if (!rb_asset_path(path, sizeof(path), RB_HDPACK_NAME)) return;
+    try {
+        std::thread([] {
+            FILE* f = fopen(path, "rb");
+            if (!f) return;
+            for (size_t at = 0; at < RB_HDPACK_MAX_FILE && fread(buf, 1, sizeof(buf), f) == sizeof(buf);
+                 at += sizeof(buf))
+                while (hdLoading)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            fclose(f);
+        }).detach();
+    } catch (const std::system_error&) {   // no thread to be had: the load reads it, as before
+    }
+}
+
 // One pickup model whose .dmdl loaded; LoadHdMaterials keeps it only if its art survives.
 struct HdLoadedModel { int sprite; int id; rb_model_t model; std::string name; };
 
@@ -8552,8 +8580,10 @@ static bool LoadHdMaterials(bool usePack)
 static void EnsureHdMaterials()
 {
     if (rendermode != TIER_RT3D || g.hdBuilt || !g.levelMesh || !g.atlasReady) return;
+    hdLoading = true;
     if (!LoadHdMaterials(true))
         LoadHdMaterials(false);
+    hdLoading = false;
     g.hdBuilt = g.hdLoaded = true;
 }
 
@@ -8747,6 +8777,7 @@ extern "C" int RB_Vulkan_Init(void)
         printf("RB_Vulkan_Init: no device can run the 3D renderer - falling back to Classic.\n");
         return 0;
     }
+    StartHdPackReadAhead();
     LoadRtEntryPoints();   // resolve the AS entry points + scratch align (RT only)
     while (!SurfaceHasArea())   // DOOM-0841: minimised while starting; wait, as the resize path does
     {

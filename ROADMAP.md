@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=851 -->
+<!-- ants-roadmap-id-high-water: DOOM=852 -->
 
 # Roadmap
 
@@ -14975,8 +14975,17 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: full review 2026-12-17, finding C11 (DOOM-0769).
 
-- 📋 [DOOM-0810] **Load the HD art in the background on a tier switch and when a level starts.**
+- ✅ [DOOM-0810] **Load the HD art in the background on a tier switch and when a level starts.**
   Three stalls the player sees: switching to Ultra mid-level runs the whole HD load in Present (EnsureHdMaterials 60 ms with the pack cached, after a 140 ms mesh rebuild; about 1 s from a cold disk); a tier change with relief art rebuilds the whole level after a device wait (39 ms to Solid, 140 ms to Ultra; skipping the rebuild helps only 5 of 68 maps); and the pack read, LZ4 decode and staging copy run one after another (read-ahead would hide about 10 ms cached, up to about 33 ms cold). Each needs a load thread or a rebuild that keeps the bakes: design work.
+  2026-12-26: ultra.hdpack is read once in the background when a 3D
+  tier starts (StartHdPackReadAhead). It shares nothing with the
+  renderer but a pause flag, so it needed no spec of its own; the
+  DOOM-0632 spec § 4.4 describes it. E2M2, art not yet in memory,
+  shared hard drive: Solid to Ultra took 2.0, 4.2 and 16.6 s before,
+  0.27, 0.31 and 1.06 s after. Launching straight into the level, HD
+  load medians of five: 1.47 to 0.46 s with the drive quiet, 4.17 to
+  3.07 s with it kept busy. What a switch still costs with the art in
+  memory is the item filed beside this one.
   **Layman:** Switching between Solid and Ultra in the middle of a level could stop freezing the picture for a fraction of a second.
   Kind: perf.
   Source: full review 2026-12-17, findings C32, C34, C35 (DOOM-0769).
@@ -15584,6 +15593,18 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: reported by the ExperiRays session, 2026-12-24.
   Priority: 3.
+
+- 💭 [DOOM-0852] **Switch between Solid and Ultra without any pause.**
+  With the art already in memory a switch still stops the picture.
+  Measured 2026-12-26 on E1M1, E2M2 and MAP24, to Ultra 210 to 440 ms:
+  mesh 28 to 77, vertex upload 27 to 51, HD art 55 to 220, light probes
+  40 to 300. To Solid 50 to 275 ms, mostly the probes. Removing it
+  means keeping the old level and art drawing while a thread builds the
+  new ones: two copies of both in video memory, and a spec first.
+  Worth it only if the pause is felt; DOOM-0813 shortens the upload.
+  **Layman:** Changing between Solid and Ultra in the middle of a level still pauses the picture for about a third of a second.
+  Kind: perf.
+  Source: split from DOOM-0810, 2026-12-26.
 
 ## 0.9.0 — What a player meets is correct
 

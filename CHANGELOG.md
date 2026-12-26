@@ -106,6 +106,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Ultra's HD art no longer stops the game while the drive is read** (DOOM-0810)
+  The art file is read quietly in the background when the game starts.
+  Switching from Solid to Ultra for the first time took 2 seconds or more
+  from a hard drive; it now usually takes about a third of a second.
+  Starting a level in Ultra gains too.
+
 - **Solid and Ultra run faster with ray tracing off** (DOOM-0811)
   The graphics card spends about a fifth to a third less time on each
   frame, and the picture is the same.
