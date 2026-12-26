@@ -27762,6 +27762,13 @@ in CLAUDE.md describes.
   trace pass and in the raster scene pass. Look call on these two owed.
   Left: SKINLOW, SKINMET1/2, SKINCUT, SKINSCAB, SKINSYMB, SKSPINE1/2,
   SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
+  2026-12-26: SKSPINE1 and SKSPINE2 are done (walls/doom_skspine.py):
+  SKIN2's hide split open over a backbone, ribs and SKINFACE's muscle. The
+  originals' tan hide is red here, to match the other walls. Each tile
+  holds several different spines. Cost at E3M1 (240 -1526 270), 4270x2000,
+  render scale 50: 0.35 ms more in the trace pass, 0.26 ms more in the
+  raster scene pass. Look call owed. Left: SKINLOW, SKINMET1/2, SKINCUT,
+  SKINSCAB, SKINSYMB, SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.
