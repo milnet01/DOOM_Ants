@@ -317,6 +317,25 @@ static void test_drop_unused_keeps_what_the_level_names() {
 
 /* --- Asset-root resolution -----------------------------------------------------
    rb_asset_path() joins $DOOMASSETDIR (or the built-in default) with a relative
+static void test_swapped_art_counts_as_used() {
+    // DOOM-0854: the mesh names a switch's unpressed art (id1) and one slime frame (id4). The
+    // pressed art (id2) and the other frames (3, 5) appear later and must load too.
+    char used[7] = { 0, 1, 0, 0, 1, 0, 0 };
+    float traffic[7] = { 0, 50, 0, 0, 80, 0, 0 };
+    const int sw[2] = { 1, 2 }, slime[3] = { 3, 4, 5 }, elsewhere[2] = { 0, 6 };
+    rb_mark_swaps(used, traffic, 7, sw, 2);
+    rb_mark_swaps(used, traffic, 7, slime, 3);
+    rb_mark_swaps(used, traffic, 7, elsewhere, 2);
+    check(used[2] == 1, "swaps: a pressed switch's art is used where the switch is");
+    check(used[3] == 1 && used[5] == 1, "swaps: every frame of an animation in use is used");
+    check(traffic[2] == 50 && traffic[3] == 80 && traffic[5] == 80,
+          "swaps: unseen art ranks with the art it replaces, so a full budget keeps both");
+    check(used[0] == 0 && used[6] == 0, "swaps: a pair this level never shows stays unused");
+    const int bad[3] = { -1, 1, 99 };
+    rb_mark_swaps(used, traffic, 7, bad, 3);     // an id outside the table is passed over, not written
+    check(used[1] == 1, "swaps: an id outside the table is ignored");
+}
+
    name. A missing or doubled separator here sends every HD material lookup to a
    path that does not exist, and only shows up as "no HD textures" on whichever
    machine has the variable set. */
@@ -412,4 +431,5 @@ int main() {
     test_drop_unused_keeps_what_the_level_names();
     test_asset_path();
     return check_summary("rb_materials");
+    test_swapped_art_counts_as_used();
 }

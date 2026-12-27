@@ -195,6 +195,18 @@ void P_InitPicAnims (void)
 
 
 
+// The i-th animation's frame count, 0 past the last. Its frames are the numbers from *first up,
+// wall textures where *istexture is set, else flats. DOOM-0854: Ultra's art loader asks.
+int P_AnimCycle (int i, int* istexture, int* first)
+{
+    if (i < 0 || i >= lastanim - anims)
+	return 0;
+    *istexture = anims[i].istexture;
+    *first = anims[i].basepic;
+    return anims[i].numpics;
+}
+
+
 //
 // UTILITIES
 //

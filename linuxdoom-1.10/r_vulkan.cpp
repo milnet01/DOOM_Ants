@@ -120,6 +120,9 @@ extern "C" {
     // is `int` (m_fixed.h) so the parameters are like-for-like; the return is DOOM's
     // `boolean`, an int-width enum, mirrored as int by the same reasoning as gamemode.
     int P_CheckSightTrace(int x1, int y1, int z1, int x2, int y2, int zBot, int zTop);
+    // DOOM-0854: the art the game swaps in after load (p_switch.c, p_spec.c).
+    extern int switchlist[], numswitches;       // numswitches pairs of wall textures
+    int P_AnimCycle(int i, int* istexture, int* first);
 }
 // doomdef.h GameMode_t: shareware=0, registered=1, commercial=2, retail=3.
 static const int kGameModeCommercial = 2;
@@ -8381,6 +8384,21 @@ static void SumLevelTraffic(int N, std::vector<float>& traffic, std::vector<char
     }
 }
 
+// DOOM-0854: the mesh names a switch's one face and an animation's one frame. Mark the rest of
+// each set the level shows, so their art is loaded before the game swaps it in.
+static void MarkSwappedArt(int N, std::vector<float>& traffic, std::vector<char>& used)
+{
+    for (int i = 0; i < numswitches; i++)
+        rb_mark_swaps(used.data(), traffic.data(), N, &switchlist[i * 2], 2);
+    int istexture, first;
+    for (int i = 0, frames; (frames = P_AnimCycle(i, &istexture, &first)) > 0; i++) {
+        std::vector<int> ids(frames);
+        for (int k = 0; k < frames; k++)
+            ids[k] = (istexture ? 0 : g.matNumWall) + first + k;
+        rb_mark_swaps(used.data(), traffic.data(), N, ids.data(), frames);
+    }
+}
+
 // Decode one PNG, no larger than kHdMaxEdge a side. False, with a log line, when it is over
 // the source limit, will not decode, or cannot be shrunk; `what` names it in the log.
 static bool DecodeHdImage(const char* path, const char* what, rb_image_t* img)
@@ -8489,6 +8507,7 @@ static bool LoadHdMaterials(bool usePack)
     const bool haveMesh = g.levelMesh && g.levelMesh->verts;
     if (haveMesh) {
         SumLevelTraffic(N, traffic, used);
+        MarkSwappedArt(N, traffic, used);
         // Load only what this level shows; a model's atlas is on no wall, so it is exempt.
         int unused = rb_drop_unused(table.data(), N, used.data(), isModel.data());
         if (unused)

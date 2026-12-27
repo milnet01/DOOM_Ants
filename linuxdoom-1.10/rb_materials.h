@@ -271,7 +271,23 @@ static inline void rb_apply_budget(rb_matctrl_t* table, int nmaterials,
    at any size: a step that is closed at load is built with zero height, and still counts.
    exempt[i] marks a material the mesh cannot name, which is kept (a pickup model's atlas).
    Returns how many were dropped. A texture a switch or an animation swaps in later is not
-   in the mesh at load, so an HD row for one would be dropped here; none exists today. */
+/* DOOM-0854: ids is one set of art the game swaps between on the same surface, a switch's
+   two faces or an animation's frames. The mesh names only the one showing at load, so where
+   used[] holds any of them, mark them all, and give each the set's highest traffic, or a full
+   budget would drop the hidden ones first. An id outside the table is passed over. */
+static inline void rb_mark_swaps(char* used, float* traffic, int nmaterials, const int* ids, int count) {
+    int any = 0;
+    float most = 0.0f;
+    for (int i = 0; i < count; i++)
+        if (ids[i] >= 0 && ids[i] < nmaterials && used[ids[i]]) {
+            any = 1;
+            if (traffic[ids[i]] > most) most = traffic[ids[i]];
+        }
+    for (int i = 0; any && i < count; i++)
+        if (ids[i] >= 0 && ids[i] < nmaterials) { used[ids[i]] = 1; traffic[ids[i]] = most; }
+}
+
+   in the mesh at load; rb_mark_swaps marks it used first. */
 static inline int rb_drop_unused(rb_matctrl_t* table, int nmaterials,
                                  const char* used, const char* exempt) {
     int dropped = 0;

@@ -36,6 +36,7 @@ extern	int	levelTimeCount;
 
 // at game start
 void    P_InitPicAnims (void);
+int     P_AnimCycle (int i, int* istexture, int* first);
 
 // at map load
 void    P_SpawnSpecials (void);
