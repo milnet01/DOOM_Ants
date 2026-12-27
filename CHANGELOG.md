@@ -282,6 +282,15 @@ All notable changes to DOOM_Ants are documented here. The format follows
   levels is red, up to the skyline.
 
 - **Fleshy ground in the hell levels no longer shines like a floodlight** (DOOM-0850)
+- **Pressed switches and moving slime keep their HD picture in Ultra** (DOOM-0854)
+  Pressing a switch, or two of the slime's three frames, showed the 1993
+  picture.
+
+- **The rusty grate has clean, straight holes in Ultra** (DOOM-0855)
+  Its holes were cut in stair steps from the 1993 picture.
+
+- **The warning stripes and pole lamp look smooth up close in Ultra** (DOOM-0857)
+
   Those levels are darker now, lit by their sky and their real lights.
 
 - **The Linux download runs on older systems** (DOOM-0823)

@@ -468,7 +468,7 @@ bool spriteCandidateOpaque(rayQueryEXT rq, bool seeThrough)
 // DOOM-0163: the world BLAS is now NON-opaque, so every primary-ray world hit is a
 // triangle candidate. An ordinary wall/flat commits on the spot (one flag read); a
 // two-sided masked mid-wall (grate/fence, FLAG_MASKED) commits only where its paletted
-// texel is not index 0 -- the see-through cut-out key -- so rays pass through the gaps
+// texel is not index 0 -- the see-through cut-out key -- or its cutout picture is solid (hdHole), so rays pass through the gaps
 // like the raster path (mesh.frag FLAG_MASKED discard). Masked mid-walls index their
 // material by texnum direct (world walls, no atlas offset), matching the mode-3/4/6
 // decode. Only the primary ray sees this; shadow/NEE/muzzle/flashlight/bake rays force
@@ -497,14 +497,14 @@ bool worldCandidateOpaque(rayQueryEXT rq)
     uint  id  = uint(texnum);
     vec2  sz  = vec2(textureSize(materialTex[nonuniformEXT(id)], 0));
     float idx = texture(materialTex[nonuniformEXT(id)], uv / sz).r * 255.0;
-    return idx >= 0.5;            // palette index 0 == transparent
+    return !hdHole(id, uv / sz, idx < 0.5);   // palette index 0 == transparent, or DOOM-0855's picture
 }
 
 // The primary trace: DOOM-0100/0163: drop gl_RayFlagsOpaqueEXT. Both the world BLASes
 // (HIT_KIND 0) and the sprite BLAS (1) are non-opaque and yield
 // triangle candidates; the sky backdrop (2) stays opaque and auto-commits.
 // Sprite candidates alpha-test against the billboard cut-out; world candidates commit
-// unless they are a masked mid-wall's index-0 gap (DOOM-0163).
+// unless they are a masked mid-wall's gap (DOOM-0163).
 // DOOM-0479: ration the candidates. Each one costs buffer reads and, for a sprite or a
 // masked wall, a texture fetch, and nothing else bounds how many a map can stack along one
 // sight line. Past the cap the traversal ends and the nearest hit confirmed so far stands;

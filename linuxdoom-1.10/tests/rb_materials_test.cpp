@@ -68,6 +68,8 @@ static void test_flags_pom_and_nopom_clears_pom() {
     check_eq_int(rb_parse_flags("pom"), RB_FLAG_POM, "flags: pom");
     check_eq_int(rb_parse_flags("pom|noPom"), RB_FLAG_NOPOM, "flags: noPom wins over pom and clears it");
     check_eq_int(rb_parse_flags("pom|flow"), RB_FLAG_POM | RB_FLAG_FLOW, "flags: flow");
+    check_eq_int(rb_parse_flags("cutout|pom"), RB_FLAG_CUTOUT | RB_FLAG_NOPOM | RB_FLAG_NO_DETILE,
+                 "flags: cutout spends the height cell, so no pom, and holds the picture to its holes");
     check((rb_parse_flags("bogus") & RB_FLAG_BAD) != 0, "flags: an unknown token sets RB_FLAG_BAD");
 }
 
@@ -315,8 +317,6 @@ static void test_drop_unused_keeps_what_the_level_names() {
     check(table[2].usePBR == 1, "unused: a model's atlas is kept though no wall names it");
 }
 
-/* --- Asset-root resolution -----------------------------------------------------
-   rb_asset_path() joins $DOOMASSETDIR (or the built-in default) with a relative
 static void test_swapped_art_counts_as_used() {
     // DOOM-0854: the mesh names a switch's unpressed art (id1) and one slime frame (id4). The
     // pressed art (id2) and the other frames (3, 5) appear later and must load too.
@@ -336,6 +336,8 @@ static void test_swapped_art_counts_as_used() {
     check(used[1] == 1, "swaps: an id outside the table is ignored");
 }
 
+/* --- Asset-root resolution -----------------------------------------------------
+   rb_asset_path() joins $DOOMASSETDIR (or the built-in default) with a relative
    name. A missing or doubled separator here sends every HD material lookup to a
    path that does not exist, and only shows up as "no HD textures" on whichever
    machine has the variable set. */
@@ -429,7 +431,7 @@ int main() {
     test_budget_drops_lowest_traffic();
     test_budget_pins_hero_over_bigger_derived();
     test_drop_unused_keeps_what_the_level_names();
+    test_swapped_art_counts_as_used();
     test_asset_path();
     return check_summary("rb_materials");
-    test_swapped_art_counts_as_used();
 }

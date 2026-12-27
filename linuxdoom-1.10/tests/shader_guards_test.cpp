@@ -240,6 +240,8 @@ int main()
           "applyGrime returns a flagged liquid untouched, before any term");
     check(has(set, "kCtrlNoFilth  = 512u"), "hd_set.glsl's kCtrlNoFilth is RB_FLAG_NO_FILTH");
     static_assert(RB_FLAG_NO_FILTH == 512u);
+    check(has(set, "kCtrlCutout   = 2048u"), "hd_set.glsl's kCtrlCutout is RB_FLAG_CUTOUT");
+    static_assert(RB_FLAG_CUTOUT == 2048u);
     check(has(pt, "applyGrime(h.albedo, h.hitP, tri.n, h.ao, h.mc.flags, h.gooWet)"),
           "the trace hands applyGrime the material's flags");
     check(has(mf, "ctrl[id].flags : 0u, hdOcc)") && has(body(mf, "hdAndFilthAlbedo"), "hdOcc, ctrlFlags, gooWet)"),

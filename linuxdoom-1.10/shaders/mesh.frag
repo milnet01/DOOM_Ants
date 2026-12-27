@@ -560,7 +560,12 @@ void main()
     // as palette index 0 (the gaps between posts); drop those texels so they
     // read as cut-outs, not boxes. A genuine index-0 (black) texel inside such
     // art is dropped too — DOOM art avoids it.
-    if (meshAlphaTested(vFlags) && index < 0.5)
+    bool hole = index < 0.5;
+#ifndef SINGLE_TARGET
+    if (kHdPipeline && (vFlags & FLAG_MASKED) != 0)
+        hole = hdHole(uint(id), uv01, hole);     // DOOM-0855
+#endif
+    if (meshAlphaTested(vFlags) && hole)
         discard;
 
     vec3  albedo  = texture(paletteTex, vec2((index + 0.5) / 256.0, 0.5)).rgb;

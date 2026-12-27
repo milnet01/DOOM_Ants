@@ -21,6 +21,8 @@ layout(push_constant) uniform Push {
 
 layout(set = 0, binding = 2) uniform sampler2D materialTex[];
 
+#define HD_SET 1
+#include "formulas/hd_set.glsl"       // hdHole; the default, all-paletted set outside Ultra
 #include "formulas/mesh_flags.glsl"   // FLAG_*, meshModelLight, meshAlphaTested
 #include "formulas/model_fade.glsl"   // FLAG_FADE_INV
 
@@ -49,6 +51,9 @@ void main()
 
     vec2  sz    = vec2(textureSize(materialTex[nonuniformEXT(id)], 0));
     float index = texture(materialTex[nonuniformEXT(id)], vUV / sz).r * 255.0;
-    if (index < 0.5)   // palette index 0 = transparent gap -> no occluder here
+    bool hole = index < 0.5;   // palette index 0 = transparent gap -> no occluder here
+    if ((vFlags & FLAG_MASKED) != 0)
+        hole = hdHole(uint(id), vUV / sz, hole);
+    if (hole)
         discard;
 }

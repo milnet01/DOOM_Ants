@@ -2,9 +2,9 @@
 # v1 = walls + flats only. Hero rows point at curated CC0 maps (Poly Haven, palette-locked
 # to the original DOOM texture colour via scripts/stage_hero.py --tint-wad). Derive rows are
 # auto-generated from the WAD by scripts/pbr_derive.py (assets/ultra/derived/, gitignored).
-# flags is |-separated (pom|noPom|sprite|noDetile|flow|depth=N, relief height in map units); flow
-# carries the picture on round the bends of joined walls instead of starting it afresh; uv_scale
-# may be AxB for each axis. Provenance for every hero PNG is in LICENSES.
+# flags is |-separated (pom|noPom|sprite|noDetile|flow|cutout|depth=N, relief height in map units); flow
+# carries the picture on round the bends of joined walls instead of starting it afresh; cutout
+# reads the height map as a see-through wall's holes, black being a hole; uv_scale may be AxB for each axis. Provenance for every hero PNG is in LICENSES.
 SUPPORT2,hero,heroes/tech/SUPPORT2_alb.png,heroes/tech/SUPPORT2_nrm.png,,,heroes/tech/SUPPORT2_ao.png,,heroes/tech/SUPPORT2_hgt.png,1.0,pom
 FLOOR4_8,hero,heroes/floor/FLOOR4_8_alb.png,heroes/floor/FLOOR4_8_nrm.png,heroes/floor/FLOOR4_8_rgh.png,,heroes/floor/FLOOR4_8_ao.png,,heroes/floor/FLOOR4_8_hgt.png,1.0,noPom|noDetile
 FLOOR5_1,hero,heroes/floor/FLOOR5_1_alb.png,heroes/floor/FLOOR5_1_nrm.png,heroes/floor/FLOOR5_1_rgh.png,,heroes/floor/FLOOR5_1_ao.png,,heroes/floor/FLOOR5_1_hgt.png,1.0,noPom|noDetile
@@ -127,9 +127,9 @@ NUKE24,hero,heroes/e1m1/NUKE24_alb.png,heroes/e1m1/NUKE24_nrm.png,heroes/e1m1/NU
 PLANET1,hero,heroes/e1m1/PLANET1_alb.png,heroes/e1m1/PLANET1_nrm.png,heroes/e1m1/PLANET1_rgh.png,heroes/e1m1/PLANET1_met.png,heroes/e1m1/PLANET1_ao.png,heroes/e1m1/PLANET1_emis.png,heroes/e1m1/PLANET1_hgt.png,1,pom|noDetile|depth=3.2
 LITE3,hero,heroes/e1m1/LITE3_alb.png,heroes/e1m1/LITE3_nrm.png,heroes/e1m1/LITE3_rgh.png,heroes/e1m1/LITE3_met.png,heroes/e1m1/LITE3_ao.png,heroes/e1m1/LITE3_emis.png,heroes/e1m1/LITE3_hgt.png,1,pom|noDetile|depth=2
 STEP1,hero,heroes/e1m1/STEP1_alb.png,heroes/e1m1/STEP1_nrm.png,heroes/e1m1/STEP1_rgh.png,heroes/e1m1/STEP1_met.png,heroes/e1m1/STEP1_ao.png,,heroes/e1m1/STEP1_hgt.png,1,noPom|noDetile
-BRNBIGC,hero,heroes/e1m1/BRNBIGC_alb.png,heroes/e1m1/BRNBIGC_nrm.png,heroes/e1m1/BRNBIGC_rgh.png,heroes/e1m1/BRNBIGC_met.png,heroes/e1m1/BRNBIGC_ao.png,,heroes/e1m1/BRNBIGC_hgt.png,1,noPom|noDetile
-BRNBIGL,hero,heroes/e1m1/BRNBIGL_alb.png,heroes/e1m1/BRNBIGL_nrm.png,heroes/e1m1/BRNBIGL_rgh.png,heroes/e1m1/BRNBIGL_met.png,heroes/e1m1/BRNBIGL_ao.png,,heroes/e1m1/BRNBIGL_hgt.png,1,noPom|noDetile
-BRNBIGR,hero,heroes/e1m1/BRNBIGR_alb.png,heroes/e1m1/BRNBIGR_nrm.png,heroes/e1m1/BRNBIGR_rgh.png,heroes/e1m1/BRNBIGR_met.png,heroes/e1m1/BRNBIGR_ao.png,,heroes/e1m1/BRNBIGR_hgt.png,1,noPom|noDetile
+BRNBIGC,hero,heroes/e1m1/BRNBIGC_alb.png,heroes/e1m1/BRNBIGC_nrm.png,heroes/e1m1/BRNBIGC_rgh.png,heroes/e1m1/BRNBIGC_met.png,heroes/e1m1/BRNBIGC_ao.png,,heroes/e1m1/BRNBIGC_hgt.png,1,cutout|noDetile
+BRNBIGL,hero,heroes/e1m1/BRNBIGL_alb.png,heroes/e1m1/BRNBIGL_nrm.png,heroes/e1m1/BRNBIGL_rgh.png,heroes/e1m1/BRNBIGL_met.png,heroes/e1m1/BRNBIGL_ao.png,,heroes/e1m1/BRNBIGL_hgt.png,1,cutout|noDetile
+BRNBIGR,hero,heroes/e1m1/BRNBIGR_alb.png,heroes/e1m1/BRNBIGR_nrm.png,heroes/e1m1/BRNBIGR_rgh.png,heroes/e1m1/BRNBIGR_met.png,heroes/e1m1/BRNBIGR_ao.png,,heroes/e1m1/BRNBIGR_hgt.png,1,cutout|noDetile
 SLADWALL,hero,heroes/e1m1/SLADWALL_alb.png,heroes/e1m1/SLADWALL_nrm.png,heroes/e1m1/SLADWALL_rgh.png,heroes/e1m1/SLADWALL_met.png,heroes/e1m1/SLADWALL_ao.png,,heroes/e1m1/SLADWALL_hgt.png,0.5x1,pom|noDetile|depth=4.2
 EXITSIGN,hero,heroes/e1m1/EXITSIGN_alb.png,heroes/e1m1/EXITSIGN_nrm.png,heroes/e1m1/EXITSIGN_rgh.png,heroes/e1m1/EXITSIGN_met.png,heroes/e1m1/EXITSIGN_ao.png,heroes/e1m1/EXITSIGN_emis.png,heroes/e1m1/EXITSIGN_hgt.png,1,pom|noDetile|depth=2.2
 SW1COMP,hero,heroes/e1m1/SW1COMP_alb.png,heroes/e1m1/SW1COMP_nrm.png,heroes/e1m1/SW1COMP_rgh.png,heroes/e1m1/SW1COMP_met.png,heroes/e1m1/SW1COMP_ao.png,heroes/e1m1/SW1COMP_emis.png,heroes/e1m1/SW1COMP_hgt.png,1,pom|noDetile|depth=5.2

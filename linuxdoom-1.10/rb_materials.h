@@ -40,6 +40,11 @@ enum { RB_ALB = 0, RB_NRM, RB_RGH, RB_MET, RB_AO, RB_EMIS, RB_HGT };
 /* DOOM-0851: the picture carries on round the bends of joined walls (r_mesh.c flow_start). Read
  * by the mesh builder only; the shaders ignore it. */
 #define RB_FLAG_FLOW 1024u
+/* DOOM-0855: a see-through wall whose holes come from the height cell's picture, black where
+ * there is none of it, in place of the 1993 art's own (hd_set.glsl hdHole). It has
+ * neither relief, as the cell is spent, nor detiling, which would slide the picture off its
+ * holes: the parser sees to both. Mirrors hd_set.glsl kCtrlCutout. */
+#define RB_FLAG_CUTOUT 2048u
 #define RB_FLAG_BAD    0x80000000u   /* unknown flags token — caller treats row malformed */
 
 typedef struct {
@@ -82,6 +87,7 @@ static inline unsigned int rb_parse_flags(const char* field, float* depth = null
                 else if (!strcmp(tok, "sprite")) f |= RB_FLAG_SPRITE;
                 else if (!strcmp(tok, "noDetile")) f |= RB_FLAG_NO_DETILE;
                 else if (!strcmp(tok, "flow"))   f |= RB_FLAG_FLOW;
+                else if (!strcmp(tok, "cutout")) f |= RB_FLAG_CUTOUT | RB_FLAG_NOPOM | RB_FLAG_NO_DETILE;
                 else if (!strncmp(tok, "depth=", 6)) {
                     /* A value, not a bit. Malformed unless a positive finite decimal
                        number: hex is refused as uv_scale refuses it (DOOM-0669). */
@@ -265,12 +271,6 @@ static inline void rb_apply_budget(rb_matctrl_t* table, int nmaterials,
     free(ent);
 }
 
-/* Drop the materials this level never shows, before the budget counts them: without
-   this every sidecar row is loaded on every level, and the ceiling fills with art no
-   wall here uses (DOOM-0606). used[i] is non-zero when the level mesh names material i,
-   at any size: a step that is closed at load is built with zero height, and still counts.
-   exempt[i] marks a material the mesh cannot name, which is kept (a pickup model's atlas).
-   Returns how many were dropped. A texture a switch or an animation swaps in later is not
 /* DOOM-0854: ids is one set of art the game swaps between on the same surface, a switch's
    two faces or an animation's frames. The mesh names only the one showing at load, so where
    used[] holds any of them, mark them all, and give each the set's highest traffic, or a full
@@ -287,6 +287,12 @@ static inline void rb_mark_swaps(char* used, float* traffic, int nmaterials, con
         if (ids[i] >= 0 && ids[i] < nmaterials) { used[ids[i]] = 1; traffic[ids[i]] = most; }
 }
 
+/* Drop the materials this level never shows, before the budget counts them: without
+   this every sidecar row is loaded on every level, and the ceiling fills with art no
+   wall here uses (DOOM-0606). used[i] is non-zero when the level mesh names material i,
+   at any size: a step that is closed at load is built with zero height, and still counts.
+   exempt[i] marks a material the mesh cannot name, which is kept (a pickup model's atlas).
+   Returns how many were dropped. A texture a switch or an animation swaps in later is not
    in the mesh at load; rb_mark_swaps marks it used first. */
 static inline int rb_drop_unused(rb_matctrl_t* table, int nmaterials,
                                  const char* used, const char* exempt) {

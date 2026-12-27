@@ -2678,7 +2678,7 @@ void DestroyAccelerationStructures()
     g.sprWorldVertCap = 0; g.sprBlasMaxTris = 0;   // their buffers are gone (DOOM-0411)
 }
 
-// NON-opaque geometry: the trace candidate loop alpha-tests it against palette index 0.
+// NON-opaque geometry: the trace candidate loop alpha-tests it against palette index 0 (a cutout wall: hdHole).
 // The world BLAS takes it for two-sided masked mid-walls (DOOM-0163: grates/fences are
 // see-through in the ray-traced view as in the raster path, mesh.frag FLAG_MASKED), and
 // the sprite BLAS for the billboards. Opaque walls/flats still confirm on the first
@@ -3343,7 +3343,7 @@ static VkPipeline RtPipelineForMode(uint32_t mode)
     return g.rtPipeline[mode];
 }
 
-static void CreateHdSetLayout();   // DOOM-0042: the HD set's layout, in the raster and RT pipeline layouts
+static void CreateHdSetLayout();   // DOOM-0042: the HD set's layout, in the shadow, raster and RT pipeline layouts
 static void InitHdDefault();       // DOOM-0042: seed an all-paletted set 3 at atlas time
 static void FlagGlowMaterials(rb_matctrl_t* table, int N);   // DOOM-0659/0660
 static void FlagLiquidFlats(rb_matctrl_t* table, int N);     // DOOM-0183 L1, DOOM-0661
@@ -5125,8 +5125,8 @@ static_assert(offsetof(SceneUboData, misc) == 96, "misc follows hd, as in mesh.f
 // size-independent (never rebuilt on resize), so this runs once at init. The shadow
 // PIPELINE is built in BuildShadowPipeline (from CreatePipeline's vertex-input state);
 // this only needs g.shadowPass + g.shadowPipeLayout ready before then. Requires the
-// command pool (the one-time layout park) + g.dsLayout (the shadow pipeline layout binds
-// set 0 for the material array), so RB_Vulkan_Init calls it after CreateDescriptors.
+// command pool (the one-time layout park) + g.dsLayout and g.hdSetLayout (the shadow pipeline
+// layout's sets 0 and 1), so RB_Vulkan_Init calls it after CreateDescriptors and CreateHdSetLayout.
 void CreateShadowResources()
 {
     const uint32_t dim = VulkanState::kShadowDim;
@@ -5211,15 +5211,16 @@ void CreateShadowResources()
           "vkMapMemory(sceneUbo)");
 
     // Shadow-pass pipeline layout: set 0 = the shared g.ds (material array for the cut-out
-    // alpha test) + a push range carrying lightVP and the material-id offsets.
+    // alpha test), set 1 = the HD set (DOOM-0855's cut-out pictures) + a push range carrying lightVP and the material-id offsets.
     VkPushConstantRange spcr = {};
     spcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     spcr.offset = 0;
     spcr.size = 16 * sizeof(float) + 2 * sizeof(int);   // mat4 lightVP + numWall/numFlat
     VkPipelineLayoutCreateInfo splci = {};
     splci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    splci.setLayoutCount = 1;
-    splci.pSetLayouts = &g.dsLayout;
+    const VkDescriptorSetLayout shadowSets[2] = { g.dsLayout, g.hdSetLayout };
+    splci.setLayoutCount = 2;
+    splci.pSetLayouts = shadowSets;
     splci.pushConstantRangeCount = 1;
     splci.pPushConstantRanges = &spcr;
     Check(vkCreatePipelineLayout(g.device, &splci, nullptr, &g.shadowPipeLayout),
@@ -6504,8 +6505,7 @@ void CreatePipeline()
     // cast-shadow PCF. sky/wire/overlay/rtWeapon share this layout; only mesh.frag reads
     // set 1, so the raster scene draw and RecordRtOverlay bind g.shadowDs at set 1.
     // DOOM-0182: set 2 = the HD set, the same g.hdSetLayout the RT pipeline layout binds at
-    // set 3. Only the two-target mesh.frag reads it, so only the raster scene draw binds it.
-    CreateHdSetLayout();
+    // set 3. In this layout only the two-target mesh.frag reads it, so only the raster scene draw binds it.
     VkDescriptorSetLayout worldSets[3] = { g.dsLayout, g.shadowDsLayout, g.hdSetLayout };
     VkPipelineLayoutCreateInfo plci = {};
     plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -7848,8 +7848,8 @@ static void FlushMenuText()
 //
 // A bindless RGBA8 PBR image array (each image with its mip chain, the whole set held
 // under kHdBudgetMB) and a per-material control SSBO live in their own descriptor set,
-// beside the R8 paletted array: set 3 of the RT pipeline and set 2 of the raster world
-// pipeline. The shaders read the control SSBO to branch paletted-vs-HD per material.
+// beside the R8 paletted array: set 3 of the RT pipeline, set 2 of the raster world
+// pipeline and set 1 of the torch's shadow pass. The shaders read the control SSBO to branch paletted-vs-HD per material.
 // ===========================================================================
 
 static const int   kHdMaxImages = 4096;    // bindless image-array upper bound
@@ -7979,7 +7979,7 @@ static void FreeHdMaterials()
 // 0 = control SSBO; binding 1 = the variable-count bindless PBR image array (the
 // highest binding), VARIABLE_DESCRIPTOR_COUNT + PARTIALLY_BOUND — mirrors the R8
 // material array in CreateDescriptors. Read by the RT megakernel and, in Ultra's
-// rasterised view, by mesh.frag (DOOM-0182), so it exists with or without RT.
+// rasterised view, by mesh.frag (DOOM-0182) and shadow.frag, so it exists with or without RT.
 static void CreateHdSetLayout()
 {
     // DOOM-0410: kHdMaxImages is a design cap, not a device fact. A layout declaring more
@@ -8979,6 +8979,7 @@ extern "C" int RB_Vulkan_Init(void)
     CreateSceneTarget();       // DOOM-0170 L2a off-screen colour (before its framebuffer)
     CreateFramebuffers();
     CreateDescriptors();       // set layout + sampler (needed by the pipeline layout)
+    CreateHdSetLayout();       // DOOM-0042: in the shadow, raster and RT pipeline layouts
     CreateShadowResources();   // DOOM-0170 L2c flashlight shadow map (pass/fb/UBO/set 1);
                                // before CreatePipeline, which builds the shadow pipeline
     CreatePipeline();
@@ -14234,8 +14235,9 @@ static void RecordFlashlightShadow()
         SetFullViewport(g.cmd, { VulkanState::kShadowDim, VulkanState::kShadowDim });
 
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.shadowPipeline);
+        const VkDescriptorSet shadowSets[2] = { g.ds, g.hdSet };
         vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                g.shadowPipeLayout, 0, 1, &g.ds, 0, nullptr);
+                                g.shadowPipeLayout, 0, 2, shadowSets, 0, nullptr);
         struct { float m[16]; int nw; int nf; } spc;   // matches shadow.vert/frag push block
         std::memcpy(spc.m, lightVP, sizeof(spc.m));
         spc.nw = g.matNumWall;

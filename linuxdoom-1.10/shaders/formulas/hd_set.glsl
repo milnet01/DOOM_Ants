@@ -1,5 +1,5 @@
 // hd_set.glsl — DOOM-0042: the HD material set, one copy for the traced view
-// (pathtrace.comp, set 3) and the rasterised one (mesh.frag, set 2).
+// (pathtrace.comp, set 3) and the rasterised one (mesh.frag, set 2; shadow.frag, set 1).
 // binding 0 = the per-material control table (usePBR flag, map-slot indices, uvScale);
 // binding 1 = the bindless RGBA8 PBR map array. Built per level by EnsureHdMaterials
 // (r_vulkan.cpp); InitHdDefault seeds an all-paletted set so the set is always valid.
@@ -23,9 +23,23 @@ vec3 hdUnpackNormal(vec3 rgb) { return (rgb * 2.0 - 1.0) * vec3(1.0, -1.0, 1.0);
 // POM march depth (Task 14): the parallax offset spans at most this fraction of one UV tile.
 const float kPomHeightScale = 0.06;
 
-// MatCtrl.flags bits hd_surface.glsl tests, rb_materials.h's RB_FLAG_*. The others are named
+// MatCtrl.flags bits hd_surface.glsl and hdHole test, rb_materials.h's RB_FLAG_*. The others are named
 // beside their readers: kCtrlBubbles (bubbles.glsl), GLOW_LINES (glow_lines.glsl), the liquid
 // bits (specular.glsl, pathtrace.comp) and GLOW_WHOLE (pathtrace.comp).
 const uint kCtrlPom      = 1u;    // RB_FLAG_POM
 const uint kCtrlNoDetile = 32u;   // RB_FLAG_NO_DETILE
 const uint kCtrlNoFilth  = 512u;  // RB_FLAG_NO_FILTH
+const uint kCtrlCutout   = 2048u; // RB_FLAG_CUTOUT
+
+// DOOM-0855: is a see-through wall open here? uv01 is the 1993 art's UV, 0-1 across it, and
+// artHole that art's own answer, which stands for every wall without a cutout picture. The
+// three hole tests (mesh.frag, shadow.frag, pathtrace.comp) all ask here, so both views and
+// the raster torch's shadow agree. A traced shadow ray takes the wall as solid (pathtrace.comp).
+bool hdHole(uint id, vec2 uv01, bool artHole)
+{
+    if (id >= ctrl.length() || ctrl[id].usePBR == 0u || (ctrl[id].flags & kCtrlCutout) == 0u
+        || ctrl[id].maps[6] < 0)
+        return artHole;
+    return textureLod(hdTex[nonuniformEXT(ctrl[id].maps[6])],
+                      uv01 * vec2(ctrl[id].uvScale, ctrl[id].uvScaleV), 0.0).r < 0.5;
+}
