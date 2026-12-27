@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=853 -->
+<!-- ants-roadmap-id-high-water: DOOM=858 -->
 
 # Roadmap
 
@@ -26249,6 +26249,7 @@ in CLAUDE.md describes.
   have a pressed state. Only the sky has no row. Cost at E1M1
   (2852 -3169 83), 4270x2000, render scale 50: none measurable in either
   view; 58 MB more texture memory. Look call owed.
+  User 2026-12-27: approved the look.
   **Layman:** The last plain-looking walls and floors in the first level get the same worn-metal HD treatment as the rest.
   Kind: feature.
   Source: user-request-2026-11-15.
@@ -27790,10 +27791,105 @@ in CLAUDE.md describes.
   trace pass and in the raster scene pass, 60 MB more texture memory.
   Open: the look call on these twelve, then whether to try the soft glow
   through thin skin and the slow pulse.
+  User 2026-12-27: approved the framed skins, switches, skulls and gore
+  (SKINLOW, SKINMET1/2, SKINSCAB, SKINSYMB, SKINCUT, SW1SKIN/SW2SKIN,
+  SLOPPY1/2). SP_FACE1/2 are to be redone: the faces look drawn, with flat
+  eyes and even teeth. Then try the glow through thin skin, judged from
+  pictures; the slow pulse waits on that look.
+  2026-12-27, faces redone as asked: SP_FACE1 is now faces pressing out from
+  behind tight skin, eyes shut and mouths hollow or torn, with no teeth; its
+  colour carries some shading, since flat light hid the relief. SP_FACE2's
+  skulls have uneven, chipped and missing teeth. The user's look is owed.
+  Next: the glow through thin skin, in both views and Solid too.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.
   Lanes: assets, renderer, shaders.
+
+- ✅ [DOOM-0854] **Ultra shows the 1993 picture on a pressed switch and on two of every three slime frames.**
+  Found 2026-12-27 from the user's F12 shot-0071 (E1M2, SW1COMP pressed).
+  rb_drop_unused (rb_materials.h) drops every HD row the level mesh does
+  not name at load. The mesh names a switch's unpressed texture and one
+  frame of an animation, so SW2COMP, SW2STRTN, SW2SKIN and two of
+  NUKAGE1/2/3 never load. Fix: a switch pair or an animation cycle counts
+  as used when any one of it is.
+  Shipped 2026-12-27: rb_mark_swaps marks a switch's two faces and every
+  frame of an animation as used, with the set's highest traffic so a full
+  budget keeps them. E1M2 loads the extra art. Not seen: a switch pressed in
+  a running game.
+  **Layman:** Pressing a switch, or watching the slime move, brings back the old blocky picture for a moment; the new one should stay.
+  Kind: fix.
+  Source: user-request-2026-12-27.
+  Lanes: renderer.
+
+- ✅ [DOOM-0855] **Cut the holes in Ultra's grate from HD art, so their edges are straight.**
+  User, 2026-12-27, F12 shot-0070 (E1M1 3105 -4226 320): BRNBIGC,
+  BRNBIGL and BRNBIGR. The art is HD but the holes are not: mesh.frag,
+  shadow.frag and pathtrace.comp all test the 1993 texel for palette
+  index 0. Needs an HD mask the three tests share.
+  Shipped 2026-12-27: the cutout flag in materials.csv makes the height map
+  the hole mask, read by hdHole in all three shaders. Seen on E1M1 in both
+  views. A traced shadow ray still takes the grate as solid, as before.
+  **Layman:** The rusty grate near the end of the first level has blocky, stair-shaped holes; they should be clean diagonal slots.
+  Kind: fix.
+  Source: user-request-2026-12-27.
+  Lanes: renderer, shaders, assets.
+
+- 🚧 [DOOM-0856] **Give Ultra art to the E1M2 walls and flats that still have none.**
+  User, 2026-12-27: "E1M2 still has a lot of walls and surfaces requiring
+  updating"; F12 shot-0072 shows SW1STON1. No row in
+  assets/ultra/materials.csv on 2026-12-27, largest area first. Walls:
+  STARTAN2, PIPE2, NUKESLAD, STEP5, SLADPOIS, SLADRIP1/2/3, LITE4, STARG1,
+  SW1PIPE, STEP3, SW1SLAD, SW1STON1, LITEBLU3, LITE5. Flats: MFLR8_1,
+  FLOOR5_3, FLOOR4_5, FLAT22, FLOOR4_1, CONS1_1, FLOOR5_4, CONS1_7,
+  FLOOR0_3, FLOOR3_3, CONS1_5. Each switch needs its pressed state too.
+  AASTINKY is the game's own placeholder and is left out.
+  Art direction: DOOM-0610's worn metal.
+  2026-12-27: every surface on the list has art (walls/doom_e1m2.py), and
+  each switch its pressed state. Seen in the game, traced: all but the SLADRIP
+  drain up close, the pressed switches, SW1PIPE (a monster stood in front) and
+  the CONS1 desk tops. The user's look is owed.
+  **Layman:** The second level gets the same worn-metal HD treatment as the first, switches included.
+  Kind: feature.
+  Source: user-request-2026-12-27.
+  Lanes: assets, renderer.
+
+- 🚧 [DOOM-0857] **Smooth the blocky hazard stripes on the computer walls and the flat sides of the floor lamp.**
+  User, 2026-12-27, F12 shot-0073 (E1M2 -70 -585 64). The stripes:
+  paint_hazard in walls/doom_comptall.py wears the paint in 8-pixel
+  squares. The lamp: decorations/doom_colu.py lathes COLU with 12 sides.
+  2026-12-27: the stripes have soft edges and smooth wear; the lamp has 16
+  sides, the most its 300-triangle limit allows. The user's look is owed.
+  **Layman:** The yellow warning stripes look pixelated and the pole lamp looks like it has flat sides; both should look smooth up close.
+  Kind: enhancement.
+  Source: user-request-2026-12-27.
+  Lanes: assets.
+
+- 📋 [DOOM-0858] **Replace the stair steps round Ultra's wall panels with one sloped face, for far fewer triangles.**
+  User, 2026-12-27: "look into reducing the poly count of any HD art
+  without altering the look of it to help with speeding up the rendering."
+  The models are not the cost: each has at most 300 triangles. The walls
+  are. E1M1 in Ultra is 201829 triangles, 3159 without relief.csv.
+  Measured 2026-12-27, 3840x2160 at 50 % fixed scale, two runs each, GPU
+  pass times. Traced megakernel, relief on against off: 13.2 to 13.7 ms
+  against 9.9 to 10.2 (1056 -3616 90), 12.3 against 8.1 (2300 -3500 0).
+  Raster scene pass: 3.3 against 2.7 to 2.9, and 2.8 to 3.1 against 2.0.
+  Without the fine rim steps (280 of 754 rows): trace 12.4 to 12.8 and
+  11.7; so the steps alone are 0.6 to 0.9 ms. The rest is the panels, and
+  the ceiling is what a flat wall costs, which loses the depth.
+  Not measured: how much of the saving fewer triangles alone would give.
+  Already near its least: wall_relief.h merges equal faces; merging in the
+  other direction saves about 5 %.
+  Idea: a panel's nested rim rectangles become four sloped faces, where a
+  panel lies whole in its wall and nothing overlaps the rim; else keep the
+  steps. One STARTAN3 tile is 762 triangles today. DOOM-0616 needs the same
+  sloped faces. The user chose two rim steps on 2026-11-13, so the look
+  needs their approval, square and grazing, both views.
+  Kit: Scratchpad/DOOM_Ants/f12/ (time3.sh, poly.py, rc.cpp).
+  **Layman:** The raised panels on HD walls are ringed by tiny stair steps, and those steps are most of the shapes the graphics card must trace. One sloped edge in their place should look the same or smoother and run faster.
+  Kind: perf.
+  Source: user-request-2026-12-27.
+  Lanes: renderer, assets.
 
 ## 0.13.0 — The player's experience
 
