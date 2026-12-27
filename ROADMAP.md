@@ -23180,6 +23180,9 @@ in CLAUDE.md describes.
   texture not in wall_light_tex. The fix then needs a DOOM-0042 spec
   amendment (its section A prescribes the kEmitterPeakLum gate) and that
   spec's review gate.
+  2026-12-27, considered review: stays considered. materials.csv has no
+  derive row left, so the generator's glow gate reaches no material today.
+  Take it up when a new derive row is added.
   **Layman:** The high-definition art pipeline decides what glows with the same broken test we just replaced for the normal art.
   Kind: fix.
   Source: in-session-2026-08-03 (found while fixing DOOM-0307).
@@ -26139,13 +26142,16 @@ in CLAUDE.md describes.
   Source: DOOM-0610-batch3-2026-11-15.
   Lanes: renderer.
 
-- 💭 [DOOM-0615] **Relief side faces show through the back of a one-sided wall when seen from outside the map.**
+- 📋 [DOOM-0615] **Relief side faces show through the back of a one-sided wall when seen from outside the map.**
   Found on DOOM-0614: a camera behind E3M1's line 186 sees the side
   faces of its relief, since only the flat faces are culled from behind.
   A player reaches that spot only with the noclip cheat or a capture
   spot that lands outside the map. Considered, not planned: no normal
   play sees it. A fix would cull a side face whose wall's front faces
   away from the eye.
+  2026-12-27, considered review: planned. The fault and its fix are both
+  known and small, so nothing is left to consider. Low priority: only
+  no-clipping shows it.
   **Layman:** If you walk through walls with the no-clipping cheat, the new real-depth walls show their groove edges from behind.
   Kind: fix.
   Source: DOOM-0614-2026-11-15.
