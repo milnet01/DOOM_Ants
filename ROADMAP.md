@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=858 -->
+<!-- ants-roadmap-id-high-water: DOOM=859 -->
 
 # Roadmap
 
@@ -27801,6 +27801,9 @@ in CLAUDE.md describes.
   colour carries some shading, since flat light hid the relief. SP_FACE2's
   skulls have uneven, chipped and missing teeth. The user's look is owed.
   Next: the glow through thin skin, in both views and Solid too.
+  2026-12-27: the user approved the faces and skulls. The glow through thin
+  skin is being built (shaders/formulas/skin_glow.glsl); it is shown only,
+  never cast (DOOM-0850).
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.
@@ -27835,7 +27838,7 @@ in CLAUDE.md describes.
   Source: user-request-2026-12-27.
   Lanes: renderer, shaders, assets.
 
-- 🚧 [DOOM-0856] **Give Ultra art to the E1M2 walls and flats that still have none.**
+- ✅ [DOOM-0856] **Give Ultra art to the E1M2 walls and flats that still have none.**
   User, 2026-12-27: "E1M2 still has a lot of walls and surfaces requiring
   updating"; F12 shot-0072 shows SW1STON1. No row in
   assets/ultra/materials.csv on 2026-12-27, largest area first. Walls:
@@ -27849,17 +27852,19 @@ in CLAUDE.md describes.
   each switch its pressed state. Seen in the game, traced: all but the SLADRIP
   drain up close, the pressed switches, SW1PIPE (a monster stood in front) and
   the CONS1 desk tops. The user's look is owed.
+  2026-12-27: the user approved the look.
   **Layman:** The second level gets the same worn-metal HD treatment as the first, switches included.
   Kind: feature.
   Source: user-request-2026-12-27.
   Lanes: assets, renderer.
 
-- 🚧 [DOOM-0857] **Smooth the blocky hazard stripes on the computer walls and the flat sides of the floor lamp.**
+- ✅ [DOOM-0857] **Smooth the blocky hazard stripes on the computer walls and the flat sides of the floor lamp.**
   User, 2026-12-27, F12 shot-0073 (E1M2 -70 -585 64). The stripes:
   paint_hazard in walls/doom_comptall.py wears the paint in 8-pixel
   squares. The lamp: decorations/doom_colu.py lathes COLU with 12 sides.
   2026-12-27: the stripes have soft edges and smooth wear; the lamp has 16
   sides, the most its 300-triangle limit allows. The user's look is owed.
+  2026-12-27: the user approved the look.
   **Layman:** The yellow warning stripes look pixelated and the pole lamp looks like it has flat sides; both should look smooth up close.
   Kind: enhancement.
   Source: user-request-2026-12-27.
@@ -27890,6 +27895,24 @@ in CLAUDE.md describes.
   Kind: perf.
   Source: user-request-2026-12-27.
   Lanes: renderer, assets.
+
+- ✅ [DOOM-0859] **The lamps on Ultra's key doors and exit door cast light but look switched off when ray traced.**
+  User, 2026-12-27, F12 shot-0074 and shot-0075 (E1M2, the red door, from
+  the east and the west): red lights on one side, unlit on the other. The
+  traced view lets a texel glow only where its painted colour is above
+  EMIS_MASK_LO (pt_common.glsl). wornmetal.py's lamp() paints a lens at 0.55
+  of its colour, just under that, so DOORRED, DOORBLU, DOORYEL and EXITDOOR
+  glow nowhere. On the east side the lamps beside the strips light them,
+  which hid it. The rasterised view reads the glow map and is right.
+  Checked against every HD wall the engine calls a light: only these four.
+  2026-12-27: fixed in the art. lamp() in wornmetal.py takes a paint strength;
+  the strips and exit door pass a bright one, and the strips have a hotter
+  bulb. The four walls went from no traced glow to about 0.9 of full on
+  their lamps. The room's light is unchanged: it comes from the 1993 art.
+  **Layman:** The strips of coloured lamps beside locked doors lit the room but looked dead themselves. They should look lit from every side.
+  Kind: fix.
+  Source: user-request-2026-12-27.
+  Lanes: assets, renderer.
 
 ## 0.13.0 — The player's experience
 
@@ -28287,6 +28310,9 @@ controls they expect to rebind.
   2026-12-24: merged to master (51c3140); the full test run passed. Feel
   on a real controller is the user's to judge; report changes as new
   items.
+  2026-12-27: the user approved the look ("else, it is perfect"), asking
+  only that the pistol be shown without the hand. The WAD has no such
+  picture, so ours is drawn in the code (weapon_wheel.c ww_pistol).
   **Layman:** Hold a controller button to bring up a ring of your weapons, point the stick at one and let go to switch to it.
   Kind: feature.
   Source: user-request-2026-12-19.

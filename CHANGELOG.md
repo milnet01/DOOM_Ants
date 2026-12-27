@@ -291,6 +291,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 - **The warning stripes and pole lamp look smooth up close in Ultra** (DOOM-0857)
 
+- **The lamps beside key doors look lit from every side in Ultra** (DOOM-0859)
+  Ray traced, they lit the room but looked switched off themselves. So did
+  the lamps and window of the exit door.
+
 - **Fog no longer whites out rooms with lava or glowing floors** (DOOM-0321)
   In the ray-traced view the mist over lava could hide the whole room, and
   monsters in it. You can now see through it, and the mist in the hell
