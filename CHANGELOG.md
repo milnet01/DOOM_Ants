@@ -8,6 +8,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Ultra's second level has no plain surfaces left** (DOOM-0856)
+  E1M2's pipe walls, slime racks, warning signs, drains, switches, light
+  strips, steps, consoles and floors now match the worn metal of the first
+  level.
+
 - **Ultra's first level has no plain surfaces left** (DOOM-0621)
   E1M1's slime, planet screens, light strips, grate, steps, exit sign,
   switches, carpet and last floors now have the same worn-metal detail as the
