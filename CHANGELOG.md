@@ -282,12 +282,6 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
-- **Fog no longer whites out rooms with lava or glowing floors** (DOOM-0321)
-  In the ray-traced view the mist over lava could hide the whole room, and
-  monsters in it. You can now see through it, and the mist in the hell
-  levels is red, up to the skyline.
-
-- **Fleshy ground in the hell levels no longer shines like a floodlight** (DOOM-0850)
 - **Pressed switches and moving slime keep their HD picture in Ultra** (DOOM-0854)
   Pressing a switch, or two of the slime's three frames, showed the 1993
   picture.
@@ -297,6 +291,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 - **The warning stripes and pole lamp look smooth up close in Ultra** (DOOM-0857)
 
+- **Fog no longer whites out rooms with lava or glowing floors** (DOOM-0321)
+  In the ray-traced view the mist over lava could hide the whole room, and
+  monsters in it. You can now see through it, and the mist in the hell
+  levels is red, up to the skyline.
+
+- **Fleshy ground in the hell levels no longer shines like a floodlight** (DOOM-0850)
   Those levels are darker now, lit by their sky and their real lights.
 
 - **The Linux download runs on older systems** (DOOM-0823)
