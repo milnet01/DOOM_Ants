@@ -115,8 +115,8 @@ SKINCUT,hero,heroes/flesh/SKINCUT_alb.png,heroes/flesh/SKINCUT_nrm.png,heroes/fl
 SW1SKIN,hero,heroes/flesh/SW1SKIN_alb.png,heroes/flesh/SW1SKIN_nrm.png,heroes/flesh/SW1SKIN_rgh.png,heroes/flesh/SW1SKIN_met.png,heroes/flesh/SW1SKIN_ao.png,,heroes/flesh/SW1SKIN_hgt.png,1,noPom|noDetile
 SW2SKIN,hero,heroes/flesh/SW2SKIN_alb.png,heroes/flesh/SW2SKIN_nrm.png,heroes/flesh/SW2SKIN_rgh.png,heroes/flesh/SW2SKIN_met.png,heroes/flesh/SW2SKIN_ao.png,,heroes/flesh/SW2SKIN_hgt.png,1,noPom|noDetile
 # --- DOOM-0851 faces, skulls and gore: walls/doom_skinfaces.py ---
-SP_FACE1,hero,heroes/flesh/SP_FACE1_alb.png,heroes/flesh/SP_FACE1_nrm.png,heroes/flesh/SP_FACE1_rgh.png,,heroes/flesh/SP_FACE1_ao.png,,heroes/flesh/SP_FACE1_hgt.png,0.5x0.375,pom|noDetile|flow|depth=9.1
-SP_FACE2,hero,heroes/flesh/SP_FACE2_alb.png,heroes/flesh/SP_FACE2_nrm.png,heroes/flesh/SP_FACE2_rgh.png,,heroes/flesh/SP_FACE2_ao.png,,heroes/flesh/SP_FACE2_hgt.png,0.5x1,pom|noDetile|depth=10.6
+SP_FACE1,hero,heroes/flesh/SP_FACE1_alb.png,heroes/flesh/SP_FACE1_nrm.png,heroes/flesh/SP_FACE1_rgh.png,,heroes/flesh/SP_FACE1_ao.png,,heroes/flesh/SP_FACE1_hgt.png,0.5x0.375,pom|noDetile|flow|depth=12
+SP_FACE2,hero,heroes/flesh/SP_FACE2_alb.png,heroes/flesh/SP_FACE2_nrm.png,heroes/flesh/SP_FACE2_rgh.png,,heroes/flesh/SP_FACE2_ao.png,,heroes/flesh/SP_FACE2_hgt.png,0.5x1,pom|noDetile|depth=10.7
 SLOPPY1,hero,heroes/flesh/SLOPPY1_alb.png,heroes/flesh/SLOPPY1_nrm.png,heroes/flesh/SLOPPY1_rgh.png,heroes/flesh/SLOPPY1_met.png,heroes/flesh/SLOPPY1_ao.png,,heroes/flesh/SLOPPY1_hgt.png,1,noPom|noDetile
 SLOPPY2,hero,heroes/flesh/SLOPPY2_alb.png,heroes/flesh/SLOPPY2_nrm.png,heroes/flesh/SLOPPY2_rgh.png,heroes/flesh/SLOPPY2_met.png,heroes/flesh/SLOPPY2_ao.png,,heroes/flesh/SLOPPY2_hgt.png,1,noPom|noDetile
 # --- DOOM-0621 the last plain walls and flats of E1M1: walls/doom_e1m1.py ---
