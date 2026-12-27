@@ -27769,6 +27769,15 @@ in CLAUDE.md describes.
   render scale 50: 0.35 ms more in the trace pass, 0.26 ms more in the
   raster scene pass. Look call owed. Left: SKINLOW, SKINMET1/2, SKINCUT,
   SKINSCAB, SKINSYMB, SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
+  2026-12-27: the user approved the look of SKINFACE, SKINEDGE and
+  SKSPINE1/2 ("they look good"). The rest of the wall list is done.
+  walls/doom_skinframe.py makes SKINLOW, SKINMET1/2, SKINSCAB, SKINSYMB,
+  SKINCUT and SW1SKIN/SW2SKIN: SKIN2's hide laced into riveted iron.
+  walls/doom_skinfaces.py makes SP_FACE1/2 and SLOPPY1/2. Cost at E3M6
+  (1511 -919 135), 4270x2000, render scale 50: about 0.4 ms more in the
+  trace pass and in the raster scene pass, 60 MB more texture memory.
+  Open: the look call on these twelve, then whether to try the soft glow
+  through thin skin and the slow pulse.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.

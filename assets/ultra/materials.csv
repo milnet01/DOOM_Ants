@@ -105,3 +105,17 @@ SKINFACE,hero,heroes/flesh/SKINFACE_alb.png,heroes/flesh/SKINFACE_nrm.png,heroes
 SKINEDGE,hero,heroes/flesh/SKINEDGE_alb.png,heroes/flesh/SKINEDGE_nrm.png,heroes/flesh/SKINEDGE_rgh.png,,heroes/flesh/SKINEDGE_ao.png,,heroes/flesh/SKINEDGE_hgt.png,0.5,pom|noDetile|flow|depth=13.0
 SKSPINE1,hero,heroes/flesh/SKSPINE1_alb.png,heroes/flesh/SKSPINE1_nrm.png,heroes/flesh/SKSPINE1_rgh.png,,heroes/flesh/SKSPINE1_ao.png,,heroes/flesh/SKSPINE1_hgt.png,0.5,pom|noDetile|depth=10.1
 SKSPINE2,hero,heroes/flesh/SKSPINE2_alb.png,heroes/flesh/SKSPINE2_nrm.png,heroes/flesh/SKSPINE2_rgh.png,,heroes/flesh/SKSPINE2_ao.png,,heroes/flesh/SKSPINE2_hgt.png,1.0x0.33333,pom|noDetile|depth=9.8
+# --- DOOM-0851 hides in metal frames and their switch: walls/doom_skinframe.py ---
+SKINLOW,hero,heroes/flesh/SKINLOW_alb.png,heroes/flesh/SKINLOW_nrm.png,heroes/flesh/SKINLOW_rgh.png,heroes/flesh/SKINLOW_met.png,heroes/flesh/SKINLOW_ao.png,,heroes/flesh/SKINLOW_hgt.png,1,pom|noDetile|depth=11
+SKINMET1,hero,heroes/flesh/SKINMET1_alb.png,heroes/flesh/SKINMET1_nrm.png,heroes/flesh/SKINMET1_rgh.png,heroes/flesh/SKINMET1_met.png,heroes/flesh/SKINMET1_ao.png,,heroes/flesh/SKINMET1_hgt.png,1,pom|noDetile|depth=11.4
+SKINMET2,hero,heroes/flesh/SKINMET2_alb.png,heroes/flesh/SKINMET2_nrm.png,heroes/flesh/SKINMET2_rgh.png,heroes/flesh/SKINMET2_met.png,heroes/flesh/SKINMET2_ao.png,,heroes/flesh/SKINMET2_hgt.png,1,pom|noDetile|depth=11.4
+SKINSCAB,hero,heroes/flesh/SKINSCAB_alb.png,heroes/flesh/SKINSCAB_nrm.png,heroes/flesh/SKINSCAB_rgh.png,heroes/flesh/SKINSCAB_met.png,heroes/flesh/SKINSCAB_ao.png,,heroes/flesh/SKINSCAB_hgt.png,1,pom|noDetile|depth=11.5
+SKINSYMB,hero,heroes/flesh/SKINSYMB_alb.png,heroes/flesh/SKINSYMB_nrm.png,heroes/flesh/SKINSYMB_rgh.png,heroes/flesh/SKINSYMB_met.png,heroes/flesh/SKINSYMB_ao.png,,heroes/flesh/SKINSYMB_hgt.png,1,pom|noDetile|depth=11.4
+SKINCUT,hero,heroes/flesh/SKINCUT_alb.png,heroes/flesh/SKINCUT_nrm.png,heroes/flesh/SKINCUT_rgh.png,heroes/flesh/SKINCUT_met.png,heroes/flesh/SKINCUT_ao.png,,heroes/flesh/SKINCUT_hgt.png,1,pom|noDetile|depth=11.4
+SW1SKIN,hero,heroes/flesh/SW1SKIN_alb.png,heroes/flesh/SW1SKIN_nrm.png,heroes/flesh/SW1SKIN_rgh.png,heroes/flesh/SW1SKIN_met.png,heroes/flesh/SW1SKIN_ao.png,,heroes/flesh/SW1SKIN_hgt.png,1,noPom|noDetile
+SW2SKIN,hero,heroes/flesh/SW2SKIN_alb.png,heroes/flesh/SW2SKIN_nrm.png,heroes/flesh/SW2SKIN_rgh.png,heroes/flesh/SW2SKIN_met.png,heroes/flesh/SW2SKIN_ao.png,,heroes/flesh/SW2SKIN_hgt.png,1,noPom|noDetile
+# --- DOOM-0851 faces, skulls and gore: walls/doom_skinfaces.py ---
+SP_FACE1,hero,heroes/flesh/SP_FACE1_alb.png,heroes/flesh/SP_FACE1_nrm.png,heroes/flesh/SP_FACE1_rgh.png,,heroes/flesh/SP_FACE1_ao.png,,heroes/flesh/SP_FACE1_hgt.png,0.5x0.375,pom|noDetile|flow|depth=9.1
+SP_FACE2,hero,heroes/flesh/SP_FACE2_alb.png,heroes/flesh/SP_FACE2_nrm.png,heroes/flesh/SP_FACE2_rgh.png,,heroes/flesh/SP_FACE2_ao.png,,heroes/flesh/SP_FACE2_hgt.png,0.5x1,pom|noDetile|depth=10.6
+SLOPPY1,hero,heroes/flesh/SLOPPY1_alb.png,heroes/flesh/SLOPPY1_nrm.png,heroes/flesh/SLOPPY1_rgh.png,heroes/flesh/SLOPPY1_met.png,heroes/flesh/SLOPPY1_ao.png,,heroes/flesh/SLOPPY1_hgt.png,1,noPom|noDetile
+SLOPPY2,hero,heroes/flesh/SLOPPY2_alb.png,heroes/flesh/SLOPPY2_nrm.png,heroes/flesh/SLOPPY2_rgh.png,heroes/flesh/SLOPPY2_met.png,heroes/flesh/SLOPPY2_ao.png,,heroes/flesh/SLOPPY2_hgt.png,1,noPom|noDetile
