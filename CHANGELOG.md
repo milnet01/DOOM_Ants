@@ -8,6 +8,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Ultra's first level has no plain surfaces left** (DOOM-0621)
+  E1M1's slime, planet screens, light strips, grate, steps, exit sign,
+  switches, carpet and last floors now have the same worn-metal detail as the
+  rest of the level.
+
 - **Ultra's flesh walls look like real flesh** (DOOM-0851)
   The two walls of guts match the new flesh floors, and the skin walls are
   wet hide with veins, folds and sores. Two more walls show raw muscle, one of

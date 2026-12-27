@@ -26228,7 +26228,7 @@ in CLAUDE.md describes.
   Source: user-request-2026-11-15.
   Lanes: renderer.
 
-- 📋 [DOOM-0621] **Give Ultra art to the E1M1 walls and flats that still have none.**
+- ✅ [DOOM-0621] **Give Ultra art to the E1M1 walls and flats that still have none.**
   User 2026-11-15: "I noted still some surfaces that need to be
   updated." They chose to have the whole list done. E1M1 textures with
   no row in assets/ultra/materials.csv on 2026-11-15: walls LITE3,
@@ -26237,6 +26237,12 @@ in CLAUDE.md describes.
   TLITE6_4, TLITE6_6, STEP2, FLOOR1_1, FLOOR6_2. Most visible first.
   Art direction: one worn-metal look (DOOM-0610). Order (user
   2026-11-15): after the props.
+  2026-12-27: every name on the list has art, built by
+  walls/doom_e1m1.py in the shared Blender Scripts. NUKAGE1, NUKAGE2,
+  SW2COMP and SW2STRTN are done too: the slime animates and the switches
+  have a pressed state. Only the sky has no row. Cost at E1M1
+  (2852 -3169 83), 4270x2000, render scale 50: none measurable in either
+  view; 58 MB more texture memory. Look call owed.
   **Layman:** The last plain-looking walls and floors in the first level get the same worn-metal HD treatment as the rest.
   Kind: feature.
   Source: user-request-2026-11-15.
