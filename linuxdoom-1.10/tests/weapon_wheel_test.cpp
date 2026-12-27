@@ -305,8 +305,24 @@ static void present(int w, int h)
     mt_set_display(w, h);
     mt_set_wheel(1);
     std::memset(art, 255, sizeof art);
-    for (int i = 0; i < NUMWEAPONS; i++)	// one wide, one tall (as the pistol is)
+    for (int i = 0; i < NUMWEAPONS; i++)	// one wide, one tall (as the fist is)
 	WW_SheetAdd(sheet, i, art, i == wp_pistol ? 48 : 64, i == wp_pistol ? 80 : 24);
+}
+
+// The pistol's own picture: side on, so wider than tall, and clear round the gun. The
+// first-person one (PISGA0) is taller than wide and shows the hand.
+static void pistol_picture()
+{
+    static unsigned char sheet[(size_t)WW_SHEET_W * WW_SHEET_H * 4];
+    const auto& p = ww_pic[wp_pistol];
+    int solid = 0;
+
+    check(WW_SheetAddPistol(sheet), "the pistol has a picture of its own");
+    check(p.w > p.h, "it is the gun side on, wider than tall");
+    for (int y = 0; y < p.h; y++)
+	for (int x = 0; x < p.w; x++)
+	    solid += sheet[((size_t)(p.y + y) * WW_SHEET_W + p.x + x) * 4 + 3] != 0;
+    check(solid > p.w * p.h / 4 && solid < p.w * p.h * 3 / 4, "with clear space round it");
 }
 
 struct counts { int text, pictures; };
@@ -405,6 +421,7 @@ int main()
 {
     inv7();
     inv8();
+    pistol_picture();
     inv9();
     inv2();
     inv3();

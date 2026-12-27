@@ -69,6 +69,9 @@ void		WW_DrawPointed (const ww_view_t* v, int pointed);
 boolean		WW_SheetAdd (unsigned char* sheet, int weapon,
 			     const unsigned char* rgba, int w, int h);
 
+// The pistol's picture, which no WAD has: the game draws it only in the player's hand.
+boolean		WW_SheetAddPistol (unsigned char* sheet);
+
 #ifdef __cplusplus
 }
 #endif

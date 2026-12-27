@@ -163,7 +163,7 @@ for the ring, the unit shrinks to fit.
 | Dot | radius 5 | 110, 112, 120, 120 |
 
 - A place's centre is 241.5 from the ring's centre. The picture is raised 18 when a number is below.
-- Pictures draw over text, so a tall one (the pistol) is shrunk to end above its number.
+- Pictures draw over text, so a tall one is shrunk to end above its number.
 - The number is the ammo the weapon uses, from `weaponinfo`. The fist and chainsaw show none.
 - The super shotgun shows red only at 0, though it needs two shells. The number is what the player has.
 - With nothing pointed at, the hub is empty.
@@ -171,18 +171,18 @@ for the ring, the unit shrinks to fit.
 
 ### 4.6 Weapon pictures
 
-They are read from the player's own WAD when the presenter starts. Nothing is bundled.
+They are read from the player's own WAD when the presenter starts, all but the pistol's.
 
 | Weapon | Lump | Weapon | Lump |
 |---|---|---|---|
 | Fist | `PUNGA0` | Rocket launcher | `LAUNA0` |
 | Chainsaw | `CSAWA0` | Plasma rifle | `PLASA0` |
-| Pistol | `PISGA0` | BFG 9000 | `BFUGA0` |
+| Pistol | none: `ww_pistol` | BFG 9000 | `BFUGA0` |
 | Shotgun | `SHOTA0` | Super shotgun | `SGN2A0` |
 | Chaingun | `MGUNA0` | | |
 
-The fist and pistol have no pickup, so those are their first-person pictures. `M_DecodePatchRGBA`
-(m_menu.c) decodes each, and already refuses a missing, damaged or oversized lump. Each picture is
+The fist and pistol have no pickup. The fist's is its first-person picture. The pistol's would show
+the hand, so it is our own drawing in the code (weapon_wheel.c). `M_DecodePatchRGBA` (m_menu.c) decodes the rest, and already refuses a missing, damaged or oversized lump. Each picture is
 scaled by nearest pixel, shape kept, into a 320 x 200 cell with a clear border. Nine cells make one
 960 x 600 sheet. The fixed size keeps an odd WAD from making a huge texture, and the enlarging keeps
 DOOM's pixels crisp under the smooth sampler both presenters use.

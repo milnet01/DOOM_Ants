@@ -1911,13 +1911,13 @@ static void M_DrawClassicMenu(void)
 
 //
 // DOOM-0804: the weapon wheel's pictures, one sheet (weapon_wheel.h) built from the
-// WAD's pickups; the fist and pistol have none, so theirs are the first-person ones.
+// WAD's pickups; the fist has none, so its is the first-person one, and the pistol's is ours.
 // Both presenters upload it. NULL when there is no memory for it.
 const unsigned char* M_WheelSheetRGBA(int* out_w, int* out_h)
 {
     static const char* const lumps[NUMWEAPONS] =
     {
-	"PUNGA0", "PISGA0", "SHOTA0", "MGUNA0", "LAUNA0",
+	"PUNGA0", NULL, "SHOTA0", "MGUNA0", "LAUNA0",
 	"PLASA0", "BFUGA0", "CSAWA0", "SGN2A0"
     };
     static unsigned char* sheet;
@@ -1930,7 +1930,14 @@ const unsigned char* M_WheelSheetRGBA(int* out_w, int* out_h)
 	for (int i = 0; i < NUMWEAPONS; i++)
 	{
 	    int			w = 0, h = 0;
-	    unsigned char*	pic = M_DecodePatchRGBA(lumps[i], 100, &w, &h);
+	    unsigned char*	pic;
+
+	    if (i == wp_pistol)
+	    {
+		WW_SheetAddPistol(sheet);
+		continue;
+	    }
+	    pic = M_DecodePatchRGBA(lumps[i], 100, &w, &h);
 
 	    WW_SheetAdd(sheet, i, pic, w, h);
 	    free(pic);
