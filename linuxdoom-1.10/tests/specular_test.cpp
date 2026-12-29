@@ -4,7 +4,7 @@
 //          is 0 when the view direction is zero or a direction is below the surface.
 //          specOn is false when the setting is off or the material is a liquid, and
 //          every specBrdf call in pt_common.glsl and pathtrace.comp sits behind specOn.
-//   INV-2  The bake passes a zero view direction to shadeSurface and calls no specBrdf.
+//   INV-2  The bake turns the highlight off in shadeSurface and calls no specBrdf.
 //   INV-3  gspec is stored with no albedo or division; the composite adds the specular
 //          a-trous result (satrous) without albedo; svgf_atrous.comp filters it in its
 //          own sums, never with the matte light's and never with albedo (DOOM-0565).
@@ -334,7 +334,7 @@ int main()
     check(shader(n, v, l, 0.5f) != shader(n, v, l, 0.8f), "specBrdf reads its roughness");
     check_eq_dbl(shader(n, v, l, 0.1f), shader(n, v, l, glsl::kSpecRoughMin),
           "roughness below kSpecRoughMin is floored to it");
-    check_eq_dbl(shader(n, {0, 0, 0}, l, 0.5f), 0.0f, "a zero view direction (the bake) returns 0");
+    check_eq_dbl(shader(n, {0, 0, 0}, l, 0.5f), 0.0f, "a zero view direction returns 0");
     check_eq_dbl(shader(n, unit({0.6, 0, -0.8}), l, 0.5f), 0.0f, "a view below the surface returns 0");
     check_eq_dbl(shader(n, v, unit({0.3, 0, -0.95}), 0.5f), 0.0f, "a light below the surface returns 0");
 
@@ -410,8 +410,8 @@ int main()
         check_eq_int(bad, 0, what);
     }
 
-    // INV-2: the bake gives every shadeSurface call a zero view direction and never
-    // calls specBrdf itself. shadeSurface reads the view from its SurfaceHit's `v`.
+    // INV-2: the bake gives every shadeSurface call specOn's off setting, in its SurfaceHit's
+    // `specSet`, and never calls specBrdf itself.
     {
         const std::string ptc = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/pt_common.glsl");
         // All whitespace dropped, so a field is its type and name run together.
@@ -426,8 +426,8 @@ int main()
             return end == std::string::npos ? std::string() : squash(ptc.substr(at, end - at));
         };
         const std::string hitT = structBody("SurfaceHit"), lightsT = structBody("SceneLights");
-        check(hitT.find("vec3v;") != std::string::npos,
-              "SurfaceHit carries the view direction `vec3 v`");
+        check(hitT.find("uintspecSet;") != std::string::npos,
+              "SurfaceHit carries the highlight setting `uint specSet`");
         // DOOM-0664: the bake once passed these two swapped, so light Things gave
         // almost no bounce. bake.comp's push constants: misc.z = count, misc2.x = omniStart.
         check(lightsT.find("uintemitCount;") != std::string::npos &&
@@ -435,6 +435,17 @@ int main()
               "SceneLights carries `uint emitCount` and `uint omniStart`");
         check(squash(ptc).find("vec3shadeSurface(SurfaceHith,SceneLightssc,") != std::string::npos,
               "shadeSurface takes a SurfaceHit and a SceneLights");
+        // The bake's 0 counts only if every guard in shadeSurface asks for the hit's setting.
+        const size_t fnAt = ptc.find("vec3 shadeSurface(");
+        const std::string fn = fnAt == std::string::npos ? "" : squash(ptc.substr(fnAt, ptc.find("\n}", fnAt) - fnAt));
+        const std::string mine = "specOn(h.specSet,h.ctrlFlags)";
+        int guards = 0, own = 0;
+        for (size_t at = fn.find("specOn("); at != std::string::npos; at = fn.find("specOn(", at + 1)) {
+            ++guards;
+            if (fn.compare(at, mine.size(), mine) == 0) ++own;
+        }
+        check(guards > 0, "shadeSurface guards its highlight with specOn");
+        check_eq_int(own, guards, "every specOn in shadeSurface takes the hit's own setting");
 
         const std::string bake = scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + "/shaders/bake.comp");
         check(!bake.empty(), "bake.comp is readable");
@@ -458,14 +469,14 @@ int main()
              at = flat.find("shadeSurface(", at + 1)) {
             auto a = callArgs(flat, at + std::string("shadeSurface").size());
             ++n;
-            if (a.size() < 2 || !fieldIs(at, a[0], "v", "vec3(0.0)")) ++bad;
+            if (a.size() < 2 || !fieldIs(at, a[0], "specSet", "0u")) ++bad;
             if (a.size() < 2 || !fieldIs(at, a[1], "emitCount", "pc.misc.z")
                              || !fieldIs(at, a[1], "omniStart", "pc.misc2.x"))
                 ++swapped;
         }
-        std::printf("  [INV-2] bake.comp: %d shadeSurface call(s), %d without a zero view\n", n, bad);
+        std::printf("  [INV-2] bake.comp: %d shadeSurface call(s), %d with the highlight on\n", n, bad);
         check(n > 0, "bake.comp calls shadeSurface");
-        check_eq_int(bad, 0, "every bake shadeSurface call takes vec3(0.0) as the view direction");
+        check_eq_int(bad, 0, "every bake shadeSurface call takes specSet 0");
         check_eq_int(swapped, 0, "DOOM-0664: every bake shadeSurface call takes "
                             "emitCount = pc.misc.z and omniStart = pc.misc2.x");
         check(bake.find("specBrdf(") == std::string::npos, "bake.comp never calls specBrdf");

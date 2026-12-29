@@ -120,8 +120,7 @@ tuned on the user's RX 6600 together. Start subtle.
 - **DOOM-0009** (path tracer) — the RT back-end. This adds a **view-ray march**
   over `t ∈ [0, tHit]` in `shaders/pathtrace.comp` **mode 4** (NEE display) and
   **mode 6** (denoised play), the same two display modes DOOM-0181/0183 hook, right
-  after the primary hit is resolved (`tHit`/`hitP` are passed into the `marchFog` calls,
-  `pathtrace.comp:1080` mode 4 / `:1209` mode 6). Unlike those features there
+  after the primary hit is resolved (`tHit` and the material flags are passed into the `marchFog` calls). Unlike those features there
   is **no existing shading point to extend** — the march is genuinely new code between
   the primary hit and the final composite.
 - **DOOM-0009 / DOOM-0084** (emitter set + static slice; **DOOM-0119** cull) — the fog's light sources are the
@@ -240,9 +239,8 @@ camera and surface contributes **nothing**. Three concrete gaps:
 1. **There is no air-march and no shading point to extend.** DOOM-0181/0183 hooked
    an *existing* primary-hit block; volumetrics instead needs **new** code that
    marches the segment `t ∈ [0, tHit]` (camera `pc.camPos.xyz`, primary ray built at
-   `pathtrace.comp:831`; `tHit`/`hitP` are resolved at the primary hit and passed
-   into the `marchFog` calls — the mode-4 call at `:1080`, mode-6 at `:1209`,
-   §4.6a) *before* the final colour is written.
+   `pathtrace.comp:831`; `tHit` and the material flags are resolved at the primary hit and
+   passed into the `marchFog` calls, §4.6a) *before* the final colour is written.
 2. **There is no directional sky light.** The sky is a positional backdrop
    (TLAS custom-index 2, the `isSky` test at `pathtrace.comp:870-871`) sampled by
    `skyPanorama()` (`:735`) plus a constant ambient `SKY_COLOR = vec3(0.20,0.26,0.40)`
@@ -261,14 +259,12 @@ camera and surface contributes **nothing**. Three concrete gaps:
 
 ### 4.1 Where it hooks
 
-A new function `marchFog(ray origin, ray dir, float tHit, hitInfo)` runs in **both**
-mode 4 and mode 6, **after** the primary hit and its surface colour are resolved but
-**before** the value is written to the output image. `hitInfo` carries the three
-primary-hit fields the march reads: **`hitP`** (world hit — used for the *liquid/profile* lookup, **not** as the floor
-reference: density must be a function of the sample point alone, so the floor comes from
-`pc.fogFloorZ` outdoors and the camera's floor indoors, §4.3 / Q3), the **geometric normal** (the up-facing floor test, §4.3), and the
-primary-hit **material id / liquid flag** (the goo profile, §4.5). It returns two
-quantities:
+A new function `marchFog(ray origin, ray dir, float tHit, uint ctrlFlags)` runs in **both**
+mode 4 and mode 6, once the primary hit is known and **before** the value is written to
+the output image. `ctrlFlags` is the hit's material flags, for the goo profile (§4.5). The
+march takes nothing else from the hit: density must be a function of the sample point
+alone, so the floor comes from `pc.fogFloorZ` outdoors and the camera's floor indoors
+(§4.3 / Q3). It returns two quantities:
 
 - **`inscatter`** (RGB) — light scattered *toward the eye* along the segment.
 - **`transmittance`** (**scalar** for v1) — how much of the surface behind the fog
@@ -2199,8 +2195,8 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   billow structure on the mountains would be sub-pixel anyway. The consequence to watch is the
   **sky/wall seam** between wisped foreground and un-wisped sky, which is an explicit L1c
   acceptance item (§7). *Test:* that acceptance row — "no visible discontinuity at the
-  sky/wall seam" — plus, by diff, the sky branch never samples the noise volume and never reads
-  `FogHit` at all (it takes only `ro`, `rd` and the strength).
+  sky/wall seam" — plus, by diff, the sky branch never samples the noise volume (it takes only
+  `ro`, `rd` and the strength).
 - **INV-11:** *moved to DOOM-0310* — wisps.
 - **INV-12:** *moved to DOOM-0310* — the seep field.
 

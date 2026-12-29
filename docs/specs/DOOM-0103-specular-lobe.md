@@ -58,10 +58,10 @@ every frame is as it was.
    by albedo, and `svgf_composite.comp` rebuilds `albedo * illum` plus the
    emission. `svgfReprojectPrev` (`formulas/svgf_shared.glsl`) reprojects
    by surface position, which is wrong for a highlight that moves with the
-   view. The à-trous passes blur `gillum` spatially. `primaryHitAddTerms`
+   view. The à-trous passes blur `gillum` spatially. `primaryHitFill`
    records the same problem for the sheen: in mode 6 the composite tints it
-   by albedo, and "a neutral wet surface would need a separate full-res
-   specular channel (a DOOM-0103 follow-up)".
+   by albedo, and a neutral wet surface would need the sheen in the
+   specular channel.
 4. **The static NEE samples half the pixels.** Mode 6 traces NEE on one
    pixel of each 2x2 block, `NEE_SAMPLES` per pixel, each with one shadow
    ray from `sampleEmitter`. A specular term evaluated on those samples needs
@@ -134,7 +134,7 @@ combines them:
 
 ```glsl
 // Specular radiance factor for one light direction. Multiply by the light's
-// radiance and NdotL. Returns 0 when v is zero (the bake).
+// radiance and NdotL. Returns 0 when v is zero.
 // roughness is DOOM-0273's perceptual roughness. f0 is specF0(albedo, metal):
 // kSpecF0 for a dielectric, the albedo for a metal (DOOM-0517).
 vec3 specBrdf(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0);
@@ -179,7 +179,7 @@ differs.
 
 **Where it is evaluated.**
 
-- **Static NEE (`shadeSurface`).** It gains the view direction, the
+- **Static NEE (`shadeSurface`).** It gains the eye position, the
   roughness and `specOn`'s two inputs (§4.1). Each sample adds `specBrdf(n, v, wi, r) * c` to a separate
   specular sum, alongside today's matte sum. It uses the same `wi` and the
   same shadow ray. Each sum is clamped per channel by `FIREFLY_MAX`
@@ -194,8 +194,8 @@ differs.
 - **Flashlight and muzzle flash.** `flashlightDelta` and `muzzleFlashDelta`
   each return a specular part beside today's matte part, using the same
   shadow ray.
-- **The bake.** `bake.comp` calls `shadeSurface` with a zero view
-  direction, and `specBrdf` returns 0 for it. The bake stays view-independent
+- **The bake.** `bake.comp` calls `shadeSurface` with the setting off, so
+  `specOn` skips the lobe. The bake stays view-independent
   (DOOM-0183 INV-8).
 - **The verify path (mode 5).** `directNEEVerify` and `directAllLights` add
   the same `specBrdf` term, so `-rtverify` (DOOM-0009 INV-6) covers the lobe.
@@ -402,9 +402,8 @@ of STONE2 walls and FLOOR5_2 floor leading to the REDWALL1 cross
 
 - **INV-2** — The bake never adds specular light.
   *Test:* `tests/specular_test.cpp` scrapes `bake.comp`: every
-  `shadeSurface` call passes `vec3(0.0)` as the view direction, and
-  `specBrdf(` does not appear.
-  *Breaks when:* the bake passes a real view direction, which bakes one
+  `shadeSurface` call passes `specSet` 0, and `specBrdf(` does not appear.
+  *Breaks when:* the bake passes a real setting, which bakes one
   camera's highlights into the probes.
 
 - **INV-3** — The specular channel is never divided by albedo. The à-trous

@@ -19793,7 +19793,7 @@ against.
   Kind: feature.
   Source: in-session-2026-06-28 (DOOM-0009 §4.4 upscaler decision).
 
-- 🚧 [DOOM-0090] **Profile and reduce the path-tracer megakernel's occupancy / VGPR pressure on the RX 6600.**
+- ✅ [DOOM-0090] **Profile and reduce the path-tracer megakernel's occupancy / VGPR pressure on the RX 6600.**
   From the 2026-06-28 verified research (docs/research/DOOM-0009-rt-denoiser-upscaler-bestpractices.md §1a). RDNA2 caps at 16 wavefronts/SIMD with only ~1024 VGPRs, so the megakernel's single hottest register hot-spot throttles the whole kernel — the occupancy penalty is STRONGER on the RX 6600 than the RDNA3 examples in the literature. Actions: profile occupancy with Radeon GPU Profiler; ensure exactly one live rayQueryEXT in scope (AMD guidance); demote rarely-used hot paths out of the megakernel's max-VGPR footprint; keep the kernel BOUNDED (the megakernel-vs-wavefront refutation in the research was scene-specific — the megakernel choice is validated for DOOM's low-divergence matte art, but an unbounded one is the risk). Feeds DOOM-0009 step-7 perf pass. Cited: AMD GPUOpen RDNA performance guide + occupancy-explained; Laine et al. 2013.
   **Layman:** Make the ray-tracing GPU program use fewer registers so more of it runs at once — the single biggest speed lever on this card.
   Kind: perf.
@@ -19824,6 +19824,16 @@ against.
   was not kept. Next: attribute the shading peak to source, e.g. build
   variants with one lighting term compiled out and read Pre-Sched VGPRs,
   before any rewrite.
+  2026-12-29: mode 6 went from 96 VGPRs and 10 waves per SIMD to 80 and
+  12 (RADV shaderstats, RX 6600, E1M1 Ultra). Three moves did it, and
+  all three were needed: the fog march runs before the hit's surface is
+  read, the bounce, ambient and wet terms run before shadeSurface, and
+  the direction to the eye is rebuilt where it is used. Trace time at
+  4270x2000, scale 50, two E1M1 spots, two interleaved runs each: 12.7
+  to 11.5 ms and 12.0 to 10.8 ms. Fewer registers alone gained nothing
+  (73 needed, still 96 allotted, same time); only the step to 12 waves
+  did. Pictures at four spots differ from the old build by no more than
+  two runs of the old build differ.
 
 - ✅ [DOOM-0091] **Compact the BLAS and rebuild the TLAS on the compute queue (RT acceleration-structure best practice).**
   From the 2026-06-28 verified research (§1b). BLAS compaction (build with VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR -> query compacted size -> compact) typically saves 20-50% AS memory. Rebuild the small TLAS each frame on the COMPUTE queue (AMD guidance) rather than the graphics queue. The current transform-only door/lift refit (ALLOW_UPDATE) is validated and stays — but note the hard limit: transitioning a primitive active<->inactive cannot be done by update and forces a full rebuild (relevant if a sector ever culls geometry in/out). Counterpoint to weigh on-HW (Intel): a budgeted full per-frame TLAS rebuild can be more frame-time-stable than relying on updates. Cited: AMD GPUOpen RDNA guide; Khronos Vulkan RT best-practices; Vulkan AS spec.

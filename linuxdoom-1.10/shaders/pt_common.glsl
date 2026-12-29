@@ -618,7 +618,7 @@ struct SurfaceHit
     float emisMask;     // emisWeight's signed weight; read only when addEmission
     uint  hitSec;       // owning sector, 0xFFFFFFFF = unknown -> no REJECT cull
     int   neeCell;      // the hit's cell of the light lists; -1 = the global pick
-    vec3  v;            // unit direction to the eye; 0 in the bake
+    vec3  eye;          // the eye, for the highlight; unread in the bake
     float rough;        // surface roughness
     vec3  f0;           // specF0 (DOOM-0517)
     uint  specSet;      // to specOn; 0 in the bake, so it adds no highlight (INV-2)
@@ -700,7 +700,7 @@ vec3 shadeSurface(SurfaceHit h, SceneLights sc, uint nSamples, bool addEmission,
                 direct += min(rad, vec3(FIREFLY_MAX)); // firefly clamp, PER CHANNEL: a saturated light desaturates rather than dims
                 // DOOM-0103: the same sample and shadow ray, clamped on its own.
                 if (specOn(h.specSet, h.ctrlFlags))
-                    sdirect += min(specBrdf(h.n, h.v, wi, h.rough, h.f0) * c, vec3(FIREFLY_MAX));
+                    sdirect += min(specBrdf(h.n, normalize(h.eye - h.hitP), wi, h.rough, h.f0) * c, vec3(FIREFLY_MAX));
             }
             L    += direct  / float(nSamples);
             spec += sdirect / float(nSamples);
@@ -760,7 +760,7 @@ vec3 shadeSurface(SurfaceHit h, SceneLights sc, uint nSamples, bool addEmission,
             float wgt = selScale * wsum / selTgt;
             L += selRefl * wgt;
             if (specOn(h.specSet, h.ctrlFlags))
-                spec += min(specBrdf(h.n, h.v, selWi, h.rough, h.f0) * selC, vec3(FIREFLY_MAX)) * wgt;
+                spec += min(specBrdf(h.n, normalize(h.eye - h.hitP), selWi, h.rough, h.f0) * selC, vec3(FIREFLY_MAX)) * wgt;
         }
     }
     return L;
@@ -803,7 +803,7 @@ vec3 cosineHemisphere(vec3 n, inout uint seed)
 // (oriented < omniStart, omni >=); directAllLights passes the same omniStart, so the
 // importance identity holds (INV-6).
 // DOOM-0103: both estimators add the same specular term, so -rtverify covers the lobe;
-// v, rough, f0, specSet and ctrlFlags are shadeSurface's.
+// v is the unit direction to the eye; rough, f0, specSet and ctrlFlags are shadeSurface's.
 vec3 neeVerifySample(uint k, float pdf, vec3 hitP, vec3 n, vec3 albedo, uint omniStart,
                      Emitters emit, vec3 v, float rough, vec3 f0, uint specSet, uint ctrlFlags,
                      inout uint seed)

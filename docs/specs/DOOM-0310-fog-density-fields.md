@@ -193,7 +193,7 @@ written down and bounded, not whether it touches the view:
 | term | depends on | why it is allowed |
 |---|---|---|
 | `σ_floor`'s range factor | `t`, the ray's own parameter | bounded contribution is the whole point of the layer (§4.3) — and its *height* factor still depends on `p` alone |
-| the L4 **goo** profile addend | `FogHit.ctrlFlags`, the primary hit | every pixel of a profiled room keys the same way, so the error shows only at a doorway edge (§4.1). Hell is a per-level constant and needs no relaxation |
+| the L4 **goo** profile addend | `marchFog`'s `ctrlFlags`, from the primary hit | every pixel of a profiled room keys the same way, so the error shows only at a doorway edge (§4.1). Hell is a per-level constant and needs no relaxation |
 
 **`σ_aerial` has none and must keep none** — that is the pass-3 fix itself. Anything that
 makes the *aerial* layer's `baseZ` or `poolH` depend on the hit reintroduces two clouds at
@@ -223,7 +223,7 @@ call passes a different value to each:**
 | `t` | **distance along the view ray** — a property of the *view*, not the world | the march's loop variable |
 | `τ` | **elapsed seconds** — the drift clock | `misc6.x`, via `rippleTime()` |
 | `rb_fog` | the `;` strength level, 1–3 (0 gates the march out entirely) | `misc6.z` |
-| *the primary hit* | whether the **goo** profile applies — **the second of §3's two declared relaxations** | `FogHit.ctrlFlags` |
+| *the primary hit* | whether the **goo** profile applies — **the second of §3's two declared relaxations** | `marchFog`'s `ctrlFlags` |
 | *the level's hell flag* | the hell profile's density — **not hit-keyed**, a frame constant | `misc6.w` |
 
 So σ is fully written `σ(p, t, τ, rb_fog, hit)`. It is spelled `σ(p, t, τ)` above because
@@ -256,7 +256,7 @@ got wrong:
 be left to infer that.** DOOM-0011 §4.5 keys the goo profile on the **primary hit** — "the
 room reads goo-foggy when you are looking at or across the goo", blind to goo behind you
 or around a corner, an accepted v1 approximation (Q3). So **the goo profile's** `areaMult`
-is evaluated **once per pixel from `FogHit.ctrlFlags`**, not per march sample. That is the hit's
+is evaluated **once per pixel from `marchFog`'s `ctrlFlags`**, not per march sample. That is the hit's
 `MatCtrl` flags word, which holds `LIQUID_NUKAGE`; the per-vertex `matFlags` do not.
 **Hell is not hit-keyed at all** — it is a per-*level* flag whose density rides `misc6.w`,
 so it is a frame constant and raises none of this. §3's rule — density at a point

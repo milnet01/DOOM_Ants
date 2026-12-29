@@ -150,6 +150,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
   The graphics card spends about a fifth to a third less time on each
   frame, and the picture is the same.
 
+- **Ray tracing runs a little faster in Solid and Ultra** (DOOM-0090)
+  The graphics card's ray-tracing step takes about a tenth less time on each
+  frame, and the picture is the same.
+
 - **The left shoulder button no longer runs** (DOOM-0803)
   It now opens the weapon wheel (DOOM-0804). The old `joyb_*` settings are
   gone.

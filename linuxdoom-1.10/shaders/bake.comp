@@ -118,8 +118,8 @@ vec3 bakeHitRadiance(rayQueryEXT rq, vec3 P, vec3 wi, vec3 n, uint i0, bool boun
     // never move or go (DOOM-0642 B3) follow as omni lights, as in a frame.
     // DOOM-0119: hitSec 0xFFFFFFFF + numSectors 0 -> REJECT cull off (the bake
     // never culls).
-    // DOOM-0103 INV-2: a zero view direction and setting 0, so the probes hold
-    // no highlight; noSpec stays zero.
+    // DOOM-0103 INV-2: the highlight setting is 0, so the probes hold no
+    // highlight; noSpec stays zero.
     // Multi-bounce: passes 2+ (giEnabled) take the light this surface received
     // from the PREVIOUS bounce's probes; pass 1's direct light is added after the
     // loop. Pass 1 builds 1-bounce indirect; pass 2 = 2 bounces, pass 3 = 3, etc.
@@ -133,7 +133,7 @@ vec3 bakeHitRadiance(rayQueryEXT rq, vec3 P, vec3 wi, vec3 n, uint i0, bool boun
         h.emisMask = 1.0;   // unused: addEmission is false for the bake
         h.hitSec = 0xFFFFFFFFu;
         h.neeCell = -1;     // DOOM-0653: the global pick
-        h.v = vec3(0.0); h.rough = 1.0; h.f0 = vec3(kSpecF0); h.specSet = 0u; h.ctrlFlags = 0u;
+        h.eye = vec3(0.0); h.rough = 1.0; h.f0 = vec3(kSpecF0); h.specSet = 0u; h.ctrlFlags = 0u;
         SceneLights sc;
         sc.emitCount = pc.misc.z; sc.omniStart = pc.misc2.x;
         sc.emit = pc.emit; sc.matEmis = pc.matEmis;

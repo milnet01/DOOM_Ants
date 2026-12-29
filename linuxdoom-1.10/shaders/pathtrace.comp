@@ -28,7 +28,7 @@
 //                           surface and lighting terms: shadeSurface's emission
 //                           and NEE direct light (hard ray-traced shadows), the
 //                           baked GI probes floored by the sector-light ambient
-//                           (primaryHitAddTerms), the HD emissive and the fog
+//                           (primaryHitFill), the HD emissive and the fog
 //                           march, tonemapped by toneExposeEncode.
 //   mode 5  VERIFY        — INV-6: sums direct-only radiance into accumImg for the
 //                           host's rel-MSE / white-furnace check (RB_RtVerify).
@@ -545,7 +545,13 @@ void tracePrimary(rayQueryEXT rq, vec3 o, vec3 d, bool seeThrough)
 // DOOM-0103: muzzleFlashDelta and flashlightDelta add their highlight to `spec`, through
 // the same shadow ray, clamped per channel like the NEE sum. sp carries the inputs.
 // f0 is specF0's reflectance; diffW = 1 - metal scales the matte light (DOOM-0517).
-struct SpecIn { vec3 v; float rough; uint setting; uint ctrlFlags; vec3 f0; float diffW; };
+struct SpecIn { float rough; uint setting; uint ctrlFlags; vec3 f0; float diffW; };
+
+// The direction from p to the eye. DOOM-0090: worked out where it is needed, because every
+// value kept across shadeSurface's light loops costs registers there. On an RX 6600
+// with RADV, mode 6 fits in 80 of them: 12 waves share a SIMD, not 10, and tracing takes a
+// tenth less time.
+vec3 toEye(vec3 p) { return normalize(pc.camPos.xyz - p); }
 
 vec3 muzzleFlashDelta(vec3 hitP, vec3 n, vec3 albedo, SpecIn sp, inout vec3 spec)
 {
@@ -561,7 +567,7 @@ vec3 muzzleFlashDelta(vec3 hitP, vec3 n, vec3 albedo, SpecIn sp, inout vec3 spec
     if (mcos <= 0.0 || mdist2 <= 1.0) return vec3(0.0);
     if (occluded(hitP, n, mwi, mdist)) return vec3(0.0);
     if (specOn(sp.setting, sp.ctrlFlags))
-        spec += min(specBrdf(n, sp.v, mwi, sp.rough, sp.f0) * FLASH_COLOR
+        spec += min(specBrdf(n, toEye(hitP), mwi, sp.rough, sp.f0) * FLASH_COLOR
                     * (flash * FLASH_INTENSITY) * mcos / (mdist2 + FLASH_RADIUS2),
                     vec3(FIREFLY_MAX));
     return albedo * (1.0 / PI) * FLASH_COLOR
@@ -584,7 +590,7 @@ vec3 flashlightDelta(vec3 hitP, vec3 n, vec3 albedo, SpecIn sp, inout vec3 spec)
     if (fcos <= 0.0 || spot <= 0.0 || fl2 <= 1.0) return vec3(0.0);
     if (occluded(hitP, n, fwi, fdist)) return vec3(0.0);
     if (specOn(sp.setting, sp.ctrlFlags))
-        spec += min(specBrdf(n, sp.v, fwi, sp.rough, sp.f0) * FLASHLIGHT_COLOR
+        spec += min(specBrdf(n, fwi /* the lamp is at the eye */, fwi, sp.rough, sp.f0) * FLASHLIGHT_COLOR
                     * (FLASHLIGHT_INTENSITY * spot) * fcos / (fl2 + FLASHLIGHT_RADIUS2),
                     vec3(FIREFLY_MAX));
     return albedo * (1.0 / PI) * FLASHLIGHT_COLOR
@@ -789,14 +795,9 @@ float wisp(vec3 p, vec3 o1, vec3 o2)
 }
 
 // DOOM-0011: view-ray fog march, single scattering, mode 4 (full-res) + mode 6
-// (half-res). FogHit is the primary hit. marchFog reads only ctrlFlags, for the goo
-// profile; hitP, gnormal and matFlags are filled but unread, kept so a later layer can
-// read them without re-plumbing the call sites (§4.1).
-// ctrlFlags is the MatCtrl.flags word, and it is a SEPARATE field on purpose: matFlags
-// carries the per-VERTEX flags (FLAG_FLAT/FLAG_MASKED/FLAG_EMISSIVE...), which is where
-// the liquid bit is NOT. Testing matFlags for LIQUID_NUKAGE compiles cleanly and never
-// fires, so L4's goo profile would have been dead with nothing to warn you (DOOM-0011 L4).
-struct FogHit { vec3 hitP; vec3 gnormal; uint matFlags; uint ctrlFlags; };
+// (half-res). ctrlFlags is the hit's MatCtrl.flags word, for the goo profile. It is not the
+// per-VERTEX flags word (FLAG_FLAT/FLAG_MASKED/FLAG_EMISSIVE...), which has no liquid bit:
+// testing that for LIQUID_NUKAGE compiles cleanly and never fires (DOOM-0011 L4).
 
 // DOOM-0011: optical depth for a ray that leaves the outdoor fog layer and never comes
 // back -- the sky backdrop. Closed form, no march. For an exponential layer the integral
@@ -980,7 +981,7 @@ vec3 skyFogInscatter(vec3 dir, float trans)
 }
 
 // Returns (inscatter.rgb, transmittance). Linear radiance. rb_fog>0 checked by the caller.
-vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
+vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags)
 {
     float tMax = min(tHit, kFogMaxDist);
     float invN = 1.0 / float(kFogSteps);
@@ -1012,8 +1013,8 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, FogHit h)
     // DOOM-0330: goo adds density and no tint. Keyed on the primary hit, a tint turned the
     // pool's whole march green; kGooTint returns only as a property of the air, sampled per
     // march sample (docs/history/pathtrace-measurements.md).
-    if ((h.ctrlFlags & LIQUID_NUKAGE) != 0u) {
-        areaMult = 1.0;                                // MatCtrl bit, NOT h.matFlags
+    if ((ctrlFlags & LIQUID_NUKAGE) != 0u) {
+        areaMult = 1.0;                                // a MatCtrl bit
     }
     // The profile sum, ungated and unwisped -- `strength` and `wisp` are applied to it in
     // the sigma line below, along with everything else (DOOM-0310 §4.1).
@@ -1204,6 +1205,14 @@ vec3 hdNormalTS(PrimaryHit h)
     return hdUnpackNormal(HD_TEX(h.mc.maps[1], h.sUV).xyz);
 }
 
+// The bindless material id of the triangle a primary ray hit.
+uint hitMaterial(TriangleHit tri)
+{
+    int texnum = floatBitsToInt(tri.vb.v[tri.i0 + VERT_TEX]);
+    int flags  = floatBitsToInt(tri.vb.v[tri.i0 + VERT_FLAGS]);
+    return MATERIAL_ID(texnum, flags, tri.isSprite, pc.misc4.x, pc.misc.w);
+}
+
 // DOOM-0539: a hit's material row. A sprite lump's HD row belongs to its model, so a billboard
 // of that lump, which a far Thing can be, reads as paletted.
 MatCtrl hitCtrl(uint id, bool isSprite, int flags)
@@ -1217,9 +1226,8 @@ MatCtrl hitCtrl(uint id, bool isSprite, int flags)
 PrimaryHit primaryHitSurface(TriangleHit tri, ViewRay ray)
 {
     PrimaryHit h;
-    int texnum = floatBitsToInt(tri.vb.v[tri.i0 + VERT_TEX]);
     h.flags    = floatBitsToInt(tri.vb.v[tri.i0 + VERT_FLAGS]);
-    h.id       = MATERIAL_ID(texnum, h.flags, tri.isSprite, pc.misc4.x, pc.misc.w);
+    h.id       = hitMaterial(tri);
     // DOOM-0042 shared HD prologue (Tasks 11/14): the base UV, tangent frame, and POM
     // march are computed ONCE per hit, then every map (albedo/normal/AO/emissive)
     // samples at the resulting `sUV` so relief self-occludes consistently. The whole
@@ -1405,53 +1413,50 @@ PrimaryLight primaryHitLighting(PrimaryHit h, bool isSprite, int prim, vec3 n)
     return s;
 }
 
-// Everything added after shadeSurface, in the order both modes add it (float addition is
-// not associative, so the order is part of the contract). modAlbedo is the surface albedo
-// on the display path and vec3(1.0) on the demodulated feed; 1.0 * x == x exactly.
-// DOOM-0103: the deltas' highlights go to `spec`. DOOM-0517: a metal's deltas cast no
-// matte light, but its GI term keeps the albedo: with no reflections yet (DOOM-0104), that
-// stands in for a rough metal mirroring the room.
-// DOOM-0678: matte is false where the caller keeps only `spec` (the feed's non-grid pixels,
-// whose matte sum the temporal pass discards), so the GI, ambient and wet terms are skipped.
-vec3 primaryHitAddTerms(vec3 L, PrimaryHit h, PrimaryLight s, vec3 n, float secLight,
-                        vec3 modAlbedo, SpecIn sp, bool matte, inout vec3 spec)
+// The light a hit gets without a direct ray: the bounced light, the ambient floor and the wet
+// terms. Both modes add shadeSurface's light, this, then primaryHitDeltas (float addition is
+// not associative, so the order is part of the contract). modAlbedo is the surface albedo on
+// the display path and vec3(1.0) on the demodulated feed; 1.0 * x == x exactly.
+// DOOM-0517: a metal's direct light has no matte part, but its GI term keeps the albedo: with
+// no reflections yet (DOOM-0104), that stands in for a rough metal mirroring the room.
+// DOOM-0090: call it before shadeSurface, so most of its inputs need not outlive the light loops.
+vec3 primaryHitFill(PrimaryHit h, PrimaryLight s, vec3 n, float secLight, vec3 modAlbedo)
 {
-    if (matte) {
-        // Indirect GI (build step 4c) + DOOM-0043 sector-light ambient floor. The probe holds
-        // the bounced solution; the floor is a deliberate, designer-driven ambient seeded by the
-        // sector lightlevel (§4.2). max() keeps GI wherever it already exceeds the floor, so lit
-        // rooms are untouched (no double-count) and only dim/unprobed surfaces get lifted.
-        // DOOM-0630: the room's light through the same horror curve as the rasterised view.
-        vec3 ambient = vec3(max(horrorSectorShade(secLight) * AMBIENT_SECTOR_SCALE, AMBIENT_FLOOR));
-        if (sourcedLightOnly()) ambient = vec3(0.0);   // DOOM-0642: the bounce alone
-        // subId is the unknown id when no bake ran (see the read above); the lookup
-        // itself goes by position.
-        vec3 gi      = (s.subId != 0xFFFFFFFFu) ? giIrradianceAt(pc.probes, h.hitP, s.shadeN)
-                                                : vec3(0.0);
-        L += modAlbedo * max(gi, ambient) * h.ao;   // AO dims fill light only
+    // Indirect GI (build step 4c) + DOOM-0043 sector-light ambient floor. The probe holds
+    // the bounced solution; the floor is a deliberate, designer-driven ambient seeded by the
+    // sector lightlevel (§4.2). max() keeps GI wherever it already exceeds the floor, so lit
+    // rooms are untouched (no double-count) and only dim/unprobed surfaces get lifted.
+    // DOOM-0630: the room's light through the same horror curve as the rasterised view.
+    vec3 ambient = vec3(max(horrorSectorShade(secLight) * AMBIENT_SECTOR_SCALE, AMBIENT_FLOOR));
+    if (sourcedLightOnly()) ambient = vec3(0.0);   // DOOM-0642: the bounce alone
+    // subId is the unknown id when no bake ran (see the read above); the lookup
+    // itself goes by position.
+    vec3 gi      = (s.subId != 0xFFFFFFFFu) ? giIrradianceAt(pc.probes, h.hitP, s.shadeN)
+                                            : vec3(0.0);
+    vec3 L = modAlbedo * max(gi, ambient) * h.ao;   // AO dims fill light only
 
-        // DOOM-0183 L3/L5: wet sheen (direct-light specular, INV-3 — no reflection ray) on
-        // nukage + goo puddles, plus a faint additive glow on goo puddles. Added AFTER
-        // shadeSurface so it does not perturb diffuse GI. Puddles use the UN-rippled normal
-        // `n` (a thin film, not a deep pool — no ripples, §4.6). NOT multiplied by modAlbedo:
-        // on the demodulated feed svgf_composite re-applies albedo, so there the sheen is tinted
-        // by the surface (a bright GREEN glint on nukage — on-theme); a neutral wet surface
-        // would need the sheen routed through the specular channel (gspec), which it is not.
-        if (wetOn()) {
-            if (s.nukage) L += wetSheen(h.hitP, s.shadeN);
-            if (h.gooWet > 0.0) {
-                L += wetSheen(h.hitP, n) * (h.gooWet * kPuddleSheenScale);
-                if (!sourcedLightOnly()) L += kPuddleGlow * kGooColour * h.gooWet;
-            }
+    // DOOM-0183 L3/L5: wet sheen (direct-light specular, INV-3 — no reflection ray) on
+    // nukage + goo puddles, plus a faint additive glow on goo puddles. Puddles use the
+    // UN-rippled normal `n` (a thin film, not a deep pool — no ripples, §4.6). NOT multiplied by modAlbedo:
+    // on the demodulated feed svgf_composite re-applies albedo, so there the sheen is tinted
+    // by the surface (a bright GREEN glint on nukage — on-theme); a neutral wet surface
+    // would need the sheen routed through the specular channel (gspec), which it is not.
+    if (wetOn()) {
+        if (s.nukage) L += wetSheen(h.hitP, s.shadeN);
+        if (h.gooWet > 0.0) {
+            L += wetSheen(h.hitP, n) * (h.gooWet * kPuddleSheenScale);
+            if (!sourcedLightOnly()) L += kPuddleGlow * kGooColour * h.gooWet;
         }
     }
+    return L;
+}
 
-    // Dynamic point-light deltas (build step 5): the muzzle flash + the DOOM-0044 player
-    // flashlight, each a hard ray-traced shadow composited additively over the baked static
-    // (DOOM-0130 shared helpers).
+// The dynamic point lights, added to L: the muzzle flash and the DOOM-0044 player flashlight,
+// each with a hard ray-traced shadow. Their highlights go to `spec` (DOOM-0103).
+void primaryHitDeltas(inout vec3 L, PrimaryLight s, vec3 modAlbedo, SpecIn sp, inout vec3 spec)
+{
     L += muzzleFlashDelta(s.shadeP, s.shadeN, modAlbedo * sp.diffW, sp, spec);
     L += flashlightDelta(s.shadeP, s.shadeN, modAlbedo * sp.diffW, sp, spec);
-    return L;
 }
 
 // DOOM-0103 §4.1: the lobe's inputs for a primary hit seen along dir. A goo stain that
@@ -1472,7 +1477,7 @@ SpecIn primarySpecIn(PrimaryHit h, vec3 dir, vec3 n)
         float a2 = r * r * r * r + min(0.25 * (1.0 - 1.0 / (fp * fp)), 0.18);
         rough = clamp(sqrt(sqrt(a2)), r, 1.0);
     }
-    return SpecIn(-dir, rough, setting, h.mc.flags, specF0(h.albedo, metal), 1.0 - metal);
+    return SpecIn(rough, setting, h.mc.flags, specF0(h.albedo, metal), 1.0 - metal);
 }
 
 // The frame's lights, for shadeSurface.
@@ -1494,7 +1499,7 @@ SurfaceHit primarySurfaceHit(PrimaryHit h, PrimaryLight s, SpecIn sp, vec3 albed
     sh.emisMask = 1.0;   // unused: both callers pass addEmission false
     sh.hitSec = s.hitSec;
     sh.neeCell = neeCellAt(s.shadeP);
-    sh.v = sp.v; sh.rough = sp.rough; sh.f0 = sp.f0;
+    sh.eye = pc.camPos.xyz; sh.rough = sp.rough; sh.f0 = sp.f0;
     sh.specSet = sp.setting; sh.ctrlFlags = sp.ctrlFlags;
     return sh;
 }
@@ -1511,11 +1516,13 @@ vec3 shadeDisplay(TriangleHit tri, ViewRay ray, uvec2 px, uint imgW)
     uint seed = px.x + px.y * imgW + 1u;
     PrimaryLight s = primaryHitLighting(h, tri.isSprite, tri.prim, tri.n);
     SpecIn sp = primarySpecIn(h, ray.dir, tri.n);
+    vec3 fill = primaryHitFill(h, s, tri.n, tri.vb.v[tri.i0 + VERT_LIGHT], h.albedo);   // display: keeps albedo
     vec3 spec;
     // No emission here: it is added below, from the undimmed albedo.
     vec3 L = shadeSurface(primarySurfaceHit(h, s, sp, h.albedo * sp.diffW), frameLights(),
                           NEE_SAMPLES, false, spec, seed);
-    L = primaryHitAddTerms(L, h, s, tri.n, tri.vb.v[tri.i0 + VERT_LIGHT], h.albedo, sp, true, spec);   // display: keeps albedo
+    L += fill;
+    primaryHitDeltas(L, s, h.albedo, sp, spec);
     L += spec;   // DOOM-0103: not multiplied by albedo, as the composite adds hspec
     // The glow shows the undimmed albedo, as mode 6's composite does: diffW dims
     // only the matte light (DOOM-0439, DOOM-0517).
@@ -1531,8 +1538,7 @@ vec3 shadeDisplay(TriangleHit tri, ViewRay ray, uvec2 px, uint imgW)
 
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
     if (pc.misc6.z != 0u) {                  // rb_fog strength; 0 = skip entirely (INV-8)
-        FogHit fh = FogHit(h.hitP, tri.n, uint(h.flags), h.mc.flags);
-        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, fh);
+        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, h.mc.flags);
         L = L * fog.a + fog.rgb;             // linear radiance, before tonemap (§4.6)
     }
     return toneExposeEncode(L, EXPOSURE_EV);
@@ -1545,9 +1551,8 @@ vec3 shadeDisplay(TriangleHit tri, ViewRay ray, uvec2 px, uint imgW)
 // Writes ONLY the accum image (rgb = radiance sum, a = sample count); no display output.
 void verifyAccumulate(TriangleHit tri, ViewRay ray, uvec2 px)
 {
-    int   texnum = floatBitsToInt(tri.vb.v[tri.i0 + VERT_TEX]);
     int   flags  = floatBitsToInt(tri.vb.v[tri.i0 + VERT_FLAGS]);
-    uint  id     = MATERIAL_ID(texnum, flags, tri.isSprite, pc.misc4.x, pc.misc.w);
+    uint  id     = hitMaterial(tri);
     vec3  n      = tri.n;
     // Verify integrates DIRECT radiance with the geometric normal (an INV-6 math
     // self-test, not the HD look): base-UV albedo, no POM / normal / AO. Base UV is
@@ -1600,6 +1605,19 @@ void verifyAccumulate(TriangleHit tri, ViewRay ray, uvec2 px)
 void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
 {
     const vec3 n = tri.n;
+    const bool gridPx = ((px.x | px.y) & 1u) == 0u;   // lends its 2x2 block fog and matte light
+
+    // DOOM-0011 L1: half-res fog march, one sample per 2x2 block, at the grid pixel.
+    // rb_fog-gated (INV-8); when off, store the neutral no-fog value so the composite
+    // fetch is a byte-identical no-op. DOOM-0090: marched before the hit's surface is read,
+    // so none of that is held in registers across the march.
+    if (gridPx) {
+        vec4 fog = vec4(0.0, 0.0, 0.0, 1.0);
+        if (pc.misc6.z != 0u)
+            fog = marchFog(ray.eye, ray.dir, tri.tHit + ray.spectreT, ctrl[hitMaterial(tri)].flags);
+        imageStore(fogImg, ivec2(px) / 2, fog);
+    }
+
     PrimaryHit h = primaryHitSurface(tri, ray);
     h.albedo *= ray.spectreTint;   // DOOM-0508
 
@@ -1627,21 +1645,7 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
     // floors shimmered at render scale 50 (2026-11-11). The matte light still
     // comes from the grid pixel alone (gillum.a), since per-pixel matte noise
     // doubled close flicker; the other three pixels' matte sum is discarded, so
-    // they skip the matte-only terms (DOOM-0678, primaryHitAddTerms' matte).
-    const bool gridPx = ((px.x | px.y) & 1u) == 0u;
-
-    // DOOM-0011 L1: half-res fog march, one sample per 2x2 grid block, at the
-    // grid pixel. rb_fog-gated (INV-8); when off, store the neutral no-fog value
-    // so the composite fetch is a byte-identical no-op.
-    if (!gridPx) {
-        // the grid pixel marches this block's fog texel
-    } else if (pc.misc6.z != 0u) {
-        FogHit fh = FogHit(h.hitP, n, uint(h.flags), h.mc.flags);
-        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, fh);
-        imageStore(fogImg, ivec2(px) / 2, fog);
-    } else {
-        imageStore(fogImg, ivec2(px) / 2, vec4(0.0, 0.0, 0.0, 1.0));
-    }
+    // they skip primaryHitFill (DOOM-0678).
 
     // Direct NEE with albedo 1 + no emission -> the pure incident/PI direct
     // irradiance; baked GI irradiance is already albedo-free; the muzzle
@@ -1676,12 +1680,14 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
         vec2 qd = floor((d + 0.5) * 31.0 + 0.5);
         imageStore(gnorm[par], ivec2(px), vec4(n, qd.x * 32.0 + qd.y + 1.0));
     }
+    // Demodulated: the composite re-applies albedo, so modAlbedo is vec3(1.0).
+    vec3 fill = gridPx ? primaryHitFill(h, s, n, tri.vb.v[tri.i0 + VERT_LIGHT], vec3(1.0)) : vec3(0.0);
     vec3 spec;
     // No emission here: the composite re-adds it from galbedo.a.
     vec3 illum = shadeSurface(primarySurfaceHit(h, s, sp, vec3(sp.diffW)), frameLights(),
                               NEE_SAMPLES, false, spec, seed);
-    // Demodulated: the composite re-applies albedo, so modAlbedo is vec3(1.0).
-    illum = primaryHitAddTerms(illum, h, s, n, tri.vb.v[tri.i0 + VERT_LIGHT], vec3(1.0), sp, gridPx, spec);
+    illum += fill;
+    primaryHitDeltas(illum, s, vec3(1.0), sp, spec);
 
     if (any(isnan(illum)) || any(isinf(illum))) illum = vec3(0.0);
     imageStore(gillum, ivec2(px), vec4(illum, gridPx ? 1.0 : 0.0));

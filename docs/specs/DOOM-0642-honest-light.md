@@ -35,7 +35,7 @@ list):
 - Rasterised: the `sect` term in `mesh.frag` (the room's light through `horrorSectorShade`,
   times `BASE_SECTOR_DIM`) on surfaces, sprites and the weapon; and `pc.extralight` in
   `mesh.vert`, which lifts the whole view when the player fires.
-- Traced: the ambient term in `primaryHitAddTerms` (`AMBIENT_SECTOR_SCALE`, `AMBIENT_FLOOR`),
+- Traced: the ambient term in `primaryHitFill` (`AMBIENT_SECTOR_SCALE`, `AMBIENT_FLOOR`),
   taken as a max with the baked bounce; and `kPuddleGlow`.
 
 Light that has a source, and its gaps:

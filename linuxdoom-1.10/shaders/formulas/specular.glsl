@@ -18,7 +18,7 @@ const float kSpecRoughMin = 0.35;
 // MatCtrl.flags' liquid bits: RB_FLAG_LIQUID_NUKAGE | RB_FLAG_LIQUID_LAVA (rb_materials.h).
 // A liquid keeps DOOM-0183's sheen instead of this lobe. tests/specular_test.cpp
 // checks the value. Pass MatCtrl.flags, never the per-vertex matFlags, which carries no
-// liquid bit (pathtrace.comp's FogHit note).
+// liquid bit (pathtrace.comp's marchFog note).
 const uint kSpecLiquidFlags = 24u;
 
 // False when the setting is 0 or the material is a liquid. Every caller of specBrdf
@@ -58,7 +58,7 @@ float specExponent(float roughness)
 // radiance and NdotL. n, v and l are unit vectors; v points to the eye, l to the light.
 // roughness is perceptual roughness; alpha = max(roughness, kSpecRoughMin)^2. f0 is
 // specF0's reflectance at normal incidence.
-// Returns 0 when v is zero (the bake) or either direction is below the surface.
+// Returns 0 when v is zero or either direction is below the surface.
 vec3 specBrdf(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0)
 {
     float NdotV = dot(n, v);

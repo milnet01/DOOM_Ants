@@ -244,8 +244,8 @@ highlight — the honest "cheap win":
   is the **flashlight** (always present, reliable in dark goo rooms) plus the
   muzzle flash; a fuller cut sums the sheen over the NEE-sampled lights. Start with
   the dominant light; widen only if it reads sparse.
-- Computed in the mode-4/6 block (where `mc.flags` is in scope), **after**
-  `shadeSurface`, so it does not perturb diffuse GI and stays out of the bake.
+- Computed in the mode-4/6 block (where `mc.flags` is in scope) and added
+  **after** `shadeSurface`, so it does not perturb diffuse GI and stays out of the bake.
 - **Tightness/strength are compile-time `const`s** (`kWetSheenPower` high = a small
   sharp glint; `kWetSheenStrength` its brightness). Must respect the PBR-Neutral
   tonemap headroom so a glint reads bright without blowing to a white disc (Q7).
