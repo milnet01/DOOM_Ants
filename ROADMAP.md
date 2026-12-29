@@ -15588,7 +15588,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Source: code review since 2026-12-17, run 2026-12-23.
   Priority: 3.
 
-- 📋 [DOOM-0845] **Keep the fog light updating when frames are slow and a plane keeps moving.**
+- ✅ [DOOM-0845] **Keep the fog light updating when frames are slow and a plane keeps moving.**
   RecordSeepRefresh (r_vulkan.cpp) calls a plane settled after 0.15 s still.
   When each frame takes longer than that while a plane moves, the settle
   path fires every frame; the next frame drops the bake it began, so no
@@ -15598,6 +15598,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   a crusher at a slow frame rate.
   2026-12-24: Merged to master. The run with a crusher at a slow frame
   rate is still owed.
+  2026-12-29: the owed run is done. An E1M1 copy whose sector 24 is a
+  crusher that never stops, Ultra traced, fog 2. At full speed the fog
+  light is baked again about every 4 s; with the game stopped for 0.35 s
+  in every 0.39 s it still was, and the count of lit cells follows the
+  crusher (451 and 458). Kit: Scratchpad/DOOM_Ants/d0845/.
   **Layman:** On a very slow computer, the glow in the fog can stop updating while a crusher or lift moves.
   Kind: fix.
   Source: found by batch 44 lane F, 2026-12-24.
@@ -19138,7 +19143,7 @@ defect visible before a player finds it.
   Source: found-2026-11-17-DOOM-0617-B1.
   Lanes: renderer, tests.
 
-- 📋 [DOOM-0624] **The first ab_capture.sh run into a new output folder draws a narrower frame than the runs after it.**
+- ✅ [DOOM-0624] **The first ab_capture.sh run into a new output folder draws a narrower frame than the runs after it.**
   Found 2026-11-17: in three separate output folders the first capture
   was 1423x800 and every later one 1708x800, with the same generated
   config (widescreen 1, fillstretch 0). The engine runs with the output
@@ -19152,6 +19157,10 @@ defect visible before a player finds it.
   is not known; no capture folder kept since shows it.
   2026-12-24: the check is on master. Why that run fell back to Classic
   is still unknown.
+  2026-12-29: closed. ab_capture.sh fails a picture drawn by another
+  renderer than the config asked for (on master since 2026-12-24), so
+  such a run can no longer pass unnoticed. It has not come back since.
+  File a new item if that check ever fires.
   **Layman:** The first test picture in a batch comes out a different width from the rest, so it cannot be compared with them.
   Kind: fix.
   Source: found-2026-11-17-DOOM-0617-B1.
@@ -26198,7 +26207,7 @@ in CLAUDE.md describes.
   Source: DOOM-0610-batch3-2026-11-15.
   Lanes: renderer.
 
-- 📋 [DOOM-0615] **Relief side faces show through the back of a one-sided wall when seen from outside the map.**
+- 🚫 [DOOM-0615] **Relief side faces show through the back of a one-sided wall when seen from outside the map.**
   Found on DOOM-0614: a camera behind E3M1's line 186 sees the side
   faces of its relief, since only the flat faces are culled from behind.
   A player reaches that spot only with the noclip cheat or a capture
@@ -26208,6 +26217,12 @@ in CLAUDE.md describes.
   2026-12-27, considered review: planned. The fault and its fix are both
   known and small, so nothing is left to consider. Low priority: only
   no-clipping shows it.
+  2026-12-29: dropped. Hiding these faces needs each one to carry its
+  wall's direction, and a test of it at every wall triangle a ray or a
+  pixel meets, in the hottest loop of the traced view. Every player
+  would pay for it on every frame, for a fault only the no-clipping
+  cheat shows. Reopen it if such a test becomes free, for example with
+  hardware back-face culling (DOOM-0279's list).
   **Layman:** If you walk through walls with the no-clipping cheat, the new real-depth walls show their groove edges from behind.
   Kind: fix.
   Source: DOOM-0614-2026-11-15.
