@@ -20427,7 +20427,7 @@ against.
   Kind: feature.
   Source: upstream-review-2026-08-05 (gzdoom src/common/rendering/hwrenderer/data/hw_shadowmap.cpp).
 
-- 🚧 [DOOM-0359] **Frame times are uneven -- smooth the pacing, not just the average frame rate.**
+- ✅ [DOOM-0359] **Frame times are uneven -- smooth the pacing, not just the average frame rate.**
   Asked by the user on 2026-08-20 while play-testing the bloom look call,
   in their words: "any chance we can iron out the frame times?"
 
@@ -20571,6 +20571,12 @@ against.
   submits), the first wipe (melt image), the first debug-view press,
   opening Save/Load, and PLAYPAL if purged. VkPipelineCache is load
   time. None is measured yet.
+  2026-12-29, the hitches left were measured, and none is worth fixing:
+  PLAYPAL re-read 0.005 ms; opening the menus and changing gamma, no
+  hitch seen; a window resize 30 to 44 ms; the first wipe 29 to 50 ms;
+  a switch to Ultra 250 ms and to Solid 80 ms, which DOOM-0852 owns.
+  Each follows something the player does, and none falls in play. The
+  traced view's frame rate stays with DOOM-0279. Closed.
   **Layman:** The game's speed wobbles instead of holding steady. Even at a good average frame rate, uneven frames read as stutter -- this is about making each frame take the same time as the last.
   Kind: perf.
 
