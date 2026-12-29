@@ -291,6 +291,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 - **The warning stripes and pole lamp look smooth up close in Ultra** (DOOM-0857)
 
+- **Saving no longer freezes the game** (DOOM-0719)
+  On a hard drive each save stopped the game for about a fifth of a second.
+  It is now written in the background, and "game saved." shows once the file
+  is really on the disk.
+
 - **Ribbed metal supports line up from top to bottom in Ultra** (DOOM-0534, DOOM-0487)
   Their ribs stepped sideways partway up and their rivets were scattered.
 

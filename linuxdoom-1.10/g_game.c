@@ -77,6 +77,7 @@ rcsid[] __attribute__((used)) = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp 
 #include "bot_play.h"
 
 #include "save_signature.h"
+#include "save_writer.h"
 #include "demo_bounds.h"
 #include "weapon_slot.h"
 #include "input_tap.h"
@@ -734,6 +735,22 @@ void G_Ticker (void)
 	if (playeringame[i] && players[i].playerstate == PST_REBORN) 
 	    G_DoReborn (i);
     
+    // DOOM-0719: the save is written on its own thread, so say it is saved
+    // only once it is on disk. Only a level in play shows a message, and a load
+    // or a new level clears it, so the result waits for one.
+    if (gamestate == GS_LEVEL && gameaction == ga_nothing)
+	switch (SaveWriter_Poll ())
+	{
+	  case SAVEWRITE_DONE:
+	    players[consoleplayer].message = GGSAVED;
+	    break;
+	  case SAVEWRITE_FAILED:
+	    players[consoleplayer].message = GGSAVEFAILED;
+	    break;
+	  case SAVEWRITE_NONE:
+	    break;
+	}
+
     // do things to change the game state
     // Each case must change gameaction, or this loop never ends.
     while (gameaction != ga_nothing) 
@@ -1417,6 +1434,7 @@ void G_DoLoadGame (void)
     char	vcheck[VERSIONSIZE];
 
     gameaction = ga_nothing;
+    SaveWriter_Wait ();		// a quickload can follow its quicksave at once
 
     // M_ReadFile quits the game on a file it cannot open, and a quickload can
     // name a slot whose first save failed.
@@ -1626,16 +1644,8 @@ void G_DoSaveGame (void)
     *save_p++ = 0x1d;		// consistancy marker 
 	 
     length = save_p - savebuffer;
-    // DOOM-0399: atomically, so a crash mid-write cannot destroy the save this
-    // one is replacing -- which is the save the player would want back.
-    if (!M_WriteFileAtomic (name, savebuffer, length))
-    {
-	fprintf (stderr, "G_DoSaveGame: could not write %s\n", name);
-	players[consoleplayer].message = GGSAVEFAILED;
-    }
-    else
-	players[consoleplayer].message = GGSAVED;
-    free (savebuffer);
+    // The writer frees the buffer; G_Ticker shows how the write went.
+    SaveWriter_Start (name, savebuffer, length);
     savebuffer = NULL;
     gameaction = ga_nothing;
     savedescription[0] = 0;		 

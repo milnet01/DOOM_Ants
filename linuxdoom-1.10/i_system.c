@@ -41,6 +41,7 @@ rcsid[] __attribute__((used)) = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp 
 
 #include "d_net.h"
 #include "g_game.h"
+#include "save_writer.h"
 
 #ifdef __GNUG__
 #pragma implementation "i_system.h"
@@ -205,6 +206,7 @@ void I_Init (void)
 // grabs them).
 void I_QuitTeardown (void)
 {
+    SaveWriter_Wait ();		// DOOM-0719: finish a save still being written
     D_LedgerFinish ();		// DOOM-0502: a quit ends the run with its close line
     D_QuitNetGame ();
     I_ShutdownSound();

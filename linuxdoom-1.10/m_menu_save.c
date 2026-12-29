@@ -41,6 +41,7 @@
 #include "m_menu.h"
 #include "m_menu_local.h"
 #include "save_entry.h"
+#include "save_writer.h"
 
 #define SAVESTRINGSIZE 	24
 
@@ -124,6 +125,7 @@ void M_ReadSaveStrings(void)
     int             i;
     char    name[256];
 	
+    SaveWriter_Wait ();		// or the slot being saved could show its old name
     for (i = 0;i < load_end;i++)
     {
 	G_SaveGameName (name, sizeof(name), '0' + i);

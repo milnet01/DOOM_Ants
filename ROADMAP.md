@@ -21473,7 +21473,7 @@ against.
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0680).
 
-- 📋 [DOOM-0719] **Saving a game stalls the game for the length of a disk flush; write the save on its own thread.**
+- ✅ [DOOM-0719] **Saving a game stalls the game for the length of a disk flush; write the save on its own thread.**
   Queued from DOOM-0681 (full-review batch 18, perf 51), 2026-12-07.
   M_WriteFileAtomic (m_misc.c) writes the temp file, fsyncs it and
   renames it on the game thread. Measured 2026-12-07 (200 KB, write +
@@ -21488,6 +21488,10 @@ against.
   M_WriteFileAtomic calls M_SyncFd on the game thread); kept here, not
   fixed in batch 17 (DOOM-0771) because the writer thread is a design
   change.
+  2026-12-29: the save is written on its own thread (save_writer.c).
+  Quit, crash, quickload and level exit right after a save were each run
+  in the engine and the file was whole. A save that fails while quitting
+  is told on stderr only. The Windows build compiles; it was not run.
   **Layman:** Saving on a hard drive freezes the game for about a fifth of a second; the save could be written in the background instead.
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0681).

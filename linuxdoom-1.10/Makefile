@@ -150,6 +150,7 @@ OBJS=				\
 		$(O)/d_net.o			\
 		$(O)/d_items.o		\
 		$(O)/g_game.o			\
+		$(O)/save_writer.o		\
 		$(O)/g_devtools.o		\
 		$(O)/controls.o		\
 		$(O)/weapon_wheel.o		\
