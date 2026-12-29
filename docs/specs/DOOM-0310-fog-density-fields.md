@@ -45,6 +45,7 @@ L4 from.**
 
 | Loop | Tally | Outcome |
 |---|---|---|
+| **impl-5** (2026-12-29) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0509: `mediumTint` is the level's sky tint, not `kHellTint`, which is gone; Q20 closed. |
 | **impl-4** (2026-12-25) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0321: the sky closed form takes `mediumTint` through `fogMediumTint()`, which closes Q32. |
 | **impl-3** (2026-12-21) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0773 to the as-built L4: the goo profile keys on `FogHit.ctrlFlags`, not `matFlags`; goo no longer tints (DOOM-0330), so `mediumTint` is `kHellTint` or 1 where it was `kGooTint · kHellTint` for goo on hell; §5 brought to `pt_common.glsl`. |
 | **impl-2** (2026-11-02) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0536: a cell's distance runs to the nearest point on an opening, roofed air takes `kSunSpill`, and `kSkyShaftStrength` went 0.85 to 0.55. |
@@ -246,8 +247,8 @@ got wrong:
    goo takes the compile-time `const` **`kAreaDensity`** while hell takes
    the per-level runtime value on **`misc6.w`**, and a goo room *on* a hell level must get
    both. `areaMult` is the per-profile weight and `mediumTint` the medium's scattering
-   colour; **profile *selection* — which room is goo, which level is hell, and both
-   per-profile values of `areaMult` and `mediumTint` — is DOOM-0011 §4.5's, not this part's.** This part owns
+   colour; **profile *selection* — which room is goo, which level is hell, and the
+   values of `areaMult` and `mediumTint` — is DOOM-0011 §4.5's, not this part's.** This part owns
    only where the resulting density attaches.
 4. **`wisp` and the dial multiply the whole medium**, so goo and hell billow too and the
    dial thins everything uniformly.
@@ -849,8 +850,8 @@ block.
 **Colour, and how a near-white base coexists with coloured fog.** `kFogColor` ships at
 **`(0.55, 0.56, 0.56)`** in linear radiance — brighter *and* colourless, so distance reads
 as *pale* rather than merely dim. It replaced the cool blue `SKY_COLOR` at every fog
-in-scatter site. It is **not** a global override; it is the **clear profile's** base tone,
-and L4's profiles still multiply it:
+in-scatter site. It is the base tone on every level, and the level's sky tint
+multiplies it:
 
 ```
 fog colour = sky term:   kFogColor × mediumTint      (L4)
@@ -875,15 +876,16 @@ otherwise have to guess: the tint applies **before** `kSkyShaftStrength`, so bri
 hue stay independently tunable; and because it covers both shares, a shadowed hell interior
 tints the same as a sunlit one, which is what a coloured medium does.
 
-Consequently: earth-side
-maps sit in the clear profile and read SH2 near-white (the default and the majority of
-play); hell levels take `kHellTint` for the same wisps lit red/ember; goo rooms add
+Consequently: maps under
+a grey sky read SH2 near-white (the default and the majority of
+play); levels under a red or orange sky take that colour for the same wisps (`mediumTint`,
+DOOM-0011 §4.5); goo rooms add
 density but no tint, since a tint keyed on the primary hit turned a pool's whole march
 green; and emitter-lit fog is already coloured by construction, giving a warm core
 against a near-white surround — exactly the SH2 street-lamp look.
 
 **A goo room ON a hell level takes both profiles.** The **densities add** (that is why
-§4.1's profile term is a *sum*), and `mediumTint` is `kHellTint`, since goo adds no tint.
+§4.1's profile term is a *sum*), and `mediumTint` stays the level's sky tint, since goo adds none.
 
 **The sky backdrop takes the tint too.** Sky pixels never march, so without it a hell level
 puts red fog on every wall and grey fog on the sky above. `fogMediumTint()`
@@ -937,8 +939,8 @@ wisps present (Q17).
 | `kWispVel1` / `kWispVel2` | `15·(8,3,1)` / `−kWispVel1` | ‖v‖ ≈ 129 u/s; zero net wind |
 | `kWispOffset2` | (17.3, 5.1, 23.7) | decorrelates the octaves at the origin |
 | `kWispSquashZ` / `kWispTexels` | 2.5 / 64.0 | wide-and-shallow banks; volume edge |
-| `kGooTint` / `kHellTint` | (0.35,0.85,0.30) / (0.90,0.35,0.30) | `kHellTint` is a hell level's `mediumTint`; `kGooTint` is declared and unread (§4.6) |
-| `kAreaDensity` | 0.0020 (first guess) | goo's profile density. Hell's equivalent is runtime, on `misc6.w`. Per-profile `areaMult` and `mediumTint` values are DOOM-0011 §4.5's |
+| `kGooTint` | (0.35,0.85,0.30) | declared and unread (§4.6) |
+| `kAreaDensity` | 0.0020 (first guess) | goo's profile density. Hell's equivalent is runtime, on `misc6.w`. The `areaMult` and `mediumTint` values are DOOM-0011 §4.5's |
 | `RB_SEEP_CELL0` / `RB_SEEP_MAXDIM` | 64.0f / 256 | `r_mesh.c`; the cell **doubles** until it fits |
 | `RB_SEEP_FALLOFF` / `RB_SEEP_DMAX` | 384.0f / `8×` that | `r_mesh.h`; mirrors of the GLSL pair |
 
@@ -946,7 +948,7 @@ wisps present (Q17).
 **omission** more often than by a bad entry:*
 
 ```
-rg -no '^\s*(const\s+\S+|#define)\s+(kFog\w*|kWisp\w*|kSeep\w*|kFloorFog\w*|kIndoorFog\w*|kIndoorSky\w*|kSky\w*|kTorch\w*|kEyeAbove\w*|kGooTint|kHellTint|kAreaDensity|dMax|RB_SEEP\w*)' linuxdoom-1.10/ \
+rg -no '^\s*(const\s+\S+|#define)\s+(kFog\w*|kWisp\w*|kSeep\w*|kFloorFog\w*|kIndoorFog\w*|kIndoorSky\w*|kSky\w*|kTorch\w*|kEyeAbove\w*|kGooTint|kAreaDensity|dMax|RB_SEEP\w*)' linuxdoom-1.10/ \
   | sed 's/.*[[:space:]]//' | sort -u
 ```
 
@@ -1072,10 +1074,8 @@ owes its look judgement (Q7/Q20), as does DOOM-0300's drift speed (Q31).
   view** *and* `misc6.w = 0`, the frame is byte-identical to today. **Not "`misc6.w = 0`"
   alone** — goo's density is the compile-time `kAreaDensity`, not that lane, so a nukage
   room gains its addend regardless of what `misc6.w` holds. A check written the shorter way
-  fails on the correct build. **A third condition comes with the colour half:** the clear
-  profile's `mediumTint` must be exactly `vec3(1.0)`, because L4 multiplies it into every
-  sky in-scatter site — DOOM-0011 §4.5 only calls clear's tint "neutral" and never pins it
-  numerically, and any other value breaks this row on a correct build;
+  fails on the correct build. **A third condition comes with the colour half:** the
+  level's sky must be grey, since any other sky tints the fog (DOOM-0011 §4.5);
 - **≤ 0.1 ms** added to the fog's 0.83 ms (§6).
 
 ## 8. Invariants
@@ -1195,7 +1195,7 @@ owes its look judgement (Q7/Q20), as does DOOM-0300's drift speed (Q31).
 | **Q16** | Is `kSeepMax` too low against the shipped indoor pool? | **closed** by DOOM-0281 — 0.5 → 0.9, falloff 192 → 384 |
 | **Q17** | Judge `kFogPoolHeight` *with* the wisps present, not before | open, a look tune |
 | **Q19** | `d` is grid-quantised and height-invariant, not a geodesic | accepted |
-| **Q20** | `kHellTint`/`kGooTint` were picked against a **blue-grey** base and must be re-judged against the near-white one | **open — L4's first tuning task** |
+| **Q20** | Hell's tint was picked against a **blue-grey** base | **closed by DOOM-0509** — the tint comes from the level's sky (DOOM-0011 §4.5) |
 | **Q21** | Does the noise volume tile visibly? | **closed on both axes** — the *field* is `A + kWispWeight2·B`, so it repeats only at the two octaves' common period, `lcm(12288, 4915.2)` = **24576 u** horizontally and 24576/2.5 = **9830 u** vertically. Both exceed `kFogMaxDist` = 2048 by an order of magnitude, so no sight line can span one. The per-octave 4915/1966 figures in §4.6 are the deliberately conservative single-octave bound |
 | **Q24** | Does a `kFogBaseDensity` raise cost the mountains? | **closed** — yes, and the raise was reverted; §6 records the coupling for any future move |
 | **Q24a** | `kFogSkyDist` as the layer's finite horizontal extent | closed, shipped |

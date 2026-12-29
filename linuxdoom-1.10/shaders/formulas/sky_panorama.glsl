@@ -6,7 +6,9 @@
 #ifndef SKY_PANORAMA_GLSL
 #define SKY_PANORAMA_GLSL
 
-const vec3 SKY_FOG_COL = vec3(0.5);   // the below-horizon haze's neutral tone (DOOM-0143)
+// The below-horizon haze's colour (DOOM-0143): mid grey in the level's sky tint (DOOM-0509).
+// The haze mixes display-encoded colours, so the linear tint is encoded here, near enough.
+vec3 skyMistColor(vec3 tint) { return 0.5 * sqrt(tint); }
 
 // The panorama's texel column for a pixel at ndcX (-1 left .. +1 right) looking along yaw
 // (radians), on a sky texture of size sz. The column REPEAT-wraps for the 360 degrees.

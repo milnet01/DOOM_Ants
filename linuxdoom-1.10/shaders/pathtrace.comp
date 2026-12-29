@@ -69,6 +69,7 @@ layout(set = 0, binding = 5) uniform SeepXform {
     vec2 invCell;   // 1 / cell size (world units -> cells)
     vec2 dims;      // cell counts, as float, for the UV divide
     uvec2 neeAddr;  // DOOM-0653: the traced view's NEE cell lists (NeeLists); 0 = none
+    vec4 skyTint;   // DOOM-0509: rgb = the colour the level's sky gives its air (sky_tint.h)
 } seep;
 // DOOM-0651: per seep cell, how much outdoor air it can see (sky_vis.h), on the same
 // grid and sampled through the same transform. R16F: the seep image's channels are full.
@@ -720,11 +721,11 @@ vec3 wetSheen(vec3 hitP, vec3 n) {
 // camDir. Returns DISPLAY-encoded (palette) colour, fullbright: the sky is a backdrop,
 // not a lit surface, so the mode-4 path and the composite output it WITHOUT tonemap,
 // matching the Solid/raster sky exactly. pc.misc4.w is the sky wall-texture bindless
-// id (0xFFFFFFFF when the level has no sky -> fall back to the flat SKY_COLOR fill).
+// id (0xFFFFFFFF when the level has no sky -> fall back to the flat skyFill).
 #include "formulas/sky_panorama.glsl"
 vec3 skyPanorama(uvec2 px, uint w, uint h)
 {
-    if (pc.misc4.w == 0xFFFFFFFFu) return SKY_COLOR;
+    if (pc.misc4.w == 0xFFFFFFFFu) return skyFill(seep.skyTint.rgb);
     uint  id   = pc.misc4.w;
     vec2  sz   = vec2(textureSize(materialTex[nonuniformEXT(id)], 0));
     float yaw  = atan(pc.camDir.y, pc.camDir.x);       // view yaw (x east, y north)
@@ -744,7 +745,7 @@ vec3 skyPanorama(uvec2 px, uint w, uint h)
     // at the horizon, which hides that seam far better than a grey mix ever did.
     // Fog OFF is untouched, so DOOM-0143's protection is intact there (INV-8).
     if (pc.misc6.z != 0u) fog = 0.0;
-    return mix(skyCol, SKY_FOG_COL, fog);
+    return mix(skyCol, skyMistColor(seep.skyTint.rgb), fog);
 }
 
 // DOOM-0011 L1c (spec §4.3b): two octaves of drifting 3-D value noise, mean 1.
@@ -965,15 +966,15 @@ float skyFogTransmittance(vec3 eye, vec3 dir)
     return exp(-skyFogOpticalDepth(eye, dir, strength));
 }
 
-// The colour the medium gives sky light: red on a hell level (misc6.w is the hell haze,
-// exactly 0 elsewhere), and exactly 1 on the rest. The walls' march and the sky behind them
-// share it, or the fog changes colour at the skyline (DOOM-0321).
+// The colour the medium gives sky light: the level's sky tint (DOOM-0509), so fog under a
+// red sky is red and under a grey one white. The walls' march and the sky behind them share
+// it, or the fog changes colour at the skyline (DOOM-0321).
 vec3 fogMediumTint()
 {
-    return uintBitsToFloat(pc.misc6.w) > 0.0 ? kHellTint : vec3(1.0);
+    return seep.skyTint.rgb;
 }
 
-// Linear radiance the sky's fog adds, from that transmittance. It takes the hell tint but
+// Linear radiance the sky's fog adds, from that transmittance. It takes the sky tint but
 // not the hell haze's density, which would bury the sky.
 vec3 skyFogInscatter(vec3 dir, float trans)
 {
@@ -1005,8 +1006,8 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags)
     // "density cannot depend on what the ray hits" (§4.1), so the room reads goo-foggy when
     // you look at or across the goo. hell is a per-level frame constant, computed CPU-side
     // (r_backend.c) into misc6.w. Both are settled before the march: neither varies along it.
-    // Densities add, but only hell tints (kHellTint): a goo room on a hell level takes both
-    // densities and that colour.
+    // Densities add, but neither profile tints: a goo room on a hell level takes both
+    // densities and the level's sky tint.
     float haze       = uintBitsToFloat(pc.misc6.w);   // hell profile; exactly 0 elsewhere
     vec3  mediumTint = fogMediumTint();
     float areaMult   = 0.0;                            // clear = 0, goo = 1.0 (spec §4.5)

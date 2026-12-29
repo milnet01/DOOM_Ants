@@ -201,14 +201,15 @@ In the ray-traced view, make light **visible in the air**:
   for where fog is thick vs thin.
 - **The default look is Silent Hill 2 (§4.3b)** — **near-white, colourless**, filled
   with slowly drifting **billows of varying thickness**. Not a cool-blue distance haze.
-- **Coloured fog by area (§4.5)** — that near-white base is the *clear* profile; **thick
-  low fog** in nukage/goo rooms; **thin red-tinted haze** across hell levels.
+- **Coloured fog by area (§4.5)** — the fog takes the colour of the level's
+  sky, near-white under a grey one; **thick low fog** in nukage/goo rooms; a **thin extra
+  haze** across hell levels, red like their skies.
 - **Pooling (§4.3)** — fog is denser near the floor, so it settles into a layer
   rather than filling rooms uniformly. Kept **gentle**, since the SH2 look is vertically
   uniform (Q17).
 - **Colour is the effect** — the in-scattered light is tinted by both the light
-  making it (warm torch, sky-toned sky) and the medium it is in (ember/red in hell;
-  goo adds density and no tint).
+  making it (warm torch, sky-toned sky) and the medium it is in (the level's
+  sky tint; goo adds density and no tint).
 
 Cheap and smooth, subtle by default, tuned on hardware.
 
@@ -488,7 +489,7 @@ is now a contract on L4 rather than an accident of it being unbuilt.** A torch k
 emitter's own `Le`, so a flame still reads warm through green air; the room's colour comes
 from the sky-lit fog around it, not from the flame.
 **`mediumTint` therefore applies to the SKY term only**, as `marchFog` (`pathtrace.comp`)
-does. Only the hell profile tints; `kGooTint` is declared and unread (DOOM-0330).
+does. The tint is the level's sky tint (§4.5); `kGooTint` is declared and unread (DOOM-0330).
 
 Two amendments below modify this, and neither changes the scheme above: DOOM-0295
 integrates the term at **a quarter of the march's rate**, and DOOM-0296 **re-bakes the grid when a
@@ -1140,7 +1141,7 @@ hitch on a keypress instead of on a door.
 
 ### 4.5 Area profiles — clear / goo / hell
 
-Three profiles select a density multiplier `areaMult` + a `mediumTint`. The profile
+Three profiles select a density multiplier `areaMult`. The profile
 density enters **DOOM-0310 §4.1's `σ`** (the single authoritative form) as the sum term
 `Σ areaDensity(profile) · areaMult(profile)`, where `areaDensity` is **`kAreaDensity`**
 for goo — a compile-time `const`, start `0.0020`, §5 — setting how thick a *fully*
@@ -1149,32 +1150,40 @@ is a **runtime** value on `misc6.w`, not `kAreaDensity`, because it varies per l
 
 | Profile | `areaMult` | `mediumTint` | Source of the density |
 |---|---|---|---|
-| Clear (default) | `0` | neutral | none — its *profile* contribution is exactly zero, so clear air is whatever DOOM-0310 §4.1's σ yields with the profile sum empty. **Do not restate σ's factors here** |
-| Goo / nukage | `1.0` | neutral | `kAreaDensity` (`const`) |
-| Hell | `1.0` | `kHellTint` | `misc6.w` (per-level, §5) |
+| Clear (default) | `0` | the sky's | none — its *profile* contribution is exactly zero, so clear air is whatever DOOM-0310 §4.1's σ yields with the profile sum empty. **Do not restate σ's factors here** |
+| Goo / nukage | `1.0` | the sky's | `kAreaDensity` (`const`) |
+| Hell | `1.0` | the sky's | `misc6.w` (per-level, §5) |
 
-All three numbers are first guesses, tuned at L4 (Q7/Q20).
+The densities are first guesses, tuned at L4 (Q7).
+
+**`mediumTint` belongs to the level, not to a profile (DOOM-0509).** It is the level's sky
+tint: the average colour of the sky art above the horizon, worked out once at level load by
+`RB_SkyTint` (`sky_tint.h`) and carried on `SeepXform.skyTint`. Its largest channel is 1, so
+a tint never brightens the fog. A grey sky gives white; id's red skies give red. The same tint
+colours the baked sky fill (`skyFill`, `pt_common.glsl`), at one luminance for every sky,
+and the mist below the horizon (`skyMistColor`, `sky_panorama.glsl`) in both views.
+*Test:* `tests/sky_tint_test.cpp`.
 
 
-- **Clear (default).** Base density only; neutral tint. Subtle shafts, no colour.
+- **Clear (default).** Base density only. Subtle shafts, in the sky's colour.
 - **Goo / toxic.** Where the **primary hit is flagged liquid nukage**
   (`RB_FLAG_LIQUID_NUKAGE = 8u`, `rb_materials.h:17`, set on the flat at
   `r_vulkan.cpp` `FlagLiquidFlats`), thicken density and add no
-  tint: a tint keyed on the primary hit turned a pool's whole march green.
+  tint of its own: a tint keyed on the primary hit turned a pool's whole march green.
   This is **primary-hit-keyed**: the room reads goo-foggy when you are looking at/across the goo. It does **not** know about goo behind you or
   around a corner (no per-sector volume in v1) — an accepted approximation (Q3);
   the honest alternative (a per-sector fog buffer) is deferred.
-- **Hell.** A per-**level** flag: a **thin global haze** everywhere with
-  `mediumTint = kHellTint` (faint red). Detected CPU-side and crossed to the shader
+- **Hell.** A per-**level** flag: a **thin global haze** everywhere, in
+  the level's sky tint. Detected CPU-side and crossed to the shader
   via a **new `rb_view_t` field** (§5) → the `misc6.w` lane. **v1 default rule
   (concrete, so L4 is testable):** a level is "hell" when the DOOM-1 episode is
   Inferno (`gamemode` registered/retail **and** `gameepisode >= 3`), **or** the
   DOOM-II map is in the hell run (`gamemode` commercial **and** `gamemap >= 20`),
   **or** the level uses a fire/hell sky. So L4 is checkable — E3M1 shows haze, E1M1
-  does not. Exact thresholds, density, and `kHellTint` are tuned on hardware (Q7).
+  does not. Exact thresholds and density are tuned on hardware (Q7).
 
 Profiles compose: a goo room *on* a hell level gets both (thicker pool + red haze). **Densities
-add** (DOOM-0310 §4.1's `Σ` term), and that room's `mediumTint` is `kHellTint`, since goo adds no
+add** (DOOM-0310 §4.1's `Σ` term), and that room keeps the level's sky tint, since goo adds no
 tint. It applies to the **sky** `Ls` contribution only (colour = light × medium); the torch term is
 untinted by decision (§4.4(b), 2026-08-03).
 
@@ -1182,10 +1191,10 @@ untinted by decision (§4.4(b), 2026-08-03).
 colours but only where it makes sense. Like in Hell for example."* That is what this
 section already specifies; the reconciliation with §4.3b's near-white base is set out
 once, at the end of §4.3b — **not restated here**. Two consequences bind **L4**:
-colour is applied **by profile and withheld elsewhere** (blanket-tinting every level is
-the failure mode), and the profile densities reach roofed rooms because §4.3a's
+colour comes **from the level's own sky** (one tint on every level is the failure mode; a
+grey sky must stay white), and the profile densities reach roofed rooms because §4.3a's
 `skyExposure` gates only the **sky-sourced** haze, never `areaMult` — without that, hell
-interiors would have no fog to tint and goo interiors none at all. Tint re-tuning is Q20's.
+interiors would have no fog to tint and goo interiors none at all.
 
 ### 4.6 Half-res, denoise, composite
 
@@ -1352,7 +1361,7 @@ colour-frozen.
     distance" — §4.6a), `kFogPoolHeight` = 112 (**outdoor** e-fold height),
     **`kFogIndoorPool` = 18** (roofed air keeps the shallower bank),
     `kFogAnisotropy` = 0.40, `kGooTint` = `(0.35, 0.85, 0.30)`,
-    `kHellTint` = `(0.90, 0.35, 0.30)`, `kIndoorFogScale` = 0.05, the per-source
+    `kIndoorFogScale` = 0.05, the per-source
     strengths (**shipped 2026-08-02: `kSkyShaftStrength` = 0.85, `kTorchShaftStrength`
     = 0.047 — both were first guessed at 1.0 and this list said so until corrected**),
     **`kAreaDensity` = 0.0020** (§4.5's profile density), **`kFogFloorFallback`**
@@ -1371,7 +1380,7 @@ colour-frozen.
     `kFogMaxDist`, **`kFogSkyDist`**, `kFogBaseDensity`, `kSunDir`, `kSkyShaftStrength`,
     `kTorchShaftStrength` (= 0.047),
     `kIndoorFogScale`, `kFogPoolHeight`, **`kFogIndoorPool`**,
-    `kEyeAboveFloor`, `kFogAnisotropy`, `kGooTint`, `kHellTint`, **`kFogLightsPerCell`**
+    `kEyeAboveFloor`, `kFogAnisotropy`, `kGooTint`, **`kFogLightsPerCell`**
     (= 2 — L3's per-cell light budget, and the constant that bounds its per-sample cost),
     **`kIndoorSkyLight`** (= 0.45). `kAreaDensity` shipped with L4.
     **The 2026-07-25 constants belong to the same inventory:**
@@ -1968,7 +1977,7 @@ pass/fail rather than a go/no-go between variants.
 | **L2b** *(shipped)* | **The sun-clearance field** (§4.4's 2026-07-30 amendment, DOOM-0289): delete L2's per-sample sun ray; widen the seep field `RG16F → RGBA16F` with the `zLo`/`zHi` interval; build it in `RB_BuildSeepField`; widen and split DOOM-0281's re-flood (and fix its upload gate). **A pure perf change with a look-identity requirement** — it is not a new layer. | The shafts are **where they were before** (the field and the beam must agree about `kSunDir`); the doorway beam still reads; a building in the open still shadows the air beside it; **the sun ray's 13.6 ms is gone** and the whole fog is back inside the ≤ 15 % gate; a door opening updates its shaft in the same frame, and **a lift moving between two open heights updates it too** (the clearance is height-keyed, so DOOM-0281's flip detector alone is not enough); `-rtverify` green | **yes** — the regression it exists to fix |
 | **L3** *(shipped)* | **Height pooling + torch shafts:** height-based density (per-sample floor reference — `pc.fogFloorZ` outdoors, the camera's floor indoors, **never** `hitP.z`; §4.3 / Q3); a per-cell torch list baked onto the seep grid at level load (≤ `kFogLightsPerCell` lights, ranked by unoccluded contribution and sight-tested), read by one indexed lookup per march sample — **no runtime emitter scan** (§4.4(b)). | Fog settles low into a floor layer; a torch in a dark room glows its surrounding air; dynamic/muzzle/flashlight do **not** scatter | no |
 | **L3b** *(shipped)* | **Re-bake the fog-light grid when the map moves** (§4.4's 2026-08-02 amendment, DOOM-0296, INV-14): arm on `RB_UPD_MOVED` beside `g.clearanceDirty`; fire from inside `RecordSeepRefresh`, **after its clearance block and before the `!needUpload` early-out** (a settle frame early-outs, so a block at the end never runs), once planes have been still for `kFogLightSettle` — or after `kFogLightMaxWait` for a mover that never settles, which bakes without clearing the arm; bake through `StartFogLightBake`, which spreads the rows over frames (§4.4). **A defect fix, not a new layer** — no constant of the look moves. | Open a door onto a torch-lit room and the fog behind it picks up the torch **within ~`kFogLightSettle` (0.15 s) of the door finishing, at traced-frame granularity**, not on reload; shut it and the glow goes; a **second** L3 line prints with `lit` risen and returning (the load-time line always prints, so the second one is the signal). A **lift** between two already-open heights must also produce a second line — **its existence is the check, not the direction of any count** — which is the only fixture that catches a trigger keyed to the opening flip. On a **crusher** map the cap path fires every `kFogLightMaxWait`: judge whether the repeating fog snap reads acceptably, and if not suppress re-bakes while a cap-path mover runs rather than shortening the cap. **Exactly one** second line per door — a build that arms but never waits prints of order eighty. A **perpetual platform** settles twice per cycle and so bakes twice per cycle indefinitely without ever touching the cap: judge that snap too, it is the commoner mover. A still map prints **no second** line and is unchanged under `-shotcompare` (an **MAE ≤ 3.0** gate at 640 px, not bit-identity) | no — **4.1 ms (E1M1) / 2.9 ms (MAP01) bake+upload per settled move**, measured, against a ≤ 6 ms gate (§4.4) |
-| **L4** *(shipped)* | **Area profiles + colour:** goo density via the primary-hit `RB_FLAG_LIQUID_NUKAGE`; hell haze via the new `rb_view_t` field → `misc6.w`; `mediumTint` colouring (light×medium) on the **sky term only**. | Goo rooms fill with thicker, low-pooling fog; hell levels gain a faint red haze; a torch shaft stays **warm** in goo (untinted — §4.4(b)); clear levels stay neutral | no |
+| **L4** *(shipped)* | **Area profiles + colour:** goo density via the primary-hit `RB_FLAG_LIQUID_NUKAGE`; hell haze via the new `rb_view_t` field → `misc6.w`; `mediumTint` colouring (light×medium) on the **sky term only**. | Goo rooms fill with thicker, low-pooling fog; hell levels gain a faint red haze; a torch shaft stays **warm** in goo (untinted — §4.4(b)); levels under a grey sky stay neutral | no |
 | **L5** | **Denoise/quality pass:** dither tuning; escalate upsample→a-trous if it crawls (§4.6 Q6); phase/anisotropy tune. **May be largely dissolved** if L1c promotes mode-6 fog to full-res (§6 item 2) — with no upsample there is no upsample to harden; the dither/phase tuning still applies. | Fog is smooth, not grainy or crawling, in a slow pan; shafts hold their shape | no |
 | **L6** | **Menu + profiler + perf** (the dial, `rt_fog` config row and `;` key already shipped, `f8c6b1f` — §5): both menu rows, the fog-pass profiler wiring (**`queryCount` 8 → 9**, fog on slot 8, and widen both resets + the readback — the pool is full, §6), the DOOM-0208 canonical-config pin (§8 INV-8), and the perf pass. | Toggle/strength flip cleanly through all four states off→low→med→high (matching `fogNames[4]`, §5); adds **≤ 15 % present-total** vs off (§6, raised from ≤ 5 % by the 2026-07-25 amendment); `-rtverify` **green**; if fog ships on-by-default (Q10) the `-shotcompare` golden is re-blessed with subtle fog, else fog-off stays byte-identical (INV-8); Classic + the raster path unmoved (INV-7) — the 60 FPS floor no longer binds RT-engaged scenes (§6, 2026-07-25) | **yes** |
 
@@ -2312,8 +2321,8 @@ reasoning stays there.
   bilateral;
   escalate if the fog crawls (L5).
 - **Q7 (hell-haze tuning):** the v1 hell rule (§4.5: Inferno E≥3 / DOOM-II map≥20 /
-  fire-sky) is a concrete default so L4 is testable; the exact map thresholds, haze
-  density, and `kHellTint` are tuned on hardware at L4.
+  fire-sky) is a concrete default so L4 is testable; the exact map thresholds and haze
+  density are tuned on hardware at L4.
 - **Q8 (tonemap headroom):** bright sky shafts must read strong without clipping to
   a flat white slab under the PBR-Neutral tonemap — verify at L2/L5 (same caution as
   DOOM-0183 Q7).
@@ -2376,10 +2385,8 @@ reasoning stays there.
   and keep the texture tiny, but a doorway is often only ~64–128 units wide, so a coarse
   cell may smear the opening's edge. Finer cells cost load time + memory. Judge at
   **L1d**; bilinear filtering may make 64 sufficient.
-- **Q20 (tints against a near-white base, 2026-07-25):** `kHellTint` / `kGooTint` were
-  picked against a cool blue-grey fog (§4.5). Against §4.3b's near-white base they will
-  read differently — likely washed-out. Re-tune at **L4**, after L1c ships, per the
-  user's "colour only where it makes sense" steer.
+- **Q20 (tints against a near-white base, 2026-07-25):** answered by DOOM-0509. The hell tint
+  is no longer a picked constant: it comes from the level's sky (§4.5). `kGooTint` is unread.
 - **Q21 (wisp scale + tiling, 2026-07-25):** `kWispFreq1 = 1/512` (one noise **texel** ≈ 512 DOOM units — the
   billow feature scale; the *binding* tiling period is octave 2's 13107 units, §4.3b) is a first guess at "billows read at room scale". Too large and the fog looks
   uniform again; too small and it reads as fog-coloured static. With a `64³` volume on

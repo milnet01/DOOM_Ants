@@ -318,7 +318,7 @@ void shadeSky()
     float idx   = texture(materialTex[nonuniformEXT(id)], uv).r * 255.0;
     vec3  skyCol = texture(paletteTex, vec2((idx + 0.5) / 256.0, 0.5)).rgb;
     float fog   = skyHorizonHaze(vScreenUV.y);
-    vec3 skyOut = mix(skyCol, SKY_FOG_COL, fog);
+    vec3 skyOut = mix(skyCol, skyMistColor(unpackUnorm4x8(pc.skyTint).rgb), fog);
 #ifdef SINGLE_TARGET
     outColor    = vec4(skyOut, 1.0);
 #else

@@ -8,6 +8,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Fog and outdoor light take the colour of the sky** (DOOM-0509)
+  Under a red hell sky the fog and the ground are red, and the first DOOM II
+  levels have a warm dusk haze. Grey skies keep the white fog. The coloured
+  light shows in both views, on a graphics card that can ray trace. The fog
+  shows only with ray tracing on.
+
 - **Ultra's second level has no plain surfaces left** (DOOM-0856)
   E1M2's pipe walls, slime racks, warning signs, drains, switches, light
   strips, steps, consoles and floors now match the worn metal of the first

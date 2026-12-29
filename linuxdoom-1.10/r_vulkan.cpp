@@ -1572,7 +1572,8 @@ struct BakePush {
     uint64_t rejectAddr;    // present only to match the shared shadeSurface signature.
     float    spotLo[4];     // DOOM-0658: the sky spot's box, xyz; w = its gain (1 = none)
     float    spotHi[4];
-    uint32_t misc2[4];      // DOOM-0642 B3: x = omniStart, where the light Things begin
+    uint32_t misc2[4];      // DOOM-0642 B3: x = omniStart, where the light Things begin;
+                            // yzw = the level's sky tint as floats (DOOM-0509)
 };
 static_assert(sizeof(BakePush) == 128, "bake push-constant layout must match the shader");
 
@@ -4417,6 +4418,9 @@ static void RecreateSeepImages()
     }
 }
 
+// SeepXform (pathtrace.comp): three vec2s, a uvec2 and a vec4.
+static const VkDeviceSize kSeepXformBytes = 12 * sizeof(float);
+
 // Point set 0's bindings 4, 5 and 7 at the seep image, its transform and the sky-visibility
 // image. No-op until the set exists.
 static void PointSeepDescriptors()
@@ -4431,7 +4435,7 @@ static void PointSeepDescriptors()
     VkDescriptorBufferInfo bufInfo = {};
     bufInfo.buffer = g.seepUbo;
     bufInfo.offset = 0;
-    bufInfo.range  = 8 * sizeof(float);
+    bufInfo.range  = kSeepXformBytes;
 
     VkDescriptorImageInfo visInfo = imgInfo;
     visInfo.imageView = g.skyVisView;
@@ -4456,6 +4460,14 @@ static void PointSeepDescriptors()
     writes[2].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     writes[2].pImageInfo      = &visInfo;
     vkUpdateDescriptorSets(g.device, 3, writes, 0, nullptr);
+}
+
+// DOOM-0509: the level's sky tint (rb_mesh_t::skyTint), three floats; white before the first
+// level.
+static const float* LevelSkyTint()
+{
+    static const float white[3] = { 1.0f, 1.0f, 1.0f };
+    return g.levelMesh ? g.levelMesh->skyTint : white;
 }
 
 // DOOM-0011 L1d: (re)upload the outdoor-proximity seep field and re-point set 0's
@@ -4538,21 +4550,21 @@ void UploadSeepField(rb_seep_t* f)
     g.skyVisNeedsCopy = false;
 
     // The transform is per-level runtime data, so it can be neither a compile-time
-    // const nor a push lane (that block is full -- INV-5). 32 bytes, created once.
+    // const nor a push lane (that block is full -- INV-5). Created once.
     if (!g.seepUbo)
     {
-        CreateRtBuffer(8 * sizeof(float), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        CreateRtBuffer(kSeepXformBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        &g.seepUbo, &g.seepUboMem, "seep ubo");
         Check(vkMapMemory(g.device, g.seepUboMem, 0, VK_WHOLE_SIZE, 0, &g.seepUboMapped),
               "vkMapMemory(seep ubo)");
-        std::memset(g.seepUboMapped, 0, 8 * sizeof(float));   // neeAddr 0: no NEE lists yet
+        std::memset(g.seepUboMapped, 0, kSeepXformBytes);   // neeAddr 0: no NEE lists yet
     }
 
     {
         // Must match `SeepXform` in pathtrace.comp, in this order: three vec2s, then
-        // DOOM-0653's neeAddr (UploadNeeLists writes it), std140-safe at this size
-        // (8-byte aligned members, 32 bytes total).
+        // DOOM-0653's neeAddr (UploadNeeLists writes it), then DOOM-0509's skyTint, a vec4
+        // that std140 puts at byte 32.
         float* x = (float*)g.seepUboMapped;
         // `origin` is the PADDED grid's cell-(0,0) CENTRE, one full cell outside the
         // map's bounding box -- not the map's minimum corner. Feed it the un-padded
@@ -4570,6 +4582,8 @@ void UploadSeepField(rb_seep_t* f)
         // lists index another grid, and a level whose lists are never rebuilt keeps none.
         x[6] = 0.0f;
         x[7] = 0.0f;
+        std::memcpy(x + 8, LevelSkyTint(), 3 * sizeof(float));
+        x[11] = 0.0f;
     }
 
     PointSeepDescriptors();
@@ -6497,8 +6511,9 @@ void CreatePipeline()
     pcr.size = sizeof g.lastWeaponPc;   // mat4 MVP + extralight + sky yaw + camera xyz
                                         // + numWall/numFlat (material-id offsets)
                                         // + flashlight on/off (DOOM-0044)
-                                        // + DOOM-0170 L1a/L1b: probes/triSs/lights device
-                                        //   addrs (3x u64) + probeCount (u32)
+                                        // + DOOM-0170 L1a/L1b: probes and lights device
+                                        //   addrs (u64 each), DOOM-0509 skyTint (u32) and a
+                                        //   spare u32 between them, probeCount (u32)
                                         // + DOOM-0455 fixedMode (u32) = 128 B, full
 
     // DOOM-0170 L2c: set 0 = the shared g.ds (palette/materials/overlay); set 1 = the
@@ -10622,19 +10637,17 @@ void BuildRasterPointLights(bool withFlash)
     std::memcpy(out, hd, sizeof hd);
 }
 
-// The mesh push block's floats 24..30: the probe, triSs and light buffers by device address
-// (8-byte aligned at float 24/26/28) and the probe count (float 30). Zero addresses and count
-// when the bake is absent (non-RT GPU), so mesh.vert and mesh.frag fall back to the plain
-// sector-lit look. The count is gated on all three addresses so the shaders' probeCount > 0
-// guard never dereferences an unbound buffer.
+// The mesh push block's floats 24..25 and 28..30: the probe and light buffers by device
+// address (8-byte aligned) and the probe count. Zero addresses and count when the bake is
+// absent (non-RT GPU), so mesh.vert and mesh.frag fall back to the plain sector-lit look. The
+// count is gated on both addresses, so the shaders' probeCount > 0 guard never dereferences
+// an unbound buffer.
 static void PushBakeAddrs(float pcData[32])
 {
     uint64_t probeAddr = (g.probeBuf && g.probeCount) ? BufferAddress(g.probeBuf) : 0;
-    uint64_t triSsAddr = (g.triSsBuf && g.probeCount) ? BufferAddress(g.triSsBuf) : 0;
     uint64_t lightAddr = (g.lightBuf && g.probeCount) ? BufferAddress(g.lightBuf) : 0;
-    uint32_t probeN    = (probeAddr && triSsAddr && lightAddr) ? g.probeCount : 0u;
+    uint32_t probeN    = (probeAddr && lightAddr) ? g.probeCount : 0u;
     std::memcpy(&pcData[24], &probeAddr, sizeof(uint64_t));
-    std::memcpy(&pcData[26], &triSsAddr, sizeof(uint64_t));
     std::memcpy(&pcData[28], &lightAddr, sizeof(uint64_t));
     std::memcpy(&pcData[30], &probeN,    sizeof(uint32_t));
 }
@@ -10659,6 +10672,13 @@ static void FillMeshPush(float pcData[32], uint32_t fixedMode)
     pcData[23] = rb_flashlight ? 1.0f : 0.0f;   // DOOM-0044 raster cone; the weapon skips it
     // DOOM-0170 L1a/L1b: baked-probe indirect bounce + the light grid's point lights.
     PushBakeAddrs(pcData);
+    // DOOM-0509: the sky tint as packUnorm4x8 lays it out, for the mist below the horizon.
+    const float*   tint  = LevelSkyTint();
+    const uint32_t tint8 = (uint32_t)std::lround(tint[0] * 255.0f)
+                         | (uint32_t)std::lround(tint[1] * 255.0f) << 8
+                         | (uint32_t)std::lround(tint[2] * 255.0f) << 16;
+    std::memcpy(&pcData[26], &tint8, sizeof(uint32_t));
+    pcData[27] = 0.0f;                                   // pad0
     std::memcpy(&pcData[31], &fixedMode, sizeof(uint32_t));
 }
 
@@ -11265,6 +11285,7 @@ void RunGiBake()
     bp.misc[1]     = (uint32_t)g.matNumWall;
     bp.misc[2]     = LightKindOn(LAB_BOUNCE) ? g.emitCount : 0u;   // 0: sky fill alone
     bp.misc2[0]    = LightKindOn(LAB_BOUNCE) ? omniStart : 0u;
+    std::memcpy(&bp.misc2[1], LevelSkyTint(), 3 * sizeof(float));
     bp.vertsAddr   = BufferAddress(g.vbuf);
     bp.emitAddr    = g.emitBuf ? BufferAddress(g.emitBuf) : 0;
     bp.matEmisAddr = BufferAddress(g.matEmisBuf);
@@ -12569,7 +12590,7 @@ static void FillRtPushConstants(RtPushConstants& pc, float c, float s, const Tra
     pc.misc4[2]    = (g.rejectBuf && g.rejectSectors <= 65535u) ? g.rejectSectors : 0u;
     // DOOM-0141: sky wall-texture bindless id for the panorama sample (sky hit /
     // miss). 0xFFFFFFFF when the level has no sky geometry -> the shader falls back
-    // to the flat SKY_COLOR fill (a miss in an enclosed level is degenerate anyway).
+    // to the flat skyFill (a miss in an enclosed level is degenerate anyway).
     pc.misc4[3]    = (g.skyMeshVerts > 0) ? (uint32_t)g.skyMeshTexnum : 0xFFFFFFFFu;
     // DOOM-0179: world-grime overlay slot in hdTex[] (loaded per level by EnsureHdMaterials;
     // -1 on the default all-paletted set -> 0xFFFFFFFF disables the shader's grime branch).

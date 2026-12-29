@@ -55,7 +55,8 @@ layout(push_constant) uniform PC {
                        // the shared signature.
     vec4     spotLo;   // DOOM-0658: sky_spot.h's box for this map, xyz; w = the gain
     vec4     spotHi;   // inside it (1 everywhere when the map has no spot)
-    uvec4    misc2;    // DOOM-0642 B3: x = omniStart; [x, misc.z) are the light Things
+    uvec4    misc2;    // DOOM-0642 B3: x = omniStart; [x, misc.z) are the light Things.
+                       // yzw = the level's sky tint as floats (DOOM-0509)
 } pc;
 
 const uint  BAKE_RAYS = 128u;   // sphere samples/probe. SH-L1 is very low frequency,
@@ -222,7 +223,7 @@ void main()
         {
             // Ray escaped through the sky: bounded sky-light fill. It is direct light, so
             // a bounce pass gets it back from pc.direct.
-            Li = bounce ? vec3(0.0) : SKY_COLOR * skyGain;
+            Li = bounce ? vec3(0.0) : skyFill(uintBitsToFloat(pc.misc2.yzw)) * skyGain;
         }
 
         // The same non-finite guard pathtrace.comp applies to shadeSurface's result

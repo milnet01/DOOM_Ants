@@ -162,7 +162,7 @@ void RB_InterpDisable(void) { rb_interpActive = false; }
 // DOOM-0011 L4: the hell profile's fog density. Half kAreaDensity (0.0020, the goo
 // profile's) because hell's haze covers the WHOLE level and so is collected along
 // every ray at every distance, where goo is a pool you stand in or look across.
-// A first guess, to be tuned on hardware with kHellTint (spec Q7).
+// A first guess, to be tuned on hardware (spec Q7).
 static const float kHazeDensityDefault = 0.0010f;
 
 // Convert the player's view to a POD camera and hand it across the seam. viewz
@@ -206,7 +206,7 @@ static void Vulkan_RenderPlayerView(player_t* p)
     // 3D back-end can sample it (RB_BuildSky). skytexture is set per level by
     // R_SetupLevel; the C++ side never touches DOOM globals.
     view.skytexnum = skytexture;
-    // DOOM-0011 L4: the hell fog profile — a thin red haze over a whole level, as
+    // DOOM-0011 L4: the hell fog profile — a thin haze over a whole level, as
     // opposed to the goo profile, which the shader keys off the primary hit. Spec
     // §4.5's concrete v1 rule: DOOM 1's Inferno (episode 3 and up), or DOOM II's
     // hell run (map 20 and up).

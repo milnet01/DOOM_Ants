@@ -47,6 +47,7 @@
 #include "z_zone.h"     // PU_CACHE
 #include "seg_project.h" // DOOM-0180 RB_ProjectOnLine (seg -> its linedef's line)
 #include "sky_seal.h"    // DOOM-0322 sky lid height, seals, upper-step kind
+#include "sky_tint.h"    // DOOM-0509 the colour a sky gives the air
 #include "step_wall.h"   // DOOM-0500 step walls on both sides, clamped
 #include "flat_uv.h"     // DOOM-0634 which texel of a flat lands on a map point
 #include "sprite_cap.h"  // DOOM-0459 nearest-first order past the sprite cap
@@ -1250,6 +1251,8 @@ static float level_wisp_angle(void)
     return (float)(h & 0xFFFFu) * ((float)(2.0 * M_PI) / 65536.0f);
 }
 
+static void level_sky_tint(float out[3]);   // below, beside the atlas
+
 rb_mesh_t* RB_BuildLevelMesh(void)
 {
     builder_t bld = { 0 };
@@ -1319,6 +1322,7 @@ rb_mesh_t* RB_BuildLevelMesh(void)
 
     mesh->fogFloorZ = lowest_sky_floor();
     mesh->wispAngle = level_wisp_angle();
+    level_sky_tint(mesh->skyTint);
     if (rendermode == RB_RT3D && relief_count)
         printf("RB_BuildLevelMesh: relief walls - %d vertices, %d wall(s) too thin for "
                "their art left flat.\n", relief_verts, relief_thin);
@@ -2799,6 +2803,22 @@ rb_atlas_t* RB_BuildAtlas(void)
 
     memcpy(atlas->playpal, W_CacheLumpName("PLAYPAL", PU_CACHE), sizeof(atlas->playpal));
     return atlas;
+}
+
+// DOOM-0509: this level's sky tint, from its sky texture drawn as the atlas draws it.
+static void level_sky_tint(float out[3])
+{
+    char  name[9];
+    byte* pix;
+    int   w, h;
+
+    tile_size(skytexture, &w, &h);
+    pix = calloc((size_t)w * h, 2);         // the texels, then their covered flags
+    if (!pix)
+        I_Error("RB_BuildLevelMesh: out of memory for a %dx%d sky", w, h);
+    R_RenderTextureToAtlas(skytexture, pix, pix + (size_t)w * h, w, 0, 0, w, h, name);
+    RB_SkyTint(pix, w, h, W_CacheLumpName("PLAYPAL", PU_CACHE), out);
+    free(pix);
 }
 
 int RB_MaterialCount(void)

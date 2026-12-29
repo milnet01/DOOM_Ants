@@ -228,6 +228,9 @@ typedef struct
     // different image and quietly turn that gate into a no-op -- the same defect DOOM-0183's
     // wall-clock ripple time caused once already.
     float        wispAngle;
+    // DOOM-0509: the colour this level's sky gives its fog, its sky light and the mist
+    // below the horizon (sky_tint.h). Linear, largest channel 1.
+    float        skyTint[3];
 } rb_mesh_t;
 
 // Build the current level's mesh from the globals p_setup.c populated

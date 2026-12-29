@@ -65,7 +65,7 @@ terms off for a test run. Its measurements are on the roadmap item.
 - Every map, no special rooms; honest light first, tuning second (user, 2026-11-20).
 - The order of the three stages in section 7 (user, 2026-11-20).
 - The sky is a source. The baked bounce keeps its sky fill (the test switch's choice,
-  2026-11-20).
+  2026-11-20), in the colour of the level's sky (DOOM-0509).
 - Solid and Ultra both get all of it, per `CLAUDE.md`'s render tiers. Classic is untouched.
 - A fullbright sprite still shows itself bright. A fireball is its own source.
 - The old light stays as a test switch only, never a menu option (user, 2026-11-21).

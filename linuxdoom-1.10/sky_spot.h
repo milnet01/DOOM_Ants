@@ -1,9 +1,9 @@
 // sky_spot.h — DOOM-0658: stronger sky fill at a hand-picked spot of one map.
 //
-// The GI bake fills a ray that escapes to the sky with the constant SKY_COLOR
+// The GI bake fills a ray that escapes to the sky with skyFill
 // (pt_common.glsl), far dimmer than the sky the player sees. Raising it everywhere would
 // change every map's look, so a spot the user picked gets its own multiplier instead:
-// probes inside the spot's box take SKY_COLOR times its gain. The rest of the map, and
+// probes inside the spot's box take skyFill times its gain. The rest of the map, and
 // the sky itself, are unchanged.
 //
 // A spot names its map by game, episode and map, and by the map's sector and line counts,

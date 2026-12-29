@@ -25044,7 +25044,7 @@ in CLAUDE.md describes.
   Lanes: renderer, shaders.
   Evidence: /home/ants/doom-scratch/p0271/compare_floorA.png, /home/ants/doom-scratch/p0271/compare_floorB.png
 
-- 📋 [DOOM-0509] **Fog and sky light are a fixed near-white, so fog under a red or orange sky reads white.**
+- ✅ [DOOM-0509] **Fog and sky light are a fixed near-white, so fog under a red or orange sky reads white.**
   The fog's in-scatter colour is the constant kFogColor (near-white),
   the sky's own distance haze is a constant grey SKY_FOG_COL, and the
   light a surface gets from the sky is the constant SKY_COLOR (pale
@@ -25069,6 +25069,13 @@ in CLAUDE.md describes.
   red, and the scene stays dark, not bright. Same target as the
   earlier red-sky reference: the sky's colour lights the level.
   User, 2026-12-25: "I want the fog in the hell levels to be redish."
+  2026-12-29: built. Each level's sky art gives one tint (sky_tint.h,
+  average colour above the horizon, 70% strength, red skies lose 12%
+  more blue so they do not read pink). It colours the traced fog, the
+  baked sky light in both views, and the mist below the horizon. Same
+  speed. Before/after pictures:
+  linuxdoom-1.10/dev-shots/look/doom-0509-sky.html. The user's look call
+  is owed.
   **Layman:** Fog should take its colour from the sky above it; under a red hell sky it currently shows white.
   Kind: fix.
   Source: user-request-2026-10-26.

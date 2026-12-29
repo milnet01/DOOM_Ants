@@ -34,10 +34,15 @@ const float FIREFLY_MAX = 4.0;                       // clamp one NEE sample's
 // (DOOM-0090's OMNI_CULL_VALUE dim-sprite cull was removed by DOOM-0120: RIS keeps
 // every surviving sprite as a weighted candidate — a dim one simply almost never wins
 // the reservoir draw — so the cliff is gone without the cull's one-sided bias.)
-const vec3  SKY_COLOR    = vec3(0.20, 0.26, 0.40);   // bounded sky-light on a miss
-                                                     // (linear radiance; the camera
-                                                     // tonemaps it, the bake folds it
-                                                     // into the probe as fill)
+const float SKY_FILL_LUM = 0.26;                     // bounded sky-light on a miss: its
+                                                     // luminance (linear radiance; the bake
+                                                     // folds it into the probe as fill)
+// The light an escaped ray brings back: the level's sky tint at SKY_FILL_LUM, so every sky
+// lights a room as strongly and only the colour differs (DOOM-0509).
+vec3 skyFill(vec3 tint)
+{
+    return tint * (SKY_FILL_LUM / dot(tint, vec3(0.2126, 0.7152, 0.0722)));
+}
 
 // DOOM-0011: volumetric fog (single-scatter view-ray march). All tune-on-hardware.
 const int   kFogSteps        = 24;               // fixed sample count (coherent, cheap)
@@ -102,7 +107,6 @@ const vec3  kSunDir          = normalize(vec3(0.30, 0.30, 1.0)); // world; +z is
 // goo-ness is a per-cell property of the AIR -- same constant, sampled per march sample --
 // so deleting it now would only mean re-deriving the same three numbers later.
 const vec3  kGooTint         = vec3(0.35, 0.85, 0.30); // sickly green (L4)
-const vec3  kHellTint        = vec3(0.90, 0.35, 0.30); // faint red   (L4)
 const float kAreaDensity     = 0.0020;           // L4: the GOO profile's extinction, added to
                                  // sigma OUTSIDE the skyExposure gate (DOOM-0310 §4.1/§4.4) --
                                  // goo rooms are roofed, so gating it would crush the pool to
@@ -165,9 +169,10 @@ const float kIndoorFogScale = 0.05;   // DOOM-0011 §4.3a: fog density multiplie
 // varying thickness drifting slowly past. The billows are a multiplier on density
 // (mean 1), never an addend: at kWispAmp = 0 the whole feature is the identity and
 // must render byte-identical to L1b (INV-11).
-const vec3  kFogColor    = vec3(0.55, 0.56, 0.56); // near-white, LINEAR radiance (Q9). Replaces
-                                 // SKY_COLOR at every fog in-scatter site -- foreground march and
-                                 // both sky closed forms -- or the sky/wall seam shows two tones.
+const vec3  kFogColor    = vec3(0.55, 0.56, 0.56); // near-white, LINEAR radiance (Q9),
+                                 // times the level's sky tint. The same at every fog in-scatter
+                                 // site -- foreground march and both sky closed forms -- or the
+                                 // sky/wall seam shows two tones.
 const float kWispAmp     = 1.0;    // density swings 0x..2x -- billows, not grain
 const float kWispWeight2 = 0.7;    // octave-2 weight: CHOSEN, not SH2-derived
 // Feature size is the whole game. The spec's 512 was tried first and read as NO structure
