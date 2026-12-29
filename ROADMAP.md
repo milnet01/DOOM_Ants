@@ -20188,7 +20188,7 @@ against.
   Kind: perf.
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0295] **L3's torch in-scatter costs 1.05 ms of megakernel -- find out where.**
+- ✅ [DOOM-0295] **L3's torch in-scatter costs 1.05 ms of megakernel -- find out where.**
   Measured on an RX 6600 at the E1M1 nukage courtyard, Ultra RT with HD
   art, the gain constant the only variable: megakernel 10.11 -> 11.16 ms,
   58 -> 55 fps. That puts the whole fog feature at roughly 9% of
@@ -20350,6 +20350,14 @@ against.
   after DOOM-0279's bigger levers: at the user's size the whole of
   fog 3 costs about 2 ms of a 33 ms E1M1 frame, against 6.5 ms for
   specular and 6.65 ms for the a-trous pass (DOOM-0279, 2026-12-12).
+  2026-12-29: re-measured after DOOM-0090 (12 waves): the torch term
+  cost 0.70 ms at the E1M1 nukage courtyard and 0.29 ms at the map start
+  (4270x2000, scale 50, fog 3). It is now worked out once per four march
+  samples (kTorchStride), which leaves 0.40 and 0.18 ms. The picture
+  moves by 0.14 of 255 on average at the courtyard and by nothing
+  measurable at three other spots. Closed: what is left is about 2% of
+  the frame, and the two remaining levers (one light per cell, a closed
+  form) both change the look.
 
 - 📋 [DOOM-0332] **1-D shadow maps for point lights in the rasterised view, exploiting DOOM's flat map.**
   Found reviewing GZDoom at the user's request; feeds DOOM-0170's raster

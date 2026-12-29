@@ -46,6 +46,8 @@ const int   kFogSteps        = 24;               // fixed sample count (coherent
                                  // no difference above run-to-run noise (DOOM-0011 L1c): the
                                  // quadratic march in marchFog (Q26) already resolves the
                                  // near-camera layer at 24.
+const int   kTorchStride     = 4;                // march samples that share one evaluation of
+                                 // the torch term, the smooth part of the light (DOOM-0295)
 const float kFogMaxDist      = 2048.0;           // clamp tHit so a long corridor can't blow budget
 const float kFogSkyDist      = 2048.0;           // DOOM-0011 Q24a: the fog layer's finite
                                  // HORIZONTAL extent, used by skyFogOpticalDepth. Since
@@ -282,7 +284,7 @@ const float kFloorFogRange   = 256.0;  // e-fold DISTANCE FROM THE CAMERA -- the
 // (MEASURED: 33 Pow ops survive in pathtrace.comp), so the old line cost three
 // quarter-rate transcendentals per evaluation -- log2 and exp2 to build the pow, then
 // a reciprocal for the divide -- against one rsq here. It runs once per march sample for
-// the sun and kFogLightsPerCell times per pair of samples for the torches (DOOM-0295),
+// the sun and kFogLightsPerCell times per kTorchStride samples for the torches (DOOM-0295),
 // which is why a phase function is worth this much comment. The 1/4PI is a multiply so the term never reintroduces a divide even if a
 // caller ever passes a non-constant g.
 //

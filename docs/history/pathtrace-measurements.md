@@ -294,3 +294,92 @@ const float kSkyAmbientFrac  = 0.65;             // DOOM-0011 L2: how much of th
         // fast as the density's own grade: with plain seepT a whole roofed room next to
         // an opening washed out.
 ```
+
+## The torch term at half rate: the spec's account (DOOM-0295)
+
+This stood in `docs/specs/DOOM-0011-volumetric-lighting.md` §4.4 until 2026-12-29, when the
+term went to a quarter of the march's rate. Verbatim:
+
+**2026-08-02 amendment (DOOM-0295) — the torch term is integrated at HALF the march's
+rate.** The change is one of *rate only*: `torchInscatter` is called once per **pair**
+of march samples instead of once per sample. Selection, occlusion and tinting are exactly
+as §4.4(b) above describes them and are untouched here. Implemented in `marchFog`
+(`pathtrace.comp`, the `if ((i & 1) == 0)` block inside the `kFogSteps` loop).
+
+The evaluation point is the pair's midpoint **in index space** (`i + 0.5`, with
+`jitter` inside it, so pair boundaries move per pixel exactly as the sample positions
+do), and the result is spent on both samples of the pair — except where the
+`trans < 0.003` early-out ends the loop on an even `i`, which spends that midpoint
+once. That case is worth ~0.3% of the ray by construction. Density, the seep grade and
+the sky term are untouched and still get every sample.
+
+**`kFogSteps` parity is NOT a precondition — the code removes the need for one.** On an
+odd count the final even index has no partner, and offsetting it by half a step can
+sample past `tMax` (whenever `jitter > 0.5`); the shipped expression drops the offset
+for that index instead. Stated because §4.2 once scheduled `kFogSteps` 24 → **~40** at L1c
+(since reverted) and "~40" invites an odd value, so the natural reading of a pairing scheme is that it
+constrains the retune. It does not.
+
+Why this term and not the others: it is the smooth one. A windowed inverse square whose
+peak is capped by its softening radius (32 units or more) has no
+feature finer than that radius, while
+the density it multiplies carries every sharp thing in the model — the wisps, the floor
+layer's knee, the seep grade at a threshold. Two things in the torch term are **not**
+smooth, and are tolerated rather than overlooked: the cell's light **list** changes
+discontinuously at a `fogLightCell` boundary, and the phase argument swings fast along a
+ray that passes close to a lamp, which can be well inside 32 units. Both are jittered
+per pixel and land in the denoiser's input, which is where the measured error stayed.
+
+Midpoint rather than the pair's leading sample, because holding the leading value would
+shift every shaft **half a sample step** toward the camera; the midpoint rule is
+second-order, the same error order as interpolating both ends, for one evaluation
+instead of two. Second-order **in `s`**, and only where a pair's two `dt` weights are
+close: `dt = 2·tMax·s/N` grows with `s`, so the first pair or two are weighted forward
+of their midpoint. That is the near-camera band — and near-camera and near-floor are the
+same pixels from this viewpoint, which is exactly where the measured difference landed.
+The claim is second-order, not exact.
+
+Measured on an RX 6600 (Mesa 26.1.5), E1M1 nukage courtyard (`-warpto 1866 -3221 45`),
+Ultra RT with HD art, 50% scale, `-noinput`, three runs of 21 samples each per build,
+medians, idle machine. The floor build sets `kTorchShaftStrength = 0.0`, which makes the
+whole torch loop dead code and is therefore a true feature-off floor, not a gain of zero
+— **confirmed rather than assumed**, since this feature already has one falsified compiler
+assumption on its record: `RADV_DEBUG=shaderstats` shows the floor build 640 bytes and 124
+instructions smaller (28300 → 27660, VMEM 159 → 155), which is the loop leaving.
+
+| `rt_fog` | before | after | floor | L3 before → after |
+|---|---|---|---|---|
+| `3` High | 15.29 ms | 14.97 ms | 14.14 ms | **1.15 → 0.83 ms** |
+| `1` Low — **the shipped default** | 15.31 ms | 14.96 ms | — | **0.35 ms** recovered |
+
+All figures are the megakernel pass alone, not whole-frame. Whole-frame went 38 → 39 fps
+at High, which is a rounding step on a 0.32 ms saving and is quoted only so the order of
+magnitude is visible. The High "after" re-measured at **14.96 ms** once the `kFogSteps`
+parity guard landed — inside the 0.02 ms run-to-run agreement, i.e. the guard is free —
+and 14.96 is the shipped build.
+
+The saving holds at the shipped default and is marginally *larger* there, which is the
+opposite of the intuition and worth recording: thinner fog never trips the
+`trans < 0.003` early-out, so more samples run and there are more evaluations to halve.
+
+**Halving the evaluations recovered 28%, not 50%, and the gap is the point.** L3's
+1.15 ms is not purely per-evaluation cost: the floor build deletes the whole term, while
+a rate halving keeps the `Ls += torchPair` addend on *every* sample, keeps the carried
+register, and still makes half the buffer reads. Anyone applying this trick to another
+term should predict ~28%, not ~50%, or they will over-promise by 1.8×.
+
+**Which of 1.05 / 1.55 / 1.15 ms is L3's cost?** All three, in different contexts, and
+the spec should not be the one record that omits the reconciliation. `1.05 ms` is
+DOOM-0295's original headline, taken at a lighter viewpoint; `1.55 ms` is the same term
+at this courtyard *before* the phase-function rewrite landed; `1.15 ms` is here and now,
+after it. The ROADMAP bullet and `torchInscatter`'s comment both carry this; now so does
+this spec.
+
+Look A/B at 3840×2160, ripple clock pinned with `-rippletime 8`: MAE **0.055/255**,
+worst pixel **10/255**, measured over the 99.6% of the frame a same-build control pair
+holds stable (the excluded remainder is sprite animation on the game clock, plus the fps
+readout). Control MAE is 0.0041/255, so the change is 13× the noise floor — and **55×
+under `-shotcompare`'s `kGoldenMAE` bar of 3.0** (`kGoldenMAE` in `r_vulkan.cpp`), which is the
+gate that decides whether a look change is acceptable. It is confined to near-floor fog,
+mottled rather than banded. `-rtverify` INV-6 is identical either side (0.1091%, bar
+0.50%), as it must be: this touches no direct-lighting path.

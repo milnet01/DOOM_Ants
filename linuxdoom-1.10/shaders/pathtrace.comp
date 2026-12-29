@@ -922,7 +922,7 @@ vec3 torchInscatter(vec3 p, vec3 rd)
         //
         // The square is written out rather than pow(x, 2.0). RADV folds either form the
         // same (measured, DOOM-0295), so this is not a speed claim. The loop runs once per
-        // pair of march samples (12 per fog pixel, DOOM-0295) for each listed light.
+        // kTorchStride march samples (DOOM-0295) for each listed light.
         float x   = d2 / (posR.w * posR.w);
         float w   = clamp(1.0 - x * x, 0.0, 1.0);
         if (w <= 0.0)
@@ -1035,9 +1035,9 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags)
     // carries the Jacobian dt = 2 * tMax * s / N; without it the whole fog silently rescales
     // (docs/history/pathtrace-measurements.md).
     //
-    // DOOM-0295: the torch term (L3) is computed once per PAIR of samples and spent on both
-    // (the `i & 1` block below), so this carries it across the odd sample.
-    vec3 torchPair = vec3(0.0);
+    // DOOM-0295: the torch term (L3) is computed once per kTorchStride samples and spent on
+    // all of them, so this carries it between evaluations.
+    vec3 torchHeld = vec3(0.0);
     vec3 wispO1, wispO2;
     wispOffsets(rippleTime(), wispO1, wispO2);
     for (int i = 0; i < kFogSteps; ++i) {
@@ -1123,20 +1123,21 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags)
         // DOOM-0011 L3: the torches, a plain addend: no indoor weighting (see
         // kFogLightsPerCell) and no kFogColor tint, since a torch has its own colour (Le).
         //
-        // DOOM-0295: evaluated once per PAIR of samples, at the pair's MIDPOINT, and spent on
-        // both, to halve its cost. Safe for this term alone: it is the smooth one, while the
-        // density it multiplies still gets every sample. The first sample's value instead would
-        // shift every torch shaft toward the camera. The midpoint is in index space (i + 0.5),
-        // not in t, because the quadrature lives in s (docs/history/pathtrace-measurements.md).
-        if ((i & 1) == 0) {
-            // The +0.5 is the pair's midpoint. On an odd kFogSteps the last even index has no
-            // partner, and offsetting it would sample past tMax, so it evaluates at itself.
-            float sMid = (float(i) + (i + 1 < kFogSteps ? 0.5 : 0.0) + jitter) * invN;
-            torchPair  = torchInscatter(ro + rd * (tMax * sMid * sMid), rd);
+        // DOOM-0295: evaluated once per kTorchStride samples, at their MIDPOINT, and spent on
+        // all of them, to cut its cost. Safe for this term alone: it is the smooth one, while
+        // the density it multiplies still gets every sample. The first sample's value instead
+        // would shift every torch shaft toward the camera. The midpoint is in index space, not
+        // in t, because the quadrature lives in s (docs/history/pathtrace-measurements.md).
+        if (i % kTorchStride == 0) {
+            // `last` stops at the march's own end, so a kFogSteps that kTorchStride does not
+            // divide never samples past tMax.
+            int   last = min(i + kTorchStride, kFogSteps) - 1;
+            float sMid = (0.5 * float(i + last) + jitter) * invN;
+            torchHeld  = torchInscatter(ro + rd * (tMax * sMid * sMid), rd);
         }
-        // Where `trans` breaks out below on an even i, the midpoint is spent once; by then the
-        // sample it cuts is worth almost nothing.
-        Ls += torchPair;
+        // Where `trans` breaks out below inside a group, the rest of the group is never drawn;
+        // by then what it cuts is worth almost nothing.
+        Ls += torchHeld;
         inscatter += trans * sigma * Ls * dt;
         trans     *= exp(-sigma * dt);
         if (trans < 0.003) break;                        // thick fog occludes the rest cheaply
