@@ -104,7 +104,7 @@ extern "C" {
     extern int rendermode;                      // r_backend.h: selected tier (TIER_* mirror below)
     extern int rt_mode;                         // r_backend.h: RTM_*; -rtverify prints it (DOOM-0748)
     // DOOM-0297: -rtverify picks its sample count from the game, because DOOM 2's emitter
-    // set converges slower and one count cannot serve both (INV-6's per-gamemode table).
+    // set converges slower and one count cannot serve both (INV-6's table).
     // gamemode's real C type is GameMode_t (doomdef.h enum typedef; the extern lives in
     // doomstat.h); mirrored here as plain int rather than pulling those headers in (not
     // C++-clean, see the probe comment below). Unlike rendermode (a genuine plain `int`,
@@ -138,6 +138,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "effects_clock.h"  // EffectsClockWrap: the effects clock's hourly wrap
 #include "fog_light.h"      // DOOM-0321: a big light lights the fog no brighter than itself
 #include "fog_bake_timer.h" // DOOM-0845: when the fog-light grid is baked again
+#include "rt_verdict.h"     // DOOM-0419: what -rtverify's figures prove
 
 // The compiled shaders, embedded as byte arrays (Makefile: GLSL -> SPIR-V -> xxd -i).
 // rb_shaders.cpp #includes the generated headers that define them, so a shader edit
@@ -11387,16 +11388,16 @@ void RunGiBake()
 }
 
 // INV-6 headless self-test (DOOM-0009 build step 4d). Converge the megakernel's
-// DIRECT-only lighting two independent ways at the current camera — power-importance
-// NEE (the shipping estimator) and a brute-force cosine-hemisphere unidirectional
-// estimator — and assert their images agree within the spec's 0.5% rel-MSE bar. The
-// two share NO sampling machinery (the brute force doesn't even read the emitter
-// list), so agreement proves the NEE integrator is unbiased. A white-furnace pass
+// DIRECT-only lighting two ways at the current camera — power-importance NEE (the
+// shipping estimator) and a brute-force pass over every light — and assert their images
+// agree within the spec's 0.5% rel-MSE bar. The two share no light SELECTION, so
+// agreement proves the picking and its weights are unbiased. Both light a point through
+// sampleEmitter, so a fault in that shows in neither. A white-furnace pass
 // independently checks the pdf/throughput math integrates to exactly 1. Drives the
 // mode-5 verify path over the rgba32f accumulator (binding 2), reads it back, and
 // computes the metrics on the CPU. Called once from the first ready present when
 // `-rtverify` is set; the caller exits afterward.
-// DOOM-0376: returns whether BOTH verdicts passed, so the caller can set an exit
+// DOOM-0376: returns whether every verdict passed, so the caller can set an exit
 // status. Previously void, and the caller exited 0 whatever it printed.
 bool RB_RtVerify()
 {
@@ -11509,9 +11510,15 @@ bool RB_RtVerify()
     // would have hidden a real defect instead. Spec DOOM-0009 INV-6.
     const bool doom2   = (gamemode == kGameModeCommercial);
     const uint32_t neeD   = doom2 ? 4096u : 256u;   // x64 spp: 262144 vs 16384
-    const uint32_t bruteD = doom2 ?  256u :  64u;   // x64 spp:  16384 vs  4096
-    std::vector<float> nee, brute, brute2, furnace;
-    runEstimator(0u, 0u, neeD,   64u, nee);     // power-NEE
+    // DOOM-0419: at a quarter of this, MAP01's check failed on ten pixels beside a wall
+    // light, where the reference had not settled.
+    const uint32_t bruteD = doom2 ? 1024u :  64u;   // x64 spp:  65536 vs  4096, then doubled
+    std::vector<float> neeHalf, nee, brute, brute2, furnace;
+    // DOOM-0656: MAP24 measures for minutes, and with nothing printed it looked like a crash.
+    printf("[rtverify] measuring; a big level can take many minutes\n");
+    fflush(stdout);
+    runEstimator(0u, 0u, neeD / 2u, 64u, neeHalf);   // power-NEE, stopped half way
+    runEstimator(0u, neeD / 2u, neeD, 64u, nee);     // and carried on to all its samples
     runEstimator(1u, 0u, bruteD, 64u, brute);   // brute force (all lights), low variance
     runEstimator(1u, bruteD, 2u * bruteD, 64u, brute2);   // the same, carried on to twice the samples
     runEstimator(2u, 0u, 4u, 64u, furnace);     // white furnace:        256 spp (exact)
@@ -11528,8 +11535,10 @@ bool RB_RtVerify()
                std::isfinite(v[3]);
     };
     int    nonFinitePx = 0;
-    // Returns -1 when nothing was measured.
-    auto relMse = [&](const std::vector<float>& img, const std::vector<float>& ref, int& litPx)
+    // Returns -1 when nothing was measured. litPx counts the pixels `ref` puts light on.
+    // The squared difference is taken as a share of the light in `scale`.
+    auto relMse = [&](const std::vector<float>& img, const std::vector<float>& ref,
+                      const std::vector<float>& scale, int& litPx)
     {
         double num = 0.0, den = 0.0;
         litPx = 0;
@@ -11537,23 +11546,26 @@ bool RB_RtVerify()
         {
             const float* a = &img[(size_t)i * 4];
             const float* b = &ref[(size_t)i * 4];
-            if (!finite4(a) || !finite4(b)) { nonFinitePx++; continue; }
-            if (a[3] <= 0.0f || b[3] <= 0.0f) continue;     // background (a primary miss)
-            litPx++;
+            const float* s = &scale[(size_t)i * 4];
+            if (!finite4(a) || !finite4(b) || !finite4(s)) { nonFinitePx++; continue; }
+            if (a[3] <= 0.0f || b[3] <= 0.0f || s[3] <= 0.0f) continue;     // background (a primary miss)
+            if (b[0] > 0.0f || b[1] > 0.0f || b[2] > 0.0f) litPx++;
             for (int ch = 0; ch < 3; ch++)
             {
-                double ma = a[ch] / a[3], mb = b[ch] / b[3];
+                double ma = a[ch] / a[3], mb = b[ch] / b[3], ms = s[ch] / s[3];
                 num += (ma - mb) * (ma - mb);
-                den += mb * mb;
+                den += ms * ms;
             }
         }
         return den > 0.0 ? num / den : -1.0;
     };
-    int litPx = 0, refPx = 0;
-    const double relMSE = relMse(nee, brute, litPx);
+    int litPx = 0, refPx = 0, neePx = 0;
+    const double relMSE = relMse(nee, brute2, brute2, litPx);
     // DOOM-0306: the reference counts as converged only when doubling its samples moves
     // it by less than the bar. A shift over the bar says raise bruteD, not suspect the NEE.
-    const double refShift = relMse(brute, brute2, refPx);
+    const double refShift = relMse(brute, brute2, brute2, refPx);
+    // DOOM-0566: the same for the light picking, so its noise is not read as a wrong picture.
+    const double neeShift = relMse(neeHalf, nee, brute2, neePx);
 
     // White furnace: every hit pixel's converged mean must be 1.0 (brdf*cos/pdf==1).
     double furnMaxDev = 0.0;
@@ -11582,14 +11594,11 @@ bool RB_RtVerify()
     // of a map AND a camera as well as the integrator, so a bare percentage is not
     // comparable across runs. DOOM-0208 spent months treating one such number as a
     // transient blip when it was simply the other IWAD.
-    // DOOM-0376: coverage is a precondition, not a footnote. Both scores start at
-    // zero and stay there when nothing was measured -- no lit pixel, or emitters
-    // that all integrate to zero radiance -- and zero used to satisfy both bars.
-    // A run that verified nothing was textually identical to one that verified
-    // everything, except in litPx, which nobody was told to read.
-    const bool haveDirect  = (relMSE >= 0.0);
+    // DOOM-0376: coverage is a precondition, not a footnote: a view that measured nothing
+    // must not pass.
+    const rtdirect_t direct = RtDirectVerdict(relMSE, neeShift + refShift, litPx, (int)pxCount, bar);
     const bool haveFurnace = (furnPx > 0);
-    const bool directPass  = haveDirect  && (relMSE <= bar);
+    const bool directPass  = direct == RTDIRECT_PASS;
     const bool refPass     = refShift >= 0.0 && refShift < bar;
     const bool furnacePass = haveFurnace && (furnMaxDev < 1e-3);
 
@@ -11604,14 +11613,18 @@ bool RB_RtVerify()
                g.lastView.x, g.lastView.y, g.lastView.z, g.lastView.angle,
                rb_asset_root(), RB_HDPACK_NAME, pf ? "present" : "absent");
     }
-    printf("[rtverify] INV-6 direct-light rel-MSE = %.4f%% over %d of %u px "
+    printf("[rtverify] INV-6 direct-light rel-MSE = %.4f%%, %d of %u px lit, %d needed "
            "(%s: power-NEE %u spp vs brute-force/all-lights %u spp): %s (bar %.2f%%)\n",
-           haveDirect ? relMSE * 100.0 : 0.0, litPx, pxCount, doom2 ? "commercial" : "doom1",
-           neeD * 64u, bruteD * 64u,
-           !haveDirect ? "INCONCLUSIVE - nothing measured"
-                       : (directPass ? "PASS" : "FAIL"),
+           relMSE >= 0.0 ? relMSE * 100.0 : 0.0, litPx, pxCount, RtMinLitPixels((int)pxCount),
+           doom2 ? "commercial" : "doom1", neeD * 64u, 2u * bruteD * 64u,
+           directPass ? "PASS"
+           : direct == RTDIRECT_UNLIT ? "INCONCLUSIVE - too little direct light in view"
+           : direct == RTDIRECT_NOISY ? "INCONCLUSIVE - noise alone could explain it; more samples would tell"
+           : "FAIL",
            bar * 100.0);
-    printf("[rtverify] reference shift when its samples are doubled = %.4f%% over %d of %u px: %s\n",
+    printf("[rtverify] power-NEE shift over the last half of its samples = %.4f%%\n",
+           neeShift >= 0.0 ? neeShift * 100.0 : 0.0);
+    printf("[rtverify] reference shift when its samples are doubled = %.4f%%, %d of %u px lit: %s\n",
            refShift >= 0.0 ? refShift * 100.0 : 0.0, refPx, pxCount,
            refShift < 0.0 ? "INCONCLUSIVE - nothing measured" : (refPass ? "PASS" : "FAIL"));
     printf("[rtverify] white-furnace max deviation from 1.0 = %.6f over %d of %u px: %s\n",

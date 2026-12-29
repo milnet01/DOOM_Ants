@@ -300,6 +300,9 @@ All notable changes to DOOM_Ants are documented here. The format follows
   It is now written in the background, and "game saved." shows once the file
   is really on the disk.
 
+- **The ray-tracing self-test no longer passes on a nearly dark view, and says when a failure may only be noise** (DOOM-0419, DOOM-0566)
+  It also gives the right answer on DOOM II's first level again.
+
 - **Ribbed metal supports line up from top to bottom in Ultra** (DOOM-0534, DOOM-0487)
   Their ribs stepped sideways partway up and their rivets were scattered.
 

@@ -401,6 +401,14 @@ static void doom_0419()
     body_has("r_vulkan.cpp", "RB_RtVerify", "(bar%.2f%%)", "DOOM-0419: the direct-light line prints a value", true);
     body_has("r_vulkan.cpp", "RB_RtVerify", "bar*100.0", "DOOM-0419: and the value is bar");
     body_lacks("r_vulkan.cpp", "RB_RtVerify", "(bar0.50%%)", "DOOM-0419: no literal bar is left", true);
+    body_has("r_vulkan.cpp", "RB_RtVerify", "relMSE=relMse(nee,brute2,brute2,litPx);",
+	     "DOOM-0419: the error is judged against the doubled reference");
+    body_has("r_vulkan.cpp", "RB_RtVerify", "refShift=relMse(brute,brute2,brute2,refPx);",
+	     "DOOM-0419: the reference's shift is its last doubling");
+    body_has("r_vulkan.cpp", "RB_RtVerify", "neeShift=relMse(neeHalf,nee,brute2,neePx);",
+	     "DOOM-0566: the light picking's shift is over its last half, by the reference's light");
+    body_has("r_vulkan.cpp", "RB_RtVerify", "RtDirectVerdict(relMSE,neeShift+refShift,litPx,(int)pxCount,bar);",
+	     "DOOM-0566: the verdict weighs the error against both shifts");
 }
 
 int main()

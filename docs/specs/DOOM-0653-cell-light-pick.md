@@ -58,8 +58,8 @@ than as dots.
 
 `-rtverify` the same day, private GPU display (`d0653/rv.sh`, Ultra, `rt_fog 0`), static
 emitters only (`-lightlab 3`): 0.2027 % at E1M1's start, PASS; 62.9448 % at the courtyard
-(`-warpto 1833 -3622 107`), FAIL. A failure at a warped spot is DOOM-0566, open: nobody has
-yet told the test's own noise from bias there.
+(`-warpto 1833 -3622 107`), FAIL. The courtyard's failure is the test's own noise (DOOM-0566,
+2026-12-29): one pixel's rare bright sample held 97.5 % of the error.
 
 ## 3. Scope decisions
 

@@ -457,8 +457,8 @@ Not touched: all `r_*.c` software-renderer internals, all UI drawing logic
   rebuild or refit between frames standing still (timer/validation check).
 - **INV-6** The path tracer is unbiased up to Russian-roulette/clamp: a converged
   accumulation matches a reference render of the same scene within a small
-  relative-MSE tolerance (exact threshold owned by DOOM-0009 INV-6: ≤ 0.5%
-  rel-MSE @ a brute-force reference, 4096-spp default, raise if noisy).
+  relative-MSE tolerance (DOOM-0009 INV-6 owns the threshold and the
+  sample counts).
   *Test:* white-furnace / known-scene convergence check.
 - **INV-7** A curve exported from the Formula Workbench is never edited by hand;
   DOOM-0009 INV-7 is the full rule. *Test:* as there.

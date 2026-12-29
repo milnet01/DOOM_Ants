@@ -17649,7 +17649,7 @@ defect visible before a player finds it.
   Source: review-code 2026-09-01 lane game-loop; verified against current source.
   Lanes: docs, tooling.
 
-- 📋 [DOOM-0419] **-rtverify still has no coverage floor, and prints a pass bar it does not read.**
+- ✅ [DOOM-0419] **-rtverify still has no coverage floor, and prints a pass bar it does not read.**
   DOOM-0376 made zero coverage fail. Two parts of its prescription were
   deliberately left, because both need a judgement one measurement cannot
   support.
@@ -17673,6 +17673,15 @@ defect visible before a player finds it.
   b45-s). The coverage floor is left: measure lit and furnace pixels on
   a few maps first.
   2026-12-24: the printed bar is on master. The coverage floor is open.
+  2026-12-29: a pass now needs direct light on 1/20 of the view
+  (rt_verdict.h). Measured at the start views: E1M1 99% lit, E2M1 59%,
+  MAP01 49%; E1M8 passed on 204 of 64000 pixels, and now does not.
+  MAP01, the documented DOOM II check, had come to fail at 1.36%: the
+  reference was under-sampled at ten pixels beside a wall light. The
+  check is judged against the doubled reference, with four times the
+  samples there, and reads 0.2571%. A build whose light picking was made
+  10% too bright still fails (1.01%). It does run headless, under
+  xwfb-run and cage.
   **Layman:** The ray-tracing self-test now refuses to pass when it measured nothing at all, but it still cannot tell "measured a little" from "measured everything". Two smaller things were left rather than guessed at.
   Kind: fix.
   Source: in-session-2026-09-02, left open by DOOM-0376.
@@ -25747,7 +25756,7 @@ in CLAUDE.md describes.
   Source: user-play-test-2026-11-05.
   Lanes: shaders, renderer.
 
-- 📋 [DOOM-0566] **-rtverify fails its direct-light check when run at a warped spot with a player's config.**
+- ✅ [DOOM-0566] **-rtverify fails its direct-light check when run at a warped spot with a player's config.**
   Found 2026-11-09. scratch/noise/tcap4.sh with XARGS=-rtverify at E1M1
   -warpto 1054 -3548 266 and the config from dev-shots/shot-0058.txt:
   "INV-6 direct-light rel-MSE = 16.9528% ... FAIL (bar 0.50%)", the same
@@ -25770,6 +25779,13 @@ in CLAUDE.md describes.
   pick's noise; what is left is unexplained. E3M6 default start, all
   lights: 99.9967% FAIL on B1 and 100.0012% on the pre-B1 binary, so
   not B1's; 124 sprite lights are in the verify path there.
+  2026-12-29: answered. The light picking is right at both spots and the
+  failures are the test's own noise. The picking's picture still moved
+  by as much as its error over the last half of its samples: courtyard
+  61% against 62%, the shot-0058 spot 2.9% (reference 1.6%) against
+  3.8%, E3M6's start 30% against 31%. At the courtyard one pixel held
+  97.5% of the error. -rtverify now prints that shift and says
+  INCONCLUSIVE when noise could explain the error.
   **Layman:** The ray tracer's built-in self-test only passes at the level's start; run elsewhere it reports a failure that may be real or may be the test's own limit.
   Kind: investigate.
   Source: found-2026-11-09-DOOM-0565.
@@ -27545,13 +27561,19 @@ in CLAUDE.md describes.
   Source: user-2026-11-21 (light lab handoff).
   Lanes: renderer.
 
-- 📋 [DOOM-0656] **-rtverify on MAP24 exits with code 247 and prints no verdict.**
+- ✅ [DOOM-0656] **-rtverify on MAP24 exits with code 247 and prints no verdict.**
   Found 2026-11-23. Scratchpad d0653/rvmap.sh (rv.sh with IWAD= and
   WARP=), IWAD=doom2.wad WARP=24, private cage display: the log ends
   after the light grid lines, with no [rtverify] lines and no error,
   exit 247. Same on the pre-DOOM-0653 binary (d0653/dev), so older
   than DOOM-0653. Refute: run it under a debugger or with ASAN and
   see where it exits.
+  2026-12-29: answered. The run was killed, it did not quit: the
+  script's 180 s limit sent TERM, which the engine did not act on in
+  time, then KILL, and xwfb-run reports a killed child as 247. MAP24
+  needs about 8 minutes on a shared machine and then prints a verdict
+  (27% with the reference unsettled, so noise). -rtverify now prints a
+  line when it starts measuring.
   **Layman:** The ray tracer's self-test quits without an answer on one Doom II level.
   Kind: investigate.
   Source: found-2026-11-23-DOOM-0653.
