@@ -50,18 +50,17 @@ every frame is as it was.
      Lambert too.
    - The GI probes (`giIrradiance`) carry irradiance only.
    - `mesh.frag` has no specular term.
-2. **The only gleam is the liquid sheen.** `wetSheen` (`pathtrace.comp`,
-   DOOM-0183) is a Blinn-Phong term, `kWetSheenPower` 48, for the flashlight
+2. **The only gleam was the liquid sheen.** `wetSheen` (`pathtrace.comp`,
+   DOOM-0183; gone since DOOM-0538) was a Blinn-Phong term, `kWetSheenPower` 48, for the flashlight
    and muzzle flash only, on flagged liquids and goo puddles. DOOM-0183 INV-3
    says "no GGX/VNDF/MIS lobe (that is DOOM-0103)".
 3. **The denoiser assumes matte light.** `gillum` holds illumination divided
    by albedo, and `svgf_composite.comp` rebuilds `albedo * illum` plus the
    emission. `svgfReprojectPrev` (`formulas/svgf_shared.glsl`) reprojects
    by surface position, which is wrong for a highlight that moves with the
-   view. The à-trous passes blur `gillum` spatially. `primaryHitFill`
-   records the same problem for the sheen: in mode 6 the composite tints it
-   by albedo, and a neutral wet surface would need the sheen in the
-   specular channel.
+   view. The à-trous passes blur `gillum` spatially. A highlight put in
+   `gillum` would also be tinted by albedo in the composite, so it needs its
+   own channel.
 4. **The static NEE samples half the pixels.** Mode 6 traces NEE on one
    pixel of each 2x2 block, `NEE_SAMPLES` per pixel, each with one shadow
    ray from `sampleEmitter`. A specular term evaluated on those samples needs
@@ -105,8 +104,9 @@ All under `linuxdoom-1.10/`.
   adds metal on top (2026-11-04): `specF0(albedo, metal)` from the HD
   metallic map, and a metal's direct light has no matte part. With
   `specular` 0, metal is matte, so INV-4 still holds.
-- **Liquids keep their sheen.** Where `MatCtrl.flags` marks a liquid, the
-  lobe is skipped, so DOOM-0183's sheen is not doubled and its INV-3 holds.
+- **Nukage and goo puddles take the lobe; lava does not** (DOOM-0538). They
+  are as smooth as `kWetRoughness` (`formulas/liquid.glsl`). Lava reads
+  molten, not wet (DOOM-0183 INV-9).
 - **The highlight keeps the light's colour.** It must not repeat
   DOOM-0511's white-out (INV-5).
 - **Out of scope:** the GI bake, the sky, Classic, metal, reflections.
@@ -138,7 +138,7 @@ combines them:
 // roughness is DOOM-0273's perceptual roughness. f0 is specF0(albedo, metal):
 // kSpecF0 for a dielectric, the albedo for a metal (DOOM-0517).
 vec3 specBrdf(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0);
-// False when setting is 0 or matFlags marks a liquid.
+// False when setting is 0 or matFlags marks lava.
 // Every caller of specBrdf checks it first.
 bool specOn(uint setting, uint matFlags);
 const float kSpecF0       = 0.04;
@@ -152,9 +152,8 @@ made from luma from sparkling.
 **What each caller passes `specOn`.** A shared include cannot read a push
 block, so the setting is an argument.
 
-- Modes 4 and 6 (`pathtrace.comp`): `pc.misc7.y` and `h.mc.flags`. Where a
-  goo stain takes the sheen (`wetOn()` and `h.gooWet > 0`), the setting
-  passed is 0, so a puddle is not doubled either.
+- Modes 4 and 6 (`pathtrace.comp`): `pc.misc7.y` and `h.mc.flags`. On nukage
+  with `rt_wet` 0 the setting passed is 0, so it reads as matte sludge.
 - Mode 5: the constant 1 and `ctrl[id].flags`. It pushes only the first
   `kRtVerifyPushBytes` (184) of `RtPushConstants` and does not reach `misc7`.
 - `bake.comp`: 0 for both.
@@ -275,9 +274,8 @@ pspec += pow(ndh, specN) * specNorm * ndl * col * att;   // only where ndl > 0
   `formulas/specular.glsl`.
 - The term goes into `direct`, never `ambient`, so SSAO does not darken it
   and the raster bloom treats it as direct light (DOOM-0331 INV-4).
-- The term is gated on the setting alone. The rasterised view has no liquid
-  sheen (DOOM-0183 INV-5) and no `MatCtrl`, so liquids get the highlight
-  there too.
+- The term is gated on the setting, and on the liquid as the traced views'
+  is: lava takes none, nor does nukage with `rt_wet` 0 (DOOM-0538).
 - There is no shadow on the point lights' highlight, as the point lights
   have none.
 - The `SINGLE_TARGET` weapon overlay is unchanged: the weapon is a psprite,
@@ -318,8 +316,7 @@ pspec += pow(ndh, specN) * specNorm * ndl * col * att;   // only where ndl > 0
 - **Bloom.** A floor highlight above the bloom threshold blooms. That is
   expected of direct light (DOOM-0331). No bloom constant changes.
 - **Liquids in Solid.** `FlagLiquidFlats` flags the liquid flats in both
-  tiers (DOOM-0661), so a traced nukage flat takes the sheen, not the lobe,
-  in Solid as in Ultra.
+  tiers (DOOM-0661), so a nukage flat gleams in Solid as in Ultra.
 
 ## 5. Data & resources
 
@@ -386,19 +383,19 @@ of STONE2 walls and FLOOR5_2 floor leading to the REDWALL1 cross
 
 - **INV-1** — `specBrdf` follows the GGX model with the given roughness, and
   is 0 when the view direction is zero. `specOn` is false when the setting is
-  off or the material is flagged a liquid, and every call of `specBrdf` sits
+  off or the material is flagged lava, and every call of `specBrdf` sits
   behind it.
   *Test:* `tests/specular_test.cpp` compiles `specular.glsl` and
   `formulas.glsl` as C++ through a small GLSL shim, so no mirror copy exists.
   It evaluates `specBrdf` at fixed angles and roughnesses against GGX and
   height-correlated Smith in their tangent forms (Walter 2007, Heitz 2014)
   times Schlick, and checks the floor, the zero-view case and both `specOn`
-  cases. It checks `kSpecLiquidFlags` against `rb_materials.h`'s liquid bits.
+  cases. It checks `kSpecLavaFlag` against `rb_materials.h`'s lava bit.
   It also scrapes `pt_common.glsl` and `pathtrace.comp`: every `specBrdf(`
   call is inside a statement or block guarded by `specOn(`.
   *Breaks when:* roughness is ignored (the old fixed alpha 0.25), the floor
-  is dropped, a zero case returns light, or a call site skips `specOn` and a
-  liquid gets both lobe and sheen.
+  is dropped, a zero case returns light, or a call site skips `specOn` and
+  lava gleams.
 
 - **INV-2** — The bake never adds specular light.
   *Test:* `tests/specular_test.cpp` scrapes `bake.comp`: every
@@ -465,9 +462,9 @@ of STONE2 walls and FLOOR5_2 floor leading to the REDWALL1 cross
 - **An analytic area-light highlight with no shadow (representative point or
   LTC).** Free of noise, but a highlight would show through walls. That is
   the kind of difference a player can see.
-- **Replace `wetSheen` with the lobe on liquids.** It changes DOOM-0183's
-  INV-3, and the liquid look was signed off. Revisit when the lobe has been
-  played.
+- **Keep DOOM-0183's `wetSheen` on liquids.** Done at first; DOOM-0538 gave
+  liquids the lobe instead, because the sheen could not be seen
+  (DOOM-0183 §4.4).
 - **Hand-write the GGX terms.** DOOM-0009 INV-7 requires Workbench exports.
 
 ## 10. Open questions
@@ -502,8 +499,7 @@ Each scrape is run once against a mutated shader to see it fail. Rebuild with
   point-light and flashlight term (B5, 2026-11-04).
 - `docs/specs/DOOM-0183-glowing-wet-liquid.md` — INV-3's "Every non-liquid
   surface takes **no** specular term" and INV-5's byte-identical clauses now
-  hold with `specular` 0 only, and each gains that qualifier. Liquids still
-  skip the lobe. Its INV-8 holds through INV-2 here.
+  hold with `specular` 0 only, and each gains that qualifier. Its INV-8 holds through INV-2 here.
 - `docs/specs/DOOM-0009-path-tracer.md` — no clause changes. §4.4's "GGX/VNDF
   specular gated to measured need" is met by direct-light evaluation without
   lobe sampling, so "NEE — no MIS" still holds.

@@ -22,7 +22,7 @@
 namespace surf {
     // The liquid flats, by NAME. DOOM-0183 INV-2: only NUKAGE1-3 / LAVA1-4 -- water,
     // blood and SLIME* stay out (some SLIME* frames are dry rock). Liquids have their
-    // own ripple and sheen, so they get a flat map here; r_vulkan.cpp's per-level flag
+    // own ripple and gleam, so they get a flat map here; r_vulkan.cpp's per-level flag
     // (FlagLiquidFlats) and forced emission (ForceLiquidEmissive) read this one list.
     struct LiquidFlat { const char* name; unsigned int bit; };
     constexpr LiquidFlat kLiquidFlats[] = {

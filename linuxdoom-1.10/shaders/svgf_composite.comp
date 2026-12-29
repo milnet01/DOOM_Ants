@@ -252,8 +252,9 @@ void main()
     // the un-split variant is unchanged from before this feature, which is what keeps
     // `bloom 0` byte-identical (INV-1). The exposure lands in exactly one of the two.
 #ifdef BLOOM_SPLIT
-    // DOOM-0666: shownEmission caps what a light surface SHOWS at kShownGlowMax, which
-    // sits under every bloom ramp start, so a capped L can never bloom. Alpha carries
+    // DOOM-0666: shownEmission caps what a light surface SHOWS at kShownGlowMax (a
+    // liquid at a little more, liquid.glsl's kLiquidGlowShare), which sits under every
+    // bloom ramp start, so a capped L can never bloom. Alpha carries
     // how much brighter the uncapped value peaks (>= 1); bloom_extract_rt.comp scales
     // by it, and rt_tonemap.comp reads alpha only as the sky flag (RT_HDR_SKY_BELOW).
     L = max(L, vec3(0.0));

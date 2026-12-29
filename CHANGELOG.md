@@ -8,6 +8,19 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Slime and lava glow with ray tracing off, and slime looks wet**
+  (DOOM-0538)
+  With ray tracing off, slime and lava used to go as dark as the room. Now
+  they glow, and slime ripples and catches the light of nearby lamps. With ray
+  tracing on, slime and goo puddles catch lamp light too: the shine they had
+  could never be seen.
+
+- **Slime and lava pools no longer look like plain colour or repeating tiles**
+  (DOOM-0860)
+  With ray tracing on, a pool was one flat green or orange. It now shows its
+  swirls and cracks, as it does with ray tracing off. In both views the picture
+  no longer repeats in a visible grid.
+
 - **Fog and outdoor light take the colour of the sky** (DOOM-0509)
   Under a red hell sky the fog and the ground are red, and the first DOOM II
   levels have a warm dusk haze. Grey skies keep the white fog. The coloured

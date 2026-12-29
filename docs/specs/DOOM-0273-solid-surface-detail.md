@@ -140,7 +140,7 @@ float family_roughness(const char* name);   // _FAMILY's table and default
 - **Flat cases.** These get a flat map: normal (0, 0, 1), height 255,
   roughness from the table. Height 255 is the surface itself, so neither
   parallax helper moves the UV there (§4.3).
-  - Every flat in `kLiquidFlats`. Liquids have their own ripple and sheen
+  - Every flat in `kLiquidFlats`. Liquids have their own ripple and gleam
     (DOOM-0183). The list moves from `r_vulkan.cpp` into `surface_derive.h`,
     and `r_vulkan.cpp` reads it from there, so there is still one list.
   - The sky flat `F_SKY1`.
@@ -418,8 +418,9 @@ of STONE2 walls and FLOOR5_2 floor leading to the REDWALL1 cross
   flashlight and point-light terms. Sector light and GI are not touched, and
   the weapon overlay is unchanged.
   *Test:* `tests/surface_derive_test.cpp` scrapes `mesh.frag`: the surface
-  normal is read only by the `facing` and `ndl` expressions and DOOM-0103's
-  highlight `ndh` (one in each of those two blocks), and every `surf` call
+  normal is read only by the `facing` and `ndl` expressions, DOOM-0103's
+  highlight `ndh` (one in each of those two blocks) and a liquid's
+  reflectance `ndv` (DOOM-0538), and every `surf` call
   sits inside `#ifndef SINGLE_TARGET`.
   *Breaks when:* the sector or GI term uses the bumped normal, which darkens
   whole walls under flat light.

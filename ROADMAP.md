@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=859 -->
+<!-- ants-roadmap-id-high-water: DOOM=860 -->
 
 # Roadmap
 
@@ -22690,6 +22690,11 @@ in CLAUDE.md describes.
   orange-red rock with a pulsing glow that throws strong orange-red
   light on the level. The emission half is built (L1-L6); the pulse is
   new.
+  2026-12-29 (DOOM-0538): the wet highlight is replaced. The old one
+  could never be seen, because the view never looks down at a pool and
+  its lights sat at the eye. Nukage and puddles now take the normal
+  highlight (DOOM-0103), and the glow, ripple and wet puddle also show
+  with ray tracing off. The spec says how.
 
 - 📋 [DOOM-0184] **Glowing fireball / projectile that casts light (Ultra RT).**
   User: "I really like this fireball, can we replicate it?" (ref: Ultimate Doom RTX mod). A self-lit projectile sprite with a warm emissive core + a point light travelling with it so nearby walls/floor light up as it passes. Relates to the dynamic-light trio DOOM-0010/0101/0102 and the emissive sprite path (DOOM-0084). See [[rt-aesthetic-north-star]].
@@ -23359,6 +23364,10 @@ in CLAUDE.md describes.
   Episode 3 is blood-floored. Whichever is chosen, the memory note and both
   specs' fixture lines need updating in the same change, or a later session
   will trust a fixture that no longer holds.
+  2026-12-29 (DOOM-0538): kPuddleSheenScale is gone with wetSheen. A wet
+  puddle now takes the normal highlight, from its own smoother,
+  non-metal surface. kPuddleGlow lives in shaders/formulas/liquid.glsl
+  and both views read it.
 
 - ✅ [DOOM-0321] **Volumetric fog blows out to pure white across long open sight lines, losing its tint entirely.**
   User play-test 2026-08-04, Ultra + ray tracing on, render_scale 50,
@@ -25437,7 +25446,7 @@ in CLAUDE.md describes.
   Kind: feature.
   Source: user-request-2026-11-02.
 
-- 🚧 [DOOM-0538] **Ultra's rasterised view lacks the traced view's light effects.**
+- ✅ [DOOM-0538] **Ultra's rasterised view lacks the traced view's light effects.**
   User 2026-11-02: Ultra raster seems to miss a lot of the lighting effects.
   Known from reading mesh.frag: it does not read the HD emissive, roughness or
   metallic maps, and has no wet sheen or ripple. The traced denoised view does not
@@ -25455,6 +25464,12 @@ in CLAUDE.md describes.
   2026-11-02: emissive is now a floor, not a sum. Added on top of a
   bright albedo it passed the bloom ramp and status lights smeared into
   blobs.
+  Slime and lava glow and slime looks wet in the rasterised view, by
+  formulas/liquid.glsl shared with the trace; the old sheen that could
+  not be seen is replaced by the normal highlight. The user liked the
+  rasterised look 2026-12-29. -rtverify PASS at E1M1 and MAP01; E2M1 is
+  INCONCLUSIVE from noise, with the same figures on the build before the
+  change.
   **Layman:** With ray tracing off, Ultra should still have the same lighting effects, done the cheap way, as the project's tier rules promise.
   Kind: fix.
   Source: user-play-test-2026-11-02.
@@ -27990,6 +28005,19 @@ in CLAUDE.md describes.
   Kind: fix.
   Source: user-request-2026-12-27.
   Lanes: assets, renderer.
+
+- ✅ [DOOM-0860] **Slime and lava show as flat sheets of colour with ray tracing on.**
+  The traced view paints the liquid's own glow as one flat colour. That was chosen after the user's 2026-08-02 report that bright patches in the goo read as separate lamps. DOOM-0538 gave the raster view another rule, liquidGlowShown() in shaders/formulas/liquid.glsl: the art fully lit, plus a small share of the glow. The traced view could use the same rule.
+  The user's look call: show both side by side first. Pictures of both views today: linuxdoom-1.10/dev-shots/look/doom-0538-goo.html.
+  User asked for it 2026-12-29 after seeing both views. The trace shows
+  a liquid by the rasterised rule (liquidGlowShown), and both views read
+  its art through formulas/liquid_art.glsl, which hides the tile repeat
+  (0.01 of the plain tile's, simulated). Ultra's HD nukage included.
+  Cost at most 0.2 ms at 4K. -rtverify PASS at E1M1 and MAP01. Pictures:
+  linuxdoom-1.10/dev-shots/look/doom-0860-liquids.html.
+  **Layman:** With ray tracing on, a slime pool is one plain green and a lava pool one plain orange. With it off, you can see the texture in them.
+  Kind: enhancement.
+  Source: DOOM-0538 comparison 2026-12-29.
 
 ## 0.13.0 — The player's experience
 

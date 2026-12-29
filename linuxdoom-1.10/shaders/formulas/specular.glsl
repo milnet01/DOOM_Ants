@@ -15,17 +15,17 @@ const float kSpecF0 = 0.04;
 // Roughness floor: no tight, sparkly lobes on normals derived from luma, and a lobe wide
 // enough for six samples and a short history to resolve (§4.1).
 const float kSpecRoughMin = 0.35;
-// MatCtrl.flags' liquid bits: RB_FLAG_LIQUID_NUKAGE | RB_FLAG_LIQUID_LAVA (rb_materials.h).
-// A liquid keeps DOOM-0183's sheen instead of this lobe. tests/specular_test.cpp
-// checks the value. Pass MatCtrl.flags, never the per-vertex matFlags, which carries no
-// liquid bit (pathtrace.comp's marchFog note).
-const uint kSpecLiquidFlags = 24u;
+// MatCtrl.flags' RB_FLAG_LIQUID_LAVA (rb_materials.h): lava reads molten, not wet, so it
+// takes no lobe (DOOM-0183 INV-9). tests/specular_test.cpp checks the value. Pass
+// MatCtrl.flags, never the per-vertex matFlags, which carries no liquid bit
+// (pathtrace.comp's marchFog note).
+const uint kSpecLavaFlag = 16u;
 
-// False when the setting is 0 or the material is a liquid. Every caller of specBrdf
+// False when the setting is 0 or the material is lava. Every caller of specBrdf
 // checks it first.
 bool specOn(uint setting, uint ctrlFlags)
 {
-    return setting != 0u && (ctrlFlags & kSpecLiquidFlags) == 0u;
+    return setting != 0u && (ctrlFlags & kSpecLavaFlag) == 0u;
 }
 
 // DOOM-0517: reflectance at normal incidence for the metallic workflow. A dielectric

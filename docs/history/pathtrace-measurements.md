@@ -383,3 +383,73 @@ under `-shotcompare`'s `kGoldenMAE` bar of 3.0** (`kGoldenMAE` in `r_vulkan.cpp`
 gate that decides whether a look change is acceptable. It is confined to near-floor fog,
 mottled rather than banded. `-rtverify` INV-6 is identical either side (0.1091%, bar
 0.50%), as it must be: this touches no direct-lighting path.
+
+## The wet sheen that could not be seen (DOOM-0183 §4.4, replaced 2026-12-29 by DOOM-0538)
+
+Measured by arithmetic, not by eye. The view is level and shows at most about
+37° below it, so at a level floor `dot(n, V)` is at most about 0.6, and the
+steepest ripple lifts it to about 0.75. Raised to `kWetSheenPower` 48, that is
+about one millionth of full brightness. The old section, whole:
+
+### 4.4 Wet sheen — a direct-light specular (no reflection rays)
+
+The tracer has no specular term. Rather than pull in DOOM-0103's general GGX lobe
+(F0/VNDF/MIS — a whole feature), this adds a **narrow, gated, direct-light**
+highlight — the honest "cheap win":
+
+- **Trigger:** a **nukage** hit (the liquid bit, §4.2) **or** a **goo puddle**
+  (the DOOM-0181 goo-stain mask, §4.6). Lava and every other surface get no sheen.
+- For a triggered hit, add a **Blinn-Phong-style specular** term: `spec =
+  kWetSheenStrength · pow(max(dot(n, H), 0), kWetSheenPower)`, where `H` is the
+  half-vector between the view direction and the **dominant light direction**, and
+  `n` is the *rippled* normal (§4.5, nukage only — a puddle uses its un-rippled
+  normal, §4.6). It is a highlight of *actual light sources* (flashlight, nearby
+  lamp/emitter, muzzle) — **not** a mirror of the room. No reflection ray is cast
+  (INV-3).
+- **Dominant-light choice is an implementation decision** (Q2): the simplest cut
+  is the **flashlight** (always present, reliable in dark goo rooms) plus the
+  muzzle flash; a fuller cut sums the sheen over the NEE-sampled lights. Start with
+  the dominant light; widen only if it reads sparse.
+- Computed in the mode-4/6 block (where `mc.flags` is in scope) and added
+  **after** `shadeSurface`, so it does not perturb diffuse GI and stays out of the bake.
+- **Tightness/strength are compile-time `const`s** (`kWetSheenPower` high = a small
+  sharp glint; `kWetSheenStrength` its brightness). Must respect the PBR-Neutral
+  tonemap headroom so a glint reads bright without blowing to a white disc (Q7).
+- **Fallback (drop-clean):** the sheen is the engine's *first* specular term, with
+  no prior strength to inherit and a real tonemap blow-out risk (Q7). If it cannot
+  be made to read bright-without-clipping, it **drops** without affecting the glow
+  (§4.3, permanent) or the ripples (§4.5) — mirroring the L5 puddle drop path.
+
+## The flat glow of a pool (DOOM-0302, replaced 2026-12-29 by DOOM-0860)
+
+The trace showed a pool as one constant colour from 2026-08-02. The proportional
+variant this comment rejects scaled that colour by the art's brightness, so the
+art's own colours never showed and its dark blobs stayed dim. DOOM-0860 shows the
+art itself and adds a share of the constant glow under it. The user asked for that after seeing the two views side by side: the
+constant colour hid the art. The comment above `emisWeight`, whole:
+
+```glsl
+// DOOM-0302: how much of a material's Le this texel emits.
+//
+// DOOM-0084 localises self-emission to the BRIGHT texels of a surface, so a lamp glows
+// from its lit top and not its dark metal stand. That is right for a lamp and wrong for
+// a liquid: NUKAGE/LAVA flats are mottled, so the dark blobs of the texture fell below
+// EMIS_MASK_LO and emitted NOTHING while the bright ridges emitted the full Le. A pool
+// therefore glowed in patches that read as point lights scattered over it (user report,
+// 2026-08-02) rather than as one sheet of glowing sludge.
+//
+// A liquid is the one case where the material Le is not derived from the texture at all
+// but forced to a constant by name (kNukageLe / kLavaLe), so there is no dark-stand
+// problem to solve and the whole surface emits evenly.
+// A liquid emits FLAT, not proportionally to its own texel. A proportional variant was
+// built and captured first, on the theory that only the mask's dead zone was at fault:
+// smoothstep(0, HI) instead of smoothstep(LO, HI), so dark sludge emits less but never
+// nothing. It did NOT fix the report -- NUKAGE's flat is mottled deeply enough that
+// tracking its albedo at all reproduces the same field of dark blobs, just dimmer. The
+// patchiness is the TEXTURE, so any texel-dependent weight keeps it and only a constant
+// removes it. Recorded because it is the more conservative fix and it looks correct
+// right up until you capture it.
+// DOOM-0511: a liquid's weight is NEGATIVE (-1). The sign carries "show this glow flat"
+// to shownEmission (formulas/shown_emission.glsl) through galbedo.a, where the
+// composite cannot see MatCtrl.
+```

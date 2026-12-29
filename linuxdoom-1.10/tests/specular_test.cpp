@@ -2,7 +2,7 @@
 //
 //   INV-1  specBrdf follows GGX with the given roughness (floored at kSpecRoughMin), and
 //          is 0 when the view direction is zero or a direction is below the surface.
-//          specOn is false when the setting is off or the material is a liquid, and
+//          specOn is false when the setting is off or the material is lava, and
 //          every specBrdf call in pt_common.glsl and pathtrace.comp sits behind specOn.
 //   INV-2  The bake turns the highlight off in shadeSurface and calls no specBrdf.
 //   INV-3  gspec is stored with no albedo or division; the composite adds the specular
@@ -19,7 +19,7 @@
 // forms, as Walter et al. 2007 and Heitz 2014 publish them, not the cosine forms the
 // Workbench exports, so a wrong rearrangement cannot agree with itself.
 //
-// The liquid bits are checked against rb_materials.h here rather than in
+// The lava bit is checked against rb_materials.h here rather than in
 // shader_mirror_test, because the GLSL constant is compiled in and needs no scrape.
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU, no display.
@@ -381,10 +381,9 @@ int main()
     check(!glsl::specOn(0u, 0u), "specOn is false with the setting off");
     check(glsl::specOn(1u, 0u), "specOn is true with the setting on and no flags");
     check(glsl::specOn(1u, RB_FLAG_SPRITE | RB_FLAG_NO_DETILE), "specOn ignores flags that mark no liquid");
-    check(!glsl::specOn(1u, RB_FLAG_LIQUID_NUKAGE), "specOn is false on nukage");
+    check(glsl::specOn(1u, RB_FLAG_LIQUID_NUKAGE), "specOn is true on nukage, which gleams (DOOM-0538)");
     check(!glsl::specOn(1u, RB_FLAG_LIQUID_LAVA), "specOn is false on lava");
-    check_eq_int(glsl::kSpecLiquidFlags, (RB_FLAG_LIQUID_NUKAGE | RB_FLAG_LIQUID_LAVA),
-          "kSpecLiquidFlags equals rb_materials.h's two liquid bits");
+    check_eq_int(glsl::kSpecLavaFlag, RB_FLAG_LIQUID_LAVA, "kSpecLavaFlag is RB_FLAG_LIQUID_LAVA");
 
     // INV-1: the guard rule fires on a bad call, so a pass below means something.
     int calls = 0;

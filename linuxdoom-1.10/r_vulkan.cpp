@@ -5071,8 +5071,8 @@ static float EffectsSeconds()
 // DOOM-0642's test switch, `-sourcedlight`: both 3D views drop the light that comes from no
 // source, so a look capture shows what the real emitters alone give. Dropped: the sector
 // light on world surfaces and on sprites that are not lights themselves (with the muzzle
-// flash's whole-view lift, which rides it) in the rasterised view; the ambient floor and
-// the goo puddles' glow in the traced one. Kept: the weapon's sector light, which stage 3
+// flash's whole-view lift, which rides it) in the rasterised view; the ambient floor in
+// the traced one; and the goo puddles' glow in both. Kept: the weapon's sector light, which stage 3
 // removes, and the baked bounce, sky fill included. Changes nothing unless passed.
 //
 // `-skyonly` (user, 2026-11-21) goes further, to see the game lit by the sky alone: it
@@ -5115,8 +5115,8 @@ static bool GlowOff()      { return !LightKindOn(LAB_GLOW); }
 // The trace: uint bits in RtPushConstants::misc6[1], after the wet toggle (pathtrace.comp's
 // wetOn, sourcedLightOnly and noSurfaceGlow).
 static constexpr uint32_t kRtWetBit = 1u, kRtRoomLightOffBit = 2u, kRtGlowOffBit = 4u;
-// The rasterised view, which has no wet toggle: the same kind of bits, but summed as a float,
-// in SceneUboData::misc[1] (mesh.frag's lightOff).
+// The rasterised view: the same kind of bits, but summed as a float, in SceneUboData::misc[1]
+// (mesh.frag's lightOff). Its wet toggle is misc[2].
 static constexpr float kMeshRoomLightOffBit = 1.0f, kMeshGlowOffBit = 2.0f;
 
 // mesh.frag's SceneUbo (set 1, binding 1), byte for byte. lightVP is written on
@@ -5129,7 +5129,7 @@ struct SceneUboData
     uint32_t flags[4];
     uint32_t hd[4];      // DOOM-0182: mesh.frag's HD lane; see SceneUbo there
     float    misc[4];    // x = EffectsSeconds(), the trace's clock (DOOM-0619); y = the
-                         // kMesh...Bit switches, summed (DOOM-0642); the rest unused
+                         // kMesh...Bit switches, summed (DOOM-0642); z = rb_wet; w unused
 };
 static_assert(offsetof(SceneUboData, flags) == 64, "flags follows lightVP, as in mesh.frag");
 static_assert(offsetof(SceneUboData, misc) == 96, "misc follows hd, as in mesh.frag");
@@ -6804,8 +6804,10 @@ void InitPaletteAndDescriptorSet()
 // (emisWeight), the same constants measured 51x brighter in linear green at the E1M1
 // courtyard and blew out to a flat white-green slab. Scaled to put the pool at ~0.12
 // linear green there: clearly self-lit sludge that still reads as a TINT on the room
-// rather than a floodlight, with the surface texture and ripples still visible through
-// it. MEASURED, not guessed; expect the user's eye to move it.
+// rather than a floodlight. MEASURED, not guessed; expect the user's eye to move it.
+// These set the light a pool casts. Of it the pool itself shows only liquid.glsl's
+// kLiquidGlowShare, on top of its art (DOOM-0860).
+// liquid.glsl's kNukageGlow and kLavaGlow copy both (shader_guards_test checks).
 static const float kNukageLe[3] = { 0.05f, 0.19f, 0.02f };   // green toxic-sludge glow
 static const float kLavaLe[3]   = { 0.55f, 0.19f, 0.03f };   // hot orange lava glow
 
@@ -8877,10 +8879,11 @@ int rb_specular = 1;
 int rb_filth = 1;
 
 // DOOM-0183: wet-liquid toggle (the `'` key; persisted as rt_wet). 1 = on (shipped look),
-// 0 = off. Drives pc.misc6.y on the Ultra RT path; gates ONLY the shader-side, view/time
-// layers — the wet sheen (§4.4), the nukage ripples (§4.5), and the goo-puddle wet (§4.6).
-// It does NOT gate the glow/cast-light: that Le is CPU-built into g.matEmissive + the NEE
-// emitter set + the GI bake, is permanent, and delivers DOOM-0083 (§5). Default on; RT-only.
+// 0 = off. Drives pc.misc6.y in the traced views and SceneUbo's misc.z in the rasterised ones
+// (DOOM-0538); gates ONLY the shader-side, view/time layers — the wet highlight (§4.4), the
+// nukage ripples (§4.5), and the goo-puddle wet (§4.6). It does NOT gate the glow/cast-light:
+// that Le is CPU-built into g.matEmissive + the NEE emitter set + the GI bake, is permanent,
+// and delivers DOOM-0083 (§5). Default on; no effect in Classic.
 int rb_wet = 1;
 
 // DOOM-0011: volumetric-fog strength dial (the `;` key; persisted as rt_fog). 0 = off,
@@ -12604,7 +12607,7 @@ static void FillRtPushConstants(RtPushConstants& pc, float c, float s, const Tra
     // DOOM-0187: filth master toggle (misc5.w) from rb_filth (1=on,0=off; `[` key). Not HD-gated —
     // applyGrime paints paletted surfaces too — so this is a plain runtime on/off of the stain layer.
     pc.misc5[3]    = rb_filth ? 1u : 0u;
-    // DOOM-0183: ripple time + wet toggle (misc6). y gates the shader's sheen/ripple/puddle
+    // DOOM-0183: ripple time + wet toggle (misc6). y gates the shader's ripple/highlight/puddle
     // layers only (rb_wet) -- never the glow (that Le is CPU-built).
     const float effectsSec = EffectsSeconds();
     std::memcpy(&pc.misc6[0], &effectsSec, sizeof(float));
@@ -14219,6 +14222,7 @@ static void WriteSceneUboFrame()
         misc[0] = EffectsSeconds();                    // DOOM-0619
         misc[1] = (RoomLightOff() ? kMeshRoomLightOffBit : 0.0f)
                 + (GlowOff() ? kMeshGlowOffBit : 0.0f);   // DOOM-0642
+        misc[2] = rb_wet ? 1.0f : 0.0f;                // DOOM-0538
     }
 }
 

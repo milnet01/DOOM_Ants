@@ -1,4 +1,4 @@
-# DOOM-0183 — Glowing, wet nukage (and glowing lava) in the Ultra RT view
+# DOOM-0183 — Glowing, wet nukage (and glowing lava)
 
 **Status:** **Implemented (L1–L6, commit ecf9a6c) — awaiting hardware play-test.**
 Design approved by the user 2026-07-17 (scope: "cheap wins first" — glow + wet
@@ -21,9 +21,9 @@ constants, graduate DOOM-0083, and update CHANGELOG.
 
 This is the **first** of the goo work. It makes green nukage read as a *glowing,
 wet, rippling liquid* and makes lava *glow and cast coloured light* — using only
-cheap, self-contained techniques (a direct-light sheen and a procedural ripple
-normal), **no reflection rays** and **no general GGX lobe**. The heavy "you can
-see the room mirrored in the goo" capability stays DOOM-0103.
+cheap techniques (a direct-light highlight and a procedural ripple
+normal) and **no reflection rays**. The heavy "you can
+see the room mirrored in the goo" capability stays DOOM-0104.
 
 > **Framing correction from the DOOM-0183 cheaper-RT research (2026-07-17).**
 > A background survey (id Software's DOOM: The Dark Ages SIGGRAPH 2025 talk +
@@ -61,9 +61,8 @@ see the room mirrored in the goo" capability stays DOOM-0103.
   its own item and does **not** cover lava flats.)
 
 **Defers (explicitly NOT in this build):**
-- **True reflections** — the room mirrored in the goo — needs reflection rays +
-  the GGX/VNDF lobe. Stays **DOOM-0103**. The wet **sheen** here is a *direct-light
-  highlight only* (§4.4), not a reflection and not the DOOM-0103 lobe.
+- **True reflections** — the room mirrored in the goo — needs reflection rays
+  (**DOOM-0104**). The wet highlight here is *direct light only* (§4.4).
 - **Water and blood** (`FWATER*`/`SWATER*`, `BLOOD*`) — untouched; the mechanism
   extends to them later by flagging their flats.
 - **A liquid replacement texture** (hand-authored wet normal-map art) — v1 uses a
@@ -72,21 +71,17 @@ see the room mirrored in the goo" capability stays DOOM-0103.
 - **ReSTIR** emissive-light sampling — far-future **DOOM-0192**; a few pools do
   not need it.
 
-**Scope:** Ultra RT view only (`pathtrace.comp` modes 4 + 6). Classic and the
-raster stack (Solid, **and Ultra with RT off**) stay **byte-identical**. Every
-non-liquid surface is byte-identical too — the sheen and ripple branches are
-gated on the liquid bit — **except** a floor carrying a DOOM-0181 green-goo
-puddle stain, which takes a light wet touch (sheen + faint glow) via the goo
-mask (§4.6). A wall or ordinary (non-puddle) floor takes no new work and no new
-look; the one shared change is a new `misc6` push-constant lane (§5, INV-6),
-which every non-liquid shading path simply ignores.
+**Scope:** every view of Solid and Ultra (INV-5). Classic stays
+**byte-identical**. Lava takes the glow alone, and a floor carrying a DOOM-0181
+green-goo puddle a light wet touch (§4.6). A wall or an ordinary floor takes no
+new work and no new look.
 
 ---
 
 ## Contents
 
 - §1 Goal — §2 Where this sits — §3 The problem, precisely — §4 Design
-  (4.1 hook · 4.2 liquid identity · 4.3 glow + cast-light · 4.4 wet sheen ·
+  (4.1 hook · 4.2 liquid identity · 4.3 glow + cast-light · 4.4 wet highlight ·
   4.5 ripples · 4.6 puddles) — §5 Data & resources — §6 Performance budget —
   §7 Build order — §8 Invariants — §9 Alternatives considered — §10 Open questions
 
@@ -94,7 +89,7 @@ which every non-liquid shading path simply ignores.
 
 ## 1. Goal
 
-In the Ultra ray-traced view, make the **green toxic sludge** (the source nukage
+Make the **green toxic sludge** (the source nukage
 pool *and* the DOOM-0181 goo puddles that pool near it) read as a **glowing, wet,
 gently rippling liquid** instead of a flat green floor; and make **lava** glow and
 throw warm coloured light. Keep the DOOM feel — stylised, a little exaggerated to
@@ -105,30 +100,29 @@ Four layered effects, each liquid-gated:
 
 - **Glow + cast-light (§4.3)** — nukage self-lights green and casts green light on
   nearby geometry; lava the same in orange. Reuses the existing emitter path.
-- **Wet sheen (§4.4)** — a bright, tight highlight where a light (flashlight,
+- **Wet highlight (§4.4)** — a bright, tight highlight where a light (flashlight,
   lamp, muzzle) bounces toward the eye. A *direct-light* specular, on nukage
   **and goo puddles** (not lava).
 - **Ripples (§4.5)** — a scrolling procedural wave normal wobbles the nukage
-  surface so the sheen shimmers and the diffuse lighting ripples. Nukage only.
-- **Puddle wet (§4.6)** — the DOOM-0181 green-goo puddles get the sheen + a faint
+  surface so the highlight shimmers and the diffuse lighting ripples. Nukage only.
+- **Puddle wet (§4.6)** — the DOOM-0181 green-goo puddles get the highlight + a faint
   glow (but **no** ripples — they are a thin film, not a deep pool).
 
 Lava takes **only** the glow + cast-light (it reads molten and hot, not wet) —
-no sheen, no ripples (user, 2026-07-17). Water and blood take nothing this build.
+no highlight, no ripples (user, 2026-07-17). Water and blood take nothing this build.
 
 ## 2. Where this sits
 
 | Tier + RT state | Renderer | Touched by DOOM-0183? |
 |-----------------|----------|-----------------------|
 | Classic | paletted software | No |
-| Solid, or Ultra with RT **off** | raster stack (DOOM-0170) | No |
-| Ultra with RT **on** (`rb_rtdebug` 4/6) | path tracer | **Yes** — flagged liquid surfaces, plus goo-puddle floors (§4.6) |
+| Solid, or Ultra with RT **off** | raster stack (DOOM-0170) | **Yes** (DOOM-0538) — flagged liquid surfaces, plus Ultra's goo-puddle floors (§4.6) |
+| Solid or Ultra with RT **on** (`rb_rtdebug` 4/6) | path tracer | **Yes** — the same |
 
-The gate is *RT engaged* (path-trace modes 4/6), **not** the tier label — exactly
-like DOOM-0181. Modes 4 (NEE display) and 6 (denoised play) get identical
+Modes 4 (NEE display) and 6 (denoised play) get identical
 treatment. The offline GI bake (`bake.comp`) shares only `pt_common.glsl` and never
-samples `ctrl[]`/the sheen/ripple branch, so the **view- and time-dependent** wet
-effects (sheen, ripples) live only in the megakernel and cannot touch the bake. The
+samples `ctrl[]`/the ripple branch, so the **view- and time-dependent** wet
+effects (highlight, ripples) cannot touch the bake. The
 **cast-light `Le`** (§4.3) *does* enter the shared emitter set, so the baked
 bounce and the directly-traced frame agree on the green/orange glow (INV-8).
 
@@ -162,17 +156,27 @@ and mode 6 (kept in lockstep). After the material `id` and control record
 albedo are computed, the liquid path runs in this order:
 
 1. **Ripple** (§4.5) — if nukage, perturb `n` *before* lighting, so the wobble
-   rides into both the diffuse shade and the sheen.
+   rides into both the diffuse shade and the highlight.
 2. **Shade** — the existing `shadeSurface` diffuse NEE + self-emission (unchanged;
    the green/orange `Le` from §4.3 is already in `g.matEmissive[id]`, so glow +
    cast-light come "for free" through the normal emitter path).
-3. **Wet sheen** (§4.4) — if nukage **or a §4.6 goo puddle**, add the direct-light
-   specular highlight on top of the shaded result (nukage is triggered by the
-   liquid bit; a puddle by the DOOM-0181 goo-stain mask).
+3. **Wet highlight** (§4.4) — nukage, and a §4.6 goo puddle, set how smooth the
+   surface is to DOOM-0103's highlight.
 
-Non-liquid, non-puddle hits skip 1 and 3 entirely (nukage ripple/sheen gated on
-the liquid bit; puddle sheen gated on the goo mask) and are byte-identical to
-today. The whole block is Ultra-RT-only by construction.
+The rasterised view (`mesh.frag`) takes the same steps, and adds the glow itself
+(`addLiquidGlow`), since it has no emission term.
+
+Each view shows the liquid's own art lit by its own glow, plus
+`kLiquidGlowShare` of its `Le` (`liquidGlowShown`): the whole `Le` hid the art
+under a plain sheet of colour. The trace scales that art by `kShownGlowMax`, as
+for any glowing wall. The `Le` floor keeps the art's dark blobs lit (§4.3).
+
+Each view reads that art through `liquidArt` (`formulas/liquid_art.glsl`,
+DOOM-0860), which hides the art's repeat: every patch of a pool slides the art by
+its own amount, and patches meet along the art's bright ridges. Ultra's HD nukage
+is read the same way by `liquidArtHd`, and its other maps slide with the colour.
+It is always on. `rt_detile` (DOOM-0181) does not reach a liquid: nukage's rows in
+`assets/ultra/materials.csv` carry `noDetile`.
 
 ### 4.2 Liquid identity — a per-material bit from the flat name
 
@@ -216,43 +220,35 @@ today. The whole block is Ultra-RT-only by construction.
   neighbours; and (b) **self-glows on the primary ray**, where the term is
   `shownEmission(matEmis[id], albedo, emisWeight(mc, albedo))` (`emisWeight` in
   `pathtrace.comp`, `shownEmission` in `formulas/shown_emission.glsl`). A liquid's
-  weight is −1, so it shows its forced `Le` flat across the whole pool, whatever its
-  texture (amended 2026-12-12: the term first scaled by `emissiveMask(albedo)`, which
-  made pools glow in patches, DOOM-0302 / DOOM-0511). No new light
+  weight is −1, which picks §4.1's liquid rule over `emissiveMask(albedo)`: that mask
+  leaves the art's dark blobs unlit, and pools glowed in patches (DOOM-0302). The
+  light a pool casts stays the whole `Le`, even across the pool. No new light
   type, no new buffer (INV-7). Nukage animation already triggers an emitter-set
   rebuild (the DOOM-0082 live-retex path), so a cycling nukage flat keeps emitting.
 - **Colours and strength are compile-time `const`s** (`kNukageLe`, `kLavaLe` — the
   green/orange linear radiance), tuned on hardware toward the exaggerated RT-DOOM
   look (DOOM-0193). Start faint; the goo should tint a room, not floodlight it.
 
-### 4.4 Wet sheen — a direct-light specular (no reflection rays)
+### 4.4 Wet highlight — DOOM-0103's lobe, on a smooth surface
 
-The tracer has no specular term. Rather than pull in DOOM-0103's general GGX lobe
-(F0/VNDF/MIS — a whole feature), this adds a **narrow, gated, direct-light**
-highlight — the honest "cheap win":
+Nukage and goo puddles take the same highlight as every other surface
+(`formulas/specular.glsl`), at `kWetRoughness`, the smoothest that lobe
+allows. Nukage takes it on the *rippled* normal (§4.5), so a lamp's glint
+breaks up and moves; a puddle takes it on its floor's own normal, as far as
+the goo covers it (§4.6).
 
-- **Trigger:** a **nukage** hit (the liquid bit, §4.2) **or** a **goo puddle**
-  (the DOOM-0181 goo-stain mask, §4.6). Lava and every other surface get no sheen.
-- For a triggered hit, add a **Blinn-Phong-style specular** term: `spec =
-  kWetSheenStrength · pow(max(dot(n, H), 0), kWetSheenPower)`, where `H` is the
-  half-vector between the view direction and the **dominant light direction**, and
-  `n` is the *rippled* normal (§4.5, nukage only — a puddle uses its un-rippled
-  normal, §4.6). It is a highlight of *actual light sources* (flashlight, nearby
-  lamp/emitter, muzzle) — **not** a mirror of the room. No reflection ray is cast
-  (INV-3).
-- **Dominant-light choice is an implementation decision** (Q2): the simplest cut
-  is the **flashlight** (always present, reliable in dark goo rooms) plus the
-  muzzle flash; a fuller cut sums the sheen over the NEE-sampled lights. Start with
-  the dominant light; widen only if it reads sparse.
-- Computed in the mode-4/6 block (where `mc.flags` is in scope) and added
-  **after** `shadeSurface`, so it does not perturb diffuse GI and stays out of the bake.
-- **Tightness/strength are compile-time `const`s** (`kWetSheenPower` high = a small
-  sharp glint; `kWetSheenStrength` its brightness). Must respect the PBR-Neutral
-  tonemap headroom so a glint reads bright without blowing to a white disc (Q7).
-- **Fallback (drop-clean):** the sheen is the engine's *first* specular term, with
-  no prior strength to inherit and a real tonemap blow-out risk (Q7). If it cannot
-  be made to read bright-without-clipping, it **drops** without affecting the glow
-  (§4.3, permanent) or the ripples (§4.5) — mirroring the L5 puddle drop path.
+- It is a highlight of actual light sources, not a mirror of the room: no
+  reflection ray is cast (INV-3).
+- It grows at a shallow angle, as a liquid's does. The traced lobe has that
+  already; the rasterised highlight adds it for wet surfaces alone, since every
+  other surface was tuned without it.
+- A puddle is liquid, not metal, whatever floor it lies on.
+- **Lava takes none** (INV-9).
+- **It replaced a Blinn-Phong sheen lit by the flashlight and muzzle flash
+  alone** (DOOM-0538). Both sit at the eye, so that sheen peaked straight
+  down, where DOOM's level view never looks, and it was never visible. The old
+  design is in
+  [`../history/pathtrace-measurements.md`](../history/pathtrace-measurements.md).
 
 ### 4.5 Ripples — an animated procedural normal
 
@@ -269,7 +265,7 @@ highlight — the honest "cheap win":
   (§5, INV-6).
 - Amplitude is deliberately **shallow** (`kRippleAmp`) — a wet shimmer, not a
   choppy sea; speed/scale are `kRippleSpeed`/`kRippleScale` `const`s. Because the
-  rippled `n` feeds both `shadeSurface` and the sheen, the whole surface
+  rippled `n` feeds both the matte light and the highlight, the whole surface
   glimmers coherently.
 - Off-liquid and on lava, `n` is **unperturbed** — byte-identical normal path
   (INV-4).
@@ -278,7 +274,7 @@ highlight — the honest "cheap win":
 
 The DOOM-0181 filth system already paints **green-goo puddles** on up-facing
 floors near the goo room (its `stain`/goo mask, `applyGrime`, INV-11). Give those
-puddles the **sheen (§4.4) + a faint green glow**, but **no ripples** (a thin film
+puddles the **highlight (§4.4) + a faint green glow**, but **no ripples** (a thin film
 should not undulate like a deep pool).
 
 - The puddle is **not** flat-flagged (it is painted onto an ordinary floor), so its
@@ -297,7 +293,7 @@ should not undulate like a deep pool).
 ## 5. Data & resources
 
 - **No new images.** Ripples are procedural (§4.5); glow is a colour `const`
-  (§4.3); the sheen is ALU (§4.4). (Contrast DOOM-0181, which added `dirt.png` +
+  (§4.3); the highlight is ALU (§4.4). (Contrast DOOM-0181, which added `dirt.png` +
   AO maps.)
 - **No new GPU buffers / bindings / SSBOs.** The liquid bit rides the existing
   `MatCtrl.flags`; the glow rides the existing `g.matEmissive` + emitter set.
@@ -324,25 +320,27 @@ should not undulate like a deep pool).
     `r_vulkan.cpp` `CreateComputeLayout`), and the GLSL `layout(push_constant)` — staying within the
     **256-byte** device limit (`kRtPushBytes` in `r_vulkan.cpp`).
   - **What the toggle gates:** `rb_wet` gates only the **shader-side, view/time**
-    layers — sheen (§4.4) + ripples (§4.5) + puddle wet (§4.6). It **cannot**
+    layers — highlight (§4.4) + ripples (§4.5) + puddle wet (§4.6). It **cannot**
     disable the glow/cast-light (§4.3): that `Le` is CPU-built into
     `g.matEmissive`, the NEE emitter set, and the GI bake, none of which a
     per-frame push constant can un-build — and the glow is *permanent* anyway
-    (it delivers DOOM-0083). So `rb_wet` is a **sheen/ripple/puddle** toggle, not a
-    whole-feature master switch.
+    (it delivers DOOM-0083). So `rb_wet` is a **highlight/ripple/puddle** toggle, not a
+    whole-feature master switch. The rasterised views read it from
+    `SceneUbo`'s `misc.z` (DOOM-0538).
 - **`MatCtrl.flags` bits:** `bit3 LIQUID_NUKAGE`, `bit4 LIQUID_LAVA` (set on the
   allow-listed flats at material build).
 - **`g.matEmissive` allow-list:** `NUKAGE1-3` → forced constant green `Le`
   (`kNukageLe`); `LAVA1-4` → forced constant orange `Le` (`kLavaLe`) — set directly
   in `ComputeMaterialEmissive`, bypassing `derive_material_le` (§4.3).
 - **Tuning knobs (compile-time `const`s, like DOOM-0181's `k*`):** `kNukageLe`,
-  `kLavaLe` (glow colour/strength), `kWetSheenPower`, `kWetSheenStrength`,
-  `kRippleSpeed`, `kRippleScale`, `kRippleAmp`, `kPuddleGlow`, `kPuddleSheenScale`.
+  `kLavaLe` (glow colour/strength), and `formulas/liquid.glsl`'s
+  `kLiquidGlowShare`, `kWetRoughness`, `kRippleSpeed`, `kRippleScale`, `kRippleAmp` and
+  `kPuddleGlow`.
   Per house convention (DOOM-0181 §5), *tuning* lives in `const`s, not push
   constants — only the runtime *toggle* and *time* go in a push-constant lane.
 - **New runtime dial:** `rb_wet` (`int`, default 1) in `r_vulkan.cpp`, a config
   entry `rt_wet` in `m_misc.c` (mirroring `rt_detile`/`rt_filth`), and a keyboard
-  toggle in `i_video.c` printing `Ultra wet-liquid ON/OFF`.
+  toggle in `i_video.c` printing `Wet liquid ON/OFF`.
 
 ## 6. Performance budget
 
@@ -352,7 +350,7 @@ should not undulate like a deep pool).
   room** (a lava map too, *when one is available*), RT-on, 50 % render scale,
   flashlight, with `rb_wet` **off** then **on** (the toggle gives a same-walk A/B,
   avoiding walk-to-walk variance — the DOOM-0187 lesson). Note the A/B isolates
-  only the **sheen + ripple + puddle** cost; the toggle does **not** gate the
+  only the **highlight + ripple + puddle** cost; the toggle does **not** gate the
   glow/emitter cost (§5), which is measured separately (flag-present vs
   flag-absent build) or accepted as a marginal always-on cost.
 - **Expected cost (to be measured, not asserted):**
@@ -360,8 +358,14 @@ should not undulate like a deep pool).
     (the goo/lava surfaces), plus a per-animation-tic emitter-set rebuild for the
     cycling nukage flats. Not a per-pixel cost; the DOOM-0119 REJECT cull and
     the static-emitter cache (2026-07-14) already bound emitter cost.
-  - **Wet sheen:** a few ALU + one `pow` per **liquid** pixel (a minority of the
-    screen), no texture fetch. Cheapest layer.
+  - **Wet highlight:** each **nukage** pixel in mode 6 traces the lights for its
+    own highlight, as DOOM-0597 has every other surface do. Measured 2026-12-29
+    with DOOM-0538: at E1M3 `-1500 -976 0`, 3840x2160 at 50 % scale, the trace
+    pass went from 11.5 to 12.1 ms; the rasterised scene pass at full scale gained
+    0.1 ms.
+  - **De-tiled art (§4.1):** three patch reads per liquid pixel. Measured
+    2026-12-29 at the same spot and sizes: 0.2 ms rasterised, 0.1 ms traced. At
+    E3M6's lava, which fills most of the view, 0.1 ms and under 0.1 ms.
   - **Ripples:** procedural noise ALU per **nukage** pixel — 2–3 wave layers. No
     fetch. Scales with on-screen nukage area.
   - All three are **liquid-gated**, so a scene with no goo/lava on screen pays
@@ -369,10 +373,10 @@ should not undulate like a deep pool).
 - **Perf levers held ready** (measure before cutting):
   1. The **`rb_wet` toggle** — already the isolation instrument and a standing perf
      option (mirrors DOOM-0187's filth toggle). No look change on. Gates
-     sheen/ripple/puddle only (§5), not the glow.
+     highlight/ripple/puddle only (§5), not the glow.
   2. Drop ripple layers 3 → 2.
-  3. Distance/LOD-gate the sheen + ripples (far nukage goes flat).
-- **Gate (evaluated at the perf layer, §7 L6):** the sheen + ripple + puddle layer
+  3. Distance/LOD-gate the highlight + ripples (far nukage goes flat).
+- **Gate (evaluated at the perf layer, §7 L6):** the highlight + ripple + puddle layer
   must add **≤ 5 %** to present-total vs the `rb_wet`-off RT-on baseline on the
   E1M1 goo-room walk — the same ≤ 5 % bar DOOM-0181 held. L1–L5 are visual
   play-test only (no FPS gate). Lava's cast-light cost is gated on a lava map
@@ -382,7 +386,7 @@ should not undulate like a deep pool).
 
 Each layer is independently play-testable (renderer look is a play-test call, per
 DOOM-0179/0042/0181). L1–L5 acceptance is **human play-test**; only **L6**'s ≤ 5 %
-perf check is objective.
+perf check is objective. **L3's sheen was later replaced by the highlight of §4.4.**
 
 | Layer | Scope | Verify | FPS-gate? |
 |-------|-------|--------|-----------|
@@ -413,24 +417,24 @@ L4. Between L3 and L4 the glint is static — expected, mirroring DOOM-0181's
   flagged (some `SLIME*` frames are dry rock — flagging them would wet a floor).
   *Test:* `linuxdoom-1.10/tests/surface_derive_test.cpp` asserts that `kLiquidFlats`
   lists exactly these flats, each with its liquid's flag.
-- **INV-3:** The wet sheen is a **direct-light specular** only — no reflection ray,
-  no GGX/VNDF/MIS lobe (that is DOOM-0103). With `specular` 0 (DOOM-0103 INV-4),
-  every non-liquid surface takes **no** specular term and is byte-identical to
-  today, **except** a floor carrying a
-  DOOM-0181 goo-stain, which takes the sheen via the goo mask (§4.6).
-  *Test:* none automated; by reading `wetSheen`, which casts no ray.
+- **INV-3:** The wet highlight is a **direct-light specular** only: DOOM-0103's
+  lobe, with no reflection ray. With `specular` 0 (DOOM-0103 INV-4) no surface
+  takes a specular term.
+  *Test:* `linuxdoom-1.10/tests/specular_test.cpp` holds the lobe to direct light
+  behind `specOn`; `shader_guards_test.cpp` checks each view's wet roughness.
 - **INV-4:** Ripples perturb the normal on **flagged nukage only**. Lava, goo
   puddles, and every non-liquid surface keep an **unperturbed** normal (identical
   normal path).
-  *Test:* none automated; by reading each call of `rippleNormal`: the surface one needs
-  `s.nukage`; the other bends the Spectre's ray.
-- **INV-5:** The traced views of Solid and Ultra (DOOM-0661); modes 4 and 6 get identical treatment. Classic stays
-  **byte-identical**. With `specular` 0 (DOOM-0103 INV-4), so do the raster stack
-  (Solid, **and Ultra with RT off**) and non-liquid RT surfaces, **except** floors carrying a
-  DOOM-0181 goo-stain (§4.6), which take sheen + a faint glow via the goo mask
-  (not the liquid bit).
-  *Test:* none automated; `rg -n 'wetOn|wetSheen|rippleNormal'
-  linuxdoom-1.10/shaders/mesh.frag` finds nothing.
+  *Test:* `linuxdoom-1.10/tests/shader_guards_test.cpp` checks that each view's
+  ripple is behind the nukage bit. The other call of `rippleNormal` bends the
+  Spectre's ray.
+- **INV-5:** Every view of Solid and Ultra has the wet look (DOOM-0538): the
+  ripple, the wet highlight and the puddle glow, all from `formulas/liquid.glsl`,
+  and the liquid's own glow, shown as §4.1 says. Modes 4 and 6 get identical treatment. Classic
+  stays **byte-identical**. Puddles are Ultra's filth, so Solid has none.
+  *Test:* `linuxdoom-1.10/tests/shader_guards_test.cpp` checks that both
+  `pathtrace.comp` and `mesh.frag` read the file, and that its glow colours are
+  `r_vulkan.cpp`'s `kNukageLe` and `kLavaLe`.
 - **INV-6:** The ripple `time` + wet toggle ride a **new `misc6` uvec4 lane** —
   no existing lane is free in modes 4/6 (`misc2.z`/`.w` are muzzle-flash/flashlight
   despite the stale `pathtrace.comp:254` comment; `misc3` is verify-only and not
@@ -448,27 +452,31 @@ L4. Between L3 and L4 the glint is static — expected, mirroring DOOM-0181's
   `derive_material_le`/`allowFaint` path so the glow is guaranteed and tunable,
   unlike the peak-gated lamp path.
   *Test:* none automated; by reading `ForceLiquidEmissive`.
-- **INV-8:** The GI bake (`bake.comp`) never samples `ctrl[]` or the sheen/ripple
-  branch, so the **view- and time-dependent** wet effects live only in the
-  megakernel. The cast-light `Le` **does** enter the shared emitter set, so the
+- **INV-8:** The GI bake (`bake.comp`) never samples `ctrl[]` or the wet/ripple
+  branch, so the **view- and time-dependent** wet effects never reach the
+  probes. The cast-light `Le` **does** enter the shared emitter set, so the
   baked bounce and the directly-traced glow agree (one `Le` source, no
   double-count).
-  *Test:* none automated; `rg -n 'ctrl\[|wetOn|wetSheen|rippleNormal'
+  *Test:* none automated; `rg -n 'ctrl\[|wetOn|rippleNormal'
   linuxdoom-1.10/shaders/bake.comp` finds nothing.
-- **INV-9:** Lava gets **glow + cast-light only** (L2). No sheen, no ripples — it
+- **INV-9:** Lava gets **glow + cast-light only** (L2). No highlight, no ripples — it
   reads molten, not wet (user 2026-07-17).
-  *Test:* none automated; `rg -n 'LIQUID_LAVA' linuxdoom-1.10/shaders/pathtrace.comp`
-  shows only its declaration and `isLiquid`.
+  *Test:* `linuxdoom-1.10/tests/specular_test.cpp` checks that `specOn` is false on
+  lava, and `shader_guards_test.cpp` that only nukage ripples in each view.
+- **INV-10:** Both views show a liquid by one rule, `liquidGlowShown`, from one
+  de-tiled read of its art, `liquid_art.glsl` (DOOM-0860).
+  *Test:* `linuxdoom-1.10/tests/shader_guards_test.cpp` checks the rule, the
+  read, the calls in each view, and that every HD nukage row carries `noDetile`.
 
 ## 9. Alternatives considered
 
 - **Do the whole thing now — true reflections via the GGX lobe + reflection
   rays.** Rejected for v1 (user chose "cheap wins first"): it is a much heavier,
   higher-risk capability that also unlocks reflective metal/floors engine-wide.
-  Kept whole as **DOOM-0103**; the sheen here is the honest cheap stand-in.
-- **Screen-space reflection (SSR) sheen.** Rejected for v1: needs SSR infra
-  (a scoped-SSR pass), which is DOOM-0170/DOOM-0103 territory. A direct-light
-  Blinn-Phong sheen needs none and still reads wet.
+  Kept whole as **DOOM-0104**; the direct-light highlight is the cheap stand-in.
+- **Screen-space reflection (SSR).** Rejected for v1: needs SSR infra
+  (a scoped-SSR pass), which is DOOM-0170/DOOM-0104 territory. A direct-light
+  highlight needs none.
 - **ReSTIR for the emissive liquid.** Rejected as overkill for a handful of pools
   (the research verdict, 2026-07-17): plain NEE with the guaranteed `Le` handles a
   few emitters fine. Parked far-future as **DOOM-0192** for a many-emitter scene.
@@ -485,20 +493,19 @@ L4. Between L3 and L4 the glint is static — expected, mirroring DOOM-0181's
 - **Q1 (ripple look):** exact wave construction (count of scrolling layers,
   directions, world scales) and amplitude — a play-test tune (L4). Fall back to a
   hand-authored wet normal texture (§9) only if procedural reads flat.
-- **Q2 (sheen light source):** dominant light (flashlight/muzzle) vs summing over
-  all NEE-sampled lights. Start dominant; widen if sparse (L3).
+- **Q2 (highlight's light source):** answered by DOOM-0538: every light, through
+  DOOM-0103's lobe (§4.4).
 - **Q3 (puddle integration):** expose the DOOM-0181 goo-stain mask out of
   `applyGrime`, or re-derive the goo test in the mode block? And does the puddle
-  sheen read wet or floaty? — decided at L5; the layer drops cleanly if it fails.
+  highlight read wet or floaty? — decided at L5; the layer drops cleanly if it fails.
 - **Q4 (toggle key):** which key drives `rb_wet` (the `]`/`[` family is taken by
   de-tile/filth) — pick a free, memorable key at implementation.
 - **Q5 (lava shimmer):** user set lava as molten/no-wet for v1; revisit a subtle
   heat-shimmer (a slow, low-amplitude ripple variant) if the flat lava reads dead.
 - **Q6 (perf gate):** the ≤ 5 % bar (§6) is inherited from DOOM-0181; confirm it
   holds on a *lava*-heavy scene too, not just the goo room, if one is available.
-- **Q7 (tonemap headroom):** verify the sheen glint reads bright without clipping
-  to a flat white disc under the PBR-Neutral tonemap (the tracer's first specular
-  term — no prior art in this engine to inherit a strength from).
+- **Q7 (tonemap headroom):** answered by DOOM-0103, whose lobe is clamped per
+  channel.
 - **Q8 (stale comment cleanup):** the `pathtrace.comp:254` comment calls `misc2.z`/
   `.w` "reserved", but they carry the muzzle-flash strobe / flashlight toggle
   (`:405`/`:432`). Fix that one-line comment while adding `misc6` so the next reader

@@ -83,7 +83,8 @@ layout(set = 1, binding = 0) uniform sampler2DShadow shadowMap;
 // dirt overlay's slot, hd.w = filth on.
 // misc.x = seconds on the trace's ripple clock, for the bubbles (DOOM-0619). misc.y holds two
 // bits as a float (r_vulkan.cpp's RoomLightOff and GlowOff): 1 drops the sector light
-// (-sourcedlight, DOOM-0642), 2 drops every surface's own glow; -skyonly sets both.
+// (-sourcedlight, DOOM-0642), 2 drops every surface's own glow; -skyonly sets both. misc.z =
+// 1 while the wet look is on (rb_wet, DOOM-0538).
 layout(set = 1, binding = 1) uniform SceneUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } scene;
 
 // Both builds light with the flashlight, whose cone is formulas.glsl's doomFlashlightCone
@@ -135,6 +136,8 @@ vec2 hdWDx, hdWDy;   // the world coordinate's
 #include "formulas/hd_surface.glsl"
 #include "formulas/bubbles.glsl"        // DOOM-0619: shared with the trace
 #include "formulas/glow_lines.glsl"     // DOOM-0660: shared with the trace
+#include "formulas/liquid.glsl"         // DOOM-0538: shared with the trace
+#include "formulas/liquid_art.glsl"     // DOOM-0860: shared with the trace
 #endif
 
 #include "formulas/mesh_flags.glsl"   // FLAG_*, meshModelLight, meshAlphaTested
@@ -260,7 +263,10 @@ void readSurface(int id, vec2 sz, bool worldSurf, inout vec2 uv01, inout vec3 sh
             sUV = detileFor(mc) ? detilePOM(mc, baseUV, T, B, n, dir, dG, sz)
                              : hdParallaxUV(mc, baseUV, T, B, n, dir, sz);
         }
-        hdCol = hdMap(mc, 0, sUV, dG);
+        if (worldSurf && (mc.flags & (LIQUID_NUKAGE | LIQUID_LAVA)) != 0u)
+            hdCol = liquidArtHd(uint(mc.maps[0]), sUV, vWorldPos.xy);   // DOOM-0860: slides sUV
+        else
+            hdCol = hdMap(mc, 0, sUV, dG);
         if (mc.maps[4] >= 0)
             hdOcc = hdMapR(mc, 4, sUV, dG);
         if (mc.maps[5] >= 0)
@@ -450,14 +456,14 @@ void addWorldLights(vec3 albedo, vec3 shadeN, inout vec3 ambient, inout vec3 dir
 // DOOM-0182: in Ultra the filth lands on every world surface, HD or paletted, as in the
 // trace. It works in linear; this pass, like the palette, is display-encoded. A pickup
 // model (DOOM-0539) takes its colour from its HD map here and no filth: it stays a sprite.
-vec3 hdAndFilthAlbedo(vec3 albedo, bool hd, vec3 hdCol, bool worldSurf, uint ctrlFlags, inout float hdOcc)
+// gooWet comes back as how far a goo puddle covers the pixel.
+vec3 hdAndFilthAlbedo(vec3 albedo, bool hd, vec3 hdCol, bool worldSurf, uint ctrlFlags,
+                      inout float hdOcc, out float gooWet)
 {
+    gooWet = 0.0;
     vec3 lin = hd ? hdCol : vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g), srgbToLinear(albedo.b));
     if (worldSurf && filthOn())
-    {
-        float gooWet;
         lin = applyGrime(lin, vWorldPos, normalize(vNormal), hdOcc, ctrlFlags, gooWet);
-    }
     // Filth can lift a texel past 1.0, harmless in the trace's HDR but not to this pass,
     // whose sector term and bloom threshold assume albedo tops out at 1.0.
     lin = min(lin, vec3(1.0));
@@ -483,6 +489,15 @@ void addOwnGlow(int id, vec3 artAlbedo, bool glowOff, vec3 hdGlow, vec3 ambient,
     // status light smeared into a blob.
     direct += max(vec3(linearToSrgb(hdGlow.r), linearToSrgb(hdGlow.g), linearToSrgb(hdGlow.b))
                   - ambient - direct, vec3(0.0));
+}
+
+// DOOM-0538: a liquid's or a puddle's glow, linear, added in light to what the pixel shows.
+// It goes into DIRECT, like any emitter's.
+void addLiquidGlow(vec3 glow, vec3 ambient, inout vec3 direct)
+{
+    const vec3 shown = ambient + direct;
+    const vec3 lin = glow + vec3(srgbToLinear(shown.r), srgbToLinear(shown.g), srgbToLinear(shown.b));
+    direct = vec3(linearToSrgb(lin.r), linearToSrgb(lin.g), linearToSrgb(lin.b)) - ambient;
 }
 #endif
 
@@ -553,6 +568,15 @@ void main()
     float specR  = 1.0;         // DOOM-0103: the highlight's roughness; 1.0 where no map gives one
     float metal  = 0.0;         // DOOM-0517: the HD metallic map; 0 everywhere else
     readSurface(id, sz, worldSurf, uv01, shadeN, hd, hdCol, hdOcc, hdGlow, specR, metal);
+
+    // DOOM-0538: nukage ripples the light's normal, as in the trace. Only a flat can be a
+    // liquid.
+    const bool wetOn  = scene.misc.z > 0.5;
+    const uint liquid = (vFlags & FLAG_FLAT) != 0 && id < ctrl.length()
+                      ? ctrl[id].flags & (LIQUID_NUKAGE | LIQUID_LAVA) : 0u;
+    const bool wetNukage = liquid == LIQUID_NUKAGE && wetOn;
+    if (wetNukage)
+        shadeN = rippleNormal(shadeN, vWorldPos.xy, scene.misc.x);
 #endif
     float index   = texture(materialTex[nonuniformEXT(id)], uv01).r * 255.0;
 
@@ -569,6 +593,11 @@ void main()
         discard;
 
     vec3  albedo  = texture(paletteTex, vec2((index + 0.5) / 256.0, 0.5)).rgb;
+#ifndef SINGLE_TARGET
+    // DOOM-0860. Ultra's HD nukage is de-tiled in readSurface.
+    if (liquid != 0u && !hd)
+        albedo = liquidArt(uint(id), vUV, vWorldPos.xy);
+#endif
     const vec3 artAlbedo = albedo;   // the original art's texel, before HD art or filth
 
 #ifndef SINGLE_TARGET
@@ -589,9 +618,16 @@ void main()
         return;
     }
 
+    float gooWet = 0.0;
     if (kHdPipeline && (worldSurf || hd))
         albedo = hdAndFilthAlbedo(albedo, hd, hdCol, worldSurf,
-                                  id < ctrl.length() ? ctrl[id].flags : 0u, hdOcc);
+                                  id < ctrl.length() ? ctrl[id].flags : 0u, hdOcc, gooWet);
+    if (!wetOn)
+        gooWet = 0.0;
+    // Wet is smooth to the highlight, and liquid, not metal, whatever floor a puddle lies on.
+    const float wetness = wetNukage ? 1.0 : gooWet;
+    specR  = mix(specR, kWetRoughness, wetness);
+    metal *= 1.0 - wetness;
 #endif
 
     // Classic DOOM shades every surface by sector light + distance ONLY -- there
@@ -635,12 +671,30 @@ void main()
     // then has no matte part) and by the normalised lobe's (n + 8) / 8, so a broad highlight
     // is faint and a tight one bright. With the setting off, metal is matte as before.
 #ifndef SINGLE_TARGET
-    specLit  = !kNoSpecular && scene.flags.y != 0u && worldSurf;
+    // Lava takes none (specOn), nor does nukage with the wet look off, as in the trace.
+    specLit  = !kNoSpecular && worldSurf && specOn(scene.flags.y, liquid)
+             && (liquid != LIQUID_NUKAGE || wetOn);
     diffW    = specLit ? 1.0 - metal : 1.0;
     specCol  = specLit ? specF0(albedo, metal) : vec3(0.0);
     specN    = specExponent(specR);
     specNorm = (specN + 8.0) / 8.0;
     specV    = normalize(vec3(pc.eyeX, pc.eyeY, pc.eyeZ) - vWorldPos);
+    // DOOM-0538: a liquid mirrors more at a shallow angle, which is how a pool is always seen.
+    // Other surfaces keep the flat share their look was tuned at.
+    if (specLit && wetness > 0.0)
+    {
+        const float ndv = max(dot(shadeN, specV), 0.0);
+        specCol = mix(specCol, fresnelSchlickMetallic(ndv, specCol), wetness);
+    }
+
+    // Before the lights, so they add to the glow: added after them, the glow drowned the
+    // highlight and the ripple.
+    if (liquid != 0u && !glowOff)
+        addLiquidGlow(liquidGlowShown(liquid == LIQUID_NUKAGE ? kNukageGlow : kLavaGlow,
+                                      vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g),
+                                           srgbToLinear(albedo.b))), ambient, direct);
+    if (kHdPipeline && gooWet > 0.0 && (lightOff & 1u) == 0u)
+        addLiquidGlow(kPuddleGlow * kGooColour * gooWet, ambient, direct);
 #endif
 
     // The stages that add light, in the order their terms sum. `flash` is what the flashlight
@@ -659,6 +713,9 @@ void main()
 #ifndef SINGLE_TARGET
     ambient *= hdOcc;   // DOOM-0182: the HD AO map; 1.0 on everything else
     addOwnGlow(id, artAlbedo, glowOff, hdGlow, ambient, direct);
+    const bool selfLit = liquid != 0u && !glowOff;   // already shows its art fully lit
+#else
+    const bool selfLit = false;
 #endif
 
     // DOOM-0455: the light-amp visor is a lamp at the camera, not a filter on the final
@@ -671,7 +728,7 @@ void main()
     {
         if ((vFlags & FLAG_PSPRITE) != 0)
             direct = albedo;
-        else
+        else if (!selfLit)
         {
             vec3  toEye = vec3(pc.eyeX, pc.eyeY, pc.eyeZ) - vWorldPos;
             float v     = visorShade(normalize(vNormal), normalize(toEye), vDist)

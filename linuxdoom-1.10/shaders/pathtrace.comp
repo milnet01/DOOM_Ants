@@ -330,7 +330,7 @@ layout(push_constant) uniform PC {
                          // two pad words misc6's alignment forced -- misc6 itself is full --
                          // so misc6 stays at offset 224.
     uvec4    misc6;    // DOOM-0183: x = ripple time (float bits, seconds); y = bit 0 wet toggle
-                       // (rb_wet: sheen/ripple/puddle only, not the glow), bit 1
+                       // (rb_wet: ripple/highlight/puddle only, not the glow), bit 1
                        // no unsourced light (DOOM-0642), bit 2 no surface glow (-skyonly,
                        // the DOOM-0650 light lab).
                        // DOOM-0011: z = fog strength (rb_fog 0..3; 0 skips the march, INV-8).
@@ -599,23 +599,11 @@ vec3 flashlightDelta(vec3 hitP, vec3 n, vec3 albedo, SpecIn sp, inout vec3 spec)
          / (fl2 + FLASHLIGHT_RADIUS2);
 }
 
-// -----------------------------------------------------------------------------
-// DOOM-0183: glowing / wet nukage + glowing lava. Cheap, self-contained wet look —
-// a direct-light sheen (NO reflection ray, NO GGX lobe: those are DOOM-0103) plus a
-// procedural ripple normal. The glow + cast-light is CPU-built into the NEE emitter set
-// (g.matEmissive, forced Le), so it is NOT here (INV-7). Every layer below is Ultra-RT-only
-// by construction and gates on wetOn() (rb_wet); the glow it does not touch is permanent.
-// -----------------------------------------------------------------------------
-const uint LIQUID_NUKAGE = 8u;    // MatCtrl.flags bit3 (set by flat name on the CPU, §4.2)
-const uint LIQUID_LAVA   = 16u;   // bit4 — glow + cast-light only; no sheen/ripple (INV-9)
-
-const float kWetSheenPower    = 48.0;   // sheen tightness (large = smaller, sharper glint)
-const float kWetSheenStrength = 0.6;    // sheen brightness (respect tonemap headroom, Q7)
-const float kRippleScale = 1.0 / 48.0;  // 1/world-units: ripple field wavelength
-const float kRippleSpeed = 2.2;         // radians/second scroll (frame-rate independent)
-const float kRippleAmp   = 0.11;        // normal-tilt amplitude (shallow shimmer, not surf)
-const float kPuddleGlow       = 0.35;   // additive goo-puddle glow (well below the source pool)
-const float kPuddleSheenScale = 0.6;    // puddle sheen relative to the full nukage sheen
+// DOOM-0183: glowing / wet nukage + glowing lava. The look is formulas/liquid.glsl's, shared
+// with mesh.frag. The glow + cast-light is CPU-built into the NEE emitter set
+// (g.matEmissive, forced Le), so it is NOT here (INV-7). The ripple, the wet highlight and the
+// puddle glow gate on wetOn() (rb_wet); the liquid's own glow does not.
+#include "formulas/liquid.glsl"
 
 bool  isNukage(MatCtrl mc) { return (mc.flags & LIQUID_NUKAGE) != 0u; }
 // DOOM-0302: nukage OR lava. A liquid's Le is FORCED CONSTANT on the CPU
@@ -623,28 +611,11 @@ bool  isNukage(MatCtrl mc) { return (mc.flags & LIQUID_NUKAGE) != 0u; }
 // DOOM-0084 per-texel emissive mask must not be applied to it -- see emisWeight().
 bool  isLiquid(MatCtrl mc) { return (mc.flags & (LIQUID_NUKAGE | LIQUID_LAVA)) != 0u; }
 
-// DOOM-0302: how much of a material's Le this texel emits.
-//
-// DOOM-0084 localises self-emission to the BRIGHT texels of a surface, so a lamp glows
-// from its lit top and not its dark metal stand. That is right for a lamp and wrong for
-// a liquid: NUKAGE/LAVA flats are mottled, so the dark blobs of the texture fell below
-// EMIS_MASK_LO and emitted NOTHING while the bright ridges emitted the full Le. A pool
-// therefore glowed in patches that read as point lights scattered over it (user report,
-// 2026-08-02) rather than as one sheet of glowing sludge.
-//
-// A liquid is the one case where the material Le is not derived from the texture at all
-// but forced to a constant by name (kNukageLe / kLavaLe), so there is no dark-stand
-// problem to solve and the whole surface emits evenly.
-// A liquid emits FLAT, not proportionally to its own texel. A proportional variant was
-// built and captured first, on the theory that only the mask's dead zone was at fault:
-// smoothstep(0, HI) instead of smoothstep(LO, HI), so dark sludge emits less but never
-// nothing. It did NOT fix the report -- NUKAGE's flat is mottled deeply enough that
-// tracking its albedo at all reproduces the same field of dark blobs, just dimmer. The
-// patchiness is the TEXTURE, so any texel-dependent weight keeps it and only a constant
-// removes it. Recorded because it is the more conservative fix and it looks correct
-// right up until you capture it.
-// DOOM-0511: a liquid's weight is NEGATIVE (-1). The sign carries "show this glow flat"
-// to shownEmission (formulas/shown_emission.glsl) through galbedo.a, where the
+// How much of a material's Le this texel emits. DOOM-0084 keeps a lamp's glow to its bright
+// texels, so its dark metal stand gives none. A liquid's Le is forced by name, and it glows
+// over its whole surface: under the bright-texel mask a pool glowed in patches (DOOM-0302).
+// DOOM-0511: a liquid's weight is NEGATIVE (-1). The sign tells shownEmission
+// (formulas/shown_emission.glsl) that this is a liquid, through galbedo.a, where the
 // composite cannot see MatCtrl.
 // DOOM-0659: a GLOW_WHOLE wall weighs 1 everywhere, so shownEmission shows each texel's
 // own albedo at the cap: the whole face glows in the texture's colours.
@@ -671,42 +642,6 @@ const float kSpectreBend      = 2.0;
 const float kSpectreTint      = 0.45;   // darker than spectre_bend.glsl's raster one on purpose:
                                        // each view's tint is tuned to its own look
 
-// Perturb a floor normal with a shallow scrolling wave gradient (§4.5). Two layers at
-// different world scales + directions; the analytic gradient of sin() tilts n in world XY
-// (nukage flats are up-facing, so a world-XY tilt IS the tangent-plane tilt). World-XY keyed
-// (wp = hitP.xy) so the pattern is continuous across a pool and does not swim with the camera.
-vec3 rippleNormal(vec3 n, vec2 wp, float t) {
-    const vec2 d1 = vec2( 0.80,  0.60);
-    const vec2 d2 = vec2(-0.55,  0.83);
-    float p1 = dot(wp, d1) * kRippleScale        + t * kRippleSpeed;
-    float p2 = dot(wp, d2) * kRippleScale * 1.7  - t * kRippleSpeed * 0.8;
-    vec2  grad = kRippleAmp * (d1 * cos(p1) + d2 * cos(p2));
-    return normalize(n + vec3(grad, 0.0));
-}
-
-// A direct-light specular highlight of the ACTUAL lights (flashlight + muzzle) — not a mirror
-// of the room (INV-3: no reflection ray). Half-vector Blinn-Phong. The flashlight is eye-mounted
-// (L ~ V), a reliable forward gleam in dark goo rooms; the muzzle is offset, so its glint sweeps
-// as the player fires/turns. Reuses the DOOM-0044/0130 light consts; `n` is the rippled normal.
-vec3 wetSheen(vec3 hitP, vec3 n) {
-    vec3 V = normalize(pc.camPos.xyz - hitP);    // surface -> eye
-    vec3 sheen = vec3(0.0);
-    if (pc.misc2.w != 0u) {                      // flashlight on
-        vec3  H = normalize(V + V);              // L ~ V (co-located with the eye)
-        float s = pow(max(dot(n, H), 0.0), kWetSheenPower);
-        sheen += FLASHLIGHT_COLOR * (kWetSheenStrength * s);
-    }
-    float flash = uintBitsToFloat(pc.misc2.z);   // muzzle-flash strobe (0 = not firing)
-    if (flash > 0.0) {
-        vec3  muzzle = pc.camPos.xyz + pc.camDir.xyz * MUZZLE_FORWARD + vec3(0.0, 0.0, -MUZZLE_DROP);
-        vec3  L = normalize(muzzle - hitP);
-        vec3  H = normalize(V + L);
-        float s = pow(max(dot(n, H), 0.0), kWetSheenPower);
-        sheen += FLASH_COLOR * (kWetSheenStrength * flash * s);
-    }
-    return sheen;
-}
-
 #define HD_DETILE_DIAL pc.misc5.y
 #define HD_GRIME_ID    pc.misc5.x
 #define HD_DIRT_ID     pc.misc5.z
@@ -715,6 +650,7 @@ vec3 wetSheen(vec3 hitP, vec3 n) {
 #define HD_POM_STEPS_GRAZING 32
 #include "formulas/hd_surface.glsl"
 #include "formulas/bubbles.glsl"        // DOOM-0619: shared with mesh.frag
+#include "formulas/liquid_art.glsl"     // DOOM-0860: shared with mesh.frag
 
 // DOOM-0141: sample the classic DOOM sky panorama for a primary ray, the same panorama as the
 // raster path (mesh.frag FLAG_SKY; formulas/sky_panorama.glsl), keyed on the view yaw from
@@ -1302,8 +1238,13 @@ PrimaryHit primaryHitSurface(TriangleHit tri, ViewRay ray)
     // else the unchanged hdAlbedo path (paletted / no-albedo hits stay byte-identical).
     // DOOM-0598: both HD branches read at the finer level.
     hdFine(true);
-    if (h.mc.usePBR != 0u && h.mc.maps[0] >= 0 && detileFor(h.mc)) {
+    if (h.mc.usePBR != 0u && h.mc.maps[0] >= 0 && isLiquid(h.mc)) {   // DOOM-0860
+        h.albedo = liquidArtHd(uint(h.mc.maps[0]), h.sUV, h.hitP.xy);   // slides sUV for the other maps
+    } else if (h.mc.usePBR != 0u && h.mc.maps[0] >= 0 && detileFor(h.mc)) {
         h.albedo = detile(uint(h.mc.maps[0]), h.sUV, h.dG);
+    } else if (h.mc.usePBR == 0u && isLiquid(h.mc)) {   // before h.surf, true of every flat
+        const vec3 a = liquidArt(h.id, tri.hitUV, h.hitP.xy);
+        h.albedo = vec3(srgbToLinear(a.r), srgbToLinear(a.g), srgbToLinear(a.b));
     } else if (h.mc.usePBR == 0u && h.surf) {
         h.albedo = decodeAlbedo(h.id, h.sUV * surfTexSize(h.id));   // texels at the marched UV
     } else {
@@ -1361,7 +1302,6 @@ struct PrimaryLight {
     uint hitSec;
     vec3 shadeN;
     vec3 shadeP;
-    bool nukage;
 };
 
 PrimaryLight primaryHitLighting(PrimaryHit h, bool isSprite, int prim, vec3 n)
@@ -1409,9 +1349,8 @@ PrimaryLight primaryHitLighting(PrimaryHit h, bool isSprite, int prim, vec3 n)
     // lifts: 2e-3 near the origin, and still clear of the plane on a big map (DOOM-0663).
     s.shadeP = ((h.mc.usePBR != 0u && h.mc.maps[1] >= 0) || h.surf) ? h.hitP + n * (2.0 * rayLift(h.hitP)) : h.hitP;
     // DOOM-0183 L4: nukage ripples the LIGHTING normal so the diffuse shade AND the
-    // sheen shimmer coherently (INV-4: nukage only — lava + non-liquid keep n unperturbed).
-    s.nukage = isNukage(h.mc);
-    if (s.nukage && wetOn()) s.shadeN = rippleNormal(s.shadeN, h.hitP.xy, rippleTime());
+    // highlight shimmer coherently (INV-4: nukage only — lava + non-liquid keep n unperturbed).
+    if (isNukage(h.mc) && wetOn()) s.shadeN = rippleNormal(s.shadeN, h.hitP.xy, rippleTime());
     return s;
 }
 
@@ -1422,7 +1361,7 @@ PrimaryLight primaryHitLighting(PrimaryHit h, bool isSprite, int prim, vec3 n)
 // DOOM-0517: a metal's direct light has no matte part, but its GI term keeps the albedo: with
 // no reflections yet (DOOM-0104), that stands in for a rough metal mirroring the room.
 // DOOM-0090: call it before shadeSurface, so most of its inputs need not outlive the light loops.
-vec3 primaryHitFill(PrimaryHit h, PrimaryLight s, vec3 n, float secLight, vec3 modAlbedo)
+vec3 primaryHitFill(PrimaryHit h, PrimaryLight s, float secLight, vec3 modAlbedo)
 {
     // Indirect GI (build step 4c) + DOOM-0043 sector-light ambient floor. The probe holds
     // the bounced solution; the floor is a deliberate, designer-driven ambient seeded by the
@@ -1437,19 +1376,10 @@ vec3 primaryHitFill(PrimaryHit h, PrimaryLight s, vec3 n, float secLight, vec3 m
                                             : vec3(0.0);
     vec3 L = modAlbedo * max(gi, ambient) * h.ao;   // AO dims fill light only
 
-    // DOOM-0183 L3/L5: wet sheen (direct-light specular, INV-3 — no reflection ray) on
-    // nukage + goo puddles, plus a faint additive glow on goo puddles. Puddles use the
-    // UN-rippled normal `n` (a thin film, not a deep pool — no ripples, §4.6). NOT multiplied by modAlbedo:
-    // on the demodulated feed svgf_composite re-applies albedo, so there the sheen is tinted
-    // by the surface (a bright GREEN glint on nukage — on-theme); a neutral wet surface
-    // would need the sheen routed through the specular channel (gspec), which it is not.
-    if (wetOn()) {
-        if (s.nukage) L += wetSheen(h.hitP, s.shadeN);
-        if (h.gooWet > 0.0) {
-            L += wetSheen(h.hitP, n) * (h.gooWet * kPuddleSheenScale);
-            if (!sourcedLightOnly()) L += kPuddleGlow * kGooColour * h.gooWet;
-        }
-    }
+    // DOOM-0183 L5: a goo puddle's faint glow. NOT multiplied by modAlbedo: on the demodulated
+    // feed svgf_composite re-applies albedo, so there the floor tints it.
+    if (wetOn() && h.gooWet > 0.0 && !sourcedLightOnly())
+        L += kPuddleGlow * kGooColour * h.gooWet;
     return L;
 }
 
@@ -1461,21 +1391,24 @@ void primaryHitDeltas(inout vec3 L, PrimaryLight s, vec3 modAlbedo, SpecIn sp, i
     L += flashlightDelta(s.shadeP, s.shadeN, modAlbedo * sp.diffW, sp, spec);
 }
 
-// DOOM-0103 §4.1: the lobe's inputs for a primary hit seen along dir. A goo stain that
-// takes the wet sheen passes setting 0, so a puddle does not get both.
+// DOOM-0103 §4.1: the lobe's inputs for a primary hit seen along dir. DOOM-0538: nukage and
+// goo puddles are as smooth as kWetRoughness; with the wet look off, nukage takes no lobe.
 SpecIn primarySpecIn(PrimaryHit h, vec3 dir, vec3 n)
 {
-    uint setting = (wetOn() && h.gooWet > 0.0) ? 0u : pc.misc7.y;
+    const bool nukage = isNukage(h.mc);
+    uint setting = (nukage && !wetOn()) ? 0u : pc.misc7.y;
     // DOOM-0517: with the lobe off, metal is matte as before (DOOM-0103 INV-4).
     float metal  = specOn(setting, h.mc.flags) ? h.metal : 0.0;
+    if (wetOn()) metal *= 1.0 - h.gooWet;   // a puddle is liquid, whatever floor it lies on
     // DOOM-0597: specular AA (Kaplanyan 2016). Texels per pixel (HD: hdLod; else 1 texel per
     // world unit), stretched at grazing angles, widens alpha^2 so a far bumpy surface gets a
     // stable broad lobe, not a sparkle that jumps pixels. fp <= 1 keeps the authored roughness.
     float fp = (h.mc.usePBR != 0u ? exp2(hdLod) : h.tHit * hdPixelAngle)
              / max(abs(dot(dir, n)), 0.2);
     float rough = h.rough;
+    if (wetOn()) rough = mix(rough, kWetRoughness, nukage ? 1.0 : h.gooWet);
     if (fp > 1.0) {
-        float r  = max(h.rough, kSpecRoughMin);
+        float r  = max(rough, kSpecRoughMin);
         float a2 = r * r * r * r + min(0.25 * (1.0 - 1.0 / (fp * fp)), 0.18);
         rough = clamp(sqrt(sqrt(a2)), r, 1.0);
     }
@@ -1518,7 +1451,7 @@ vec3 shadeDisplay(TriangleHit tri, ViewRay ray, uvec2 px, uint imgW)
     uint seed = px.x + px.y * imgW + 1u;
     PrimaryLight s = primaryHitLighting(h, tri.isSprite, tri.prim, tri.n);
     SpecIn sp = primarySpecIn(h, ray.dir, tri.n);
-    vec3 fill = primaryHitFill(h, s, tri.n, tri.vb.v[tri.i0 + VERT_LIGHT], h.albedo);   // display: keeps albedo
+    vec3 fill = primaryHitFill(h, s, tri.vb.v[tri.i0 + VERT_LIGHT], h.albedo);   // display: keeps albedo
     vec3 spec;
     // No emission here: it is added below, from the undimmed albedo.
     vec3 L = shadeSurface(primarySurfaceHit(h, s, sp, h.albedo * sp.diffW), frameLights(),
@@ -1683,7 +1616,7 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
         imageStore(gnorm[par], ivec2(px), vec4(n, qd.x * 32.0 + qd.y + 1.0));
     }
     // Demodulated: the composite re-applies albedo, so modAlbedo is vec3(1.0).
-    vec3 fill = gridPx ? primaryHitFill(h, s, n, tri.vb.v[tri.i0 + VERT_LIGHT], vec3(1.0)) : vec3(0.0);
+    vec3 fill = gridPx ? primaryHitFill(h, s, tri.vb.v[tri.i0 + VERT_LIGHT], vec3(1.0)) : vec3(0.0);
     vec3 spec;
     // No emission here: the composite re-adds it from galbedo.a.
     vec3 illum = shadeSurface(primarySurfaceHit(h, s, sp, vec3(sp.diffW)), frameLights(),
@@ -1868,7 +1801,8 @@ void main()
         else if (mode == 3u)
         {
             // Textured (3a): decode the hit surface's DOOM material exactly as the
-            // raster path (mesh.frag) does, then modulate by sector lightlevel.
+            // raster path (mesh.frag) does, a liquid's de-tiling (liquid_art.glsl) left
+            // out, then modulate by sector lightlevel.
             // Per-vertex data of the hit triangle's vertex 0 (flat-shaded faces
             // share it across all three vertices, like the normal above).
             int   texnum = floatBitsToInt(vb.v[i0 + VERT_TEX]);

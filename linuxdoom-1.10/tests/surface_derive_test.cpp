@@ -18,8 +18,8 @@
 //   INV-6  Every surf helper call in pathtrace.comp sits where usePBR is 0, so an HD
 //          material never gets the derived map on top of its own.
 //   INV-7  In mesh.frag the derived normal (shadeN) is read only by the flashlight's
-//          facing term, the point lights' ndl term and DOOM-0103's highlight (ndh, one
-//          in each block), and every surf call sits inside #ifndef SINGLE_TARGET, so the
+//          facing term, the point lights' ndl term, DOOM-0103's highlight (ndh, one
+//          in each block) and a liquid's reflectance (ndv, DOOM-0538), and every surf call sits inside #ifndef SINGLE_TARGET, so the
 //          weapon overlay build has none.
 // INV-4, INV-6 and INV-7 scrape the shader source by name, never by line position.
 //
@@ -401,30 +401,32 @@ int main()
             }
             if (line.find("shadeN") != std::string::npos) {
                 // readSurface takes shadeN inout only to bend it; its body writes and never reads it.
-                // addFlashlight and addWorldLights are handed it and hold the four reads, so
+                // addFlashlight and addWorldLights are handed it and hold four of the reads, so
                 // their parameter lists and calls are not reads themselves.
                 // The double spaces below match mesh.frag's alignment on purpose.
                 const bool def = line.find("shadeN  =") != std::string::npos
                               || line.find("vec3  shadeN") != std::string::npos
                               || line.find("vec3 shadeN,") != std::string::npos
                               || line.find("readSurface(id,") != std::string::npos
+                              // DOOM-0538: the ripple only bends it further.
+                              || line.find("shadeN = rippleNormal(shadeN,") != std::string::npos
                               || line.find("addFlashlight(albedo, shadeN,") != std::string::npos
                               || line.find("addWorldLights(albedo, shadeN,") != std::string::npos;
                 if (def) continue;
                 shadeUses++;
                 if (line.find("facing") == std::string::npos && line.find("ndl") == std::string::npos
-                    && line.find("ndh") == std::string::npos) {
+                    && line.find("ndh") == std::string::npos && line.find("ndv") == std::string::npos) {
                     strayUses++;
-                    std::printf("  [INV-7] shadeN read outside facing/ndl/ndh: %s\n", line.c_str());
+                    std::printf("  [INV-7] shadeN read outside facing/ndl/ndh/ndv: %s\n", line.c_str());
                 }
             }
         }
         std::printf("  [INV-7] %d surf line(s), %d outside; shadeN read %d time(s), %d stray\n",
                     surfCalls, outside, shadeUses, strayUses);
         check(surfCalls > 0 && outside == 0, "INV-7: every surf call sits inside #ifndef SINGLE_TARGET");
-        // The four reads: facing, ndl, and the ndh of each of the two highlight blocks.
-        check(shadeUses == 4 && strayUses == 0,
-              "INV-7: the derived normal is read only by the facing, ndl and ndh terms");
+        // The five reads: facing, ndl, the ndh of each of the two highlight blocks, and ndv.
+        check(shadeUses == 5 && strayUses == 0,
+              "INV-7: the derived normal is read only by the facing, ndl, ndh and ndv terms");
     }
 
     return check_summary("surface_derive_test");

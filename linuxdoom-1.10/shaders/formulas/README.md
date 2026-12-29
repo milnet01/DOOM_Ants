@@ -85,8 +85,20 @@ calls, not Workbench curves.
 
 DOOM-0511's `shownEmission`: how bright an emitter looks on screen, apart
 from the light it casts. Above `kShownGlowMax` a surface shows its own
-texture at that brightness, so a bright red light stays red. A hand-tuned
+texture at that brightness, so a bright red light stays red. A liquid shows
+its texture that way too, plus `liquid.glsl`'s share of its glow. A hand-tuned
 look cap, not a Workbench curve.
+
+## Hand-written — `liquid.glsl`
+
+How nukage, lava and goo puddles look in both views: the ripple, how smooth
+they are to the highlight, and their glow. Look calls, not Workbench curves.
+The spec is `docs/specs/DOOM-0183-glowing-wet-liquid.md`.
+
+## Hand-written — `liquid_art.glsl`
+
+DOOM-0860's `liquidArt`: a nukage or lava flat's own art, read without its
+64-unit repeat showing. Same spec.
 
 ## Hand-written — `surface_detail.glsl`
 
@@ -101,7 +113,7 @@ look call, not a Workbench curve. The spec is
 
 DOOM-0103's specular lobe: `specBrdf` (GGX × height-correlated Smith ×
 Schlick, from the Workbench curves above) and `specOn`, the setting and
-liquid gate every caller checks first. `kSpecF0` and `kSpecRoughMin` are look
+lava gate every caller checks first. `kSpecF0` and `kSpecRoughMin` are look
 calls, not Workbench curves. `tests/specular_test.cpp` compiles this file as
 C++ and checks it against the published formulas. The spec is
 `docs/specs/DOOM-0103-specular-lobe.md`.

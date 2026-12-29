@@ -9,6 +9,7 @@
 #include "scrape_util.h"
 
 #include <cmath>
+#include <fstream>
 #include <string>
 
 static std::string code(const char* rel)
@@ -244,8 +245,81 @@ int main()
     static_assert(RB_FLAG_CUTOUT == 2048u);
     check(has(pt, "applyGrime(h.albedo, h.hitP, tri.n, h.ao, h.mc.flags, h.gooWet)"),
           "the trace hands applyGrime the material's flags");
-    check(has(mf, "ctrl[id].flags : 0u, hdOcc)") && has(body(mf, "hdAndFilthAlbedo"), "hdOcc, ctrlFlags, gooWet)"),
+    check(has(mf, "ctrl[id].flags : 0u, hdOcc, gooWet)") && has(body(mf, "hdAndFilthAlbedo"), "hdOcc, ctrlFlags, gooWet)"),
           "the rasterised view hands applyGrime the material's flags");
+
+    // DOOM-0538: nukage, lava and goo puddles look alike in both views: one shared file, whose
+    // glow is the one the CPU forces, and each view ripples nukage, smooths it, and lights a
+    // puddle, all behind the wet switch. Lava takes no ripple and no highlight.
+    const std::string lq = code("shaders/formulas/liquid.glsl");
+    static_assert(RB_FLAG_LIQUID_NUKAGE == 8u && RB_FLAG_LIQUID_LAVA == 16u);
+    check(has(lq, "LIQUID_NUKAGE = 8u") && has(lq, "LIQUID_LAVA   = 16u"),
+          "liquid.glsl's bits are rb_materials.h's");
+    check(has(lq, "kNukageGlow = vec3(0.05, 0.19, 0.02)")
+          && has(vk, "kNukageLe[3] = { 0.05f, 0.19f, 0.02f }"), "both views' nukage glow is one colour");
+    check(has(lq, "kLavaGlow   = vec3(0.55, 0.19, 0.03)")
+          && has(vk, "kLavaLe[3]   = { 0.55f, 0.19f, 0.03f }"), "both views' lava glow is one colour");
+    for (const std::string* s : { &pt, &mf })
+        check(has(*s, "#include \"formulas/liquid.glsl\""), "both views read liquid.glsl");
+    check(has(pt, "if (isNukage(h.mc) && wetOn()) s.shadeN = rippleNormal("), "the trace ripples wet nukage");
+    check(has(pt, "if (wetOn()) rough = mix(rough, kWetRoughness, nukage ? 1.0 : h.gooWet);"),
+          "the trace smooths nukage and puddles");
+    check(has(pt, "uint setting = (nukage && !wetOn()) ? 0u : pc.misc7.y;"),
+          "the trace's nukage takes no highlight with the wet look off");
+    const std::string mm = body(mf, "main");
+    const size_t wetAt = mm.find("wetNukage = liquid == LIQUID_NUKAGE && wetOn;");
+    check(wetAt != std::string::npos && mm.find("shadeN = rippleNormal(", wetAt) != std::string::npos
+          && mm.find("shadeN = rippleNormal(", wetAt) < mm.find("addFlashlight(", wetAt),
+          "the rasterised view ripples wet nukage before any light reads its normal");
+    check(has(mm, "if (wetNukage)\n        shadeN = rippleNormal("), "only wet nukage ripples there");
+    check(has(mm, "worldSurf && specOn(scene.flags.y, liquid)")
+          && has(mm, "&& (liquid != LIQUID_NUKAGE || wetOn);"),
+          "the rasterised view's highlight skips lava, and nukage with the wet look off");
+    check(mm.find("addLiquidGlow(") < mm.find("addFlashlight(")
+          && mm.rfind("addLiquidGlow(") < mm.find("addFlashlight("),
+          "a liquid's glow goes in before the lights, which it would drown");
+    check(has(mm, "metal *= 1.0 - wetness;") && has(pt, "if (wetOn()) metal *= 1.0 - h.gooWet;"),
+          "a puddle on a metal floor is not metal in either view");
+    check(has(mm, "selfLit = liquid != 0u && !glowOff;") && has(mm, "else if (!selfLit)"),
+          "the light-amp visor adds nothing to a liquid already shown fully lit");
+    check(has(mm, "if (!wetOn)\n        gooWet = 0.0;"),
+          "a puddle is dry with the wet look off");
+    check(has(mm, "if (liquid != 0u && !glowOff)"), "a liquid glows unless every glow is off");
+    check(has(vk, "misc[2] = rb_wet ? 1.0f : 0.0f;"), "r_vulkan.cpp hands the rasterised view rb_wet");
+
+    // DOOM-0860: both views show a liquid by one rule, from one de-tiled read of its art. The
+    // trace showed one flat colour, and both showed the flat's 64-unit grid.
+    const std::string se = code("shaders/formulas/shown_emission.glsl");
+    check(has(body(se, "shownEmission"), "if (emisWeight < 0.0)\n        return w * liquidGlowShown(Le, kShownGlowMax * albedo);"),
+          "the trace shows a liquid's art, not its flat glow");
+    check(has(lq, "{ return litArt + kLiquidGlowShare * Le; }"), "what a liquid shows is its art, plus a share of its glow");
+    check(has(mm, "addLiquidGlow(liquidGlowShown("), "the rasterised view shows a liquid by the same rule");
+    const std::string la = code("shaders/formulas/liquid_art.glsl");
+    check(has(body(la, "liquidShift"), "vec2(float(h & 63u), float((h >> 8u) & 63u)) / 64.0"),
+          "each corner slides the art by its own hash, in whole texels of a 64-texel flat");
+    check(has(body(la, "liquidArt"), "uv01 + liquidShift(corner[i])")
+          && has(body(la, "liquidArtHd"), "base + liquidShift(corner[i])"), "both art reads slide by corner");
+    check(has(mm, "if (liquid != 0u && !hd)\n        albedo = liquidArt(uint(id), vUV, vWorldPos.xy);"),
+          "the rasterised view reads a liquid's art de-tiled");
+    check(has(body(mf, "readSurface"), "(LIQUID_NUKAGE | LIQUID_LAVA)) != 0u)\n            hdCol = liquidArtHd("),
+          "and Ultra's HD nukage too");
+    const std::string ps = body(pt, "primaryHitSurface");
+    const size_t artAt = ps.find("h.albedo = liquidArtHd(uint(h.mc.maps[0]), h.sUV, h.hitP.xy);");
+    const size_t palAt = ps.find("liquidArt(h.id, tri.hitUV, h.hitP.xy)");
+    check(artAt != std::string::npos && palAt != std::string::npos, "the trace reads both kinds of art de-tiled");
+    check(artAt < ps.find("h.albedo = detile(") && palAt < ps.find("h.albedo = decodeAlbedo("),
+          "the trace asks for a liquid before the general reads, which would take it");
+    // liquidArtHd slides the UV that a material's other maps are read at, so detile() must not
+    // slide it again.
+    std::ifstream csv(DOOM_TESTS_ROOT "/../assets/ultra/materials.csv");
+    int liquidRows = 0, held = 0;
+    for (std::string line; std::getline(csv, line); )
+        if (line.rfind("NUKAGE", 0) == 0 || line.rfind("LAVA", 0) == 0)
+        {
+            liquidRows++;
+            held += has(line, "noDetile");
+        }
+    check(liquidRows >= 3 && held == liquidRows, "every HD liquid row carries noDetile");
 
     return check_summary("shader_guards_test");
 }

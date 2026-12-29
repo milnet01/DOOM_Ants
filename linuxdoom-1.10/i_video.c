@@ -762,14 +762,13 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 	fflush(stdout);
 	return true;
     }
-    // Apostrophe (`'`) toggles the Ultra RT wet-liquid layers on/off (DOOM-0183):
-    // the sheen, nukage ripples, and goo-puddle wet. The glow/cast-light is permanent
-    // (CPU-built), so this is a sheen/ripple/puddle A/B, not a whole-feature switch.
-    // Ultra RT only; a no-op elsewhere.
+    // Apostrophe (`'`) toggles the wet-liquid layers on/off (DOOM-0183): the wet
+    // highlight, nukage ripples, and goo-puddle wet, in every view but Classic. The
+    // glow/cast-light is permanent, so this is not a whole-feature switch.
     if (sym == SDLK_QUOTE)
     {
 	rb_wet = !rb_wet;
-	printf("Ultra wet-liquid %s (Ultra RT only)\n", rb_wet ? "ON" : "OFF");
+	printf("Wet liquid %s\n", rb_wet ? "ON" : "OFF");
 	fflush(stdout);
 	return true;
     }
