@@ -5,7 +5,7 @@
 # flags is |-separated (pom|noPom|sprite|noDetile|flow|cutout|depth=N, relief height in map units); flow
 # carries the picture on round the bends of joined walls instead of starting it afresh; cutout
 # reads the height map as a see-through wall's holes, black being a hole; uv_scale may be AxB for each axis. Provenance for every hero PNG is in LICENSES.
-SUPPORT2,hero,heroes/tech/SUPPORT2_alb.png,heroes/tech/SUPPORT2_nrm.png,,,heroes/tech/SUPPORT2_ao.png,,heroes/tech/SUPPORT2_hgt.png,1.0,pom
+SUPPORT2,hero,heroes/tech/SUPPORT2_alb.png,heroes/tech/SUPPORT2_nrm.png,,,heroes/tech/SUPPORT2_ao.png,,heroes/tech/SUPPORT2_hgt.png,1.0,pom|noDetile
 FLOOR4_8,hero,heroes/floor/FLOOR4_8_alb.png,heroes/floor/FLOOR4_8_nrm.png,heroes/floor/FLOOR4_8_rgh.png,,heroes/floor/FLOOR4_8_ao.png,,heroes/floor/FLOOR4_8_hgt.png,1.0,noPom|noDetile
 FLOOR5_1,hero,heroes/floor/FLOOR5_1_alb.png,heroes/floor/FLOOR5_1_nrm.png,heroes/floor/FLOOR5_1_rgh.png,,heroes/floor/FLOOR5_1_ao.png,,heroes/floor/FLOOR5_1_hgt.png,1.0,noPom|noDetile
 FLOOR5_2,hero,heroes/floor/FLOOR5_2_alb.png,heroes/floor/FLOOR5_2_nrm.png,heroes/floor/FLOOR5_2_rgh.png,,heroes/floor/FLOOR5_2_ao.png,,heroes/floor/FLOOR5_2_hgt.png,1.0,noPom|noDetile

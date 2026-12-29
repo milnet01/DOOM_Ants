@@ -15251,7 +15251,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: found beside batches 34 and 38 (DOOM-0788, DOOM-0792), 2026-12-23.
 
-- 📋 [DOOM-0827] **Time the bounce-light lookup without its two corner arrays.**
+- 🚫 [DOOM-0827] **Time the bounce-light lookup without its two corner arrays.**
   giIrradianceAt (shaders/formulas/gi_probe.glsl) keeps each corner's record
   and weight in rb[8] and rw[8]. Working them out again in the second loop
   shrinks the compiled code on an RX 6600: the path tracer 62168 to 51552
@@ -15267,6 +15267,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   2026-12-24: Timed and refused: the raster scene got 4.6% slower (1.180
   to 1.234 ms, six runs each) and the traced frame only 1% faster, which
   is within its noise. Branch b45-0827 is not merged.
+  2026-12-29: closed with the numbers of 2026-12-24: the timed test
+  refused the change, so it will not be built.
   **Layman:** A small change to the bounced-light code makes the graphics programs smaller; a timed test will show whether it also makes the game faster.
   Kind: perf.
   Source: measured while settling C60 of batch 42 (DOOM-0796), 2026-12-23.
@@ -24991,7 +24993,7 @@ in CLAUDE.md describes.
   Source: in-session-2026-09-30 (UT_Ants reported this class of bug in its own baker).
   Lanes: renderer.
 
-- 📋 [DOOM-0487] **De-tiling breaks the grout lines of regular tile floors, so the tiles look misaligned.**
+- ✅ [DOOM-0487] **De-tiling breaks the grout lines of regular tile floors, so the tiles look misaligned.**
   User, looking at DOOM-0271's 64-vs-48 shots of the E1M1 courtyard
   (FLOOR7_1): "The texture is still misaligned though." Cause, on
   reading detileCellUVh in pathtrace.comp: each cell's UV offset is a
@@ -25002,6 +25004,9 @@ in CLAUDE.md describes.
   material step in materials.csv); (b) mirror-only, no offset, on those
   materials; (c) turn de-tiling off for them. Needs the user's eyes:
   measure which reads best on FLOOR7_1 / FLOOR5_1 / FLOOR7_2.
+  2026-12-29: the floors it names stopped being de-tiled in DOOM-0604
+  (87c2179). Of the 11 materials still de-tiled, only SUPPORT2 has straight
+  lines, and it now carries noDetile (see DOOM-0534).
   **Layman:** On floors made of neat square tiles, the trick that hides repetition shifts patches of floor by random amounts, so the tile lines no longer meet up.
   Kind: fix.
   Source: user-play-test-2026-10-08 (DOOM-0271 before/after shots).
@@ -25235,8 +25240,14 @@ in CLAUDE.md describes.
   Kind: feature.
   Source: user-request-2026-10-26.
 
-- 📋 [DOOM-0534] **Ultra's HD walls show straight seams where the art steps sideways at E1M4.**
+- ✅ [DOOM-0534] **Ultra's HD walls show straight seams where the art steps sideways at E1M4.**
   Seen 2026-10-30 on the near wall in demo e1m4sk3s2, tic 205: straight horizontal and vertical lines where the pattern jumps. Both of Ultra's views show the same lines in the same places, so DOOM-0182's rasterised path did not bring them. Cause unknown. Capture: scratch/fled/bot/seam.png.
+  2026-12-29: the wall was BROWNGRN. Cause: detilePOM marches one cell's
+  height map, so relief with no depth limit slides the picture by a
+  different amount in each cell. BROWNGRN's art was replaced with noDetile
+  on 2026-11-13. SUPPORT2, the last such row, stepped the same way and now
+  has noDetile; rb_materials_test refuses the combination. Seen before and
+  after at E1M7 -1530 -36 40.
   **Layman:** On some HD walls in Ultra you can see straight lines where the pattern does not join up.
   Kind: fix.
   Source: found-2026-10-30-doom-0182-capture.

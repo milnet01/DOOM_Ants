@@ -415,7 +415,26 @@ static void test_asset_path() {
     }
 }
 
+/* DOOM-0534: de-tiling marches one cell's height map, so relief with no depth limit slides the
+   picture by a different amount in each cell and cuts a straight step at the cell's edge. Such
+   a row must turn de-tiling off. */
+static void test_shipped_rows_do_not_step() {
+    std::ifstream csv(DOOM_TESTS_ROOT "/../assets/ultra/materials.csv");
+    check(csv.is_open(), "shipped rows: materials.csv opens");
+    int rows = 0;
+    for (std::string line; std::getline(csv, line); ) {
+        rb_matrow_t r;
+        if (rb_parse_material_line(line.c_str(), &r) != 1) continue;
+        rows++;
+        const bool steps = (r.flags & RB_FLAG_POM) && r.pom_depth <= 0.0f
+                        && !(r.flags & RB_FLAG_NO_DETILE);
+        check(!steps, (std::string("shipped rows: no unlimited relief with de-tiling on: ") + r.name).c_str());
+    }
+    check(rows > 0, "shipped rows: at least one row parsed");
+}
+
 int main() {
+    test_shipped_rows_do_not_step();
     test_hero_row();
     test_derive_row_blank_maps();
     test_comment_and_blank();

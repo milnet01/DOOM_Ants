@@ -291,6 +291,9 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 - **The warning stripes and pole lamp look smooth up close in Ultra** (DOOM-0857)
 
+- **Ribbed metal supports line up from top to bottom in Ultra** (DOOM-0534, DOOM-0487)
+  Their ribs stepped sideways partway up and their rivets were scattered.
+
 - **The lamps beside key doors look lit from every side in Ultra** (DOOM-0859)
   Ray traced, they lit the room but looked switched off themselves. So did
   the lamps and window of the exit door.
