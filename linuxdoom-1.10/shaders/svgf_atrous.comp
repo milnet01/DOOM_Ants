@@ -11,7 +11,7 @@
 //   * luminance   — scaled by the per-pixel variance (SVGF), so converged regions
 //                   filter little and noisy/disoccluded regions filter hard.
 // The specular channel (DOOM-0565) is filtered in the same loop with two more stops:
-// bump tilt (wB) and material id (wM).
+// bump tilt (eB) and material id (wM).
 // Variance is filtered with the squared weights, the SVGF estimator for the next
 // iteration's luminance edge-stop. Iteration 0 also writes its result to the
 // colour history (hcol[cur]) — the temporal pass reprojects that next frame.
@@ -147,6 +147,9 @@ void main()
     float sumVS = cs.a   * (wCen * wCen);
     float wsumS = wCen;
 
+    // DOOM-0279: the stops are exponents, added, so a tap costs one exp a channel, not one a stop.
+    float lScale  = doomLuminanceStopScale(lVar);
+    float lScaleS = doomLuminanceStopScale(lVarS);
     for (int dy = -2; dy <= 2; dy++)
     for (int dx = -2; dx <= 2; dx++) {
         if (dx == 0 && dy == 0) continue;
@@ -159,30 +162,29 @@ void main()
         vec4 gnq = nrmAt(q);
         vec3 nq  = gnq.xyz;
 
-        float wN = edgeStoppingNormal(dot(nC, nq));
         float planeD  = abs(dot(posC - gq.xyz, nC));
         float spanD   = length(posC - gq.xyz);
-        float wZ = edgeStoppingDepth(planeD, spanD);         // 1 if coplanar
-        float wL = edgeStoppingLuminance(abs(lC - lum(cq.rgb)), lVar);
+        float eG = doomEdgeStopExponent(dot(nC, nq), planeD, spanD);   // 0 if coplanar
+        float eL = abs(lC - lum(cq.rgb)) * lScale;
 
         float hk  = kern[abs(dx)] * kern[abs(dy)];
-        float wgt = hk * wN * wZ * wL;
+        float wgt = hk * exp(eG - eL);
         sum   += cq.rgb * wgt;
         sumV  += cq.a   * wgt * wgt;
         wsum  += wgt;
 
         if (!specOn) continue;
         vec4  cqs  = spcAt(q);
-        float wLs  = edgeStoppingLuminance(abs(lCs - lum(cqs.rgb)), lVarS);
+        float eLs  = abs(lCs - lum(cqs.rgb)) * lScaleS;
         // DOOM-0603: stop the highlight at the normal map's bumps, which the geometric
         // normal cannot see; without it the filter averages them into a haze.
         vec2  dd   = tC - tiltOf(gnq.w);
-        float wB   = (hasT && gnq.w > 0.5) ? exp(-dot(dd, dd) / (sigB * sigB)) : 1.0;
+        float eB   = (hasT && gnq.w > 0.5) ? dot(dd, dd) / (sigB * sigB) : 0.0;
         // DOOM-0597: and at a change of material (gpos.w). Two materials on one plane pass
         // every stop above, and the highlight bled from the shinier one into its
         // neighbour by an amount that changed from frame to frame.
         float wM   = (gq.w == gp.w) ? 1.0 : 0.0;
-        float wgtS = hk * wN * wZ * wLs * wB * wM;
+        float wgtS = hk * exp(eG - eLs - eB) * wM;
         sumS  += cqs.rgb * wgtS;
         sumVS += cqs.a   * wgtS * wgtS;
         wsumS += wgtS;

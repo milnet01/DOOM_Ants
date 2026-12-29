@@ -19,10 +19,13 @@ cp <tmp>/formulas.glsl linuxdoom-1.10/shaders/formulas/formulas.glsl
 
 `library.json` is DOOM_Ants' own copy of Vestige's library
 (`formula_workbench --dump-library`), so DOOM's tuned looks do not change
-Vestige's defaults or ExperiRays' exports. It differs from Vestige's in three
-places: `edge_stopping_normal` at sigmaN 64, and two DOOM formulas,
-`doom_temporal_alpha` (the SVGF blend, with its roughness floor) and
-`doom_flashlight_cone` (the flashlight's smoothstep cone, in both 3D views).
+Vestige's defaults or ExperiRays' exports. It differs from Vestige's in
+`edge_stopping_normal` at sigmaN 64, and in the DOOM formulas:
+`doom_temporal_alpha` (the SVGF blend, with its roughness floor),
+`doom_flashlight_cone` (the flashlight's smoothstep cone, in both 3D views), and
+`doom_edge_stop_exponent` with `doom_luminance_stop_scale` (the three
+`edge_stopping_*` curves in log form, for the a-trous pass). To re-fit an edge stop,
+change the curve and its log form together; `tests/specular_test.cpp` compares them.
 A formula Vestige adds or fixes reaches DOOM only when it is copied in.
 
 The file banner records the Workbench version + library hash. Output is

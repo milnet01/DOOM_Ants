@@ -20193,6 +20193,26 @@ against.
   another process sharing the GPU (desktop 0-84% busy before the runs)
   or engine GPU work outside the timers (e.g. the RefitAS one-time
   submit). Kit: Scratchpad/DOOM_Ants/rtperf-2026-12-19/motion.sh.
+  2026-12-29, timed at eed421a on an otherwise idle machine: Ultra traced,
+  render scale 50 fixed (2135x1000), fog 3, bloom 2, pacing off. The 30 FPS
+  floor is met at this scale. Median frame, all 68 map starts: 14.6 to 25.3 ms,
+  worst E4M2; a few starts had one to three single frames over 33.3 ms. Moving
+  (-timedemo): demo1 22.2, demo2 19.7, demo3 22.2 ms, with no frame over
+  33.3 ms on the second run of each; the first runs had 11, 6 and 0. So
+  2026-12-19's 12 % and 19 % of slow frames did not come back. Why is not
+  settled: the desktop was busy then, and speed work has landed since.
+  Shares at the E1M1 start, GPU ms: trace 11.46, a-trous 5.94, temporal 1.55,
+  TAAU 1.54, composite 0.61, blit 0.41, sprites 0.35, bloom 0.20, tonemap
+  0.14. About 10 ms is spare there, and 8 ms at E4M2, for the effects to come.
+  Shipped the same day: the a-trous pass adds its edge stops as exponents and
+  takes one exp a channel (doom_edge_stop_exponent, doom_luminance_stop_scale).
+  a-trous 5.94 -> 5.31 ms, whole frame -0.6 ms, still and moving, three runs
+  each. The denoiser's output differs by at most 0.004. Running step 8 through
+  the shared-memory tile as well was slower (+0.3 ms).
+  Left here for 60 FPS: TAAU reads its colour input texel by texel, and the
+  temporal pass loads each image singly; neither is measured. The larger steps
+  have their own items: DOOM-0188, 0189, 0191 and 0805.
+  Kit: Scratchpad/DOOM_Ants/d0279b/ (time.sh, sweep.sh, ab.sh, dump.sh, an.py).
   **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
   Kind: perf.
   Lanes: renderer, shaders.

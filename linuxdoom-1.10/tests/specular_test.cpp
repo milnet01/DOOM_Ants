@@ -19,6 +19,9 @@
 // forms, as Walter et al. 2007 and Heitz 2014 publish them, not the cosine forms the
 // Workbench exports, so a wrong rearrangement cannot agree with itself.
 //
+// DOOM-0279: the same shim checks the a-trous pass's edge stops in log form against the
+// published curves they stand for.
+//
 // The lava bit is checked against rb_materials.h here rather than in
 // shader_mirror_test, because the GLSL constant is compiled in and needs no scrape.
 //
@@ -74,6 +77,7 @@ static float pow(float b, float e) { return b < 0.0f ? NAN : std::pow(b, e); }
 static float sqrt(float x) { return std::sqrt(x); }
 static float abs(float x) { return std::fabs(x); }
 static float floor(float x) { return std::floor(x); }
+static float mod(float x, float y) { return x - y * std::floor(x / y); }
 static float log(float x) { return std::log(x); }
 static float exp(float x) { return std::exp(x); }
 static float sin(float x) { return std::sin(x); }
@@ -542,6 +546,25 @@ int main()
         check(mf.find("specN    = specExponent(specR)") != std::string::npos,
               "the highlight's exponent comes from specExponent on the surface roughness");
         check_eq_int(unskipped, 0, "both blocks holding the highlight skip the weapon (FLAG_PSPRITE)");
+    }
+
+    // DOOM-0279: the log-form edge stops svgf_atrous.comp adds up are the product of the three
+    // published curves, so a re-fit of one side alone fails here.
+    {
+        double worstStop = 0.0;
+        for (float ndot : {-1.0f, 0.0f, 0.5f, 0.9f, 0.97f, 0.999f, 1.0f})
+        for (float dz : {0.0f, 0.01f, 0.5f, 3.0f, 40.0f})
+        for (float span : {0.0f, 0.25f, 4.0f, 200.0f})
+        for (float dl : {0.0f, 0.02f, 0.7f, 30.0f})
+        for (float var : {1e-8f, 0.01f, 1.0f, 65000.0f}) {
+            const double want = (double)glsl::edgeStoppingNormal(ndot) * glsl::edgeStoppingDepth(dz, span)
+                              * glsl::edgeStoppingLuminance(dl, var);
+            const double got  = glsl::exp(glsl::doomEdgeStopExponent(ndot, dz, span)
+                                          - dl * glsl::doomLuminanceStopScale(var));
+            worstStop = std::fmax(worstStop, std::fabs(got - want));
+        }
+        std::printf("  [edge stops] worst difference, log form vs product: %.2e\n", worstStop);
+        check(worstStop < 1e-5, "the log-form edge stops equal the three curves' product");
     }
 
     // INV-7: one definition, in specular.glsl.

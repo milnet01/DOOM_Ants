@@ -161,12 +161,11 @@ int main()
     // DOOM-0671: the label plate is as wide as the characters it can draw.
     check(has(body(lb, "main"), "labelW = int(n * cw)"), "label.comp sizes its plate by the clamped count");
 
-    // DOOM-0388: the a-trous pass calls the generated depth and luminance edge stops.
-    check(scrape_call_pos(sa, "edgeStoppingDepth") != std::string::npos &&
-          scrape_call_pos(sa, "edgeStoppingLuminance") != std::string::npos,
-          "svgf_atrous calls edgeStoppingDepth and edgeStoppingLuminance");
-    check(scrape_call_pos(sa, "edgeStoppingNormal") != std::string::npos,
-          "svgf_atrous calls edgeStoppingNormal");
+    // DOOM-0388, DOOM-0279: the a-trous pass calls the generated edge stops, in log form.
+    // specular_test.cpp checks that form against the published curves.
+    check(scrape_call_pos(sa, "doomEdgeStopExponent") != std::string::npos &&
+          scrape_call_pos(sa, "doomLuminanceStopScale") != std::string::npos,
+          "svgf_atrous calls doomEdgeStopExponent and doomLuminanceStopScale");
     check(!has(sa, "sigZ") && !has(sa, "sigL") && !has(sa, "sigN"),
           "svgf_atrous keeps no inline sigN, sigZ or sigL");
     // DOOM-0388: both temporal blends and both flashlight cones come from formulas.glsl, and

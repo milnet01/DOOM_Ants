@@ -144,6 +144,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **The ray-traced views run a little faster** (DOOM-0279)
+  Smoothing the grain out of the picture takes about a tenth less time, and
+  the picture looks the same.
+
 - **Solid and Ultra need about a third less memory** (DOOM-0813)
   The game kept two complete spare copies of the level in memory. It now
   keeps only the few details that can change. On E1M1 in Ultra that takes

@@ -877,6 +877,90 @@
       "source": "Thin-lens CoC equation; standard depth of field model"
     },
     {
+      "category": "denoise",
+      "coefficients": {
+        "eps": 0.0010000000474974513,
+        "nMin": 1e-06,
+        "sigmaN": 64.0,
+        "sigmaZ": 1.0
+      },
+      "default_coefficients": {
+        "eps": 0.0010000000474974513,
+        "nMin": 1e-06,
+        "sigmaN": 64.0,
+        "sigmaZ": 1.0
+      },
+      "description": "The exponent of edge_stopping_normal times edge_stopping_depth: sigmaN*ln(max(nMin, ndot)) - dz/(sigmaZ*gradTerm + eps). Adding exponents lets the a-trous pass take one exp for the product of its edge stops (DOOM-0279). nMin only keeps ln finite: its weight underflows to 0. Keep sigmaN, sigmaZ and eps equal to those two curves'.",
+      "expressions": {
+        "full": {
+          "left": {
+            "left": {
+              "var": "sigmaN"
+            },
+            "op": "*",
+            "right": {
+              "arg": {
+                "left": {
+                  "var": "nMin"
+                },
+                "op": "max",
+                "right": {
+                  "var": "ndot"
+                }
+              },
+              "fn": "log"
+            }
+          },
+          "op": "-",
+          "right": {
+            "left": {
+              "var": "dz"
+            },
+            "op": "/",
+            "right": {
+              "left": {
+                "left": {
+                  "var": "sigmaZ"
+                },
+                "op": "*",
+                "right": {
+                  "var": "gradTerm"
+                }
+              },
+              "op": "+",
+              "right": {
+                "var": "eps"
+              }
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "ndot",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "name": "dz",
+          "type": "float",
+          "unit": ""
+        },
+        {
+          "default": 1.0,
+          "name": "gradTerm",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "doom_edge_stop_exponent",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schied et al. 2017, Eqs. 3 and 4, in log form."
+    },
+    {
       "category": "lighting",
       "coefficients": {
         "outerCutoff": 0.82,
@@ -988,6 +1072,55 @@
         "type": "float"
       },
       "source": "DOOM_Ants' flashlight (DOOM-0044, DOOM-0170), as shipped in both 3D views."
+    },
+    {
+      "category": "denoise",
+      "coefficients": {
+        "eps": 0.0010000000474974513,
+        "sigmaL": 4.0
+      },
+      "default_coefficients": {
+        "eps": 0.0010000000474974513,
+        "sigmaL": 4.0
+      },
+      "description": "What edge_stopping_luminance divides |dl| by, inverted: 1/(sigmaL*sqrt(gVar) + eps). |dl| times this is the exponent to subtract, and it is fixed for a pixel, so the a-trous pass works it out once, not once a tap (DOOM-0279). Keep sigmaL and eps equal to that curve's.",
+      "expressions": {
+        "full": {
+          "left": 1.0,
+          "op": "/",
+          "right": {
+            "left": {
+              "left": {
+                "var": "sigmaL"
+              },
+              "op": "*",
+              "right": {
+                "arg": {
+                  "var": "gVar"
+                },
+                "fn": "sqrt"
+              }
+            },
+            "op": "+",
+            "right": {
+              "var": "eps"
+            }
+          }
+        }
+      },
+      "inputs": [
+        {
+          "default": 1.0,
+          "name": "gVar",
+          "type": "float",
+          "unit": ""
+        }
+      ],
+      "name": "doom_luminance_stop_scale",
+      "output": {
+        "type": "float"
+      },
+      "source": "Schied et al. 2017, Eq. 5, in log form."
     },
     {
       "category": "denoise",

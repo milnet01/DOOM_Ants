@@ -20,9 +20,10 @@ below 60 is a regression.
 
 **The ray-traced views of Solid and Ultra: a steady 30 FPS** (user decision
 2026-11-15). Steady means evenly paced frames, not a 30 average (DOOM-0277).
-The user measured Ultra traced on E1M1 at 22 FPS on 2026-11-15, so this floor
-is a target the views do not yet meet. Reaching 60 here is DOOM-0279's stretch
-goal.
+Measured 2026-12-29 at render scale 50 on an otherwise idle machine, the median
+frame met it at every map start and in the three demos. DOOM-0279 holds the
+figures and each pass's share of the frame. Reaching 60 here is that item's
+stretch goal.
 
 The Classic and raster floors are absolute. A change that drops a ray-traced
 view further is a regression to fix or a trade to justify, never something to
