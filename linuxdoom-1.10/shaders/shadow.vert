@@ -27,13 +27,18 @@ layout(location = 2) flat out int vFlags;
 
 #include "formulas/mesh_flags.glsl"
 
+// DOOM-0718: on in g.shadowSolidPipeline, which has no fragment stage: the level's cut-outs
+// are dropped here, and g.shadowPipeline draws them after.
+layout(constant_id = 0) const bool kSolidLevel = false;
+
 void main()
 {
     vUV     = inUV;
     vTexnum = inTexnum;
     vFlags  = inFlags;
     // Weapon psprite (NDC) + sky must not cast: emit a clipped vertex (z > w).
-    if ((inFlags & (FLAG_PSPRITE | FLAG_SKY | FLAG_SKYDOME)) != 0)
+    if ((inFlags & (FLAG_PSPRITE | FLAG_SKY | FLAG_SKYDOME)) != 0
+        || (kSolidLevel && meshAlphaTested(inFlags)))
     {
         gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
         return;

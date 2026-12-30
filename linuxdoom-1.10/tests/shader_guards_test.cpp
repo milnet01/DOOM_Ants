@@ -63,8 +63,18 @@ int main()
     check(has(mv, "behind > 1.0 || (kSolidLevel && meshAlphaTested(inFlags))")
               && has(mv, "else if (kSolidLevel && behind > 0.0)"),
           "mesh.vert drops the cut-outs and back faces the solid-level build no longer tests");
-    check(has(vk, "for (const VulkanState::VertexRun& c : g.levelCutouts)"),
-          "the cut-outs the solid-level draw dropped are drawn after it");
+    // The torch's shadow map draws the same way, its solid faces with no fragment stage.
+    check(has(code("shaders/shadow.vert"), "|| (kSolidLevel && meshAlphaTested(inFlags))"),
+          "shadow.vert drops the cut-outs from the shadow map's solid-level draw");
+    for (const char* fn : { "RecordRasterWorld", "RecordFlashlightShadow" })
+    {
+        const std::string b = body(vk, fn);
+        const size_t solid = b.find(fn[6] == 'R' ? "g.solidPipeline[" : "g.shadowSolidPipeline)");
+        const size_t back = b.find(fn[6] == 'R' ? "GRAPHICS, worldPipe)" : "GRAPHICS, g.shadowPipeline)", solid);
+        check(solid != std::string::npos && back != std::string::npos
+                  && b.find("DrawLevelCutouts();", back) != std::string::npos,
+              "the cut-outs the solid-level draw dropped are drawn after it, by a shader that keeps them");
+    }
 
     // DOOM-0663: rnd keeps the top 24 bits, so it never returns 1.0; hash3 likewise.
     check(has(body(pc, "rnd"), "float(s >> 8u) * (1.0 / 16777216.0)"),

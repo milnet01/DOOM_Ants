@@ -607,6 +607,7 @@ struct VulkanState
     VkRenderPass          shadowPass       = VK_NULL_HANDLE;
     VkFramebuffer         shadowFb         = VK_NULL_HANDLE;
     VkPipeline            shadowPipeline   = VK_NULL_HANDLE;
+    VkPipeline            shadowSolidPipeline = VK_NULL_HANDLE;   // DOOM-0718: the level's solid faces
     VkPipeline            preDepthPipeline = VK_NULL_HANDLE;   // DOOM-0811
     VkPipelineLayout      shadowPipeLayout = VK_NULL_HANDLE;
     VkDescriptorSetLayout shadowDsLayout   = VK_NULL_HANDLE;   // set 1 for the world pipeline
@@ -6127,6 +6128,15 @@ static void BuildShadowPipeline(const VkGraphicsPipelineCreateInfo& pci,
     svPci.subpass = 0;
     Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &svPci, nullptr,
                                     &g.shadowPipeline), "vkCreateGraphicsPipelines(shadow)");
+
+    // DOOM-0718: the level's solid faces need depth alone, so no fragment stage.
+    const VkBool32 on = VK_TRUE;
+    const VkSpecializationMapEntry solidLevel = { 0, 0, sizeof on };   // shadow.vert's kSolidLevel
+    const VkSpecializationInfo solidSi = { 1, &solidLevel, sizeof on, &on };
+    svStages[0].pSpecializationInfo = &solidSi;
+    svPci.stageCount = 1;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &svPci, nullptr,
+                                    &g.shadowSolidPipeline), "vkCreateGraphicsPipelines(shadow solid)");
     vkDestroyShaderModule(g.device, svVert, nullptr);
     vkDestroyShaderModule(g.device, svFrag, nullptr);
 }
@@ -14265,6 +14275,14 @@ static void WriteSceneUboFrame()
     }
 }
 
+// DOOM-0718: the level mesh's cut-out faces, which its solid-only draws leave out. g.vbuf and
+// a pipeline able to discard are bound.
+static void DrawLevelCutouts()
+{
+    for (const VulkanState::VertexRun& c : g.levelCutouts)
+        vkCmdDraw(g.cmd, c.count, 1, c.first, 0);
+}
+
 // DOOM-0170 L2c: flashlight cast-shadow map (Pass A). When the torch is on, render the
 // world (walls/flats + monster/item billboards; the psprite/sky are clipped away in
 // shadow.vert) depth-only from the flashlight's viewpoint, so mesh.frag can PCF-test the
@@ -14311,7 +14329,6 @@ static void RecordFlashlightShadow()
 
         SetFullViewport(g.cmd, { VulkanState::kShadowDim, VulkanState::kShadowDim });
 
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.shadowPipeline);
         const VkDescriptorSet shadowSets[2] = { g.ds, g.hdSet };
         vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 g.shadowPipeLayout, 0, 2, shadowSets, 0, nullptr);
@@ -14325,7 +14342,10 @@ static void RecordFlashlightShadow()
 
         VkDeviceSize soff = 0;
         vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.vbuf, &soff);
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.shadowSolidPipeline);
         vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.shadowPipeline);
+        DrawLevelCutouts();
         if (g.spriteVbuf && g.spriteVertCount)   // monsters/items cast (weapon clipped away)
         {
             vkCmdBindVertexBuffers(g.cmd, 0, 1, &g.spriteVbuf, &soff);
@@ -14407,8 +14427,7 @@ static void RecordRasterWorld(uint32_t sceneW, uint32_t sceneH)
             if (worldPipe == g.wirePipeline)
                 vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
             else
-                for (const VulkanState::VertexRun& c : g.levelCutouts)
-                    vkCmdDraw(g.cmd, c.count, 1, c.first, 0);
+                DrawLevelCutouts();
         }
         // DOOM-0162: draw the DOOM-0141 sky occluder mesh (the RT sky backdrop --
         // emit_sky_wall/emit_sky_cap) here too, with the same world pipeline
@@ -15558,6 +15577,7 @@ static void DestroyViewPasses()
     if (g.bloomBlurDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.bloomBlurDsLayout, nullptr);
     // DOOM-0170 L2c flashlight shadow map (size-independent; built once in CreateShadowResources).
     if (g.shadowPipeline)   vkDestroyPipeline(g.device, g.shadowPipeline, nullptr);
+    if (g.shadowSolidPipeline) vkDestroyPipeline(g.device, g.shadowSolidPipeline, nullptr);
     if (g.preDepthPipeline) vkDestroyPipeline(g.device, g.preDepthPipeline, nullptr);
     if (g.shadowPipeLayout) vkDestroyPipelineLayout(g.device, g.shadowPipeLayout, nullptr);
     if (g.shadowDsPool)     vkDestroyDescriptorPool(g.device, g.shadowDsPool, nullptr);

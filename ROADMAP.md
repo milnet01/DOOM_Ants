@@ -21524,7 +21524,7 @@ against.
   Kind: test.
   Source: experirays-request-2026-12-05.
 
-- 📋 [DOOM-0718] **The rasterised views' shaders still do work a cheaper form would skip.**
+- ✅ [DOOM-0718] **The rasterised views' shaders still do work a cheaper form would skip.**
   Queued from DOOM-0680 (full-review batch 17), 2026-12-07. Measured at render scale 50, E1M1 (details in docs/private/full-review-2026-11-28/ledger/DOOM-0680-close.md):
   - perf 34 / perf 38: discard in the opaque world and shadow pipelines. An experiment with no discards measured Ultra raster scene 1.04 -> 0.925 ms and shadow 0.36 -> 0.33 ms (torch on). Doing it for real needs wall winding fixed (some walls are culled wrongly without the alpha test) and a separate no-discard pipeline for opaque surfaces.
   - DOOM-0570 #7: mesh.frag's 9-tap PCF in ALU; use sampler2DShadow with a comparison sampler.
@@ -21532,6 +21532,8 @@ against.
   - DOOM-0570 #5: hd_surface.glsl recomputes the de-tile cell hashes per map; share them, skip zero-weight taps.
   Time each before and after; keep any measured gain.
   **Layman:** A few more ways to make the rasterised views' drawing cheaper, each needing more than a small change.
+  Closed 2026-12-30. The comparison sampler for the shadow taps was already in. The de-tile sharing and the no-discard level pipeline shipped in 9e54ad7 (Ultra raster frame at scale 100, 4270x2000: E1M1 14.05 to 13.00 ms, E1M3 17.34 to 17.15, MAP01 10.70 to 10.52). The torch's shadow map now draws the level the same way: 0.02 to 0.06 ms less at four maps. Mips for Solid's surface maps dropped: the whole surface-detail effect costs 0.2 to 0.3 ms of the scene pass, and mips could save only part of that.
+  Lead, not taken: drawing the whole mesh once more, vertices only, after the solid pass took 1.4 ms off the raster scene pass at E1M3's start and 0.35 ms at E1M3 -1056 -2816 180, about nothing at three other views, and added 0.1 to 0.6 ms at E1M1, E2M5 and MAP15. The cause is not proven.
   Kind: perf.
   Source: full-review-2026-11-28 (queued from DOOM-0680).
 
