@@ -21750,7 +21750,7 @@ against.
   Source: ExperiRays H8 result, 2026-12-24; user-request-2026-12-25.
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0848] **Measure whether the sprite-light lists make the traced view flicker, and cure it if so.**
+- 🚫 [DOOM-0848] **Measure whether the sprite-light lists make the traced view flicker, and cure it if so.**
   ExperiRays put DOOM-0722's lists in its copy of our method
   (results/H1/2026-12-25-ray-and-lamp-lists): the light pass is 25 to 63%
   faster on eight still views, but noisier. With the ambient floor,
@@ -21779,6 +21779,13 @@ against.
   A tail per cell was closer still but takes about 16 ms of CPU to build:
   do not port it as it is. A second ray and a second clamp did not help.
   Not measured there: the floor on, motion, a big map.
+  Measured and left as it is (2026-12-30). The per-cell lamp lists add 1
+  to 4% to the traced light's frame-to-frame flicker (E1M1, E1M6, MAP17,
+  against no lists). A cutoff of 0.0025 in place of 0.01 removes nearly
+  all of that, but costs 0.2 to 0.5 ms of trace on E1M1, E1M6, E2M7 and
+  demo3, 0.9 ms on MAP17, nothing on MAP15 (4K, scale 50). 128 lights a
+  cell changes nothing: MAP17's fullest cell needs 71 and looks the same
+  with 64.
   **Layman:** A recent speed-up for lamps may make the ray-traced views flicker more, mostly in dark rooms; this checks it and fixes it if so.
   Kind: investigate.
   Source: ExperiRays H1 result, 2026-12-25.
