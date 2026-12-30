@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=861 -->
+<!-- ants-roadmap-id-high-water: DOOM=862 -->
 
 # Roadmap
 
@@ -14936,6 +14936,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   highlight was tested, and these two settings were not run with the camera
   turning. Asked ExperiRays for shiny surfaces and a turn. If 2 for 4 holds
   there, captures here and the user's look call come next.
+  User 2026-12-30: wait for ExperiRays.
   **Layman:** The ray-traced view could run about a fifth faster by tracing fewer shadow rays for shine on three of every four pixels, but highlights may shimmer more. This is a look decision for you.
   Kind: perf.
   Source: full review 2026-12-17, finding C56 (DOOM-0768).
@@ -15096,7 +15097,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: doc-fix.
   Source: found during batch 19 (DOOM-0773) sweep, 2026-12-21.
 
-- 📋 [DOOM-0819] **Batch 21 next door: the first shot of each Mancubus volley flies straight.**
+- 🚫 [DOOM-0819] **Batch 21 next door: the first shot of each Mancubus volley flies straight.**
   Found while closing DOOM-0775. (1) A_FatAttack1 and A_FatAttack2 in p_enemy.c turn actor->angle before the first P_SpawnMissile, but P_SpawnMissile aims from positions, so the first shot of each volley flies straight and the spread is lopsided. id's bug: fix for normal play, keep the 1997 rule in demos (ruling 2026-11-28, refined 2026-12-12). (2) The grab-bag label DOOM-0672 still opens comments in p_spec.c, p_ceilng.c, p_switch.c, bot_play.c, p_enemy.c, p_setup.c, p_floor.c and p_doors.c: cut each to its rule, as P_DivlineSide's was. (3) P_SpawnSectorThinker's comment in p_spec.c ends in history ("was once read as garbage"): cut to the rule.
   2026-12-21: parts (2) and (3) done in batch 22 (DOOM-0776): no
   "DOOM-0672:" label is left in the engine's comments, and
@@ -15106,6 +15107,8 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   attacks fire at 0 and +1 step, and at half a step either side; the second at 0 and -2 steps, where one
   step is 11.25 degrees. Recommended: leave it. It is how the monster has always fought, players dodge by
   it, and evening it out makes the monster harder to dodge.
+  User 2026-12-30: leave the Mancubus as it is. Parts (2) and (3)
+  shipped with DOOM-0776.
   **Layman:** The Mancubus fires its twin fireballs off-centre because of an old id bug.
   Kind: fix.
   Source: review.
@@ -15681,6 +15684,8 @@ stay in their phase sections; this heading holds only work still to come.
   Render Scale 50% on the GTX 2060 laptop; the item stays open until he reports.
   Waiting-on: user (has Charl run v0.8.0 in Ultra at Render Scale 50%?, 2026-12-23). Recommended: ask
   Charl for one session that covers this and DOOM-0480.
+  User 2026-12-30: Charl has been asked, no answer yet, and needs a new
+  version to test with.
 
 - ✅ [DOOM-0458] **Ultra's HD textures have no mip chain, so distant surfaces shimmer.**
   Split from DOOM-0410. BuildHdSet creates every HD image with
@@ -15783,6 +15788,8 @@ stay in their phase sections; this heading holds only work still to come.
   an RT machine (Charl's).
   Waiting-on: user (one run on Charl's laptop, 2026-12-23): in Ultra with ray tracing on, minimise for
   15 seconds and restore. Recommended: the same session as DOOM-0145.
+  User 2026-12-30: waits for the same Charl session as DOOM-0145, on a
+  new version.
   **Layman:** Minimising the game window on Windows should pause drawing and come back cleanly; that has been fixed by reading the code and not yet tried on a Windows machine.
   Kind: test.
   Source: in-session-2026-09-30 (DOOM-0390 closed without a Windows run).
@@ -16155,6 +16162,8 @@ defect visible before a player finds it.
   window, sound and controller code at once and gives players nothing new. The
   standard allows an older version only when the newer one breaks something, so
   this exception needs the user's word.
+  User 2026-12-30: test SDL3, and move to it if there are gains. This
+  replaces the recommendation to wait for 1.0.0.
   **Layman:** The game uses the previous generation of the SDL library; we should decide whether to move.
   Kind: chore.
   Source: indie-review-2026-07-26 build-ci-packaging.
@@ -16364,6 +16373,10 @@ defect visible before a player finds it.
   endpoint 2*p1 - p2, see engine/environment/spline_path.cpp
   catmullRom(). A fixed route doubles as a benchmark route. Paths under
   /mnt/Games/Scripts/Linux/Vestige.
+  User 2026-12-30: "Don't you already have this with scripts?" Largely
+  yes: -botplay fights, collects and explores by itself and records a
+  demo, and scripts/play_script.py plays a written script. Both need a
+  developer build. Whether anything is left here is with the user.
   **Layman:** A mode where DOOM plays itself -- walks the level, fights, finds the exit -- so hours of video can be recorded for YouTube without anyone having to sit and play it.
   Kind: feature.
   Source: user-request-2026-08-01.
@@ -16973,6 +16986,9 @@ defect visible before a player finds it.
   E1M1's slime yard and 0.2 ms on a dry level against a budget of 0.3
   and none. The glow half of the request was already built (DOOM-0330,
   DOOM-0321).
+  User 2026-12-30: make the mist cheaper before it goes in, then show
+  it. Branch doom-0316-mist holds the build; a level with no liquid must
+  cost nothing.
 
 - 📋 [DOOM-0317] **Split part 3 of 3 — fog resolve and composite, extracted from the DOOM-0011 spec.**
   Third of the three-way split the user approved on DOOM-0308: §4.6 half-res,
@@ -17146,6 +17162,8 @@ defect visible before a player finds it.
   is this item's job. Neither is checkable as written: "lights react" names
   no observation, and a frame-rate floor needs a map, a tier, a render
   scale and a duration before anyone can pass or fail it.
+  User 2026-12-30: the session drafts one short page, the user approves
+  it.
   **Layman:** We can say what this project is for, but not what "done and working" looks like -- so nothing can tell us we got there.
   Kind: doc.
   Source: adopt-project-run-2026-08-14 (from ~/.claude).
@@ -17618,7 +17636,7 @@ defect visible before a player finds it.
   Source: review-code and check-code 2026-09-01; verified by listing the tree.
   Lanes: tooling.
 
-- 📋 [DOOM-0416] **Nobody has checked whether every shipped feature has the spec its own standards require.**
+- 🚫 [DOOM-0416] **Nobody has checked whether every shipped feature has the spec its own standards require.**
   Recorded so the gap is visible rather than assumed closed.
 
   What the 2026-09-01 sweep DID cover on the document side: places where a
@@ -17650,6 +17668,7 @@ defect visible before a player finds it.
   Waiting-on: user (is a search for missing design documents wanted?, 2026-12-23). Recommended: no;
   close it. Most work needs no spec, and the two gaps named here have their own
   items.
+  User 2026-12-30: no search for missing design documents.
   **Layman:** The review looked at whether the code is correct and whether the documents that exist are accurate. It did not check the third thing: whether a document that SHOULD exist is missing entirely. That needs a different pass.
   Kind: investigate.
   Source: review-code 2026-09-01 -- stated as a coverage gap, not a finding.
@@ -19871,6 +19890,7 @@ defect visible before a player finds it.
 - 📋 [DOOM-0861] **Keep a bright lamp's slats visible under the traced bloom.**
   At E1M1's first light panel (-warpto 1682 -2496 135) the traced view shows a plain white block in Solid and Ultra. With rt_bloom 0 or 1 the slats show; at 2, the default, the bloom's own light washes them out. The panel's shown emission is right. A look call for the user, with the traced bloom's strength (DOOM-0345); page dev-shots/look/lamp-bloom.html.
   The look page is dev-shots/look/doom-0861-lamp-bloom.html.
+  User 2026-12-30: yes, default the traced bloom to Low.
   **Layman:** With ray tracing on, the glow round a bright lamp hides the lamp itself.
   Kind: fix.
   Source: in-session-2026-12-30.
@@ -20144,6 +20164,8 @@ against.
   has no refresh, so the floor sets the pace). Not yet seen on a real
   monitor, where the gap should be 33.3 ms. Known: entering the traced
   view rebuilds the swapchain one frame later, once per switch.
+  User 2026-12-30: not tried yet, the machine was too busy. Ask again
+  when it is quiet.
   **Layman:** Lock the ray-traced mode to a steady 30 frames a second, evenly spaced, so it feels smooth instead of stuttery even though it is not fast.
   Kind: perf.
   Source: user-request-2026-07-27.
@@ -25258,6 +25280,8 @@ in CLAUDE.md describes.
   speed. Before/after pictures:
   linuxdoom-1.10/dev-shots/look/doom-0509-sky.html. The user's look call
   is owed.
+  User 2026-12-30: look accepted, keep as it is; the red-sky fog needs
+  no thickening.
   **Layman:** Fog should take its colour from the sky above it; under a red hell sky it currently shows white.
   Kind: fix.
   Source: user-request-2026-10-26.
@@ -25954,6 +25978,7 @@ in CLAUDE.md describes.
   user look at the build. User's 2026-11-05 fog-off question is
   superseded: their 2026-11-09 reply asks for the shine kept with no
   noise.
+  User 2026-12-30: it still bubbles. Fix the fog's own shimmer next.
   **Layman:** The ray-traced view shimmers and boils on floors near health bonuses and other glowing pickups; this makes it settle.
   Kind: fix.
   Source: user-play-test-2026-11-05.
@@ -27371,6 +27396,8 @@ in CLAUDE.md describes.
   or strobing sector flickers there only through the ambient floor, and
   removing the floor (B7) stops it. Decide before B7 whether such lights
   should follow their sector's level.
+  User 2026-12-30: the lighting of monsters and of the weapon (B5, B6)
+  is accepted.
   **Layman:** A room with no lamp, glowing panel, window or sky should be quite dark instead of evenly lit from nowhere.
   Kind: investigate.
   Source: user-request-2026-11-20.
@@ -28064,6 +28091,7 @@ in CLAUDE.md describes.
   2026-12-27), both tiers and both views; it is shown only and lights
   nothing. Left: the slow pulse, whose look the user sees before it goes
   in.
+  User 2026-12-30: yes, add the slow pulse.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.
@@ -28130,7 +28158,7 @@ in CLAUDE.md describes.
   Source: user-request-2026-12-27.
   Lanes: assets.
 
-- 📋 [DOOM-0858] **Replace the stair steps round Ultra's wall panels with one sloped face, for far fewer triangles.**
+- 🚫 [DOOM-0858] **Replace the stair steps round Ultra's wall panels with one sloped face, for far fewer triangles.**
   User, 2026-12-27: "look into reducing the poly count of any HD art
   without altering the look of it to help with speeding up the rendering."
   The models are not the cost: each has at most 300 triangles. The walls
@@ -28153,6 +28181,7 @@ in CLAUDE.md describes.
   Kit: Scratchpad/DOOM_Ants/f12/ (time3.sh, poly.py, rc.cpp).
   2026-12-30: built, not merged; the look is the user's to approve (linuxdoom-1.10/dev-shots/look/doom-0858-panel-edges.html; code in Scratchpad/DOOM_Ants/d0858/rims.diff). RB_ReliefBuild turns a run of nested rows that starts from one depth all round, lies whole in its wall and has nothing across it into four sloped faces; other rims keep their steps. The slope keeps the wall's own normal: the art's normal map already tilts the rim, and a tilted face as well turned GSTONE1's rims nearly black in the raster view.
   Relief vertices: E1M1 598038 to 452118, E2M1 525348 to 357252, E1M2 1024512 to 826800. No hole in 5000 random cuts of all the relief art. Time at 3840x2160, scale 50, two runs each: trace 11.24 to 11.25 ms (1056 -3616 90), 10.72 to 10.48 (2300 -3500 0), 8.46 to 8.25 (E2M1 432 -448 90); raster scene 3.05 to 2.96, 2.52 to 2.39, 2.49 to 2.30. Less than the 0.6 to 0.9 ms that dropping the fine steps' rows saved.
+  User 2026-12-30: keep the steps. The sloped version is not built.
   **Layman:** The raised panels on HD walls are ringed by tiny stair steps, and those steps are most of the shapes the graphics card must trace. One sloped edge in their place should look the same or smoother and run faster.
   Kind: perf.
   Source: user-request-2026-12-27.
@@ -28185,6 +28214,7 @@ in CLAUDE.md describes.
   (0.01 of the plain tile's, simulated). Ultra's HD nukage included.
   Cost at most 0.2 ms at 4K. -rtverify PASS at E1M1 and MAP01. Pictures:
   linuxdoom-1.10/dev-shots/look/doom-0860-liquids.html.
+  User 2026-12-30: look accepted, keep.
   **Layman:** With ray tracing on, a slime pool is one plain green and a lava pool one plain orange. With it off, you can see the texture in them.
   Kind: enhancement.
   Source: DOOM-0538 comparison 2026-12-29.
@@ -28565,6 +28595,7 @@ controls they expect to rebind.
   and in play, and 68 maps start. The Windows build starts and plays under
   Wine, then hangs on exit (DOOM-0325). Not yet tried with a real
   controller.
+  User 2026-12-30: tried with a real controller, and it is great.
   **Layman:** Add a Controls menu where you choose which key or controller button does each action, saved between games.
   Kind: feature.
   Source: user-request-2026-12-19.
@@ -28638,6 +28669,13 @@ controls they expect to rebind.
   **Layman:** On a small screen, starting the game in a window can cut off both sides of the picture and the menus.
   Kind: fix.
   Source: DOOM-0803 build, 2026-12-23.
+
+- 📋 [DOOM-0862] **The weapon wheel's hand is cut off.**
+  User 2026-12-30, after trying the wheel on a real controller: "Tried and it is great, just the hand is cut off." Likely cause, not yet confirmed on screen: M_WheelSheetRGBA (m_menu.c) uses PUNGA0, the first-person fist, which DOOM draws cut at the wrist because it sits at the bottom of the screen. Look with -devwheel first. Options: another fist frame, or finish the wrist as WW_SheetAddPistol does its own pistol.
+  **Layman:** In the weapon wheel, the picture for your fists stops short at the wrist.
+  Kind: fix.
+  Source: user-play-test-2026-12-30.
+  Lanes: ui.
 
 ## 1.0.0 — Other people can run it
 
