@@ -16210,7 +16210,7 @@ defect visible before a player finds it.
   reference pictures is DOOM-0202. Release note (2026-12-24): no
   CHANGELOG entry; a developer tool.
 
-- 📋 [DOOM-0275] **Every debug hotkey should report its new state on screen, not only to the terminal.**
+- ✅ [DOOM-0275] **Every debug hotkey should report its new state on screen, not only to the terminal.**
   Found when the user pressed a key mid-play-test and had no way to tell
   whether it had registered: "When I press / there is no feedback to let me
   know that the log is on or not."
@@ -16228,6 +16228,13 @@ defect visible before a player finds it.
   profiler and getting silence from an unrelated key is the failure mode.
   Worth auditing the whole hotkey set for keys that look like they should
   do something and do something else.
+  Closed 2026-12-30. The de-tile, dirt and grime, wet liquid and
+  ray-tracing keys now post their new state on the HUD through
+  I_DebugKeyMessage, as the fog, profiler and light-lab keys did; the
+  text no longer says "Ultra RT only", which stopped being true. The
+  temporary DOOM-0267 "/" geometry dump is gone.
+  tests/debug_key_repeat_test.cpp fails if a debug key prints to the
+  terminal alone.
   **Layman:** When you press one of the developer keys, say what happened on screen instead of in a terminal window you cannot see while playing.
   Kind: ux.
   Source: user-report-2026-07-27.
@@ -16949,7 +16956,7 @@ defect visible before a player finds it.
   Source: in-session-2026-08-04.
   Lanes: docs, fog, shaders.
 
-- 📋 [DOOM-0326] **Bump the staged Vulkan headers to 1.4.357.0.**
+- ✅ [DOOM-0326] **Bump the staged Vulkan headers to 1.4.357.0.**
   packaging/mingw-deps.sh pins VULKAN_VER=1.4.350.0; Khronos has shipped
   vulkan-sdk-1.4.357.0. Checked at the same time and deliberately NOT
   bumped, to keep a dependency change out of a CI-gate commit.
@@ -16965,6 +16972,9 @@ defect visible before a player finds it.
   run to confirm the tree still compiles and links against the new
   headers. mingw-deps.sh is the single source of truth for all three, so
   there is nowhere else to edit.
+  Closed 2026-12-30: already done. packaging/mingw-deps.sh was refreshed
+  to 1.4.370.0 on 2026-12-23 (96e4668), the newest vulkan-sdk tag today;
+  SDL2 2.32.10 and SDL2_mixer 2.8.2 are still the newest 2.x releases.
   **Layman:** The Windows build uses a slightly old copy of the Vulkan graphics headers; a newer one is out.
   Kind: chore.
   Source: in-session-2026-08-05 (DOOM-0324 version-pin check).
@@ -28015,6 +28025,8 @@ in CLAUDE.md describes.
   sloped faces. The user chose two rim steps on 2026-11-13, so the look
   needs their approval, square and grazing, both views.
   Kit: Scratchpad/DOOM_Ants/f12/ (time3.sh, poly.py, rc.cpp).
+  2026-12-30: built, not merged; the look is the user's to approve (linuxdoom-1.10/dev-shots/look/doom-0858-panel-edges.html; code in Scratchpad/DOOM_Ants/d0858/rims.diff). RB_ReliefBuild turns a run of nested rows that starts from one depth all round, lies whole in its wall and has nothing across it into four sloped faces; other rims keep their steps. The slope keeps the wall's own normal: the art's normal map already tilts the rim, and a tilted face as well turned GSTONE1's rims nearly black in the raster view.
+  Relief vertices: E1M1 598038 to 452118, E2M1 525348 to 357252, E1M2 1024512 to 826800. No hole in 5000 random cuts of all the relief art. Time at 3840x2160, scale 50, two runs each: trace 11.24 to 11.25 ms (1056 -3616 90), 10.72 to 10.48 (2300 -3500 0), 8.46 to 8.25 (E2M1 432 -448 90); raster scene 3.05 to 2.96, 2.52 to 2.39, 2.49 to 2.30. Less than the 0.6 to 0.9 ms that dropping the fine steps' rows saved.
   **Layman:** The raised panels on HD walls are ringed by tiny stair steps, and those steps are most of the shapes the graphics card must trace. One sloped edge in their place should look the same or smoother and run faster.
   Kind: perf.
   Source: user-request-2026-12-27.

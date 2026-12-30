@@ -204,6 +204,26 @@ static void I_PostKeyEdge(boolean down, boolean* held, int doomkey)
 }
 
 
+// Report a debug hotkey's new state BOTH to the terminal and on screen. The
+// terminal alone is no good while the game has the display: a user pressing a
+// toggle mid-play-test has no way to tell whether it registered, or which of four
+// states it landed on (user, 2026-07-27, mid fog A/B). One shared buffer is
+// deliberate -- a second press overwrites the first, which is what you want when
+// the message IS the current state.
+static void I_DebugKeyMessage(const char* text)
+{
+    static char buf[64];
+
+    strncpy(buf, text, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+    printf("%s\n", buf);
+    fflush(stdout);
+    // Only during play -- the HUD message line does not exist in the menus, and
+    // players[] holds no mobj before a level is loaded.
+    if (players[consoleplayer].mo)
+	players[consoleplayer].message = buf;
+}
+
 //
 // Toggle the path-tracer view (DOOM-0009), for the ray-tracing key and pad button
 // (DOOM-0136, DOOM-0803). With the Debug Views menu toggle off (rb_rtdebug_menu==0)
@@ -218,8 +238,11 @@ static void I_ToggleRtView(void)
     }
     else
     {
+	char msg[32];
+
 	RB_ToggleRtMode();
-	printf("Ray tracing: %s\n", gfxRtModeNames[rt_mode]);
+	snprintf(msg, sizeof msg, "Ray tracing: %s", gfxRtModeNames[rt_mode]);
+	I_DebugKeyMessage(msg);
     }
     {
 	// Terminal proof of the active mode (the on-screen top-centre title is the
@@ -524,26 +547,6 @@ const char* I_ControllerConfirmLabel(void)
 }
 
 
-// Report a debug hotkey's new state BOTH to the terminal and on screen. The
-// terminal alone is no good while the game has the display: a user pressing a
-// toggle mid-play-test has no way to tell whether it registered, or which of four
-// states it landed on (user, 2026-07-27, mid fog A/B). One shared buffer is
-// deliberate -- a second press overwrites the first, which is what you want when
-// the message IS the current state.
-static void I_DebugKeyMessage(const char* text)
-{
-    static char buf[64];
-
-    strncpy(buf, text, sizeof(buf) - 1);
-    buf[sizeof(buf) - 1] = '\0';
-    printf("%s\n", buf);
-    fflush(stdout);
-    // Only during play -- the HUD message line does not exist in the menus, and
-    // players[] holds no mobj before a level is loaded.
-    if (players[consoleplayer].mo)
-	players[consoleplayer].message = buf;
-}
-
 // DOOM-0650: the light lab's kinds of light, in key order: key N is kinds[N-1].
 // The torch has no LAB_* bit; it is rb_flashlight.
 static const struct { int bit; const char* name; } labKinds[] = {
@@ -741,25 +744,23 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
 				     : "Per-pass GPU profiler OFF");
 	return true;
     }
-    // Right-bracket (`]`) cycles the Ultra RT de-tile quality (DOOM-0181): off ->
-    // 2-tap -> 4-tap -> off. Lets the de-tiling be A/B'd live for the perf pass.
-    // Ultra RT + HD-materials only; a no-op elsewhere (the populate site forces 0).
+    // Right-bracket (`]`) cycles the de-tile quality (DOOM-0181): off -> 2-tap ->
+    // 4-tap -> off. Lets the de-tiling be A/B'd live for the perf pass. It acts on HD
+    // art alone, in both of Ultra's views.
     if (sym == SDLK_RIGHTBRACKET)
     {
-	static const char* det_name[3] = { "OFF", "2-tap", "4-tap" };
+	static const char* const det_msg[3] = { "De-tile: OFF", "De-tile: 2-tap", "De-tile: 4-tap" };
 	rb_detile = (rb_detile + 1) % 3;
-	printf("Ultra de-tile %s (Ultra RT only)\n", det_name[rb_detile]);
-	fflush(stdout);
+	I_DebugKeyMessage(det_msg[rb_detile]);
 	return true;
     }
-    // Left-bracket (`[`) toggles the Ultra RT dirt-stain filth on/off (DOOM-0187).
-    // Lets the stain layer be A/B'd live for the perf pass; also a standing perf option.
-    // Ultra RT only; a no-op elsewhere.
+    // Left-bracket (`[`) toggles the dirt-stain filth on/off (DOOM-0187), the menu's
+    // Dirt & Grime. Lets the stain layer be A/B'd live for the perf pass; also a
+    // standing perf option.
     if (sym == SDLK_LEFTBRACKET)
     {
 	rb_filth = !rb_filth;
-	printf("Ultra filth %s (Ultra RT only)\n", rb_filth ? "ON" : "OFF");
-	fflush(stdout);
+	I_DebugKeyMessage(rb_filth ? "Dirt & Grime ON" : "Dirt & Grime OFF");
 	return true;
     }
     // Apostrophe (`'`) toggles the wet-liquid layers on/off (DOOM-0183): the wet
@@ -768,8 +769,7 @@ static boolean I_HandleDebugKey(SDL_Event* sdlevent)
     if (sym == SDLK_QUOTE)
     {
 	rb_wet = !rb_wet;
-	printf("Wet liquid %s\n", rb_wet ? "ON" : "OFF");
-	fflush(stdout);
+	I_DebugKeyMessage(rb_wet ? "Wet liquid ON" : "Wet liquid OFF");
 	return true;
     }
     // Semicolon (`;`) cycles the volumetric-fog strength (DOOM-0011): Off -> Low ->

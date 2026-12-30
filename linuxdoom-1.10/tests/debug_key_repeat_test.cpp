@@ -48,5 +48,18 @@ int main()
         check(nows(handle).find(a) != std::string::npos && nows(known).find(a) != std::string::npos,
               (std::string("I_HandleDebugKey acts on and I_IsDebugKey recognises ") + a + "key)").c_str());
 
+    // DOOM-0275: a key that switches something says so on screen, not in the terminal alone.
+    std::string say, rtview;
+    check(scrape_body_of(src, "I_DebugKeyMessage", &say) && scrape_body_of(src, "I_ToggleRtView", &rtview),
+          "i_video.c defines I_DebugKeyMessage and I_ToggleRtView");
+    check(nows(say).find("players[consoleplayer].message=buf;") != std::string::npos,
+          "I_DebugKeyMessage puts the line on the HUD");
+    check(handle.find("printf(") == std::string::npos, "no debug key prints to the terminal alone");
+    size_t says = 0;
+    for (size_t p = handle.find("I_DebugKeyMessage("); p != std::string::npos; p = handle.find("I_DebugKeyMessage(", p + 1))
+        says++;
+    check(says >= 5, "the profiler, de-tile, grime, wet and fog keys each report");
+    check(rtview.find("I_DebugKeyMessage(") != std::string::npos, "the ray-tracing key reports");
+
     return check_summary("debug_key_repeat");
 }
