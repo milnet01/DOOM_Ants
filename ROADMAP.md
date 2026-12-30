@@ -17736,7 +17736,7 @@ defect visible before a player finds it.
   Source: in-session-2026-09-02, left open by DOOM-0376.
   Lanes: renderer, verification.
 
-- 📋 [DOOM-0425] **Scripted player: drive the game through an arbitrary sequence of actions, capturing and logging at chosen points.**
+- ✅ [DOOM-0425] **Scripted player: drive the game through an arbitrary sequence of actions, capturing and logging at chosen points.**
   The pieces exist and do not compose. Today a session can reach a place
   (-warp, -warpto), hold the world still (-freeze), stop monsters reacting
   (-inspect), capture (-devshot, F12 in DEV builds), and replay one of a few
@@ -17778,6 +17778,12 @@ defect visible before a player finds it.
 
   Depends on nothing; overlaps DOOM-0202, whose golden-image half this would
   feed rather than duplicate.
+  scripts/play_script.py turns a readable script (walk, turn, use, fire,
+  wait, take a picture, expect a reading) into a demo and plays it with
+  one tic a picture, in Classic, Solid or Ultra, rasterised or ray
+  traced. At E1M1 it opens a door, walks through and shoots; all 7
+  expectations hold and the per-tic readings are identical in every
+  tier. It needs a developer build.
   **Layman:** A way to make the game play itself to a written script, so a screenshot and a report can be taken from any point in any level without a person at the keyboard.
   Kind: test.
   Source: user-request-2026-09-07.

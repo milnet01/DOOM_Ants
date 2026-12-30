@@ -202,6 +202,58 @@ void G_DevShotInfo (const char* pngpath, int w, int h)
 }
 
 //
+// G_DevStateLog  (DOOM-0425)
+// `-statelog FILE` writes one line a drawn frame with where the player is and what they
+// have; under -timedemo that is one line a tic. scripts/play_script.py reads it back by
+// column name, so a run can check a door opened or a key was taken, not only show it.
+//
+void G_DevStateLog (void)
+{
+    static FILE*	f;
+    static boolean	asked;
+    const player_t*	p = &players[consoleplayer];
+    int			i, keys = 0, live = 0;
+    const thinker_t*	th;
+
+    if (!asked)
+    {
+	const int	arg = M_CheckParm ("-statelog");
+
+	asked = true;
+	if (arg && arg + 1 < myargc)
+	{
+	    f = fopen (myargv[arg + 1], "w");
+	    if (!f)
+		I_Error ("-statelog: could not write %s", myargv[arg + 1]);
+	    fprintf (f, "tic,state,episode,map,x,y,z,angle,sector,floor,ceiling,health,armour,"
+		     "weapon,ammo,keys,kills,items,secrets,monsters\n");
+	}
+    }
+    if (!f || gamestate != GS_LEVEL || !p->mo)
+	return;
+
+    for (i = 0; i < NUMCARDS; i++)
+	keys |= p->cards[i] ? 1 << i : 0;
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+	if (th->function.acp1 == (actionf_p1)P_MobjThinker)
+	{
+	    const mobj_t*	mo = (const mobj_t*)th;
+
+	    live += (mo->flags & MF_COUNTKILL) && mo->health > 0;
+	}
+    fprintf (f, "%d,%d,%d,%d,%d,%d,%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+	     gametic, p->playerstate, gameepisode, gamemap,
+	     p->mo->x >> FRACBITS, p->mo->y >> FRACBITS, p->mo->z >> FRACBITS,
+	     AngleToWholeDegrees (p->mo->angle), (int)(p->mo->subsector->sector - sectors),
+	     p->mo->subsector->sector->floorheight >> FRACBITS,
+	     p->mo->subsector->sector->ceilingheight >> FRACBITS,
+	     p->health, p->armorpoints, p->readyweapon + 1,
+	     weaponinfo[p->readyweapon].ammo == am_noammo ? -1 : p->ammo[weaponinfo[p->readyweapon].ammo],
+	     keys, p->killcount, p->itemcount, p->secretcount, live);
+    fflush (f);
+}
+
+//
 // G_DevInspectFromArgv  (DOOM-0294)
 // `-inspect` applies the developer menu's Inspect preset as the level loads, and
 // `-freeze` holds the monsters still. Both already exist as menu rows; what they

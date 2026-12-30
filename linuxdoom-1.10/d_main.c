@@ -474,8 +474,30 @@ static int D_ParmWithOperands (char* name, int n)
 // views add an in-between picture first, for 70 fps. The first tic is left out: its
 // picture is the melt.
 // -dumpfrom N and -dumpto N keep only that stretch of the demo, and -dumpto ends it.
+// -dumptics N,N,... instead keeps one picture after each tic it names, in rising order
+// (DOOM-0425, scripts/play_script.py).
 static void D_FrameDump (void)
 {
+    static char* dumptics;
+    static boolean dumptics_read;
+    if (!dumptics_read)
+    {
+	const int p = D_ParmWithOperands ("-dumptics", 1);
+	dumptics_read = true;
+	if (p)
+	    dumptics = myargv[p + 1];
+    }
+    if (dumptics)
+    {
+	if (*dumptics && gametic >= atoi (dumptics))
+	{
+	    rb_devshot = 1;
+	    dumptics += strcspn (dumptics, ",");
+	    dumptics += *dumptics == ',';
+	}
+	return;
+    }
+
     static int framedump = -1, dumpfrom = 1, dumpto = 0;
     if (framedump < 0)
     {
@@ -567,6 +589,7 @@ void D_DoomLoop (void)
 
 #ifdef DOOM_DEV
 	D_FrameDump ();
+	G_DevStateLog ();
 #endif
 
 	S_UpdateSounds (players[consoleplayer].mo);// move positional sounds

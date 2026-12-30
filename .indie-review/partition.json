@@ -434,6 +434,7 @@
         "scripts/make_wad_fixture.py",
         "scripts/materials_csv.py",
         "scripts/pbr_derive.py",
+        "scripts/play_script.py",
         "scripts/relevel_height.py",
         "scripts/stage_hero.py",
         "scripts/viewpoints.py",
