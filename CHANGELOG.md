@@ -144,6 +144,12 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Ultra draws a little faster with ray tracing off** (DOOM-0718)
+  Solid walls and floors no longer pay for checks that only gratings need.
+  At full resolution on E1M1 a frame takes the graphics card about 7 percent
+  less time; other maps and Solid gain 1 to 2 percent. Pictures look the
+  same.
+
 - **The ray-traced views run a little faster** (DOOM-0279)
   Smoothing the grain out of the picture takes about a tenth less time, and
   the picture looks the same.

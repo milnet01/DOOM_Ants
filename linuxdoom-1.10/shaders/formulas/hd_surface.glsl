@@ -103,20 +103,28 @@ vec2 detileCellUV(vec2 sUV, ivec2 c) { return detileCellUVh(sUV, hash3(c)); }
 // How far the blend has moved toward the next cell, per axis.
 vec2 detileWeights(vec2 g) { return smoothstep(vec2(0.25), vec2(0.75), fract(g)); }
 
+// Each cell's share of the blend, in the order (0,0) (1,0) (0,1) (1,1); they sum to 1. Over
+// half of each axis the blend is all one cell, so about half the shares are exactly 0 and the
+// samplers below skip those reads (DOOM-0718). 2-tap mode blends along X only.
+vec4 detileCellWeights(vec2 g) {
+    vec2 b = detileWeights(g);
+    if (detileTaps() < 4) b.y = 0.0;
+    return vec4((1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
+}
+
 // De-tiled sample of HD map `mapIdx` at surface UV `sUV`, world-cell coord `g = w/kDetileWorldCell`.
 // Inigo-Quilez 4-corner blend: sample the neighbouring cells' transformed UVs and blend by the
 // smooth fractional position. 2-tap mode blends the two nearest cells along X only.
 vec3 detile(uint mapIdx, vec2 sUV, vec2 g) {
     ivec2 cell = ivec2(floor(g));
-    vec2  b    = detileWeights(g);
-    vec3 s00 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(0,0))).rgb;
-    vec3 s10 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(1,0))).rgb;
-    if (detileTaps() < 4) {                       // 2-tap: blend the two nearest cells on X only
-        return mix(s00, s10, b.x);
+    vec4  w    = detileCellWeights(g);
+    vec3  acc  = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        vec2 uv = detileCellUV(sUV, cell + ivec2(i & 1, i >> 1));
+        if (w[i] > 0.0)
+            acc += w[i] * HD_TEX(mapIdx, uv).rgb;
     }
-    vec3 s01 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(0,1))).rgb;
-    vec3 s11 = HD_TEX(mapIdx, detileCellUV(sUV, cell + ivec2(1,1))).rgb;
-    return mix(mix(s00, s10, b.x), mix(s01, s11, b.x), b.y);
+    return acc;
 }
 
 // DOOM-0181 L2: scalar (.r) de-tile, for the AO, roughness and metal maps. detileNormalTS
@@ -128,20 +136,18 @@ float detileR(uint mapIdx, vec2 sUV, vec2 g) { return detile(mapIdx, sUV, g).r; 
 // right way), then blend. Returns the blended tangent-space normal (caller rotates by T,B,n).
 vec3 detileNormalTS(uint mapIdx, vec2 sUV, vec2 g) {
     ivec2 cell = ivec2(floor(g));
-    vec2 b = detileWeights(g);
-    int taps = detileTaps();
-    vec3 acc = vec3(0.0); float wsum = 0.0;
-    for (int i = 0; i < (taps < 4 ? 2 : 4); i++) {
-        ivec2 corner = (taps < 4) ? ivec2(i, 0) : ivec2(i & 1, i >> 1);
-        ivec2 c = cell + corner;
-        vec3  h  = hash3(c);                                  // once per cell (DOOM-0439)
-        vec3  tn = hdUnpackNormal(HD_TEX(mapIdx, detileCellUVh(sUV, h)).xyz);
-        if (h.z < kDetileMirrorProb) tn.x = -tn.x;            // mirror flips tangent handedness
-        float wx = (corner.x == 0) ? (1.0 - b.x) : b.x;
-        float wy = (taps < 4) ? 1.0 : ((corner.y == 0) ? (1.0 - b.y) : b.y);
-        acc += tn * (wx * wy); wsum += wx * wy;
+    vec4  w    = detileCellWeights(g);
+    vec3  acc  = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        vec3 h  = hash3(cell + ivec2(i & 1, i >> 1));         // once per cell (DOOM-0439)
+        vec2 uv = detileCellUVh(sUV, h);
+        if (w[i] > 0.0) {
+            vec3 tn = hdUnpackNormal(HD_TEX(mapIdx, uv).xyz);
+            if (h.z < kDetileMirrorProb) tn.x = -tn.x;        // mirror flips tangent handedness
+            acc += w[i] * tn;
+        }
     }
-    return acc / max(wsum, 1e-4);
+    return acc;
 }
 
 // DOOM-0042 (Task 14): parallax-occlusion-mapped sample UV. For a `pom`-flagged material with

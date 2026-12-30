@@ -501,15 +501,21 @@ void addLiquidGlow(vec3 glow, vec3 ambient, inout vec3 direct)
 }
 #endif
 
+// DOOM-0718: on in g.solidPipeline, which draws the level's solid faces and nothing else.
+// A shader that can discard runs slower even where it never does, so every test below that
+// discards compiles away: mesh.vert drops the cut-outs and back faces, and no level face
+// carries the model, fade or Spectre flags.
+layout(constant_id = 3) const bool kSolidLevel = false;
+
 void main()
 {
-    if (meshModelLight(vFlags))
+    if (!kSolidLevel && meshModelLight(vFlags))
         discard;
     // DOOM-0631: a model fading into its sprite shares the pixels with it. The dither drops
     // single pixels, so it discards only after the last texture read: a quad neighbour
     // discarded earlier leaves the implicit derivatives undefined. fadeDrop is tested at
     // every exit below except the sky's: only a fading model and its sprite carry a fade share.
-    const bool fadeDrop = !modelFadeKeeps(vFlags, ivec2(gl_FragCoord.xy));
+    const bool fadeDrop = !kSolidLevel && !modelFadeKeeps(vFlags, ivec2(gl_FragCoord.xy));
 
 #ifndef SINGLE_TARGET
     // Every other sprite has already been drawn; the Spectre mask pass wants only Spectres.
@@ -545,7 +551,7 @@ void main()
     // Tested against the stored normal rather than gl_FrontFacing so it remains
     // winding-agnostic. meshSidedefFace leaves out the flats, sprites, psprite, skies and
     // blob decals.
-    if (meshSidedefFace(vFlags)
+    if (!kSolidLevel && meshSidedefFace(vFlags)
         && dot(vNormal, vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ)) > 0.0)
         discard;
 
@@ -589,7 +595,7 @@ void main()
     if (kHdPipeline && (vFlags & FLAG_MASKED) != 0)
         hole = hdHole(uint(id), uv01, hole);     // DOOM-0855
 #endif
-    if (meshAlphaTested(vFlags) && hole)
+    if (!kSolidLevel && meshAlphaTested(vFlags) && hole)
         discard;
 
     vec3  albedo  = texture(paletteTex, vec2((index + 0.5) / 256.0, 0.5)).rgb;
@@ -604,7 +610,7 @@ void main()
     // DOOM-0508: a Spectre draws no colour. The world pipeline drops it so what stands behind
     // survives; the mask pass, on the same cut-out shape, leaves its mark and the wave phase
     // in AMBIENT's alpha for composite.frag, the only stage that can read what is behind.
-    if ((vFlags & FLAG_SHADOW) != 0)
+    if (!kSolidLevel && (vFlags & FLAG_SHADOW) != 0)
     {
         if (!kSpectreMask)
             discard;

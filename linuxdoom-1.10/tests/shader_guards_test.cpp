@@ -44,6 +44,28 @@ int main()
     const std::string lb = code("shaders/label.comp");
     const std::string vk = code("r_vulkan.cpp");
 
+    // DOOM-0718: g.solidPipeline's build of mesh.frag can discard nothing: every discard in
+    // main sits under a condition kSolidLevel, or the Spectre mask, turns off at compile time.
+    // The cut-outs and back faces it no longer tests, mesh.vert must drop.
+    const std::string mfMain = body(mf, "main");
+    size_t discards = 0;
+    for (size_t p = mfMain.find("discard;"); p != std::string::npos; p = mfMain.find("discard;", p + 1))
+        discards++;
+    check_eq_int((int)discards, 7, "mesh.frag's main has the seven discards checked here");
+    check(has(mfMain, "if (!kSolidLevel && meshModelLight(vFlags))")
+              && has(mfMain, "fadeDrop = !kSolidLevel && !modelFadeKeeps(")
+              && has(mfMain, "if (!kSolidLevel && meshSidedefFace(vFlags)")
+              && has(mfMain, "if (!kSolidLevel && meshAlphaTested(vFlags) && hole)")
+              && has(mfMain, "if (!kSolidLevel && (vFlags & FLAG_SHADOW) != 0)")
+              && has(mfMain, "if (kSpectreMask && (vFlags & FLAG_SHADOW) == 0)"),
+          "the solid-level build of mesh.frag compiles every discard away");
+    const std::string mv = body(code("shaders/mesh.vert"), "main");
+    check(has(mv, "behind > 1.0 || (kSolidLevel && meshAlphaTested(inFlags))")
+              && has(mv, "else if (kSolidLevel && behind > 0.0)"),
+          "mesh.vert drops the cut-outs and back faces the solid-level build no longer tests");
+    check(has(vk, "for (const VulkanState::VertexRun& c : g.levelCutouts)"),
+          "the cut-outs the solid-level draw dropped are drawn after it");
+
     // DOOM-0663: rnd keeps the top 24 bits, so it never returns 1.0; hash3 likewise.
     check(has(body(pc, "rnd"), "float(s >> 8u) * (1.0 / 16777216.0)"),
           "pt_common.glsl's rnd takes the top 24 bits");
@@ -114,7 +136,7 @@ int main()
     // DOOM-0671: the fade dither discards after the texture reads, not before.
     {
         const std::string m = body(mf, "main");
-        const size_t fade = m.find("const bool fadeDrop = !modelFadeKeeps(");
+        const size_t fade = m.find("const bool fadeDrop = !kSolidLevel && !modelFadeKeeps(");
         check(fade != std::string::npos, "mesh.frag keeps the fade test as fadeDrop");
         const size_t afterFade = m.find_first_not_of(" \n;", m.find(';', fade) + 1);
         check(afterFade != std::string::npos && m.compare(afterFade, 7, "discard") != 0,

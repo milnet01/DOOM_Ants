@@ -625,6 +625,12 @@ struct VulkanState
     VkPipeline       hdPipeline     = VK_NULL_HANDLE;   // DOOM-0182: the world, with Ultra's HD art
     VkPipeline       noSpecPipeline   = VK_NULL_HANDLE; // DOOM-0680: pipeline, specular compiled out
     VkPipeline       hdNoSpecPipeline = VK_NULL_HANDLE; // DOOM-0680: hdPipeline, the same
+    // DOOM-0718: the four above for the level's solid faces alone, by [HD art][specular off].
+    VkPipeline       solidPipeline[2][2] = {};
+    // DOOM-0718: the level mesh's cut-out faces, as runs of vertices. The world pipeline
+    // draws these after the solid ones.
+    struct VertexRun { uint32_t first, count; };
+    std::vector<VertexRun> levelCutouts;
     // DOOM-0170 L2a step 3: 8-bit twin of `pipeline` (same shaders/state) built against
     // renderPass, for the RT/Ultra weapon overlay which draws onto the 8-bit swapchain
     // after the traced blit — the one place the world pipeline still meets an 8-bit target.
@@ -5936,12 +5942,15 @@ static void BuildWorldPipelines(const VkGraphicsPipelineCreateInfo& pci,
 
     // mesh.frag's bool specialization constants, by constant_id. A variant turns on a run of
     // specOnEntries; the rest keep the shader's default, off.
-    enum : uint32_t { SPEC_HD_PIPELINE = 0, SPEC_SPECTRE_MASK = 1, SPEC_NO_SPECULAR = 2 };
+    enum : uint32_t { SPEC_HD_PIPELINE = 0, SPEC_SPECTRE_MASK = 1, SPEC_NO_SPECULAR = 2,
+                    SPEC_SOLID_LEVEL = 3 };
     const VkBool32 specOn = VK_TRUE;
-    const VkSpecializationMapEntry specOnEntries[3] = {
+    const VkSpecializationMapEntry specOnEntries[5] = {
         { SPEC_SPECTRE_MASK, 0, sizeof specOn },
         { SPEC_NO_SPECULAR,  0, sizeof specOn },
         { SPEC_HD_PIPELINE,  0, sizeof specOn },
+        { SPEC_SOLID_LEVEL,  0, sizeof specOn },
+        { SPEC_NO_SPECULAR,  0, sizeof specOn },   // again, to stand beside SOLID_LEVEL alone
     };
     auto specRun = [&](uint32_t first, uint32_t count) {
         return VkSpecializationInfo{ count, &specOnEntries[first], sizeof specOn, &specOn };
@@ -5970,6 +5979,24 @@ static void BuildWorldPipelines(const VkGraphicsPipelineCreateInfo& pci,
     hdNsPci.pStages = hdNsStages;
     queue(nsPci, &g.noSpecPipeline, "vkCreateGraphicsPipelines(no spec)");
     queue(hdNsPci, &g.hdNoSpecPipeline, "vkCreateGraphicsPipelines(hd, no spec)");
+
+    // DOOM-0718: the same four with kSolidLevel on, in both stages: mesh.vert drops the
+    // cut-outs and back faces, which mesh.frag would otherwise have to discard. A stage ignores a constant it does not have.
+    const VkSpecializationInfo solidSi[2][2] = { { specRun(3, 1), specRun(3, 2) },
+                                                 { specRun(2, 2), specRun(1, 3) } };
+    VkPipelineShaderStageCreateInfo solidStages[2][2][2];
+    for (int hd = 0; hd < 2; hd++)
+        for (int ns = 0; ns < 2; ns++)
+        {
+            for (int s = 0; s < 2; s++)
+            {
+                solidStages[hd][ns][s] = stages[s];
+                solidStages[hd][ns][s].pSpecializationInfo = &solidSi[hd][ns];
+            }
+            VkGraphicsPipelineCreateInfo solidPci = pci;
+            solidPci.pStages = solidStages[hd][ns];
+            queue(solidPci, &g.solidPipeline[hd][ns], "vkCreateGraphicsPipelines(solid)");
+        }
 
     // DOOM-0508: mesh.frag's kSpectreMask on, writing alpha and nothing else. Both targets
     // take the same mask because differing ones need the independentBlend feature. No depth
@@ -12085,6 +12112,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     g.vbuf = VK_NULL_HANDLE; g.vbufMemory = VK_NULL_HANDLE; g.vbufMapped = nullptr;
     g.vbufLive = nullptr;
     g.vertexCount = 0;
+    g.levelCutouts.clear();
 
     // DOOM-0141: (re)create the sky backdrop vertex buffer for this level (the sky BLAS
     // built from it, on an RT device, is torn down in DestroyAccelerationStructures).
@@ -12143,6 +12171,17 @@ extern "C" void RB_Vulkan_BuildLevel(void)
             const rb_vertex_t& v = g.levelMesh->verts[i];
             live.push_back({ v.z, v.v, v.texnum, v.light });
         }
+    }
+    // DOOM-0718. Whole triangles: one's three vertices share their flags, and nothing changes
+    // a vertex's flags after this.
+    for (uint32_t i = 0; i < (uint32_t)g.levelMesh->numverts; i += 3)
+    {
+        if (!(g.levelMesh->verts[i].flags & RB_MESH_MASKED))
+            continue;
+        if (!g.levelCutouts.empty() && g.levelCutouts.back().first + g.levelCutouts.back().count == i)
+            g.levelCutouts.back().count += 3;
+        else
+            g.levelCutouts.push_back({ i, 3 });
     }
     // Both slots hold identical geometry now, so the BLAS built below (from g.vbuf)
     // matches whichever slot is active on the first traced frame.
@@ -14297,9 +14336,10 @@ static void RecordFlashlightShadow()
 }
 
 // Draw once we have the texture atlas and a camera (e.g. not in a pre-level
-// menu); otherwise the clear alone presents. The static level mesh and the
-// per-frame billboard sprites share the pipeline, descriptor set, and view
-// matrix — sprites just bind a second vertex buffer and draw after the walls.
+// menu); otherwise the clear alone presents. The level's solid faces have
+// their own pipelines (DOOM-0718). Its cut-outs and the per-frame billboard sprites share
+// worldPipe; everything shares the descriptor sets and the view matrix. Sprites bind a
+// second vertex buffer and draw after the walls.
 static void RecordRasterWorld(uint32_t sceneW, uint32_t sceneH)
 {
     if (g.haveCamera && g.atlasReady)
@@ -14355,11 +14395,20 @@ static void RecordRasterWorld(uint32_t sceneW, uint32_t sceneH)
         {
             vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.preDepthPipeline);
             vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
+            // DOOM-0718: then its solid faces, and below the cut-outs, the only ones that
+            // need a shader able to discard.
+            vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              g.solidPipeline[g.hdBuilt ? 1 : 0][noSpec ? 1 : 0]);
+            vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
         }
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipe);
         if (g.vbuf && g.vertexCount)
         {
-            vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
+            if (worldPipe == g.wirePipeline)
+                vkCmdDraw(g.cmd, g.vertexCount, 1, 0, 0);
+            else
+                for (const VulkanState::VertexRun& c : g.levelCutouts)
+                    vkCmdDraw(g.cmd, c.count, 1, c.first, 0);
         }
         // DOOM-0162: draw the DOOM-0141 sky occluder mesh (the RT sky backdrop --
         // emit_sky_wall/emit_sky_cap) here too, with the same world pipeline
@@ -15459,6 +15508,9 @@ static void DestroyViewPasses()
     if (g.noSpecPipeline)   vkDestroyPipeline(g.device, g.noSpecPipeline, nullptr);
     if (g.hdNoSpecPipeline) vkDestroyPipeline(g.device, g.hdNoSpecPipeline, nullptr);
     if (g.hdPipeline)     vkDestroyPipeline(g.device, g.hdPipeline, nullptr);
+    for (auto& bySpec : g.solidPipeline)
+        for (VkPipeline p : bySpec)
+            if (p) vkDestroyPipeline(g.device, p, nullptr);
     if (g.spectrePipeline) vkDestroyPipeline(g.device, g.spectrePipeline, nullptr);
     if (g.rtWeaponPipeline) vkDestroyPipeline(g.device, g.rtWeaponPipeline, nullptr);
     if (g.wirePipeline)   vkDestroyPipeline(g.device, g.wirePipeline, nullptr);

@@ -39,6 +39,9 @@ layout(location = 9) out vec3  vThingLit;
 
 #include "formulas/mesh_flags.glsl"
 
+// DOOM-0718: on in g.solidPipeline. See main().
+layout(constant_id = 3) const bool kSolidLevel = false;
+
 // DOOM-0642 B5/B6: a Thing's bounce and point light at pos, into vThingGi and vThingLit.
 // A billboard faces every light; anything else takes the Lambert term. noFlash leaves out
 // the muzzle flash (the grid's RG_FLASH light).
@@ -85,9 +88,17 @@ void main()
     // plane with one normal (a relief wall's too: wall_relief.h builds every quad that way),
     // so its three vertices agree and the whole triangle collapses to a point outside the
     // view. The one-unit margin covers rounding near edge-on: should a triangle's vertices
-    // still disagree, all of them are behind it, so mesh.frag discards every pixel it draws.
-    if (meshSidedefFace(inFlags) && dot(inNormal, inPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ)) > 1.0)
+    // still disagree, all of them are behind it, so mesh.frag's one-sided test discards every
+    // pixel it draws; kSolidLevel, which compiles that test out, settles it below instead.
+    const float behind = meshSidedefFace(inFlags)
+                       ? dot(inNormal, inPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ)) : -1.0;
+    if (behind > 1.0 || (kSolidLevel && meshAlphaTested(inFlags)))
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    // DOOM-0718: the solid pipeline has no one-sided test, so the last unit goes here too.
+    // Moved past the far plane and not to a point: should the vertices disagree, the triangle
+    // is cut within its own edge-on sliver instead of being stretched across the screen.
+    else if (kSolidLevel && behind > 0.0)
+        gl_Position.z = gl_Position.w + 1.0;
     vNormal = inNormal;
     vUV     = inUV;
     // Muzzle flash brightens the whole view; fullbright surfaces stay clamped at 1.
