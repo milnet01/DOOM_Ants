@@ -55,6 +55,7 @@ OPS = {"==": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le
 FIELDS = {"tic", "state", "episode", "map", "x", "y", "z", "angle", "sector", "floor", "ceiling",
           "health", "armour", "weapon", "ammo", "keys", "kills", "items", "secrets", "monsters"}
 MAX_TICS = 35 * 60 * 10
+MAX_SECONDS = 1200      # to play one script on a private display
 FIRST_SHOT = 2          # tic 1's picture is the screen melting in
 TAIL_TICS = 3           # after the last command, so a picture asked for there is presented
 
@@ -166,7 +167,8 @@ def play(args, shots, wad):
     else:
         # A private display with the real graphics card, as in ab_capture.sh.
         command = ["xwfb-run", "-c", "cage", "-s", "\\-geometry", "-s", args.size, "--",
-                   "env", "WAYLAND_DISPLAY=doom-none", "SDL_VIDEODRIVER=x11"] + command
+                   "env", "WAYLAND_DISPLAY=doom-none", "SDL_VIDEODRIVER=x11",
+                   "timeout", "-k", "5", str(MAX_SECONDS)] + command    # inside, or the engine outlives it
     with open(os.path.join(args.outdir, "engine.log"), "w", encoding="utf-8") as log:
         subprocess.run(command, cwd=args.outdir, env=env, stdin=subprocess.DEVNULL,
                        stdout=log, stderr=subprocess.STDOUT, check=False)
