@@ -1,0 +1,69 @@
+{
+  "pairs": [
+    {
+      "name": "fog lights per cell",
+      "sites": [
+        "linuxdoom-1.10/r_vulkan.cpp:RB_FOG_LIGHTS_PER_CELL",
+        "linuxdoom-1.10/shaders/pt_common.glsl:kFogLightsPerCell"
+      ],
+      "why": "the fog-light buffer's stride is a function of it; a mismatch reads the wrong cell",
+      "added": "2026-12-30, DOOM-0415"
+    },
+    {
+      "name": "torch position",
+      "sites": [
+        "linuxdoom-1.10/r_vulkan.cpp:kFlashOffRight, kFlashOffUp",
+        "linuxdoom-1.10/shaders/mesh.frag:addFlashlight's offsets"
+      ],
+      "why": "the shadow map is drawn from one and read from the other; a mismatch slides every torch shadow",
+      "added": "2026-12-30, DOOM-0415"
+    },
+    {
+      "name": "brightest sector light",
+      "sites": [
+        "linuxdoom-1.10/shaders/mesh.frag:BASE_SECTOR_DIM",
+        "linuxdoom-1.10/r_vulkan.cpp:kAmbientSectorMax"
+      ],
+      "why": "the raster bloom threshold sits above this bound; a stale mirror makes plain walls bloom",
+      "added": "2026-12-30, DOOM-0415"
+    },
+    {
+      "name": "bloom presets",
+      "sites": [
+        "linuxdoom-1.10/r_vulkan.cpp:kBloomPresets",
+        "linuxdoom-1.10/m_menu_video.c:bloomNames",
+        "linuxdoom-1.10/tests/bloom_threshold_test.cpp (parses the table)"
+      ],
+      "why": "the menu names each row by its place in the table",
+      "added": "2026-12-30, DOOM-0415"
+    },
+    {
+      "name": "material flag bits",
+      "sites": [
+        "linuxdoom-1.10/rb_materials.h:RB_FLAG_*",
+        "linuxdoom-1.10/shaders/formulas/hd_set.glsl:kCtrl*, and the readers its comment lists",
+        "linuxdoom-1.10/tests/shader_guards_test.cpp (asserts the values)"
+      ],
+      "why": "GLSL cannot read the C header, so each bit is written twice",
+      "added": "2026-12-30, DOOM-0415"
+    },
+    {
+      "name": "mesh vertex flags",
+      "sites": [
+        "linuxdoom-1.10/r_mesh.h:RB_MESH_*",
+        "linuxdoom-1.10/shaders/formulas/mesh_flags.glsl:FLAG_*"
+      ],
+      "why": "the same bits in C and GLSL",
+      "added": "2026-12-30, DOOM-0415"
+    },
+    {
+      "name": "debug keys",
+      "sites": [
+        "linuxdoom-1.10/i_video.c:I_HandleDebugKey",
+        "linuxdoom-1.10/i_video.c:I_IsDebugKey"
+      ],
+      "why": "a key the second does not list leaks its repeats into the game (debug_key_repeat_test)",
+      "added": "2026-12-30, DOOM-0415"
+    }
+  ]
+}

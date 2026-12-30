@@ -16061,13 +16061,15 @@ defect visible before a player finds it.
   red.
   Release note (2026-12-22): no CHANGELOG entry; tests only.
 
-- 📋 [DOOM-0241] **Write INV conformance tests for the shipped renderer specs now the CI-has-no-WAD gate is gone.**
+- ✅ [DOOM-0241] **Write INV conformance tests for the shipped renderer specs now the CI-has-no-WAD gate is gone.**
   Only nee_sampling_test.cpp references an INV. DOOM-0026 (spec:290-319) and DOOM-0008 (spec:426-471) are both shipped and both defer their conformance test to "gated on CI having a WAD" — that gate no longer exists: build.yml installs freedoom and boots the engine headless (DOOM-0203). CPU-testable today: DOOM-0026 INV-1/INV-3, DOOM-0008 INV-3/INV-5, DOOM-0181 INV-9 (push-constant layout), the rb_fog 0..3 clamp.
   2026-12-24: Merged: tests for DOOM-0026 INV-1 and INV-3 and DOOM-0181
   INV-9. Left: DOOM-0008 INV-3 and INV-5.
   2026-12-24: INV-5 is tested on branch b45-s. INV-3 gets no test of its
   own, a technical call: the golden picture covers that four-line
   lookup. Close when batch 45 merges.
+  Closed 2026-12-30: the DOOM-0008 INV-5 test is on master in
+  tests/vk_resources_wiring_test.cpp, the last one owed.
   **Layman:** Several finished features list rules they must obey, but nothing automatically checks them.
   Kind: test.
   Source: debt-sweep-2026-07-26.
@@ -17516,7 +17518,7 @@ defect visible before a player finds it.
   Source: review-code 2026-09-01, tool-gap findings across lanes.
   Lanes: tooling.
 
-- 📋 [DOOM-0415] **Eight project files the tools and review skills look for do not exist, and their absence is silent.**
+- ✅ [DOOM-0415] **Eight project files the tools and review skills look for do not exist, and their absence is silent.**
   Verified 2026-09-01 by listing each path. Each absence changes what a tool or
   skill does, and none of them announces itself.
 
@@ -17567,6 +17569,14 @@ defect visible before a player finds it.
   tools/audit/audit-config.json. Left: .editorconfig,
   docs/subsystems.md, .indie-review/partition.json,
   .claude/code-pairs.json.
+  Closed 2026-12-30. Added docs/subsystems.md,
+  .indie-review/partition.json (one lane per part, every tracked source
+  file in a lane; vendored code and the unbuilt 1997 helpers left out)
+  and .claude/code-pairs.json. .editorconfig is dropped, a technical
+  call: with every shfmt option tried, the scripts' one-line guards are
+  broken up and the result reads worse, so the shell scripts are checked
+  by shellcheck alone and check-code's shfmt skip is right. INV-3's and
+  INV-5's tests closed with DOOM-0241.
   **Layman:** The automated checkers and review tools each look for a settings file to tell them how this project works. Eight of them are missing, so each tool either runs on somebody else's defaults or silently does nothing — and in both cases the result looks like a pass.
   Kind: chore.
   Source: review-code and check-code 2026-09-01; verified by listing the tree.

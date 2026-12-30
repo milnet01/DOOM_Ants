@@ -55,7 +55,8 @@ cmake-build-*/
 # ants-audit tooling artifacts
 .audit_cache/
 # indie-review working reports (transient per-run; findings are folded into ROADMAP)
-.indie-review/
+.indie-review/*
+!.indie-review/partition.json
 audit_rule_quality.json
 /run-doom-ants.sh
 /light-lab.sh
