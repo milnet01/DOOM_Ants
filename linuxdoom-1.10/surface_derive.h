@@ -144,7 +144,7 @@ namespace surf {
     // One texture's composited RGB (w*h*3, from the atlas tile and PLAYPAL), its mask
     // (true where no patch covers the texel; nullptr when none is see-through, as for
     // every flat) and its name. Writes w*h RGBA8 texels to out:
-    //   R, G = normal x, y encoded as 0.5 + 0.5 * n   (OpenGL Y+, z rebuilt)
+    //   R, G = normal x, y encoded as 0.5 + 0.5 * n   (+y down the picture, with V; z rebuilt)
     //   B    = height, 0 = low, 255 = high
     //   A    = roughness, 0..255 for 0..1
     inline void derive(const uint8_t* rgb, const bool* transparent, int w, int h,

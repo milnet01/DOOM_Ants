@@ -3,7 +3,7 @@
 // traced view (pathtrace.comp) and the rasterised one (mesh.frag).
 //
 // The map of material `id` is materialTex[SURF_BASE + id], RGBA8:
-//   r, g = tangent-space normal x, y as 0.5 + 0.5 * n (OpenGL Y+); z is rebuilt
+//   r, g = tangent-space normal x, y as 0.5 + 0.5 * n (+y down the picture, with V, unlike the HD maps); z is rebuilt
 //   b    = height, 1.0 = the surface itself, lower = recessed
 //   a    = roughness
 // Every UV here is in 0..1 tile space (uv01 = hit UV / paletted texture size), and

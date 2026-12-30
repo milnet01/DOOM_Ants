@@ -55,6 +55,7 @@
 #include "r_mesh.h"
 #include "sprite_flags.h"
 #include "seep_dist.h"   // DOOM-0536 a cell's distance to an opening
+#include "seep_flood.h"  // the search over the openings, cut into pieces (DOOM-0555)
 #include "seep_index.h"  // DOOM-0760 openings grouped by sector, capped per sector
 #include "patch_bounds.h"
 #include "atlas_bounds.h"
@@ -1444,11 +1445,6 @@ int RB_SectorAtPoint(float x, float y)
 #define RB_SEEP_MAXDIM   256      // texture side cap; the cell size doubles until it fits
 #define RB_SEEP_CELL0    64.0f    // starting cell size (a DOOM flat's own 64x64 period)
 
-// Lazy-deletion binary min-heap over portal indices. Lazy because a portal can be
-// pushed more than once as shorter routes to it turn up; the pop checks the entry
-// against the node's settled distance and drops it if it has been beaten.
-typedef struct { float d; int node; } rb_heapent_t;
-
 // DOOM-0289: what the sun-clearance march needs to know about a cell, cached in the
 // pass that already descends the BSP. The march itself then reads plain arrays -- the
 // whole ~3.5k-cell rasterise costs 0.6 ms on E1M1, so a march re-querying the BSP per
@@ -1818,75 +1814,74 @@ int RB_RefreshSunClearance(rb_seep_t* field)
 static void RB_SeepSeedOpenings(void);
 static int  RB_SeepLineOpen(line_t* ld);
 
-static void RB_HeapPush(rb_heapent_t* h, int* n, float d, int node)
+// The opening seg i makes, whole, into *out: a portal at its midpoint, seeded at zero where
+// either side is open to the sky. Returns 0 for a seg the flood does not walk through.
+static int seep_opening(int i, rb_portal_t* out)
 {
-    int i = (*n)++;
-    h[i].d = d; h[i].node = node;
-    while (i > 0)
-    {
-        int parent = (i - 1) / 2;
-        rb_heapent_t t;
-        if (h[parent].d <= h[i].d)
-            break;
-        t = h[parent]; h[parent] = h[i]; h[i] = t;
-        i = parent;
-    }
+    const seg_t* sg = &segs[i];
+    line_t*      ld = sg->linedef;
+    // The same test as the opening cache's (RB_SeepLineOpen), so the cache tracks
+    // what this flood does with the line.
+    if (!ld || !sg->backsector || !RB_SeepLineOpen(ld))
+        return 0;
+    out->x1   = sg->v1->x / (float)FRACUNIT;
+    out->y1   = sg->v1->y / (float)FRACUNIT;
+    out->x2   = sg->v2->x / (float)FRACUNIT;
+    out->y2   = sg->v2->y / (float)FRACUNIT;
+    out->x    = 0.5f * (out->x1 + out->x2);
+    out->y    = 0.5f * (out->y1 + out->y2);
+    out->secA = (int)(sg->frontsector - sectors);
+    out->secB = (int)(sg->backsector  - sectors);
+    // Seeded at zero if EITHER side is open to the sky: standing in that opening
+    // is standing in outdoor air.
+    out->d    = (sectors[out->secA].ceilingpic == skyflatnum ||
+                 sectors[out->secB].ceilingpic == skyflatnum)
+              ? 0.0f : RB_SEEP_DMAX;
+    return 1;
 }
 
-static rb_heapent_t RB_HeapPop(rb_heapent_t* h, int* n)
+// How many pieces the flood cuts an opening into. `pieces` holds each sector's total were
+// every opening cut; a sector over the limit keeps its openings whole.
+static int seep_piece_count(const rb_portal_t* p, const int* pieces)
 {
-    rb_heapent_t top = h[0];
-    int i = 0;
-    h[0] = h[--(*n)];
-    for (;;)
-    {
-        int l = 2 * i + 1, r = l + 1, small = i;
-        rb_heapent_t t;
-        if (l < *n && h[l].d < h[small].d) small = l;
-        if (r < *n && h[r].d < h[small].d) small = r;
-        if (small == i)
-            break;
-        t = h[small]; h[small] = h[i]; h[i] = t;
-        i = small;
-    }
-    return top;
+    if (pieces[p->secA] > RB_SEEP_SPLIT_MAX || pieces[p->secB] > RB_SEEP_SPLIT_MAX)
+        return 1;
+    return RB_SeepPieces(p->x1, p->y1, p->x2, p->y2);
 }
 
-// RB_BuildSeepField step 1: one portal node per OPEN two-sided seg, seeded at zero
-// where either side is open to the sky. *np gets the count; the array has room for
-// numsegs.
+// RB_BuildSeepField step 1: the portal nodes, every open two-sided seg cut into pieces
+// (seep_flood.h). *np gets the count.
 static rb_portal_t* seep_collect_portals(int* np)
 {
     rb_portal_t* portals;
+    rb_portal_t  whole;
+    int*         pieces = (int*)calloc((size_t)(numsectors > 0 ? numsectors : 1), sizeof(int));
+    size_t       room = 0;
     int          i, n = 0;
-    portals = (rb_portal_t*)malloc((size_t)(numsegs > 0 ? numsegs : 1) * sizeof(rb_portal_t));
+    if (!pieces)
+        I_Error("RB_BuildSeepField: out of memory for %d sectors", numsectors);
+    for (i = 0; i < numsegs; i++)
+        if (seep_opening(i, &whole))
+        {
+            const int k = RB_SeepPieces(whole.x1, whole.y1, whole.x2, whole.y2);
+            pieces[whole.secA] += k;
+            pieces[whole.secB] += k;
+        }
+    for (i = 0; i < numsegs; i++)
+        if (seep_opening(i, &whole))
+            room += (size_t)seep_piece_count(&whole, pieces);
+    portals = (rb_portal_t*)malloc((room ? room : 1) * sizeof(rb_portal_t));
     if (!portals)
-        I_Error("RB_BuildSeepField: out of memory for %d portals", numsegs);
+        I_Error("RB_BuildSeepField: out of memory for %zu portals", room);
 
     for (i = 0; i < numsegs; i++)
-    {
-        seg_t*  sg = &segs[i];
-        line_t* ld = sg->linedef;
-        // The same test as the opening cache's (RB_SeepLineOpen), so the cache tracks
-        // what this flood does with the line.
-        if (!ld || !sg->backsector || !RB_SeepLineOpen(ld))
-            continue;
-
-        portals[n].x1   = sg->v1->x / (float)FRACUNIT;
-        portals[n].y1   = sg->v1->y / (float)FRACUNIT;
-        portals[n].x2   = sg->v2->x / (float)FRACUNIT;
-        portals[n].y2   = sg->v2->y / (float)FRACUNIT;
-        portals[n].x    = 0.5f * (portals[n].x1 + portals[n].x2);
-        portals[n].y    = 0.5f * (portals[n].y1 + portals[n].y2);
-        portals[n].secA = (int)(sg->frontsector - sectors);
-        portals[n].secB = (int)(sg->backsector  - sectors);
-        // Seeded at zero if EITHER side is open to the sky: standing in that opening
-        // is standing in outdoor air.
-        portals[n].d    = (sectors[portals[n].secA].ceilingpic == skyflatnum ||
-                           sectors[portals[n].secB].ceilingpic == skyflatnum)
-                        ? 0.0f : RB_SEEP_DMAX;
-        n++;
-    }
+        if (seep_opening(i, &whole))
+        {
+            const int k = seep_piece_count(&whole, pieces);
+            RB_SeepSplit(&whole, k, portals + n);
+            n += k;
+        }
+    free(pieces);
     *np = n;
     return portals;
 }
@@ -1909,65 +1904,6 @@ static void seep_index_sectors(const rb_portal_t* portals, int np, int** secFirs
     free(fill);
     *secFirstOut = secFirst;
     *secListOut  = secList;
-}
-
-// RB_BuildSeepField step 3: Dijkstra from the whole seed set at once, leaving each
-// portal's d at its distance from open sky.
-// Weights are portal-to-portal distances (non-negative) and the graph is finite,
-// so this terminates. An empty seed set -- a level with no open sky at all --
-// simply settles nothing and every cell ends at RB_SEEP_DMAX.
-static void seep_flood(rb_portal_t* portals, int np, const int* secFirst, const int* secList)
-{
-    // DOOM-0406: the heap GROWS rather than capping. np*4+1 was not a bound on
-    // anything: with lazy deletion the push count tracks successful RELAXATIONS,
-    // which scale with the edge count -- a sector with d portals contributes d^2
-    // edges -- not with np. Past the old cap the relaxation still ran while the
-    // push was dropped, so a node's distance fell and it was never re-expanded,
-    // leaving its neighbours holding distances derived from the larger value.
-    // The field then under-reported connectivity and fog failed to reach rooms
-    // it should, with nothing reporting the overflow.
-    int           cap   = np * 4 + 1;
-    int           heapN = 0, i;
-    rb_heapent_t* heap  = (rb_heapent_t*)malloc((size_t)cap * sizeof(rb_heapent_t));
-    if (!heap)
-        I_Error("RB_BuildSeepField: out of memory for the search heap");
-    for (i = 0; i < np; i++)
-        if (portals[i].d == 0.0f)
-            RB_HeapPush(heap, &heapN, 0.0f, i);
-
-    while (heapN > 0)
-    {
-        rb_heapent_t e = RB_HeapPop(heap, &heapN);
-        int s;
-        if (e.d > portals[e.node].d)
-            continue;                       // beaten by a shorter route already
-        for (s = 0; s < 2; s++)
-        {
-            int sec = (s == 0) ? portals[e.node].secA : portals[e.node].secB;
-            int k;
-            for (k = secFirst[sec]; k < secFirst[sec + 1]; k++)
-            {
-                int   v  = secList[k];
-                float dx = portals[v].x - portals[e.node].x;
-                float dy = portals[v].y - portals[e.node].y;
-                float nd = e.d + sqrtf(dx * dx + dy * dy);
-                if (nd >= portals[v].d || nd >= RB_SEEP_DMAX)
-                    continue;
-                portals[v].d = nd;
-                if (heapN >= cap)
-                {
-                    rb_heapent_t* grown;
-                    cap  *= 2;
-                    grown = (rb_heapent_t*)realloc(heap, (size_t)cap * sizeof(rb_heapent_t));
-                    if (!grown)
-                        I_Error("RB_BuildSeepField: out of memory growing the search heap");
-                    heap = grown;
-                }
-                RB_HeapPush(heap, &heapN, nd, v);
-            }
-        }
-    }
-    free(heap);
 }
 
 // RB_BuildSeepField step 4a: the field's grid over the map's bounding box plus a one-cell
@@ -2139,7 +2075,8 @@ rb_seep_t* RB_BuildSeepField(const rb_seep_t* prev)
 
     portals = seep_collect_portals(&np);
     seep_index_sectors(portals, np, &secFirst, &secList);
-    seep_flood(portals, np, secFirst, secList);
+    if (!RB_SeepFlood(portals, np, secFirst, secList, RB_SEEP_DMAX))   // step 3
+        I_Error("RB_BuildSeepField: out of memory for the search heap");
 
     field = seep_alloc_field();
     // The grid is sized from the map's vertices, so a mid-play `prev` always matches;

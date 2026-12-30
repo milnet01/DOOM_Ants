@@ -326,6 +326,9 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Fog drifts evenly through wide openings** (DOOM-0555)
+  Fog that leaks indoors was measured from the middle of each opening, so beside a wide one it could be far too thin or stop short in steps. It now thins evenly with the distance from the opening.
+
 - **Pressed switches and moving slime keep their HD picture in Ultra** (DOOM-0854)
   Pressing a switch, or two of the slime's three frames, showed the 1993
   picture.

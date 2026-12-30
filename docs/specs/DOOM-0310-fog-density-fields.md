@@ -611,6 +611,10 @@ subsector graph would leave every multi-leaf hall disconnected.
    **and `linedef->frontsector != linedef->backsector`** — a self-referencing sector (the
    vanilla deep-water / fake-wall trick) is two-sided with a full-height opening but is
    *drawn* solid, so without this test the flood walks straight through it.
+   An opening longer than `RB_SEEP_PIECE` is cut into pieces no longer than that, one node
+   each (DOOM-0555), so a midpoint stands for its whole node. A sector that would pass
+   `RB_SEEP_SPLIT_MAX` pieces keeps its openings whole, which bounds the search.
+   `tests/seep_flood_test.cpp` runs the search.
 2. **Edges join two portals sharing a sector**, weighted by the distance between their
    midpoints. **Seed** every portal at `d = 0` if *either* of its sectors is open-sky, then
    run Dijkstra from the whole seed set at once. Weights are non-negative and the graph is
@@ -972,8 +976,9 @@ directions.** Part 2's: `kFogAnisotropy` (the Henyey–Greenstein phase term),
 `kFogLightsPerCell`, `kSkyAmbientFrac` (the sky's ambient/directional split) and
 `kTorchShaftStrength`. Part 3's: `kFogSkyDist` (the sky closed form's
 finite extent) and `kFogDepthSigma` (the denoiser's depth weight, in
-`svgf_composite.comp`). And `RB_SEEP_MAX_SECTOR_PORTALS` (`seep_index.h`), the seep flood's
-per-sector portal cap: a level-load bound, not a fog constant.
+`svgf_composite.comp`). And the seep flood's bounds, not fog constants:
+`RB_SEEP_MAX_SECTOR_PORTALS` (`seep_index.h`), `RB_SEEP_PIECE` and `RB_SEEP_SPLIT_MAX`
+(`seep_flood.h`).
 
 ## 6. Performance budget
 

@@ -18673,7 +18673,7 @@ defect visible before a player finds it.
   Source: review-code 2026-11-04, lanes 1-3 (LOW); review-readability 2026-11-04, lanes 1 and 3.
   Lanes: renderer, shaders, docs.
 
-- 📋 [DOOM-0555] **Five open questions from review-code 2026-11-04 that need a decision or a look, not an edit.**
+- ✅ [DOOM-0555] **Five open questions from review-code 2026-11-04 that need a decision or a look, not an edit.**
   - Seep field: the Dijkstra weighs routes midpoint-to-midpoint
     (r_mesh.c:1585-1587 against :1720); only the last hop uses the
     nearest point, so deep rooms can under-read by up to half a portal.
@@ -18691,6 +18691,13 @@ defect visible before a player finds it.
     maps store +y toward increasing v? If not, vertical relief is lit
     upside down. Answer is in surface_derive.h.
   queued: user chose fix later 2026-11-04.
+  Openings longer than 64 units are cut into pieces before the
+  shortest-path search (seep_flood.h), so a room beside a wide opening
+  is measured from its near end: 128 units in the test where it read
+  over 480. Level load gains 2 ms at most (MAP24, 1.6 to 3.5 ms).
+  Pictures at E1M1 to E4M1 and five DOOM II maps show no new seams. The
+  derived-normal direction question is settled too: the shaders treat
+  both sources the same way.
   **Layman:** Five places where the reviewers could not tell from the code whether it does what was meant.
   Kind: investigate.
   Source: review-code 2026-11-04, lanes 1-3 (open questions).
@@ -21653,6 +21660,12 @@ against.
   never inside a timed frame; finish at run end. own_root is a pid the run
   script exports ($$ before xwfb-run), so cage and Xwayland count as ours.
   Writes gpu_busy_pct.peak and gpu_busiest_other.
+  2026-12-30: waits for a frameledger release. frameledger_gpu.h is on
+  its main branch only (02fd60f), not in v0.9.0, the newest release, and
+  vendored code here comes from stable releases. Design ready: a small
+  SDL thread started when the run opens calls tick and close every 100
+  ms, so no frame pays for them; the run script passes -frameledger-root
+  $$; the close needs more header room than RL_HEADER_SLACK (32).
   **Layman:** Timing runs will note when another program was using the graphics card at the same time, so a slow result caused by someone else's work is not mistaken for a slowdown in the game.
   Kind: implement.
   Source: in-session-2026-12-17 (frameledger FLED-0133).
