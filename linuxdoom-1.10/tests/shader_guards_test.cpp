@@ -274,6 +274,25 @@ int main()
     static_assert(RB_FLAG_NO_FILTH == 512u);
     check(has(set, "kCtrlCutout   = 2048u"), "hd_set.glsl's kCtrlCutout is RB_FLAG_CUTOUT");
     static_assert(RB_FLAG_CUTOUT == 2048u);
+
+    // DOOM-0851: living flesh glows in both views through one shared pattern, and only where
+    // the CPU flagged it.
+    static_assert(RB_FLAG_SKIN == 4096u);
+    check(has(code("shaders/formulas/skin_glow.glsl"), "kCtrlSkin       = 4096u"),
+          "skin_glow.glsl's kCtrlSkin is RB_FLAG_SKIN");
+    check(has(body(pt, "primaryHitFill"), "if ((h.mc.flags & kCtrlSkin) != 0u && !noSurfaceGlow())\n"
+                                          "        L += modAlbedo * skinGlow(h.hitP, h.albedo) * kSkinGlowGain;"),
+          "the trace glows through flagged skin alone, and not with the glows off");
+    check(has(body(mf, "main"), "if (worldSurf && !glowOff && id < ctrl.length() && (ctrl[id].flags & kCtrlSkin) != 0u)\n"
+                                "        direct += albedo * kSkinGlowGain"),
+          "the rasterised view does the same");
+    const std::string flag = body(vk, "FlagGlowMaterials");
+    check(has(flag, "for (const char* name : kSkinWalls)") && has(flag, "for (const char* name : kSkinFlats)"),
+          "the CPU flags the skin walls and floors");
+    size_t uses = 0;
+    for (size_t p = pt.find("skinGlow("); p != std::string::npos; p = pt.find("skinGlow(", p + 1))
+        uses++;
+    check_eq_int((int)uses, 1, "the trace reads the skin's glow once, so no bounce or light list casts it");
     check(has(pt, "applyGrime(h.albedo, h.hitP, tri.n, h.ao, h.mc.flags, h.gooWet)"),
           "the trace hands applyGrime the material's flags");
     check(has(mf, "ctrl[id].flags : 0u, hdOcc, gooWet)") && has(body(mf, "hdAndFilthAlbedo"), "hdOcc, ctrlFlags, gooWet)"),

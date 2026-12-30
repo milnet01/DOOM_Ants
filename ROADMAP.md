@@ -27924,6 +27924,10 @@ in CLAUDE.md describes.
   2026-12-27: the user approved the faces and skulls. The glow through thin
   skin is being built (shaders/formulas/skin_glow.glsl); it is shown only,
   never cast (DOOM-0850).
+  2026-12-30: the glow through thin skin is on master (look approved
+  2026-12-27), both tiers and both views; it is shown only and lights
+  nothing. Left: the slow pulse, whose look the user sees before it goes
+  in.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.

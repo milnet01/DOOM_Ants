@@ -45,6 +45,9 @@ enum { RB_ALB = 0, RB_NRM, RB_RGH, RB_MET, RB_AO, RB_EMIS, RB_HGT };
  * neither relief, as the cell is spent, nor detiling, which would slide the picture off its
  * holes: the parser sees to both. Mirrors hd_set.glsl kCtrlCutout. */
 #define RB_FLAG_CUTOUT 2048u
+/* DOOM-0851: flesh whose thin skin shows a soft light behind it. Set by name on the CPU
+ * (r_vulkan.cpp kSkinWalls and kSkinFlats); mirrors skin_glow.glsl kCtrlSkin. */
+#define RB_FLAG_SKIN 4096u
 #define RB_FLAG_BAD    0x80000000u   /* unknown flags token — caller treats row malformed */
 
 typedef struct {

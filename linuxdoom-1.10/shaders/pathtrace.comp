@@ -651,6 +651,8 @@ const float kSpectreTint      = 0.45;   // darker than spectre_bend.glsl's raste
 #include "formulas/hd_surface.glsl"
 #include "formulas/bubbles.glsl"        // DOOM-0619: shared with mesh.frag
 #include "formulas/liquid_art.glsl"     // DOOM-0860: shared with mesh.frag
+#include "formulas/skin_glow.glsl"      // DOOM-0851: shared with mesh.frag
+const float kSkinGlowGain = 0.7;        // against this view's room light
 
 // DOOM-0141: sample the classic DOOM sky panorama for a primary ray, the same panorama as the
 // raster path (mesh.frag FLAG_SKY; formulas/sky_panorama.glsl), keyed on the view yaw from
@@ -1375,6 +1377,10 @@ vec3 primaryHitFill(PrimaryHit h, PrimaryLight s, float secLight, vec3 modAlbedo
     vec3 gi      = (s.subId != 0xFFFFFFFFu) ? giIrradianceAt(pc.probes, h.hitP, s.shadeN)
                                             : vec3(0.0);
     vec3 L = modAlbedo * max(gi, ambient) * h.ao;   // AO dims fill light only
+
+    // DOOM-0851: the light behind thin skin, tinted by the surface like the room's light.
+    if ((h.mc.flags & kCtrlSkin) != 0u && !noSurfaceGlow())
+        L += modAlbedo * skinGlow(h.hitP, h.albedo) * kSkinGlowGain;
 
     // DOOM-0183 L5: a goo puddle's faint glow. NOT multiplied by modAlbedo: on the demodulated
     // feed svgf_composite re-applies albedo, so there the floor tints it.

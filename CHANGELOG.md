@@ -8,6 +8,9 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **The flesh of the hell levels glows softly from within** (DOOM-0851)
+  A dim red light shows through the thin parts of the skin on walls and floors, in patches that run on from one surface to the next. It is in Solid and Ultra, with ray tracing on or off. It lights nothing around it.
+
 - **Slime and lava glow with ray tracing off, and slime looks wet**
   (DOOM-0538)
   With ray tracing off, slime and lava used to go as dark as the room. Now

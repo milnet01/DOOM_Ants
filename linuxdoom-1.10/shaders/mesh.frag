@@ -138,6 +138,8 @@ vec2 hdWDx, hdWDy;   // the world coordinate's
 #include "formulas/glow_lines.glsl"     // DOOM-0660: shared with the trace
 #include "formulas/liquid.glsl"         // DOOM-0538: shared with the trace
 #include "formulas/liquid_art.glsl"     // DOOM-0860: shared with the trace
+#include "formulas/skin_glow.glsl"      // DOOM-0851: shared with the trace
+const float kSkinGlowGain = 0.5;        // against this view's room light, which is display-encoded
 #endif
 
 #include "formulas/mesh_flags.glsl"   // FLAG_*, meshModelLight, meshAlphaTested
@@ -720,6 +722,10 @@ void main()
     ambient *= hdOcc;   // DOOM-0182: the HD AO map; 1.0 on everything else
     addOwnGlow(id, artAlbedo, glowOff, hdGlow, ambient, direct);
     const bool selfLit = liquid != 0u && !glowOff;   // already shows its art fully lit
+    // DOOM-0851: the light behind thin skin.
+    if (worldSurf && !glowOff && id < ctrl.length() && (ctrl[id].flags & kCtrlSkin) != 0u)
+        direct += albedo * kSkinGlowGain
+                * skinGlow(vWorldPos, vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g), srgbToLinear(albedo.b)));
 #else
     const bool selfLit = false;
 #endif

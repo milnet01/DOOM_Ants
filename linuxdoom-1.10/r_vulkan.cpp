@@ -6863,6 +6863,14 @@ static const float kGlowLineLe[3] = { 0.12f, 0.01f, 0.01f };
 // derive asks of a flat, and it gave them about 17 times lava's Le.
 static const char* const kUnlitFlats[] = { "SFLR6_1", "SFLR7_1", "SFLR7_4" };
 
+// DOOM-0851: the hell levels' living flesh, whose thin skin glows softly from behind
+// (formulas/skin_glow.glsl). The glow is shown only: kUnlitFlats above still holds, and no
+// name here is a light. SLOPPY1/2 and SP_FACE2 are gore and bone, and stay out.
+static const char* const kSkinWalls[] = {
+    "SKIN2",    "SKINCUT",  "SKINEDGE", "SKINFACE", "SKINLOW",  "SKINMET1", "SKINMET2", "SKINSCAB",
+    "SKINSYMB", "SKSNAKE1", "SKSNAKE2", "SKSPINE1", "SKSPINE2", "SP_FACE1", "SW1SKIN",  "SW2SKIN" };
+static const char* const kSkinFlats[] = { "SFLR6_1", "SFLR6_4", "SFLR7_1", "SFLR7_4" };
+
 // A flat's unified material id -- numWall + (lump - firstflat), the textured-decode id
 // ordering -- or -1 when this WAD lacks the flat.
 static int FlatMaterialId(const char* name, int numWall, int numFlat)
@@ -8253,6 +8261,15 @@ static void FlagGlowMaterials(rb_matctrl_t* table, int N)
     for (const char* name : kGlowLineFlats) {   // DOOM-0660
         const int id = FlatMaterialId(name, g.matNumWall, g.matNumFlat);
         if (id >= 0 && id < N) table[id].flags |= RB_FLAG_GLOW_LINES;
+    }
+    for (const char* name : kSkinWalls) {       // DOOM-0851
+        char nm[9]; strncpy(nm, name, 8); nm[8] = '\0';
+        const int id = R_CheckTextureNumForName(nm);
+        if (id >= 0 && id < N) table[id].flags |= RB_FLAG_SKIN;
+    }
+    for (const char* name : kSkinFlats) {
+        const int id = FlatMaterialId(name, g.matNumWall, g.matNumFlat);
+        if (id >= 0 && id < N) table[id].flags |= RB_FLAG_SKIN;
     }
 }
 
