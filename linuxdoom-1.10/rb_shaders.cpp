@@ -55,5 +55,6 @@
 #include "shaders/bloom_blur.comp.spv.h"             // DOOM-0331 L3: separable blur (both chains)
 #include "shaders/svgf_composite_split.comp.spv.h"   // DOOM-0345 R1: composite, -DBLOOM_SPLIT
 #include "shaders/svgf_atrous_tile.comp.spv.h"       // DOOM-0678: a-trous, -DATROUS_TILE
+#include "shaders/bake_ref.comp.spv.h"               // DOOM-0477: the GI bake, -DBAKE_REFERENCE
 #include "shaders/rt_tonemap.comp.spv.h"             // DOOM-0345 R1: RT expose + tone-map + combine
 #include "shaders/bloom_extract_rt.comp.spv.h"       // DOOM-0345 R2: RT bright pass

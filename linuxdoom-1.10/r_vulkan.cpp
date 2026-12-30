@@ -178,6 +178,7 @@ RB_SHADER(bloom_extract_raster_comp)
 RB_SHADER(bloom_blur_comp)
 RB_SHADER(svgf_composite_split_comp)
 RB_SHADER(svgf_atrous_tile_comp)
+RB_SHADER(bake_ref_comp)
 RB_SHADER(rt_tonemap_comp)
 RB_SHADER(bloom_extract_rt_comp)
 #undef RB_SHADER
@@ -11285,6 +11286,118 @@ static ProbeScan ScanProbeReadback(const float* pf)
     return out;
 }
 
+// DOOM-0477: the light every probe should hold, from bake.comp's -DBAKE_REFERENCE build:
+// `passes` rounds of paths that meet up to `bounces` surfaces, averaged. 12 SH floats a
+// probe, the bake's order. bp is the bake's own push, so both see the same lights; `round`
+// picks the random numbers, so two calls give independent answers.
+static std::vector<float> GiReference(BakePush bp, uint32_t bounces, uint32_t passes, uint32_t round)
+{
+    const size_t   n = (size_t)g.probeCount * 12u;
+    const uint32_t SLICE = 32u;   // workgroups; far more work a probe than the bake's own
+    const uint32_t groups = (g.probeCount + 63) / 64;
+    VkPipeline     pipe = VK_NULL_HANDLE;
+    CreateComputePipe(bake_ref_comp_spv, bake_ref_comp_spv_len, g.bakePipeLayout, "bake reference",
+                      &pipe, VK_PIPELINE_CREATE_DISPATCH_BASE_BIT);
+    VkBuffer       sum = VK_NULL_HANDLE, back = VK_NULL_HANDLE;
+    VkDeviceMemory sumMem = VK_NULL_HANDLE, backMem = VK_NULL_HANDLE;
+    const VkDeviceSize bytes = (VkDeviceSize)n * sizeof(float);
+    std::vector<float> out(n, 0.0f);
+    UploadAddressBuffer(out.data(), bytes, &sum, &sumMem);
+    CreateRtBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                   &back, &backMem, "probeReference", VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    bp.probeAddr  = BufferAddress(g.probeBuf);   // for the positions and valid flags alone
+    bp.directAddr = BufferAddress(sum);
+    VkDescriptorSet sets[2] = { g.bakeDs, g.ds };
+    for (uint32_t p = 0; p < passes; p++)
+        for (uint32_t at = 0; at < groups; at += SLICE)
+        {
+            bp.misc[3] = (bounces << 16) | (round * passes + p);
+            VkCommandBuffer cb = BeginOneTime();
+            RecordPriorSubmitBarrier(cb);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g.bakePipeLayout, 0, 2, sets, 0, nullptr);
+            vkCmdPushConstants(cb, g.bakePipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(bp), &bp);
+            vkCmdDispatchBase(cb, at, 0, 0, std::min(SLICE, groups - at), 1, 1);
+            EndOneTime(cb);
+        }
+    VkCommandBuffer cb = BeginOneTime();
+    RecordPriorSubmitBarrier(cb);
+    VkBufferCopy cpy = { 0, 0, bytes };
+    vkCmdCopyBuffer(cb, sum, back, 1, &cpy);
+    RecordHostReadBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    EndOneTime(cb);
+    void* mapped = nullptr;
+    Check(vkMapMemory(g.device, backMem, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory(probeReference)");
+    for (size_t i = 0; i < n; i++)
+        out[i] = ((const float*)mapped)[i] / (float)passes;
+    vkUnmapMemory(g.device, backMem);
+    vkDestroyBuffer(g.device, sum, nullptr);
+    vkFreeMemory(g.device, sumMem, nullptr);
+    vkDestroyBuffer(g.device, back, nullptr);
+    vkFreeMemory(g.device, backMem, nullptr);
+    vkDestroyPipeline(g.device, pipe, nullptr);
+    return out;
+}
+
+// `-giverify` (DOOM-0477): is the bounced light the right brightness? Compares the baked
+// probes, pf, with GiReference's and prints how far off they are. bp and bounces are the
+// bake's. Returns whether they agree, which is the run's exit status. On seven maps the level's
+// light came out 1 to 5% low, and the probes 9 to 28% off: about what the bake's 128 rays a
+// probe leave as noise (2026-12-30). The marks sit above both, so they catch a wrong bake,
+// not a noisy one.
+static bool GiVerify(const float* pf, const BakePush& bp, uint32_t bounces)
+{
+    const uint32_t PASSES = 32u;   // of 128 paths a probe, in each half
+    const std::vector<float> a = GiReference(bp, bounces, PASSES, 0u),
+                             b = GiReference(bp, bounces, PASSES, 1u),
+                             one = GiReference(bp, 1u, PASSES, 0u);
+    const size_t rec0 = lgrid::ProbeRecBase(g.probeLattice);
+    double bake = 0, ref = 0, first = 0, off2 = 0, noise2 = 0, ref2 = 0;
+    std::vector<double> ratio;
+    std::vector<uint32_t> who;
+    for (uint32_t i = 0; i < g.probeCount; i++)
+    {
+        const float* r = &pf[rec0 + (size_t)i * lgrid::PROBE_REC];
+        if (r[3] == 0.0f) continue;                    // inside solid map
+        double dcBake = 0, dcRef = 0;
+        for (int k = 0; k < 12; k++)
+        {
+            const double x = a[(size_t)i * 12 + k], y = b[(size_t)i * 12 + k], m = 0.5 * (x + y);
+            off2 += (r[4 + k] - m) * (r[4 + k] - m); noise2 += 0.25 * (x - y) * (x - y); ref2 += m * m;
+            if (k % 4 == 0) { dcBake += r[4 + k]; dcRef += m; first += one[(size_t)i * 12 + k]; }
+        }
+        bake += dcBake; ref += dcRef;
+        if (dcRef > 0) { ratio.push_back(dcBake / dcRef); who.push_back(i); }
+    }
+    if (ratio.empty() || !(ref > 0) || !(ref2 > 0))
+    {
+        printf("[giverify] VERDICT: FAIL, no probe holds any light\n");
+        return false;
+    }
+    std::vector<size_t> order(ratio.size());
+    std::iota(order.begin(), order.end(), (size_t)0);
+    std::sort(order.begin(), order.end(), [&](size_t x, size_t y) { return ratio[x] < ratio[y]; });
+    auto at = [&](double q) { return order[(size_t)(q * (double)(order.size() - 1))]; };
+    printf("[giverify] %zu lit probes, %u bounces, %u reference paths a probe\n", ratio.size(), bounces,
+           2u * PASSES * 128u);
+    printf("[giverify] baked light / reference = %.4f over the level; by probe, median %.4f, 5th %.4f, 95th %.4f\n",
+           bake / ref, ratio[at(0.5)], ratio[at(0.05)], ratio[at(0.95)]);
+    printf("[giverify] rms difference = %.2f%% of the light (the reference's own noise: %.2f%%)\n",
+           100.0 * std::sqrt(off2 / ref2), 100.0 * std::sqrt(noise2 / ref2));
+    printf("[giverify] bounces after the first add %.1f%%\n", 100.0 * (ref / first - 1.0));
+    for (double q : { 0.001, 0.999 })
+    {
+        const float* r = &pf[rec0 + (size_t)who[at(q)] * lgrid::PROBE_REC];
+        printf("[giverify] %s probe: %.3f at (%.0f %.0f %.0f)\n", q < 0.5 ? "a darkest" : "a brightest",
+               ratio[at(q)], r[0], r[1], r[2]);
+    }
+    const bool pass = std::fabs(bake / ref - 1.0) <= 0.08 && off2 / ref2 <= 0.40 * 0.40;
+    printf("[giverify] VERDICT: %s\n", pass ? "PASS" : "FAIL");
+    fflush(stdout);
+    return pass;
+}
+
 // Run the GI bake (DOOM-0009 build step 4b-ii): dispatch bake.comp once over the
 // just-placed probe buffer, filling each probe's SH-L1 radiance, then read it back
 // to verify the bake produced finite, non-zero values. Called at the tail of
@@ -11298,7 +11411,14 @@ void RunGiBake()
     if (!g.rtEnabled || g.probeBuf == VK_NULL_HANDLE || g.probeCount == 0 ||
         g.tlas == VK_NULL_HANDLE || g.bakePipeline == VK_NULL_HANDLE ||
         g.matEmisBuf == VK_NULL_HANDLE)
+    {
+        if (M_CheckParm("-giverify"))
+        {
+            fprintf(stderr, "[giverify] no ray-traced scene to check\n");
+            exit(2);
+        }
         return;
+    }
 
     const double bakeT0 = CpuNowMs();
     // Point the bake set's TLAS half at this level's freshly built TLAS.
@@ -11442,13 +11562,17 @@ void RunGiBake()
     }
     vkDestroyBuffer(g.device, directBuf, nullptr);
     vkFreeMemory(g.device, directMem, nullptr);
-    FinalizeEmitters(nullptr, nullptr);   // the static set again, as the callers left it
+    const bool verify = M_CheckParm("-giverify") != 0;
+    if (!verify)
+        FinalizeEmitters(nullptr, nullptr);   // the static set again, as the callers left it
 
     // Verify: scan the final probes (ScanProbeReadback) and report what they hold.
     void* mapped = nullptr;
     Check(vkMapMemory(g.device, readMem, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory(probeReadback)");
     const float* pf = (const float*)mapped;
     const ProbeScan scan = ScanProbeReadback(pf);
+    if (verify)
+        exit(GiVerify(pf, bp, (uint32_t)BOUNCES) ? 0 : 1);
     vkUnmapMemory(g.device, readMem);
     vkDestroyBuffer(g.device, readBuf, nullptr);
     vkFreeMemory(g.device, readMem, nullptr);

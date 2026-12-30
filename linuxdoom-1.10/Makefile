@@ -112,6 +112,9 @@ SHADER_HDRS+=$(SHADER_DIR)/svgf_composite_split.comp.spv.h
 # DOOM-0678 — a second build of svgf_atrous.comp with -DATROUS_TILE (the shared-memory tile
 # for the narrow hole steps). Same explicit-rule reason as the composite split above.
 SHADER_HDRS+=$(SHADER_DIR)/svgf_atrous_tile.comp.spv.h
+# DOOM-0477 — a second build of bake.comp with -DBAKE_REFERENCE, which -giverify checks the
+# bake against. Same explicit-rule reason.
+SHADER_HDRS+=$(SHADER_DIR)/bake_ref.comp.spv.h
 # DOOM-0170 L2b — a second build of mesh.frag with -DSINGLE_TARGET (one combined colour
 # output) for the RT weapon overlay, which draws into the single-attachment swapchain pass.
 # Not derived from a source file of its own (it IS mesh.frag), so it needs the explicit rule
@@ -483,6 +486,10 @@ $(SHADER_DIR)/svgf_composite_split.comp.spv.h:	$(SHADER_DIR)/svgf_composite.comp
 # DOOM-0678 — the ATROUS_TILE variant of svgf_atrous.comp. Explicit rule, as above.
 $(SHADER_DIR)/svgf_atrous_tile.comp.spv.h:	$(SHADER_DIR)/svgf_atrous.comp
 	$(call spv_embed,$<,svgf_atrous_tile.comp,-DATROUS_TILE)
+
+# DOOM-0477 — the BAKE_REFERENCE variant of bake.comp. Explicit rule, as above.
+$(SHADER_DIR)/bake_ref.comp.spv.h:	$(SHADER_DIR)/bake.comp
+	$(call spv_embed,$<,bake_ref.comp,-DBAKE_REFERENCE)
 
 # DOOM-0170 L2b — the SINGLE_TARGET variant of mesh.frag (RT weapon overlay). Explicit rule
 # (the pattern rule above can't produce it — there is no mesh_overlay.frag source); depends on

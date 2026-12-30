@@ -561,7 +561,8 @@ void RB_Init(void)
     // Classic never makes, so they would spin forever. Say so and stop instead.
     // Asked after Init, which falls back to Classic when no device can present.
     if (rendermode == RB_CLASSIC &&
-        (M_CheckParm("-rtverify") || M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")))
+        (M_CheckParm("-rtverify") || M_CheckParm("-shotverify") || M_CheckParm("-shotcompare")
+         || M_CheckParm("-giverify")))
     {
         fprintf(stderr, "The ray-traced checks need the Solid or Ultra renderer "
                         "(renderer 1 or 2 in the config); this run is set to Classic.\n");

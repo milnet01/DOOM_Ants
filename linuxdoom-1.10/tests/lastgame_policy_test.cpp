@@ -69,7 +69,7 @@ int main()
     // 4. No dead names.
     std::string engine;
     for (const char* f : {"/d_main.c", "/d_ledger.c", "/bot_play.c", "/g_game.c", "/g_devtools.c",
-                          "/i_video.c", "/r_backend.c"})
+                          "/i_video.c", "/r_backend.c", "/r_vulkan.cpp"})
         engine += scrape_read_stripped(std::string(DOOM_TESTS_ROOT) + f);
     check(!engine.empty(), "the engine sources were read");
     for (const char* flag : D_TEST_RUN_FLAGS)

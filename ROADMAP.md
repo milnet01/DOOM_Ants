@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=860 -->
+<!-- ants-roadmap-id-high-water: DOOM=861 -->
 
 # Roadmap
 
@@ -18201,7 +18201,7 @@ defect visible before a player finds it.
   Source: field-pass-2026-09-28 (versioning.md § 3, for the claude-config session).
   Lanes: docs.
 
-- 📋 [DOOM-0477] **The baked bounce has no reference to be checked against.**
+- ✅ [DOOM-0477] **The baked bounce has no reference to be checked against.**
   `-rtverify` (DOOM-0009 INV-6) compares two DIRECT-light estimators and runs a
   white-furnace check. The live tracer reads the same probes the bake writes, so
   it cannot serve as a reference for them. A multi-bounce brute-force estimator
@@ -18224,6 +18224,15 @@ defect visible before a player finds it.
   sky): ~/.cache/uta-scratch/second-bounce/rt.cpp, scratch, not in its
   repo. Its model and those three checks are the ones to copy; its
   finding there was probes within 3% of one traced bounce.
+  linuxxdoom -warp E M -giverify bakes the level, then traces 8192 real
+  light paths from every probe over the same number of bounces and
+  compares. On seven maps the baked light totals 95 to 99% of the traced
+  reference; the probes scatter by 9 to 28%, about what 128 rays a probe
+  give. So the bake is right, slightly dark, and its error is noise. It
+  passes within 8% overall and 40% scatter, exits 1 on a miss and 2
+  where there is no traced scene. Both share the direct-light code, so a
+  fault in that would not show. The bake itself is unchanged: same
+  numbers, 2 ms more on E3M6.
   **Layman:** Nothing proves the soft bounced light is the right brightness; only the direct light is tested.
   Kind: test.
   Source: in-session-2026-09-30 (found answering UT_Ants).
@@ -19847,6 +19856,14 @@ defect visible before a player finds it.
   Kind: fix.
   Source: in-session-2026-12-14 (cap1214 re-capture).
 
+- 📋 [DOOM-0861] **Keep a bright lamp's slats visible under the traced bloom.**
+  At E1M1's first light panel (-warpto 1682 -2496 135) the traced view shows a plain white block in Solid and Ultra. With rt_bloom 0 or 1 the slats show; at 2, the default, the bloom's own light washes them out. The panel's shown emission is right. A look call for the user, with the traced bloom's strength (DOOM-0345); page dev-shots/look/lamp-bloom.html.
+  The look page is dev-shots/look/doom-0861-lamp-bloom.html.
+  **Layman:** With ray tracing on, the glow round a bright lamp hides the lamp itself.
+  Kind: fix.
+  Source: in-session-2026-12-30.
+  Lanes: renderer, shaders.
+
 ## 0.11.0 — The frame budget
 
 Performance and pacing, and the benchmark harness that makes a regression
@@ -21311,13 +21328,20 @@ against.
   Source: peer-review-2026-11-10 (DOOM-0598).
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0602] **Build sharper HD mips with a windowed (Kaiser or Lanczos) downsample instead of the box blit.**
+- 🚫 [DOOM-0602] **Build sharper HD mips with a windowed (Kaiser or Lanczos) downsample instead of the box blit.**
   Vestige's idea (2026-11-10). The HD mip chain comes from
   vkCmdBlitImage LINEAR 2:1, a box filter, so each level is soft. A
   windowed downsample makes every level sharper at the same LOD, so
   far surfaces gain sharpness without the shimmer a negative bias
   brings. Pairs with RCAS (DOOM-0599). Normal maps must stay
   unnormalised, or keep the box filter for them.
+  Built, baked and looked at, then dropped: nobody could see it. An
+  eight-tap Kaiser filter keeps 95% of fine detail per level where the
+  2x2 mean keeps 83%, and leaves 1% false pattern against 29%; but the
+  HD art holds almost no detail that fine. Whole pictures at E1M1 and
+  E3M1 differ by 0.05 of 255 on average, and a 400% zoom on distant
+  walls shows no difference. The pack would grow by 0.7 MB. Normal and
+  height maps would have kept the mean.
   **Layman:** Textures at a distance look crisper in every view, at no cost while playing.
   Kind: enhancement.
   Source: peer-review-2026-11-10 (DOOM-0598).
