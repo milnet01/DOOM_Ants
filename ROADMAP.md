@@ -25982,6 +25982,13 @@ in CLAUDE.md describes.
   superseded: their 2026-11-09 reply asks for the shine kept with no
   noise.
   User 2026-12-30: it still bubbles. Fix the fog's own shimmer next.
+  2026-12-30, measured, nothing changed in the code yet. Ultra traced, 1920x1080, scale 50, 8 pictures in a row, frozen monsters, camera still. "Speckle" is the frame-to-frame change left after taking off its smooth part (score.py): fog on / fog on with the wisp clock pinned / fog off.
+  E1M1 144 -2986 270: 0.380 / 0.356 / 0.374, so fog is no longer the cause there.
+  E3M3 293 -240 260: 0.369 / 0.171 / 0.279, so the drifting wisps cause about half of it there.
+  E1M1 1056 -3616 270: 0.235 / 0.234 / 0.234; a bright, nearly still view, of no use.
+  Untested idea for the wisp part: marchFog offsets its samples per pixel, and far samples lie further apart than the wisps are wide, so neighbours read unrelated wisps. Read wisp() at an offset every pixel shares, s = (i + 0.5) / kFogSteps, and keep the per-pixel jitter for the rest, which hides banding in the light shafts. Costs next to nothing. Check the shafts for bands.
+  Still open: what speckles with fog off (E1M1), and the same measure with the camera moving, as the user plays.
+  Kit: Scratchpad/DOOM_Ants/d0565 (run.sh, shots.sh, score.py; base is today's developer build).
   **Layman:** The ray-traced view shimmers and boils on floors near health bonuses and other glowing pickups; this makes it settle.
   Kind: fix.
   Source: user-play-test-2026-11-05.
