@@ -81,7 +81,8 @@ invocation, so a slow test costs its full runtime every time.
   *feels* (gameplay). Those are covered two other ways:
   - **Golden images** — `tests/goldens/` holds reference renders (e.g.
     `e1m1_ultra_rt.png`), compared with the in-engine `-shotcompare` gate
-    (DOOM-0202) to catch an unintended visual change.
+    (DOOM-0202) to catch an unintended visual change. `scripts/look_check.py` does the same for
+    every tier and view.
   - **Play-test sign-off** — a human confirms feel, lighting, and performance on
     real hardware (the RX 6600 reference GPU). Noted in the roadmap item.
 

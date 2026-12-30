@@ -1,0 +1,14 @@
+# The views scripts/look_check.py keeps a picture of.
+map E1M1
+wait 5
+shot start
+turn left 90
+wait 2
+shot window
+turn right 90
+forward 45
+fire 4
+wait 30
+turn right 45
+forward 20
+shot pillars

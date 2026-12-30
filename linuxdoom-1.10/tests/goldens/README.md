@@ -1,4 +1,23 @@
-# Golden images (DOOM-0202 `-shotcompare` visual-regression gate)
+# Golden images (DOOM-0202, the visual-regression checks)
+
+## Every tier: `look_check.py`
+
+`scripts/look_check.py` plays `look.txt` in all five views (Classic, and Solid and Ultra both
+rasterised and ray traced) and compares each picture with the one in `look/`. It catches a
+look that breaks in any tier. From the repository root:
+
+```sh
+make -C linuxdoom-1.10 DEV=1 O=linux-dev
+python3 scripts/look_check.py /path/to/a/new/folder      # --tier classic for one view
+rm -r linuxdoom-1.10/linux-dev
+```
+
+The script's opening comment says how to accept an intended change. Baking new HD art changes
+the Ultra pictures too.
+
+## A player's build: `-shotcompare`
+
+This one needs no developer build, so it checks what a release does.
 
 Reference PNGs for the offscreen visual-regression gate. Each is a downscaled
 (longest edge 640, box-filtered) capture of a fixed Ultra-RT camera view, so a
@@ -42,8 +61,7 @@ enough for plain git — no LFS).
 
 ## Caveats
 
-- Ultra-RT only today (the raster/Solid + Classic tiers have no TRANSFER_SRC
-  capture image yet — a DOOM-0202 follow-up).
+- Ultra ray traced only. `look_check.py` covers the other views.
 - Needs a GPU, so this is a local / self-hosted-runner gate, not a
   GitHub-hosted-runner one (see DOOM-0203).
 - The golden encodes the current look; a deliberate visual change is *expected*

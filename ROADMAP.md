@@ -16027,7 +16027,7 @@ defect visible before a player finds it.
   Kind: investigate.
   Source: in-session-2026-07-17 (found while completing DOOM-0122 on the RX 6600).
 
-- 🚧 [DOOM-0202] **Offscreen screenshot / golden-image visual-regression harness (-shotverify).**
+- ✅ [DOOM-0202] **Offscreen screenshot / golden-image visual-regression harness (-shotverify).**
   Most of this project's renderer work is verified by launching and eyeballing; the only automated visual net is -rtverify (a NUMERIC direct-light rel-MSE + white-furnace proof, not a look check). Two pain points motivate this: (1) no automated catch for look regressions (a wrong composite, a broken tonemap, a mis-placed sprite) short of manual play-test; (2) headless self-verify is fragile — 2026-07-18 the xdotool/import recipe broke because SDL opened a native Wayland surface with no X window to capture (see [[doom-ants-launch-screenshot-harness]]). Proposal: a -shotverify mode that, like -rtverify, renders a deterministic set of fixed camera views (per tier: Classic / Solid / Ultra) to PNG on disk via an OFFSCREEN render target (no window/desktop dependency) and exit()s; a committed set of golden PNGs + a perceptual diff (e.g. per-pixel or SSIM threshold) flags regressions. Reuses the -rtverify determinism + first-present harness. Enables both CC and CI to self-verify the LOOK with zero window/input tooling. Suggestion only — scope the golden-image storage (git-LFS vs small refs) in design. Pairs with the CI suggestion below.
   **Layman:** A way for the engine to render a few fixed scenes straight to image files (no window needed) and automatically compare them against saved 'known-good' pictures — so a graphics change that accidentally breaks the look gets caught automatically instead of only by someone staring at the screen.
   Kind: test.
@@ -16043,6 +16043,12 @@ defect visible before a player finds it.
   explain the logged mae=17.622: the golden was blessed before fog shipped,
   so a fog-on capture vs a fog-off golden is expected to differ. Re-blessing
   is still owed and still deliberate — do not blind-re-bless.
+  scripts/look_check.py plays one script in Classic, and in Solid and
+  Ultra both rasterised and traced, and compares three pictures a view
+  with those saved in tests/goldens/look/. All fifteen repeat exactly; a
+  patch painted wrong over 2% of one fails it. It fixes the window size
+  itself. -shotcompare stays for a player's build and passes. It needs a
+  ray-tracing card, so it is a local check, not a hosted one.
 
 - ✅ [DOOM-0234] **Add a crafted-WAD / malformed-packet fuzz + regression harness for the parse boundaries.**
   Follow-up to the W_AddFile/mus2mid/i_net/d_net hardening: build crafted-WAD fixtures + a packet-parse harness so the untrusted-input guards get regression coverage beyond the mus2mid unit test.
@@ -16733,7 +16739,7 @@ defect visible before a player finds it.
   Kind: test.
   Source: in-session-2026-08-03 (DOOM-0011 L4 verification).
 
-- 📋 [DOOM-0316] **Split part 2 of 3 — fog light sources and the bakes, extracted from the DOOM-0011 spec.**
+- 🚧 [DOOM-0316] **Split part 2 of 3 — fog light sources and the bakes, extracted from the DOOM-0011 spec.**
   Second of the three-way split the user approved on DOOM-0308: §4.4 light
   sources and shafts, plus the bakes. Part 1 is DOOM-0310 (density + the
   fields, shipped); part 3 is resolve + composite (§4.6/§4.6a).
@@ -16961,6 +16967,12 @@ defect visible before a player finds it.
   So the spec owns a per-liquid table with density, tint and Le as
   INDEPENDENT columns, exactly as the earlier decision note required, plus
   the field that makes the first two reachable at all.
+  Spec written, and its mist near liquids built on local branch
+  doom-0316-mist, not merged. It waits on the user: the look
+  (dev-shots/look/doom-0316-mist.html) and the cost, 0.55 ms of trace at
+  E1M1's slime yard and 0.2 ms on a dry level against a budget of 0.3
+  and none. The glow half of the request was already built (DOOM-0330,
+  DOOM-0321).
 
 - 📋 [DOOM-0317] **Split part 3 of 3 — fog resolve and composite, extracted from the DOOM-0011 spec.**
   Third of the three-way split the user approved on DOOM-0308: §4.6 half-res,
@@ -20847,7 +20859,7 @@ against.
   Source: ut-ants-review-2026-10-24.
   Lanes: renderer.
 
-- 📋 [DOOM-0504] **Close the profiler's coverage gaps and print the untimed remainder by name.**
+- ✅ [DOOM-0504] **Close the profiler's coverage gaps and print the untimed remainder by name.**
   GPU: on the raster path UploadOverlayImage runs before timestamp 0
   (checked); per UT Ants the wipe capture/columns sit there too, and on
   the ray-traced path RecordRtOverlay (HUD, menu, FPS overlay, weapon)
@@ -20856,6 +20868,12 @@ against.
   tick, sound, D_Display's 2D, wipes), untimed; Classic has no
   breakdown at all. Nothing prints frame minus the timed passes, so
   the gaps stay hidden.
+  Now every present prints [cpu_rest]: the frame's time less what the
+  other lines time (game tics, sound, 2D drawing, the frame limiter). On
+  E1M1 in the rasterised view it settles at 0.17 ms of 3.3. The
+  rasterised path's overlay upload now falls inside the GPU stamps; the
+  traced path's overlay and gamma already did. Classic has no breakdown,
+  and none is planned.
   **Layman:** The built-in profiler misses some work each frame and does not say how much it missed.
   Kind: enhancement.
   Source: ut-ants-review-2026-10-24.

@@ -425,6 +425,7 @@
         "scripts/ab_capture.sh",
         "scripts/ab_diff.py",
         "scripts/hero_ao.py",
+        "scripts/look_check.py",
         "scripts/make_bringup_hero.py",
         "scripts/make_demo_fixture.py",
         "scripts/make_dirt.py",
