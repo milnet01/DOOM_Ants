@@ -289,6 +289,7 @@ int main()
     r.shown_clock = "present_wait";
     r.present_mode = "fifo";
     r.refresh_hz = 60.0;
+    r.settings_json = "{\"rt_fog\":2}";
     check(RL_Open(f, &r, 1 << 16, 2) == 1, "a run with shown frames opens");
     RL_FrameBegin(0.0);
     RL_SetSegment("level:e1m1");
@@ -305,6 +306,8 @@ int main()
         check(has(shown, ",\"shown_clock\":\"present_wait\""), "the header names the shown clock");
         check(has(shown, ",\"present_mode\":\"fifo\""), "the header names the present mode");
         check(has(shown, ",\"refresh_hz\":60.000"), "the header gives the refresh");
+        check(has(shown, ",\"extra\":{\"settings\":{\"rt_fog\":2}}}"),
+              "DOOM-0830: and the effect settings, last");
         check(has(shown, "run-1,level:e1m1,0,frame,shown_interval,0,66.667\n"),
               "frame 0's interval keeps frame 0's segment");
         check(has(shown, "run-1,level:e1m2,1,frame,shown_interval,0,83.333\n"), "frame 1's interval");
@@ -319,6 +322,7 @@ int main()
         const std::string unset = slurp(f);
         check(!has(unset, "shown_clock") && !has(unset, "present_mode") && !has(unset, "refresh_hz"),
               "unset, the three header fields are left out");
+        check(!has(unset, "\"extra\""), "and so are the effect settings");
     }
     fclose(f);
 

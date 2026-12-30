@@ -119,6 +119,31 @@ static inline void ConfigPinShot (default_t* defaults, int numdefaults)
 		? 0 : (int)defaults[i].defaultvalue;
 }
 
+// DOOM-0830: the settings that change a 3D frame's cost or look, as a JSON object, for a
+// speed record's header: every row a golden image pins, and the ray-tracing and SSAO rows
+// it leaves to the run. An object that would not fit is left out whole, as {}.
+static inline void ConfigEffectsJson
+( const default_t* defaults, int numdefaults, char* out, size_t n )
+{
+    size_t	used = 0;
+    int		i;
+
+    for (i=0 ; i<numdefaults ; i++)
+    {
+	const default_t* d = &defaults[i];
+	if (d->shot == SHOT_KEEP && strncmp (d->name, "rt_", 3) && strcmp (d->name, "ssao"))
+	    continue;
+	used += (size_t)snprintf (out + used, n - used, "%s\"%s\":%d", used ? "," : "{",
+				  d->name, *d->location);
+	if (used + 2 > n)
+	{
+	    used = 0;
+	    break;
+	}
+    }
+    snprintf (out + used, n - used, "%s", used ? "}" : "{}");
+}
+
 // DOOM-0384: is this setting a string? A setting's KIND is fixed by the table,
 // never by the file. defaultvalue holds a char* for a string default, which
 // never falls inside the small-int range, so the magnitude decides it. Both the

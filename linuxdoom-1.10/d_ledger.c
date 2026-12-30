@@ -22,6 +22,7 @@
 #include "d_ledger.h"
 #include "i_system.h"
 #include "m_argv.h"
+#include "m_misc.h"
 #include "r_backend.h"
 #include "rb_vulkan.h"
 #include "run_ledger.h"
@@ -180,7 +181,7 @@ static void D_LevelName (char* out, size_t n)
 
 static void D_LedgerOpen (void)
 {
-    static char		run_id[FLED_RUN_ID_MAX], started[32], scene[32];
+    static char		run_id[FLED_RUN_ID_MAX], started[32], scene[32], settings[1024];
     rl_facts_t		f;
     time_t		now = time (NULL);
     const struct tm*	utc = gmtime (&now);
@@ -229,6 +230,8 @@ static void D_LedgerOpen (void)
     else
     {
 	f.tier = rendermode == RB_RT3D ? "ultra" : "solid";
+	M_EffectSettingsJson (settings, sizeof settings);
+	f.settings_json = settings;
 	RB_Vulkan_LedgerFacts (&f);
     }
 

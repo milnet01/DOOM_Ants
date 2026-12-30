@@ -18,8 +18,8 @@ extern "C" {
 // The header's facts. RL_Open keeps the pointers, not copies of the strings:
 // the header is built again at RL_Finish, so every string must live until then.
 // D_LedgerOpen and RB_Vulkan_LedgerFacts use static buffers for this reason.
-// The strings are JSON-escaped as the header is built, except inputs_json, which
-// is already JSON and is written as is.
+// The strings are JSON-escaped as the header is built, except inputs_json and
+// settings_json, which are already JSON and are written as they are.
 typedef struct
 {
     const char* run_id;
@@ -45,6 +45,7 @@ typedef struct
     const char* os;
     const char* started_utc;
     const char* inputs_json;        // the whole array, already JSON
+    const char* settings_json;      // the effect settings, an object already JSON; NULL: left out
     double      load_start;         // below 0: unknown, left out
     double      gpu_busy_start;     // below 0: unknown, left out
     // FLED-0132: where frame/shown_interval comes from (FLED-0001 § 4.4), the

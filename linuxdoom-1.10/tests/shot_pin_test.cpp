@@ -25,6 +25,25 @@ static void pin_sets_tagged_rows()
     check_eq_int(at_zero, 0, "SHOT_ZERO sets 0");
 }
 
+// DOOM-0830: a speed record lists the same rows, and the ray-tracing ones a run keeps.
+static void record_lists_effects()
+{
+    static int sfx = 7, fog = 2, mode = 1, ssao = 0;
+    static default_t table[] = {
+        { (char*)"sfx_volume", &sfx,  15 },
+        { (char*)"specular",   &fog,  1, SHOT_DEFAULT },
+        { (char*)"rt_mode",    &mode, 0 },
+        { (char*)"ssao",       &ssao, 1 },
+    };
+    char out[64];
+    ConfigEffectsJson(table, 4, out, sizeof out);
+    check_eq_str(out, "{\"specular\":2,\"rt_mode\":1,\"ssao\":0}", "the effect rows, and only those");
+    ConfigEffectsJson(table, 4, out, 30);
+    check_eq_str(out, "{}", "a list that does not fit is left out whole");
+    ConfigEffectsJson(table, 1, out, sizeof out);
+    check_eq_str(out, "{}", "no effect row, an empty object");
+}
+
 static void table_tags()
 {
     const std::string misc = scrape_strip_comments(slurp("m_misc.c"));
@@ -49,6 +68,7 @@ static void table_tags()
 int main()
 {
     pin_sets_tagged_rows();
+    record_lists_effects();
     table_tags();
 
     // Both places a run needs it: the load, ahead of the settings start-up reads

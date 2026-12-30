@@ -61,6 +61,9 @@ void M_SaveDefaults (void);
 
 // Set every setting that changes a golden image to its pinned value.
 void M_PinShotSettings (void);
+
+// The 3D effect settings as a JSON object, for a speed record (DOOM-0830).
+void M_EffectSettingsJson (char* out, size_t n);
 // True for a run that must not write the config on exit: a test run whose
 // settings are pinned for the test, not chosen by the player (-bootsmoke, -shotverify, -shotcompare).
 extern boolean	M_NoSaveDefaults;

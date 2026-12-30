@@ -161,6 +161,14 @@ static void RL_BuildHeader (double load_end, double gpu_busy_end)
     if (f->refresh_hz > 0)
 	RL_AppendNumber (&p, end, "refresh_hz", f->refresh_hz);
     RL_AppendString (&p, end, "os", f->os);
+    // DOOM-0830: not named in must_match, which would refuse the comparison these runs are
+    // for, one effect on against off (FLED-0001 § 4.2).
+    if (f->settings_json)
+    {
+	RL_Append (&p, end, ",\"extra\":{\"settings\":");
+	RL_Append (&p, end, f->settings_json);
+	RL_Append (&p, end, "}");
+    }
     RL_Append (&p, end, "}");
 }
 

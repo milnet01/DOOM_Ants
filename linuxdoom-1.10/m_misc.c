@@ -524,6 +524,11 @@ void M_PinShotSettings (void)
     ConfigPinShot (defaults, numdefaults);
 }
 
+void M_EffectSettingsJson (char* out, size_t n)
+{
+    ConfigEffectsJson (defaults, numdefaults, out, n);
+}
+
 
 //
 // M_LoadDefaults
