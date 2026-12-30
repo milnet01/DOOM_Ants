@@ -60,5 +60,20 @@ int main()
              "the pin walks the whole table");
     body_has("r_vulkan.cpp", "ArmShotVerify", "M_PinShotSettings();",
              "and pins again on the first frame");
+
+    // DOOM-0519: picture N is the same moment in every run: one tic a picture, and
+    // nothing drawn from the real clock.
+    body_has("d_main.c", "D_ParseStartParms",
+             "if(M_CheckParm(\"-shotverify\")||M_CheckParm(\"-shotcompare\"))"
+             "{M_NoSaveDefaults=true;singletics=true;}",
+             "a golden-image run plays one tic a picture", true);
+    body_has("d_main.c", "D_ParseStartParms", "if(M_CheckParm(\"-devshot\"))singletics=true;",
+             "so does a -devshot run", true);
+    body_has("d_main.c", "D_Display", "if(singletics)tics=1;", "the melt steps once a picture then");
+    body_has("r_vulkan.cpp", "EffectsSeconds", "if(ticSec>=0.0)effectsSec=EffectsClockWrap(ticSec);",
+             "the moving effects follow the tics then");
+    body_has("r_vulkan.cpp", "WriteSceneUboFrame",
+             "flags[3]=(uint32_t)(RB_TicClockSeconds()>=0.0?gametic:I_GetTimeMS()/28);",
+             "and so does the spectre's fuzz");
     return check_summary("shot_pin_test");
 }

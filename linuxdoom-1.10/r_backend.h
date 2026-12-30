@@ -75,6 +75,7 @@ void RB_InterpReset(player_t* player);     // snap both ends to now; disable
 void RB_InterpSnapshot(player_t* player);  // a tic ran: shift current -> previous
 void RB_InterpSetFrac(double frac);        // [0,1] sub-tic fraction; enable
 void RB_InterpDisable(void);               // render the live tic state, no lerp
+double RB_TicClockSeconds(void);           // the effects' clock when tics are paced by pictures, else -1
 
 // Per-level scene build, called at the end of P_SetupLevel. No-op under
 // Classic; the 3D back-end converts the map to meshes + acceleration structures.

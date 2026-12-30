@@ -16005,8 +16005,19 @@ defect visible before a player finds it.
   Kind: test.
   Source: in-session-2026-07-17 (found while completing DOOM-0122 on the RX 6600).
 
-- 📋 [DOOM-0196] **-rtverify INV-6 fails at E3M1 (rel-MSE 1.61%, bar 0.5%) -- bias or under-convergence?**
+- ✅ [DOOM-0196] **-rtverify INV-6 fails at E3M1 (rel-MSE 1.61%, bar 0.5%) -- bias or under-convergence?**
   Running -rtverify -warp 3 1 (Ultimate Doom, retail) reports INV-6 direct-light rel-MSE = 1.6088% over 64000 lit px -- FAIL (bar 0.50%). White-furnace passes (0.000000). E1M1 (0.08%), E3M4 (0.32%), E4M1 (0.07%) all pass, so it is E3M1-scene-specific. PRE-EXISTING and unrelated to DOOM-0122: at E3M1 staticN==emitCount==71, so DOOM-0122's omniStart change is a no-op there (byte-identical to the prior omniStart==emitCount behaviour). Distinguish bias from variance: re-run with far more spp (raise the runEstimator dispatch counts) -- if rel-MSE shrinks toward 0 it is under-convergence at that high-variance view; if it plateaus above the bar it is a real one-sided bias in the static power-NEE estimator worth root-causing. Low priority (self-test only; display path unaffected).
+  Answered 2026-12-30: variance, not bias. Measured with -rtverify's
+  four pictures dumped and compared pixel by pixel. E3M1's start view
+  has no direct light any more (its emitters fell from 71 to 8 since the
+  report), so the run was made beside its lights, -warpto -800 2112 225.
+  One pixel of 64,000 carries 99.88% of the error: a wall point almost
+  touching a light, where one rare sample is enormous. The all-lights
+  reference has the same fault there (its own two halves differ by 24%).
+  The median pixel's light pick over reference is 0.99997, and 1.00003
+  at E1M1, so the pick is not one-sided. -rtverify already calls such a
+  view INCONCLUSIVE, noise alone could explain it, which is right. E1M1
+  0.0088% and MAP01 0.2571% pass on the same build.
   **Layman:** The lighting self-test, run at the start of the Hell Keep level, comes out a bit further off than the pass mark. Might just be that particular view needing more samples to settle, or a real math bias worth chasing.
   Kind: investigate.
   Source: in-session-2026-07-17 (found while completing DOOM-0122 on the RX 6600).
@@ -16673,7 +16684,7 @@ defect visible before a player finds it.
   Source: cold-eyes-2026-08-03 (DOOM-0310's gate, surfaced by all five lanes).
   Lanes: shaders, docs.
 
-- 📋 [DOOM-0315] **Make `-shotverify` frame-deterministic, or stop writing byte-identity acceptance rows.**
+- ✅ [DOOM-0315] **Make `-shotverify` frame-deterministic, or stop writing byte-identity acceptance rows.**
   Found while discharging DOOM-0310 §7's byte-identity row for L4. Captured
   E1M1's spawn view twice from ONE build, same args, `-noinput`: the PNGs
   differ (different md5, MAE 0.003, max channel delta 4, 0.83% of pixels).
@@ -16705,6 +16716,10 @@ defect visible before a player finds it.
   timing-dependent denoiser history was the variable. It endorses
   capturing on a fixed frame INDEX so history depth is constant. Warm-up
   rules are on DOOM-0431.
+  Fixed 2026-12-30 by DOOM-0519's change: the shot is taken on a fixed
+  tic after a fixed number of pictures, so the denoiser's history is the
+  same length and holds the same frames. Two -shotverify runs match byte
+  for byte.
   **Layman:** Two screenshots of the exact same scene from the exact same build don't come out identical, which makes a whole class of "nothing changed" test impossible to run.
   Kind: test.
   Source: in-session-2026-08-03 (DOOM-0011 L4 verification).
@@ -18199,13 +18214,21 @@ defect visible before a player finds it.
   Source: in-session-2026-09-30 (found answering UT_Ants).
   Lanes: renderer, tests.
 
-- 📋 [DOOM-0519] **Make two -inspect -freeze captures of the same build match pixel for pixel.**
+- ✅ [DOOM-0519] **Make two -inspect -freeze captures of the same build match pixel for pixel.**
   Found 2026-10-26 while running DOOM-0273 INV-5. scripts/ab_capture.sh,
   same binary run twice, -inspect -freeze -devshot 150: up to about
   1,300 pixels differ, all in the weapon sprite and the monsters ahead
   (the zombiemen at E2M1 -warpto 424 382 352 stand in different poses
   and places). Everything else is identical. Seen in Solid and Ultra,
   raster and -rtview 3. Pixel compares must mask that region today.
+  Fixed 2026-12-30. The game ran on the wall clock while the capture
+  counted pictures, so shot 150 landed on a different tic each run. A
+  -devshot or golden-image run now plays one tic a picture, and the
+  melt, the moving effects and the spectre's fuzz follow the tic count
+  then. Three runs of one build at E2M1 (424 382 352) and E1M1's barrels
+  (1056 -3616 90) match byte for byte in Classic, Solid and Ultra, the
+  last also with live monsters; the old build differed in 595,000 pixels
+  at the barrels in Ultra.
   **Layman:** Two identical test screenshots still differ where the gun and the monsters are, which hides small changes.
   Kind: investigate.
   Source: found-2026-10-26-DOOM-0273-B2.
@@ -19150,7 +19173,7 @@ defect visible before a player finds it.
   Source: found-2026-11-13.
   Lanes: tools.
 
-- 📋 [DOOM-0623] **Ultra captures under -inspect -freeze differ on the barrels between runs of one build.**
+- ✅ [DOOM-0623] **Ultra captures under -inspect -freeze differ on the barrels between runs of one build.**
   Found 2026-11-17 checking DOOM-0617 B1 (INV-2). E1M1 at 1056 -3616 90,
   renderer 1, -rtview 0, scripts/ab_capture.sh: two runs of the same
   binary differed in 64 pixels (max 27/255), all on the two barrels;
@@ -19158,6 +19181,8 @@ defect visible before a player finds it.
   run. Pairs taken back to back sometimes match exactly, so a control
   can look clean and still miss it. Suspect a barrel state or glow that
   -freeze does not hold, landing on a different tic per run.
+  Fixed 2026-12-30 by DOOM-0519's change: the barrels' tic was the one
+  the wall clock happened to give.
   **Layman:** Two identical test pictures of the same spot in Ultra come out slightly different on the barrels, which makes before/after checks harder to trust.
   Kind: investigate.
   Source: found-2026-11-17-DOOM-0617-B1.

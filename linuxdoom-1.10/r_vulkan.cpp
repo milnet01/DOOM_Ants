@@ -101,6 +101,7 @@ extern "C" {
     extern int numflats;                        // flat count
     extern int usegamma;                        // v_video.c: the gamma level (DOOM-0491)
     extern int gametic;                         // g_game.c: game tics run (DOOM-0569)
+    double RB_TicClockSeconds(void);            // r_backend.h (DOOM-0519)
     extern int rendermode;                      // r_backend.h: selected tier (TIER_* mirror below)
     extern int rt_mode;                         // r_backend.h: RTM_*; -rtverify prints it (DOOM-0748)
     // DOOM-0297: -rtverify picks its sample count from the game, because DOOM 2's emitter
@@ -5029,6 +5030,8 @@ static float EffectsSeconds()
     static const auto effectsT0 = std::chrono::steady_clock::now();
     float effectsSec = EffectsClockWrap(
         std::chrono::duration<double>(std::chrono::steady_clock::now() - effectsT0).count());
+    const double ticSec = RB_TicClockSeconds();
+    if (ticSec >= 0.0) effectsSec = EffectsClockWrap(ticSec);   // DOOM-0519
     // DOOM-0011 L1c: the shot modes must be time-INDEPENDENT. L1c's wisps ride this same
     // clock and modulate the density of EVERY fog pixel, so a wall-clock reading would make
     // each capture a different image and -shotcompare's MAE gate meaningless -- the same
@@ -14276,7 +14279,8 @@ static void WriteSceneUboFrame()
         flags[0] = SurfaceDetailLane();
         flags[1] = SpecularLane();   // DOOM-0103; mesh.frag reads it from B5
         flags[2] = (uint32_t)RB_MaterialCount();
-        flags[3] = (uint32_t)(I_GetTimeMS() / 28);   // DOOM-0508: 35 Hz, the fuzz's flicker
+        // DOOM-0508: 35 Hz, the fuzz's flicker. By the tic where a picture must repeat (DOOM-0519).
+        flags[3] = (uint32_t)(RB_TicClockSeconds() >= 0.0 ? gametic : I_GetTimeMS() / 28);
         uint32_t* hd = static_cast<SceneUboData*>(g.sceneUboMapped)->hd;
         hd[0] = (g.hdGrungeIdx >= 0) ? (uint32_t)g.hdGrungeIdx : 0xFFFFFFFFu;
         // Not gated on g.hdBuilt, as the trace's misc5[1] is: mesh.frag reads hd only in the

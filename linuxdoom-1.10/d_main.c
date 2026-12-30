@@ -355,6 +355,8 @@ void D_Display (void)
 	{
 	    nowtime = I_GetTime ();
 	    tics = nowtime - wipestart;
+	    if (singletics)
+		tics = 1;	// one a picture, so the melt repeats (DOOM-0519)
 	    if (!tics)
 		I_Sleep (1);	// yield until the next tic, as TryRunTics does
 	} while (!tics);
@@ -469,8 +471,8 @@ static int D_ParmWithOperands (char* name, int n)
 #ifdef DOOM_DEV
 // DOOM-0530: -framedump, under -timedemo, keeps one picture per tic, so the same
 // frame number is the same moment in every view (dev-shots/shot-NNNN.png). The 3D
-// views add an in-between picture first, for 70 fps. The first tic is left out: the
-// melt is paced by the wall clock, so it is the one thing no two takes share.
+// views add an in-between picture first, for 70 fps. The first tic is left out: its
+// picture is the melt.
 // -dumpfrom N and -dumpto N keep only that stretch of the demo, and -dumpto ends it.
 static void D_FrameDump (void)
 {
@@ -1128,7 +1130,17 @@ static void D_ParseStartParms (void)
     // The golden-image runs pin their settings too (M_PinShotSettings), and
     // closing the window during one saves on the way out.
     if (M_CheckParm ("-shotverify") || M_CheckParm ("-shotcompare"))
+    {
 	M_NoSaveDefaults = true;
+	singletics = true;
+    }
+#ifdef DOOM_DEV
+    // DOOM-0519: one tic a picture, so picture N is the same moment in every run. On
+    // the real clock it fell on a different tic each time, and the weapon, the
+    // monsters and the barrels had moved.
+    if (M_CheckParm ("-devshot"))
+	singletics = true;
+#endif
 
     // get skill / episode / map from parms
     startskill = sk_medium;

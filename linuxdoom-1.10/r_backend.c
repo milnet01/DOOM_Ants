@@ -159,6 +159,18 @@ void RB_InterpSetFrac(double frac)
 // Render the live tic state with no lerp (net/demo/Classic, or a paused loop).
 void RB_InterpDisable(void) { rb_interpActive = false; }
 
+// The seconds the moving effects ride in a run that plays one tic a picture, or -1 in
+// play, where they ride the real clock. Off the tic count, so picture N shows the same
+// moment in every run (DOOM-0519).
+double RB_TicClockSeconds(void)
+{
+    double tics;
+    if (!singletics)
+        return -1.0;
+    tics = gametic - (rb_interpActive ? 1.0 - rb_interpFrac : 0.0);
+    return (tics > 0.0 ? tics : 0.0) / TICRATE;
+}
+
 // DOOM-0011 L4: the hell profile's fog density. Half kAreaDensity (0.0020, the goo
 // profile's) because hell's haze covers the WHOLE level and so is collected along
 // every ray at every distance, where goo is a pool you stand in or look across.

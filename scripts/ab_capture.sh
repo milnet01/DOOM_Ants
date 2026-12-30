@@ -7,13 +7,12 @@
 #
 # The two flags that make it a MEASUREMENT rather than a screenshot are
 # -inspect -freeze (needs `make DEV=1`): monsters ignore you, nothing moves, and
-# nothing takes health off you. With them the same-build noise floor is
-# 0.01/255 with 0.0% of pixels moving; without them a walking zombie alone moves
-# ~15% of the frame, which is indistinguishable from the effect under test.
+# nothing takes health off you. -devshot plays one tic a picture, so two runs of one
+# build give the same picture, byte for byte (DOOM-0519).
 #
-# Always capture a same-build CONTROL (run it twice with identical settings) —
-# it is the cheapest validity check there is, and a control that cannot move
-# proves the harness before it proves the effect.
+# Always capture a same-build CONTROL (run it twice with identical settings): it is
+# the cheapest validity check there is. A control that differs means a setting is
+# not pinned, such as render_scale_dynamic or fps_corner.
 #
 # To find an <x> <y> <deg> without walking there, run scripts/viewpoints.py
 # <iwad> <map>: it lists standable spots by feature (sky, liquid, doors, ...).
