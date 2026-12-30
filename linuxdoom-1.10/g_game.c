@@ -1379,8 +1379,10 @@ static void G_SaveSignature (char* out)
 {
     // Every struct the save copies whole belongs here: one that is missing can
     // change size and its old saves are misread, not refused. fireflicker_t is
-    // missing. Adding an entry changes the signature, so every save made
-    // before it is refused.
+    // missing: adding an entry refuses every save made before it, so its size is
+    // held here instead (DOOM-0821). The day it must change, list it above.
+    _Static_assert (sizeof(void *) != 8 || sizeof(fireflicker_t) == 48,
+		    "fireflicker_t changed size: add it to sizes[] and drop this check");
     const unsigned	sizes[] =
     {
 	sizeof(mobj_t), sizeof(player_t),

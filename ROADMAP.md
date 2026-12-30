@@ -15125,7 +15125,7 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: review.
 
-- 📋 [DOOM-0821] **Batch 24 next door: the save signature does not measure fireflicker_t.**
+- ✅ [DOOM-0821] **Batch 24 next door: the save signature does not measure fireflicker_t.**
   Found while closing DOOM-0778 (R391). P_ArchiveSpecials copies
   fireflicker_t whole since DOOM-0765, but sizes[] in G_SaveSignature
   (g_game.c) does not list it, so a change to its size would let an old
@@ -15137,6 +15137,11 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   fireflicker_t. Then extend the struct list in
   tests/review_wiring_test.cpp and drop the "fireflicker_t is missing"
   comments in g_game.c.
+  Fixed 2026-12-30 without breaking any save: a compile-time check in
+  G_SaveSignature holds fireflicker_t at its present size. A change to
+  it stops the build with a message that says to list the struct in
+  sizes[], which is when old saves have to be refused anyway. Proven by
+  growing the struct: the build stopped.
   **Layman:** If a future version changes how flickering fire lights are stored, an old save holding one could load wrongly instead of being refused with a message.
   Kind: fix.
   Source: review.
@@ -16358,7 +16363,7 @@ defect visible before a player finds it.
   Source: user-request-2026-08-01.
   Lanes: playsim, tooling.
 
-- 📋 [DOOM-0306] **Two halves of INV-6 were specced and never built: the Cornell reference scene and the reference-convergence self-check.**
+- ✅ [DOOM-0306] **Two halves of INV-6 were specced and never built: the Cornell reference scene and the reference-convergence self-check.**
   Found by the cold-eyes pass on DOOM-0297's INV-6 amendment, which asked
   what else in that invariant is asserted rather than implemented. Two
   things, both stated in the base paragraph since the spec was written:
@@ -16404,6 +16409,10 @@ defect visible before a player finds it.
   pick fails. On MAP01 the light check itself reads 0.4893% against a
   0.50% bar: close to failing. Part 1 (the authored room) is open.
   2026-12-24: part 2 is on master. Part 1 is open.
+  Closed 2026-12-30. Part 2 shipped. Part 1 is no longer asked for:
+  DOOM-0419 restated INV-6 on 2026-12-29 with two named views, their
+  sample counts and a lit-view floor, which gives the number one fixed
+  meaning, the thing the authored room was for.
   **Layman:** The renderer's accuracy self-test is missing two checks its own design document says it has.
   Kind: test.
   Source: cold-eyes-2026-08-02.
