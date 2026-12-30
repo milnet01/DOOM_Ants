@@ -14230,7 +14230,7 @@ static void ResetProfSums(int now)
 // ReadGpuTimers name the buckets by number: give a new pass its place there too.
 struct ProfPass { const char* name; int depth, bucket, from, to; };
 static const ProfPass kRasterPasses[] = {
-    { "shadow",    0, 0, TS_RASTER_START,  TS_SHADOW_END },      // flashlight shadow map
+    { "shadow",    0, 0, TS_RASTER_START,  TS_SHADOW_END },      // overlay upload + flashlight shadow map
     { "scene",     0, 1, TS_SHADOW_END,    TS_SCENE_END },       // scene MRT (world + lighting)
     { "ssao",      0, 2, TS_SCENE_END,     TS_SSAO_END },
     { "bloom",     0, 3, TS_SSAO_END,      TS_BLOOM_END },       // extract + blur
@@ -14714,12 +14714,6 @@ static bool RecordRasterBloom(const float uvScale[2])
 // here between the phases, so each GPU bucket keeps its bounds.
 static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
 {
-    // Upload the overlay staging buffer into its sampled image before the render
-    // pass (transfers are illegal inside one). oldLayout UNDEFINED is fine: every
-    // texel is overwritten, so the previous frame's contents need not survive.
-    if (drawOverlay)
-        UploadOverlayImage();
-
     // DOOM-0170 L2a step 2: render-scale the world. Draw it into the [0,sceneW]x[0,sceneH]
     // corner of the full-size scene target (a fraction of the screen's pixels), then let the
     // composite upscale that corner to the swapchain -- the same dynamic-resolution trick the
@@ -14745,6 +14739,13 @@ static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
         vkCmdResetQueryPool(g.cmd, g.gpuTimerPool, 0, VulkanState::kGpuTimerSlots);
         vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g.gpuTimerPool, TS_RASTER_START);
     }
+
+    // Upload the overlay staging buffer into its sampled image before the render
+    // pass (transfers are illegal inside one). oldLayout UNDEFINED is fine: every
+    // texel is overwritten, so the previous frame's contents need not survive.
+    // It comes after the first stamp, so the "shadow" bucket counts it (DOOM-0504).
+    if (drawOverlay)
+        UploadOverlayImage();
 
     WriteSceneUboFrame();
 
@@ -15181,9 +15182,17 @@ static void ReportCpuProfile()
         printf("[cpu_build]   build %.2f = sprites %.2f + lights %.2f + reheight %.2f ms "
                "(avg/frame; lights = NEE emitter refill + per-subsector point-light cull)\n",
                g.cpuMs[1] * f, g.cpuBuildMs[0] * f, g.cpuBuildMs[1] * f, g.cpuBuildMs[2] * f);
+        // DOOM-0504: what no segment above times, so a cost there cannot hide.
+        const double frameMs = (nowc - g.cpuLastReport) * f;
+        printf("[cpu_rest]    frame %.2f = present-total %.2f + rest %.2f ms "
+               "(rest = game tics, sound, 2D drawing, frame limiter)\n",
+               frameMs, g.cpuMs[4] * f, frameMs - g.cpuMs[4] * f);
         fflush(stdout);
         ResetCpuSums(nowc);
     }
+    // Off, keep the interval starting now, or the first line would span the time it was off.
+    if (!rb_profile)
+        ResetCpuSums(nowc);
 }
 
 extern "C" void RB_Vulkan_Present(void)
@@ -15471,8 +15480,8 @@ extern "C" void RB_Vulkan_Present(void)
         RL_CpuPass("build", g.cpuMs[1] - buildMs0);
         RL_CpuPass("record", tSubmit0 - tRecord0);
         RL_CpuPass("submit", tEnd - tSubmit0 - queueMs);
-        ReportCpuProfile();
     }
+    ReportCpuProfile();
 }
 
 // DOOM-0622: what the Render Scale row shows -- the output's size, and the size the
