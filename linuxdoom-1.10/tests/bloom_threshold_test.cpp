@@ -171,6 +171,28 @@ int main()
     check(has(rtq, "float w = bloomKneeQuadratic(peak, pc.threshold, pc.knee);"),
           "the traced knee reads the pushed threshold and knee as they are");
 
+    // DOOM-0861: each view has its own strength, and the menu row changes the one in view.
+    check(has(vkq, "const bool bloomActive = denoise && rb_bloom_rt > 0"),
+          "the traced view's own dial turns its bloom on");
+    check(has(vkq, "tmpc.bloomIntensity = bloomRt ? BloomPresetFor(rb_bloom_rt).intensity : 0.0f;"),
+          "the traced halo takes the traced dial's strength");
+    check(has(vkq, "bloomRecorded ? BloomPresetFor(rb_bloom).intensity * kBloomRasterGain : 0.0f"),
+          "the raster halo takes the raster dial's strength");
+    check(has(vkq, "const BloomPreset& bp = BloomPresetFor(rb_bloom_rt); struct { uint32_t renderExtent[2]; float threshold, knee; } epush"),
+          "the traced extract thresholds by the traced dial");
+    check(has(vkq, "const BloomPreset& bp = BloomPresetFor(rb_bloom); float bpush[6]")
+              && has(vkq, "const bool rasterBloomWanted = (rb_bloom > 0);"),
+          "the raster chain runs and thresholds by the raster dial");
+    const std::string mv = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/m_menu_video.c"));
+    check(has(mv, "return rb_rtdebug && RB_RtCapable () ? &rb_bloom_rt : &rb_bloom;"),
+          "the Bloom row's dial is the view's own, and the raster one where nothing can trace");
+    check(has(mv, "const int bloom = *M_BloomDial();") && has(mv, "int* bloom = M_BloomDial(); *bloom = (*bloom + 1) % 4;"),
+          "the row shows and steps that dial");
+    const std::string mm = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/m_misc.c"));
+    check(has(mm, "rb_bloom_rt = -1; if (!ConfigLoadFile (defaultfile, M_SetDefault))")
+              && has(mm, "if (rb_bloom_rt < 0 && !rb_bloom) rb_bloom_rt = 0;"),
+          "a player who had bloom off keeps it off in the traced view");
+
     // Report the counterfactual, so a failure above explains itself rather than
     // merely firing: this is the number the 2026-08-21 breach actually ran at.
     if (haveScale && starts.size() > 2)

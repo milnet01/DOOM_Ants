@@ -235,6 +235,12 @@ static const char* M_RenderScaleName(void)
     return buf;
 }
 
+// DOOM-0861: the Bloom row shows and changes the dial of the view being drawn.
+static int* M_BloomDial(void)
+{
+    return rb_rtdebug && RB_RtCapable () ? &rb_bloom_rt : &rb_bloom;
+}
+
 void M_VideoCrispValue(int i, crispval_t* cv)
 {
     switch (i)
@@ -263,7 +269,12 @@ void M_VideoCrispValue(int i, crispval_t* cv)
       case vid_fog:
 	cv->str = fogNames[(rb_fog >= 0 && rb_fog <= 3) ? rb_fog : 0]; break;
       case vid_bloom:
-	cv->str = bloomNames[(rb_bloom >= 0 && rb_bloom <= 3) ? rb_bloom : 0]; break;
+	{
+	    const int	bloom = *M_BloomDial();
+
+	    cv->str = bloomNames[(bloom >= 0 && bloom <= 3) ? bloom : 0];
+	}
+	break;
       case vid_widescreen: cv->str = widescreen ? "On (restart)" : "Off (restart)"; break;
       case vid_fillscreen: cv->str = fillstretch ? "On" : "Off"; break;
       case vid_fps:        cv->str = M_FpsCornerName(); break;
@@ -492,11 +503,13 @@ void M_ChangeFog(int choice)
 // (the A/B harness drives effects through a temp config, and cannot inject keystrokes
 // under Wayland anyway), so the menu row is the player's only control. The modulus is
 // not a clamp: it maps a hand-edited rt_bloom of 9 to 2 rather than reading out of
-// range. The out-of-range guard lives at each site that INDEXES with rb_bloom --
+// range. The out-of-range guard lives at each site that INDEXES with a dial --
 // bloomNames[] (M_VideoCrispValue), and kBloomPresets[] in r_vulkan.cpp.
 void M_ChangeBloom(int choice)
 {
-    rb_bloom = (rb_bloom + 1) % 4;     // Off -> Low -> Med -> High
+    int*	bloom = M_BloomDial();
+
+    *bloom = (*bloom + 1) % 4;         // Off -> Low -> Med -> High
 }
 
 void M_ChangeFilth(int choice)

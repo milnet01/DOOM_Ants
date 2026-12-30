@@ -19887,10 +19887,13 @@ defect visible before a player finds it.
   Kind: fix.
   Source: in-session-2026-12-14 (cap1214 re-capture).
 
-- 📋 [DOOM-0861] **Keep a bright lamp's slats visible under the traced bloom.**
+- ✅ [DOOM-0861] **Keep a bright lamp's slats visible under the traced bloom.**
   At E1M1's first light panel (-warpto 1682 -2496 135) the traced view shows a plain white block in Solid and Ultra. With rt_bloom 0 or 1 the slats show; at 2, the default, the bloom's own light washes them out. The panel's shown emission is right. A look call for the user, with the traced bloom's strength (DOOM-0345); page dev-shots/look/lamp-bloom.html.
   The look page is dev-shots/look/doom-0861-lamp-bloom.html.
   User 2026-12-30: yes, default the traced bloom to Low.
+  2026-12-30: done. The traced view has its own dial, rt_bloom_traced,
+  default Low; the raster view's Medium is unchanged. An older config
+  takes Low, unless it had bloom off.
   **Layman:** With ray tracing on, the glow round a bright lamp hides the lamp itself.
   Kind: fix.
   Source: in-session-2026-12-30.

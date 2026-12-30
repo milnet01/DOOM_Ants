@@ -1154,7 +1154,7 @@ struct VulkanState
     // a render-res allocation would have to be recreated mid-play), kSceneFormat so it can
     // hold radiance above white, STORAGE only — both readers use imageLoad, so it lives its
     // whole life in GENERAL and is never transitioned to SHADER_READ_ONLY_OPTIMAL. Written
-    // ONLY on the split path (rb_bloom > 0 && rb_rtdebug == 6): allocated either way,
+    // ONLY on the split path (rb_bloom_rt > 0 && rb_rtdebug == 6): allocated either way,
     // because per-frame reallocation is not cheap and an allocation is.
     VkImage               rtHdrImage  = VK_NULL_HANDLE;
     VkDeviceMemory        rtHdrMemory = VK_NULL_HANDLE;
@@ -1716,14 +1716,14 @@ static const float kAmbientSectorMax = 0.75f;
 // the same test.
 static const float kGiBounceStrength = 1.0f;
 
-// §4.5: rb_bloom is clamped at EVERY site that indexes an array with it -- ~/.doomrc is
-// hand-editable and `rt_bloom 9` would otherwise read past kBloomPresets. The menu
+// §4.5: a bloom dial (rb_bloom, rb_bloom_rt) is clamped at EVERY site that indexes an
+// array with it -- ~/.doomrc is hand-editable and `rt_bloom 9` would otherwise read past kBloomPresets. The menu
 // guards its own bloomNames[] lookup, the way fogNames does; this is the engine-side
 // guard, and both bloom chains (the rasterised bright pass and DOOM-0345's traced chain)
 // read the table only through it.
-static const BloomPreset& CurrentBloomPreset()
+static const BloomPreset& BloomPresetFor(int dial)
 {
-    const int i = rb_bloom < 0 ? 0 : (rb_bloom > 3 ? 3 : rb_bloom);
+    const int i = dial < 0 ? 0 : (dial > 3 ? 3 : dial);
     return kBloomPresets[i];
 }
 
@@ -8950,11 +8950,13 @@ int rb_wet = 1;
 // user's pick 2026-09-25 (spec Q10); m_misc.c's rt_fog row matches it.
 int rb_fog = 2;
 
-// DOOM-0331 L1: bloom strength dial (persisted as rt_bloom; menu row only, no debug
-// key -- see the spec's §9). 0 = Off, 1 = Low, 2 = Medium, 3 = High. Default 2, so the
-// effect ships visible (§3 decision 4); its m_misc.c row is tagged for -shotverify.
-// Read only through CurrentBloomPreset, which clamps it.
+// DOOM-0331 L1: the bloom strength dials, one a view (menu row only, no debug key -- see
+// the spec's §9). 0 = Off, 1 = Low, 2 = Medium, 3 = High. The rasterised view's is persisted
+// as rt_bloom, the traced view's as rt_bloom_traced: at Medium the traced halo hides a
+// bright lamp's own slats (DOOM-0861). Their m_misc.c rows hold the same defaults, tagged
+// for -shotverify. Every read that indexes with one clamps it first (BloomPresetFor here).
 int rb_bloom = 2;
+int rb_bloom_rt = 1;
 
 #ifdef DOOM_DEV
 // DOOM-0294 developer screenshot request, counted in presents. The Developer menu's
@@ -13008,7 +13010,7 @@ static void RecordRtBloom(const SvgfPC& spc, const TraceFrame& tf)
 
         // threshold + knee from the ONE preset table (INV-8), and no EV: this chain
         // thresholds UNEXPOSED radiance, which is the whole point of decision 5.
-        const BloomPreset& bp = CurrentBloomPreset();
+        const BloomPreset& bp = BloomPresetFor(rb_bloom_rt);
         struct { uint32_t renderExtent[2]; float threshold, knee; } epush =
             { { w, h }, bp.threshold, bp.knee };
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.bloomExtractRtPipeline);
@@ -13049,7 +13051,7 @@ static void RecordRtBloom(const SvgfPC& spc, const TraceFrame& tf)
     // frame rather than on the dial: a frame that skipped the extract would
     // otherwise blend whatever the raster chain last left in bloomImage[2]. Zero
     // is the shader's own branch, not a multiply by zero (a NaN would survive one).
-    tmpc.bloomIntensity = bloomRt ? CurrentBloomPreset().intensity : 0.0f;
+    tmpc.bloomIntensity = bloomRt ? BloomPresetFor(rb_bloom_rt).intensity : 0.0f;
     // The same EV svgf_composite receives (bit-cast in misc3.x), forwarded rather
     // than recomputed so the two can never disagree — INV-6 is "applied exactly
     // once", and on this path that once is here.
@@ -13384,12 +13386,12 @@ void RecordRtTrace(uint32_t idx)
     // never tone-map at all, so neither wants this chain. The pipeline/set tests are the
     // usual "created?" guards — a missing one falls back to the un-split path rather than
     // dropping the frame.
-    const bool bloomActive = denoise && rb_bloom > 0
+    const bool bloomActive = denoise && rb_bloom_rt > 0
                           && g.svgfCompositeSplit && g.svgfSplitDs && g.rtHdrView
                           && g.rtTonemapPipeline  && g.rtTonemapDs;
     // The fallback is silent on screen, so say once which piece is missing.
     static bool bloomGateWarned = false;
-    if (denoise && rb_bloom > 0 && !bloomActive && !bloomGateWarned)
+    if (denoise && rb_bloom_rt > 0 && !bloomActive && !bloomGateWarned)
     {
         bloomGateWarned = true;
         fprintf(stderr, "RT bloom: off, missing:%s%s%s%s%s\n",
@@ -14691,7 +14693,7 @@ static bool RecordRasterBloom(const float uvScale[2])
     // threshold + knee come from the ONE preset table (INV-8); aoEnable and uvScale are
     // the same two values the composite is handed, so the extract thresholds the value
     // the composite will tone-map.
-    const BloomPreset& bp = CurrentBloomPreset();
+    const BloomPreset& bp = BloomPresetFor(rb_bloom);
     float bpush[6] = { uvScale[0], uvScale[1], rb_ssao ? 1.0f : 0.0f, bp.threshold, bp.knee,
                        kBloomRasterScale };
     vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -14837,7 +14839,7 @@ static void RecordRasterFrame(uint32_t idx, bool drawOverlay)
         // which is what keeps `bloom 0` byte-identical (INV-2) and stops a stale halo showing
         // over the menu or the intermission screen.
         float coPush[5] = { uvScale[0], uvScale[1], rb_ssao ? 1.0f : 0.0f,
-                            bloomRecorded ? CurrentBloomPreset().intensity * kBloomRasterGain : 0.0f };
+                            bloomRecorded ? BloomPresetFor(rb_bloom).intensity * kBloomRasterGain : 0.0f };
         static_assert(sizeof coPush == sizeof g.lastCoPush, "the composite push block (INV-9)");
         // DOOM-0455: invulnerability inverts the composited world and weapon (slot 4).
         const uint32_t fixedMode = (uint32_t)g.lastView.fixedMode;

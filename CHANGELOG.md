@@ -150,6 +150,9 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Bright lamps keep their slats in the ray-traced view** (DOOM-0861)
+  The glow round a lamp was strong enough to hide the lamp. With ray tracing on, Bloom now starts at Low. Each view keeps its own Bloom setting, and the menu row changes the one you are looking at. If you had Bloom off, it stays off.
+
 - **Ray tracing is a little faster on many maps** (DOOM-0847)
   The game no longer checks shadows from glowing walls, floors and ceilings that
   the map says cannot be seen from the spot being lit. The picture is the same.

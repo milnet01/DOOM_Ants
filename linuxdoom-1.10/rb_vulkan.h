@@ -126,7 +126,7 @@ extern int rb_specular;
 extern int rb_filth;
 extern int rb_wet;
 extern int rb_fog;
-extern int rb_bloom;
+extern int rb_bloom, rb_bloom_rt;
 #ifdef DOOM_DEV
 extern int rb_devshot;     // the developer screenshot request, in presents
 #endif

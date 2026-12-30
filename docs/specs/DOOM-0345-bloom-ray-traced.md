@@ -14,7 +14,7 @@ around them in the ray-traced view too — not just the fast one.
 
 **Depends on:**
 
-- **DOOM-0331** — the shared core. This spec adds no dial, no config key, no
+- **DOOM-0331** — the shared core. This spec adds no
   menu row, no preset table and no blur shader; it adds one extract, one
   tone-map pass and one HDR target.
 - **DOOM-0009 / DOOM-0090** — the RT path's denoise chain.
@@ -53,7 +53,10 @@ is byte-identical (INV-1), and the HUD and weapon are never bloomed (INV-2).
 ## 1. Goal
 
 The same lamp that glows in Solid glows in the ray-traced view, driven by the
-same dial and the same preset numbers. After this ships, a ceiling lamp, a lit
+same menu row and the same preset numbers. Its strength is its own dial,
+`rb_bloom_rt`, default Low (DOOM-0861). Every gate below written on `rb_bloom` reads
+`rb_bloom_rt`, and every `bloom N` in a test sets `rt_bloom_traced`; `rb_bloom` is
+the rasterised view's. After this ships, a ceiling lamp, a lit
 switch, a muzzle flash, a fireball, glowing nukage and lava bleed a soft halo in
 `rb_rtdebug == 6` exactly as they do in `rb_rtdebug == 0`, and the Brightness
 slider changes how bright the picture is without changing which surfaces count as
@@ -97,7 +100,8 @@ themselves" — one condition, not a mode set to keep in sync.
 
 DOOM-0331 §3 carries all five scope decisions. Four of them — extract before the
 tone-map; brightness rather than an emissive flag; four presets on one row; on by
-default at Medium — govern here unchanged and are not restated. **Decision 5 is
+default — govern here and are not restated, except that this view's default is Low
+(§1). **Decision 5 is
 the one this spec pays for**, so its consequences are worked out here:
 
 5. **What counts as a light source does not move with the Brightness slider.**
@@ -1108,6 +1112,7 @@ hides is at most one fp16 rounding step wide.
 | 2 | 2026-08-12 | 2 | 1 | 2 | 5 | 1 | All 9 verified, **0 dismissed**, all 9 fixed. **The worst was found while verifying, not by a lane**: binding 7 is declared `layout(set = 0, binding = 7, rgba8)`, an 8-bit UNORM format qualifier. Retargeting that descriptor at the fp16 `rtHdrImage` without also declaring it `rgba16f` clamps every HDR store to [0,1] — the intermediate would hold nothing above white, the bright pass would find nothing to extract, and the feature would ship doing visibly nothing while compiling, running and passing INV-1, with no validation error anywhere. Second: the sky store's **alpha** does change on the split variant (1.0 → 0.0) although §4.2 said the branch was "not changed at all" — leave it at 1.0 and the sky is tone-mapped twice and stops being masked, breaking INV-4, INV-5 and INV-6 together on the default fog path. **Two findings were loop 1's own fixes coming back**: the `imageStore(rtHdrImage, …)` grep loop 1 added can never match, because the descriptor retarget keeps the GLSL name `outColor`; and loop 1's "one dummy block, do not extend the existing one" was wrong — the two cases need different *positions*, and either single placement is silently wrong (a `uint64_t` underflow on debug-view frames, or the whole TAAU interval charged to the bloom bucket on the mode-6 `bloom 0` frame). The rest: `dispExtent` appeared in a formula and in no input; `rt_tonemap`'s "complete body" had no bounds guard against the round-up invocations of a render-res dispatch over a display-sized image; INV-3's grep could not falsify its own "or anything this feature adds" clause; the `ab_capture.sh` Solid-arm point dismissed in loop 1 resurfaced from a second lane, so it is now answered with a pointer rather than dismissed again; and §3 misstated how many scope decisions the sibling carries. |
 | 3 | 2026-08-12 | 2 | 1 | 1 | 2 | 1 | **Converged by cap.** All 5 verified, 0 dismissed, all 5 fixed; **no deferred tail**. The sharpest was a claim that reads as a safety property and is not one: §4.2 and INV-6 said the exposure lands on a sky pixel "exactly once", but the sky arm's encode sits under `if (pc.misc3.y != 0u)` — with `rt_fog 0` the sky takes **zero** exposures, by DOOM-0141's deliberate design. An implementer testing INV-6 with fog off would have "fixed" that by adding one, breaking both the raw-sky design and INV-1's byte-identity. Now stated as "at most once", fog-conditional on the sky. Two barrier gaps: on the split path `rtImage`'s **writer changes** from `svgf_composite` to `rt_tonemap`, so the existing dependency ordering TAAU's read has to move after `rt_tonemap`'s dispatch — left in place, TAAU samples `rtImage` before those stores are visible, and R1's tolerance-gated A/B would read the corruption as noise; and `rtHdrImage` had no creation-time `UNDEFINED` → `GENERAL` transition, on a path INV-1 never exercises. Also: §5's blanket "verified present in the current tree" was false for row 7 (`? 7u : 8u` is DOOM-0331's value, not today's), and R2's decision-5 check prescribed a `bloom 2`-only exposure series, which cannot separate "bloomed" from "merely brighter" — it needs a paired `bloom 0` capture at each exposure. One rationale correction carried over from loop 2: the real slot-5/6/7 writes sit **inside** `if (denoise)`, so a single dummy block there would never fire on a debug-view frame rather than underflowing as loop 2 claimed. The two-block prescription was right; its reasoning was not. |
 | fix-0666 | 2026-11-28 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from the 2026-11-28 full review (DOOM-0666), which measured no bloom on/off difference in the traced view at E1M1 1056 -3616 270 (signal 0.30/255 vs control noise 0.51, 0 px moved by the change alone), where 2026-08-27 measured 10.89 on the light strips. Cause: DOOM-0511's `shownEmission` caps a light surface's shown glow at kShownGlowMax (0.6), under every ramp start, and the split store fed the capped value to the extract. The split store's alpha now carries the uncapped/capped peak ratio (>= 1, sky stays 0) and `bloom_extract_rt.comp` scales by it; §4.2's surface-store clause and §4.1's data-flow line amended to match. |
+| fix-0861 | 2026-12-30 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — amendment from DOOM-0861: the user asked for the traced bloom to default to Low, so each view has its own dial on the one menu row. |
 
 **What the umbrella's review bought, kept here because the reasoning is
 load-bearing and the document it was written in is gone.** Two findings that

@@ -71,7 +71,7 @@ and in Ultra, in the **rasterised** view. Ordinary art does not: a plain wall at
 full sector light is not a light source and does not glow.
 
 One dial in the Video menu's Effects group (`Bloom: Off / Low / Medium / High`)
-scales it, and Off restores the current picture exactly. The same dial, the same
+scales it, and Off restores the current picture exactly. The same menu row, the same
 preset table and the same blur then serve the ray-traced view when DOOM-0345
 lands — this spec is deliberately the half that owns everything shared.
 
@@ -207,7 +207,8 @@ otherwise be re-proposed.
 3. **One menu row with four presets** (`Off / Low / Medium / High`), matching the
    existing Volumetric Fog row rather than exposing threshold and intensity as
    two separate rows. Each preset moves both numbers together (§4.5).
-4. **On by default, at a restrained setting** (`bloom = 2`, Medium). A feature
+4. **On by default, at a restrained setting** (`rt_bloom = 2`, Medium; the traced
+   view has its own dial, default Low: DOOM-0861, user 2026-12-30). A feature
    nobody sees is a feature that did not ship. This is what makes the §6 floor
    measurement a gate rather than a formality, and it is why `rb_bloom` must be
    pinned in the `-shotverify` block (INV-7).
@@ -542,16 +543,17 @@ a tone-map to make room; gating that split is DOOM-0345's problem and its INV-1.
 ### 4.5 The dial
 
 One integer, four presets, one menu row, following the `rb_fog` precedent
-exactly. **This is the shared control surface — DOOM-0345 adds no dial, no
-config key and no menu row.**
+exactly. **One menu row serves both views.** It shows and changes the dial of the
+view being drawn: `rb_bloom` rasterised, `rb_bloom_rt` traced (DOOM-0861).
 
 | Name | Where | Value |
 |---|---|---|
 | `rb_bloom` | `r_vulkan.cpp`, `extern "C"` alongside `rb_fog` | 0 Off / 1 Low / 2 Medium / 3 High |
 | `rt_bloom` | `m_misc.c` config table, default `2` | persisted to `~/.doomrc`. The `rt_` prefix is the convention every render-effect toggle uses (`rt_fog`, `rt_wet`, `rt_filth`, `rt_detile`, `rt_profile`) — and "follow the `rb_fog` precedent exactly" means this, since `rb_fog`'s key is `rt_fog` |
+| `rb_bloom_rt` / `rt_bloom_traced` | beside `rb_bloom` and its row | the traced view's own dial, same values, default `1`: at Medium its halo hides a bright lamp's slats (DOOM-0861) |
 | `vid_bloom` | `m_menu_video.c` `videoitem_e`, after `vid_fog` | row label `"Bloom"`, hotkey `'m'` |
-| `M_ChangeBloom` | `m_menu_video.c` | `rb_bloom = (rb_bloom + 1) % 4` |
-| `bloomNames` | `m_menu_video.c`, beside `fogNames` | `{"Off","Low","Med","High"}` — the **value** strings, indexed by `rb_bloom` |
+| `M_ChangeBloom` | `m_menu_video.c` | steps the dial `M_BloomDial` returns, `% 4` |
+| `bloomNames` | `m_menu_video.c`, beside `fogNames` | `{"Off","Low","Med","High"}` — the **value** strings, indexed by the dial in view |
 | `M_VideoCrispValue` | `m_menu_video.c`, a new `case vid_bloom:` | supplies this row's displayed value from `bloomNames` |
 | `kBloomPresets` | `r_vulkan.cpp`, one table | `{threshold, knee, intensity}` per level |
 
@@ -1663,6 +1665,7 @@ checkable — with only one bucket added on this chain, "the format string names
 | 3-L4 | 2026-08-13 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from implementing L4, which built green, cleared INV-6's three greps and took §6's measurement. Three edits. **(1)** §7 L4 gained the measured result and the five-sites-not-six record, including why §5 site 6's `!bloomActive` dummy uses the wrong predicate and leaves slot 4 unwritten on a no-camera frame. A record of what was built, plus a correction to a site table the implementer has now superseded. **(2)** §6 gained the numerator the ≤ 5 % bound divides — the GPU-total delta between arms, not the bloom bucket, decided with the user after the two readings came back 2.8 points apart. **That is contract**: it changes what a future implementer measures and therefore what passes. **(3)** §7 L4 records that INV-5 was taken on a CPU-build-bound frame and re-arms if `fenceWait` climbs. **Owed:** rule 14 wants a re-gate for edit (2); the user chose 2026-08-13 to batch it with `3-impl` and `3-L3` rather than spend a pass per amendment, so all three land in one gate before the ROADMAP bullet flips. |
 | fix-0666 | 2026-11-28 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from the 2026-11-28 full review (DOOM-0666). INV-3 said the weapon is never bloomed over, but the weapon is drawn into the scene, so draw order could not keep a halo off it, and the combine added one. `composite.frag` now skips the combine on the weapon's viewZ tag through `sceneIsWeapon()`, shared with the extract; `bloom_threshold_test` was seen red with the skip removed. INV-3 gained one sentence saying so. |
 | fix-0786 | 2026-12-23 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — from the 2026-12-17 full review (DOOM-0786). §5 said both consumers call `sceneRecombine()`; both call `sceneRecombineParts()` and add its terms, and the sum function had no caller, so it is deleted. §5 and INV-4's note name the parts function. §5 also dropped its call for Makefile dependency lines, which `glslc -MD` made needless. |
+| fix-0861 | 2026-12-30 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — amendment from DOOM-0861: the user asked for the traced bloom to default to Low, so each view has its own dial on the one menu row. |
 
 **What the umbrella's review bought, kept here because the reasoning is load-bearing
 and the document it was written in is gone.** Three findings that would each have

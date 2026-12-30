@@ -57,6 +57,7 @@ static void table_tags()
         { "upscaler", "1" },       { "render_scale", "50" },  { "render_scale_dynamic", "0" },
         { "rt_brightness", "10" }, { "rt_sharpness", "0" },   { "rt_detile", "2" },
         { "rt_filth", "1" },       { "rt_wet", "1" },         { "rt_bloom", "2" },
+        { "rt_bloom_traced", "1" },
         { "rt_fog", "2" },         { "flashlight", "0" },     { "specular", "1" },
         { "surface_detail", "1" }, { "usegamma", "0" },       { "widescreen", "1" },
     };

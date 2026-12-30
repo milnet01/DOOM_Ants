@@ -4,7 +4,7 @@
 //
 // It exists because svgf_composite.comp used to compute the radiance and tone-map it in
 // one step, leaving no gap a bloom term could be added into. On the split path
-// (rb_bloom > 0) that shader now stores UNEXPOSED linear radiance in rtHdrImage and this
+// (rb_bloom_rt > 0) that shader now stores UNEXPOSED linear radiance in rtHdrImage and this
 // pass finishes the job: add the blurred bloom, apply the exposure, compress, encode, and
 // write the rtImage the blit reads. The whole split is gated, so `bloom 0` never runs this
 // pass at all and pays nothing for it (INV-1).

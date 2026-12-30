@@ -328,6 +328,7 @@ default_t	defaults[] =
     {"rt_wet",&rb_wet, 1, SHOT_DEFAULT},		// DOOM-0183: wet-liquid layers, default on
     {"rt_fog",&rb_fog, 2, SHOT_DEFAULT},		// DOOM-0011: volumetric fog strength 0..3, default Med
     {"rt_bloom",&rb_bloom, 2, SHOT_DEFAULT},		// DOOM-0331: bloom strength 0..3, default Medium
+    {"rt_bloom_traced",&rb_bloom_rt, 1, SHOT_DEFAULT},	// DOOM-0861: the traced view's own, default Low
     // DOOM-0617: the graphics preset and ray-tracing settings (r_backend.h).
     {"gfx_preset",&gfx_preset, 0},		// 0 Low .. 3 Ultra, 4 Custom; written from the rows
     {"rt_mode",&rt_mode, 0},			// 0 Off, 1 Effects, 2 Full
@@ -563,8 +564,14 @@ void M_LoadDefaults (void)
 	defaultfile = basedefault;
     
     // read the file in, overriding any set defaults
+    rb_bloom_rt = -1;
     if (!ConfigLoadFile (defaultfile, M_SetDefault))
 	M_NoSaveDefaults = true;
+
+    // DOOM-0861: a file from before the traced view had its own dial. Off there meant off
+    // in both views; anything else takes the new default, from the clamp below.
+    if (rb_bloom_rt < 0 && !rb_bloom)
+	rb_bloom_rt = 0;
 
     // The config is a plain text file anyone can edit, and these settings are
     // used as array indices, an allocation size, or reach an I_Error. Clamp
@@ -606,6 +613,7 @@ void M_LoadDefaults (void)
     M_ClampSetting (&rb_detile, 0, 2);
     M_ClampSetting (&rb_fog, 0, 3);
     M_ClampSetting (&rb_bloom, 0, 3);
+    M_ClampSetting (&rb_bloom_rt, 0, 3);
     M_ClampSetting (&rb_drs, 0, 1);
     M_ClampSetting (&rt_pace, 0, 1);
 
