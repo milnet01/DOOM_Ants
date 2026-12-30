@@ -81,7 +81,7 @@ int main()
 
     // DOOM-0844: the golden-image runs pin settings, so they must not save them.
     check(std::regex_search(scrape_read_stripped(DOOM_TESTS_ROOT "/d_main.c"),
-              std::regex("M_CheckParm *\\(\"-shotverify\"\\) *\\|\\| *M_CheckParm *\\(\"-shotcompare\"\\)\\)\\s*M_NoSaveDefaults *= *true")),
+              std::regex("M_CheckParm *\\(\"-shotverify\"\\) *\\|\\| *M_CheckParm *\\(\"-shotcompare\"\\)\\)[\\s{]*M_NoSaveDefaults *= *true")),
           "a golden-image run does not save its pinned settings");
 
     // 5. The write is guarded.

@@ -22,6 +22,7 @@
 #define mobjtype_t int
 #define ammotype_t int
 #define skill_t int
+#define _Static_assert static_assert   // C's spelling (g_game.c)
 
 #include "../z_zone.h"
 struct VoidPtr { void* p; template<class T> operator T*() const { return (T*)p; } };
