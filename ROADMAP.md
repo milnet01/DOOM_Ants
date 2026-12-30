@@ -28021,7 +28021,7 @@ in CLAUDE.md describes.
   Source: found during DOOM-0321, 2026-12-25.
   Lanes: renderer, lighting.
 
-- 🚧 [DOOM-0851] **Make the flesh floors and walls look like real flesh in Ultra.**
+- ✅ [DOOM-0851] **Make the flesh floors and walls look like real flesh in Ultra.**
   User, 2026-12-25: "For the fleshy levels, if we can make it look like
   real flesh on Ultra, that will be great", and of the hell levels: "The
   more atmospheric it is, the better."
@@ -28095,6 +28095,8 @@ in CLAUDE.md describes.
   nothing. Left: the slow pulse, whose look the user sees before it goes
   in.
   User 2026-12-30: yes, add the slow pulse.
+  2026-12-30: the slow pulse is in: a five-second beat that travels, in
+  both views and both tiers. Everything listed above is done.
   **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
   Kind: feature.
   Source: user-request-2026-12-25.

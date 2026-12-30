@@ -12,7 +12,7 @@ All notable changes to DOOM_Ants are documented here. The format follows
   The message shows the new setting, such as "Ray tracing: Full". The de-tile, dirt and wet liquid keys report the same way.
 
 - **The flesh of the hell levels glows softly from within** (DOOM-0851)
-  A dim red light shows through the thin parts of the skin on walls and floors, in patches that run on from one surface to the next. It is in Solid and Ultra, with ray tracing on or off. It lights nothing around it.
+  A dim red light shows through the thin parts of the skin on walls and floors, in patches that run on from one surface to the next. It is in Solid and Ultra, with ray tracing on or off. It swells and fades slowly, as if the walls were breathing. It lights nothing around it.
 
 - **Slime and lava glow with ray tracing off, and slime looks wet**
   (DOOM-0538)

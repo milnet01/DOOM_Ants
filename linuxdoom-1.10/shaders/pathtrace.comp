@@ -1380,7 +1380,7 @@ vec3 primaryHitFill(PrimaryHit h, PrimaryLight s, float secLight, vec3 modAlbedo
 
     // DOOM-0851: the light behind thin skin, tinted by the surface like the room's light.
     if ((h.mc.flags & kCtrlSkin) != 0u && !noSurfaceGlow())
-        L += modAlbedo * skinGlow(h.hitP, h.albedo) * kSkinGlowGain;
+        L += modAlbedo * skinGlow(h.hitP, h.albedo, rippleTime()) * kSkinGlowGain;
 
     // DOOM-0183 L5: a goo puddle's faint glow. NOT multiplied by modAlbedo: on the demodulated
     // feed svgf_composite re-applies albedo, so there the floor tints it.

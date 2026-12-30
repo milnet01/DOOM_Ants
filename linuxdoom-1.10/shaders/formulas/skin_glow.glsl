@@ -35,9 +35,20 @@ float skinNoise(vec3 p)
     return sum / 16777215.0;
 }
 
+// The glow's slow beat: it swells to full and sinks to kSkinPulseLow and back. The beat travels,
+// so the walls of a room do not blink as one. The period divides the hour the clock wraps at.
+const float kSkinPulseSeconds = 5.0;
+const float kSkinPulseLow     = 0.45;
+
+float skinPulse(vec3 worldPos, float seconds)
+{
+    const float turn = seconds / kSkinPulseSeconds - dot(worldPos, vec3(1.0, 0.7, 1.3)) / 640.0;
+    return mix(kSkinPulseLow, 1.0, 0.5 + 0.5 * sin(6.2831853 * turn));
+}
+
 // The light reaching the eye's side of the skin, before the albedo tints it; the caller
 // scales it to its own view. albedo is linear.
-vec3 skinGlow(vec3 worldPos, vec3 albedo)
+vec3 skinGlow(vec3 worldPos, vec3 albedo, float seconds)
 {
     const float peak  = max(albedo.r, max(albedo.g, albedo.b));
     const float flesh = smoothstep(0.35, 0.65, (albedo.r - albedo.b) / max(peak, 1e-4));
@@ -47,7 +58,7 @@ vec3 skinGlow(vec3 worldPos, vec3 albedo)
     const vec3  p     = worldPos / kSkinPatch;
     const float lump  = 0.7 * skinNoise(p) + 0.3 * skinNoise(p * 2.7);
     const float glow  = smoothstep(0.36, 0.88, lump);
-    return mix(kSkinGlowEdge, kSkinGlowMiddle, glow) * (glow * thin * flesh);
+    return mix(kSkinGlowEdge, kSkinGlowMiddle, glow) * (glow * thin * flesh * skinPulse(worldPos, seconds));
 }
 
 #endif // SKIN_GLOW_GLSL

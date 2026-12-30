@@ -5,6 +5,7 @@
 // blanked (scrape_util.h) and asserts the guard's shape, or the absence of the form it
 // replaced. Each names the defect it stops coming back.
 
+#include "../effects_clock.h"
 #include "../rb_materials.h"   // RB_FLAG_*
 #include "scrape_util.h"
 
@@ -300,11 +301,17 @@ int main()
     check(has(code("shaders/formulas/skin_glow.glsl"), "kCtrlSkin       = 4096u"),
           "skin_glow.glsl's kCtrlSkin is RB_FLAG_SKIN");
     check(has(body(pt, "primaryHitFill"), "if ((h.mc.flags & kCtrlSkin) != 0u && !noSurfaceGlow())\n"
-                                          "        L += modAlbedo * skinGlow(h.hitP, h.albedo) * kSkinGlowGain;"),
+                                          "        L += modAlbedo * skinGlow(h.hitP, h.albedo, rippleTime()) * kSkinGlowGain;"),
           "the trace glows through flagged skin alone, and not with the glows off");
     check(has(body(mf, "main"), "if (worldSurf && !glowOff && id < ctrl.length() && (ctrl[id].flags & kCtrlSkin) != 0u)\n"
                                 "        direct += albedo * kSkinGlowGain"),
           "the rasterised view does the same");
+    // Its slow pulse: one clock in both views, and no jump when that clock wraps.
+    check(has(body(mf, "main"), "srgbToLinear(albedo.b)), scene.misc.x);"), "the rasterised glow beats on the ripple clock");
+    check(has(code("shaders/formulas/skin_glow.glsl"), "kSkinPulseSeconds = 5.0;"), "a beat lasts five seconds");
+    check(has(code("shaders/formulas/skin_glow.glsl"), "(glow * thin * flesh * skinPulse(worldPos, seconds))"),
+          "and the glow follows the beat");
+    check(std::fmod(EFFECTS_CLOCK_PERIOD_SEC, 5.0) == 0.0, "and the clock wraps on a whole beat");
     const std::string flag = body(vk, "FlagGlowMaterials");
     check(has(flag, "for (const char* name : kSkinWalls)") && has(flag, "for (const char* name : kSkinFlats)"),
           "the CPU flags the skin walls and floors");

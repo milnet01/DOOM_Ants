@@ -725,7 +725,7 @@ void main()
     // DOOM-0851: the light behind thin skin.
     if (worldSurf && !glowOff && id < ctrl.length() && (ctrl[id].flags & kCtrlSkin) != 0u)
         direct += albedo * kSkinGlowGain
-                * skinGlow(vWorldPos, vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g), srgbToLinear(albedo.b)));
+                * skinGlow(vWorldPos, vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g), srgbToLinear(albedo.b)), scene.misc.x);
 #else
     const bool selfLit = false;
 #endif
