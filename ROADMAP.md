@@ -21677,7 +21677,7 @@ against.
   Kind: enhancement.
   Source: frameledger-trial-2026-12-23.
 
-- 📋 [DOOM-0847] **Skip the shadow ray to a wall, floor or ceiling light that REJECT hides, in the traced view.**
+- ✅ [DOOM-0847] **Skip the shadow ray to a wall, floor or ceiling light that REJECT hides, in the traced view.**
   ExperiRays' H8 (its EXRAY-0020, results/H8/2026-12-24-wall-emitters),
   value 1: after neePickStatic picks a static emitter, cast no shadow ray
   when REJECT hides it from the hit's sector. The sample then adds 0, as
@@ -21694,6 +21694,14 @@ against.
   PWAD map, and a map with an empty REJECT, which can only show the cost.
   Not started: the user asked on 2026-12-25 for the roadmap entry alone,
   while ExperiRays runs more tests. Read its newer results first.
+  Shipped 2026-12-30. The light is dropped after the pick, before its
+  shadow ray. A static light carries one sector, the one its face looks
+  into: a viewer behind a middle texture sees that sector through the
+  opening. Timed at 4K, scale 50, 600 frames, two runs a side: trace
+  pass 8.5 to 7.2 ms at E3M3, 11.1 to 10.7 at E1M6, 8.8 to 8.6 at MAP15;
+  the other maps within run-to-run spread. An empty REJECT (E3M3 and
+  MAP15 with it zeroed) shows no cost. Pictures differ no more than two
+  runs of one build. Not timed: a big PWAD map.
   **Layman:** The ray-traced views could run a little faster by not checking shadows from glowing walls and floors that the map says you cannot see from where the light would land.
   Kind: perf.
   Source: ExperiRays H8 result, 2026-12-24; user-request-2026-12-25.

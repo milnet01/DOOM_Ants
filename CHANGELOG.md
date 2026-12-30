@@ -150,6 +150,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Ray tracing is a little faster on many maps** (DOOM-0847)
+  The game no longer checks shadows from glowing walls, floors and ceilings that
+  the map says cannot be seen from the spot being lit. The picture is the same.
+
 - **Ultra draws a little faster with ray tracing off** (DOOM-0718)
   Solid walls and floors no longer pay for checks that only gratings need.
   At full resolution on E1M1 a frame takes the graphics card about 7 percent

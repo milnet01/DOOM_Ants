@@ -532,8 +532,8 @@ vec3 emitterContribUnshadowed(uint k, vec3 hitP, vec3 n, float pdfSel, uint omni
 // backdrop (DOOM-0751): a sky seal wall stands where Classic shows a courtyard wall rising
 // to the sky, so light must not pass over it. Both endpoints sit at or below the sky lid,
 // so the lid itself never blocks one. Sprite billboards (mask 0x02) are alpha-cut-outs and
-// do not occlude light in this increment, so shadow rays skip them entirely. (DOOM-0120: split out so the RIS omni
-// path and the direct sampleEmitter path cast the byte-identical occlusion ray.)
+// do not occlude light in this increment, so shadow rays skip them entirely. (DOOM-0120: split out so
+// every path casts the byte-identical occlusion ray.)
 #include "formulas/shadow_ray.glsl"
 bool occluded(vec3 hitP, vec3 n, vec3 wi, float dist)
 {
@@ -551,7 +551,7 @@ bool occluded(vec3 hitP, vec3 n, vec3 wi, float dist)
 }
 
 // Full single-emitter direct estimate: unshadowed contribution gated by one shadow
-// ray (the static-NEE and INV-6 verify paths' workhorse), composing the two helpers
+// ray (the INV-6 verify paths' workhorse), composing the two helpers
 // above. DOOM-0103: wiOut is the sampled light direction, for the specular lobe;
 // vec3(0) where the emitter is degenerate or back-facing.
 vec3 sampleEmitter(uint k, vec3 hitP, vec3 n, float pdfSel, uint omniStart, Emitters emit,
@@ -566,6 +566,19 @@ vec3 sampleEmitter(uint k, vec3 hitP, vec3 n, float pdfSel, uint omniStart, Emit
     return contrib;
 }
 
+// DOOM-0119: whether the map's REJECT lump says emitter k's sector cannot be seen from hitSec.
+// False where either sector is unknown (a sprite hit, say) or the level carries no REJECT data.
+bool rejectHides(uint k, uint hitSec, uint numSectors, EmitSec emitSec, Reject reject)
+{
+    if (hitSec >= numSectors) return false;       // also numSectors 0: the cull is off
+    uint es = emitSec.s[k];
+    if (es >= numSectors) return false;
+    uint pnum    = hitSec * numSectors + es;
+    uint bytenum = pnum >> 3u;
+    uint byteval = (reject.w[bytenum >> 2u] >> ((bytenum & 3u) * 8u)) & 0xFFu;
+    return (byteval & (1u << (pnum & 7u))) != 0u;
+}
+
 // DOOM-0120 RIS: sprite light k as one candidate of the reservoir (sel*, wsum), its estimate
 // scaled by `scale`: 1 for a light weighed outright, 1 / its chance for DOOM-0722's tail draw.
 // Unbiased for any scale, since a candidate's target is scaled with its estimate.
@@ -575,22 +588,8 @@ void risSprite(uint k, float scale, vec3 hitP, vec3 n, vec3 albedo, uint omniSta
                inout vec3 selWi, inout float selDist, inout float selTgt, inout float selScale,
                inout float wsum, inout uint seed)
 {
-    // DOOM-0119 REJECT-lump cull: drop a sprite whose sector is provably
-    // invisible from this hit's sector before it ever enters the candidate pool
-    // — exact + free. Bypassed when either sector is unknown (a static centroid
-    // on a linedef, or a sprite hit) or the level carries no REJECT data.
-    if (numSectors > 0u && hitSec < numSectors)
-    {
-        uint es = emitSec.s[k];
-        if (es < numSectors)
-        {
-            uint pnum    = hitSec * numSectors + es;
-            uint bytenum = pnum >> 3u;
-            uint byteval = (reject.w[bytenum >> 2u] >> ((bytenum & 3u) * 8u)) & 0xFFu;
-            if ((byteval & (1u << (pnum & 7u))) != 0u)
-                return;                           // not visible -> not a candidate
-        }
-    }
+    if (rejectHides(k, hitSec, numSectors, emitSec, reject))
+        return;                                   // not visible -> not a candidate
     vec3  wi; float dist;
     vec3  c = emitterContribUnshadowed(k, hitP, n, 1.0, omniStart, emit, wi, dist, seed);
     // Per-light firefly clamp BEFORE resampling — mirrors the old per-sprite
@@ -653,8 +652,8 @@ struct SceneLights
 // `addEmission` is true for the camera frame (a lamp you look at glows) and false for
 // the GI bake (so the probes store INDIRECT-only radiance — the directly-visible emitter
 // term is the frame's NEE job, double-counted if folded into the cache too).
-// DOOM-0119: the REJECT cull gates ONLY the omnidirectional sprite loop below; the GI
-// bake passes numSectors 0, so it culls none of its sprite lights.
+// The REJECT cull gates the static lights' shadow rays (DOOM-0847) and the omnidirectional
+// sprite loop (DOOM-0119); the GI bake passes numSectors 0, so it culls no light.
 // DOOM-0103: `spec` receives the specular sum, kept apart from the returned matte light
 // and never multiplied by albedo.
 vec3 shadeSurface(SurfaceHit h, SceneLights sc, uint nSamples, bool addEmission,
@@ -701,8 +700,13 @@ vec3 shadeSurface(SurfaceHit h, SceneLights sc, uint nSamples, bool addEmission,
                 float pdf;
                 uint  lo = neePickStatic(sc.emit, sc.omniStart, cdfMax, sc.nee, neeFirst, neeCount,
                                          seed, pdf);
-                vec3  wi;
-                vec3  c   = sampleEmitter(lo, h.hitP, h.n, pdf, sc.omniStart, sc.emit, wi, seed);
+                vec3  wi; float dist;
+                vec3  c   = emitterContribUnshadowed(lo, h.hitP, h.n, pdf, sc.omniStart, sc.emit, wi, dist, seed);
+                // DOOM-0847: a light REJECT hides is blocked, and needs no ray to say so. Culled after
+                // the pick, not before it: the pick's chances stay as they were.
+                if (c == vec3(0.0) || rejectHides(lo, h.hitSec, sc.numSectors, sc.emitSec, sc.reject)
+                    || occluded(h.hitP, h.n, wi, dist))
+                    continue;                      // adds nothing
                 vec3  rad = h.albedo * (1.0 / PI) * c; // reflected radiance (Lambert)
                 direct += min(rad, vec3(FIREFLY_MAX)); // firefly clamp, PER CHANNEL: a saturated light desaturates rather than dims
                 // DOOM-0103: the same sample and shadow ray, clamped on its own.

@@ -252,6 +252,25 @@ int main()
     check(has(body(pt, "primaryHitLighting"), "h.hitP + n * (2.0 * rayLift(h.hitP))"),
           "primaryHitLighting lifts the shading point by two ray lifts");
 
+    // DOOM-0847: a wall or floor light that REJECT hides from the hit gets no shadow ray. The test
+    // stands after the pick and the draw of a point on the light, so the random numbers, and with
+    // them the picture, are the ones a blocked ray would leave.
+    const std::string ssf = body(pc, "shadeSurface");
+    const size_t pickAt = ssf.find("neePickStatic("), drawAt = ssf.find("emitterContribUnshadowed(lo,"),
+                 hideAt = ssf.find("if (c == vec3(0.0) || rejectHides(lo, h.hitSec, sc.numSectors, sc.emitSec, sc.reject)\n"
+                                   "                    || occluded(h.hitP, h.n, wi, dist))\n"
+                                   "                    continue;");
+    check(pickAt < drawAt && drawAt < hideAt && hideAt != std::string::npos,
+          "shadeSurface drops a hidden static light after its draw and before its shadow ray");
+    check(has(body(pc, "risSprite"), "if (rejectHides(k, hitSec, numSectors, emitSec, reject))"),
+          "a hidden sprite light never enters the pool");
+    const std::string rh = body(pc, "rejectHides");
+    check(has(rh, "hitSec * numSectors + es") && has(rh, "return (byteval & (1u << (pnum & 7u))) != 0u;"),
+          "REJECT is read viewer row, light column, and a set bit hides");
+    check(has(body(vk, "FinalizeEmitters"), "ss = g.staticEmitSs[(size_t)i];")
+              && has(body(vk, "FinalizeEmitters"), "(uint32_t)g.subSecSector[(size_t)ss]"),
+          "a static light carries the sector its face looks into");
+
     // DOOM-0761 C51: a picked record with no chance gives no light, not area / 0.
     check(has(body(pc, "emitterContribUnshadowed"), "if (!(pdfSel > 0.0)) return vec3(0.0);"),
           "emitterContribUnshadowed returns no light for a zero pdfSel");

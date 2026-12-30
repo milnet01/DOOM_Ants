@@ -1421,8 +1421,8 @@ struct VulkanState
     // DOOM-0119 REJECT-lump light cull. subSecBuf maps subsector -> owning sector
     // (per level); rejectBuf is the WAD REJECT visibility bitmatrix packed as uint
     // words (per level); emitSecBuf is per-emitter sector, host-visible + refilled
-    // each frame alongside emitBuf (static records carry a 0xFFFFFFFF sentinel = no
-    // cull). rejectSectors gates the shader cull (0 = cull off, e.g. before any level).
+    // each frame alongside emitBuf (0xFFFFFFFF = sector unknown, no cull).
+    // rejectSectors gates the shader cull (0 = cull off, e.g. before any level).
     VkBuffer       subSecBuf     = VK_NULL_HANDLE;
     VkDeviceMemory subSecMem     = VK_NULL_HANDLE;
     VkBuffer       rejectBuf     = VK_NULL_HANDLE;
@@ -9234,9 +9234,10 @@ void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float
         (int)g.emitCap, (float*)g.emitMapped);
 
     // DOOM-0119: fill the parallel per-emitter sector buffer in lock-step with the
-    // merge above (same static-then-dynamic order + same cap clamp). Static records
-    // carry the no-cull sentinel (their centroid sits on a linedef -> ambiguous
-    // sector); dynamic sprite records carry their Thing's sector from dynSec.
+    // merge above (same static-then-dynamic order + same cap clamp). A static record
+    // carries the sector its face looks into (DOOM-0847); a middle texture is lit on both
+    // sides, but whatever sees its back sees that sector through the opening. A dynamic
+    // sprite record carries its Thing's sector from dynSec.
     if (g.emitSecMapped)
     {
         uint32_t* es = (uint32_t*)g.emitSecMapped;
@@ -9244,7 +9245,13 @@ void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float
         const int n = (int)g.emitCount;
         for (int i = 0; i < n; i++)
         {
-            if (i < staticN) { es[i] = 0xFFFFFFFFu; continue; }
+            if (i < staticN)
+            {
+                const int32_t ss = g.staticEmitSs[(size_t)i];
+                es[i] = ss >= 0 && (size_t)ss < g.subSecSector.size() ? (uint32_t)g.subSecSector[(size_t)ss]
+                                                                      : 0xFFFFFFFFu;
+                continue;
+            }
             const int di = i - staticN;
             es[i] = (dynSec && di < (int)dynSec->size()) ? (*dynSec)[di] : 0xFFFFFFFFu;
         }
@@ -9775,7 +9782,7 @@ void BuildEmitterList()
 
     // DOOM-0119: parallel per-emitter sector buffer (host-visible, same record cap),
     // refilled by FinalizeEmitters each frame. One uint per emitter record. Created
-    // before the static-only fill below so that fill tags the static set's sentinels.
+    // before the static-only fill below so that fill has it to write.
     // DOOM-0722: plus room for the sprite lights' cell lists (WriteSpriteLists).
     g.emitSecWords = g.emitCap + kSprListWords;
     CreateHostSlots(g.emitSecSlot, (VkDeviceSize)g.emitSecWords * sizeof(uint32_t),
@@ -11979,9 +11986,9 @@ void BuildProbes()
     // DOOM-0119: REJECT-lump light-cull data. subSec maps subsector -> owning sector
     // (same order as the probes/tri_ss above), and reject is the WAD REJECT bitmatrix
     // uploaded as uint words (the shader extracts the byte then the bit). The
-    // megakernel skips an omni sprite light whose sector this hit's sector provably
-    // can't see. A level with no REJECT lump gets an all-zero matrix (DOOM-0370), so
-    // the cull runs and culls nothing.
+    // megakernel skips a light whose sector this hit's sector provably can't see. A level
+    // with no REJECT lump gets an all-zero matrix (DOOM-0370), so the cull runs and culls
+    // nothing.
     int rejectBytes = 0;
     const unsigned char* reject = RB_RejectMatrix(&rejectBytes);
     const int numSec = RB_NumSectors();
