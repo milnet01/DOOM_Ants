@@ -28675,8 +28675,11 @@ controls they expect to rebind.
   Kind: fix.
   Source: DOOM-0803 build, 2026-12-23.
 
-- 📋 [DOOM-0862] **The weapon wheel's hand is cut off.**
+- ✅ [DOOM-0862] **The weapon wheel's hand is cut off.**
   User 2026-12-30, after trying the wheel on a real controller: "Tried and it is great, just the hand is cut off." Likely cause, not yet confirmed on screen: M_WheelSheetRGBA (m_menu.c) uses PUNGA0, the first-person fist, which DOOM draws cut at the wrist because it sits at the bottom of the screen. Look with -devwheel first. Options: another fist frame, or finish the wrist as WW_SheetAddPistol does its own pistol.
+  2026-12-30: done. PUNGA0 was the cause; the wheel now shows PUNGD0,
+  the punch at full reach, which has the whole hand. Checked with
+  -devwheel in Classic and Solid.
   **Layman:** In the weapon wheel, the picture for your fists stops short at the wrist.
   Kind: fix.
   Source: user-play-test-2026-12-30.

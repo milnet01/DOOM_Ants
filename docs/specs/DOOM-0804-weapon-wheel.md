@@ -175,13 +175,14 @@ They are read from the player's own WAD when the presenter starts, all but the p
 
 | Weapon | Lump | Weapon | Lump |
 |---|---|---|---|
-| Fist | `PUNGA0` | Rocket launcher | `LAUNA0` |
+| Fist | `PUNGD0` | Rocket launcher | `LAUNA0` |
 | Chainsaw | `CSAWA0` | Plasma rifle | `PLASA0` |
 | Pistol | none: `ww_pistol` | BFG 9000 | `BFUGA0` |
 | Shotgun | `SHOTA0` | Super shotgun | `SGN2A0` |
 | Chaingun | `MGUNA0` | | |
 
-The fist and pistol have no pickup. The fist's is its first-person picture. The pistol's would show
+The fist and pistol have no pickup. The fist's is the punch at full reach: the
+other first-person frames cut the hand off (DOOM-0862). The pistol's would show
 the hand, so it is our own drawing in the code (weapon_wheel.c). `M_DecodePatchRGBA` (m_menu.c) decodes the rest, and already refuses a missing, damaged or oversized lump. Each picture is
 scaled by nearest pixel, shape kept, into a 320 x 200 cell with a clear border. Nine cells make one
 960 x 600 sheet. The fixed size keeps an odd WAD from making a huge texture, and the enlarging keeps
