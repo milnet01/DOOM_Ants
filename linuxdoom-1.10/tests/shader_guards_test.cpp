@@ -184,6 +184,20 @@ int main()
     check(has(be, "sp.direct  *= tint;") && has(be, "sp.ambient *= tint;"),
           "the bloom extract thresholds the Spectre's darkened value");
 
+    // DOOM-0316: the half-res march uses the same dither and fog dial as the trace.
+    check(scrape_call_pos(body(pt, "shadeFeed"), "marchFog") == std::string::npos,
+          "shadeFeed does not call marchFog");
+    check(!has(body(pt, "marchFog"), "gl_GlobalInvocationID"),
+          "marchFog does not read gl_GlobalInvocationID");
+    const std::string trace = body(vk, "RecordRtTrace");
+    const char* fogPipeline = "g.rtPipeline[kRtFogMode]";
+    check(trace.find(fogPipeline) == trace.rfind(fogPipeline) &&
+          std::regex_search(trace, std::regex(
+              R"(if\s*\(denoise && pc\.misc6\[2\] != 0u\)\s*\{[^{}]*)"
+              R"(vkCmdBindPipeline\(g\.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g\.rtPipeline\[kRtFogMode\]\);)"
+              R"(\s*vkCmdDispatch\([^;]+\);\s*\})")),
+          "RecordRtTrace dispatches the fog pass only in mode 6 with fog enabled");
+
     // DOOM-0671: the fog upsample stops at the last texel written this frame.
     check(!has(sc, "imageSize(fogImg) - ivec2(1)"), "no fog fetch clamps to the image size");
     check(has(body(sc, "fogTexelHi"), "(ivec2(int(pc.misc.y), int(pc.misc.z)) - 1) / 2"),

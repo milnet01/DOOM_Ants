@@ -2,7 +2,7 @@
 //
 // DOOM-0009 path tracer: the camera megakernel.
 //
-// A compute megakernel that casts one primary ray per pixel against the level
+// In modes 1-6, the megakernel casts one primary ray per pixel against the level
 // TLAS via VK_KHR_ray_query. Modes 1-4 are the `~` debug views and write a debug
 // image; mode 5, the headless -rtverify path, sums into accumImg; mode 6, the
 // denoised view play uses, writes the denoiser's (SVGF) G-buffer:
@@ -34,6 +34,7 @@
 //                           host's rel-MSE / white-furnace check (RB_RtVerify).
 //   mode 6  DENOISED      — the play path: writes the SVGF G-buffer the denoiser
 //                           (svgf_*.comp) turns into the displayed image.
+// DOOM-0316: the fog mode marches one ray per 2x2 block from the mode-6 feed.
 //
 #extension GL_EXT_ray_query              : require
 #extension GL_EXT_buffer_reference       : require
@@ -128,9 +129,9 @@ layout(set = 2, binding = 1, rgba16f) uniform writeonly image2D gnorm[2];  // wo
 layout(set = 2, binding = 2, rgba16f) uniform writeonly image2D galbedo;   // surface albedo.rgb
 layout(set = 2, binding = 3, rgba16f) uniform writeonly image2D gillum;    // demodulated noisy illum
 // DOOM-0011 L1: half-res fog target (binding 9 — chosen here, reused by L4/L5/L6).
-// rgb = inscatter (linear radiance), a = transmittance. Megakernel WRITE side; the
-// composite reads the same binding (svgf_composite.comp, set 0) as its READ side.
-layout(set = 2, binding = 9, rgba16f) uniform writeonly image2D fogImg;
+// DOOM-0316: the fog pass resolves this in place before the composite reads
+// inscatter (rgb) and transmittance (a) through its set 0.
+layout(set = 2, binding = 9, rgba16f) uniform image2D fogImg;
 // DOOM-0103 §4.2: the noisy specular light, NOT divided by albedo: a dielectric highlight
 // takes the light's colour, not the surface's.
 layout(set = 2, binding = 10, rgba16f) uniform writeonly image2D gspec;
@@ -350,6 +351,7 @@ layout(push_constant) uniform PC {
 // pixel-identical output (the executed path is unchanged). Default 6 = the
 // denoised Ultra play path. (pc.misc.x is now unused; misc.y/z/w still live.)
 layout(constant_id = 0) const uint mode = 6u;
+const uint kFogMode = 7u;
 
 // One pixel's first PRNG state in one frame. The frame is hashed on its own and then
 // folded through each coordinate, so no pixel's seed in one frame is another pixel's in
@@ -732,8 +734,8 @@ float wisp(vec3 p, vec3 o1, vec3 o2)
     return 1.0 + kWispAmp * n;
 }
 
-// DOOM-0011: view-ray fog march, single scattering, mode 4 (full-res) + mode 6
-// (half-res). ctrlFlags is the hit's MatCtrl.flags word, for the goo profile. It is not the
+// DOOM-0316: single-scattering fog march, inline in mode 4, half-res in mode 6's fog pass.
+// ctrlFlags carries the hit's MatCtrl flags for the goo profile. It is not the
 // per-VERTEX flags word (FLAG_FLAT/FLAG_MASKED/FLAG_EMISSIVE...), which has no liquid bit:
 // testing that for LIQUID_NUKAGE compiles cleanly and never fires (DOOM-0011 L4).
 
@@ -919,12 +921,12 @@ vec3 skyFogInscatter(vec3 dir, float trans)
 }
 
 // Returns (inscatter.rgb, transmittance). Linear radiance. rb_fog>0 checked by the caller.
-vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags)
+vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags, uvec2 px)
 {
     float tMax = min(tHit, kFogMaxDist);
     float invN = 1.0 / float(kFogSteps);
     // Dither the start offset so a fixed step count doesn't band (denoise cleans it, §4.6).
-    float jitter = fract(52.9829189 * fract(dot(gl_GlobalInvocationID.xy, vec2(0.06711056, 0.00583715))));
+    float jitter = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 
     vec3  inscatter = vec3(0.0);
     float trans     = 1.0;
@@ -1081,6 +1083,24 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags)
         if (trans < 0.003) break;                        // thick fog occludes the rest cheaply
     }
     return vec4(inscatter, trans);
+}
+
+// DOOM-0316: pending fog stores ray direction and distance + 2 (negative for nukage).
+// Finished fog has alpha in [0, 1], so abs(alpha) > 1.5 marks pending work.
+vec4 encodeFogRay(vec3 dir, float tHit, uint flags)
+{
+    float distanceTag = min(tHit, kFogMaxDist) + 2.0;
+    return vec4(dir, (flags & LIQUID_NUKAGE) != 0u ? -distanceTag : distanceTag);
+}
+
+void resolveFog(uvec2 block)
+{
+    vec4 pending = imageLoad(fogImg, ivec2(block));
+    if (abs(pending.a) <= 1.5)
+        return;
+    uint flags = pending.a < 0.0 ? LIQUID_NUKAGE : 0u;
+    imageStore(fogImg, ivec2(block),
+               marchFog(pc.camPos.xyz, pending.rgb, abs(pending.a) - 2.0, flags, 2u * block));
 }
 
 // DOOM-0439 — the primary-hit shading that mode 4 (the raw `~` display view) and mode 6 (the
@@ -1478,7 +1498,7 @@ vec3 shadeDisplay(TriangleHit tri, ViewRay ray, uvec2 px, uint imgW)
 
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
     if (pc.misc6.z != 0u) {                  // rb_fog strength; 0 = skip entirely (INV-8)
-        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, h.mc.flags);
+        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, h.mc.flags, px);
         L = L * fog.a + fog.rgb;             // linear radiance, before tonemap (§4.6)
     }
     return toneExposeEncode(L, EXPOSURE_EV);
@@ -1556,14 +1576,10 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
     const vec3 n = tri.n;
     const bool gridPx = ((px.x | px.y) & 1u) == 0u;
 
-    // DOOM-0011 L1: half-res fog march, one sample per 2x2 block, at the grid pixel.
-    // rb_fog-gated (INV-8); when off, store the neutral no-fog value so the composite
-    // fetch is a byte-identical no-op. DOOM-0090: marched before the hit's surface is read,
-    // so none of that is held in registers across the march.
     if (gridPx) {
         vec4 fog = vec4(0.0, 0.0, 0.0, 1.0);
         if (pc.misc6.z != 0u)
-            fog = marchFog(ray.eye, ray.dir, tri.tHit + ray.spectreT, ctrl[hitMaterial(tri)].flags);
+            fog = encodeFogRay(ray.dir, tri.tHit + ray.spectreT, ctrl[hitMaterial(tri)].flags);
         imageStore(fogImg, ivec2(px) / 2, fog);
     }
 
@@ -1682,6 +1698,11 @@ void main()
     const uvec2 px = gl_GlobalInvocationID.xy;
     const uint  imgW = pc.misc.y;
     const uint  imgH = pc.misc.z;
+    if (mode == kFogMode) {
+        if (all(lessThan(px, (uvec2(imgW, imgH) + 1u) / 2u)))
+            resolveFog(px);
+        return;
+    }
     if (px.x >= imgW || px.y >= imgH)
         return;
 

@@ -272,6 +272,7 @@ static bool DeviceHasPresentWait(VkPhysicalDevice d)
 // The ray-traced view's push constants. Vulkan promises only 128 bytes, so a device is
 // asked for this many.
 static constexpr uint32_t kRtPushBytes = 256;
+static constexpr uint32_t kRtFogMode = 7u;
 
 // Can this device run the ray-traced view? The extensions AND their feature bits
 // (accelerationStructure, rayQuery, and bufferDeviceAddress, which the AS build uses
@@ -470,7 +471,7 @@ enum {
     SV_HCOL0, SV_HCOL1, SV_HMOM0, SV_HMOM1, SV_ATROUS0, SV_ATROUS1,
     SV_MOTION,   // build step 6-d: render-res motion vector (rg16f), composite writes it
     SV_FOG,      // DOOM-0011 L1: HALF-res fog target (rgba16f) — binding 9 in both
-                 // pathtrace.comp (write, set 2) and svgf_composite.comp (read, set 0)
+                 // pathtrace.comp (read/write, set 2) and svgf_composite.comp (read, set 0)
     SV_SPEC,     // DOOM-0103: noisy specular light, NOT divided by albedo (binding 10)
     SV_HSPEC0, SV_HSPEC1,   // DOOM-0103: its temporal history, ping-ponged (binding 11)
     SV_SATROUS0, SV_SATROUS1, // DOOM-0565: its own a-trous ping-pong (binding 12)
@@ -1238,9 +1239,9 @@ struct VulkanState
     // DOOM-0129: the megakernel's view-mode is a spec-constant, so each mode gets
     // its own specialised pipeline (the unused debug modes dead-strip out). The
     // module is kept alive to build variants lazily; rtPipeline is indexed by mode
-    // value (1..6, slot 0 unused — mode 0 = RT off, never dispatched).
+    // value (slot 0 unused, slots 1..6 for views and the last slot for fog).
     VkShaderModule        rtModule     = VK_NULL_HANDLE;
-    VkPipeline            rtPipeline[7] = {};
+    VkPipeline            rtPipeline[kRtFogMode + 1] = {};
 
     // INV-6 verify accumulator (DOOM-0009 build step 4d). A fixed-size rgba32f
     // storage image (compute binding 2) the megakernel's mode-5 verify path sums
@@ -3332,15 +3333,12 @@ static void CreateComputePipe(const unsigned char* code, unsigned len, VkPipelin
 // Path-tracer compute pass (DOOM-0009 build step 2c)
 // ---------------------------------------------------------------------------
 
-// DOOM-0129: build (and cache) the megakernel pipeline variant for one view-mode.
+// DOOM-0129: build (and cache) the megakernel pipeline variant for one mode.
 // `mode` is pathtrace.comp's spec-constant 0, so the driver folds the other modes'
 // branches to `if (false)` and dead-strips them — fewer VGPRs, higher RDNA2
-// occupancy, pixel-identical output. Variants are built on first use; mode 6 (the
-// Ultra play path) is pre-built in CreateRtComputePipeline so the first traced
-// frame has no compile hitch. Slot index == mode value (1..6).
-static VkPipeline RtPipelineForMode(uint32_t mode)
+// occupancy, pixel-identical output.
+static VkPipeline BuildRtPipeline(uint32_t mode)
 {
-    if (mode >= 7u) mode = 6u;                 // clamp to the play path defensively
     if (g.rtPipeline[mode] != VK_NULL_HANDLE)
         return g.rtPipeline[mode];
 
@@ -3354,6 +3352,12 @@ static VkPipeline RtPipelineForMode(uint32_t mode)
 
     CreateComputePipe(g.rtModule, g.rtPipeLayout, &si, "rt", &g.rtPipeline[mode]);
     return g.rtPipeline[mode];
+}
+
+static VkPipeline RtPipelineForMode(uint32_t mode)
+{
+    if (mode >= kRtFogMode) mode = 6u;         // clamp to the play path defensively
+    return BuildRtPipeline(mode);
 }
 
 static void CreateHdSetLayout();   // DOOM-0042: the HD set's layout, in the shadow, raster and RT pipeline layouts
@@ -3596,12 +3600,11 @@ void CreateRtComputePipeline()
     VkDescriptorSetLayout setLayouts[4] = { g.rtDsLayout, g.dsLayout, g.svgfDsLayout, g.hdSetLayout };
     CreateComputeLayout(setLayouts, 4, kRtPushBytes, "rt", &g.rtPipeLayout);
 
-    // DOOM-0129: keep the module alive — each view-mode is compiled into its own
-    // specialised pipeline (RtPipelineForMode), built lazily from this module. Pre-
-    // build mode 6 (the default Ultra play path) so the first traced frame has no
-    // pipeline-compile hitch; the diagnostic modes (1-5) build on first toggle.
+    // DOOM-0316: pre-build the play view and its fog pass to avoid a compile hitch
+    // on the first traced frame. Keep the module for the diagnostic modes (1-5).
     g.rtModule = MakeShader(pathtrace_comp_spv, pathtrace_comp_spv_len);
-    RtPipelineForMode(6u);
+    BuildRtPipeline(6u);
+    BuildRtPipeline(kRtFogMode);
 
     CreateVerifyAccumulator();
 }
@@ -13442,6 +13445,12 @@ void RecordRtTrace(uint32_t idx)
     vkCmdPushConstants(g.cmd, g.rtPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT,
                        0, sizeof(pc), &pc);
     vkCmdDispatch(g.cmd, (w + 7) / 8, (h + 7) / 8, 1);
+    if (denoise && pc.misc6[2] != 0u)
+    {
+        SvgfBarrier();
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.rtPipeline[kRtFogMode]);
+        vkCmdDispatch(g.cmd, (w + 15) / 16, (h + 15) / 16, 1);
+    }
     if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TRACE_END);
 
     // Denoiser chain (step 6a/6b): feed (the dispatch above, mode 6) -> temporal
@@ -14259,7 +14268,7 @@ static const ProfPass kRasterPasses[] = {
 };
 static const ProfPass kRtPasses[] = {
     { "sprites",      0, 0, TS_TRACE_START,         TS_SPRITES_END },   // sprite BLAS/TLAS rebuild
-    { "trace",        0, 1, TS_SPRITES_END,         TS_TRACE_END },     // megakernel trace
+    { "trace",        0, 1, TS_SPRITES_END,         TS_TRACE_END },     // DOOM-0316: trace and fog
     { "denoise_post", 0, 2, TS_TRACE_END,           TS_POST_END },      // the six below, summed
     { "temporal",     1, 4, TS_TRACE_END,           TS_TEMPORAL_END },
     { "atrous",       1, 5, TS_TEMPORAL_END,        TS_ATROUS_END },    // every a-trous pass
