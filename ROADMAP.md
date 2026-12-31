@@ -23854,12 +23854,16 @@ defect visible before a player finds it.
   Source: in-session-2026-09-30 (DOOM-0390 closed without a Windows run).
   Lanes: renderer, windows.
 
-- 📋 [DOOM-0863] **Move the CI runner from Ubuntu 24.04 to 26.04.**
+- ✅ [DOOM-0863] **Move the CI runner from Ubuntu 24.04 to 26.04.**
   Ubuntu 26.04 runners left preview on 2026-09-17, and the dependencies
   standard says to use the newest runner GitHub offers. Change both
   runs-on: lines in .github/workflows/build.yml; packaging/ci-local.sh reads
   its container from them. The mingw compiler there is newer, so expect new
   warnings.
+  2026-12-31: done in 53222c9. Both CI jobs passed on GitHub's
+  ubuntu-26.04 runner and in the local gate. The mingw compiler gave no
+  warnings. GCC 15 gives one false alarm in tests/zone_align_test.cpp
+  (-Wstringop-overflow, inside std::string).
   **Layman:** The online build check runs on an older Ubuntu; the newer one is out and our own rule says to use it.
   Kind: chore.
   Source: in-session-2026-12-31 (found in DOOM-0261).
@@ -28751,7 +28755,7 @@ controls they expect to rebind.
   Kind: feature.
   Source: full review 2026-12-17, finding D15 (DOOM-0765).
 
-- 📋 [DOOM-0828] **Netgame chat cannot type every character on a keyboard that is not US English.**
+- ✅ [DOOM-0828] **Netgame chat cannot type every character on a keyboard that is not US English.**
   HU_Responder builds chat text from key symbols and its own shift tables
   (english_shiftxform, french_shiftxform). So on a French keyboard Shift
   cannot type a digit, and some keys give the wrong character. xlatekey
@@ -28766,6 +28770,11 @@ controls they expect to rebind.
   Owed: one try on a non-US layout in a net game.
   2026-12-24: on master. One try on a non-US layout in a net game is
   still owed.
+  2026-12-31: the owed try is done, at 2c0d34f. Two engines in one net
+  game on hidden X displays, the sender's keyboard set to French, then
+  German. Digits with Shift, AltGr characters, punctuation and accented
+  letters (shown plain) all came out as typed, on the sender's and the
+  receiver's screen. Not tried on Windows.
   **Layman:** In a multiplayer game, players with non-English keyboards cannot type some letters and numbers in chat.
   Kind: fix.
   Source: found while settling C178 of batch 42 (DOOM-0796), 2026-12-23.
