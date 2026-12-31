@@ -11288,6 +11288,333 @@ finding's disposition are in docs/private/full-review-2026-11-28/
 
 (local only).
 
+- 🚫 [DOOM-0715] **Free the traced view's full-size images while the rasterised view is shown.**
+  Queued from DOOM-0679 (perf 5, r_vulkan.cpp:3476). SVGF, TAAU and trace
+  images are display-sized and held in raster view. Freeing them saves
+  memory, not frame time, and turns the ~ toggle into a re-allocation
+  hitch: a trade the user should choose.
+  Dropped 2026-12-17, the user's choice: keep the traced images
+  allocated in the rasterised view so the ~ switch stays instant. The
+  RX 6600 has 8 GB and nothing is short of memory today.
+  **Layman:** The ray-traced view keeps about 1.4 GB of video memory even when you play without ray tracing.
+  Kind: optimize.
+  Source: full-review-2026-11-28 (queued from DOOM-0679).
+
+## Full-review fixes (2026-12-17)
+
+- 📋 [DOOM-0805] **Decide whether non-grid pixels in the traced view may skip shadow-ray lighting**
+  pathtrace.comp: with Specular on, the three non-grid pixels of each 2x2 block run full `shadeSurface` NEE (shadow rays) only for their own highlight; the matte result is thrown away. Measured upper bound with NEE skipped on those pixels (scratch build, batch 14): trace 13.60 -> 10.84 ms median, about -2.8 ms (-20%), render scale 50 (2135x1000), E1M1 start, Ultra traced. Both remedies (skip NEE where a pixel has no per-texel tilt and upsample its highlight, or fewer samples off the grid) change the look, and DOOM-0103's spec says every pixel traces NEE for its own highlight because a shared highlight shimmered (DOOM-0597). Needs the user's look call, then a spec amendment, before any build. Patch and captures: Scratchpad/DOOM_Ants/b14/laneA/patches (local only).
+  Planned 2026-12-23 by the user: faster ray tracing is a goal, and
+  ExperiRays is the project built for it. Look for the answer there
+  first. The look call and the DOOM-0103 spec amendment still come
+  before any build here.
+  Waiting-on: user (is a little more shimmer on shiny surfaces worth about a fifth less trace time?,
+  2026-12-23). Recommended: look for an answer in ExperiRays first, then judge captures.
+  2026-12-26, ExperiRays' first answer (EXRAY-0368,
+  results/H3/2026-12-26-still-views/ there): 2 samples for 4 off the grid
+  takes 5% to 9% off its H1 pass, equal in all 40 comparisons; 1 for 4 takes
+  8% to 15% off but flickers more on two of ten views. Not enough to decide
+  yet: the lab's WAD surfaces have roughness 1 and flat normals, so no sharp
+  highlight was tested, and these two settings were not run with the camera
+  turning. Asked ExperiRays for shiny surfaces and a turn. If 2 for 4 holds
+  there, captures here and the user's look call come next.
+  User 2026-12-30: wait for ExperiRays.
+  **Layman:** The ray-traced view could run about a fifth faster by tracing fewer shadow rays for shine on three of every four pixels, but highlights may shimmer more. This is a look decision for you.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C56 (DOOM-0768).
+
+- 💭 [DOOM-0809] **Size the denoiser's images to the render size instead of the display size.**
+  SVGF images are allocated at display size: 174 bytes per pixel, so about 1,443 MB at 3840x2160; render-size images at scale 50 would take about 361 MB, saving about 1 GB of video memory. Conflicts with DOOM-0596: Dynamic render scale relies on the traced passes drawing into a sub-rectangle of full-size images so a scale change needs no reallocation. Needs a design that keeps that, or a decision to reallocate.
+  **Layman:** The ray-traced view could use about 1 GB less graphics memory on a 4K screen, but it clashes with how dynamic render scale works.
+  Kind: perf.
+  Source: full review 2026-12-17, finding C11 (DOOM-0769).
+
+- 🚫 [DOOM-0819] **Batch 21 next door: the first shot of each Mancubus volley flies straight.**
+  Found while closing DOOM-0775. (1) A_FatAttack1 and A_FatAttack2 in p_enemy.c turn actor->angle before the first P_SpawnMissile, but P_SpawnMissile aims from positions, so the first shot of each volley flies straight and the spread is lopsided. id's bug: fix for normal play, keep the 1997 rule in demos (ruling 2026-11-28, refined 2026-12-12). (2) The grab-bag label DOOM-0672 still opens comments in p_spec.c, p_ceilng.c, p_switch.c, bot_play.c, p_enemy.c, p_setup.c, p_floor.c and p_doors.c: cut each to its rule, as P_DivlineSide's was. (3) P_SpawnSectorThinker's comment in p_spec.c ends in history ("was once read as garbage"): cut to the rule.
+  2026-12-21: parts (2) and (3) done in batch 22 (DOOM-0776): no
+  "DOOM-0672:" label is left in the engine's comments, and
+  P_SpawnSectorThinker's comment states its rule. Part (1), the Mancubus
+  volley, is still open.
+  Waiting-on: user (should the Mancubus's second attack be evened out?, 2026-12-23). The first and third
+  attacks fire at 0 and +1 step, and at half a step either side; the second at 0 and -2 steps, where one
+  step is 11.25 degrees. Recommended: leave it. It is how the monster has always fought, players dodge by
+  it, and evening it out makes the monster harder to dodge.
+  User 2026-12-30: leave the Mancubus as it is. Parts (2) and (3)
+  shipped with DOOM-0776.
+  **Layman:** The Mancubus fires its twin fireballs off-centre because of an old id bug.
+  Kind: fix.
+  Source: review.
+
+- 🚫 [DOOM-0827] **Time the bounce-light lookup without its two corner arrays.**
+  giIrradianceAt (shaders/formulas/gi_probe.glsl) keeps each corner's record
+  and weight in rb[8] and rw[8]. Working them out again in the second loop
+  shrinks the compiled code on an RX 6600: the path tracer 62168 to 51552
+  bytes, the bake 31256 to 21144, vertex shaders 27616 to 12632, and some
+  raster pixel shaders drop from 72 to 64 VGPRs (16 waves, not 14). Scratch
+  and spills are zero either way. These are sizes, not times. Measure both
+  views interleaved at the same render scale (rt_profile, solid timing);
+  keep it on any gain, else close with the numbers. The change is
+  docs/private/full-review-2026-12-17/d0827-recompute.py (local only).
+  2026-12-24: on branch b45-0827, with shared helpers instead of copied
+  lines. Job d45shots times it against its parent in both views; merge
+  on any gain.
+  2026-12-24: Timed and refused: the raster scene got 4.6% slower (1.180
+  to 1.234 ms, six runs each) and the traced frame only 1% faster, which
+  is within its noise. Branch b45-0827 is not merged.
+  2026-12-29: closed with the numbers of 2026-12-24: the timed test
+  refused the change, so it will not be built.
+  **Layman:** A small change to the bounced-light code makes the graphics programs smaller; a timed test will show whether it also makes the game faster.
+  Kind: perf.
+  Source: measured while settling C60 of batch 42 (DOOM-0796), 2026-12-23.
+
+- 💭 [DOOM-0852] **Switch between Solid and Ultra without any pause.**
+  With the art already in memory a switch still stops the picture.
+  Measured 2026-12-26 on E1M1, E2M2 and MAP24, to Ultra 210 to 440 ms:
+  mesh 28 to 77, vertex upload 27 to 51, HD art 55 to 220, light probes
+  40 to 300. To Solid 50 to 275 ms, mostly the probes. Removing it
+  means keeping the old level and art drawing while a thread builds the
+  new ones: two copies of both in video memory, and a spec first.
+  Worth it only if the pause is felt; DOOM-0813 shortens the upload.
+  **Layman:** Changing between Solid and Ultra in the middle of a level still pauses the picture for about a third of a second.
+  Kind: perf.
+  Source: split from DOOM-0810, 2026-12-26.
+
+- 💭 [DOOM-0853] **Make the level's copies on the graphics card smaller.**
+  Two copies of the level mesh sit in GPU-visible memory, 72 bytes a
+  vertex, about 43.6 MB each on Ultra E1M1. Two ways to shrink them, each
+  needing a spec, since every shader that reads a hit reads this layout:
+  leave out the fields only the CPU uses (the tags after vsector, 24 of
+  the 72 bytes), or share corners between triangles with an index buffer.
+  The first is simpler and saves a third. Worth it only if video memory
+  runs short.
+  **Layman:** The game could use less of the graphics card's memory on detailed maps.
+  Kind: perf.
+  Source: split from DOOM-0813, 2026-12-26.
+
+## 0.9.0 — What a player meets is correct
+
+Defects a player can actually hit: crashes, hangs, lost saves, wrong pixels,
+wrong sound, and anything a malformed WAD can do to the engine. Shipped items
+stay in their phase sections; this heading holds only work still to come.
+
+- ✅ [DOOM-0458] **Ultra's HD textures have no mip chain, so distant surfaces shimmer.**
+  Split from DOOM-0410. BuildHdSet creates every HD image with
+  mipLevels = 1 and no TRANSFER_SRC usage. The DOOM-0042 spec promises a
+  vkCmdBlitImage down-chain and derives its 1.33x VRAM figure from one.
+  The HD sampler's comment in CreateDescriptors claims a full chain.
+  Decided by the user 2026-09-25: build the mip chain (not: amend the
+  spec to single-mip).
+  Why it is not a loader-only change: pathtrace.comp is a compute
+  shader. It samples hdTex[] at many sites with texture(), whose
+  implicit LOD is undefined outside a fragment stage and happens to
+  read level 0 on this driver. Mips only help once every site picks a
+  level itself, e.g. by ray cones. That touches the loader, the
+  megakernel, de-tile, grime, POM and the denoiser's demodulation, so
+  it gets a spec first (write-spec, as a DOOM-0042 amendment).
+  The same amendment should settle the spec's asset-root wording:
+  DOOM-0410 made the code look beside the executable, but the spec
+  also cites DOOMWADDIR's "." default.
+  Budget: estMB must count the chain (x1.33), and kHdBudgetMB is
+  checked against it.
+  2026-10-30: DOOM-0182 gave the HD maps a mip chain, and Ultra's
+  rasterised view uses it. The traced view still reads the top level,
+  because a trace has no screen derivatives, so this item stays open for
+  that view.
+  2026-11-19, read in the code: this item's claim is stale. HD_TEX in
+  pathtrace.comp samples with textureGrad from a ray-cone footprint
+  (DOOM-0598, DOOM-0600), and every HD image has a full mip chain.
+  What is left: HD_TEX_W (the grime and dirt overlays) still reads
+  level 0; the comment above HD_TEX still says "always reads the top
+  level"; DOOM-0042's spec still says the clamp defaults to 1024 px
+  where kHdMaxEdge is 4096.
+  2026-12-24: branch b44-e-0458 filters the traced view's dirt overlays
+  with distance. Still pictures are unchanged and the timings were too
+  noisy to judge; job d45shots measures the shimmer while moving and
+  times both in turn. Merge only if it helps.
+  2026-12-24: Merged into batch 45. While moving, the picture changes
+  0.1 to 0.4% less at each of three steps; no cost in the trace.
+  2026-12-24: merged to master. The stale comment and the spec's 1024 px
+  clamp were already corrected.
+  **Layman:** Far-away walls in Ultra sparkle and crawl as you move, because the game has no smaller copies of its HD textures to use at a distance.
+  Kind: implement.
+  Source: DOOM-0410 split, review-code 2026-09-01 lane vk-materials.
+  Lanes: renderer, shaders, assets.
+
+- 🚫 [DOOM-0075] **3D sky pans ~4x too fast and tiles 4x too often vs Classic.**
+  Found 2026-06-26 (indie-review, mesh.frag). The sky fragment path maps the ~90deg horizontal FOV (atan(ndcX) over -1..1) to ONE full sky-texture width: col = ang/(PI*0.5)*sz.x. Classic DOOM maps a full 360deg of yaw to one texture repeat (ANGLETOSKYSHIFT: 90deg -> 1/4 texture). So our sky pans 4x faster and tiles 4x as often as the original. Falls under mesh.frag's explicit bring-up-shader constant exemption, hence deferred not silently changed. Fix: col = ang/(2.0*PI)*sz.x (360deg -> one texture width), matching DOOM's viewangletox sky shift. Verify against Classic by turning on the spot in E1M1.
+  **Layman:** In the 3D renderers the sky/mountains scroll about four times too fast as you turn, compared to Classic DOOM.
+  Kind: fix.
+  Source: indie-review-2026-06-26.
+  Investigated 2026-07-01 — the diagnosis is inverted; recommend closing as
+  working-as-intended. Verified against this repo's own Classic renderer:
+  r_sky.h:35 ANGLETOSKYSHIFT=22, sky texture 256 wide (r_sky.h:34),
+  r_plane.c:427 angle=(viewangle+xtoviewangle[x])>>22 then R_GetColumn masks
+  to width. A full circle 2^32 >>22 = 1024 column-steps per 360deg, masked to
+  256 => Classic repeats the sky 4x per 360deg, i.e. 90deg of yaw -> exactly
+  one texture width. That is the well-known DOOM sky (it tiles 4x per turn),
+  NOT one panorama per 360deg. The current shader col=ang/(PI*0.5)*sz.x already
+  reproduces this: 90deg -> one width, 4 repeats per 360deg, and the 90deg FOV
+  (atan over ndcX -1..1 = PI/2) shows exactly one width across the screen — so
+  pan rate AND tiling already match Classic. The proposed col=ang/(2*PI)*sz.x
+  would pan 4x too SLOW and show a single 360deg panorama — a regression, not a
+  fix. No code change made. If confirmed, flip to a closed/considered state.
+  Closed 2026-07-01 as working-as-intended (user-confirmed). The sky already
+  matches Classic — see the 2026-07-01 investigation note above; the proposed
+  ang/(2*PI) change would be a regression. No further action.
+  2026-12-10 (DOOM-0685): mesh.frag's header no longer carries a
+  bring-up constant exemption, so "falls under the exemption" above no
+  longer holds.
+  Dropped 2026-12-10 (weekly considered review): closed as
+  working-as-intended on 2026-07-01, user-confirmed; the status now says
+  so.
+
+- 🚫 [DOOM-0485] **On Windows the 3D views keep drawing at full speed while the game window is minimised.**
+  Measured 2026-10-08 on the Windows test box (GTX 1050, Win10 22H2), Solid, E1M1, -windowed: ShowWindow(SW_MINIMIZE) made the window iconic, yet CPU stayed at 0.71 core for 15 s (0.75 while visible) and the per-second [cpu_profile] line kept printing (40 lines over ~42 s). DOOM-0390's skip in RB_Vulkan_Present runs only when needRecreate is set AND the surface reports no area; on this driver a minimised window neither fails present nor reports a zero extent, so the skip never engages. Candidate fix: also skip while SDL reports SDL_WINDOW_MINIMIZED. Verify with the same harness (C:\doom-ants-test\p0480, launch.ps1 + minimise.ps1): CPU while minimised near zero, profile lines about 26 not 42, game draws after restore.
+  Attempt 1 FAILED (2026-10-08, not committed): an early return in
+  RB_Vulkan_Present when SDL_GetWindowFlags(window) &
+  SDL_WINDOW_MINIMIZED, before the needRecreate check. On the Windows
+  box it changed nothing: 0.74 core while minimised, 42 profile lines,
+  IsIconic true. Unknown why. -noinput is NOT the cause on reading
+  (i_video.c's DOOM-0287 comment says SDL_QUIT and window events still
+  pass). Next: print SDL_GetWindowFlags and log
+  SDL_WINDOWEVENT_MINIMIZED/RESTORED in the event loop on the Windows
+  run, to learn whether SDL ever sees the minimise sent by ShowWindow
+  from another process; also try a minimise by keyboard or click to rule
+  out the harness. Harness: C:\doom-ants-test\p0480 (launch.ps1 runs
+  minimise.ps1 in the desktop session); scratch copies in
+  /home/ants/doom-scratch/p0480.
+  Resolved 2026-10-08: NOT A DEFECT. The harness minimised the wrong
+  window. It took Process.MainWindowHandle in the first second, which
+  is the startup (Classic) window; I_ShutdownGraphicsForVulkan
+  destroys that window and opens a new Vulkan one, so ShowWindow hit
+  a stale handle and SDL never saw a minimise (diagnostic build: no
+  SDL_WINDOWEVENT_MINIMIZED in the log). With the handle re-read after
+  the level load, the UNCHANGED master code passes: 0.01 core while
+  minimised (0.73 drawing), no frames presented while minimised,
+  SDL flags carry SDL_WINDOW_MINIMIZED, full fps after restore.
+  DOOM-0390's SurfaceHasArea skip already works on Windows. Attempt 1
+  was never really tested and is not needed.
+  **Layman:** Minimising the game on Windows does not pause its drawing, so it keeps using most of a CPU core in the background.
+  Kind: fix.
+  Source: in-session-2026-10-08 (DOOM-0480 Windows run).
+  Lanes: renderer, windows.
+
+- ✅ [DOOM-0491] **The gamma setting does nothing in Solid and Ultra.**
+  I_SetPalette applies gammatable[usegamma] to the palette Classic presents.
+  The 3D tiers decode the overlay and the world through the raw PLAYPAL
+  (RB_PlayPal), so the gamma levels change nothing there. Listed in
+  DOOM-0379's review finding; split out because the user's decision for
+  that item covered the flashes and the melt only. Needs a decision on
+  how gamma should apply to a full-colour, tone-mapped image.
+  User 2026-11-02: make gamma work in Solid and Ultra too, as the last
+  step of drawing.
+  2026-11-02, built, ship = the user's look: a last pass (RecordGamma,
+  gamma.frag) over the finished frame, curve fitted to gammatable,
+  largest error 16 of 255 at level 4. Level 0 records no pass. The
+  user's config holds usegamma 1, so their Solid and Ultra get brighter
+  with this build; F11 cycles it. Not run: Windows, levels 1 to 3 on
+  screen.
+  User's look 2026-11-02: good, ship it.
+  **Layman:** The brightness (gamma) option in the menu changes the picture in Classic only; in the two 3D views it has no effect.
+  Kind: fix.
+  Source: in-session-2026-10-08, split from DOOM-0379.
+  Lanes: renderer, backend-seam.
+
+- ✅ [DOOM-0508] **The Spectre is drawn as a solid Pinky in Solid and Ultra, not as the see-through shimmer.**
+  The 3D sprite gather in r_mesh.c reads MF_SPECIAL and MF_MISSILE but
+  never MF_SHADOW, so a Spectre (and any partially invisible thing) is
+  emitted as an ordinary opaque quad. Classic draws MF_SHADOW things
+  with the fuzz column. The 3D views need an equivalent: a refracting
+  or dithered see-through draw, and no full solid shadow.
+  Reference: the user's reference screenshot of a ray-traced mod's
+  Spectre (2026-10-26).
+  2026-10-26, located. sprite_quad() in r_mesh.c builds every sprite
+  Thing's flags (RB_MESH_SPRITE, plus EMISSIVE and PICKUP) and never
+  reads MF_SHADOW, so a Spectre's vertices are identical to a Pinky's.
+  No RB_MESH_ bit exists for "partially invisible", so neither the
+  raster mesh shader nor pathtrace.comp can tell. A second site:
+  RB_BuildBlobs() draws a blob shadow under every MF_SOLID thing,
+  Spectre included. Shape of the fix: a new RB_MESH_ flag set in
+  sprite_quad() from MF_SHADOW; the raster sprite shader and the RT
+  primary hit draw it see-through; RB_BuildBlobs() skips it; and the
+  RT shadow rays decide whether it casts. Confirm by: a test that
+  sprite_quad() on an MF_SHADOW mobj sets the new bit (it cannot today).
+  User decision 2026-10-26 (asked with the reference screenshot):
+  ray-traced view = a dark see-through shimmer that bends (refracts)
+  what is behind it, like the reference's right half; rasterised view =
+  a cheap flickering fuzz like Classic's. Blob shadow skipped
+  (RB_BuildBlobs). Not yet built; no spec written (judge with
+  spec-format.md §1).
+  2026-10-30: built; ship = the user's in-game OK, then changelog + flip. New RB_MESH_SHADOW (0x200) from sprite_quad via sprite_flags.h. Raster: half the texels dropped per tic, the rest near black. Traced: a ray meeting the Spectre is bent and re-traced from there, darkened (kSpectreBend 2.0, kSpectreTint 0.45). No blob, no torch shadow. Traced shadow and light rays already cull sprites (mask 0x02), so nothing was needed there.
+  Nothing was copied: rt_sprite.c only sets a flag from MF_SHADOW, and RTGL's water normals need a normal-map texture DOOM does not have. The waves are the existing rippleNormal(), so no third-party notice is owed.
+  A/B at E1M5 -warpto -1360 104 90, skill 3, Solid traced, against 0f4b9c5: the difference picture shows the Spectre's outline. -rtverify PASS. Not measured: FPS with a Spectre on screen; motion (captures use -freeze).
+  2026-11-02, user's look: traced view good; the rasterised fuzz's
+  shifting black pixels make the Spectre very visible, and it must
+  emulate the traced distortion instead. This replaces the 2026-10-26
+  decision for that view. Built: the world pipeline drops the Spectre,
+  g.spectrePipeline marks its shape in the scene targets' alpha with a
+  wave phase, and composite.frag bends where it reads the scene there
+  (kSpectreBendUV 0.0035, kSpectreTint 0.7), darkened less than the
+  trace's. The weapon draws after the mark, so it never bends. E1M5
+  -1360 104 90, Solid and Ultra raster: no validation messages; Solid
+  raster with no Spectre in view moved 0.02% of pixels against the old
+  build. Not measured: the cost of the second sprite draw, and motion,
+  since captures are stills. Ship = the user's look in play.
+  User 2026-11-02: looked in play, the Spectre is right.
+  **Layman:** The invisible demon is fully visible in the 3D views, which makes it a different, easier enemy than the one the game intends.
+  Kind: fix.
+  Source: user-request-2026-10-26.
+  Evidence: /home/ants/Pictures/Screenshots/Screenshot_20261026_003606.png
+
+- ✅ [DOOM-0607] **A carved Ultra wall can be seen through where the map splits it on a step in its art.**
+  User 2026-11-13, dev-shots/shot-0075: E1M1 2092 -2179 316, Ultra, ray
+  tracing on. Seen in the raster view too.
+  Cause: linedef 394 is split into two segs at x 2176, which is tile u 32
+  of COMPTILE, where relief.csv's band steps from depth 0 to 12.
+  RB_ReliefBuild left an open end's side wall to the neighbouring piece,
+  and no cell of either piece spans the step, so nobody built its face.
+  Fix: an open left end builds the step against the art's depth just
+  short of it; the open right end leaves it to the next piece.
+  wall_relief_test builds a wall in two pieces split on a step and checks
+  the pair is closed and has the unsplit wall's face count; seen failing
+  first. Captures at the shot's spot, traced and raster, and at
+  2150 -2225 300: the gap is gone.
+  Not the cause, tried first and removed: keeping a wall flat near a
+  corner so two recesses cannot cross. That case is unproven; nothing in
+  this shot shows it.
+  **Layman:** In Ultra, a gap in the blue circuit wall of E1M1's computer room let you see the room behind it.
+  Kind: fix.
+  Source: user-report-2026-11-13.
+  Lanes: renderer.
+
+- ✅ [DOOM-0609] **Ultra's ray-traced view leaves speckled trails of wall over the sky at window edges.**
+  User 2026-11-13, dev-shots shot-0076 to shot-0083: E1M1's armour room,
+  Ultra, ray tracing on. Speckles of the wall's art sit over the sky
+  next to each window's edge. The user: only in the ray-traced view;
+  turning ray tracing off clears it.
+  Not investigated. First guess, unverified: the denoiser's history is
+  kept where a moving wall edge uncovers sky.
+  User 2026-11-13, more shots while turning and moving: dev-shots
+  shot-0086 to shot-0093 (E1M1; render_scale 50, upscaler 1, rt_view 6).
+  Seen in shot-0091 and shot-0093: blocks and rows of wall colour over
+  the sky inside each window, coarser than the screen's pixels.
+  Fixed 2026-11-13. Cause: svgf_composite.comp wrote a zero motion
+  vector for sky, and taau.comp reads zero as "did not move", so a sky
+  pixel kept the history at its own screen spot: the wall a window's
+  edge had just uncovered. DOOM-0595's long still-pixel memory then held
+  it. Sky now carries a marker (TAAU_SKY_MOTION) and the upscaler reads
+  it fresh, half blended with clamped history.
+  Seen on E1M1's armour room, Ultra traced, 50 % scale, turning with a
+  held key on a private display: before, wall patches in both windows'
+  sky; after, clean mid-turn and after a full spin. Standing still, same
+  moment after load: walls differ by 0.11 of 255 on average, sky by 1.5.
+  Strafing: seen clean with the fix only; no before capture. Not run:
+  Windows, -rtverify.
+  **Layman:** With ray tracing on, bits of wall hang in the sky beside windows after you move; with it off the picture is clean.
+  Kind: fix.
+  Source: user-report-2026-11-13.
+  Lanes: renderer.
+
 - ✅ [DOOM-0664] **Full review batch 1: the light bake passes two light arguments in the wrong order (DOOM-0642 B3).**
   Review type: Codebase.
   Batch 1 of 43. 1 finding.
@@ -13367,18 +13694,6 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: investigate.
   Source: full-review-2026-11-28 (queued from DOOM-0679).
 
-- 🚫 [DOOM-0715] **Free the traced view's full-size images while the rasterised view is shown.**
-  Queued from DOOM-0679 (perf 5, r_vulkan.cpp:3476). SVGF, TAAU and trace
-  images are display-sized and held in raster view. Freeing them saves
-  memory, not frame time, and turns the ~ toggle into a re-allocation
-  hitch: a trade the user should choose.
-  Dropped 2026-12-17, the user's choice: keep the traced images
-  allocated in the rasterised view so the ~ switch stays instant. The
-  RX 6600 has 8 GB and nothing is short of memory today.
-  **Layman:** The ray-traced view keeps about 1.4 GB of video memory even when you play without ray tracing.
-  Kind: optimize.
-  Source: full-review-2026-11-28 (queued from DOOM-0679).
-
 - ✅ [DOOM-0716] **Fold the gamma exponent into the last full-screen pass.**
   Queued from DOOM-0679 (perf 20, r_vulkan.cpp:11797, related DOOM-0504).
   At gamma > 0 RecordGamma copies the swapchain image and draws one more
@@ -13432,8 +13747,6 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: perf.
   Source: in-session 2026-12-17 (DOOM-0722 review).
   Lanes: renderer, shaders.
-
-## Full-review fixes (2026-12-17)
 
 - ✅ [DOOM-0755] **Full review 2 batch 1: security holes from crafted files and packets.**
   Review type: Codebase.
@@ -14920,27 +15233,6 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Kind: fix.
   Source: full review 2026-12-17, finding C110 (DOOM-0765).
 
-- 📋 [DOOM-0805] **Decide whether non-grid pixels in the traced view may skip shadow-ray lighting**
-  pathtrace.comp: with Specular on, the three non-grid pixels of each 2x2 block run full `shadeSurface` NEE (shadow rays) only for their own highlight; the matte result is thrown away. Measured upper bound with NEE skipped on those pixels (scratch build, batch 14): trace 13.60 -> 10.84 ms median, about -2.8 ms (-20%), render scale 50 (2135x1000), E1M1 start, Ultra traced. Both remedies (skip NEE where a pixel has no per-texel tilt and upsample its highlight, or fewer samples off the grid) change the look, and DOOM-0103's spec says every pixel traces NEE for its own highlight because a shared highlight shimmered (DOOM-0597). Needs the user's look call, then a spec amendment, before any build. Patch and captures: Scratchpad/DOOM_Ants/b14/laneA/patches (local only).
-  Planned 2026-12-23 by the user: faster ray tracing is a goal, and
-  ExperiRays is the project built for it. Look for the answer there
-  first. The look call and the DOOM-0103 spec amendment still come
-  before any build here.
-  Waiting-on: user (is a little more shimmer on shiny surfaces worth about a fifth less trace time?,
-  2026-12-23). Recommended: look for an answer in ExperiRays first, then judge captures.
-  2026-12-26, ExperiRays' first answer (EXRAY-0368,
-  results/H3/2026-12-26-still-views/ there): 2 samples for 4 off the grid
-  takes 5% to 9% off its H1 pass, equal in all 40 comparisons; 1 for 4 takes
-  8% to 15% off but flickers more on two of ten views. Not enough to decide
-  yet: the lab's WAD surfaces have roughness 1 and flat normals, so no sharp
-  highlight was tested, and these two settings were not run with the camera
-  turning. Asked ExperiRays for shiny surfaces and a turn. If 2 for 4 holds
-  there, captures here and the user's look call come next.
-  User 2026-12-30: wait for ExperiRays.
-  **Layman:** The ray-traced view could run about a fifth faster by tracing fewer shadow rays for shine on three of every four pixels, but highlights may shimmer more. This is a look decision for you.
-  Kind: perf.
-  Source: full review 2026-12-17, finding C56 (DOOM-0768).
-
 - ✅ [DOOM-0806] **Spread the cap-path fog-light bake over several frames while a crusher runs.**
   When a mover never settles (a crusher), the cap path re-runs the whole fog-light bake in one call every 4 s: measured 6.5-6.6 ms on MAP24 (Ultra traced, scale 50); the spec figure for E3M6 is 9.5 ms. A bake sliced across frames would hold each frame to about 2-5 ms. DOOM-0011 spec 4.4 (the DOOM-0359 note) says level load and the cap path bake in one call, so this needs a spec amendment before any build.
   Planned 2026-12-23 (user asked for every considered item that could be
@@ -14977,12 +15269,6 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** Frames where a door or lift moves could be about half a millisecond faster in the ray-traced view.
   Kind: perf.
   Source: full review 2026-12-17, finding C7 (DOOM-0769).
-
-- 💭 [DOOM-0809] **Size the denoiser's images to the render size instead of the display size.**
-  SVGF images are allocated at display size: 174 bytes per pixel, so about 1,443 MB at 3840x2160; render-size images at scale 50 would take about 361 MB, saving about 1 GB of video memory. Conflicts with DOOM-0596: Dynamic render scale relies on the traced passes drawing into a sub-rectangle of full-size images so a scale change needs no reallocation. Needs a design that keeps that, or a decision to reallocate.
-  **Layman:** The ray-traced view could use about 1 GB less graphics memory on a 4K screen, but it clashes with how dynamic render scale works.
-  Kind: perf.
-  Source: full review 2026-12-17, finding C11 (DOOM-0769).
 
 - ✅ [DOOM-0810] **Load the HD art in the background on a tier switch and when a level starts.**
   Three stalls the player sees: switching to Ultra mid-level runs the whole HD load in Present (EnsureHdMaterials 60 ms with the pack cached, after a 140 ms mesh rebuild; about 1 s from a cold disk); a tier change with relief art rebuilds the whole level after a device wait (39 ms to Solid, 140 ms to Ultra; skipping the rebuild helps only 5 of 68 maps); and the pack read, LZ4 decode and staging copy run one after another (read-ahead would hide about 10 ms cached, up to about 33 ms cold). Each needs a load thread or a rebuild that keeps the bakes: design work.
@@ -15096,22 +15382,6 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** Four design documents still describe small details of the fog, shadows and glow that the game no longer does that way; a maintainer reading them would be misled.
   Kind: doc-fix.
   Source: found during batch 19 (DOOM-0773) sweep, 2026-12-21.
-
-- 🚫 [DOOM-0819] **Batch 21 next door: the first shot of each Mancubus volley flies straight.**
-  Found while closing DOOM-0775. (1) A_FatAttack1 and A_FatAttack2 in p_enemy.c turn actor->angle before the first P_SpawnMissile, but P_SpawnMissile aims from positions, so the first shot of each volley flies straight and the spread is lopsided. id's bug: fix for normal play, keep the 1997 rule in demos (ruling 2026-11-28, refined 2026-12-12). (2) The grab-bag label DOOM-0672 still opens comments in p_spec.c, p_ceilng.c, p_switch.c, bot_play.c, p_enemy.c, p_setup.c, p_floor.c and p_doors.c: cut each to its rule, as P_DivlineSide's was. (3) P_SpawnSectorThinker's comment in p_spec.c ends in history ("was once read as garbage"): cut to the rule.
-  2026-12-21: parts (2) and (3) done in batch 22 (DOOM-0776): no
-  "DOOM-0672:" label is left in the engine's comments, and
-  P_SpawnSectorThinker's comment states its rule. Part (1), the Mancubus
-  volley, is still open.
-  Waiting-on: user (should the Mancubus's second attack be evened out?, 2026-12-23). The first and third
-  attacks fire at 0 and +1 step, and at half a step either side; the second at 0 and -2 steps, where one
-  step is 11.25 degrees. Recommended: leave it. It is how the monster has always fought, players dodge by
-  it, and evening it out makes the monster harder to dodge.
-  User 2026-12-30: leave the Mancubus as it is. Parts (2) and (3)
-  shipped with DOOM-0776.
-  **Layman:** The Mancubus fires its twin fireballs off-centre because of an old id bug.
-  Kind: fix.
-  Source: review.
 
 - ✅ [DOOM-0820] **Batch 22 next door: large maps refused at load, and four history comments.**
   Found while closing DOOM-0776. (1) P_LoadSegs reads a seg's linedef
@@ -15258,28 +15528,6 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   **Layman:** In The Ultimate DOOM, the help key showed the credits. It now shows the list of controls.
   Kind: fix.
   Source: found beside batches 34 and 38 (DOOM-0788, DOOM-0792), 2026-12-23.
-
-- 🚫 [DOOM-0827] **Time the bounce-light lookup without its two corner arrays.**
-  giIrradianceAt (shaders/formulas/gi_probe.glsl) keeps each corner's record
-  and weight in rb[8] and rw[8]. Working them out again in the second loop
-  shrinks the compiled code on an RX 6600: the path tracer 62168 to 51552
-  bytes, the bake 31256 to 21144, vertex shaders 27616 to 12632, and some
-  raster pixel shaders drop from 72 to 64 VGPRs (16 waves, not 14). Scratch
-  and spills are zero either way. These are sizes, not times. Measure both
-  views interleaved at the same render scale (rt_profile, solid timing);
-  keep it on any gain, else close with the numbers. The change is
-  docs/private/full-review-2026-12-17/d0827-recompute.py (local only).
-  2026-12-24: on branch b45-0827, with shared helpers instead of copied
-  lines. Job d45shots times it against its parent in both views; merge
-  on any gain.
-  2026-12-24: Timed and refused: the raster scene got 4.6% slower (1.180
-  to 1.234 ms, six runs each) and the traced frame only 1% faster, which
-  is within its noise. Branch b45-0827 is not merged.
-  2026-12-29: closed with the numbers of 2026-12-24: the timed test
-  refused the change, so it will not be built.
-  **Layman:** A small change to the bounced-light code makes the graphics programs smaller; a timed test will show whether it also makes the game faster.
-  Kind: perf.
-  Source: measured while settling C60 of batch 42 (DOOM-0796), 2026-12-23.
 
 - ✅ [DOOM-0832] **Keep Ultra's filth and puddles off every liquid, not only green ones.**
   applyGrime (shaders/formulas/hd_surface.glsl) skips only surfaces whose
@@ -15629,325 +15877,6 @@ finding's disposition are in docs/private/full-review-2026-11-28/
   Source: reported by the ExperiRays session, 2026-12-24.
   Priority: 3.
 
-- 💭 [DOOM-0852] **Switch between Solid and Ultra without any pause.**
-  With the art already in memory a switch still stops the picture.
-  Measured 2026-12-26 on E1M1, E2M2 and MAP24, to Ultra 210 to 440 ms:
-  mesh 28 to 77, vertex upload 27 to 51, HD art 55 to 220, light probes
-  40 to 300. To Solid 50 to 275 ms, mostly the probes. Removing it
-  means keeping the old level and art drawing while a thread builds the
-  new ones: two copies of both in video memory, and a spec first.
-  Worth it only if the pause is felt; DOOM-0813 shortens the upload.
-  **Layman:** Changing between Solid and Ultra in the middle of a level still pauses the picture for about a third of a second.
-  Kind: perf.
-  Source: split from DOOM-0810, 2026-12-26.
-
-- 💭 [DOOM-0853] **Make the level's copies on the graphics card smaller.**
-  Two copies of the level mesh sit in GPU-visible memory, 72 bytes a
-  vertex, about 43.6 MB each on Ultra E1M1. Two ways to shrink them, each
-  needing a spec, since every shader that reads a hit reads this layout:
-  leave out the fields only the CPU uses (the tags after vsector, 24 of
-  the 72 bytes), or share corners between triangles with an index buffer.
-  The first is simpler and saves a third. Worth it only if video memory
-  runs short.
-  **Layman:** The game could use less of the graphics card's memory on detailed maps.
-  Kind: perf.
-  Source: split from DOOM-0813, 2026-12-26.
-
-## 0.9.0 — What a player meets is correct
-
-Defects a player can actually hit: crashes, hangs, lost saves, wrong pixels,
-wrong sound, and anything a malformed WAD can do to the engine. Shipped items
-stay in their phase sections; this heading holds only work still to come.
-
-- 📋 [DOOM-0145] **Windows 0.2.0 build: 3D view renders as a small centered box with garbled (uninitialized) borders.**
-  Reported on the shipped 0.2.0 Windows build. Symptoms: (1) fullscreen window, but the actual game view is a small centered rectangle with garbled imagery (fragments of the DOOM II title art + scattered text) filling the surrounding area; (2) the 2D menu + status-bar overlay render cleanly at full width ON TOP of the garbage (confirmed by screenshot of the in-game ESC menu); (3) audio "struggling" (unspecified — crackle vs missing music vs none).
-
-  Leading hypothesis (display): in a 3D mode (Solid/Ultra) the scene is traced into a render-scale sub-rectangle (default render_scale=50%, m_misc.c:255) that TAAU upscales to the display. If TAAU is not upscaling to fill the swapchain on this GPU, the present (which uses full g.extent, r_vulkan.cpp:4947) shows the 50% box + never-cleared swapchain borders = the garbage. Default renderer is RB_CLASSIC (m_misc.c:253), so this only bites if the friend selected Solid/Ultra, OR a config persisted a 3D mode. Alt hypotheses to rule out: a Classic-path SDL present/pitch bug specific to Windows; the DOOM-0050 2D-overlay-over-3D family.
-
-  Disambiguating facts needed (cannot reproduce without the friend's box): render mode selected; GPU + Windows version; whether switching to Classic and/or setting Render Scale 100% clears it; whether -windowed changes it. Likely real fixes once pinned: (a) clear the full swapchain image each frame so uncovered borders are black not garbage; (b) ensure TAAU upscales to full display extent (or blit the render sub-rect scaled to g.extent when TAAU off). Audio is a separate sub-investigation (SDL_OpenAudio 11025 Hz legacy device, i_sound.c:825).
-  **Layman:** On Windows, the game view shows up as a small box in the middle of the screen with garbled junk around it; sound also struggles.
-  Kind: fix.
-  Source: user-report-2026-06-30 (Windows friend; original verbal report + in-game menu screenshot).
-  Confirmed by friend's in-game photo (2026-06-30): the 3D scene renders CORRECTLY but only into a ~50%-size centered sub-rectangle (= render_scale=50%); the status bar draws full-width and correct; the uncovered border region shows stale/uninitialized framebuffer content (leftover menu/skill-select text: NEW GAME, NIGHTMARE!, etc.). So this is NOT a crash or RT-capability failure — the engine works; it's a present/upscale bug. Code: r_vulkan.cpp:4454 gates the render sub-rectangle on taauActive = (rb_rtdebug==6 && rb_upscaler==1 && taauPipeline!=NULL); at render_scale<100 the rendered region is not being scaled to fill g.extent on this GPU, and the borders are never cleared. Immediate user workaround (any one): Options->Renderer-> Render Scale=100%, OR Upscaler=Off, OR Renderer=Classic. Real fix: (a) always blit/scale the rendered region to the full display extent (never present the sub-rect 1:1); (b) clear the swapchain image to black each frame so uncovered areas aren't garbage. Still need: friend's GPU model + audio specifics.
-  GTX 1050 / Win10 test (2026-06-30, screenshots (1)&(2)): in SOLID renderer the view is FULL-SCREEN and clean at 35-59 FPS — no small box, no garbled borders. This isolates the bug: it is NOT Solid mode and NOT a generic Windows present bug. It is specific to a 3D path running at render_scale<100% where the upscale-to-display is not filling the swapchain (i.e. the Ultra/TAAU path: taauActive at r_vulkan.cpp:4454 traces into a 50% sub-rect; if its output is not blitted scaled-to-g.extent, you get the friend's small-box+garbage). Confirms the fix: (a) always scale the rendered sub-region to the full display extent on present; (b) clear the swapchain to black each frame. Practical guidance for the friend NOW: use Solid (works); Ultra needs RT hardware the GTX 1050 lacks anyway (ties to DOOM-0059/DOOM-0026 capability gating). Still want: one Ultra-mode screenshot on the GTX 1050 to confirm whether Ultra runs/garbles/gates-off there.
-  Friend's machine identified (2026-06-30): GTX 2060 (RT-capable, has RT cores) on a 4K laptop. So the small-box repro = Ultra at render_scale 50% on a 4K display = a 1920x1080 render box shown un-upscaled in the centre of a 3840x2160 screen, surrounded by uncleared garbage. Matches the present/upscale theory exactly. This is the one machine that reproduces DOOM-0145 (RX 6600 upscales fine; GTX 1050 has no Ultra). Verification of the fix will need the GTX 2060 box. NOTE: separate from the GTX 1050 "not full screen / border" report, which is the in-game Screen Size (screenblocks) ornamental border + Classic's 4:3 letterbox on a 16:9 display — tracked separately.
-  Progress (2026-09-30): read against today's code, not re-tested. The present
-  path has been rewritten since 0.2.0. With the upscaler inactive the tracer now
-  renders at the display's own size, so there is no sub-rectangle to show. With
-  it active, the upscale pass is dispatched over the whole display image and the
-  blit to the swapchain takes that image, full size. So the two fixes this item
-  asks for are, by reading, already what the code does. What reading cannot
-  show is why the GTX 2060 showed the box in the first place, and the only
-  machine that reproduced it is the friend's. Needs one run of the current
-  release there in Ultra at Render Scale 50% before this can close.
-  Decision (user, 2026-09-30): ask Charl to run the current release in Ultra at
-  Render Scale 50% on the GTX 2060 laptop; the item stays open until he reports.
-  Waiting-on: user (has Charl run v0.8.0 in Ultra at Render Scale 50%?, 2026-12-23). Recommended: ask
-  Charl for one session that covers this and DOOM-0480.
-  User 2026-12-30: Charl has been asked, no answer yet, and needs a new
-  version to test with.
-
-- ✅ [DOOM-0458] **Ultra's HD textures have no mip chain, so distant surfaces shimmer.**
-  Split from DOOM-0410. BuildHdSet creates every HD image with
-  mipLevels = 1 and no TRANSFER_SRC usage. The DOOM-0042 spec promises a
-  vkCmdBlitImage down-chain and derives its 1.33x VRAM figure from one.
-  The HD sampler's comment in CreateDescriptors claims a full chain.
-  Decided by the user 2026-09-25: build the mip chain (not: amend the
-  spec to single-mip).
-  Why it is not a loader-only change: pathtrace.comp is a compute
-  shader. It samples hdTex[] at many sites with texture(), whose
-  implicit LOD is undefined outside a fragment stage and happens to
-  read level 0 on this driver. Mips only help once every site picks a
-  level itself, e.g. by ray cones. That touches the loader, the
-  megakernel, de-tile, grime, POM and the denoiser's demodulation, so
-  it gets a spec first (write-spec, as a DOOM-0042 amendment).
-  The same amendment should settle the spec's asset-root wording:
-  DOOM-0410 made the code look beside the executable, but the spec
-  also cites DOOMWADDIR's "." default.
-  Budget: estMB must count the chain (x1.33), and kHdBudgetMB is
-  checked against it.
-  2026-10-30: DOOM-0182 gave the HD maps a mip chain, and Ultra's
-  rasterised view uses it. The traced view still reads the top level,
-  because a trace has no screen derivatives, so this item stays open for
-  that view.
-  2026-11-19, read in the code: this item's claim is stale. HD_TEX in
-  pathtrace.comp samples with textureGrad from a ray-cone footprint
-  (DOOM-0598, DOOM-0600), and every HD image has a full mip chain.
-  What is left: HD_TEX_W (the grime and dirt overlays) still reads
-  level 0; the comment above HD_TEX still says "always reads the top
-  level"; DOOM-0042's spec still says the clamp defaults to 1024 px
-  where kHdMaxEdge is 4096.
-  2026-12-24: branch b44-e-0458 filters the traced view's dirt overlays
-  with distance. Still pictures are unchanged and the timings were too
-  noisy to judge; job d45shots measures the shimmer while moving and
-  times both in turn. Merge only if it helps.
-  2026-12-24: Merged into batch 45. While moving, the picture changes
-  0.1 to 0.4% less at each of three steps; no cost in the trace.
-  2026-12-24: merged to master. The stale comment and the spec's 1024 px
-  clamp were already corrected.
-  **Layman:** Far-away walls in Ultra sparkle and crawl as you move, because the game has no smaller copies of its HD textures to use at a distance.
-  Kind: implement.
-  Source: DOOM-0410 split, review-code 2026-09-01 lane vk-materials.
-  Lanes: renderer, shaders, assets.
-
-- 🚫 [DOOM-0075] **3D sky pans ~4x too fast and tiles 4x too often vs Classic.**
-  Found 2026-06-26 (indie-review, mesh.frag). The sky fragment path maps the ~90deg horizontal FOV (atan(ndcX) over -1..1) to ONE full sky-texture width: col = ang/(PI*0.5)*sz.x. Classic DOOM maps a full 360deg of yaw to one texture repeat (ANGLETOSKYSHIFT: 90deg -> 1/4 texture). So our sky pans 4x faster and tiles 4x as often as the original. Falls under mesh.frag's explicit bring-up-shader constant exemption, hence deferred not silently changed. Fix: col = ang/(2.0*PI)*sz.x (360deg -> one texture width), matching DOOM's viewangletox sky shift. Verify against Classic by turning on the spot in E1M1.
-  **Layman:** In the 3D renderers the sky/mountains scroll about four times too fast as you turn, compared to Classic DOOM.
-  Kind: fix.
-  Source: indie-review-2026-06-26.
-  Investigated 2026-07-01 — the diagnosis is inverted; recommend closing as
-  working-as-intended. Verified against this repo's own Classic renderer:
-  r_sky.h:35 ANGLETOSKYSHIFT=22, sky texture 256 wide (r_sky.h:34),
-  r_plane.c:427 angle=(viewangle+xtoviewangle[x])>>22 then R_GetColumn masks
-  to width. A full circle 2^32 >>22 = 1024 column-steps per 360deg, masked to
-  256 => Classic repeats the sky 4x per 360deg, i.e. 90deg of yaw -> exactly
-  one texture width. That is the well-known DOOM sky (it tiles 4x per turn),
-  NOT one panorama per 360deg. The current shader col=ang/(PI*0.5)*sz.x already
-  reproduces this: 90deg -> one width, 4 repeats per 360deg, and the 90deg FOV
-  (atan over ndcX -1..1 = PI/2) shows exactly one width across the screen — so
-  pan rate AND tiling already match Classic. The proposed col=ang/(2*PI)*sz.x
-  would pan 4x too SLOW and show a single 360deg panorama — a regression, not a
-  fix. No code change made. If confirmed, flip to a closed/considered state.
-  Closed 2026-07-01 as working-as-intended (user-confirmed). The sky already
-  matches Classic — see the 2026-07-01 investigation note above; the proposed
-  ang/(2*PI) change would be a regression. No further action.
-  2026-12-10 (DOOM-0685): mesh.frag's header no longer carries a
-  bring-up constant exemption, so "falls under the exemption" above no
-  longer holds.
-  Dropped 2026-12-10 (weekly considered review): closed as
-  working-as-intended on 2026-07-01, user-confirmed; the status now says
-  so.
-
-- 📋 [DOOM-0480] **Exercise the minimise fix on Windows, in Solid and in Ultra.**
-  DOOM-0390 added `SurfaceHasArea` so a frame is skipped, not drawn, while the
-  surface reports no area. Linux desktops do not report a zero extent on
-  minimise, so the fix has never run on the case it is for. On the Windows
-  test box or a tester's machine: start a level in Solid, minimise, wait a few
-  seconds, restore; repeat in Ultra with ray tracing on. Pass: the game is
-  still running and draws normally after the restore. Also worth a look: CPU
-  use while minimised (the skipped frames sleep 10 ms each).
-  Solid half run 2026-10-08 on the Windows test box (GTX 1050, Win10
-  22H2), current master, -windowed, via a one-off interactive scheduled
-  task (C:\doom-ants-test\p0480): minimise 15 s, restore: the game
-  stayed alive and drew after restore (325-557 fps lines), clean quit.
-  PASS for the pass condition. But the DOOM-0390 skip never engaged
-  (0.71 core while minimised, profile lines kept coming) -- filed
-  separately. Ultra half NOT run: that box has no hardware ray tracing;
-  it needs Charl's RTX laptop. Two traps: over SSH the session is hidden
-  (no MainWindowHandle), so the run must go through an Interactive-logon
-  scheduled task; and the task's UserId must be the Explorer owner
-  (SPAREPC\ant), not $env:USERDOMAIN (HOME.EARTH), or registration fails
-  with 'No mapping between account names and security IDs'.
-  Correction 2026-10-08: the first Solid run above never minimised the
-  game -- the harness held the destroyed startup window's handle (see
-  DOOM-0485). Re-run with the handle re-read after the level load:
-  Solid PASS for real. Minimised 15 s at 0.01 core (0.73 drawing), no
-  frames presented while minimised, drew at full fps after restore,
-  clean quit, 0 errors. Third trap for this harness: re-read
-  MainWindowHandle after the 3D window opens. Ultra half still needs
-  an RT machine (Charl's).
-  Waiting-on: user (one run on Charl's laptop, 2026-12-23): in Ultra with ray tracing on, minimise for
-  15 seconds and restore. Recommended: the same session as DOOM-0145.
-  User 2026-12-30: waits for the same Charl session as DOOM-0145, on a
-  new version.
-  **Layman:** Minimising the game window on Windows should pause drawing and come back cleanly; that has been fixed by reading the code and not yet tried on a Windows machine.
-  Kind: test.
-  Source: in-session-2026-09-30 (DOOM-0390 closed without a Windows run).
-  Lanes: renderer, windows.
-
-- 🚫 [DOOM-0485] **On Windows the 3D views keep drawing at full speed while the game window is minimised.**
-  Measured 2026-10-08 on the Windows test box (GTX 1050, Win10 22H2), Solid, E1M1, -windowed: ShowWindow(SW_MINIMIZE) made the window iconic, yet CPU stayed at 0.71 core for 15 s (0.75 while visible) and the per-second [cpu_profile] line kept printing (40 lines over ~42 s). DOOM-0390's skip in RB_Vulkan_Present runs only when needRecreate is set AND the surface reports no area; on this driver a minimised window neither fails present nor reports a zero extent, so the skip never engages. Candidate fix: also skip while SDL reports SDL_WINDOW_MINIMIZED. Verify with the same harness (C:\doom-ants-test\p0480, launch.ps1 + minimise.ps1): CPU while minimised near zero, profile lines about 26 not 42, game draws after restore.
-  Attempt 1 FAILED (2026-10-08, not committed): an early return in
-  RB_Vulkan_Present when SDL_GetWindowFlags(window) &
-  SDL_WINDOW_MINIMIZED, before the needRecreate check. On the Windows
-  box it changed nothing: 0.74 core while minimised, 42 profile lines,
-  IsIconic true. Unknown why. -noinput is NOT the cause on reading
-  (i_video.c's DOOM-0287 comment says SDL_QUIT and window events still
-  pass). Next: print SDL_GetWindowFlags and log
-  SDL_WINDOWEVENT_MINIMIZED/RESTORED in the event loop on the Windows
-  run, to learn whether SDL ever sees the minimise sent by ShowWindow
-  from another process; also try a minimise by keyboard or click to rule
-  out the harness. Harness: C:\doom-ants-test\p0480 (launch.ps1 runs
-  minimise.ps1 in the desktop session); scratch copies in
-  /home/ants/doom-scratch/p0480.
-  Resolved 2026-10-08: NOT A DEFECT. The harness minimised the wrong
-  window. It took Process.MainWindowHandle in the first second, which
-  is the startup (Classic) window; I_ShutdownGraphicsForVulkan
-  destroys that window and opens a new Vulkan one, so ShowWindow hit
-  a stale handle and SDL never saw a minimise (diagnostic build: no
-  SDL_WINDOWEVENT_MINIMIZED in the log). With the handle re-read after
-  the level load, the UNCHANGED master code passes: 0.01 core while
-  minimised (0.73 drawing), no frames presented while minimised,
-  SDL flags carry SDL_WINDOW_MINIMIZED, full fps after restore.
-  DOOM-0390's SurfaceHasArea skip already works on Windows. Attempt 1
-  was never really tested and is not needed.
-  **Layman:** Minimising the game on Windows does not pause its drawing, so it keeps using most of a CPU core in the background.
-  Kind: fix.
-  Source: in-session-2026-10-08 (DOOM-0480 Windows run).
-  Lanes: renderer, windows.
-
-- ✅ [DOOM-0491] **The gamma setting does nothing in Solid and Ultra.**
-  I_SetPalette applies gammatable[usegamma] to the palette Classic presents.
-  The 3D tiers decode the overlay and the world through the raw PLAYPAL
-  (RB_PlayPal), so the gamma levels change nothing there. Listed in
-  DOOM-0379's review finding; split out because the user's decision for
-  that item covered the flashes and the melt only. Needs a decision on
-  how gamma should apply to a full-colour, tone-mapped image.
-  User 2026-11-02: make gamma work in Solid and Ultra too, as the last
-  step of drawing.
-  2026-11-02, built, ship = the user's look: a last pass (RecordGamma,
-  gamma.frag) over the finished frame, curve fitted to gammatable,
-  largest error 16 of 255 at level 4. Level 0 records no pass. The
-  user's config holds usegamma 1, so their Solid and Ultra get brighter
-  with this build; F11 cycles it. Not run: Windows, levels 1 to 3 on
-  screen.
-  User's look 2026-11-02: good, ship it.
-  **Layman:** The brightness (gamma) option in the menu changes the picture in Classic only; in the two 3D views it has no effect.
-  Kind: fix.
-  Source: in-session-2026-10-08, split from DOOM-0379.
-  Lanes: renderer, backend-seam.
-
-- ✅ [DOOM-0508] **The Spectre is drawn as a solid Pinky in Solid and Ultra, not as the see-through shimmer.**
-  The 3D sprite gather in r_mesh.c reads MF_SPECIAL and MF_MISSILE but
-  never MF_SHADOW, so a Spectre (and any partially invisible thing) is
-  emitted as an ordinary opaque quad. Classic draws MF_SHADOW things
-  with the fuzz column. The 3D views need an equivalent: a refracting
-  or dithered see-through draw, and no full solid shadow.
-  Reference: the user's reference screenshot of a ray-traced mod's
-  Spectre (2026-10-26).
-  2026-10-26, located. sprite_quad() in r_mesh.c builds every sprite
-  Thing's flags (RB_MESH_SPRITE, plus EMISSIVE and PICKUP) and never
-  reads MF_SHADOW, so a Spectre's vertices are identical to a Pinky's.
-  No RB_MESH_ bit exists for "partially invisible", so neither the
-  raster mesh shader nor pathtrace.comp can tell. A second site:
-  RB_BuildBlobs() draws a blob shadow under every MF_SOLID thing,
-  Spectre included. Shape of the fix: a new RB_MESH_ flag set in
-  sprite_quad() from MF_SHADOW; the raster sprite shader and the RT
-  primary hit draw it see-through; RB_BuildBlobs() skips it; and the
-  RT shadow rays decide whether it casts. Confirm by: a test that
-  sprite_quad() on an MF_SHADOW mobj sets the new bit (it cannot today).
-  User decision 2026-10-26 (asked with the reference screenshot):
-  ray-traced view = a dark see-through shimmer that bends (refracts)
-  what is behind it, like the reference's right half; rasterised view =
-  a cheap flickering fuzz like Classic's. Blob shadow skipped
-  (RB_BuildBlobs). Not yet built; no spec written (judge with
-  spec-format.md §1).
-  2026-10-30: built; ship = the user's in-game OK, then changelog + flip. New RB_MESH_SHADOW (0x200) from sprite_quad via sprite_flags.h. Raster: half the texels dropped per tic, the rest near black. Traced: a ray meeting the Spectre is bent and re-traced from there, darkened (kSpectreBend 2.0, kSpectreTint 0.45). No blob, no torch shadow. Traced shadow and light rays already cull sprites (mask 0x02), so nothing was needed there.
-  Nothing was copied: rt_sprite.c only sets a flag from MF_SHADOW, and RTGL's water normals need a normal-map texture DOOM does not have. The waves are the existing rippleNormal(), so no third-party notice is owed.
-  A/B at E1M5 -warpto -1360 104 90, skill 3, Solid traced, against 0f4b9c5: the difference picture shows the Spectre's outline. -rtverify PASS. Not measured: FPS with a Spectre on screen; motion (captures use -freeze).
-  2026-11-02, user's look: traced view good; the rasterised fuzz's
-  shifting black pixels make the Spectre very visible, and it must
-  emulate the traced distortion instead. This replaces the 2026-10-26
-  decision for that view. Built: the world pipeline drops the Spectre,
-  g.spectrePipeline marks its shape in the scene targets' alpha with a
-  wave phase, and composite.frag bends where it reads the scene there
-  (kSpectreBendUV 0.0035, kSpectreTint 0.7), darkened less than the
-  trace's. The weapon draws after the mark, so it never bends. E1M5
-  -1360 104 90, Solid and Ultra raster: no validation messages; Solid
-  raster with no Spectre in view moved 0.02% of pixels against the old
-  build. Not measured: the cost of the second sprite draw, and motion,
-  since captures are stills. Ship = the user's look in play.
-  User 2026-11-02: looked in play, the Spectre is right.
-  **Layman:** The invisible demon is fully visible in the 3D views, which makes it a different, easier enemy than the one the game intends.
-  Kind: fix.
-  Source: user-request-2026-10-26.
-  Evidence: /home/ants/Pictures/Screenshots/Screenshot_20261026_003606.png
-
-- ✅ [DOOM-0607] **A carved Ultra wall can be seen through where the map splits it on a step in its art.**
-  User 2026-11-13, dev-shots/shot-0075: E1M1 2092 -2179 316, Ultra, ray
-  tracing on. Seen in the raster view too.
-  Cause: linedef 394 is split into two segs at x 2176, which is tile u 32
-  of COMPTILE, where relief.csv's band steps from depth 0 to 12.
-  RB_ReliefBuild left an open end's side wall to the neighbouring piece,
-  and no cell of either piece spans the step, so nobody built its face.
-  Fix: an open left end builds the step against the art's depth just
-  short of it; the open right end leaves it to the next piece.
-  wall_relief_test builds a wall in two pieces split on a step and checks
-  the pair is closed and has the unsplit wall's face count; seen failing
-  first. Captures at the shot's spot, traced and raster, and at
-  2150 -2225 300: the gap is gone.
-  Not the cause, tried first and removed: keeping a wall flat near a
-  corner so two recesses cannot cross. That case is unproven; nothing in
-  this shot shows it.
-  **Layman:** In Ultra, a gap in the blue circuit wall of E1M1's computer room let you see the room behind it.
-  Kind: fix.
-  Source: user-report-2026-11-13.
-  Lanes: renderer.
-
-- ✅ [DOOM-0609] **Ultra's ray-traced view leaves speckled trails of wall over the sky at window edges.**
-  User 2026-11-13, dev-shots shot-0076 to shot-0083: E1M1's armour room,
-  Ultra, ray tracing on. Speckles of the wall's art sit over the sky
-  next to each window's edge. The user: only in the ray-traced view;
-  turning ray tracing off clears it.
-  Not investigated. First guess, unverified: the denoiser's history is
-  kept where a moving wall edge uncovers sky.
-  User 2026-11-13, more shots while turning and moving: dev-shots
-  shot-0086 to shot-0093 (E1M1; render_scale 50, upscaler 1, rt_view 6).
-  Seen in shot-0091 and shot-0093: blocks and rows of wall colour over
-  the sky inside each window, coarser than the screen's pixels.
-  Fixed 2026-11-13. Cause: svgf_composite.comp wrote a zero motion
-  vector for sky, and taau.comp reads zero as "did not move", so a sky
-  pixel kept the history at its own screen spot: the wall a window's
-  edge had just uncovered. DOOM-0595's long still-pixel memory then held
-  it. Sky now carries a marker (TAAU_SKY_MOTION) and the upscaler reads
-  it fresh, half blended with clamped history.
-  Seen on E1M1's armour room, Ultra traced, 50 % scale, turning with a
-  held key on a private display: before, wall patches in both windows'
-  sky; after, clean mid-turn and after a full spin. Standing still, same
-  moment after load: walls differ by 0.11 of 255 on average, sky by 1.5.
-  Strafing: seen clean with the fix only; no before capture. Not run:
-  Windows, -rtverify.
-  **Layman:** With ray tracing on, bits of wall hang in the sky beside windows after you move; with it off the picture is clean.
-  Kind: fix.
-  Source: user-report-2026-11-13.
-  Lanes: renderer.
-
-## 0.10.0 — The codebase can be trusted
-
-Work only a maintainer sees: duplication, dead code, static analysis that covers
-nothing, documents that contradict the code, and the harnesses that make a
-defect visible before a player finds it.
-
 - ✅ [DOOM-0125] **Sweep dangling sub-section citations into DOOM-0009-performance.md (flat-list doc).**
   Per the DOOM-0092 cold-eyes loops. docs/research/DOOM-0009-performance.md uses flat numbered lists under ## 2 / ## 3 (no Sec.2.x/3.x sub-anchors). The DOOM-0009 spec (and the original DOOM-0092 draft) cite broken anchors like 'perf Sec.2.5'/'Sec.2.7'. Sweep all docs citing the perf doc and rewrite to 'Sec.2 item N' / 'Sec.3 idea N'.
   2026-12-11: the remaining § 2.x / § 3.x citations were inside
@@ -16155,19 +16084,6 @@ defect visible before a player finds it.
   Kind: refactor.
   Source: indie-review-2026-07-26 build-ci-packaging.
 
-- 📋 [DOOM-0261] **Decide whether to migrate SDL2 -> SDL3, or record the hold.**
-  SDL3 is the current major and SDL2 is maintenance-only; SDL2_mixer 2.8.2 and the staged Windows deps are all SDL2-series. The dependencies standard requires latest-stable or a logged reason, and today there is neither a migration nor a ledger entry.
-  Waiting-on: user (stay on SDL2 for now, or move to SDL3?, 2026-12-23). Recommended: stay until 1.0.0
-  and record the hold in the dependencies standard, because the move touches
-  window, sound and controller code at once and gives players nothing new. The
-  standard allows an older version only when the newer one breaks something, so
-  this exception needs the user's word.
-  User 2026-12-30: test SDL3, and move to it if there are gains. This
-  replaces the recommendation to wait for 1.0.0.
-  **Layman:** The game uses the previous generation of the SDL library; we should decide whether to move.
-  Kind: chore.
-  Source: indie-review-2026-07-26 build-ci-packaging.
-
 - ✅ [DOOM-0262] **Extract a shared helper for the near-identical text and cursor pipeline builders.**
   r_vulkan.cpp:4994-5078 and 5187-5240 build the same simple pipeline shape twice.
   Placed in DOOM-0692 (full-review batch 29 of 43); do it in that
@@ -16304,7 +16220,7 @@ defect visible before a player finds it.
   Kind: test.
   Source: user-request-2026-07-30.
 
-- 📋 [DOOM-0301] **The game should be able to play itself, so footage can be captured without a human at the keyboard.**
+- ✅ [DOOM-0301] **The game should be able to play itself, so footage can be captured without a human at the keyboard.**
   User, 2026-08-01, with the reason stated plainly, which is what should
   shape the design: "I realise I need to publish videos on YouTube to try
   and get more eyes on my GitHub projects in the hopes of getting
@@ -16377,6 +16293,8 @@ defect visible before a player finds it.
   yes: -botplay fights, collects and explores by itself and records a
   demo, and scripts/play_script.py plays a written script. Both need a
   developer build. Whether anything is left here is with the user.
+  Closed 2026-12-31 (user): -botplay and scripts/play_script.py already
+  cover self-play and scripted recording.
   **Layman:** A mode where DOOM plays itself -- walks the level, fights, finds the exit -- so hours of video can be recorded for YouTube without anyone having to sit and play it.
   Kind: feature.
   Source: user-request-2026-08-01.
@@ -16752,264 +16670,6 @@ defect visible before a player finds it.
   Kind: test.
   Source: in-session-2026-08-03 (DOOM-0011 L4 verification).
 
-- 🚧 [DOOM-0316] **Split part 2 of 3 — fog light sources and the bakes, extracted from the DOOM-0011 spec.**
-  Second of the three-way split the user approved on DOOM-0308: §4.4 light
-  sources and shafts, plus the bakes. Part 1 is DOOM-0310 (density + the
-  fields, shipped); part 3 is resolve + composite (§4.6/§4.6a).
-
-  SCOPE GREW on 2026-08-04 from a user request, and the request turns out
-  to be exactly this part's subject: "dial up the fog around nukage and
-  water a bit more as a default, just to make it that much moodier (horror
-  ambience). That way we can show the nukage pools glowing. Also, wherever
-  there is nukage spilled on the floor, please make that glow as well."
-
-  MEASURED STATE, so the spec starts from the tree and not from recall
-  (headless ladder, E1M1 -warpto 3274 -3353 200, the roofed nukage room,
-  render_scale 100, Ultra RT):
-  - rt_fog 1 (Low, the shipped default) is very close to rt_fog 0 in this
-  room. The fog only reads at 2 and 3.
-  - The fog over a goo pool is NEUTRAL GREY, not green, at every strength.
-  - The pool casts NO light into the air above it.
-
-  ROOT CAUSE of the grey, and it is structural rather than a dial. In
-  marchFog (pathtrace.comp:1277) mediumTint multiplies the SKY term ALONE:
-  Ls = kFogColor * mediumTint * kSkyShaftStrength
-  * (kSkyAmbientFrac * skyLight + (1-kSkyAmbientFrac) * sunLit)
-  and skyLight = mix(kIndoorSkyLight, 1.0, seepT). In a roofed room seepT
-  is near 0, so the sky share is near kIndoorSkyLight and the goo tint is
-  multiplying a nearly-zero number. DOOM-0292 then gates the ambient share
-  on sky exposure as well, which is correct on its own terms and pushes the
-  same term further down. The two changes are not in conflict about what is
-  right; they jointly mean a coloured MEDIUM cannot show indoors, which is
-  where goo rooms are.
-
-  THE DESIGN QUESTION this part has to settle, therefore, is not "what is
-  kGooTint" but WHERE a liquid's colour enters the model. The promising
-  answer, and the one consistent with what is already decided: make liquid
-  surfaces FOG LIGHT SOURCES carrying their own Le, so a pool lights the
-  mist above it the way a torch does. That reuses the existing untinted
-  torch addend (pathtrace.comp:1280) and the user's own 2026-08-03 ruling
-  that an emitter keeps its own colour and reads THROUGH the medium rather
-  than being repainted by it -- so the green would come from the goo, not
-  from a tint applied to sky light that is not there.
-
-  OPEN, for the spec to answer:
-  - Do liquid flats enter the L3 fog-light bake as area emitters, and at
-  what cost? The bake ranks by unoccluded contribution and is capped by
-  kFogLightsPerCell; a large pool is not a point light and the ranking
-  assumes one.
-  - Spilled nukage on the floor is the DOOM-0181 stain/puddle layer, not a
-  liquid flat, so it carries no LIQUID_NUKAGE MatCtrl bit. Does it get
-  one, or its own weaker emitter class? DOOM-0302 already made
-  emisWeight() own the per-texel liquid mask.
-  - kAreaDensity (0.0020) and the shipped rt_fog default (1) are both first
-  guesses. Whether "moodier by default" is a density raise, a default
-  raise, or both is a look call -- take a ladder to it, do not pick.
-  - Does water get the same treatment as nukage? The user named both, and
-  water has no glow of its own.
-
-  Dependencies: DOOM-0310 (part 1) shipped. This part gates DOOM-0011 L5/L6.
-  Runs the rule-14 gate from loop 1 on its own bytes via /write-spec.
-  **Layman:** The part of the fog design document about what lights the fog up — and making the glowing green sludge actually light the mist above it.
-  Kind: doc.
-  Lanes: docs, fog, shaders.
-  Source: in-session-2026-08-04.
-  USER DECISIONS 2026-08-04, closing two of this part's open questions
-  before the spec is drafted:
-  - WATER GETS FOG TREATMENT ONLY, NOT GLOW. So the area-density profile
-  and the emissive-source work are separate mechanisms with separate
-  membership: nukage (and lava) are fog LIGHT SOURCES and also carry an
-  area density; water carries an area density and emits nothing. Do not
-  fold them into one "liquid" profile -- the spec needs a per-liquid
-  table with density and Le as independent columns, or water inherits a
-  glow nobody asked for.
-  - THE NEW DEFAULT FOG STRENGTH IS MEDIUM (rt_fog 2), chosen off the
-  headless ladder: Low is close to Off in the roofed nukage room, Medium
-  reads as atmosphere without obscuring the room, High is heavy for a
-  permanent default. Qualified by the user: "unless we can claw back
-  sufficient performance without affecting visuals" -- i.e. High is not
-  rejected on looks, it is rejected on cost, so this default is worth
-  revisiting if DOOM-0090 / DOOM-0091 free up budget. Record the reason
-  with the constant so a later session does not re-litigate the look.
-  Note the ladder was shot at render_scale 100; confirm Medium still
-  reads at the 50 the game boots on before pinning it.
-  CORRECTION 2026-08-04, before the spec was drafted: LIQUIDS ARE ALREADY
-  FOG LIGHT SOURCES. The earlier framing on this bullet -- "make liquid
-  surfaces fog light sources" -- proposed a mechanism that ships today, and
-  building to it would have re-implemented a working path.
-  The chain, verified in source rather than recalled:
-  `ForceLiquidEmissive` (r_vulkan.cpp) forces kNukageLe {0.05,0.19,0.02}
-  and kLavaLe {0.55,0.19,0.03} onto the NUKAGE1-3 / LAVA1-4 flats by name;
-  its own comment states that a material with Le>0 enters the NEE emitter
-  set via BuildStaticEmitterSet; and `BuildFogLightGrid` clusters
-  `g.staticWgt`, which is that set. So a nukage pool is already a candidate
-  fog light.
-  Measured on E1M1 (Ultra, rt_fog 2, render_scale 50, -noinput -inspect):
-  DOOM-0011 L3 fog lights -- 174 emitter tris -> 107 clustered lights
-  (intensity 0 / 6104 med / 67782), 1085 air / 758 with a candidate /
-  435 lit of 3525 cells, 7792 sight tests (5.0 ms, bake+upload).
-  Note `L.lum` is an AREA-WEIGHTED accumulation, not per-material Le --
-  `L.lum = max(L.r, L.gr, L.b)` at r_vulkan.cpp with only the centroid
-  divided by area -- so reach = sqrt(lum / RB_FOG_LIGHT_CUTOFF) puts a
-  median light at ~390 units, not the ~2 units a per-material reading of Le
-  would give. Do not repeat that arithmetic error; it was made and caught
-  in this session.
-  SO THE REAL QUESTION FOR THE SPEC NARROWS to why a pool that IS a
-  candidate produces no visible glow, and there are three live suspects,
-  none yet discriminated:
-  (a) DOOM-0302 re-tuned kNukageLe DOWN ~51x in linear green (0.35/1.30/
-  0.15 -> 0.05/0.19/0.02) to fix a blown-out surface once emisWeight
-  made the whole flat emit. That fix was right for the SURFACE and
-  its effect on the pool's FOG contribution was never considered --
-  reach and ranking both derive from the same Le. One constant is
-  serving two consumers with opposite needs, which is the shape of
-  the bug and is probably the answer.
-  (b) kFogLightsPerCell = 2. A pool competes for two slots against wall
-  lights ranked by lum*win^2/(d^2+kTorchSoftR2); a large dim pool can
-  lose to a small bright lamp even where the pool is what the player
-  is looking at.
-  (c) kTorchShaftStrength = 0.047 scales the whole emitter side.
-  Discriminate before designing: the bake already prints per-cell candidate
-  counts, and an A/B raising kNukageLe alone answers (a) directly.
-  Extraction seam, measured 2026-08-04 so it is not re-derived: this part's
-  source is docs/specs/DOOM-0011-volumetric-lighting.md **lines 378-1189**
-  (`### 4.4 Light sources & shafts` through the end of the DOOM-0296
-  amendment, stopping before `### 4.5 Area profiles`, which is the
-  umbrella's). That span carries §4.4(a) sky shafts, §4.4(b) torch shafts,
-  the DOOM-0295 half-rate amendment, the DOOM-0289 sun-clearance amendment
-  (the interval derivation, the storage contract, the build, the re-flood,
-  the three bounded approximations) and the DOOM-0296 fog-light re-bake.
-  Follow docs/specs/DOOM-0310-fog-density-fields.md for shape: same eleven
-  sections, invariants RENUMBERED FROM 1 with a §2 mapping table back to the
-  umbrella's ids, and a hand-written `0-split` provenance row opening the
-  cold-eyes log (no reviewer dispatched, so no severity counts). Per §2 of
-  part 1 this part owns umbrella INV-2, INV-3, INV-13, INV-14 and the seep
-  field's `.b`/`.a` channels; part 1 owns `.r`/`.g` and its build, sampler
-  state, world->UV transform, cell-size rule and void ring, which this part
-  inherits unchanged.
-  Format standard: the project has NO docs/standards/spec*.md, so
-  ~/.claude/skills/_shared/spec-format.md governs (verified, not recalled).
-  DISCRIMINATED 2026-08-04, headless A/B on kNukageLe alone. Suspect (a) is
-  confirmed and, more usefully, is confirmed NOT fixable by a dial: the two
-  consumers saturate in the wrong order.
-  Ladder, E1M1 -warpto 3274 -3353 200, Ultra RT, rt_fog 2, render_scale 100,
-  -noinput -inspect -freeze -devshot 90, one binary rebuilt per rung.
-  Mean GREEN (0-255, sRGB frame) in two boxes; control = two runs of the same
-  binary, which moved the pool box by 0.01 and the wall box by 0.25, so
-  everything below is far above the noise floor:
-  Le x    pool surface   %clipped   glow band above pool edge
-  1x       133.01           0.0%       57.67   (shipped default)
-  2x       173.96           0.0%       66.94
-  5x       235.40           0.0%       86.86
-  10x      243.87          94.7%      112.55
-  20x      247.27          94.7%      148.23
-  The pool surface CLIPS between 5x and 10x -- at 10x, 94.7% of the surface
-  box is at G>=250, i.e. the flat white-green slab DOOM-0302 was tuned to
-  remove. The fog glow does not read until ~20x. There is no value of
-  kNukageLe that gives a visible fog glow and a textured surface, so the spec
-  must SPLIT the constant (surface Le vs fog-emitter Le) or give liquid
-  emitters their own fog-side gain. A single re-tune is not an option.
-  The fog response is real and correctly localised, not a global lift.
-  Isolating it against rt_fog 0 at the same Le:
-  glow band just above the pool: fog adds 34.8 at 1x, 104.1 at 20x
-  same wall, well above the pool: fog adds  5.3 at 1x,  10.6 at 20x
-  so the added radiance falls off with height away from the pool, which is
-  the signature of a working local fog light rather than an ambient raise.
-  Suspect (b) kFogLightsPerCell is NOT the limiter, and the bake print says so
-  directly: 174 emitter tris -> 107 clustered lights at EVERY rung, with cells
-  carrying a candidate at 758 / 782 / 782 for 1x / 5x / 20x. The pool is
-  already a candidate everywhere it should be; only its magnitude was short.
-  Worth noting for the ranking discussion: max cluster intensity holds at
-  67782 through 5x and only jumps to 244781 at 20x, so below ~10x the pool is
-  not the brightest emitter in its own room.
-  Suspect (c) kTorchShaftStrength (0.047) survives as the other half of the
-  same story -- it scales the whole emitter side of marchFog, so it is the
-  reason the required Le is ~20x rather than ~2x. Raising it globally would
-  brighten torch shafts too, so the per-liquid fog gain is the narrower knob.
-  Tree restored to the shipped constants and rebuilt; no source change landed.
-  ROOT CAUSE CORRECTED 2026-08-04, by measurement, BEFORE the spec was
-  drafted. The bullet's earlier root cause -- "in a roofed room seepT is near
-  0, so the sky share is near kIndoorSkyLight and the goo tint is multiplying
-  a nearly-zero number" -- is WRONG, and building to it would have chased a
-  magnitude problem that does not exist. kIndoorSkyLight is 0.45
-  (pt_common.glsl), not ~0, and kSkyAmbientFrac is 0.65, so the tinted sky
-  share is ~0.29 of full, not a rounding error.
-  THE REAL CAUSE IS THE KEYING, NOT THE MAGNITUDE. mediumTint and areaMult
-  are selected from the PRIMARY HIT's material (`h.ctrlFlags & LIQUID_NUKAGE`,
-  pathtrace.comp), so a ray that crosses a goo room and lands on a WALL is
-  never tinted and never thickened, however strong the constants.
-  Proof, and it is unambiguous: kGooTint was set to pure red (1,0,0) for one
-  throwaway build and the frame diffed against the shipped build. Exactly
-  4.04% of pixels moved (threshold 20, noise-floor max 18), and their bounding
-  box is the pool's own visible surface -- the two nukage polygons. Walls,
-  ceiling and all the air above the pool: unchanged. Capture retained as
-  dev-shots/MASK-gootint.png.
-  Corroborating hue measurement, fog-on minus fog-off at the shipped Le, mean
-  delta over the glow band just above the pool edge: dRGB (31.7, 34.8, 40.2),
-  G/R = 1.10 -- neutral, as kFogColor (0.55,0.56,0.56) is. At 20x kNukageLe
-  the same band reads dRGB (61.9, 104.1, 59.7), G/R = 1.68. So the ONLY route
-  by which liquid colour currently reaches the air is the untinted EMITTER
-  addend carrying the pool's own Le -- never mediumTint.
-  THIS FALSIFIES A DECLARED RELAXATION IN PART 1. DOOM-0310 §3 tables the
-  goo profile's primary-hit keying as bounded because "every pixel of a
-  profiled room keys the same way, so the error shows only at a doorway edge".
-  Measured in the E1M1 roofed goo room it is 4.04% of the frame that keys as
-  goo -- the error is the other 96%, not a doorway edge. Part 1's §3 table and
-  its INV-9 carve-out both need amending; that is a cross-part finding this
-  part must file rather than absorb.
-  AND IT BLOCKS THE WATER HALF OF THE REQUEST OUTRIGHT. The user's already-
-  recorded decision is that water gets fog density and no glow. Density is
-  areaSigma, which is behind the same primary-hit gate, and water carries no
-  emitter to route around it -- so "dial up the fog around water" is not
-  reachable by any tuning of the shipped mechanism.
-  USER DECISION 2026-08-04, taken on two captures rather than in the abstract
-  (dev-shots/B-20x-fog2.png = pool-as-lamp, dev-shots/H-goo-unkeyed.png = the
-  medium itself green, a deliberately over-applied throwaway probe): BOTH
-  MECHANISMS, with membership per liquid.
-  - A per-cell LIQUID-PROXIMITY FIELD decides "is this air near liquid",
-  keyed on position rather than on the primary hit, and drives BOTH the
-  density raise and the tint. This is what water rides; it is also what
-  makes the tint survive a ray that lands on a wall. The seep field is the
-  precedent to copy -- same grid, same cell, same build pass -- and the
-  channel budget is the first thing the spec must settle, since RGBA16F is
-  already fully spoken for (.r/.g part 1, .b/.a INV-13).
-  - The EMITTER path keeps the glow and stays untinted, per the user's
-  2026-08-03 ruling. It needs the surface/fog Le split the ladder above
-  forces.
-  - Water: density only, no glow, no tint of its own.
-  So the spec owns a per-liquid table with density, tint and Le as
-  INDEPENDENT columns, exactly as the earlier decision note required, plus
-  the field that makes the first two reachable at all.
-  Spec written, and its mist near liquids built on local branch
-  doom-0316-mist, not merged. It waits on the user: the look
-  (dev-shots/look/doom-0316-mist.html) and the cost, 0.55 ms of trace at
-  E1M1's slime yard and 0.2 ms on a dry level against a budget of 0.3
-  and none. The glow half of the request was already built (DOOM-0330,
-  DOOM-0321).
-  User 2026-12-30: make the mist cheaper before it goes in, then show
-  it. Branch doom-0316-mist holds the build; a level with no liquid must
-  cost nothing.
-
-- 📋 [DOOM-0317] **Split part 3 of 3 — fog resolve and composite, extracted from the DOOM-0011 spec.**
-  Third of the three-way split the user approved on DOOM-0308: §4.6 half-res,
-  denoise and composite, plus §4.6a fogging the sky backdrop (aerial
-  perspective). Part 1 is DOOM-0310 (density + fields, shipped); part 2 is
-  light sources + bakes.
-
-  Written after part 2, because the composite consumes whatever the light
-  model produces and part 2 may add a source (liquid emitters are under
-  consideration there). Extracting it first would gate it on a contract that
-  is still moving.
-
-  Carries DOOM-0011 Q32 (the sky backdrop's fog treatment), which is one of
-  the two look calls L4 still owes.
-
-  Runs the rule-14 gate from loop 1 on its own bytes via /write-spec.
-  **Layman:** The last part of the fog design document: how the fog is blended into the finished picture, including the sky behind it.
-  Kind: doc.
-  Source: in-session-2026-08-04.
-  Lanes: docs, fog, shaders.
-
 - ✅ [DOOM-0326] **Bump the staged Vulkan headers to 1.4.357.0.**
   packaging/mingw-deps.sh pins VULKAN_VER=1.4.350.0; Khronos has shipped
   vulkan-sdk-1.4.357.0. Checked at the same time and deliberately NOT
@@ -17106,67 +16766,6 @@ defect visible before a player finds it.
   **Layman:** If the ray-traced self-test is pointed at the wrong renderer it hangs forever instead of saying so.
   Kind: fix.
   Source: in-session-2026-08-13 (DOOM-0331 L3).
-
-- 📋 [DOOM-0352] **Nothing here says how we would know DOOM_Ants works.**
-  Diagnosed 2026-08-14 by `adopt-project`, run from ~/.claude. Two cold
-  readers, five documents each, plus a second pass. No source was read
-  and no test was run -- this is not an audit and says nothing about
-  code quality.
-
-  **Verdict: state 1**, on ~/.claude/workflow.md's five states. That is
-  the discovery state, and it holds however much code exists. This
-  project has 178 shipped roadmap bullets, 1,292 files, and ten items in
-  flight -- a claim of state 5, ten times over.
-
-  What the reading found:
-
-  - **What it is for: YES**, stated and quotable.
-  - **How we would know it works: NO.**
-
-  The second pass found exactly one criterion: *"The Ultra path tracer
-  targets a 60 FPS floor on the reference GPU (an AMD RX 6600)"* -- and
-  the same file calls it *"a target, not a guarantee"*.
-
-  The stated purpose is a game that still **looks and feels like DOOM**
-  at modern fidelity. *"The feel of the original"* is defined in none of
-  the five documents read. Fast is not working when half the purpose is
-  how it looks.
-
-  **What would close this.** One document a stranger could read to learn
-  what would count as this working -- covering feel and fidelity, not
-  only frame rate. Discovery is a conversation, not a writing task, so
-  this is not a doc someone drafts alone.
-
-  Recorded rather than acted on: the diagnosis was produced elsewhere,
-  and what to do about it is this project's call.
-  Two signs folded in 2026-09-21, by the user's decision. Both were roadmap
-  items carrying the project's own headline goals from CLAUDE.md's opening
-  paragraph, and both sat as `considered` -- so the definition of success
-  was recorded as undecided. They are closed as items (DOOM-0010,
-  DOOM-0012) and belong here instead, because each is a measure of done
-  rather than a unit of work.
-
-  - **Dynamic lighting.** Lights move and react -- muzzle flashes,
-    flickering lamps -- lighting the scene live, in BOTH 3D tiers, with ray
-    tracing on or off. Only the shadow quality scales with the RT toggle.
-    The muzzle-flash half of this is shipped; the rest is the light and
-    materials release.
-
-  - **A 60 FPS floor.** The game holds 60 frames per second. Quote the
-    render scale with any figure, per the project's own rule -- a number
-    without its scale is not a measurement. The frame budget release owns
-    the work, and Ultra's ray-traced view is the case still short of it
-    (DOOM-0279).
-
-  Both need a stated measurement method before they can be checked, which
-  is this item's job. Neither is checkable as written: "lights react" names
-  no observation, and a frame-rate floor needs a map, a tier, a render
-  scale and a duration before anyone can pass or fail it.
-  User 2026-12-30: the session drafts one short page, the user approves
-  it.
-  **Layman:** We can say what this project is for, but not what "done and working" looks like -- so nothing can tell us we got there.
-  Kind: doc.
-  Source: adopt-project-run-2026-08-14 (from ~/.claude).
 
 - ✅ [DOOM-0354] **m_misc.c includes dstrings.h without using it.**
   Surfaced by clangd while editing m_misc.c for DOOM-0353: `Included
@@ -17635,44 +17234,6 @@ defect visible before a player finds it.
   Kind: chore.
   Source: review-code and check-code 2026-09-01; verified by listing the tree.
   Lanes: tooling.
-
-- 🚫 [DOOM-0416] **Nobody has checked whether every shipped feature has the spec its own standards require.**
-  Recorded so the gap is visible rather than assumed closed.
-
-  What the 2026-09-01 sweep DID cover on the document side: places where a
-  contract document and the code disagree (DOOM-0395, nine of them, each naming
-  which side the lane judged wrong), and project/tool config files that are absent
-  (DOOM-0415). Both are "a document that exists is wrong" or "a config file is
-  absent".
-
-  What it did NOT cover: whether a feature that shipped has the spec, ADR or
-  standard that spec-format.md section 1 would have required for it. review-code
-  reviews source against the contracts a subsystem is bound by; it cannot see a
-  contract that was never written, because there is nothing to read. The tree holds
-  19 specs and 3 ADRs against ~390 roadmap items, which is not itself evidence of a
-  gap -- spec-format.md section 1's whole point is that most work needs no spec --
-  but it means nobody has asked the question.
-
-  The two skills that answer it are review-ledger (does the record match what git
-  and the tree actually contain?) and verify-delivery (does a feature claimed as
-  shipped actually run?). Neither has been run on this project in this session.
-
-  Two concrete prompts for whoever picks this up, both surfaced by the sweep:
-    - DOOM-0410 records that r_vulkan.cpp ships single-mip HD materials while
-      DOOM-0042 promises a vkCmdBlitImage down-chain and derives its VRAM budget
-      from it. The code comment calls single-mip a v1 decision -- but NO contract
-      records that deferral, so a decision was taken and never written down.
-    - DOOM-0412 records that the shipped sprite design contradicts both DOOM-0008
-      and DOOM-0009, and that DOOM-0009 contradicts itself 200 lines apart. That is
-      the shape of a design that changed without an amendment.
-  Waiting-on: user (is a search for missing design documents wanted?, 2026-12-23). Recommended: no;
-  close it. Most work needs no spec, and the two gaps named here have their own
-  items.
-  User 2026-12-30: no search for missing design documents.
-  **Layman:** The review looked at whether the code is correct and whether the documents that exist are accurate. It did not check the third thing: whether a document that SHOULD exist is missing entirely. That needs a different pass.
-  Kind: investigate.
-  Source: review-code 2026-09-01 -- stated as a coverage gap, not a finding.
-  Lanes: docs.
 
 - ✅ [DOOM-0417] **Three false-positive ledger entries now describe code that no longer exists.**
   DOOM-0364's fixes invalidated three records in .ants_review_falsepos.jsonl.
@@ -18164,54 +17725,6 @@ defect visible before a player finds it.
   Kind: doc-fix.
   Source: close-findings sweep 2026-09-28, DOOM-0441.
   Lanes: docs.
-
-- 🚫 [DOOM-0329] **Decide whether the Windows smoke should boot with -nomusic.**
-  DOOM-0327 gives packaging/windows-smoke.sh the option: a -nomusic boot
-  never registers a MIDI song, so DOOM-0325's Mix_HaltMusic deadlock cannot
-  fire and the full script would reach exit 0 instead of its designed exit
-  3. That turns the full run back into a usable pass/fail gate.
-
-  The reason it was not just done: exit 3 is the only thing currently
-  making DOOM-0325 visible, and a green smoke would quietly retire that
-  signal. If it is taken, keep a music-on run alongside -- either a second
-  invocation or a flag -- so the deadlock still has somewhere to show up,
-  and revert to music-on once DOOM-0325 is settled.
-
-  Needs a call from the user, not a code decision.
-  **Layman:** Choose whether the Windows test run should start the game with music off, so it can finish cleanly.
-  Kind: chore.
-  Source: in-session-2026-08-05 (split out of DOOM-0327).
-  Resolved (2026-08-05): NO -- the user's call. The full windows-smoke.sh
-  run keeps booting with music on and keeps exiting 3. Rationale, in the
-  user's terms: exit 3 is the only thing keeping DOOM-0325 visible, and a
-  green smoke would quietly retire that signal. The cost of leaving it is
-  nil today, because the run CI actually performs is --syntax-only, which
-  exits 0. Revisit only if DOOM-0325 is settled or if the full run is ever
-  promoted into CI.
-  Dropped 2026-12-10 (weekly considered review): its revisit trigger,
-  DOOM-0325, has shipped, so the music-on smoke no longer hangs and
-  -nomusic is not needed.
-
-- 💭 [DOOM-0368] **cppcheck's ~1,400-finding cosmetic tail on the inherited 1997 engine.**
-  What is left after the 2026-09-01 defect pass, all on inherited id code and all
-  cosmetic: unusedStructMember 609, staticFunction 338, variableScope 269,
-  cstyleCast 172, constVariablePointer 121, constParameterPointer 104,
-  constVariable 31.
-
-  Every one was examined as a class on 2026-09-01 and none is a defect. Acting on
-  them would touch nearly every file in the engine, produce a diff no behaviour
-  test can validate, and add regression surface to a renderer that is verified
-  largely by eye. Recorded as considered rather than planned: the decision to take
-  it is a judgement about the value of uniformity against that risk, and the
-  defects it might have hidden have now been separately triaged.
-
-  Of these, `staticFunction` is the only one with any mechanical value — internal
-  linkage lets the compiler optimise harder and catches an accidental export — so
-  if any of the tail is ever taken, take that one alone.
-  **Layman:** The code checker has about 1,400 style opinions about id Software's original 1993 code — things like how casts are written. None of them is a bug. Changing them would touch nearly every file for no behaviour change.
-  Kind: refactor.
-  Source: check-code --tree 2026-09-01, deferred by the user.
-  Lanes: engine.
 
 - ✅ [DOOM-0473] **versioning-overrides.md does not name a save's or the settings file's location as a breaking surface.**
   Found by a field pass for the ~/.claude session (versioning.md § 3 now lists
@@ -19600,22 +19113,6 @@ defect visible before a player finds it.
   Kind: chore.
   Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
 
-- 🚫 [DOOM-0732] **Decide whether to split p_spec.c, and by what seam.**
-  DOOM-0699 row 150 proposes a split; its premise (that the file is hard
-  to navigate) was not checked, and a split moves every note that cites
-  the file. Check the premise first: if a reader cannot find a special's
-  handler from its number, split by the line-trigger kind (walk, use,
-  shoot) and prove it with the per-tic playsim A/B.
-  2026-12-18: tests/tag_lists_test.cpp now includes p_spec.c to test the
-  sector tag chains (DOOM-0757); a split must move that include with the
-  code.
-  Closed 2026-12-23, by reading: the split is not needed. Each line special is a numbered case inside a
-  function named for its trigger (P_CrossSpecialLine, P_ShootSpecialLine here, P_UseSpecialLine in
-  p_switch.c), so a reader finds a handler by searching for its number.
-  **Layman:** Possibly break one large file about map triggers into smaller ones, if that really helps.
-  Kind: chore.
-  Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
-
 - ✅ [DOOM-0733] **Decide which settings -shotverify pins, and keep that list in one place.**
   Its pin block in r_vulkan.cpp lists settings by hand, and each new
   effect setting has leaked into the golden until someone added it
@@ -19899,37 +19396,6 @@ defect visible before a player finds it.
   Source: in-session-2026-12-30.
   Lanes: renderer, shaders.
 
-## 0.11.0 — The frame budget
-
-Performance and pacing, and the benchmark harness that makes a regression
-visible. The 60 FPS floor named in CLAUDE.md is the sign this release is judged
-against.
-
-- 🚫 [DOOM-0058] **Replace the per-material manual sub-allocator with VMA.**
-  DOOM-0009 build step 1 backs all N bindless material images with ONE device allocation, binding each at a manually-aligned offset (r_vulkan.cpp UploadAtlas). That keeps the allocation count at 1 (clear of the driver's per-allocation limit on large WADs) but is a minimal hand-rolled sub-allocator. Swap it for the Vulkan Memory Allocator (VMA) when the AS/buffer allocations of later build steps arrive, so all GPU memory goes through one battle-tested allocator. No behaviour change; robustness + less bespoke code.
-  2026-12-11: skipped in the fix queue pending the user's call;
-  recommended drop. The engine makes a few dozen allocations against a
-  4096 driver limit, the hand-rolled HD sub-allocator works, and the
-  switch touches every GPU resource (about 200 call sites in
-  r_vulkan.cpp) for no visible or measured gain.
-  User, 2026-12-11: dropped on the recommendation in the 2026-12-11 note
-  above (no visible or measured gain for a rewrite of every GPU
-  resource).
-  **Layman:** Tidy up how the game reserves video memory for textures so it scales to big mods.
-  Kind: refactor.
-  Source: in-session-2026-06-25 DOOM-0009 build step 1 increment 2.
-
-- 📋 [DOOM-0088] **FSR 3 frame generation (interpolated frames), gated behind DOOM-0048.**
-  Deferred out of DOOM-0009 by the 2026-06-28 §4.4 decision. FSR 3 frame
-  generation is invasive (proxy swapchain, HUD/UI composition handling, frame
-  pacing) and has no clean seam while the engine is present-locked to the 35 Hz
-  tic. HARD-GATED behind DOOM-0048 (decouple render rate). The RX 6600 (RDNA2)
-  supports it (vendor-agnostic, shader-based). Distinct from the upscaler axis
-  (TAAU / FSR 2 / FSR 3.1) which ships in DOOM-0009 step 6.
-  **Layman:** An optional mode that inserts AI-guessed in-between frames to make motion look smoother — kept separate from the sharpness upscaler, and only after the engine can render faster than the 35-times-a-second game clock.
-  Kind: feature.
-  Source: in-session-2026-06-28 (DOOM-0009 §4.4 upscaler decision).
-
 - ✅ [DOOM-0090] **Profile and reduce the path-tracer megakernel's occupancy / VGPR pressure on the RX 6600.**
   From the 2026-06-28 verified research (docs/research/DOOM-0009-rt-denoiser-upscaler-bestpractices.md §1a). RDNA2 caps at 16 wavefronts/SIMD with only ~1024 VGPRs, so the megakernel's single hottest register hot-spot throttles the whole kernel — the occupancy penalty is STRONGER on the RX 6600 than the RDNA3 examples in the literature. Actions: profile occupancy with Radeon GPU Profiler; ensure exactly one live rayQueryEXT in scope (AMD guidance); demote rarely-used hot paths out of the megakernel's max-VGPR footprint; keep the kernel BOUNDED (the megakernel-vs-wavefront refutation in the research was scene-specific — the megakernel choice is validated for DOOM's low-divergence matte art, but an unbounded one is the risk). Feeds DOOM-0009 step-7 perf pass. Cited: AMD GPUOpen RDNA performance guide + occupancy-explained; Laine et al. 2013.
   **Layman:** Make the ray-tracing GPU program use fewer registers so more of it runs at once — the single biggest speed lever on this card.
@@ -19994,111 +19460,6 @@ against.
   cross-queue ownership transfers. BLAS compaction (the first half)
   shipped 2026-06-29.
 
-- 🚫 [DOOM-0107] **Sprites: unit-quad BLAS + per-instance transforms instead of a per-frame triangle-soup rebuild.**
-  DOOM-0100 shipped world sprites as a triangle-soup BLAS rebuilt every frame (simplest reuse of RB_BuildSprites). The DOOM-0008/0009 spec's design is one unit-quad BLAS reused via per-instance billboard transforms (TLAS instance update, no per-frame BLAS build) — cheaper. Switch to it if the per-frame sprite-BLAS build measures costly in the perf pass. Same on-screen result.
-  2026-12-11: dropped on its own condition (switch only if the per-frame
-  sprite-BLAS build measures costly). Measured (Scratchpad d0090:
-  crowd.py adds 2000 imps to DOOM II MAP01; prof.sh, Ultra traced): the
-  whole AS-update bucket goes 0.26 -> 0.40 ms and the frame 206 -> 192
-  fps. Per-instance transforms would also put 2000 instances in the
-  TLAS, so the saving is not even certain.
-  **Layman:** A faster way to feed the on-screen monsters/items to the ray tracer each frame.
-  Kind: perf.
-  Source: in-session-2026-06-29.
-
-- 📋 [DOOM-0109] **Per-object motion vectors for moving sprites (reduce denoiser ghosting).**
-  The SVGF/TAAU motion vectors (svgf_composite) are camera-only, so a moving sprite (walking monster, flying projectile) reprojects to the wrong history texel and can ghost/smear. Derive per-sprite motion from the mobj's previous-tic position and write it into the motion buffer for sprite pixels. Pairs with DOOM-0100/0102.
-  **Layman:** Stop fast-moving monsters from smearing slightly in the denoised ray-traced view.
-  Kind: enhancement.
-  Source: in-session-2026-06-29.
-
-- 📋 [DOOM-0121] **Event-driven lazy per-sector irradiance re-bake on door/lift moves.**
-  Per docs/research/DOOM-0092-restir-cost-benefit.md §2. Keep the static sector-keyed irradiance bake; on a door/lift visibility change, mark the <=2 affected sectors dirty and re-fill only their cache entries (trigger = the existing sector-move thinker). Avoids a continuously-traced dynamic DDGI field (costs every frame + thin-wall leaks). Storage granularity (per-vertex vs SH-L1 probe) stays the DOOM-0009 spec Sec.9 open item.
-  **Layman:** When a door or lift opens, only the couple of rooms it affects get their baked lighting refreshed -- cheaper than constantly recomputing the whole level's bounce light.
-  Kind: implement.
-  Source: research-2026-06-29 DOOM-0092 Q2.
-
-- 🚧 [DOOM-0170] **Raster "performance mode" — modern lighting/shadows/reflections when ray tracing is OFF (both Solid and Ultra).**
-  User model (PS5 quality/performance modes): RT-on = quality mode (path tracer, unchanged); RT-off (rb_rtdebug==0) = performance mode — the SAME lighting ideas done the cheap raster way, and it must beat Classic. Tier stays "which art" (Solid=classic, Ultra=HD); RT on/off is the quality/performance toggle INSIDE each tier. Mutual-exclusion holds (RT-off never runs the tracer; RT-on never runs this stack).
-  Spec written: docs/specs/DOOM-0170-raster-performance-mode.md. /cold-eyes 4-loop polish-converged 2026-07-09 (0 CRITICAL/HIGH; also added a reciprocal supersession pointer to DOOM-0009 §2). Implementation-ready, layered build: L1 lighting (point lights + baked-probe bounce) first, then L2 shadows (SSAO + key-light shadow map + blob), then L3 scoped SSR — each rebuilt + play-tested on the RX 6600 before the next.
-  Progress (2026-07-09): L1 lighting landed. L1a baked-probe indirect bounce (mesh.frag reads probes via gl_PrimitiveID→triSs→subsector, buffer_reference-via-push; geometryShader feature enabled) shipped f748452. L1b dynamic point lights this commit: per-subsector nearest-N (N=16) cull from the NEE emitter list runs on the CPU each raster frame (BuildRasterPointLights, reusing probe centroids + DOOM-0119 REJECT matrix), uploaded to a host-visible SSBO mesh.frag loops per fragment (Le · 1/(1+(d/RADIUS)²) · N·L, no cast shadows). Also wired BuildDynamicEmitters into the raster frame branch so emissive sprites (torches/lamps/barrels) reach the emitter list in Solid (they only ran on traced frames before). Push block now 124 B (probes+triSs+lights addrs + probeCount). Spec §4.1/§6 reconciled to shipped reality (Le-as-intensity; raw luminance·area weight is unrecoverable post-merge). Build + make test green. NEXT: user play-test on RX 6600 (torch pools light? FPS ≥ 60? tune RADIUS/STRENGTH), then L2 shadows.
-  L1 SIGNED OFF (2026-07-09, user play-test accepted). Final L1 tuning after 3 rounds: point lights blew to white (raw NEE Le is radiometric — sprite maxLe 17.43 = ~1.45×12 boost; big surfaces enter as many triangles summed 16-wide), fixed by using Le as COLOUR only (normalize by max channel) + Reinhard roll-off ceiling. Then too subtle → split into two dials: POINT_LIGHT_GAIN (3.0, single-light pop) + POINT_LIGHT_STRENGTH (0.7, cluster ceiling). User's own insight: dim the flat sector light so additive lights have headroom → BASE_SECTOR_DIM (0.75, §9 Q1 rebalance). Final look: atmospheric, lit, no white-out, ~60fps@4K. Values remain tunable (§9 Q1) once L2/L3 land. Commits 175dfba (impl) + d9ff5b8 (bound) + fe0d5bd (dials+dim). NEXT: L2 shadows.
-  L2a step 1 SHIPPED + self-verified (55f7e52): off-screen scene target (scenePass) + composite pass. World now renders to g.sceneImage → composite fullscreen samples to swapchain → HUD on top. 8-bit passthrough (identical look), zero validation errors, 61fps@4K. NEW SELF-TEST CAPABILITY (user-suggested): build → launch E1M1 windowed in Solid (renderer=2 in ~/.doomrc) via `linuxxdoom -iwad wads/doom.wad -warp 1 1 -windowed` → spectacle screenshot → read image + grep /tmp/doomlaunch.log for [validation] errors. Removes the blind-refactor risk (caught + fixed a renderpass dependencyCount-compatibility bug in one cycle). TWO PERF LEVERS UNLOCKED by the off-screen target (both serve the buttery-smooth goal): (1) raster currently renders at FULL 4K — render_scale (config=50) only ever affected the RT path (RecordRtTrace), never raster; now I can size g.sceneImage to render_scale and upscale in the composite = ~4× raster perf at 50%. (2) render only the view area above the HUD (~16% fewer px, user idea). NEXT: L2a step 2 (size scene to render_scale + HDR float + tonemap via existing pbr_neutral_tonemap.glsl), then L2b SSAO / L2c flashlight shadow map / L2d blob, each self-verified before handing over.
-  L2a step 2 SHIPPED (26e4b0c, self-verified E1M1: 0 validation errors, 78 FPS @ 50% scale). (1) Raster now honours render_scale: world draws into the [0,uvScale] corner of the full-size scene target (scaled viewport, clamp 25..100), composite upscales it via a vec2 push-constant + a dedicated linear+clamp sampler; read per-frame like the tracer (menu takes effect, no swapchain rebuild); 100% = uvScale(1,1) = byte-identical. Whole-target clear avoids a linear edge-tap seam. (2) Present mode prefers MAILBOX (fall back FIFO): FPS no longer blocked at vsync — runs flat-out, lowest latency, tear-free (60 FPS is a FLOOR not a ceiling per user; 78 observed). FINDING: 4K->1080p only moved 61->78 FPS, so Solid is CPU-bound (per-frame emitter merge + light cull + sprite rebuild from L1b), NOT pixel-bound — dirty-flagging that CPU work is the real throughput lever (L1b sprites rarely change). NEXT: L2a step 3 HDR float scene target + tonemap (pbr_neutral_tonemap.glsl) → L2b SSAO → L2c flashlight shadow map → L2d blob. Also logged DOOM-0172 (Solid-tier art upscaling, user idea, orthogonal).
-  Progress (2026-07-10): L2a step 3 shipped (4e168d1) — HDR float scene canvas (R16G16B16A16_SFLOAT) + PBR-Neutral tone-map in composite.frag, so raster highlights (muzzle flash, explosions, stacked lights) roll off softly instead of clipping to white. Same tone operator as the RT denoiser (svgf_composite) → Solid/Ultra tone-matched; identity below the 0.76 knee so the DOOM palette/midtones are untouched (no dimming). World/sky/wire pipelines now build against the float scenePass; added rtWeaponPipeline (8-bit twin) for the RT weapon overlay. Self-test E1M1 Solid: 0 validation errors, not dimmed, 75/62 FPS (avg/low above 60 floor). Un-play-tested by user: soft-highlight look on live muzzle flash/explosions + confirm Ultra weapon overlay still draws. NEXT: L2b shadows (SSAO contact shadows → flashlight/key-light shadow map → blob shadows).
-  Progress (2026-07-12): L2c — flashlight cast-shadow map SHIPPED (commit e1516e0, pushed). Spec §4.4 key-light shadow map, first of the L2 shadows layer. Each torch-on frame renders the world (walls/flats + monster/item billboards; psprite+sky clipped out in shadow.vert) depth-only from the flashlight viewpoint into a fixed 2048² D32 map (new shadow.vert/frag), then mesh.frag does a 3×3 PCF compare gating ONLY the additive flashlight term (base sector light untouched). Torch off = pass skipped (zero cost), parked depth image keeps the set-1 descriptor valid. lightVP reaches mesh.frag via a new set-1 descriptor (shadow sampler + UBO) since the push block is at the 124 B floor; single-frame-in-flight so the UBO is one persistently-mapped buffer. Shadow map is window/render-scale independent (built once in CreateShadowResources; needed CreateCommandsAndSync moved ahead of it so BeginOneTime has a command pool). Ultra RT unaffected (tracer does its own shadows; weapon overlay binds the parked set). Self-verified: make + make test green, E1M1 Solid 0 validation errors torch on & off, scene renders. Shadow bias/look + billboard-caster quality pending user play-test (drive into a dark area, aim torch at a pillar/monster). NEXT in shadows layer: L2d blob shadows (simple grounding oval), then L2b SSAO (needs the DIRECT/INDIRECT MRT split per §4.3, biggest of the three; also lays the G-buffer for L3 SSR).
-  L2d blob shadows SHIPPED (5a79f98, pushed, self-verified E1M1 Solid: 0 validation errors, make test green). §4.5: RB_BuildBlobs emits one horizontal quad per solid/pickup Thing at floorz (skips player body, MF_MISSILE, non-solid corpses); blob.vert/blob.frag draw a soft radial dark oval faded by sector light; dedicated alpha-blend pipeline (SRC_ALPHA/1-SRC_ALPHA, depth-test on/write off) draws from g.spriteVbuf after the world, before the billboards. Single HDR target for now; moves to DIRECT when L2b adds the MRT split. Cyan debug pass confirmed correct centring/size/on-floor, sprite on top, no z-fight. Un-play-tested: strength/size feel (BLOB_STRENGTH 0.55, radius 1.35x, tunable). NEXT: L2b SSAO (contact shadows) — needs the DIRECT/INDIRECT MRT split (§4.3) + sampleable depth = biggest of the three, lays the G-buffer for L3 SSR.
-  Progress (2026-07-12): L2b SSAO shipped in two steps. L2b-1 (f70d1e8) split the raster scene into two HDR targets — AMBIENT (sector light + baked bounce) and DIRECT (flashlight + point lights + sprite/sky colour) — a visible no-op that lays the MRT groundwork. L2b-2 (e2d6ffa) added the half-res SSAO pass: mesh.frag packs forward-distance linear depth into DIRECT.a (raster camera is yaw-only, so it equals clip.w), ssao.frag reconstructs view positions from it with just the fixed 90° FOV + aspect (no depth buffer / matrix / NORMAL target — normals from screen-space derivatives), 16-tap hemisphere + IGN rotation, composite blurs and applies DIRECT + AO×AMBIENT. New rb_ssao gate (persisted "ssao", default on). Deviations from spec text (fold into §3/§4.3 at L2 wrap-up): AO darkens AMBIENT = sector+bounce not bounce-alone (bounce too faint to show); normals from depth not a NORMAL target (deferred to L3 which needs the shine bit); blob darkens ambient-only via per-output alpha (independentBlend off). Self-test: 0 validation, make+test green, cranked-intensity capture confirmed occlusion in ceiling recesses / pillar-floor junctions / corners, not on flat lit surfaces or sprites. Tuning dials kSsao* (radius 64, intensity 1.6, power 1.5, bias 1.5) — play-test. NEXT: L3 scoped SSR (wet-floor reflections). Un-play-tested: L2b look/strength on live monsters; RT weapon overlay visual on Ultra (uses the new SINGLE_TARGET mesh.frag variant; reasoned INV-4-preserving).
-  Progress (2026-07-12, play-test fix ec9a2ab): user play-tested L2b on RX 6600 — floor-to-wall AO and blob shadows under enemies were invisible (though the raw-AO debug view confirmed the occlusion WAS being computed on the floor). Root cause: both darkened only AMBIENT, but DOOM's emitter-heavy floors get a large DIRECT share (L1b point lights) left untouched, so total floor brightness barely moved. Fix: composite now applies AO to DIRECT too, weighted (AO_DIRECT_WEIGHT=0.6): final = direct*mix(1,ao,0.6) + ambient*ao — contact shadows read on lit floors while flashlight/lamp beams + weapon/sprites stay bright. Blobs now darken BOTH targets (opaque grounding shadow blocks all light). Self-verified E1M1: clear grounding at pillar bases / wall-floor junctions / ceiling recesses. Deliberate deviation from §4.3 ("AO never touches DIRECT") — ambient-only is invisible on DOOM content; fold into §4.3 at L2 wrap-up. Flashlight cast-shadow (L2c): user couldn't confirm (room too bright) — additive flashlight adds little in a lit room so its shadow is invisible; needs a DARK room with the torch ON aimed at a pillar/monster to verify.
-  Progress (2026-07-14): L2b SSAO play-test tune (ff757af) — sprites (monsters/items) now excluded from SSAO by negating their packed depth in mesh.frag (ssao.frag skips negative samples as both receiver and occluder), killing the black halo around monsters; RADIUS 64->40, BIAS 1.5->2.0, INTENSITY 1.6->1.3, composite AO_DIRECT_WEIGHT 0.6->0.5 to fix corner-streaks + over-dark floors. User confirmed floor AO + blob shadows now read; flashlight cast-shadow (L2c) STILL not visible to user across 2 play-tests — separate investigation pending (is the shadow pass producing a visible term at all?). Also bfe2ffe: gated the RT on-screen mode/PROFILER label overlay on rb_rtdebug_menu so "DENOISED"/"PROFILER" text no longer shows in normal Ultra play (only in the Debug Views diagnostic cycle). PERF (INV-2 breach): user reports mid-50s FPS (avg/low ~50/45) at 50% render scale — below the 60 floor. Math check: the 2x HDR MRT buffers are only ~1.8 GB/s on a 224 GB/s card, so NOT bandwidth-bound; cost is ALU (mesh.frag per-fragment GI+16-light loop, SSAO taps, and the 2048^2 flashlight shadow full-scene depth re-render when torch on). NEXT: add per-pass raster GPU timing (extend the `\` rb_profile which only covers RT passes today) to cut the proven hotspot, rather than guess. Candidate safe trims: SSAO 16->8 taps, flashlight shadow 2048->1024.
-  Progress (2026-07-14b): flashlight cast-shadow ROOT CAUSE found + fixed (dfdb0d7). It was co-located with the camera (leye=eye, lfwd=view dir) — geometrically the one setup that casts NO visible shadow (every shadow hides directly behind its caster). Fix: offset the torch up+right (view-space, 28/22 units, Doom 3-style) in BOTH the shadow-map viewpoint AND the mesh.frag cone (matched constants) so parallax swings shadows into view. Awaiting user play-test (dark room, torch on, aim at pillar/monster). Also extended the `\` GPU profiler to the Solid raster passes (8230035): new [raster_profile] line. FIRST RX 6600 MEASUREMENT (E1M1, 50% scale, torch on) OVERTURNS earlier guesses: per-pass GPU = shadow 0.42 / scene 5.2 / ssao 1.8 / composite 0.45 / hud 0.18 ms = ~8ms GPU total. The flashlight shadow is CHEAP (0.42ms), NOT the hog I feared. GPU hotspots: scene MRT pass (5.2ms, the per-fragment GI+16-light loop) then SSAO (1.8ms). BUT ~8ms GPU vs ~19.6ms frame (51 fps) => the frame is CPU/serialization-bound (single-frame-in-flight serializes CPU prep + GPU exec), NOT GPU-bound. So GPU cuts alone won't reach 60. NEXT: add a CPU-side timer to find the ~11ms (candidates: per-frame BuildRasterPointLights + BuildDynamicEmitters + NEE CDF rebuild), and/or 2-frames-in-flight to overlap CPU+GPU. Cheap GPU wins still available (SSAO 16->8 taps ~ -0.9ms) but secondary to the CPU gap.
-  Progress (2026-07-14c): CPU-side frame profiler added (df26c48) — [cpu_profile] fenceWait/build/record/submit/present-total + [cpu_build] sprites/lights/reheight, same `\` toggle as the GPU line. PINPOINTED the ~11ms CPU gap (E1M1, 50%, torch on): present-total 18.9ms ≈ whole 19ms frame; build 11.0 = sprites 0.03 + LIGHTS 8.0 + REHEIGHT 3.0; fenceWait 7.5 (≈ 7.5ms GPU). Frame = 11ms CPU build THEN 7.5ms blocked on GPU, SERIALIZED (single-frame-in-flight). Root cause: BuildRasterPointLights O(subsectors×emitters) per-subsector nearest-N cull runs EVERY frame but is camera-independent (only depends on emitter positions = static for walls/torches); RB_UpdateMeshHeights rescans the whole mesh each frame even when no door/lift moves. Both recompute near-identical results on a static scene. FIX (next, needs play-test): dirty-flag both — rebuild point-lights only when the emitter set changes (split static-once vs dynamic-merge), skip re-height when no sector is actively moving. Two levers, both quantified: (a) cut the 11ms build (long pole + pure waste) → ~90fps ceiling; (b) 2-frames-in-flight to overlap the 11ms CPU with the 7.5ms GPU. (a) first (bigger + enables b). Sprite builds are already cheap (0.03ms). Await user go-ahead on the dirty-flag fix.
-  Progress (2026-07-14): L2 perf — static point-light cull cached (commit, pushed). The CPU profiler's "lights 8ms" pole was the per-subsector nearest-N cull re-running the UNPRUNED static-emitter pass every frame (static wall/flat lights carry the no-reject sentinel -> tested vs every subsector, but never move). Split into RebuildStaticPointLightCache (static nearest-N computed once, on g.staticLightsDirty set by BuildStaticEmitterSet) + a per-frame dynamic-sprite merge on top; provably the same nearest-N of the union, moving fireball-lights still update. Merge kept in local RAM, single sequential write to the write-combined light buffer (reading back mapped GPU mem made the 1st cut 20ms — classic trap). Measured E1M1/50%/flashlight: build 11.0->6.1ms (lights 8.0->2.8), frame 18.9->~14.7ms (52->65 fps). Frame now GPU-bound (fenceWait 8.3ms). Reheight (3ms) left alone — that per-vertex scan also drives animated-texture cycling (DOOM-0066), can't blanket-skip. Next lever if more fps wanted: 2-frames-in-flight to overlap the 6.1ms CPU with the 8.3ms GPU. Awaiting user play-test (lighting look unchanged + moving lights).
-  User play-test SIGN-OFF (2026-07-14): flashlight now casts shadows correctly (L2c Doom-3 offset dfdb0d7); AO (L2b), blob shadows (L2d), and the enemy black-halo fix (ff757af) all "look like they're supposed to"; no visual regression from the L2 perf light-cache split — so the 52->65fps fix is confirmed lighting-identical on hardware. L2b/L2c/L2d + the perf fix are user-confirmed. Remaining for DOOM-0170: L3 scoped SSR, then L2 wrap-up (fold §3/§4.3 spec deviations into docs/specs/DOOM-0170-raster-performance-mode.md + /cold-eyes). Optional perf lever still open: 2-frames-in-flight to overlap the 6.1ms CPU build with the 8.3ms GPU (frame is now GPU-bound).
-
-  Today mesh.frag is only "classic DOOM lighting in 3D" (sector light x distance + flashlight cone) — no dynamic point lights, shadows, reflections, or bounce. This feature grows the raster path into a short multi-pass pipeline.
-
-  Design forks (user-decided 2026-07-09): (1) build EVERYTHING (lights+bounce+SSAO+key-light shadow map+blob shadows+scoped SSR) — implement in verifiable layers; (2) reflections = scoped SSR on liquids/metal only (nukage/water/blood/polished), half-res, blurred sheen, else matte; (3) shadows = SSAO contact + ONE dominant-light shadow map (flashlight/outdoor sun; monsters+items render into it) + cheap blob shadow under each monster/barrel.
-
-  Pipeline (per frame, RT-off): 1 key-light shadow map; 2 main pass (mesh.frag: albedo x sector-light + nearest ~12-16 point lights from the existing NEE emitter list + baked SH-L1 probe bounce + shadowed key light -> HDR colour + normals); 3 SSAO half-res; 4 scoped SSR half-res; 5 composite+tonemap -> swapchain, HUD on top; blob shadows.
-
-  Reuse: the per-frame emitter list (BuildStaticEmitterSet/BuildDynamicEmitters) and the one-time GI bake (RunGiBake SH-L1 probes) already exist — raster just isn't fed them yet. Non-RT GPUs: SSAO/SSR/shadows/blobs are pure raster (no RT); probe bounce falls back to flat ambient when no bake (no crash). 60 FPS floor is hard: half-res screen passes, one shadow map, capped point lights, scales with Render Scale. Each effect individually toggleable to isolate hardware issues.
-
-  Layered build: L1 lighting (point lights + probe bounce), L2 shadows (SSAO+shadow map+blob), L3 scoped SSR — each rebuilt + play-tested on the RX 6600 before the next. Spec: docs/specs. Needs /cold-eyes per house rule 14 before implementation.
-  **Layman:** With ray tracing off, the classic view still gets modern shadows, lighting and reflections done the fast raster way — like a console's "Performance Mode" next to the ray-traced "Quality Mode".
-  Kind: feature.
-  Source: user-request-2026-07-09.
-
-- 📋 [DOOM-0188] **Trace the ray-traced lighting at reduced resolution (¼/½) and bilateral-upscale it.**
-  Cheaper-RT research lever #1. Our megakernel traces at/near screen res; id's final-gather traces 1 ray/pixel at 1/2 or 1/4 res with a normal/depth bilateral upscale (reuses the TAAU we already have, DOOM-0090). Up to ~16x fewer primary GI rays. Expected payoff: the largest single cut to the ~12ms trace in the goo room, for modest quality softening. Effort: low-medium. Pairs with denoise-at-trace-res (see the A-SVGF item). Ref: Sousa, 'FAST AS HELL: idTech 8 GI', SIGGRAPH 2025.
-  2026-12-11, checked against the tree: half of this has shipped. The
-  traced view already lights at half resolution — build step 6c casts
-  the matte light's shadow rays from one pixel per 2x2 block and
-  svgf_temporal.comp rebuilds the other three with a
-  normal-and-depth-aware upsample — and DOOM-0596's dynamic render scale
-  shrinks the whole trace. What is left, quarter resolution and
-  denoising at trace resolution, is being measured by ExperiRays as
-  EXRAY-0034 (H14, from this item). Build here only after its result.
-  **Layman:** Do the expensive lighting math on a smaller copy of the picture, then smartly scale it back up — the single biggest, lowest-risk speed-up id used in DOOM: The Dark Ages (they never trace at full screen resolution).
-  Kind: perf.
-  Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
-
-- 📋 [DOOM-0189] **World-space radiance cache — reuse lit results across frames; rays become visibility-only.**
-  Cheaper-RT research lever #2 — highest ceiling, biggest rewrite. Amortize indirect shading across frames via a hash-grid / DDGI-style probe cache; terminate paths after ~1 bounce into the cache (shorter paths) and feed the denoiser pre-smoothed input (cuts BOTH the ~12ms trace and the ~7ms denoise). This is the structural difference between 'path tracer + denoiser' (us) and 'cache-fed GI that only traces visibility' (id). Study refs: AMD GI-1.0 / Capsaicin (Sponza 4.2ms@1080p RX6900XT), NVIDIA SHaRC (RTXGI 2.0), DDGI (Majercik JCGT), Metro Exodus EE infinite-bounce DDGI. Needs a new cache + update pass. Effort: medium-high. Its own brainstorm->spec->cold-eyes cycle when tackled.
-  2026-12-11, checked against the tree: not built. GI is still the
-  load-time probe bake (bake.comp). ExperiRays builds and measures the
-  world-space hash grid as EXRAY-0015 (H2), which names this item. Build
-  here only after its result.
-  **Layman:** Remember lighting results in a reusable 3D grid so we don't recompute them from scratch every frame. This is THE core trick behind DOOM: The Dark Ages hitting 60fps — their whole lighting step costs ~2ms versus our ~19ms.
-  Kind: perf.
-  Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
-
-- 💭 [DOOM-0190] **Overlap ray tracing with the rest of the frame (async compute + 2 frames in flight).**
-  Cheaper-RT research lever #4. id bought ~0.4-0.5ms on base consoles purely by running GI async with raster and said they couldn't hit target without it. Our CPU profiler (DOOM-0187 session) shows a serialized 'CPU build -> fence-wait on GPU' frame; the MEMORY note already scopes '2 frames in flight -> ~110fps'. Hides GPU RT cost behind other work rather than reducing it; no quality change. Effort: medium. Relates to DOOM-0170 (raster perf mode) and the general frame-pacing work.
-  2026-12-11, measured from today's DOOM-0090 runs (Ultra traced,
-  1920x1080 window, render scale 50, RX 6600): E1M1 frame 5.9 ms, of
-  which the CPU's build + record + submit is about 1.0 ms and the fence
-  wait 4.8 ms; MAP29 1.8 ms of 6.7. That 1-1.8 ms is the most a second
-  traced frame in flight can win, and it shrinks as a share when the GPU
-  work grows at higher resolution. Async compute wins about nothing in
-  the traced view: the megakernel draws the primary rays, so there is no
-  raster pass to overlap. Moved to considered: revisit if a CPU-heavy
-  map makes the CPU side a real share of a traced frame.
-  **Layman:** Let the graphics card do the ray tracing at the same time as its other work, instead of one-then-the-other. Our own profiler shows the frame currently runs the CPU build and then sits waiting on the GPU — that stall is recoverable for free (no visual change).
-  Kind: perf.
-  Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey) + in-session profiler notes.
-
-- 📋 [DOOM-0191] **Upgrade the denoiser in place — adaptive A-SVGF + blue-noise, run at trace resolution.**
-  Cheaper-RT research lever #5. Keep our SVGF architecture; add A-SVGF gradient-driven adaptive temporal accumulation (kills ghosting/lag while keeping effective sample count), blue-noise ray directions (filter-friendly residual noise, fewer rays for the same floor), and run the denoise at the 1/4-1/2 trace res. Cheapest quality-per-effort denoise lever. Refs: A-SVGF (KIT adaptive temporal filtering), NVIDIA NRD (ReBLUR/ReLAX) as an alternative drop-in. Effort: low-medium. The DOOM-0009 step-6 note already flagged 'A-SVGF then FSR2'.
-  2026-12-11, checked against the tree: the adaptive anti-ghosting part
-  has shipped (svgf_temporal.comp, the "A" in A-SVGF). Denoising at
-  trace resolution is ExperiRays' EXRAY-0034, with DOOM-0188. Still open
-  here: blue-noise ray directions; the tracer draws from a white-noise
-  hash (pt_common.glsl rnd/pcgHash).
-  **Layman:** Make the noise-cleanup step smarter and run it on the smaller (lower-res) image — trims the ~7ms denoiser and reduces smearing/ghosting when things move.
-  Kind: perf.
-  Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
-
 - ✅ [DOOM-0223] **Hoist emitSecMapped out of the BuildRasterPointLights double loop (avoid WC readback).**
   r_vulkan.cpp:6548 re-reads write-combined emitSecMapped[e] inside the per-subsector x per-emitter loop though it's loop-invariant; DOOM-0170 warns against WC readback. Hoist es[staticN..emitN) to RAM once.
   Placed in DOOM-0680 (full-review batch 17 of 43); do it in that
@@ -20124,219 +19485,6 @@ against.
   **Layman:** Scrolling/animated wall textures make the renderer redo light work it already did.
   Kind: perf.
   Source: indie-review-2026-07-26 vk-frame.
-
-- 🚧 [DOOM-0277] **Pace Ultra's ray-traced view to an even 30 FPS instead of a variable one.**
-  User decision 2026-07-27, after the fog measurement: "for Ultra with ray
-  tracing, we can make it 30 FPS but we need to ensure proper frame
-  pacing." Accepting 30 is the right call; the pacing is what makes 30
-  feel like 30 rather than like a bad 40.
-
-  Today there is NO pacing of any kind. The swapchain prefers MAILBOX
-  (r_vulkan.cpp:1439) with FIFO only as a fallback, and there is no frame
-  limiter anywhere in the tree - so frames present the instant they are
-  ready, at whatever irregular cadence the scene produces. On a 60 Hz
-  display a ~31 FPS stream lands unevenly across refreshes, which reads as
-  judder even when the average is fine.
-
-  A paced 30 means presenting on a fixed cadence - every second refresh on
-  a 60 Hz panel - which requires the frame to reliably FIT in 33.3 ms.
-
-  It currently does not: measured mean is 32.53 ms with a 36.01 ms max, so
-  a naive lock would miss its slot constantly and alternate 33/50 ms,
-  which is worse than no lock. THE PACING WORK IS BLOCKED ON HEADROOM, not
-  the other way round - land the perf levers first.
-
-  Also needed: read the display's actual refresh rate rather than assuming
-  60, and decide what happens on a 120/144 Hz panel (present every 4th).
-  User 2026-11-15: a steady 30 FPS is now the ray-traced views' floor
-  (performance standard). This item's pacing is part of it; the headroom
-  it was blocked on is still missing (E1M1 traced at 22 FPS,
-  user-measured 2026-11-15).
-  User 2026-12-11: build it. The traced view presents on an even beat by
-  default (every 2nd refresh at 60 Hz, every 4th at 120 Hz), with a menu
-  row to turn the lock off.
-  2026-12-11, built: frame_pace.h decides the beat
-  (tests/frame_pace_test.cpp); r_vulkan.cpp switches the traced view to
-  FIFO, waits for the last frame to show (VK_KHR_present_wait, timer
-  fallback) and holds the next until just after the refresh before its
-  target; a floor of one paced period less 2 ms covers displays that
-  show a frame at once. Video menu row Traced Frame Pacing, config
-  rt_pace (default 1). Measured on a private 60 Hz display, E1M1 Ultra
-  traced: unpaced 166.8 FPS light / 48.5 FPS heavy with uneven gaps;
-  paced 31.9 FPS, gap 31.3 ms, 100% of frames within 2 ms (that display
-  has no refresh, so the floor sets the pace). Not yet seen on a real
-  monitor, where the gap should be 33.3 ms. Known: entering the traced
-  view rebuilds the swapchain one frame later, once per switch.
-  User 2026-12-30: not tried yet, the machine was too busy. Ask again
-  when it is quiet.
-  **Layman:** Lock the ray-traced mode to a steady 30 frames a second, evenly spaced, so it feels smooth instead of stuttery even though it is not fast.
-  Kind: perf.
-  Source: user-request-2026-07-27.
-  Lanes: renderer.
-
-- 🚧 [DOOM-0279] **Get the ray-traced views to a steady 30 FPS, then toward 60 - and give the remaining effects a budget to fit in.**
-  User, 2026-07-27: "please log a roadmap entry to try and get this back
-  to 60 FPS even though I probably have to resign myself to the fact that
-  it may not be possible on my hardware" - and, in the same breath, "keep
-  in mind we got more effects to add to this view."
-
-  THE HONEST ARITHMETIC, measured on the RX 6600 in E1M1 (Ultra RT, 50%
-  render scale, fog High): present-total 32.53 ms = fenceWait 28.54 (the
-  GPU wall: megakernel 21.21 + denoise/taau 7.01 + blit 0.29) + CPU build
-  3.61 + record/submit. 60 FPS needs 16.7 ms. So even deleting the fog
-  ENTIRELY leaves 24.15 ms - about 41 FPS. 60 is not a tuning problem on
-  this hardware; it needs the path tracer roughly halved, which is what
-  DOOM-0188 (quarter-res GI), DOOM-0189 (radiance cache), DOOM-0190 (async
-  + 2 frames in flight) and DOOM-0191 (A-SVGF) are for. Lowering the
-  render scale below 50% is the one lever that reaches 60 TODAY, at a cost
-  in sharpness.
-
-  TWO LEVERS THAT COST NOTHING IN LOOK, AND SHOULD LAND FIRST:
-  - DOOM-0276 - the fog's per-sample up-ray becomes a field lookup
-  (expect most of 7.93 ms).
-  - DOOM-0197 - extend the raster path's build-ahead overlap to RT. The
-  CPU build is 3.61 ms and it is SERIALISED in front of a 28.54 ms GPU
-  wait, so overlapping it is worth ~3.6 ms and touches no pixel. The
-  same change took the raster path from 70 to 161 FPS.
-
-  Together those two plausibly take 32.5 ms toward ~21 ms.
-
-  THE POINT OF THAT HEADROOM IS THE EFFECTS STILL QUEUED, not a higher
-  number. Still to land in this view: DOOM-0011 L2 (sky shafts - a SECOND
-  ray per fog sample), L3 (torch shafts), L4 (colour profiles), plus
-  DOOM-0103 reflections and whatever follows. Accepting 30 FPS at 32.5 ms
-  leaves 0.8 ms of slack under the 33.3 ms frame, which is not a budget -
-  it is a cliff, and the next effect goes over it.
-
-  So the deliverable here is not only speed: it is a PER-EFFECT ms BUDGET
-  for the RT view, in the manner of DOOM-0011 spec 6's table, so each new
-  effect is measured against a share rather than against "does it still
-  feel alright".
-  2026-10-24, user play-test: Solid shows the same gap. Rasterised over
-  200 FPS; ray tracing on drops to 40-50 FPS. Settings from the F12
-  notes of shots 0017-0021: 3840x2160, render scale 50, fog 3, bloom 2.
-  Solid and Ultra share one ray-traced renderer, so this item covers
-  Solid's ray-traced view too.
-  2026-11-09, review-code --performance at c048226: GPU candidates for the
-  ray-traced views. None is measured. Measure each with the rb_profile
-  pass named, at render scale 50, before and after.
-  - pathtrace.comp:1709 [HIGH]: mode 6 returns early on 3 of 4 pixels,
-    so the lighting runs on quarter-full waves. Split into a full-res
-    G-buffer pass and a half-res lighting dispatch. LARGER. See DOOM-0188.
-  - svgf_atrous.comp:89 [HIGH]: every a-trous pass reloads position and
-    normal for all 24 taps. Pack a compact guide once. LARGER.
-  - svgf_atrous.comp:92: specular is filtered on every pass even when
-    specular is off. Pass the setting; skip the loads. QUICK.
-  - taau.comp:88: 17 storage-image loads per display pixel, filtering
-    by hand. Bind as sampled images; shared-memory tile. LARGER.
-  - pt_common.glsl:664: RIS does full work for every sprite light at
-    every lit pixel. Target from the centroid; sample the survivor. LARGER.
-  - pt_common.glsl:629: loop-invariant cdfMax load inside the loop. QUICK.
-  - pt_common.glsl:399: one exp per fog step can be shared. Needs a new
-    -shotcompare golden. QUICK.
-  - pathtrace.comp:1303: rough/metal fetched on 3 of 4 pixels then
-    discarded. Move after the half-res gate. QUICK.
-  - pathtrace.comp:447: every world triangle returns to the shader for a
-    software back-face test. Opaque wall geometry + hardware cull. LARGER.
-  - r_vulkan.cpp:2698/:2706: refit, sprite BLAS and TLAS run serially
-    with barriers between; a dead mask write blocks TLAS UPDATE. Batch the
-    builds. QUICK. See DOOM-0091.
-  - r_vulkan.cpp:9268: bloom images change layout six times a frame;
-    park in GENERAL. QUICK.
-  - r_vulkan.cpp:9910 / label.comp:62: the debug label dispatches over
-    the whole display. Debug Views only. QUICK.
-  - r_vulkan.cpp:8952: per-level read-only data stays in host-visible
-    memory the megakernel reads every frame. Stage to DEVICE_LOCAL. LARGER.
-  - r_vulkan.cpp:9553: ten BufferAddress calls per frame; cache them. QUICK.
-  - bake.comp:76: one thread per probe runs 256 rays in sequence, so the
-    level-load bake leaves the GPU idle. One workgroup per probe. LARGER.
-  Source: review-code-perf-2026-11-09 (off-repo record), lanes 2, 4, 6, 7.
-  User 2026-11-15: Ultra traced on E1M1 runs at 22 FPS. "I love the look
-  ... but I would like it playable." The ray-traced views' floor is now
-  a steady 30 FPS (performance standard, replacing the 60 target of
-  2026-10-26). 60 stays this item's stretch goal: the user's words,
-  "unless you can come up with a very, very effective way of doing ray
-  tracing without sacrificing the quality". Reaching 30 comes first.
-  2026-11-15, measured at f62bee4 (E1M1 start, the user's settings, 4270x2000
-  swapchain at render scale 50): 50.95 ms present-total, 19.6 FPS.
-  Megakernel 31.01, denoise+post+taau 16.23 (a-trous 10.28) ms; CPU under
-  1 ms. specular 0 saves about 4.5 ms of megakernel; rt_fog 0 about 3 ms;
-  RADV_PERFTEST=cswave32 nothing. Runs drift about 15%, so interleave A/B.
-  Two items in the 2026-11-09 list no longer hold: since DOOM-0597 every
-  pixel runs NEE when specular is on, so pathtrace.comp:1709's "3 of 4
-  lanes return early" applies only with the lobe off; and the a-trous
-  still filters specular when it is off. Shadow rays already use
-  TerminateOnFirstHit | Opaque. About 18 ms must go for 30 FPS, which no
-  lossless item on the list reaches alone. Research and table:
-  docs/research/DOOM-0279-rt-frame-time-2026-11-15.md. The way forward
-  the research points to is idTech 8's: lighting at reduced resolution,
-  denoised there, behind the new quality settings.
-  User 2026-11-15: ray tracing "should shift with the capability of
-  the hardware"; a top-end card should get more than today's look.
-  DOOM-0617's hardware test already picks the top preset a card holds;
-  presets past Ultra (more rays, full-resolution lighting) are later
-  work here, once the 30 FPS floor holds on the RX 6600.
-  User 2026-11-19: "I want you to use every trick there is to get the
-  cost of frames down" and "Come up with better calculations for ray
-  tracing for example." A standing direction, not one task. Where the
-  tricks already queued live: this release's planned items (the
-  reduced-resolution trace DOOM-0188, the radiance cache DOOM-0189,
-  async compute DOOM-0190, the denoiser DOOM-0191, the sprite BLAS
-  DOOM-0107), the new DOOM-0631 and DOOM-0632, and the ExperiRays
-  project, which the user set up on 2026-11-17 for original
-  ray-tracing methods. Not ranked against each other since
-  docs/research/DOOM-0279-rt-frame-time-2026-11-15.md.
-  Full review 2026-11-28 found this again: pathtrace.comp:1891 — Traced
-    view misses its steady 30 FPS floor; megakernel is 31.01 ms of… Not
-    placed in a batch: this is the umbrella frame-rate goal; batches
-    15-17 (DOOM-0678 to DOOM-0680) are the review's concrete steps
-    toward it.
-  2026-12-07 (DOOM-0678): E1M1 start, Ultra traced, render scale 50 fixed
-  on a 3840x2160 display (1920x1080 traced), RX 6600: megakernel 3.0 ms,
-  denoise+post+taau 1.4 ms per-frame medians; about 69 FPS by
-  present-total. The 31.01 ms of 2026-11-15 is not what this spot
-  measures today; other maps not timed.
-  2026-12-12, measured at 7b5bf28 at the user's size (4270x2000 window, render scale 50 fixed = 2135x1000 traced, fog 3, bloom 2, rt_pace 0), RX 6600, -inspect -freeze, per-frame medians of two runs each (repeat runs agree to 0.05 ms). The floor is NOT met. The 2026-12-07 note above traced only 854x400: its kit had no -scale, so its 69 FPS does not stand.
-  Map starts, median frame: E1M1 32.4-35.1 ms; MAP01 24.3; E3M1 19.3. Means are far worse (E1M1 17-19 FPS): about 1 frame in 10 takes 80-150 ms in a still scene, every pass slowed together and the fence wait longer than the passes, which fits a shared or slowed GPU more than the engine; the desktop was busy (GPU 88% before runs). Re-time on an idle machine before acting on the tail.
-  E1M1 frame, GPU ms: trace 18.65; denoise+post 11.2 (a-trous 6.65, temporal 1.6, TAAU 1.47, composite 0.78, bloom 0.24, tonemap 0.18); sprites 0.33; blit 0.34. About 2.8 ms of slack under 33.3.
-  Per effect, saving when off (trace / denoise+post): specular 3.2 / 3.4, frame -6.5; fog 3 1.4 / 0.3, frame -2; bloom 2 0 / 0.6; detile 2 0.3 / 0; filth 0.15 / 0; wet none measured. rt_shadows, rt_ao, rt_quality change nothing here: they drive DOOM-0617's Effects mode, not this view.
-  Biggest levers in this frame: the specular lobe (~20%) and the a-trous denoiser (6.65 ms at this size). Kit: Scratchpad/DOOM_Ants/d0279/ (run.sh, med.py, tail.py).
-  2026-12-19 at 9688abf, the user's settings (render scale 50 fixed,
-  Ultra traced, 4270x2000 window), MOVING via -timedemo, pacing off.
-  Median frame 23-25 ms on all three demos, but E1M5 (demo1) and E2M2
-  (demo2) have 12% and 19% of frames over 33.3 ms (p90 52 / 78 ms, p99
-  ~170 ms), in clusters of 2-6 frames. E3M5 (demo3) had none. Modelled
-  at 60 Hz with pacing on: 22.9 / 21.9 / 30.0 FPS, which matches the
-  user's ~23 FPS in play. In the slow frames trace roughly doubles
-  (10-12 -> 19-22 ms) and the fence wait (82-102 ms) is far longer than
-  the GPU span (36-42 ms), so about half of each slow frame is spent
-  waiting on the GPU outside every profiled pass. Cause not settled:
-  another process sharing the GPU (desktop 0-84% busy before the runs)
-  or engine GPU work outside the timers (e.g. the RefitAS one-time
-  submit). Kit: Scratchpad/DOOM_Ants/rtperf-2026-12-19/motion.sh.
-  2026-12-29, timed at eed421a on an otherwise idle machine: Ultra traced,
-  render scale 50 fixed (2135x1000), fog 3, bloom 2, pacing off. The 30 FPS
-  floor is met at this scale. Median frame, all 68 map starts: 14.6 to 25.3 ms,
-  worst E4M2; a few starts had one to three single frames over 33.3 ms. Moving
-  (-timedemo): demo1 22.2, demo2 19.7, demo3 22.2 ms, with no frame over
-  33.3 ms on the second run of each; the first runs had 11, 6 and 0. So
-  2026-12-19's 12 % and 19 % of slow frames did not come back. Why is not
-  settled: the desktop was busy then, and speed work has landed since.
-  Shares at the E1M1 start, GPU ms: trace 11.46, a-trous 5.94, temporal 1.55,
-  TAAU 1.54, composite 0.61, blit 0.41, sprites 0.35, bloom 0.20, tonemap
-  0.14. About 10 ms is spare there, and 8 ms at E4M2, for the effects to come.
-  Shipped the same day: the a-trous pass adds its edge stops as exponents and
-  takes one exp a channel (doom_edge_stop_exponent, doom_luminance_stop_scale).
-  a-trous 5.94 -> 5.31 ms, whole frame -0.6 ms, still and moving, three runs
-  each. The denoiser's output differs by at most 0.004. Running step 8 through
-  the shared-memory tile as well was slower (+0.3 ms).
-  Left here for 60 FPS: TAAU reads its colour input texel by texel, and the
-  temporal pass loads each image singly; neither is measured. The larger steps
-  have their own items: DOOM-0188, 0189, 0191 and 0805.
-  Kit: Scratchpad/DOOM_Ants/d0279b/ (time.sh, sweep.sh, ab.sh, dump.sh, an.py).
-  **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
-  Kind: perf.
-  Lanes: renderer, shaders.
 
 - ✅ [DOOM-0295] **L3's torch in-scatter costs 1.05 ms of megakernel -- find out where.**
   Measured on an RX 6600 at the E1M1 nukage courtyard, Ultra RT with HD
@@ -20508,45 +19656,6 @@ against.
   measurable at three other spots. Closed: what is left is about 2% of
   the frame, and the two remaining levers (one light per cell, a closed
   form) both change the look.
-
-- 📋 [DOOM-0332] **1-D shadow maps for point lights in the rasterised view, exploiting DOOM's flat map.**
-  Found reviewing GZDoom at the user's request; feeds DOOM-0170's raster
-  "performance mode", where today the only real shadow caster is the
-  flashlight (DOOM-0170 L2c) plus blob shadows (L2d).
-
-  GZDoom's trick, from hw_shadowmap.cpp's design comment: because DOOM is
-  flat-mapped, a point light's shadow is a 1-D problem, not a cube map.
-  Each light gets ONE ROW of a single 1024x1024 R32F texture -- so 1024
-  lights in one texture -- and the row is split into four 256-texel
-  quadrants for +Y / +X / -Y / -X, the 2-D analogue of a cube face. The
-  whole thing is generated by ONE full-screen fragment pass that ray-tests
-  a GPU-uploaded AABB tree over the map's line segments; the lighting
-  shader then picks its quadrant from the direction to the light and does
-  a single texture fetch.
-
-  Worth taking here specifically because it is the substitution this
-  project already runs on: DOOM-0276 (the up-ray), DOOM-0289 (the sun ray)
-  and the seep field all replaced 3-D per-sample rays with a 2-D lookup on
-  exactly the same reasoning -- vanilla DOOM is flat-mapped, so the
-  question is decidable from XY alone. This is that argument applied to
-  shadows, and the BSP line data it needs is already parsed.
-
-  Known limits, inherited: a 2-D occluder set cannot shadow over or under
-  anything, so a light above a low wall still shadows as though the wall
-  were infinite. Acceptable in the rasterised view, whose whole premise is
-  cheap fakes that hold up (CLAUDE.md's tier table); Ultra's ray-traced
-  view keeps real geometry shadows and must not regress.
-
-  Scope note: this is a Solid/Ultra RASTER-view feature. Per the tier
-  rules, do not gate it on Ultra.
-  Prior art (2026-09-26, from the UT_Ants session): for shadow-map bias,
-  UT_Ants uses slope-scaled depth bias plus a receiver bias, and NO
-  normal offset. A normal offset tried twice: once it changed no pixel,
-  once it was large enough to leak light through floors. Reasoning in
-  /mnt/Games/Scripts/Linux/UT_Ants/src/urender/shaders/shadows.glsl.
-  **Layman:** Let every lamp and fireball in the rasterised (non-ray-traced) view cast a real shadow, cheaply, by taking advantage of the fact that DOOM's world is really a 2-D floor plan.
-  Kind: feature.
-  Source: upstream-review-2026-08-05 (gzdoom src/common/rendering/hwrenderer/data/hw_shadowmap.cpp).
 
 - ✅ [DOOM-0359] **Frame times are uneven -- smooth the pacing, not just the average frame rate.**
   Asked by the user on 2026-08-20 while play-testing the bloom look call,
@@ -20734,134 +19843,6 @@ against.
   Kind: perf.
   Source: review-code 2026-09-01, lane wad-io; split out of DOOM-0400 on 2026-09-07.
   Lanes: wad-io, performance.
-
-- 📋 [DOOM-0430] **Draw more frames than the engine's 35 tics per second, as the id/Bethesda re-release does.**
-  This is what the 2024 id/Bethesda re-release does, and it is the fix rather
-  than a way around one. Verified 2026-09-07 before designing to it: that
-  release keeps the game's internal 35 tics per second and raises only the
-  DRAWING rate -- the cap went from 35 to 120, and `cl_engineFPS -1` removes it
-  (doomwiki.org KEX Engine; DOOM + DOOM II community discussion).
-
-  The tic rate is not a limitation to be removed. It is the demo format, the
-  netgame lockstep, every movement constant and every animation duration.
-  Raising it re-times the game and desynchronises every existing demo, which is
-  why no source port does it and why the re-release did not. What is wrong today
-  is narrower: the engine draws exactly one frame per tic, so the frame rate is
-  the tic rate.
-
-  The work is to let the renderer run free and draw where things genuinely are
-  BETWEEN two updates. Each such frame is a true picture of a real in-between
-  position, not a repeated or invented one.
-
-  What that needs:
-    - Split the loop so the simulation still advances at 35 Hz while the
-      renderer runs at the display's rate, carrying a fraction between the last
-      two tics.
-    - Carry that fraction through everything the view is built from: player
-      position and angle, the view bob, sector floor and ceiling heights, and
-      every moving sprite. Anything left out will visibly stutter against the
-      rest, which is the usual way this ships half-done.
-    - Keep the previous tic's state to work from, which is new storage on mobj_t
-      and on the moving-plane thinkers.
-    - Leave the status bar and menus alone; they are drawn in integer screen
-      space and gain nothing.
-
-  Doing the split without the in-between positions makes things WORSE than the
-  cap -- the same 35 distinct positions shown at uneven intervals -- so the two
-  halves are one item, not a feature and a follow-up.
-
-  Interacts with what is already here: DOOM-0074's build-ahead already separates
-  the CPU frame build from the GPU, INV-10 requires the simulation to stay
-  render-tier-independent, and DOOM-0085's netgame work depends on the tic rate
-  being untouched.
-
-  Applies to all three tiers; Classic gains as much as Solid and Ultra.
-
-  Needs a spec first (house rule 14): it touches the tic loop, the renderer and
-  every moving thing.
-  **Layman:** The game's movement and its drawing are locked together at 35 frames a second, which is why it can look choppy on a modern monitor. Unlock the drawing so it can run as fast as the screen allows, while the game itself keeps its original timing.
-  Kind: feature.
-  Source: user-request-2026-09-07.
-
-- 📋 [DOOM-0431] **Repeatable benchmark harness — no way to measure where a frame's time goes and compare it to last week.**
-  The engine already counts a lot: `[cpu_profile]` (fence-wait / build /
-  record / submit / present), `[cpu_build]` (sprites / lights / reheight)
-  and the DOOM-0090 per-pass GPU timings for both the raster and RT paths.
-  What is missing is everything around those numbers.
-
-  They are printf to a scrolling terminal, so nothing can read them back.
-  They describe wherever the player happened to be standing, so two runs
-  are not comparable. Nothing records a baseline, so "is this slower than
-  last week" has no answer. Every perf gate written so far — DOOM-0011,
-  DOOM-0181, DOOM-0183 — invented its own hand-measured route and squinted
-  at a scrolling log.
-
-  There is also a blind spot the profiler's own comment admits: the gap
-  between the FPS counter's frame time and present-total is the game tick
-  plus the software 2D overlay, and nothing times either. Memory use and
-  level-load time are not tracked at all.
-
-  The repeatable-workload half is already solved and unused for this.
-  `-timedemo` free-runs (G_TimeDemo sets `singletics`, bypassing the 35 Hz
-  tic pacing) and renders in any tier; `-warpto X Y ANGLE` with `-freeze`
-  and `-inspect` pins an exact still spot in a world that is not moving.
-  Its one wart is that it reports through `I_Error`, so the answer lands
-  on stderr behind a failing exit code and a script cannot tell a finished
-  run from a crash.
-
-  Scope agreed with the user 2026-09-12: both workload kinds, whole-frame
-  scope including memory and load time, both a human-readable table and a
-  machine-readable file with a baseline comparison, run on demand. Built
-  in two phases — the runner and comparator first over the counters that
-  already exist, then the blind-spot counters.
-
-  Reference design: the Vestige project's `engine/profiler/profile_log.*`
-  (throttled CSV) and `tools/perf_gate.py` (baseline comparison with
-  OK/WARN/FAIL/IMPROVED verdicts and real exit codes), MIT and by the same
-  author.
-  Progress (2026-09-12): contract and build order written and gated, no code
-  yet. `docs/specs/DOOM-0431-bench-harness.md` (Status: Reviewed) and
-  `docs/plans/DOOM-0431-bench-harness.md` (Status: not started). Both ran
-  `review-contract` to their cap of 2; 31 verified findings across 18 cold
-  lanes, none dismissed, none deferred. The spec's cap was violent — most of
-  its loop 2 landed on loop 1's own repairs — so §13 routes it to
-  implementation rather than a third cold read.
-
-  Next action is build step B1, the CSV emitter and its unit test, which needs
-  no GPU.
-
-  Two things owed and recorded rather than done. The spec is long against
-  `/mnt/Games/CLAUDE.md`'s prose rules; stale-prone counts are stripped but the
-  explanation the fixes added is not, and a trim is owed as its own pass rather
-  than folded into a build step. And B6 must ask the user two questions before
-  capturing a baseline: whether it is committed to the tree at all (§10 Q4), and
-  which metrics are gated (§10 Q5).
-
-  The gates found one cross-document defect worth naming here because it reaches
-  outside this item: DOOM-0345 INV-7 carries a standing grep for the literal
-  `nq = g.profRasterFrame ? 7u : 10u;` in `r_vulkan.cpp`, and build step B2
-  rewrites that line to use named constants. The grep is updated in the same
-  change, or a shipped feature's invariant test reads as broken.
-  Prior art (2026-09-26, from the Vestige session): Vestige solved this
-  measurement problem. Warm up by TIME, not frames: at least 600 ms AND
-  16 frames, then report min/median/max. Vestige measured an RX 6600
-  settling only around frame 15, and 3 warm-up frames gave a 76% swing
-  between identical runs. Gate on the MINIMUM, not a high percentile.
-  Abort if an engine instance is already running. Comparator: Vestige
-  tools/perf_gate.py (design in
-  docs/phases/phase_10_perf_regression_gate_design.md; exit codes 0
-  pass, 1 regression, 2 inconclusive, 3 config error), fed by a CSV the
-  engine writes (engine/profiler/profile_log.cpp). Warm-up code:
-  tests/test_fog_benchmark.cpp near kBenchWarmupMillis. Paths under
-  /mnt/Games/Scripts/Linux/Vestige, MIT, same author.
-  2026-10-24, user decision: stays parked. DOOM Ants adopts the shared
-  frameledger analyser instead (DOOM-0502). Its one-second CSV cannot
-  give a 1% low, and its demo1 scene fails the IWAD version check
-  (DOOM-0503).
-  **Layman:** One command that runs the game through the same fixed situations every time and tells you what is costing the most, and whether a change made it slower.
-  Kind: implement.
-  Source: user-request-2026-09-12.
-  Lanes: renderer, tooling.
 
 - ✅ [DOOM-0503] **-timedemo cannot time the shipped IWAD demos, and reports through I_Error.**
   doom.wad's demos are version 109 and the engine is 110, so g_game.c's
@@ -21096,74 +20077,6 @@ against.
   Source: split from DOOM-0507, 2026-11-09.
   Lanes: renderer.
 
-- 📋 [DOOM-0594] **Give the rasterised view a temporal upscaler, as the traced view has.**
-  taau.comp runs only in the traced view (rb_rtdebug 6 with upscaler 1).
-  The raster path needs per-pixel motion vectors and a jittered
-  projection before it can feed the same TAAU contract.
-  **Layman:** Below 100% render scale the rasterised view is only stretched; this gives it the same sharpening the ray-traced view gets.
-  Kind: feature.
-  Source: user-request-2026-11-09.
-  Lanes: renderer.
-
-- 🚧 [DOOM-0595] **Make the traced view's upscaler sharper and steadier, and test other reconstruction filters.**
-  taau.comp phase 1: bilinear current sample, min/max colour clamp,
-  fixed 0.1 blend. Candidates: nearest, Catmull-Rom/Lanczos-style
-  reconstruction, variance clipping, confidence-weighted blend.
-  Measure flicker and frame cost against the current filter.
-  2026-11-10 research, anti-flicker candidates (user chose to file):
-  FSR 2's luma-instability term (ffx_fsr2_accumulate.h). It keeps a
-  short luma history, spots values that flip back and forth with the
-  jitter, and keeps un-rectified history there, gated by velocity.
-  Also: variance clipping in YCoCg with gamma about 1, clipping toward
-  the mean rather than clamping (Salvi GDC 2016, Karis 2014). Karis:
-  clamping a sub-pixel feature gives sawtooth flicker; lower the blend
-  when history is near the clamp. Risk: slight ghosting.
-  2026-11-10 source read (FSR 2 ffx_fsr2_upsample.h; FSR 3 accumulate):
-  FSR weights each frame by 1/12 (FSR 3: 1/16) of the Lanczos2 weight
-  with history capped at 1, about a 5-6% blend on a static pixel; ours
-  is up to 0.2 (taau.comp, 0.2*exp(-2.29 d^2)). Lowering it, raised
-  again with velocity, is the likeliest cheap flicker cut. tcap4
-  captures are frozen, so judge ghosting with tturn.sh. FSR 3 also
-  widens the clamp on luma and far depth; Unity HDRP's anti-flicker
-  gates the widening on temporal contrast (idea only: Unity Companion
-  License).
-  2026-11-10 blend cut DONE (taau.comp): still-pixel peak 1/12,
-  rising to 0.2 by 2 display px/frame of motion; proximity kernel
-  narrowed to exp(-4.58 d^2), floor 0.02 of the peak. Scale 50,
-  E1M1 close/far: flicker 0.176->0.113 / 0.068->0.038; edge agreement
-  with the scale-100 reference 0.894->0.887 / 0.747->0.734; PSNR
-  -0.3/-0.4 dB; frame cost flat; fast turn shows no ghosting. 1/16
-  flickered a little less but lost more edge. Without the narrower
-  kernel the lower peak softened edges 3 %. History fetch (bilinear
-  vs Catmull-Rom, static snap) made no difference. Still open: FSR
-  luma-instability term, YCoCg variance clip.
-  2026-11-10 YCoCg variance clip TRIED, REJECTED (not shipped). Scale 50,
-  E1M1 close/far vs the shipped RGB min/max clamp (flicker 0.114 /
-  0.038, edge agreement 0.888 / 0.748). Clip toward the box centre at
-  gamma 1: flicker 0.239 / 0.091, edges 0.692 / 0.689, TAAU +0.08 ms.
-  Gamma 2 and 3 barely better (0.202-0.207 close; edges 0.72). A plain
-  per-channel clamp in YCoCg at gamma 3: flicker 0.120 / 0.049, edges
-  0.888 / 0.739, so YCoCg alone gains nothing. Cause: clipping moves
-  all three channels toward the centre, so with noisy traced input it
-  pulls history to the neighbourhood mean every frame, which acts as a
-  high blend. Karis's sawtooth warning holds here. Still open: FSR
-  luma-instability term. Patches in the scratch noise kept/ folder.
-  2026-11-11 FSR luma-instability term DONE (taau.comp). History
-  alpha stores each frame's 3x3 mean luma (8-bit quantised). Where the
-  clamp moves history and the pixel is still, a luma that swung back
-  toward frame N-2 past N-1 keeps unclamped history. Two frames, not
-  FSR's four: N-1 from hist[prev], N-2 from hist[cur] at d before the
-  overwrite. Scale 50, E1M1 close/far vs the shipped build: flicker
-  0.114->0.105 / 0.038->0.037; edge agreement same (0.888 / 0.748);
-  TAAU +0.12 ms at 4270x2000 (+0.2 ms before the N-2 read was gated on
-  the clamp). Blind judge: preferred, no new artefacts, not visible at
-  normal play. User play-test the same day: far shimmer remains, on
-  specular highlights on floors and ceilings only.
-  **Layman:** The ray-traced picture is rebuilt from a half-size image; this makes that rebuild crisper and stops edges shimmering.
-  Kind: enhancement.
-  Source: user-request-2026-11-09.
-  Lanes: renderer.
-
 - ✅ [DOOM-0596] **Dynamic resolution scaling: move the render scale each frame to hold the view's floor (30 FPS traced, 60 rasterised).**
   Today render_scale is a fixed preset (100/75/67/50). TAAU already
   takes any render size, and the traced passes draw into a sub-rectangle
@@ -21357,39 +20270,6 @@ against.
   Source: research-2026-11-10 (RT denoise loop it11-it12).
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0601] **Keep HD texture detail out of the traced view's TAAU: rebuild lighting, then multiply by albedo read at display res.**
-  UT_Ants' idea (2026-11-10). Accumulate radiance/albedo in TAAU,
-  then multiply by albedo fetched at display res with a display-res
-  footprint (a primary-visibility + albedo pass, cheap next to the
-  trace). Texture detail never enters the history or the clamp, so it
-  cannot shimmer, and close sharpness comes from the right mip rather
-  than a bias (DOOM-0598). The SVGF / DLSS-RR pattern. Large: a new
-  pass and a display-res G-buffer channel. Measure against
-  DOOM-0598's numbers.
-  **Layman:** Texture detail in the ray-traced view would come out pin-sharp and steady, because the upscaler would only smooth the lighting, never the textures.
-  Kind: enhancement.
-  Source: peer-review-2026-11-10 (DOOM-0598).
-  Lanes: renderer, shaders.
-
-- 🚫 [DOOM-0602] **Build sharper HD mips with a windowed (Kaiser or Lanczos) downsample instead of the box blit.**
-  Vestige's idea (2026-11-10). The HD mip chain comes from
-  vkCmdBlitImage LINEAR 2:1, a box filter, so each level is soft. A
-  windowed downsample makes every level sharper at the same LOD, so
-  far surfaces gain sharpness without the shimmer a negative bias
-  brings. Pairs with RCAS (DOOM-0599). Normal maps must stay
-  unnormalised, or keep the box filter for them.
-  Built, baked and looked at, then dropped: nobody could see it. An
-  eight-tap Kaiser filter keeps 95% of fine detail per level where the
-  2x2 mean keeps 83%, and leaves 1% false pattern against 29%; but the
-  HD art holds almost no detail that fine. Whole pictures at E1M1 and
-  E3M1 differ by 0.05 of 255 on average, and a 400% zoom on distant
-  walls shows no difference. The pack would grow by 0.7 MB. Normal and
-  height maps would have kept the mean.
-  **Layman:** Textures at a distance look crisper in every view, at no cost while playing.
-  Kind: enhancement.
-  Source: peer-review-2026-11-10 (DOOM-0598).
-  Lanes: renderer, shaders.
-
 - ✅ [DOOM-0603] **Far floors lose their texture detail in the traced view.**
   User 2026-11-11, F12 shots 0062-0066 (E1M1 1031 -3551 152, Ultra,
   traced, render scale 50): the far hex floor blurs so much its
@@ -21492,65 +20372,6 @@ against.
   Lanes: renderer.
   Splits-from: DOOM-0569.
 
-- 🚧 [DOOM-0617] **Add ray-tracing quality settings: a preset row plus one row per costly part, each Low / Medium / High / Ultra.**
-  User 2026-11-15: "Perhaps we need quality settings in the settings menu
-  to manage quality of various aspects of this engine." Shape chosen by the
-  user the same day: one preset row (Low / Medium / High / Ultra, plus
-  Custom when a detail row is changed by hand) and a detail row per costly
-  part, each Low / Medium / High / Ultra. The existing Render Scale, Fog and
-  Bloom rows stay. The user also agreed (2026-11-15) that the default may
-  lose a little sharpness to reach 30 FPS, provided the loss sits behind
-  this setting, the top setting keeps today's look, and before-and-after
-  shots with FPS figures are shown first. Candidate rows, ranked in
-  docs/research/DOOM-0279-rt-frame-time-2026-11-15.md: lighting
-  resolution, denoiser, highlights, fog, bounces. Needs a spec
-  (menu, config and renderer). Serves DOOM-0279.
-  User 2026-11-15, later the same day, chose a new shape over the
-  preset-plus-quality-rows one: the rasterised view is the base; each
-  traced effect (shadows, reflections, bounce light, corner shading)
-  has its own switch; an effect switched off is faked cheaply
-  (DOOM-0618); a Full ray tracing choice keeps today's look; a preset
-  row and an automatic hardware test pick the switches the card can
-  hold at 30 FPS. The research's quality levers (lighting resolution,
-  denoiser) may still sit inside an effect. Next: the spec.
-  Spec: docs/specs/DOOM-0617-rt-effect-switches.md, accepted
-  2026-11-15 after one review-contract loop (the one-loop cap).
-  12 verified findings, 11 fixed (677e1c6). One design question
-  is left open in its section 10 and must be settled before B3:
-  what the traced shadow pass multiplies by (albedo, diffW and the
-  highlight inputs reach no target). Loop log:
-  docs/reviews/DOOM-0617-rt-effect-switches-loop-log.md.
-  2026-11-15: the user answered the spec's open questions (loop log
-  row amend-1): test target 30 FPS traced / 60 not, "for a start";
-  highlights stay unshadowed at first; the test measures with Ultra's
-  art where supported; switches for Shadows and Corner Shading now.
-  Next: B1.
-  2026-11-17: B1 built. Keys gfx_preset, rt_mode, rt_shadows, rt_ao,
-  rt_quality, gfx_gpu_id; Video menu rows Preset, Ray Tracing
-  (Off/Effects/Full), Traced Shadows, Traced Corner Shading, Trace
-  Quality (the last three shown only in Effects); rt_mode drives
-  rb_rtdebug in both 3D tiers in place of RB_ApplyTierRt's forcing; `~`
-  flips Off and the last mode. Decisions in gfx_settings.h, held by
-  tests/gfx_settings_test.cpp and config_bounds_test.cpp (INV-9).
-  INV-1/INV-2 against 1cdfa2d: Solid Off pixel-identical; Ultra Off with
-  -rtview 0 pixel-identical; Full within the same-build noise; Effects
-  identical to Off. Next: B2.
-  **Layman:** A quality menu like other PC games have: pick one preset, or tune each part, so the ray-traced view can trade a little sharpness for a steady 30 FPS.
-  Kind: feature.
-  Source: user-request-2026-11-15.
-  Lanes: renderer, menu.
-
-- 📋 [DOOM-0618] **List every ray-traced effect that has no faked twin in the rasterised view, and file each.**
-  User 2026-11-15: "For rasterised we also still need to fake the ray
-  traced effects as well." Order agreed the same day: right after the
-  ray-traced speed push (DOOM-0279), so the fakes copy the final set of
-  effects. The rule is CLAUDE.md's Render tiers table. DOOM-0238 (faked
-  fog and god rays) is one already filed.
-  **Layman:** The fast rasterised view should fake each ray-traced effect cheaply; this finds the ones it still lacks.
-  Kind: investigate.
-  Source: user-request-2026-11-15.
-  Lanes: renderer.
-
 - ✅ [DOOM-0622] **Show the drawn resolution beside the Render Scale percentage, e.g. 50% (1920x1080 -> 3840x2160).**
   The owner, 2026-11-17, relayed through ExperiRays: "I want DOOM Ants
   not to just give a percentage but also to give what resolution 50% is
@@ -21577,46 +20398,6 @@ against.
   Kind: ux.
   Source: user-request-2026-11-17.
   Lanes: menu.
-
-- 📋 [DOOM-0625] **Export the loaded level as a glTF 2.0 binary scene for ExperiRays, written to scratch only.**
-  ExperiRays (/mnt/Games/Scripts/Linux/ExperiRays, docs/design.md close
-  call 5) reads engine scenes as glTF 2.0 binary plus the lab's own
-  `extras`, which get a spec there first. DOOM_Ants writes: the level
-  mesh as built for the BLAS (Ultra's real-geometry walls and models
-  included), material ids, the emitter list, and per-triangle subsector
-  and sector ids, so the lab can split vanilla walls from 3D geometry
-  (H9) and key caches by sector (H2). Output path given at run time;
-  never committed (game data). Blocked by the lab's extras spec.
-  2026-11-17: ExperiRays' EXRAY-0001 (glTF extras and camera path)
-  is accepted by all three engines, commit 2c2efbc in ExperiRays. This
-  item is no longer blocked on it. DOOM_Ants' review asked for, and
-  got: step planes 3/4 with a clamp sector, texture re-pegging (v_span,
-  uv_scale baked into TEXCOORD_0), triangle_class, sky occluders,
-  model lights as a list with reach 0 = no cut-off, xfov, art sets
-  "solid" and "ultra". Exporter output is proved by loading it through
-  the lab's reader.
-  **Layman:** A developer switch saves the current level's 3D shape and lights to a file the ray-tracing lab can load, so the lab can test ideas on real DOOM_Ants scenes.
-  Kind: feature.
-  Source: experirays-design-review-2026-11-17.
-  Lanes: renderer.
-
-- 📋 [DOOM-0709] **Try GTAO in place of the rasterised view's SSAO, at the same cost or less.**
-  The raster view already has SSAO (shaders/ssao.frag, half size, 16 samples),
-  which never darkens sprites or the sky. GTAO would replace it, not add a
-  pass: a half-size compute pass reading depth (normals rebuilt from depth,
-  as SSAO does), with an edge-aware blur since the raster view keeps no
-  frame history. Keep SSAO's rule that sprites, the weapon and the sky
-  neither block nor take occlusion. Risks: card-shaped shadows behind
-  billboard sprites, halos round pillars, corners darkened twice by the
-  light probes and Ultra's HD AO maps. The traced view takes DOOM-0105's
-  short AO rays instead. Keep it only if a same-scale capture comparison
-  looks better and 60 FPS holds. A one-channel depth input would help
-  both SSAO and GTAO.
-  Moved to planned 2026-12-10 (weekly considered review): nothing blocks
-  the experiment; its keep-or-drop test is already stated.
-  **Layman:** A more accurate way of darkening corners and creases, swapped in for the current one only if it looks better without slowing the game.
-  Kind: investigate.
-  Source: user-request-2026-11-29 (render-pipeline deck).
 
 - ✅ [DOOM-0712] **Dump 16 frames of the SVGF denoiser's inputs and outputs for ExperiRays' parity test (EXRAY-0032 § 4.7).**
   Asked by ExperiRays for the SVGF port (EXRAY-0032 § 14 Q2). Medium task:
@@ -21726,24 +20507,6 @@ against.
   Kind: fix.
   Source: DOOM-0359 2026-12-15.
 
-- 📋 [DOOM-0754] **Record other programs' GPU load in each -frameledger run.**
-  frameledger FLED-0133 (its 4d6fce2) adds include/frameledger_gpu.h. Wire it in:
-  fled_gpu_start(own_root) after the level load and GI bake, behind a
-  device-idle wait; fled_gpu_tick each frame; fled_gpu_close after present,
-  never inside a timed frame; finish at run end. own_root is a pid the run
-  script exports ($$ before xwfb-run), so cage and Xwayland count as ours.
-  Writes gpu_busy_pct.peak and gpu_busiest_other.
-  2026-12-30: waits for a frameledger release. frameledger_gpu.h is on
-  its main branch only (02fd60f), not in v0.9.0, the newest release, and
-  vendored code here comes from stable releases. Design ready: a small
-  SDL thread started when the run opens calls tick and close every 100
-  ms, so no frame pays for them; the run script passes -frameledger-root
-  $$; the close needs more header room than RL_HEADER_SLACK (32).
-  **Layman:** Timing runs will note when another program was using the graphics card at the same time, so a slow result caused by someone else's work is not mistaken for a slowdown in the game.
-  Kind: implement.
-  Source: in-session-2026-12-17 (frameledger FLED-0133).
-  Lanes: tooling.
-
 - ✅ [DOOM-0830] **Speed records name the effect settings they were taken with.**
   The run file's header (run_ledger.c) gives the tier, ray tracing and
   render scale, not the effect settings. The DOOM-0279 runs with one
@@ -21792,6 +20555,4009 @@ against.
   Kind: perf.
   Source: ExperiRays H8 result, 2026-12-24; user-request-2026-12-25.
   Lanes: renderer, shaders.
+
+- ✅ [DOOM-0114] **Some allowlisted glowing pickups (key skulls, armor bonus) don't visibly cast light.**
+  DOOM-0084/0112: sprite_glows() allowlists the key skulls (BSKU/RSKU/YSKU) and armor/health bonuses (BON1/BON2), and bottles now light correctly — but skulls and the armor bonus show no surrounding light. Likely causes to check: (a) their sprite texture's computed Le (ComputeMaterialEmissive area-weighted bright-texel mean) falls below the emitter-min gate, so they never enter the emitter list; (b) the billboard is so small its area term makes the contribution negligible even when direct-sampled; (c) armor genuinely lit but drowned by adjacent sky/skylight. Instrument per-sprite Le + emitter inclusion to disambiguate, then raise the gate/boost or floor the area for tiny pickups.
+  **Layman:** The blue bottles glow and light the room now, but the floating key-skulls and the green armor bonus still don't throw any light (the armor may also just be washed out by bright skylight near it). Find out why those particular pickups stay dark and fix them.
+  Kind: fix.
+  Source: user-request-2026-06-29.
+  User re-confirmed 2026-07-04: the ARMOUR pickup (armor bonus BON2 / green) and key skulls still cast no surrounding glow, while the health/bonus bottle now DOES cast light (resolved -> matches "bottles now light correctly"). Strong likelihood this is cause (a): the old AREA-AVERAGED emitter-min gate (kEmitterMinLum) drowned these small-bright-region sprites so they never entered the NEE emitter set. The DOOM-0082 fix (commit fc93658, peak-region gate in emissive_derive.h, NOT yet in the user's build) replaces exactly that area-average qualification with a near-fullbright peak-region gate -> a small bright armor/skull region should now qualify. NEXT: rebuild with fc93658 and re-test the armor bonus + key skulls in Ultra RT; if they now cast, DOOM-0114 cause (a) is resolved by DOOM-0082 and only tuning remains; if still dark, fall to cause (b) tiny-billboard area term (floor the area for small pickups) or (c) drowned by skylight. Green armor -> green glow expected (peak gate + VALUE/max-channel derivation is hue-correct).
+  Update 2026-07-04: DOOM-0157 (shipped, commit 01f0e6a) gave these same pickups (skull keys, armour bonus) a guaranteed faint self-emission Le via the allowFaint fallback in emissive_derive.h, and the user signed off that they now read fine in-game. That resolves the VISIBILITY half — the eyes now self-illuminate in a dark room. This item's original framing was specifically "don't visibly CAST light onto surroundings"; the faint Le is deliberately dim (self-glow, not room-pooling), so a pickup POOLING light on nearby walls is still not delivered and would need a stronger Le / dedicated NEE emitter weight for these lumps. Kept open (planned) for that room-cast half only; the user has not asked for it and may never — de-prioritised. See [[DOOM-0157]].
+  Aesthetic detail (user 2026-07-17, from RT DOOM 1+2 videos): once the bonus armour (BON2, green) casts light, its 'eyes' need a LOT more green glow than a subtle emit — the exaggerated RT-DOOM look. Track the intensity dial-up under DOOM-0193 (glow dial-up pass); this item still owns the root fix (why it casts no light at all today).
+  Parked 2026-10-08 (user's choice): the self-glow half is delivered by
+  DOOM-0157; the room-lighting half waits until the user asks for
+  pickups that light their surroundings.
+  User, 2026-12-11: un-parked; do the room-lighting half now (supersedes
+  the 2026-10-08 park).
+  Shipped 2026-12-11. Key skulls already pool light: E2M9's blue skull
+  lights its alcove in Solid's traced view (Le about 15 since the
+  DOOM-0082 peak gate). The armour bonus half shipped with DOOM-0323
+  (ae14be8).
+
+- ✅ [DOOM-0164] **World-lock the sky so distant mountains stop drifting when the player turns (low priority, later).**
+  Found 2026-07-03 (user testing, DOOM 1 E1M1 outdoor, Solid/Ultra). The sky panorama drifts relative to the world as the player yaws -- distant "mountains" slide instead of holding a fixed world bearing. Root cause: the sky is a SCREEN-space lookup keyed on view yaw (mesh.frag / pathtrace.comp skyPanorama map screen-x -> ray-yaw offset via atan, panned by pc.yaw), so it is pinned to the camera, not to world directions. Classic DOOM has the same 1:1 yaw-locked sky (it never truly world-locks either), but with the DOOM-0141/0162 world-space sky dome now carrying the panorama the mismatch is more noticeable: the dome geometry is world-locked while the texture painted on it pans with yaw, so the sky appears to slide across the fixed dome. Fix direction (bigger change, deferred by user 2026-07-03): map the sky by WORLD azimuth/elevation of the view ray (or the dome surface direction) instead of screen x/yaw, so a given sky texel always sits over the same world compass bearing -- mountains then hold still as you turn. Decide raster (mesh.frag) + RT (pathtrace.comp) together so both tiers match. LOW PRIORITY: user is fine with the current behaviour; investigate later.
+  2026-11-02, user: the mountains move as if the FOV were exceptionally
+  high. The older diagnosis above is wrong: yaw - atan(ndcX) IS the
+  world bearing, so the sky never drifted sideways. The fault was
+  vertical. Rows were fixed to screen y while perspective stretches the
+  sky sideways towards the frame's edges, so mountains widened and
+  squashed as they crossed the screen. Fixed in mesh.frag and
+  pathtrace.comp with row = 100 + (uv.y - 0.5) * 200 / sqrt(1 + ndcX^2),
+  a true cylinder; screen centre unchanged, Classic untouched. E3M1 192
+  -1400 65, Ultra traced, rt_fog 0: mean change 4.51, mountains rise
+  towards the edges, centre holds. Ship = the user's look in play; a
+  still cannot show motion.
+  User 2026-11-02: looked in play, the sky is right.
+  **Layman:** When you turn left or right outdoors, the far mountains slide a little instead of sitting still like real scenery; pin the sky to fixed compass directions so it stays put. Minor -- parked for later.
+  Kind: fix.
+  Source: user-testing-2026-07-03.
+
+- ✅ [DOOM-0251] **pt_common.glsl carries forward-staged fog helpers that are dead until DOOM-0011 L2-L4.**
+  fogPhaseHG() is defined but never called, and kFogAnisotropy, kFogPoolHeight, kSunDir, kGooTint, kHellTint and kTorchShaftStrength have zero references (pt_common.glsl:41-46,52-56). Verified by grep across shaders/. The comments tag them L2/L3/L4, so this is deliberate staging rather than an oversight — left in place. Fold each into the layer that uses it as DOOM-0011 lands, or drop them if the design moves on.
+  2026-12-24: all but one of these are used now. kGooTint is the one
+  left; remove it once the shader tidy on DOOM-0735 and 0736 is merged.
+  2026-12-24: every name but kGooTint is used now. That one stays on
+  purpose: its comment in pt_common.glsl and the DOOM-0310 spec keep it
+  for tinting goo air per march sample. Release note (2026-12-24): no
+  CHANGELOG entry; nothing a player sees.
+  **Layman:** Some shader code was written early for a feature that isn't built yet, so it currently does nothing.
+  Kind: chore.
+  Source: debt-sweep-2026-07-26.
+
+- ✅ [DOOM-0321] **Volumetric fog blows out to pure white across long open sight lines, losing its tint entirely.**
+  User play-test 2026-08-04, Ultra + ray tracing on, render_scale 50,
+  rt_fog Med, on an open hell landscape: "Something is definitely causing
+  the white blown out colour." Their captures show the lower half of the
+  frame going to near-pure white below a hard horizontal boundary, with the
+  red sky and mountains above rendering correctly.
+
+  THE DIAGNOSIS TO TEST FIRST, because it reconciles two observations that
+  look contradictory and would otherwise send the next session hunting a
+  tint bug that does not exist. Measured earlier the same day on the E3M1
+  SURFACE, mean RGB of the fogged frame: sky (153,80,80) R/G 1.93, horizon
+  (137,78,67) R/G 1.75, ground (86,37,25) R/G 2.32 -- clearly red-tinted --
+  and E3M6 gave R/G 1.99-2.91. So kHellTint IS reaching marchFog. Yet the
+  user's open-expanse captures are white. Both are true, and the reconciling
+  mechanism is SATURATION KILLING THE HUE.
+
+  In-scatter accumulates along the ray. Per unit of path the hell fog's
+  colour is kFogColor * kHellTint = (0.495, 0.196, 0.168) -- red-dominant.
+  But accumulate that over a long enough path and the channels clip in
+  order: red saturates first, then green, then blue, and once all three are
+  pinned the result is WHITE regardless of how strongly it was tinted. A
+  tint only survives while the brightest channel is below the ceiling. Short
+  paths (a walled courtyard, the E3M1 blood room) stay red; a sight line
+  across open ground runs far enough to saturate. That predicts exactly the
+  observed pattern -- red near geometry, white across the open -- and the
+  hard horizontal boundary is where the ground plane starts offering
+  unbounded path length.
+
+  How to test it, cheaply and without guessing: capture the same open view
+  at rt_fog 1 / 2 / 3. If this is saturation, the white REGION grows with
+  strength while its colour stays pinned at white, and at rt_fog 1 the same
+  pixels should read red rather than pale. If instead the colour is wrong at
+  every strength, the cause is elsewhere and this diagnosis is dropped.
+
+  RELATED BUT NOT THE SAME as the user's other two fog notes from the same
+  session ("it shouldn't be so bright under a red sky", "the fog should be a
+  lot thicker"), which are dials on DOOM-0011. This one is a defect: no dial
+  setting should produce a white sheet over the floor. Note the two pull in
+  OPPOSITE directions -- raising density to make the fog thicker makes this
+  saturation worse -- so this must be fixed BEFORE the density is re-tuned,
+  or the tuning will be done against a broken ceiling.
+
+  Candidate fixes, none chosen: clamp the accumulated in-scatter below the
+  saturation point; apply the tint AFTER accumulation so hue survives
+  clipping; or bound the effective path length the way kFogSkyDist already
+  bounds the sky term's.
+  **Layman:** Looking across a big open hell area, the mist goes blank white instead of staying red — and it hides the whole floor.
+  Kind: fix.
+  Lanes: shaders, fog.
+  Source: user-play-test-2026-08-04.
+  Progress (2026-08-04): REPRODUCED HEADLESSLY, so this no longer depends
+  on the user's screenshots. Fixture `-warp 3 1 -warpto 192 -1400 90` on
+  E3M1's opening courtyard, Ultra + rt_view 6 + rt_fog 2: everything below
+  the horizon goes to near-white and the ASHWALL perimeter, the building
+  and the trees all disappear into it, exactly as captured. The same
+  fixture at rt_fog 0 renders the scene normally, so the blow-out is the
+  fog term and nothing else.
+  Note when re-measuring: fog exists ONLY in the RT view. Solid raster
+  (renderer 2, rt_view 0) is byte-identical at rt_fog 0 and rt_fog 2 --
+  verified, two captures compared -- so never A/B the fog dials in Solid
+  and conclude anything.
+  The white also swallows the DOOM-0322 vantage, which is why that defect
+  had to be diagnosed with fog off.
+  Progress (2026-08-31): the saturation diagnosis is CONFIRMED by the
+  dial sweep this bullet asked for, and one half of its prediction is
+  falsified. Ultra + rt_view 6, render_scale 100, E3M1 `-warpto 192 -980
+  90`, horizon band (the longest sight line in frame), mean RGB:
+    fog 0: 86.8 / 37.0 / 19.3   R/G 2.35
+    fog 1: 230.2 / 149.1 / 113.2  R/G 1.54
+    fog 2: 244.8 / 169.9 / 138.0  R/G 1.44
+    fog 3: 248.5 / 181.5 / 153.8  R/G 1.37
+  Red pins while green and blue keep climbing -- red rises +143.4, then
+  +14.6, then +3.7, which is ceiling compression -- so the hue marches
+  monotonically toward grey exactly as predicted.
+  FALSIFIED: "at rt_fog 1 the same pixels should read red rather than
+  pale". They do not. rt_fog 1, the SHIPPED DEFAULT, has already lost
+  more than half the tint at this vantage (2.35 -> 1.54). So there is no
+  dial setting at which this vantage looks right, and the fix cannot be
+  to ship a lower default.
+  The mechanism is confined to open sight lines, which supports rather
+  than weakens the diagnosis: in a genuinely enclosed part of the same
+  level (sector 5, `-warpto -400 866 0`, left-hand wall region) the light
+  the fog ADDS is 40.1 / 12.7 / 11.4, R/G 3.16 -- strongly red, nowhere
+  near the ceiling. The tint is correct wherever the path is short.
+  Evidence: dev-shots/DOOM-0011-look/ (hell-fog0..3, hellroom-fog0..2).
+  CONSEQUENCE FOR DOOM-0011: this bullet's warning holds and now has
+  numbers behind it. The L4 look call on the hell tint (spec Q7/Q20)
+  cannot be taken on an open vantage until this is fixed, because the
+  user would be judging a hue the ceiling has already destroyed.
+  Progress (2026-08-31, cont.): the defect is WIDER than this bullet's
+  headline. It is not confined to hell and the tint loss is a symptom
+  rather than the disease. Same build and settings, E1M1's open-sky
+  courtyard `-warpto 1400 -3300 0` -- a level with no hell haze and no
+  kHellTint anywhere in the frame -- rt_fog 0 vs 2, mean RGB:
+    far ground band   44.5 / 34.8 / 22.2  ->  211.7 / 219.7 / 211.0
+    mid wall band     58.4 / 40.4 / 12.7  ->  223.3 / 239.5 / 220.4
+  Unfogged the two bands are plainly different surfaces; fogged they are
+  within ~12 levels of each other and both near-white. The scene has been
+  replaced by fog, not veiled by it.
+  So the mechanism to fix is the UNBOUNDED in-scatter on a long sight
+  line. Hell only makes it legible, because there a saturating red is the
+  thing that visibly turns grey. Any fix keyed on kHellTint or on the hell
+  profile would leave E1M1 exactly as it is.
+  Suggests the third of this bullet's candidate fixes -- bound the
+  effective path length, the way kFogSkyDist already bounds the sky term
+  -- since that is the only one of the three that acts on an untinted
+  level too. Not chosen here; recorded so the choice is made with this
+  case in view.
+  Evidence: dev-shots/DOOM-0011-look/ (goosky-fog0, goosky-fog2).
+  User decision 2026-09-25: once this is fixed, tint the sky's
+  closed-form fog with mediumTint (DOOM-0011 Q32; DOOM-0407's first
+  finding is the same seam).
+  Measured 2026-10-30 at E1M4, demo e1m4sk3s2: with rt_fog 1 a white
+  bank covers the far half at rt_brightness 11, 12 and 13, in both Solid
+  and Ultra traced. Mean pixel about 120 against 46 with rt_fog 0, so it
+  is the fog and not the brightness. The trailer films outdoor scenes
+  with rt_fog 0.
+  2026-12-24: it also happens in a closed-in lava yard, not only on long
+  sight lines. E4M3 at -warpto 190 786 190, Ultra traced, render scale
+  100: at fog Medium and Low the walls wash out and a cacodemon ahead is
+  nearly invisible; with fog off it is plain to see. A build from before
+  DOOM-0836 looks the same. The lava itself is pale and flat even with
+  fog off.
+  User, 2026-12-25: the fog in the hell levels should be reddish. So the
+  fix must keep the red at every dial setting, on open views too.
+  2026-12-25, shipped (1819900). The cause was not the long sight line:
+  with the glowing-surface light removed, all three test views cleared.
+  Each glowing floor was baked as one point lamp whose strength grew with
+  its area; on E3M1 one floor triangle came out about 170 times the map's
+  median light. The light is now spread over its own size, lava lost a
+  gain meant for nukage, and the sky's fog takes the hell tint. DOOM-0850
+  was the other half on E3M1. E1M1's courtyard fog is still a pale grey
+  at Medium: that is the sky's own fog, a brightness choice
+  (kSkyShaftStrength), not this defect.
+
+- ✅ [DOOM-0323] **The armour bonus's pulsing green eyes derive Le=0, so DOOM-0157's faint path never fires for the one sprite it was written for.**
+  User 2026-08-04, having identified the pickup as SPR_BON2 from a
+  photograph: "it's green eyes keep fading in and out, so I am hoping that
+  when it fades in, that it lights up the surrounding area."
+
+  THE PULSE IS REAL AND IS IN THE ARTWORK. info.c walks S_BON2 through
+  frames 0,1,2,3,2,1 at 6 tics each -- a ping-pong over four lumps, 36 tics
+  (~1.03 s) per cycle. Measured max-channel peak of each lump against
+  PLAYPAL, decoded to linear the same way emissive_derive.h does:
+  BON2A0 0.227   BON2B0 0.227   BON2C0 0.292   BON2D0 0.429
+  An 89% swing dimmest to brightest. The user's description is exactly right.
+
+  THE DEFECT. emissive_derive.h's kBrightLum is 0.5, and the bright-texel
+  sum only accumulates texels with value() > kBrightLum. EVERY armour-bonus
+  frame peaks below 0.5, so sr+sg+sb == 0 on all four. derive_material_le's
+  allowFaint escape hatch is guarded by `!allowFaint || (sr+sg+sb) <= 0.0`,
+  so it cannot fire when the sum is zero -- and the header comment at
+  emissive_derive.h:79-81 names "the armour bonus's gleam" as the very case
+  allowFaint exists for. DOOM-0157 wired the sprite up (SPR_BON2 is in
+  sprite_glows(), r_mesh.c:1768, and reaches the derive via
+  RB_SpriteLumpGlows) but the threshold below it makes the whole path dead
+  for this sprite. Verified by reimplementing the engine's own formula over
+  the WAD lumps: all four frames yield Le exactly {0,0,0}.
+  Contrast SPR_CEYE (the Evil Eye), which clears the strict PEAK gate on its
+  own with Le=(0.714,0.192,0.094) -- which is why that one glows and this one
+  does not, and why the two were easy to confuse.
+
+  FIX SHAPE, and the measured numbers that pick it. Lower the bright
+  threshold FOR allowFaint TILES ONLY. It must not move globally: kBrightLum
+  = 0.5 is what stops a uniformly tinted wall averaging up and flooding a
+  room with colour (emissive_derive.h:34-35), which is the exact failure the
+  peak gate was introduced to end.
+  Modelled Le.g per frame A..D at candidate thresholds:
+  thr 0.40 -> 0.000 0.000 0.000 0.143   only frame D lights: a BLINK
+  thr 0.25 -> 0.000 0.000 0.097 0.337   frames C and D: a genuine RAMP
+  0.25 is the one that delivers what the user asked for, because the
+  animation then reads 0, 0, 0.097, 0.337, 0.097, 0 across the cycle -- up
+  and back down -- rather than a single-frame flash. Colour comes out
+  correctly green-dominant, (0.066, 0.337, 0.046).
+
+  WHY THE PULSE NEEDS NO NEW MECHANISM. Le is derived per ATLAS LUMP
+  (ComputeMaterialEmissive, r_vulkan.cpp:5291) and each animation frame is
+  its own lump, so once the frames derive non-zero the modulation is
+  automatic. ⚠ COROLLARY, and it rules out the obvious shortcut: do NOT fix
+  this the way ForceLiquidEmissive fixes nukage, by overwriting Le with a
+  name-keyed CONSTANT. A constant is identical across the four lumps and
+  would flatten the pulse to a steady glow -- the one property the user
+  actually asked for. Scale or re-derive; never replace.
+
+  MAGNITUDE IS A SEPARATE QUESTION AND IT IS DOOM-0316'S. Le.g 0.337 makes
+  the eyes self-illuminate; whether it also throws light far enough to read
+  on the floor and in the fog is the same one-constant-cannot-serve-both
+  split DOOM-0316 measured for liquids. So this bullet's THRESHOLD half is
+  independent and shippable on its own; its CAST-LIGHT half inherits
+  DOOM-0316. Splitting it that way avoids blocking a verified one-line-class
+  defect behind a spec that has not been started.
+  Ordering note: this shares DOOM-0319's shape (a green prop that is green
+  without being bright), so whoever builds the barrel forced-Le should check
+  whether one threshold change serves both before adding a second mechanism.
+  Parked 2026-10-08 with DOOM-0114 (user's choice): reopen together when
+  room-lighting pickups are wanted.
+  2026-10-26, a reference from the user (a pasted image, no file path):
+  a ray-traced DOOM 64 video frame of three armour bonuses, which the
+  user calls "skulls". The helmets themselves stay dark. Their eyes
+  and visor glow a saturated green, and each casts a small green pool
+  of light on the floor around it. That is the target for this item.
+  User, 2026-12-11: un-parked; do the room-lighting half now (supersedes
+  the 2026-10-08 park).
+  Shipped 2026-12-11 (ae14be8). A glowing sprite with no texel over
+  kBrightLum is read again at kDimLightBrightLum
+  (emis::derive_glow_sprite_le). Measured per frame: BON2A/B stay 0,
+  C 0.10 and D 0.34 green, so the eyes pulse and light. E1M1 at
+  -warpto 3500 -3200 0, Solid traced: a green pool under each bonus
+  (scratch d0323 sheets). Raster: the pickup pool at full strength,
+  as every pickup has since DOOM-0482. Ultra's model already cast.
+  Only other frame changed in either IWAD: PSTRA0, faint red.
+  **Layman:** The little armour helmets have green eyes that pulse brighter and dimmer, but they never light up the room around them — the code meant to make them glow can't actually trigger on them.
+  Kind: fix.
+  Source: user-request-2026-08-04.
+  Lanes: renderer, shaders.
+
+- ✅ [DOOM-0331] **Bloom on the HDR views, so emissive things read as bright rather than merely light-coloured.**
+  Found reviewing GZDoom at the user's request. GZDoom ships
+  bloomextract.fp / bloomcombine.fp / blur.fp as post-process passes;
+  DOOM_Ants ships NONE of that -- grepped, and there is no bloom, no
+  auto-exposure, no FXAA and no depth-of-field anywhere in the shaders,
+  r_vulkan.cpp or the roadmap (DOOM-0278 motion blur is the only
+  post-process item filed).
+
+  Why this one first, of everything upstream has that we do not: we
+  already did the expensive half. DOOM-0011/L2a put HDR float render
+  targets and a PBR-Neutral tonemap in place, and DOOM-0084/0302/0183 fill
+  the scene with genuine emitters -- lamps, muzzle flashes, glowing
+  nukage, lava. Bloom is the pass that turns "this texel is 4.0 linear"
+  into something the eye reads as a light source. Without it every
+  emitter is capped by the tonemap at roughly paper-white and no brighter,
+  which is exactly why a lamp and a white wall can end up looking alike.
+
+  Applies to Solid and Ultra, both views (INV: nothing on Classic). Belongs
+  after the tonemap, before the HUD.
+
+  Cheapest-wins shape, matching GZDoom's: bright-pass extract at half or
+  quarter res, a separable blur pyramid, one additive combine. Costs one
+  small dial (threshold + intensity) and should sit under the Render
+  Effects submenu (DOOM-0205) like every other toggle.
+
+  Measure against the 60 fps floor before shipping; a quarter-res
+  three-level pyramid is normally well under a millisecond, but Solid's
+  smoothness is a protected property (CLAUDE.md).
+  **Layman:** Make lamps, fireballs and glowing goo bleed a little light into the air around them, the way bright things do in a photo — the single cheapest thing that makes the lighting read as "real".
+  Kind: feature.
+  Source: upstream-review-2026-08-05 (gzdoom wadsrc/static/shaders/pp).
+  Progress (2026-08-07): spec written and through the rule-14 gate —
+  `docs/specs/DOOM-0331-bloom.md`, **converged by cap at 3 cold-eyes loops**
+  (2 lanes each, 94 findings, 0 dismissed, 84 fixed). NOT yet implemented;
+  no engine code touched. Status: spec draft, awaiting the §10 Q3 answer
+  before L5 can be written.
+
+  Three findings the review caught that would each have shipped a defect:
+
+  1. The bright pass thresholded Rec.709 **luminance** while every
+  threshold and preset was written in linear **magnitude**. Those agree
+  only for greys, so a red fireball or pure-red lava at 4x white
+  (luminance 0.850) would have extracted ZERO, a blue emitter 0.289,
+  while a white wall at 1.0 sat right on the blooming threshold — this
+  bullet's own complaint with the causality reversed. Now thresholds the
+  max channel, which is what `pbrNeutralToneMapping` keys its own
+  compression on.
+  2. `toneEncode()` in `svgf_composite.comp` *contains* the exposure and is
+  local to that shader, so the plan to "move the tone-map out" would have
+  double-exposed the frame and broken the fogged sky (`rt_fog` defaults
+  on, and that branch calls `toneEncode` too).
+  3. The profiler widening needs **ten** sites, not the two first written —
+  including `uint64_t ts[8]`, a stack array `vkGetQueryPoolResults` would
+  have overflowed, and both `printf` sites, whose omission MISLABELS the
+  performance table rather than breaking it.
+
+  **One open question blocks the build**, not just the look: §10 Q3 — the
+  RT threshold is applied post-exposure, so what counts as a light source
+  moves with the player's Brightness slider, while the raster path applies
+  no exposure at all. The answer decides the line L5 writes.
+
+  **Size caveat for whoever implements this.** The spec is 1512 lines and
+  did not converge inside 3 loops; loops 2 and 3 each found new structural
+  draft defects, and 5 of loop 2's 10 CRIT+HIGH were collateral from loop
+  1's own fixes. Recommend splitting it along the raster / RT seam (the
+  raster chain + the dial in one part, the RT tone-map split in the other)
+  before implementing, per global rule 14's split-rather-than-loop guidance.
+  A 10-item editorial tail is filed in the spec's own loop log — fold it in,
+  do not re-review to rediscover it.
+  Progress (2026-08-12): **split, and the blocking question answered.** Three
+  notes above are now superseded and are left as a record: the 1512-line size
+  caveat, the "one open question blocks the build" paragraph, and the 10-item
+  editorial tail.
+
+  1. **Split along the raster/RT seam**, per global rule 14's
+  split-rather-than-loop guidance. This bullet keeps the shared core (the
+  bright pass, the blur, the preset table, the menu dial) and the RASTER
+  chain; the ray-traced chain is now **DOOM-0345**, which is blocked by this
+  one. Spec is still `docs/specs/DOOM-0331-bloom.md` — path and id kept so
+  inbound citations stay valid — narrowed 1496 -> 1194 lines, with DOOM-0345
+  at 944. Invariants renumbered from 1 in each part; the umbrella's numbering
+  is dead and the map from old to new is DOOM-0331 §2.
+
+  2. **§10 Q3 answered by the user (2026-08-12), recorded as §3 decision 5:**
+  what counts as a light source does NOT move with the Brightness slider. The
+  threshold is defined in scene radiance units on both chains. This unblocks
+  the RT build step that was waiting on it.
+
+  It also SIMPLIFIED the RT design rather than complicating it. The old plan
+  had to carve the exposure out of `toneEncode()` and share an exposure-free
+  half; with the exposure applied one pass later instead, the whole function
+  lifts out intact as a shared `toneExposeEncode(L, ev)` and both extracts
+  become identical apart from their source. One rule the umbrella wrote is
+  inverted by this and is flagged where it lives: `rt_tonemap` DOES carry an
+  EV now (DOOM-0345 §5).
+
+  3. **The 10-item editorial tail is folded in**, not re-reviewed. One of the
+  ten was a factual disagreement and is settled: only mode 4 tone-maps inside
+  `pathtrace.comp` (verified — its two `toneEncode` call sites both sit in the
+  `mode == 4u` branch), so the umbrella's "modes 1-4" was wrong and its §9
+  "mode 4" was right.
+
+  Neither part inherits the umbrella's review history — those three loops ran
+  against a document that no longer exists, so each part runs the gate from
+  loop 1 on its own bytes. Both carry a `0-split` provenance row saying no
+  reviewer was dispatched. NOT yet gated, NOT implemented; no engine code
+  touched.
+  Gate (2026-08-12): **3 cold-eyes loops, 2 lanes each, 29 verified
+  findings, 0 dismissed, all 29 fixed, no deferred tail. NOT converged —
+  loop 3 was not empty.** Spec is 1368 lines (it grew 1194 -> 1368 during
+  review, which is the documented over-size signal).
+
+  Two loop-3 findings would each have shipped a broken feature:
+
+  1. **The gate was wrong.** The spec said `rb_rtdebug == 0`; the correct
+  condition is `!rtActive`, which is strictly wider — the raster chain
+  also draws on any machine without working ray tracing, where
+  `rb_rtdebug` sits at its persisted default of 6. Bloom would have been
+  silently absent on every non-RT machine at default config, with INV-2
+  passing because everything was off.
+
+  2. **The floor rested on a false premise.** "Paletted art tops out at
+  1.0 in the AMBIENT term" is not true: `mesh.frag` ADDS
+  `GI_BOUNCE_STRENGTH * albedo * giIrradiance(...)` on top of
+  `albedo * sect`, unclamped. Ordinary art in a bounce-lit room can
+  exceed 1.0 and bloom — the "pale walls glow" complaint this bullet
+  opens with. The floor is now a MEASURED gate (§10 Q5 at L3) and the
+  preset values are provisional until it is taken.
+
+  Earlier loops caught the profiler widening being under-counted twice
+  (3 sites where 6 are needed), a barrier instruction that was work for
+  nothing, and several invariant tests that would have failed a correct
+  build or passed a broken one.
+
+  **Not converging is the honest status.** The findings' character did
+  shift each loop — design-level falsehoods, then implementation detail,
+  then verification depth — but loop 3 still produced two build-changing
+  items. Options are recorded in the session summary: implement L1-L2 now
+  (the settled half), split again, or run more loops past the cap.
+  Progress (2026-08-12): **L1 SHIPPED (e66df36, pushed).** The dial, doing
+  nothing yet — `rb_bloom` + `rt_bloom` config key + `kBloomPresets[4]` +
+  the `vid_bloom` menu row / `bloomNames` / `M_ChangeBloom` + the
+  `-shotverify` pin. No render change; nothing reads the preset table
+  until L2.
+
+  Verified, not asserted: `make` clean, `make test` green (9 binaries),
+  headless boot smoke exit 0, and the pre-push hook's container CI mirror
+  green on BOTH jobs. INV-1's two greps pass (exactly m_misc.c / m_menu.c /
+  r_vulkan.cpp; RendererMenu carries no bloom row), INV-7's pin grep
+  returns 1, VideoMenu is 21 rows with 21 matching labels, a temp-config
+  round-trip loads `rt_bloom 3` and writes back 3, and a hand-edited
+  `rt_bloom 9` boots and shuts down clean with the row reading "Off".
+
+  **DECIDED BY THE USER 2026-08-12 — do not reopen.** The gate ran its
+  three loops and did NOT converge (loop 3 was not empty on either spec).
+  Faced with implement-now / split-again / loop-past-the-cap, the user
+  chose **implement now**. The reasoning: the findings' character shifted
+  each loop — design-level falsehoods, then implementation detail, then
+  verification depth — so the remaining risk is the kind a compiler and
+  the first A/B capture catch in minutes, not the kind a reader catches.
+  A future session should NOT re-propose splitting these specs or running
+  further review loops on them as a precondition for building.
+
+  **Next: L2** (the extract) — `bloomImage[0..2]` with the park,
+  `bloom_extract_raster.comp`, `formulas/scene_recombine.glsl`, and
+  `composite.frag` refactored onto the include with the combine still
+  absent. Still no visible change; L2's gate is that the frame is
+  unchanged.
+
+  Owed and NOT done: three spec clauses were amended from contact with the
+  build (logged as the `3-impl` loop-log row), and rule 14 wants a re-gate
+  on them. Also §10 Q5 — the AMBIENT ceiling measurement — gates L3, and
+  the preset values stay provisional until it is taken.
+  Progress (2026-08-12): L2 SHIPPED (0e5a486) — the extract, writing a
+  target nothing reads yet. bloomImage[0..2] (all three parked
+  SHADER_READ_ONLY_OPTIMAL so every per-frame barrier names one old
+  layout), formulas/scene_recombine.glsl carrying the WHOLE raster
+  recombination, composite.frag moved onto it, bloom_extract_raster.comp,
+  its pipeline/set/barriers/dispatch, and CurrentBloomPreset() clamping
+  rb_bloom at its first engine-side reader. Verified: make + make test
+  green, Classic bootsmoke exit 0, -rtverify PASS, zero validation output
+  with the dispatch confirmed running.
+
+  L2's A/B gate did NOT come back in the shape 7 predicts, and the
+  clause is the thing at fault rather than the build. Solid, E1M1
+  -warpto 3274 -3353 200, three captures: SIGNAL (post vs pre) mean 0.00
+  / max 13.7 / 0.0% of pixels > 2, NOISE (same build vs its own control)
+  mean 0.11 / max 102.7 / 0.3%, EFFECT 0 px. The control moves MORE than
+  the change, so 7's "max <= 1.0" cannot discriminate here: -freeze holds
+  mobj thinkers only (sector-light and animated-texture thinkers keep
+  running) and -devshot counts presents, not tics. A second spot behaves
+  the same. What carries the step instead is deterministic: composite.frag's
+  id-normalised SPIR-V function body is instruction-for-instruction
+  identical across the refactor, 109 lines each way, bar the six mandated
+  ImplicitLod -> ExplicitLod Lod 0 swaps and one hoisted aoEnable load.
+  INV-2's baseline stays the pre-L2 commit. Recorded in the spec's 7;
+  whether that clause's threshold changes is an open user decision, and
+  it would need rule 14's re-gate.
+  Progress (2026-08-13): L3 done -- bloom_blur.comp dispatched twice
+  (dir (2,0) then (0,1)), the composite's fourth binding, and the
+  additive combine in composite.frag. A lamp now blooms in Solid.
+  §10 Q5 measured and answered: the AMBIENT/recombined ceiling over
+  non-emissive E1M1 art is ~1.35, not the 1.0 §4.2 assumed -- but no
+  preset retune followed, because Q5 was framed against a hard
+  threshold and the quadratic soft knee absorbs the difference. At the
+  shipped presets the residual over plain wall (0.44/255 mean, 0.4 % of
+  pixels) is indistinguishable from the same-build noise floor
+  (0.41/255, 0.4 %). INV-4 is measured rather than asserted from here.
+  INV-2 proved deterministically instead of photographically:
+  composite.frag's SPIR-V is purely additive across the change (172 ->
+  190 id-normalised lines, every pre-existing instruction unchanged and
+  in order), so bloom 0 is byte-identical by construction. Next: L4 --
+  the six profiler sites, then the §6 measurement and the user look
+  call.
+  Progress (2026-08-13): L4 profiler slot DONE + pushed (14182d2). Bloom is
+  timed at raster slot 4 in frame order; composite moved 4->5, HUD 5->6, nq
+  6u->7u on the raster arm, and the [raster_profile] print carries six
+  buckets. Five sites, not the spec's six -- sites 1 and 6 collapse into one
+  unconditional `if (rprof)` write after the bloom block, which also closes a
+  hole in the spec's own `!bloomActive` dummy (it misses frames where the dial
+  is on but the chain is skipped for no camera/atlas, losing the whole print
+  to VK_NOT_READY). INV-6's three greps pass; build + 9 test binaries green;
+  zero Vulkan validation output.
+  Measured (RX 6600, Solid renderer 2, 50% scale, E1M1 -warpto 1056 -3616 270,
+  8 steady-state prints per arm): bloom 2 = 160.1 fps / present-total 5.75 ms /
+  bloom bucket 0.43 ms; bloom 0 = 161.1 fps / 5.71 ms / 0.01 ms. The 60 fps
+  floor is cleared 2.7x and the two arms are indistinguishable in fps.
+  OPEN: INV-5's "<= 5% of present-total" reads 7.5% against the bloom bucket
+  (what §6 calls the numerator), 4.7% against the arms' GPU delta, and 0%
+  against frame time -- the bucket over-reads because its BOTTOM_OF_PIPE
+  segment absorbs drain that `composite` and `scene` carried before. Which
+  numerator §6 means is undecided and goes to the pending re-gate.
+  STILL OWED before the bullet flips: the human look call on hardware (§10
+  Q1/Q2 -- halo size/strength, flashlight on a white wall; Claude cannot inject
+  menu keystrokes under Wayland), the -shotcompare golden re-bless (§12, already
+  owed for rt_fog), then CHANGELOG.
+  Progress (2026-08-13): **the owed look call must be made on the
+  RASTERISED view, and the first attempt was not.** The user play-tested
+  E1M1 for the halo, saw no bloom at all, and reported it as missing.
+  Nothing was wrong: they were on Ultra with ray tracing on, and the
+  bloom chain is gated `!rtActive` (§4.4) -- the ray-traced chain is
+  DOOM-0345 and is not built. Their config had `rt_view 6`, the default
+  denoised RT view, so Ultra alone was enough to see nothing.
+
+  For whoever runs the look call: pick **Solid** in the menu, or press
+  `~` from Ultra to flip to the raster view. `rt_bloom` defaults to 2
+  (Medium) so no config change is needed. Worth saying out loud when
+  asking for the look call, because "Ultra is the best tier" is the
+  natural assumption and it is the one tier where this feature is
+  currently invisible.
+
+  Recording it here rather than in DOOM-0345 because it is DOOM-0331 that
+  owes the look call, and this is the trap standing in front of it.
+  Progress (2026-08-14): **the -shotcompare golden re-bless was never
+  this feature's to owe, and the "STILL OWED" line above is wrong on that
+  point.** Corrected here rather than in the spec, for the reason at the
+  end.
+
+  The golden is `linuxdoom-1.10/tests/goldens/e1m1_ultra_rt.png` and
+  -shotverify/-shotcompare capture the **Ultra ray-traced** view: the
+  DOOM-0208 canonical pin sets `rb_rtdebug = 6` (r_vulkan.cpp:10351), so
+  the capture frame takes the `if (rtActive)` arm at r_vulkan.cpp:10432 --
+  RecordRtTrace + RecordRtOverlay -- and the `else` branch that closes at
+  r_vulkan.cpp:10930 never executes. Every DOOM-0331 bloom dispatch lives
+  inside that `else` (the chain starts at r_vulkan.cpp:10491). So pinning
+  `rb_bloom = 2` in the golden config changes the extract, the blur and
+  the combine that the golden frame does not run, and moves the stored
+  image by exactly zero.
+
+  What IS owed against that golden: rt_fog, from before this feature (the
+  pin block's own comment records it), and now **DOOM-0345**, whose R2
+  puts a real halo on the ray-traced view -- the one chain the golden
+  photographs. Both are DOOM-0202's decision to grant, as both specs say.
+
+  The claim came from this spec's section 12, which reasoned that shipping
+  `bloom = 2` by default plus INV-7's pin "means every -shotcompare run
+  differs from the stored golden". True of the pin in general, false of
+  this feature: DOOM-0345's own section 12 gets it right in passing when
+  it says "the golden is captured in the RT view, so this spec moves it
+  further than DOOM-0331 does".
+
+  **Deliberately not edited in the spec.** The clause is now moot rather
+  than merely wrong -- DOOM-0345 shipped the same day and a re-bless IS
+  owed against that golden, so nobody conforming to section 12 would now
+  do anything different. Editing it would re-arm rule 14's gate for a line
+  that no longer changes what anyone builds. Recorded here, where a future
+  session actually reads it. The empirical version of this proof is no
+  longer available, incidentally: with DOOM-0345 live, a bloom-on/off pair
+  of -shotcompare captures moves for 0345's reasons.
+  Progress (2026-08-14): **section 10 Q3 has its measurement, and the
+  confound is gone -- the two chains disagree because of the CHAIN, not
+  the art.** DOOM-0351's new `-rtview` parm made the missing arm
+  photographable: Solid with the ray-traced view on, which keeps the
+  paletted art and changes only the chain.
+
+  E1M1 1056 -3616 270, the shipped Medium preset, bloom 2 vs bloom 0 in
+  each configuration, block map over the 12x8 grid:
+
+  Solid + raster (paletted) : peak block  0.2/255,  0 of 96 blocks
+  Solid + RT     (paletted) : peak block 20.5/255, 48 of 96 blocks
+  Ultra + RT     (HD art)   : peak block 22.9/255, 48 of 96 blocks
+
+  Two further raster spots agree with the first row: the courtyard
+  (1800 -3200 0) and the nukage room (3274 -3353 200) both read mean 0.00
+  with under 0.1% of pixels moving. So at the shipped preset the halo is
+  strong on the traced view and all but invisible on the rasterised one,
+  and HD art contributes only ~11% on top of the traced result.
+
+  The likely cause is the one L3 already measured from the other end: the
+  raster recombination's ceiling over ordinary art is ~1.35, and the
+  preset's soft knee was tuned to leave that alone, while path-traced
+  radiance around an emitter goes far higher. The remedy, if the user
+  wants the two to agree, is DOOM-0345 INV-8's: a named per-chain scale
+  constant, never a second preset table.
+
+  Not a defect and not fixed -- Q3 is a look question and this is the
+  measurement it was waiting on. The judgement is the user's, at the same
+  sitting as the Q1/Q2 look call.
+  §10 Q3 ANSWERED and ACTED ON (2026-08-20). The user chose to MATCH the two
+  chains: the rasterised view now glows where the traced one does.
+
+  **It takes TWO named per-chain constants, not one, and that is measured
+  rather than preferred.** INV-8 anticipated "a named per-chain scale constant"
+  (singular). One cannot do it, because the chains differ in two independent
+  ways. `kBloomRasterScale` = 1.5 carries the raster peak into the traced
+  chain's units for the THRESHOLD test alone -- what counts as a light -- and
+  `kBloomRasterGain` = 10.0 multiplies the preset intensity at the raster
+  combine -- how bright the halo is. Neither is a second preset table, which is
+  what INV-8 actually rules out.
+
+  The threshold scale multiplies the peak and never the extracted colour: the
+  soft-knee weight it produces is unitless, so the halo stays in the raster
+  chain's own units. That is exactly why the scale alone left the result ~10x
+  too dim and a gain was needed on top.
+
+  Measured at E1M1 1056 -3616 270, Solid, bloom 2 vs 0, against the traced
+  view's own block map. At scale 1.5 the rasterised view reproduces the traced
+  view's SHAPE exactly -- the same six centre blocks stay at 0.0 while the side
+  blocks glow. Before: mean 0.34/255, and what little moved was the message
+  line, which the noise map carried too. After: mean 3.19/255, blocks 4.0-9.3,
+  centre still 0.0. The traced view at the same retuned preset reads 5.49, so
+  Solid lands at ~58% of its strength.
+
+  Two things the sweep settled that are worth not re-deriving. **Pushing the
+  scale instead of the gain is strictly worse**: 1.2/15 measured DIMMER than
+  1.5/10 (mean 1.66 vs 4.05), because a smaller scale shrinks every pixel's
+  weight as well as the population; and scale 2.5 lit the six centre blocks the
+  traced view leaves dark, which is the wash this design has to avoid. **And no
+  pair of numbers makes the two identical**: at matched magnitude the rasterised
+  halo moves 34% of pixels against the traced view's 7%. The raster chain has a
+  broad population of mid-bright surfaces just under the threshold where the
+  traced chain has a few very bright emitters. That is the chains' own dynamic
+  range showing, and it means Solid's glow is inherently broader and flatter.
+  Whether that reads as "one feature" is the user's call at the next sitting.
+
+  **Correction to what the user was told when they chose this:** it does NOT
+  cost Solid any speed. The extract and blur passes were already dispatched on
+  the raster chain every frame -- they were producing a near-zero result, not
+  being skipped -- so the cost was already being paid and only the values
+  changed.
+
+  §10 Q1/Q2 (halo size and strength; the flashlight on a white wall): strength
+  answered "a little too strong" and acted on via the shared intensity ladder
+  (details on DOOM-0345). **The flashlight arm is NOT tested** -- "didn't try"
+  -- and stays open.
+  Q2's test named a surface that does not exist (2026-08-20). The user, asked
+  to try "the flashlight on a white wall": "There are no white walls in DOOM 1
+  or 2." Correct -- the palette is browns, greys and greens. The phrase came
+  from the spec's own §10 Q2 and had been repeated at them unchecked.
+
+  The QUESTION is unaffected, and it is a real one: does an ordinary,
+  non-emissive surface bloom when the flashlight lights it hard? That is the
+  false-positive arm -- the halo is meant to mark light SOURCES, not anything
+  merely bright. Spec §10 Q2 reworded to name surfaces that exist: the pale
+  tech panels (STARTAN, STARGR) and the light concrete and metal flats, at
+  point-blank range with the flashlight on. Example only, so no gate
+  (CLAUDE.md rule 14's No branch).
+
+  Left alone deliberately: "white wall" elsewhere in the spec -- §4.2's
+  threshold table and the luminance worked example -- where it means the
+  1.0-linear REFERENCE VALUE rather than a piece of art. Changing those would
+  break the arithmetic they document.
+
+  Next session can answer this WITHOUT the user. The flashlight is
+  `rb_flashlight` (r_vulkan.cpp) and persists as `flashlight` in ~/.doomrc, so
+  the capture harness can set it in a temp config exactly as it sets renderer /
+  rt_view / rt_bloom. Park the camera close to a pale tech wall with no emitter
+  in frame, capture bloom 2 vs bloom 0 with the flashlight on, and read the
+  block map: any lift on that wall IS the false positive. That turns the last
+  open look question into a measurement, and only the halo-strength judgement
+  then genuinely needs eyes.
+  Progress (2026-08-21): **§10 Q2's measurement half is ANSWERED, and the
+  answer is yes on ONE chain only.** E1M1 `1432 -3456 180` — point-blank
+  STARTAN3 filling the frame, sector light 255 (the brightest ordinary art
+  in the map), no emitter in view, flashlight on, bloom 2 vs 0, each arm
+  against a same-build control at 0.00/255.
+
+  - **Solid, rasterised view: the wall blooms.** SIGNAL mean 0.95/255, max
+    23.0, 15.9% of pixels. The lift sits on the brightest band — the top
+    371 rows of 1738 — and is deepest at the flashlight's up+right hot
+    spot, where the hottest 128 px tile rises from rgb 225/159/97 to
+    235/170/109, a 6.7% lift.
+  - **Solid + traced view, and Ultra + traced view: it does NOT.** Both
+    mean 0.02/255, max 1.0, 0.0% of pixels, EFFECT 0 px. Not a dead chain:
+    at the emitter fixture `1056 -3616 270` the same configs give 3.46 mean
+    / 37.0% (raster) and 5.84 mean / 7.0% / max 212 (traced).
+  - **The flashlight is an amplifier, not the cause.** With it OFF the same
+    wall still blooms — mean 0.33, 5.2%, confined to the top 130 rows. The
+    flashlight roughly triples both the area (5.2 → 15.9%) and the mean
+    (0.33 → 0.95) and pushes the band 130 → 371 rows down the wall.
+
+  **Cause, and it is arithmetic rather than a tuning miss.**
+  `bloom_extract_raster.comp:83` computes `peak = max(c.rgb) * pc.chainScale`
+  and *then* tests it against the shared threshold, so `kBloomRasterScale`
+  1.5 divides the raster chain's effective ramp start by itself: Medium's
+  1.50/0.35 ramps from 1.15 on the traced chain but from **0.767** on the
+  raster one — below paper-white. Any fully-lit bright texel qualifies
+  there and cannot qualify on the traced chain. That is why the arms split.
+
+  **The tension this exposes, for whoever picks the fix.** The constant that
+  makes the rasterised view match the traced one (DOOM-0345, the user's
+  2026-08-20 call) is the same constant that drops its ramp start below
+  white. §10 Q2 names the fix as "raising the presets' ramp start above
+  1.0"; on the raster chain that means raising the threshold to compensate
+  for `chainScale`, which by construction unpicks the shape match the
+  scale was chosen to produce. Not re-measured here: whether the wall
+  bloomed before the match landed.
+
+  **What is left of Q2 is the judgement half only** — does a 6.7% warm lift
+  on the brightest panel of a lit wall read badly? Captured side by side it
+  reads as a slight exposure lift on the orange panel, not as a halo, but
+  that is the user's call and it is a raster-view call, not an Ultra one.
+  Evidence (local, gitignored): `dev-shots/DOOM-0331-q2/` holds all 22
+  frames as `{solid_ras,solid_rt,ultra_rt,nofl,lampras,lamprt}_{on,off,ctrl}.png`
+  plus each run's log. Reproducible without them: the coordinates above, a
+  freshly-written config per run (trap 2) carrying only `renderer`,
+  `rt_view`, `rt_bloom`, `flashlight`, `rt_fog 0`, `render_scale 50`, and
+  `-inspect -freeze -noinput -devshot 150` off a `make DEV=1` build.
+  Progress (2026-08-22): **what the Q2 measurement means for the spec's own
+  invariants, checked so the next session does not re-derive it.**
+
+  The flashlight half is **expected behaviour, not a leak**: §4.2's "What the
+  floor does NOT bound either: DIRECT" says outright that a wall with lamps
+  trained on it exceeds 1.0 and *will* bloom, and §3 decision 2 chose brightness
+  over an emissive flag precisely so that happens. The measurement confirms the
+  design's own prediction rather than contradicting it.
+
+  The **flashlight-OFF** half is the one that bites. With no DIRECT term the
+  wall still blooms (0.33 mean, 5.2%), and that is AMBIENT alone — the case
+  umbrella INV-5 / DOOM-0331 INV-4 ("only over-white light blooms") is supposed
+  to bound. §4.2 already flags the floor argument as provisional pending §10 Q5,
+  but its arithmetic is written in traced-chain units and **predates
+  `kBloomRasterScale`**, which DOOM-0345 added afterwards. Dividing the raster
+  ramp start by 1.5 puts it at 0.767 — below 1.0 — so on the raster chain INV-4
+  fails on arithmetic alone, without needing Q5's GI-bounce measurement at all.
+  Sector light tops out at 1.0 in AMBIENT and 1.0 > 0.767.
+
+  So Q5 is still owed (the AMBIENT ceiling is still unmeasured), but it is no
+  longer what decides INV-4 for the rasterised view. Nothing to un-ship: there
+  is no bloom test in `linuxdoom-1.10/tests/`, so no assertion was relying on
+  the floor. Left for the same call as Q2's judgement half, because raising the
+  raster ramp start above 1.0 and keeping DOOM-0345's shape match are the same
+  dial pulled two ways.
+
+  Reproduction tooling kept beside the frames in `dev-shots/DOOM-0331-q2/`:
+  `cap.sh` (writes a fresh config per run, per trap 2) and `wallprobe.py`
+  (finds a point-blank vantage on a named wall texture straight from the WAD —
+  that is how `1432 -3456 180` was chosen rather than walked to).
+  Resolved (2026-08-25): §10 Q2's fix half is built, and the answer is
+  that the false positive was ARITHMETIC rather than a taste call.
+  kBloomRasterScale multiplied the raster peak BEFORE the threshold
+  comparison, which is a DIVISION of every preset's ramp start —
+  Medium's 1.15 ran at 0.767, below paper-white — so INV-4 and INV-9
+  were both breached while the preset table part 1 of INV-4's test
+  reads never moved.
+
+  The repair keeps the constant and narrows what it multiplies. §4.2
+  bounds AMBIENT, not the sum: AMBIENT is sector light plus a GI bounce
+  and tops out near paper-white, while DIRECT is unbounded by design and
+  INV-4 says a heavily point-lit wall is MEANT to bloom. So the unit
+  conversion now applies to DIRECT alone — pk = sp.direct * chainScale +
+  sp.ambient. sceneRecombineParts() hands the extract the two terms and
+  sceneRecombine() is their sum, so §5's one-derivation rule holds:
+  composite.frag's compiled SPIR-V is unchanged (opcode multiset
+  identical, two constant-pool entries reorder).
+
+  Measured, Solid raster, bloom 2 vs 0, each arm against a same-build
+  control. Wall E1M1 1432 -3456 180: 0.60 mean / 5.1% of pixels (noise
+  0.16 / 0.3%) -> 0.10 / 0.2% (noise 0.03 / 0.1%). Emitter 1056 -3616
+  270: 33.8% -> 19.2% of pixels (noise 0.2%) — the approved glow
+  survives, and moves TOWARD the traced view's 7%, which is the match
+  §10 Q3's look call asked for. -rtverify PASS, rel-MSE unchanged at
+  0.2058%.
+
+  INV-9's half was real and had never been measured: at E1M1 1900 -3100
+  270 (the courtyard) the pre-fix sky band moved 0.55/255 against a
+  0.00 noise floor. Sky generation is now STATED rather than left to
+  arithmetic — the extract zeroes the weight at viewZ >= 50000.0, the
+  same far depth ssao.frag already uses, mirroring DOOM-0345 INV-5.
+  Reception is untouched, so a lamp beside a sky edge still bleeds onto
+  the backdrop. The post-fix photographic arm cannot assert an exact
+  zero: that spot's own control moves 0.56-0.80/255 between runs.
+
+  tests/bloom_threshold_test.cpp locks all of it and is the durable
+  half — INV-4's written test surface read the preset table and was
+  structurally blind to a per-chain factor applied downstream of it.
+  The new test computes the ramp start AFTER every such factor, and
+  prints the counterfactual (0.767) in its own output. Four mutations
+  verified it reddens for the right reason.
+
+  STILL OPEN and not closed by this: §10 Q5, the GI-bounce AMBIENT
+  ceiling. The bounce-heavy room at 3000 -4400 90 still moves 1.5% of
+  pixels against a 0.5% noise floor, which is the ceiling INV-4's own
+  text calls "asserted, not proven". Also open: a second user look call
+  on the softer Solid halo (19.2% vs the 33.8% they last saw).
+  Progress (2026-08-25b): §10 Q5 — the GI-bounce AMBIENT ceiling —
+  is ANSWERED, and by computing it rather than photographing it. INV-4's
+  own text called this ceiling "asserted, not proven"; L3's 2026-08-13
+  answer was a threshold sweep at three camera spots, which reads the SUM
+  and can only bound the rooms it was aimed at.
+
+  The ceiling has a closed form. mesh.frag writes
+  AMBIENT = albedo*sect + albedo*giIrradiance(probe,n), with albedo <= 1
+  and sect <= BASE_SECTOR_DIM; giIrradiance is an SH-L1 evaluation whose
+  maximum over a surface normal is exact. RunGiBake now takes it over
+  every probe during the readback it already does, and prints the bound
+  with the worst probe's position so INV-4's photographic half can be
+  aimed at the real worst case. E1M1: max giIrradiance 0.424 at
+  (2080 -3648 80), AMBIENT bound 1.174. The two methods agree within 0.03
+  where they overlap.
+
+  VERDICT: the ramp start does NOT clear the ceiling at Medium (1.15) or
+  High (1.00); Low (1.50) clears it outright. That is not a failure by
+  itself — the ramp start is where the knee begins at ZERO weight, and
+  the extract's own arithmetic at peak 1.174 gives w = 0.00035 (Medium)
+  and w = 0.018 (High). Photographed at (2080 -3648) facing the brightest
+  plain wall, Solid raster, each arm against a same-build control: Medium
+  moves 0.0/255 on EVERY world block; High moves 0.1-0.6/255 against a
+  0.0 noise floor. Recorded, not retuned — the lever is the intensity
+  column, and moving it would cost the halo the user approved to remove
+  something no play-test can see.
+
+  The 1.5% at 3000 -4400 90 that this question was still carrying was
+  never AMBIENT: its block map moves only in the ceiling's red lamp array
+  and a nukage pool, both of which reach the extract through DIRECT,
+  which INV-4 exempts by name. The rest was the fullscreen HUD numerals,
+  which the same capture's NOISE row also moves.
+
+  Guard: kAmbientSectorMax mirrors mesh.frag's BASE_SECTOR_DIM because
+  C++ cannot read a GLSL constant, and bloom_threshold_test now scrapes
+  both and reddens if they part company — the same shape of defect as
+  the Q2 breach. Mutation-probed.
+
+  Verified: make test 11/11, non-DEV build clean, -rtverify PASS with
+  rel-MSE unchanged at 0.2058%.
+  Progress (2026-08-25, later): the user's look call came back "I don't
+  see the bloom", and they were right — §10 Q2's fix (23791db) carried a
+  regression nothing checked for. kBloomRasterGain (10.0) was measured
+  against the arithmetic that fix REPLACED. Scaling DIRECT alone instead
+  of the sum shrinks the peak, so the unitless weight, so the halo;
+  23791db re-measured the false positive it killed and never re-measured
+  the true positive.
+
+  Measured at the tuning spot E1M1 1056 -3616 270, Solid raster, bloom 2
+  vs 0, each arm against its own same-build control, restricted to the
+  light-strip region so the retired false positive cannot flatter the
+  number. The pre-fix arithmetic was rebuilt and captured rather than
+  cited: strip glow 7.03/255 before, 2.28 shipped, 11.74 on the traced
+  view. Gain 50.0 restores 6.54 and the plain far wall stays at 0.00 —
+  the gain scales the extracted halo, never the threshold that decides
+  what is extracted, so matching the magnitude cannot reintroduce Q2's
+  false positive.
+
+  Response is sub-linear (10 → 2.28, 30 → 4.92, 50 → 6.54, 110 → 9.43).
+  Parity with the traced view is NOT reachable from this constant: at 110
+  the glow eats the dark bars between the strips and still does not reach
+  into the room. The limit is bloom_blur.comp's single 9-tap Gaussian
+  (sigma 2 at quarter res, ±26 display px) against the mip pyramid the
+  reference implementations use — filed as DOOM-0360.
+
+  Verified: make test 11/11, non-DEV build clean, -rtverify PASS with
+  rel-MSE unchanged at 0.2058% (the constant is raster-only). Still owed:
+  the user's look call on gain 50 vs 110.
+  Resolved (2026-08-27): the gain 50 vs 110 look call is answered — the
+  user chose 50, which is what 09266b3 already ships, so no code change.
+  Re-shot at E1M1 1056 -3616 270, Solid raster, -inspect -freeze, off /
+  50 / 110 with the user's own fog setting: at 110 the halo spreads over
+  the dark bars between the light strips and starts thinning them, where
+  at 50 the bars stay bars. Neither reaches into the room — that is the
+  single 9-tap blur, DOOM-0360, not the gain.
+  Progress (2026-08-27): three of §10's five questions closed, and the
+  spec now carries the answers (it previously carried none of them —
+  Q2's answer had only ever been written here).
+    Q1 — user, both halves: gain 50 over 110, and the halo's size is
+      accepted as it stands, widening deferred to DOOM-0360.
+    Q2 — the false positive is fixed and measured: plain wall and floor
+      read 0.00/255 in the raster chain at the shipped presets.
+    Q3 — measured then judged. One coordinate, both chains on the same
+      Solid art, each arm against its own control: light strips 6.64 /
+      7.11 raster against 10.89 / 11.04 traced; plain wall and floor
+      0.00 / 0.00 raster and 0.06 / 0.03 traced, at or under control
+      noise. Same blocks bloom in both chains, neither false-positives,
+      strength differs by about 1.6×. Accepted as one feature; NO
+      per-chain scale constant was added.
+    Q5 — already closed 2026-08-25.
+  Remaining before the flip: Q4's visual half (open Video options and
+  confirm 21 rows stay HUD-safe) and DOOM-0345 §10 Q1 (fire a weapon and
+  see whether TAAU smears the muzzle flash's halo). Both need a keyboard —
+  the harness cannot inject input under Wayland.
+  User 2026-11-02: the bloom checks pass (Video options rows clear of
+  the HUD; firing does not smear the flash's glow).
+
+- ✅ [DOOM-0345] **Bloom on the ray-traced view, which needs the RT tone-map split.**
+  Split out of DOOM-0331 on 2026-08-12, which had converged by cap at 3
+  cold-eyes loops and was 1496 lines — larger than the review's design
+  point, with 5 of loop 2's 10 CRIT+HIGH findings being collateral from
+  loop 1's own fixes. DOOM-0331 keeps the shared core (the bright pass,
+  the blur, the preset table, the menu dial) and the raster chain; this
+  item carries the ray-traced chain alone.
+
+  Blocked by DOOM-0331: this reuses its `bloom_blur.comp`, its
+  `bloomImage[0..2]` targets and its `kBloomPresets` table, and adds only
+  what the RT chain needs on top.
+
+  The whole of the risk lives here. `svgf_composite.comp` computes the
+  radiance and tone-maps it in one step, so there is no gap to add a
+  bloom term into — the surface tone-map has to move out into a new
+  `rt_tonemap.comp`, behind a `-DBLOOM_SPLIT` shader variant gated on
+  `rb_bloom > 0` so Off still costs nothing. Three traps the DOOM-0331
+  review already paid for and this spec inherits: `toneEncode()` contains
+  the exposure and is local to that shader, so it cannot simply be called
+  from a second one; the sky branch calls `toneEncode` too when fog is on
+  (the default), so moving it out wholesale ships a linear un-encoded
+  sky; and the RT profiler slots append rather than insert, or
+  `profMs[7]` silently absorbs the new passes.
+
+  Spec: docs/specs/DOOM-0345-bloom-ray-traced.md.
+  **Layman:** Make lamps, fireballs and glowing goo bleed light into the air around them in the ray-traced view too, not just the fast one.
+  Kind: feature.
+  Source: spec-split-2026-08-12 (DOOM-0331 §4.6).
+  Gate (2026-08-12): **3 cold-eyes loops, 2 lanes each, 18 verified
+  findings, 1 dismissed, all 18 fixed, no deferred tail. NOT converged —
+  loop 3 was not empty.** Spec is 1080 lines (grew 944 -> 1080 during
+  review).
+
+  The single most valuable finding of the whole run was found while
+  VERIFYING a lane's claim, not by a lane: binding 7 is declared
+  `layout(set = 0, binding = 7, rgba8)`. Retargeting that descriptor at
+  the fp16 `rtHdrImage` without also declaring it `rgba16f` clamps every
+  HDR store to [0,1] — the intermediate would hold nothing above white,
+  the bright pass would find nothing to extract, and the feature would
+  ship doing visibly nothing while compiling, running at full speed and
+  passing INV-1. No validation layer catches it.
+
+  Others that would have shipped defects: the sky store's alpha does
+  change on the split variant (1.0 -> 0.0), and leaving it breaks three
+  invariants together on the default fog path; "the exposure lands on a
+  sky pixel exactly once" is false with `rt_fog 0`, where it lands zero
+  times by DOOM-0141's design, and an implementer testing that invariant
+  would have added one; on the split path `rtImage`'s WRITER changes to
+  `rt_tonemap`, so the dependency ordering TAAU's read has to move with
+  it; and `rtHdrImage` had no creation-time `UNDEFINED` -> `GENERAL`
+  transition.
+
+  Four findings across loops 2 and 3 were earlier loops' own fixes coming
+  back — including one whose prescription was right and whose stated
+  reasoning was wrong. That is the cold re-read doing its job.
+  Progress (2026-08-14): **R1 SHIPPED (e7e7bdd)** -- the tone-map split,
+  gated, with nothing added yet. formulas/tonemap_encode.glsl carries
+  toneExposeEncode(L, ev); svgf_composite.comp calls it and, under
+  -DBLOOM_SPLIT, stores unexposed linear radiance into the new rtHdrImage
+  (binding 7 redeclared rgba16f, sky store's alpha 1.0 -> 0.0) while
+  rt_tonemap.comp exposes and encodes one pass later. rb_bloom == 0 runs
+  the un-split pipeline and never touches rtHdrImage.
+
+  The strongest evidence is deterministic rather than photographic: the
+  un-split shader's id-normalised SPIR-V function body is
+  instruction-for-instruction identical across the lift (993 lines each
+  way, 0 diff), so INV-1's byte-identity holds by construction. The split
+  path was separately proved LIVE on bloom 2 and never entered on bloom 0
+  -- without that, every "near-identical" number below would be trivially
+  true of a skipped path.
+
+  Measured (RX 6600, Ultra RT, 50% scale, three captures per arm):
+  E1M1 1056 -3616 270 SIGNAL 0.03/255 max 6.3 vs NOISE 0.03/255 max 5.3,
+  EFFECT 0 px. Sky-facing courtyard 1800 -3200 0 with fog ON: SIGNAL 0.38
+  max 3.3 vs NOISE 0.14 max 1.3, with the SKY blocks at 0.0-0.1 and the
+  floor blocks at 1.0-1.6 -- the fp16 dither is on the surface path and
+  the sky encode is intact (INV-4). rb_exposure sweep at both extremes:
+  SIGNAL equals NOISE at each end (0.08/0.07 at EV -4.0, 0.03/0.03 at EV
+  -0.25), so no double exposure (INV-6). -rtverify PASS both arms,
+  rel-MSE 0.2058% unchanged (INV-3).
+
+  OPEN, for the pending re-gate: **R1's stated tolerance fails a correct
+  build.** The spec gates the split arm at SIGNAL mean <= 0.02 / max <=
+  1.0; the harness's own same-build noise floor at these spots is 0.03 /
+  5.3, i.e. above the bound. The spec already records that this tolerance
+  was chosen by argument rather than measurement and that nothing checks
+  it -- this is the measurement, and it is the same shape as DOOM-0331's
+  own 7 clause. Next: R2 (the extract and the combine).
+  Progress (2026-08-14): **R2 and R3 SHIPPED (1dc9d3e, 62e99e7). The build
+  is complete; what is left is a human look call.**
+
+  R2 -- bloom_extract_rt.comp (sky masked by the alpha flag, no exposure
+  term, DOOM-0331's blur reused unmodified) and the combine going live.
+  Measured at E1M1 1056 -3616 270, Ultra RT, 50% scale, with the control
+  the harness actually asks for (a second capture of the ON arm): SIGNAL
+  6.16/255 max 224.7, 7.1% of pixels moved; NOISE 0.02/255; EFFECT
+  368,893 px. INV-5 proved harder than the spec's own test asks -- over
+  the sky region a bloom 3 vs bloom 2 capture is BIT-IDENTICAL (max 0,
+  0.00% moved) while the same frame's world strip moves 86% of its pixels
+  on that preset change.
+
+  R3 -- the pool widened 8 -> 10, all nine sites, TAAU's interval moved
+  to ts[3] - ts[9] so it cannot absorb the new passes, and both dummy
+  blocks verified BY RUN rather than by argument (mode 6 dial-off, and
+  modes 1-4 via a temporarily forced rb_rtdebug -- there is no headless
+  route to those, see the new bullet below).
+
+  **Section 6 / INV-9: the budget is cleared on every candidate
+  numerator.** RX 6600, Ultra RT, 50% scale, E1M1 1056 -3616 270, four
+  steady-state print pairs per arm: bloom 2 = 49 fps, present-total 20.05
+  ms, bloom 0.19-0.20 ms, rt_tonemap 0.13 ms; bloom 0 = 49-50 fps,
+  present-total 19.91 ms, both buckets 0.00. That is 1.6% against the two
+  new buckets, 2.1% against the arms' GPU delta and 0.7% against frame
+  time, so the numerator question DOOM-0331's INV-5 had to settle does
+  not arise here. The sub-buckets sum EXACTLY to their umbrella in both
+  arms, which is the arithmetic proof that nothing is silently absorbed.
+
+  **Section 10 Q2, the half assigned to Claude, is measured -- and the
+  answer is that the two chains do NOT currently agree.** At the same
+  coordinate and the same shipped preset: Ultra RT moves 48 of 96 blocks
+  with a peak block delta of 22.9/255; Solid raster moves NONE above 1.0
+  (peak block 0.2). Two further Solid spots (the courtyard 1800 -3200 0
+  and the nukage room 3274 -3353 200) read mean 0.00 with under 0.1% of
+  pixels moving. **The measurement is confounded and says so:** the Ultra
+  arm carries HD art as well as the RT chain, and both push the same way.
+  Isolating the chain needs Solid with the Ray Tracing row ON, which is
+  not reachable headlessly (see below), so the split between "the RT
+  chain blooms more" and "the HD art is brighter" is the user's to judge
+  by eye. This is the RT arm of DOOM-0331 section 10 Q3, and its answer
+  belongs there; INV-8 says the remedy, if one is wanted, is a named
+  per-chain scale constant and never a second preset table.
+
+  STILL OWED before the bullet flips: the look call on hardware (Q1 --
+  does TAAU smear a muzzle flash's halo into afterglow or ghosting; Q2 --
+  do the two chains feel like one feature), then the -shotcompare golden
+  re-bless, which is DOOM-0202's to grant and not this feature's, then
+  CHANGELOG.
+  LOOK CALL ANSWERED (2026-08-20), on Ultra with the traced view. The user's
+  words: bloom is "definitely visible" -- the feature reads.
+
+  - **Q1 (does TAAU smear a muzzle flash into afterglow or ghosting): NO.**
+    "I didn't notice an issue." Fires while moving, no trail. This closes the
+    one §10 question this bullet owned, and it closes it clean.
+  - **Halo strength: a little TOO STRONG, and "it looked blurry"**, seen mainly
+    around the white lights. Acted on -- the whole intensity ladder cut to 0.71x
+    (Low 0.20 -> 0.14, Medium 0.35 -> 0.25, High 0.55 -> 0.39). Thresholds
+    untouched: what was wrong is how bright the halo is, not what counts as a
+    light. Measured at E1M1 1056 -3616 270, Ultra RT, bloom 2 vs 0: SIGNAL mean
+    6.35 -> 5.49/255, peak block 23.7 -> 20.3, coverage 7.2% -> 7.0%. The mean
+    falls less than the dial does because the halo's core is already clipped.
+  - **Flashlight on a white wall: NOT TESTED.** "Didn't try." Still open; it is
+    DOOM-0331 §10's question, not this bullet's.
+
+  INV-1 and INV-3 re-checked after the retune, not assumed: bloom 0 is unmoved
+  in both views (0.17 and 0.48 mean against a 0.27/0.49 same-build noise floor)
+  and -rtverify PASSes with rel-MSE unchanged at 0.2058%.
+
+  The captures were proved to be Ultra with the traced view rather than assumed
+  -- the user asked. Three independent signs: the config carries renderer 1 +
+  rt_view 6, the log carries "HD load done - 18 material(s)" (which only Ultra
+  prints), and -rtverify run against that same config completes and PASSes,
+  where DOOM-0347 has it hang forever on a non-Ultra config.
+
+  Still owed before the flip: a second look at the retuned strength, the
+  flashlight question, and DOOM-0202's -shotcompare golden re-bless.
+  Progress (2026-08-27): §10 Q2 is answered — the two chains read as one
+  feature. Measurement and judgement are recorded once, in DOOM-0331 §10
+  Q3, as this spec's bullet says they should be. Q1 (does TAAU smear a
+  muzzle flash's halo into afterglow or ghosting?) is still open and needs
+  the user at a keyboard: it takes a fired weapon, which the capture
+  harness cannot produce. It and DOOM-0331 §10 Q4's visual half are the
+  two remaining checks before either item flips.
+  User 2026-11-02: firing does not smear the flash's halo, which closes
+  the last check both this item and DOOM-0331 named. The older asks on
+  this item (a second look at strength, flashlight on a white wall, the
+  DOOM-0202 golden re-bless) were not asked again; the golden re-bless
+  stays with DOOM-0202.
+  Full review 2026-11-28 found this again: r_vulkan.cpp:10728 —
+    Ray-traced bloom shows no measurable on/off difference at the… Not
+    reopened: unverified. DOOM-0666 (batch 3) traces the code first,
+    then the user looks; flip back only on verified evidence.
+  Regression found and fixed 2026-11-28 (DOOM-0666). From DOOM-0511
+  (2026-10-26) the traced view showed no bloom: shownEmission caps a
+  light surface's shown glow at 0.6, under every ramp start, and the
+  extract read the capped value. The split store's alpha now carries the
+  uncapped/capped peak ratio and bloom_extract_rt.comp scales by it.
+  Measured at E1M1 1056 -3616 270, Solid, -rtview 6, rt_bloom 2 vs 0:
+  before, 0 px moved beyond a same-build control; after, 12.4 % of
+  pixels (control 0.3 %), light-strip blocks about 10/255, plain wall
+  0.0-0.1. Still owed: the user's look on screen.
+
+- ✅ [DOOM-0475] **Sprite lamps cast direct light but contribute nothing to the baked bounce.**
+  `bake.comp` passes `omniStart == emitCount`, so the omnidirectional sprite-light
+  loop in `shadeSurface` is empty during the bake, and the bake runs at level load
+  before sprite emitters exist. Static lamp Things do not move; they could be in
+  the bake. Measure first how much bounce a lamp-only room is missing.
+  2026-11-27: built as DOOM-0642 B3 (see there). Measured: a
+  lamp-only room gains a small warm bounce; candles barely register.
+  Closes with DOOM-0642 B3 on the user's look.
+  2026-12-10: the user accepted DOOM-0642 B3's look (re-captured after
+  DOOM-0664). Closed.
+  **Layman:** A room lit only by a lamp or torch gets the lamp's direct light but none of the soft light that should bounce off the walls.
+  Kind: investigate.
+  Source: in-session-2026-09-30 (found answering UT_Ants).
+  Lanes: renderer.
+
+- ✅ [DOOM-0487] **De-tiling breaks the grout lines of regular tile floors, so the tiles look misaligned.**
+  User, looking at DOOM-0271's 64-vs-48 shots of the E1M1 courtyard
+  (FLOOR7_1): "The texture is still misaligned though." Cause, on
+  reading detileCellUVh in pathtrace.comp: each cell's UV offset is a
+  continuous random value of up to +/-0.65 tile, so on a texture with a
+  regular grout grid the lines jump at every blend seam. Neither cell
+  size fixes it. Candidate fixes: (a) snap the offset to whole multiples
+  of the texture's own sub-tile step for grid-pattern flats (a per-
+  material step in materials.csv); (b) mirror-only, no offset, on those
+  materials; (c) turn de-tiling off for them. Needs the user's eyes:
+  measure which reads best on FLOOR7_1 / FLOOR5_1 / FLOOR7_2.
+  2026-12-29: the floors it names stopped being de-tiled in DOOM-0604
+  (87c2179). Of the 11 materials still de-tiled, only SUPPORT2 has straight
+  lines, and it now carries noDetile (see DOOM-0534).
+  **Layman:** On floors made of neat square tiles, the trick that hides repetition shifts patches of floor by random amounts, so the tile lines no longer meet up.
+  Kind: fix.
+  Source: user-play-test-2026-10-08 (DOOM-0271 before/after shots).
+  Lanes: renderer, shaders.
+  Evidence: /home/ants/doom-scratch/p0271/compare_floorA.png, /home/ants/doom-scratch/p0271/compare_floorB.png
+
+- ✅ [DOOM-0509] **Fog and sky light are a fixed near-white, so fog under a red or orange sky reads white.**
+  The fog's in-scatter colour is the constant kFogColor (near-white),
+  the sky's own distance haze is a constant grey SKY_FOG_COL, and the
+  light a surface gets from the sky is the constant SKY_COLOR (pale
+  blue). The only tint is kHellTint, chosen by episode and map number
+  in r_backend.c, applied to the sky share of the fog only.
+  Fix direction: derive one sky colour per level from the sky texture
+  and use it for the fog, the sky haze and the sky light. See also
+  DOOM-0321 (fog blows out to white on long sight lines), which may be
+  part of the same symptom.
+  Reference: the user's ray-traced mod screenshots of yellow, red and
+  orange skies tinting the scene (2026-10-26).
+  2026-10-26: the user's red-sky reference (a ray-traced mod, open hell
+  courtyard) shows the target: under a red sky the air, the ground and
+  the weapon all take the sky's red. Sent as a pasted image. Its file is
+  probably ~/Pictures/Screenshots/Screenshot_20261026_004633.png, not
+  confirmed.
+  2026-10-26, another reference from the user: a Classic / ray-traced
+  pair from the same video's hell section, an open hell courtyard
+  under the red mountain sky. Sent as a pasted image; no file path.
+  Classic shows green marble ground and walls. Ray-traced, the whole
+  scene (ground, walls, the skull door, the weapon) takes the sky's
+  red, and the scene stays dark, not bright. Same target as the
+  earlier red-sky reference: the sky's colour lights the level.
+  User, 2026-12-25: "I want the fog in the hell levels to be redish."
+  2026-12-29: built. Each level's sky art gives one tint (sky_tint.h,
+  average colour above the horizon, 70% strength, red skies lose 12%
+  more blue so they do not read pink). It colours the traced fog, the
+  baked sky light in both views, and the mist below the horizon. Same
+  speed. Before/after pictures:
+  linuxdoom-1.10/dev-shots/look/doom-0509-sky.html. The user's look call
+  is owed.
+  User 2026-12-30: look accepted, keep as it is; the red-sky fog needs
+  no thickening.
+  **Layman:** Fog should take its colour from the sky above it; under a red hell sky it currently shows white.
+  Kind: fix.
+  Source: user-request-2026-10-26.
+  Evidence: /home/ants/Pictures/Screenshots/Screenshot_20261026_002228.png, /home/ants/Pictures/Screenshots/Screenshot_20261026_002334.png, /home/ants/Pictures/Screenshots/Screenshot_20261026_002441.png
+
+- ✅ [DOOM-0518] **renderer.md calls Solid a rasteriser only, though each tier has both views.**
+  docs/standards/renderer.md describes Solid as a "Vulkan rasteriser".
+  CLAUDE.md § Render tiers gives Solid and Ultra each a rasterised and a
+  ray-traced view. Found by the CLAUDE.md tier review, 2026-10-26.
+  Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
+    batch's session.
+  2026-12-12: closed in DOOM-0690 (87e1045): renderer.md gives Solid and
+  Ultra each a rasterised and a ray-traced view.
+  Release note (2026-12-22): no CHANGELOG entry; documentation and
+  comments only.
+  **Layman:** One of the project's rule files still describes Solid the old way; it needs bringing up to date.
+  Kind: doc-fix.
+  Source: review-contract-2026-10-26.
+
+- ✅ [DOOM-0534] **Ultra's HD walls show straight seams where the art steps sideways at E1M4.**
+  Seen 2026-10-30 on the near wall in demo e1m4sk3s2, tic 205: straight horizontal and vertical lines where the pattern jumps. Both of Ultra's views show the same lines in the same places, so DOOM-0182's rasterised path did not bring them. Cause unknown. Capture: scratch/fled/bot/seam.png.
+  2026-12-29: the wall was BROWNGRN. Cause: detilePOM marches one cell's
+  height map, so relief with no depth limit slides the picture by a
+  different amount in each cell. BROWNGRN's art was replaced with noDetile
+  on 2026-11-13. SUPPORT2, the last such row, stepped the same way and now
+  has noDetile; rb_materials_test refuses the combination. Seen before and
+  after at E1M7 -1530 -36 40.
+  **Layman:** On some HD walls in Ultra you can see straight lines where the pattern does not join up.
+  Kind: fix.
+  Source: found-2026-10-30-doom-0182-capture.
+
+- ✅ [DOOM-0535] **Surface relief makes busy original art look wavy in the rasterised views at E2M2.**
+  Seen 2026-10-30 in demo e2m2sk3s7, tic 395: a wall of the original art looks wavy and blotchy in Solid's and Ultra's rasterised views, and clean in Ultra's traced view. That wall has no HD art, so it takes DOOM-0273's one-sample parallax. Cause suspected, not proven; to test, capture the spot with surface_detail 0. Capture: scratch/fled/bot/e2m2.png.
+  Likely cause found 2026-10-30 by cold review of DOOM-0182: mesh.frag's
+  DOOM-0273 block builds T and B from screen derivatives without the
+  sign for window y running down, so both axes are reversed on a surface
+  facing the viewer. Painting HD surfaces by direction proved the same
+  formula wrong there: 0% right before DOOM-0182's fix, 71% of the
+  picture after (the rest is sprites, weapon and HUD-free art). The
+  derived path still has it, so relief lights inverted and parallax
+  slides the wrong way in Solid and Ultra raster. Left unfixed on
+  purpose: a fix changes Solid's pixels, and the user chose depth 0.12
+  and strength 4.0 by eye on the present look, so the user should see it
+  first.
+  2026-11-02: sign fixed in mesh.frag's derived path, as the HD branch
+  has it. Solid raster, E1M1 1432 -3456 180, flashlight on, 21.01 mean
+  change against a 0.0 same-build control. Sideways slide of the art
+  remains and still reads as wavy up close, so the sign was not the
+  whole cause; depth 0.12 and strength 4.0 were picked on the reversed
+  look and may need re-picking. Comparison:
+  scratch/ultra-pass/relief-compare.png. Waits on the user's choice.
+  User 2026-11-02, F12 shot dev-shots/shot-0047.png, E1M2 1438 301 139,
+  Ultra traced: the derived fake depth on TEKWALL4 does not look right.
+  That wall now has baked art (DOOM-0537), so derived relief no longer
+  draws there; every wall without baked art still has it.
+  User 2026-11-02: halve the depth; strength stays.
+  2026-11-02: kSurfHeightScale 0.12 to 0.06, strength unchanged. Solid
+  raster E1M1 1432 -3456 180 flashlight on, before and after:
+  scratch/fog0536/relief.png. The before binary is older than this one
+  change, so its 12.1 mean change is not this change alone. Ship = the
+  user's look.
+  User's look 2026-11-02: good, ship it.
+  **Layman:** Without ray tracing, the fake depth on some detailed walls makes them look wavy.
+  Kind: fix.
+  Source: found-2026-10-30-doom-0182-capture.
+
+- ✅ [DOOM-0536] **Fog stops in a straight wall under the edge of a roof opening instead of filling the space.**
+  Seen at E1M4 1718 882 276, Ultra traced, rt_fog 3. pathtrace.comp switched the
+  bank's height (kFogPoolHeight 112) to the indoor one (kFogIndoorPool 18) on the
+  open-sky mask, so density at eye height stepped about sevenfold at the roof
+  edge. Now graded by seepT squared. Largest jump over 8 pixels across the
+  roofline: 18.9 before, 5.8 after. Cost: roofed air near an opening is foggier;
+  the left wall's mean went 104.7 to 148.8 at that spot. If that is too much, the
+  power on seepT is the dial. Ship = the user's look in play.
+  Spec amended: docs/specs/DOOM-0310-fog-density-fields.md, the
+  seep-field section and its loop log.
+  User 2026-11-02: better, but still a bit of a fog wall; it should fill
+  the space more.
+  2026-11-02, built, ship = the user's look in play. Two causes
+  remained. The seep field measured to each opening's midpoint, so a
+  cell one column from open sky read 205 units at E1M4; it now uses the
+  nearest point (seep_dist.h). Roofed air also takes kSunSpill 0.8 of
+  the sun's share, graded by seepT squared. Rise across the edge at E1M4
+  1718 882 276, Ultra traced, rt_fog 3, 100 pixels across the upper
+  frame: 33.0 before, 11.1 distance fix alone, 1.9 both; 3.1 with fog
+  forced even. User then: insanely bright; kSkyShaftStrength 0.85 to
+  0.55, picked over 0.70 by eye; the rise reads 5.3 there. Other spots,
+  before and after at 0.85: E1M1 1056 -3616 270 mean 131.8 to 130.7,
+  E1M1 1432 -3456 180 125.5 to 123.1, E1M4 1718 300 90 122.7 to 130.2.
+  Stills only; sealed rooms hold by construction, not measured.
+  Captures: scratch/fled/look/fog0536-*.png; sheet
+  scratch/fog0536/grid2.png.
+  User's look 2026-11-02: good, ship it.
+  **Layman:** Fog should spread out under a roof the way real fog does, not stop in a straight line beneath the hole in the ceiling.
+  Kind: fix.
+  Source: user-play-test-2026-11-02.
+  Evidence: linuxdoom-1.10/dev-shots/shot-0046.png
+
+- ✅ [DOOM-0538] **Ultra's rasterised view lacks the traced view's light effects.**
+  User 2026-11-02: Ultra raster seems to miss a lot of the lighting effects.
+  Known from reading mesh.frag: it does not read the HD emissive, roughness or
+  metallic maps, and has no wet sheen or ripple. The traced denoised view does not
+  use the emissive map either (DOOM-0178). A capture at E1M7 -1504 42 90 also shows
+  the raster view tinting that wall pink where the trace does not. Needs a full gap
+  list against the traced view, then one fake per effect under DOOM-0170.
+  Evidence: scratch/ultra-pass/comptall-ingame.png.
+  2026-11-02: first gap closed. mesh.frag now reads the HD emissive map
+  into DIRECT, so screens and status lights show lit whatever the room's
+  light, and bloom may catch them. E1M7 -1504 42 90, Ultra raster: 10.7%
+  of pixels moved; E2M2 790 1472 180: 2.3%. Only COMPTALL and TEKWALL1
+  carry the map. It does not cast light on the room yet: the light list
+  comes from the paletted art. Still missing against the trace:
+  roughness, metallic, wet sheen, ripple, the pink tint at E1M7.
+  2026-11-02: emissive is now a floor, not a sum. Added on top of a
+  bright albedo it passed the bloom ramp and status lights smeared into
+  blobs.
+  Slime and lava glow and slime looks wet in the rasterised view, by
+  formulas/liquid.glsl shared with the trace; the old sheen that could
+  not be seen is replaced by the normal highlight. The user liked the
+  rasterised look 2026-12-29. -rtverify PASS at E1M1 and MAP01; E2M1 is
+  INCONCLUSIVE from noise, with the same figures on the build before the
+  change.
+  **Layman:** With ray tracing off, Ultra should still have the same lighting effects, done the cheap way, as the project's tier rules promise.
+  Kind: fix.
+  Source: user-play-test-2026-11-02.
+
+- ✅ [DOOM-0541] **Build COMPTILE's recesses, pins and bars as real geometry in Ultra instead of faking them with parallax.**
+  User 2026-11-02, shots dev-shots/shot-0049 to shot-0056: the parallax fake sells from some angles and fails badly from others; build this wall as actual geometry, in the same layout. Fakes remain fine elsewhere. Parent: DOOM-0537.
+  Built 2026-11-02, waiting on the user's look. wall_relief.h turns
+  relief.csv's sunk rectangles into real faces on the wall, in Ultra
+  only; COMPTILE is the one wall using it, with parallax turned off.
+  Depth 12 map units for the blue middle, niches and plate gaps, 4 for
+  the bars. Everything sits behind the wall's plane, so nothing can
+  touch the player. The blue grid is still flat art on the recess's
+  floor, not raised lines. The grey plates' screws and trim are flat art
+  too. Walls on sectors that can move stay flat: relief vertices stand
+  still, and RB_ReliefSpecialMoves counts any unknown special as moving.
+  Art spanning several tiles is not handled, as COMPTILE spans one. A
+  side wall stands where two collinear linedefs meet across a recess;
+  not seen in captures, not excluded. Switching tier rebuilds the
+  level's mesh; tried Ultra to Solid and back with a throwaway build.
+  E1M1 went 3159 to 10387 triangles; static emitters stayed 170. Solid
+  raster at E1M1 2426 -2432 180 against the commit before: 0.000. Solid
+  traced 0.0060, same-build control 0.0058. -rtverify PASS. GPU pass
+  medians, 1843x1152, facing the wall, two runs each, machine busy:
+  raster scene 12.9 and 11.8 ms against the fake's 24.9 and 16.3; trace
+  19.7 and 19.8 ms against 18.7 and 18.7. Full-frame figures were too
+  noisy to quote, and the rebuild's effect on a moving door's refit is
+  not measured. Windows not run. Sheet: scratch/fled/look/r1-sheet.png.
+  User 2026-11-03: COMPTILE's real geometry is good.
+  **Layman:** The blue processor wall gets real depth, so it holds up from every angle instead of smearing when seen from the side.
+  Kind: feature.
+  Source: user-play-test-2026-11-02.
+
+- ✅ [DOOM-0543] **Make Ultra's floors like the VkDOOM video's hex tiles: real bevels, each tile catching light differently, grime in the gaps.**
+  User 2026-11-02: "We still need to do the floor like it was done in that video you analysed." Reading taken from the study: scratch/ref-frames/vkdoom/sheet-012.png, 1:39 to 1:41, notes-part1.md (roughness varies tile by tile, dirt between tiles) and the dark glossy floors at 0:17 and 3:09. Not confirmed with the user which floor they meant.
+  User 2026-11-03 confirmed: the floor meant is the VkDOOM video's hex
+  tiles at 1:39.
+  2026-11-04: the reference's 1:39 floor is FLOOR4_8 (dark grey hex);
+  1:43's brown hex is FLOOR5_2, and FLOOR5_1 is the third hex flat
+  (scratch/hex0543/flats.png). Ultra's FLOOR4_8 was a CC0 photo of square
+  tiles, not DOOM's layout. Now built in Blender: Blender
+  Scripts/floors/doom_floor4_8.py (new floors/ category) keeps the flat's
+  lattice, measured from its mortar: flat-topped hexes 48 x 32 texels,
+  centres (40,16) and (8,32), four per 64x64, repeating without a seam.
+  Bevelled slate tiles, moss blotches, dirt in the gaps, and per-tile
+  roughness 0.22 to 0.70, which DOOM-0103's lobe now shows. Maps at
+  512x512 with a new rgh map; model in Models/Architecture, maps in
+  Textures/Ground/doom_floor4_8_floor. E1M1 590 -3480 334, Ultra: sheet
+  scratch/fled/look/f48-sheet.png (old photo squares vs new hexes, both
+  views). Next: FLOOR5_2 and FLOOR5_1 on the same builder.
+  User 2026-11-05: FLOOR4_8 approved.
+  2026-11-04: FLOOR5_1 and FLOOR5_2 rebuilt the same way. The hex code
+  moved to Blender Scripts/lib/hexfloor.py; floors/doom_floor4_8.py,
+  doom_floor5_1.py and doom_floor5_2.py each pass the flat's colours
+  (measured from the WAD; FLOOR5_1 grey with rust blotches). The shared
+  builder reproduces the shipped FLOOR4_8 (rgh, nrm, ao, hgt bit-identical;
+  albedo within one level). Both replace CC0 photos that did not keep the
+  hex layout. E2M1 test scene, Ultra traced: FLOOR5_2's tiles catch the
+  red cross one by one (scratch/fled/look/f5x-sheet.png). FLOOR5_1 is
+  not yet seen in play: two E1M1 spots faced walls.
+  User 2026-11-05: FLOOR5_2's gloss approved as it is. Shipped.
+  **Layman:** Floor tiles look like separate worn slabs that catch the light one by one, as in the reference video.
+  Kind: feature.
+  Source: user-play-test-2026-11-02.
+
+- ✅ [DOOM-0565] **The traced view bubbles with noise; most of it is the volumetric fog march, not the pickup lights first blamed.**
+  User 2026-11-05, Ultra traced: "There is an insane amount of noise though
+  (bubbling)."
+  Measured 2026-11-05 (scratch/noise: dem.sh, dscore.py). Demo e1m1sk3s2
+  tics 40-45, Ultra traced, 1920x1080 private display, 3 runs per build;
+  score = per-pixel luma spread across runs, mean (p99):
+  cb18dfe (B3, no pickup glow) 0.77 (4.4); 9316f71 (B4, model lights)
+  1.28 (7.8); 5dd31bc 1.35 (7.3); HEAD cd7a7b9 1.30 (7.0); HEAD with no
+  models.csv (pickups glow as sprites) 1.22 (7.6). specular 0 vs 1 on a
+  frozen frame: 1.33 vs 1.15, so Shine is not the cause.
+  Noise maps put it on floors and walls near BON1s. Cause:
+  pt_common.glsl's DOOM-0120 RIS picks one of the omni sprite and model
+  lights per pixel and spends one shadow ray on it; with many bonuses
+  around, the survivor's visibility flips frame to frame. E1M1 has 57
+  such emitters (maxLe 200) against 16 before B4.
+  Refute: the same score after a fix at or below 0.77, and the frame cost.
+  2026-11-05 CORRECTION: the figures above are NOT evidence. They are
+  spreads ACROSS separate runs, and separate runs differ for timing
+  reasons (regional brightness shifts; the same build scored 0.56 and
+  1.27 in two sessions). The headline's cause is therefore unproven.
+  Measured instead within ONE run (new DEV flag -devshots K: K
+  consecutive frozen frames; scratch/noise/tcap2.sh, t2score.py): E1M1
+  144 -2986 270, Ultra traced, per-pixel std over 8 frames: fog on
+  (rt_fog 2, default) 2.11, fog off 0.41. At the BON1 spot 590 -3480 334
+  with fog off, 1 vs 4 RIS survivors: 0.284 vs 0.281, no difference. So
+  the bubbling is mostly the volumetric fog march, and the 4-survivor
+  change the user chose on the flawed figures was reverted before commit
+  (kept as scratch/noise/kept/ris4.patch). Next: whether DOOM-0536's fog
+  spread (50f202d..9b2ed3f) made it worse, then a fog-noise fix.
+  2026-11-05, same method (-devshots 8, E1M1 144 -2986 270, Ultra
+  traced, rt_fog 2), per-pixel std over frames / mean luma: 17eabfc
+  (before DOOM-0536) 3.35 / 61.0; 9b2ed3f (after DOOM-0536) 1.36 / 55.9;
+  HEAD 2.12 / 69.7. The fog noise is long-standing, worse before
+  2026-11-02, up again since. Consecutive-frame differences are dense
+  per-pixel speckle plus round blotches, thickest low down where fog is
+  densest (scratch/noise/crop-seq.png): noise, not the wisps' intended
+  drift. The fog march's step jitter is per pixel only, so the per-frame
+  change comes from elsewhere in the march or from how its result meets
+  the denoiser. NEXT: locate which per-frame input the fog takes
+  (marchFog's lamp and sky terms, rippleTime) and whether the fog is
+  added after SVGF; then a fix that smooths it over time. Waiting-on:
+  user (is fog-off in Ultra traced calm enough for you? If yes, the
+  bubbling is the fog and I fix that next; recommendation: yes, fix the
+  fog, 2026-11-05).
+  2026-11-09, within-run (-devshots 8, scratch/noise/tcap3.sh,
+  tcap4.sh). TWO sources. (1) Fog: its per-frame input is the wisp clock
+  (rippleTime); march jitter is fixed per pixel, and the fog is folded
+  in the composite after SVGF, so nothing smooths it. E1M1 start, rt_fog
+  2: flicker 1.66, -rippletime 8 pinned 0.35, fog off 0.41; upscaler 0
+  does not help (3.03). NOT fixed yet. (2) The user's "film grain" (F12
+  shots 0058-0061, E1M1 1054 -3548 266, CEIL3_5 ceiling by the light
+  panels) is the DOOM-0103 specular channel, not fog: specular 0 took
+  still-frame ceiling grain 8.5 to 0.6 and flicker 4.3 to 1.2; fog off
+  and surface_detail 0 did not. FIXED (uncommitted at time of note): the
+  specular channel gets its own à-trous ping-pong (satrous[2]) and rough
+  lobes a 0.03 temporal floor; grain 0.71, flicker 1.21, brightness
+  kept. DOOM-0103 spec §4.2, §6, INV-3 amended. Cost about +0.5 ms
+  denoise at an 854x400 render under load; re-time quiet. Waiting-on:
+  user look at the build. User's 2026-11-05 fog-off question is
+  superseded: their 2026-11-09 reply asks for the shine kept with no
+  noise.
+  User 2026-12-30: it still bubbles. Fix the fog's own shimmer next.
+  2026-12-30, measured, nothing changed in the code yet. Ultra traced, 1920x1080, scale 50, 8 pictures in a row, frozen monsters, camera still. "Speckle" is the frame-to-frame change left after taking off its smooth part (score.py): fog on / fog on with the wisp clock pinned / fog off.
+  E1M1 144 -2986 270: 0.380 / 0.356 / 0.374, so fog is no longer the cause there.
+  E3M3 293 -240 260: 0.369 / 0.171 / 0.279, so the drifting wisps cause about half of it there.
+  E1M1 1056 -3616 270: 0.235 / 0.234 / 0.234; a bright, nearly still view, of no use.
+  Untested idea for the wisp part: marchFog offsets its samples per pixel, and far samples lie further apart than the wisps are wide, so neighbours read unrelated wisps. Read wisp() at an offset every pixel shares, s = (i + 0.5) / kFogSteps, and keep the per-pixel jitter for the rest, which hides banding in the light shafts. Costs next to nothing. Check the shafts for bands.
+  Still open: what speckles with fog off (E1M1), and the same measure with the camera moving, as the user plays.
+  Kit: Scratchpad/DOOM_Ants/d0565 (run.sh, shots.sh, score.py; base is today's developer build).
+  2026-12-31, FIXED in part, two commits. Measured while moving, at the
+  user's settings (Ultra traced, scale 50): the same demo with 3 random
+  seeds, share of pixels whose spread is over 2 of 255 levels.
+  Before / after: E1M2 -530 352 175 turning 11.65% / 4.77%; E1M2
+  -2160 -398 192 running 6.16% / 1.54%, turning 10.38% / 3.25%; E1M2
+  -70 -585 64 running 7.56% / 4.70%, turning 4.10% / 0.27%.
+  The first spot running is unchanged at 1.9%.
+  Cause: leftover light-sampling grain, not the fog (same score with fog
+  off). Three of four matte readings were thrown away, and columns just
+  turned into view have no history. Now every reading counts, and those
+  columns take up to 16 light samples.
+  The wisp idea above is refuted: speckle at E3M3 stayed 0.369.
+  score.py's still-camera speckle is partly 8-bit rounding (0.195 of 0.302
+  at E3M3): do not judge by it; use the seed method.
+  Still open: E3M3's drifting wisps, untouched by this.
+  Waiting-on: the user's look while playing.
+  Kit: Scratchpad/DOOM_Ants/d0565 (mv.sh, heat.py, seed.patch).
+  Resolved 2026-12-31: the user has played it and finds the traced view
+  calm enough. E3M3's drifting wisps are left as they are.
+  **Layman:** The ray-traced view shimmers and boils on floors near health bonuses and other glowing pickups; this makes it settle.
+  Kind: fix.
+  Source: user-play-test-2026-11-05.
+  Lanes: shaders, renderer.
+
+- ✅ [DOOM-0566] **-rtverify fails its direct-light check when run at a warped spot with a player's config.**
+  Found 2026-11-09. scratch/noise/tcap4.sh with XARGS=-rtverify at E1M1
+  -warpto 1054 -3548 266 and the config from dev-shots/shot-0058.txt:
+  "INV-6 direct-light rel-MSE = 16.9528% ... FAIL (bar 0.50%)", the same
+  figure on b3ee67b and on the DOOM-0565 build. At the default start with
+  scratch/val/val.sh it passes (0.1973%). Unknown whether the test is
+  only valid at the start or the estimator is wrong at that spot (near
+  the light panels). Refute: find which setting or position moves it.
+  2026-11-22, 3a86047, private GPU display (Scratchpad d0653/rv.sh, Ultra,
+  rt_fog 0, no player config). E1M1 default start, all lights:
+  9.9488% FAIL; 59 sprite lights are now present on the first frame,
+  so the verify path covers them and fails. Same start, -lightlab 3
+  (static only): 0.2027% PASS. Courtyard -warpto 1833 -3622 107,
+  -lightlab 3: 62.9448% FAIL. DOOM-0653's pick is expected to tell
+  the old pick's noise from bias at the courtyard; its B1 records it.
+  Under Xvfb (not cage) -rtverify hung for 27 minutes and ignored
+  timeout's TERM; run it under xwfb-run cage.
+  2026-11-23, DOOM-0653 B1 (shipped static pick now verified):
+  courtyard -warpto 1833 -3622 107 -lightlab 3: 5.2711% FAIL (was
+  62.9448% on the global pick), so most of that failure was the old
+  pick's noise; what is left is unexplained. E3M6 default start, all
+  lights: 99.9967% FAIL on B1 and 100.0012% on the pre-B1 binary, so
+  not B1's; 124 sprite lights are in the verify path there.
+  2026-12-29: answered. The light picking is right at both spots and the
+  failures are the test's own noise. The picking's picture still moved
+  by as much as its error over the last half of its samples: courtyard
+  61% against 62%, the shot-0058 spot 2.9% (reference 1.6%) against
+  3.8%, E3M6's start 30% against 31%. At the courtyard one pixel held
+  97.5% of the error. -rtverify now prints that shift and says
+  INCONCLUSIVE when noise could explain the error.
+  **Layman:** The ray tracer's built-in self-test only passes at the level's start; run elsewhere it reports a failure that may be real or may be the test's own limit.
+  Kind: investigate.
+  Source: found-2026-11-09-DOOM-0565.
+  Lanes: renderer, tests.
+
+- ✅ [DOOM-0611] **Real-depth walls cost raster time by triangle count, near or far; find why before many walls use them.**
+  Found 2026-11-13 while measuring DOOM-0610. STARTAN3 as relief
+  geometry took E1M1 from 10443 to 97875 triangles and Ultra's raster
+  scene pass from about 1.0 to 3.6 ms at 50 % scale, 1708x800; the two
+  lighter versions fell on the same line, about 0.03 ms per thousand
+  triangles. The cost was the same facing the wall and along it.
+  Not investigated. Guesses, unverified: the whole level is drawn each
+  frame with no culling, and small far triangles each pay the full
+  surface shader. Ten walls like this one would add tens of
+  milliseconds. Candidates: a depth pre-pass, relief only near the
+  player, or fewer steps per wall.
+  2026-11-13, cause found and fixed. Both guesses above were wrong.
+  The extra cost was the same at 25, 50 and 100 % scale (2.4 to 2.5 ms),
+  so it was not per pixel. The level vertex buffer asked for host-visible
+  memory and FindMemoryType took the first match, which on the RX 6600
+  (RADV) is system RAM: the card fetched every vertex across the bus each
+  frame. CreateRtBuffer now takes a preferred property; the level vertex
+  buffer prefers device-local host-visible memory and falls back when the
+  device has no such type or the allocation fails.
+  Measured, E1M1, Ultra raster, 1708x800 private display, lowest scene
+  pass of each run, before to after: 97875 triangles at 50 % 3.56 to
+  0.89 ms, at 100 % 4.81 to 2.40; 10443 triangles at 50 % 1.02 to 0.75,
+  at 100 % 2.43 to 2.25. Trace megakernel at 50 %, 97875 triangles:
+  3.5-4.1 to 3.3. CPU re-height 0.73 to 0.32 ms. Same picture outside the
+  profiler text. make and make test green.
+  Not run: Windows, other cards. Other host-visible buffers the card
+  reads each frame (sprites, lights) were left as they are: small.
+  **Layman:** Giving one wall real depth slows the non-traced Ultra view more than it should; this needs solving before many walls get it.
+  Kind: perf.
+  Source: measurement-2026-11-13.
+  Lanes: renderer.
+
+- ✅ [DOOM-0612] **The per-tic vertex scan costs more CPU with every wall given real depth.**
+  RB_UpdateMeshHeights visits every vertex once per game tic per
+  vertex-buffer copy, to move doors and lifts and to carry animated
+  textures and switch swaps. Relief walls multiply the vertices.
+  Measured 2026-11-13 on E1M3, Ultra, 50 % scale, private display, the
+  [cpu_build] reheight figure, lowest and highest row of one run, before
+  and after DOOM-0610's STARG3 and STARTAN1 rows (75962 to 248346
+  triangles): raster 0.15-0.21 to 0.75-1.74 ms a frame; traced
+  0.91-1.86 to 1.98-3.11. The raster view's whole CPU frame went from
+  1.76 to 2.92 ms; the traced view's did not rise (it waits on the card).
+  The machine was busy; the direction is clear, the sizes are rough.
+  The function's comment says not to narrow the scan (DOOM-0569, user
+  ruling 2026-11-09), so this needs the user before any change. One
+  route: relief faces stand on sectors that cannot move, so only their
+  texture id needs the scan; one check per wall could stand for all its
+  faces.
+  User 2026-11-14: lift DOOM-0569's "do not narrow" for this case; fix
+  before the second batch. Done: static_runs.h groups consecutive wall
+  vertices that follow no plane and share sidedef, slot and texture; the
+  mesh keeps that list, and the scan checks each run once and writes it
+  whole. tests/static_runs_test.cpp holds the grouping.
+  Proved equal: a temporary build ran the old and new scans side by side
+  each tic and compared the RAM copy and the return value. Ultra, crafted
+  demos: E1M1 78500 scans, E1M3 2100 tics with lifts moving, mixmap
+  104000 scans: 0 differences. With a relief texture forced to flip every
+  70 scans: 51000 scans, 0 differences; a mutant that skipped one vertex
+  per run write showed 5040 of 10010.
+  Measured, 50 % scale, private display, [cpu_build] reheight, lowest to
+  highest row, after batch 1 then after this: E1M3 STARG3 raster 0.75-1.74
+  to 0.03; traced 1.98-3.11 to 0.09-0.11. STARTAN1 raster 0.78-0.99 to
+  0.03, traced 2.02-2.21 to 0.09-0.11. E2M2 BROWN1 raster 0.12-0.18 to
+  0.03-0.05. E1M1 STARGR1 raster 0.31-0.78 to 0.01. Raster captures match
+  the batch-1 ones but for the profiler text and one distant sprite.
+  Found: E1M1's and mixmap's crafted demos do not end under -timedemo in
+  Ultra; not looked into.
+  **Layman:** Each wall rebuilt with real depth adds a little processor work every frame; on a level full of them it adds up to about a millisecond.
+  Kind: perf.
+  Source: DOOM-0610-measurement-2026-11-13.
+  Lanes: renderer.
+
+- ✅ [DOOM-0613] **Some crafted demos do not end under -timedemo in Ultra.**
+  Seen 2026-11-14 with a temporary DOOM-0612 comparison build, Ultra,
+  private display. The scratch kit's d1m1 (doom.wad) and mixmap (doom2)
+  demos ran until a 1200 s cutoff with no "timed N gametics" line; d1m3
+  and walkuse ended normally. One d1m3 run under a probe that changed
+  texturetranslation ended E1M3 early and then loaded E1M1 and kept going.
+  Not checked: whether a plain build or Classic does the same. The
+  2026-09-26 notes have these demos ending under Classic.
+  2026-11-15: cause found and fixed. SDL reads a gamepad from the
+  system, not the display, so a hidden run sees the machine's real pad.
+  During a demo any press opens the menu, and further presses of the
+  confirm button choose New Game, an episode and a skill: E1M1 loads,
+  demo playback stops, and the run never reaches its end. That matches
+  both symptoms.
+  Proof, with a virtual Xbox pad on /dev/uinput (the real pad hidden by
+  SDL_GAMECONTROLLER_IGNORE_DEVICES) pressing A eight times during the
+  d1m1 crafted demo, Ultra, private display: before the fix no "timed"
+  line, killed at 300 s, the level built twice; after, "timed 2100
+  gametics", built once.
+  Fix: -timedemo and -bootsmoke now imply -noinput (I_InputDisabled),
+  as -shotverify and -shotcompare already did. ab_capture.sh already
+  passes -noinput. Closing the window still works.
+  **Layman:** A test recording that should play once and quit kept the game running instead.
+  Kind: investigate.
+  Source: DOOM-0612-verification-2026-11-14.
+  Lanes: renderer.
+
+- ✅ [DOOM-0614] **SP_HOT1's relief shows a second, shifted block grid on E3M1's diagonal wall.**
+  Seen 2026-11-15, Ultra, raster and traced, private display, E3M1 line
+  181 (one-sided, diagonal, two segs; the second seg's offset 344 is the
+  truncated 344.81), camera -253 551 48. Thin grooves run through the
+  middle of painted blocks, as if a second block grid sat at an offset.
+  Deterministic between runs.
+  Ruled out: the rows (they overlay SP_HOT1's albedo exactly); the
+  builder (wall_relief.h run offline on both segs gives a clean grid);
+  the layout (GSTONE1 has the same rows and is clean on E2M2); the
+  texture (SP_HOT1 is clean on E2M5's straight line 1345); walls behind
+  or step faces (none within 16 units). Not yet tried: another texture
+  on a diagonal wall; whether the second grid is a shadow of the real
+  one. A probe with two test rectangles placed one about 30 texels left
+  and 20 up of where the art puts it, which the art-coordinate path
+  (relief_emit samples at the build's tu, tv) should make impossible.
+  SP_HOT1's rows are out of relief.csv until this is understood.
+  Kit: Scratchpad/DOOM_Ants/d0610/rtest/r2.c (offline build of the two
+  segs), probe/ (test-rectangle capture).
+  2026-11-15, later: diagonal walls in general are not it. STARTAN3 on
+  E1M1's diagonal line 110 (camera -119 -3526 42), raster, shows one
+  clean grid that matches the art, with and without its relief rows. So
+  the walls already live are not affected. What E3M1's line 181 has that
+  these do not: lower-unpegged (flags 0x11) and a seg offset truncated
+  from 344.81. Next: capture SP_HOT1 there with the line's flag cleared in
+  a test PWAD, then with the seg split moved.
+  2026-11-15, later still: not the pegging. A test PWAD with line 181's
+  lower-unpegged flag cleared (probe/e3m1-peg.wad) gives the same frame.
+  Look of the stray lines: thin, straight, some running past the wall's
+  own block rows onto the whole width, as if separate thin geometry stood
+  in front. Next: read which quads the mesh holds near line 181 (a DEV
+  dump of relief_emit's output for texnum SP_HOT1), and the seg split.
+  2026-11-15, solved: not a defect a player can see. The test camera
+  (-253 551) stood outside the map, behind line 186, a one-sided
+  SP_HOT1 wall parallel to line 181 and 66 units in front of it, facing
+  it. From behind, line 186's flat faces are culled but its relief side
+  faces are not; nearer the camera, its block grid looked about twice the
+  size of line 181's. A DEV dump of relief_emit's quads for line 181
+  showed one clean grid. From inside the corridor (-187 626 48, and the
+  seg join at -105 525 48), raster and traced, the wall is clean.
+  Also seen: the second seg starts 0.81 units along from where its
+  truncated offset (344) puts its art, so its blocks sit 0.81 units off
+  the first seg's. The flat wall's art shifts the same way, so relief and
+  art agree; not visible in the capture.
+  SP_HOT1's rows and noPom are back, as batch three had them. Side faces
+  seen from outside the map: DOOM-0615.
+  Kit: Scratchpad/DOOM_Ants/d0610/d0614/ (probe.diff, plot.py).
+  Release note (2026-12-22): no CHANGELOG entry; investigation; old look
+  kept.
+  **Layman:** On one slanted red-brick wall in E3M1, the new real-depth bricks showed extra grooves that cut through the middle of bricks, so SP_HOT1 keeps its old painted depth for now.
+  Kind: investigate.
+  Source: DOOM-0610-batch3-2026-11-15.
+  Lanes: renderer.
+
+- ✅ [DOOM-0621] **Give Ultra art to the E1M1 walls and flats that still have none.**
+  User 2026-11-15: "I noted still some surfaces that need to be
+  updated." They chose to have the whole list done. E1M1 textures with
+  no row in assets/ultra/materials.csv on 2026-11-15: walls LITE3,
+  SLADWALL, SW1COMP, SW1STRTN, NUKE24, BRNBIGL, BRNBIGC, BRNBIGR,
+  EXITSIGN, PLANET1, STEP1; flats NUKAGE3, FLAT14, FLAT18, TLITE6_1,
+  TLITE6_4, TLITE6_6, STEP2, FLOOR1_1, FLOOR6_2. Most visible first.
+  Art direction: one worn-metal look (DOOM-0610). Order (user
+  2026-11-15): after the props.
+  2026-12-27: every name on the list has art, built by
+  walls/doom_e1m1.py in the shared Blender Scripts. NUKAGE1, NUKAGE2,
+  SW2COMP and SW2STRTN are done too: the slime animates and the switches
+  have a pressed state. Only the sky has no row. Cost at E1M1
+  (2852 -3169 83), 4270x2000, render scale 50: none measurable in either
+  view; 58 MB more texture memory. Look call owed.
+  User 2026-12-27: approved the look.
+  **Layman:** The last plain-looking walls and floors in the first level get the same worn-metal HD treatment as the rest.
+  Kind: feature.
+  Source: user-request-2026-11-15.
+  Lanes: renderer.
+
+- ✅ [DOOM-0626] **Load a level's pickup and decoration models only when it can show them, so DOOM-0539's batch 2 fits E2M2's texture memory.**
+  Found 2026-11-17 building DOOM-0620. EnsureHdMaterials loads every
+  models.csv row on every level: rb_drop_unused exempts a model's atlas
+  (isModel). E2M2 Ultra went 742.4 to 758.4 MB of 768 with the four
+  decoration models (d0620/e2m2.sh, two runs of one DEV build). Each model
+  is up to 4 MB, so batch 2's remaining pickups cannot fit. Options: load
+  only the sprites a level's things can show, including drops and
+  spawner targets, or smaller maps for small pickups (256 is 1 MB).
+  Spec docs/specs/DOOM-0539-pickup-models.md section 5 owns the budget.
+  User 2026-11-17: load only the models a level can show, drops
+  included, rather than smaller maps.
+  2026-11-17: built. RB_MarkLevelSprites (r_mesh.c) marks each Thing's
+  sprite and its monsters' death drops (model_drops, held to P_KillMobj
+  by tests/model_drops_test.cpp); EnsureHdMaterials skips other
+  models.csv rows. Ultra, one DEV build: E1M1 43 materials 552.0 MB,
+  unchanged (it holds all eight props); E2M2 758.4 to 754.4 MB (it holds
+  seven of the eight); MAP18 426.3 MB. So the filter does not by itself
+  make batch 2 fit E2M2, which holds most props: over the 768 MB
+  ceiling, rb_apply_budget turns models back to sprites first. The
+  ceiling is DOOM-0042's soft default. Asked the user whether to raise
+  it.
+  2026-11-17: user chose to raise the ceiling. kHdBudgetMB 768 to 1024
+  MB; DOOM-0042's spec default amended, its loop log moved to
+  docs/reviews/. E2M2 now has about 270 MB of room. CHANGELOG
+  Unreleased, Changed.
+  **Layman:** The 3D props each take video memory on every level, even levels without them; the next batch of pickups would not fit on the fullest level.
+  Kind: enhancement.
+  Source: found-2026-11-17-DOOM-0620.
+  Lanes: renderer.
+
+- ✅ [DOOM-0632] **Ship Ultra's HD art pre-packed in a GPU-compressed format, so a level loads without unpacking PNGs.**
+  User 2026-11-19 chose "Pack first, then stream": build this before
+  DOOM-0628 and show before-and-after shots with load times.
+  Measured 2026-11-19 (private display, load 3 to 7, release build at
+  acf7510, log timestamps; kit Scratchpad/DOOM_Ants/d0628/run.sh):
+  E2M2 Ultra, files cached: HD load 4.9 s twice, of which PNG decode
+  4.3 s and upload with mip blits 0.5 s. E1M1 cached: 2.2 s (decode
+  1.9, upload 0.4). E1M1 first read from the hard drive (sdb,
+  rotational): 13.6 s, 9.5 s of it before the first material finished.
+  The art is RGBA8 with a 4/3 mip factor (814.4 MB on E2M2); a
+  block-compressed format is 1 byte per pixel, a quarter of that.
+  Questions for its spec: the format per map (colour, normals, single
+  channels); mips stored in the file; one file per material or one
+  pack; the encoder and where it runs (bake time, never at load); what
+  the engine does on a card without the format; whether PNG stays as
+  the source and the fallback; release size; the quality check (the
+  user's eye on before-and-after shots). A new on-disk format, so it
+  needs a spec and the contract review.
+  User 2026-11-19, later: "compression that is fast to
+  compress/decompress." For the spec: the GPU format is never
+  unpacked, so a fast general compressor (LZ4 or zstd class) can sit
+  on top of the packed file to make it smaller on disk. It pays on a
+  hard drive only if unpacking is quicker than reading the bytes it
+  saved; measure both on sdb before choosing.
+  Spec: docs/specs/DOOM-0632-packed-hd-art.md, accepted 2026-11-19
+  after one review-contract loop (two lanes, 10 findings fixed, capped
+  by the user's one-loop rule). Next: B1, the pack reader and its test.
+  B1 built 3491007 (2026-11-19): rb_hdpack.h and tests/hd_pack_test.cpp.
+  Next: B2, the baker and `make hdpack`.
+  B2 built d2ef125 (2026-11-19): `make hdpack`, then
+  `linux/hdpack ../assets/ultra`. The committed art bakes to 249.4 MB
+  in 1 min 52 s; assets/ultra/ultra.hdpack is baked locally and ignored.
+  B3 first figures, same day: `zstd -3` takes the whole pack to 130.0 MB
+  and `-9` to 121.9 MB (about half; the public 6 to 7% figure does not
+  hold for this art), and unpacks it all in 0.77 s on one thread. LZ4 is
+  not installed and not yet measured. The spec's rule needs load times,
+  so B4 (the loader) is built before B3 is decided.
+  Next: B4 in r_vulkan.cpp: enable textureCompressionBC, probe the pack
+  in EnsureHdMaterials, prebuilt levels in UploadImageBatch.
+  B4 built b8cbd51 (2026-11-19): the loader takes each picture from
+  ultra.hdpack and falls back to its PNG. Measured the same day on a
+  busy machine (load 15 to 19, another job on sdb): E2M2 Ultra cached,
+  HD load 0.15 s and 156.4 MB (4.9 s and 814.4 MB from PNGs); E1M1
+  cached 0.14 s; E1M1 cold 1.2 s with the drive free, 5.5 to 6.6 s
+  while the other job used it. Still owed for INV-10: the cold figure
+  and the -frameledger A/B on a quiet machine. Capture trap: -rtview 3
+  in Ultra shows the original art, so it cannot compare pack with PNGs;
+  use the rasterised view. Kit: Scratchpad/DOOM_Ants/d0632 (caps.sh,
+  fb.sh, order.py). Next: B3, the compressor choice, then B5.
+  B3 built a0399cd (2026-11-19): LZ4, by the spec's rule. The pack is
+  138.0 MB (249.4 MB stored; the PNGs are 163.8 MB). E2M2 Ultra HD
+  load, shared machine: cold from sdb 1.24 and 1.00 s with LZ4 against
+  1.69 and 1.44 s stored; cached 0.13 to 0.14 s against 0.09 to 0.11 s.
+  Zstandard was measured outside the game only (slower cold, and four
+  times slower to unpack). LZ4 v1.11.1 is vendored. Owed at B5 before
+  any release: LZ4's BSD licence notice in both downloads. Still owed
+  for INV-10 on a quiet machine: the cold figure and the -frameledger
+  A/B. Next: B5, packaging/ultra-art.sh and both build scripts.
+  B5 built 48ee0b2 (2026-11-20): both downloads carry ultra.hdpack in
+  place of the PNGs, plus LICENSE-LZ4.txt. release.sh's check compares
+  the pack's names with the committed PNG list and refuses a download
+  without the notice. A build-only release run passed; the AppImage,
+  run outside the source tree, loaded E1M1 with 242 packed images and
+  none from PNGs. windows-smoke.sh now runs hd_pack_test as a Windows
+  program under Wine (passed). Sizes of that build: AppImage 138.3 MB,
+  Windows zip 131.9 MB; the PNG-carrying sizes are still to measure
+  for B6. Next: B6, the before-and-after shots, load times and
+  download sizes for the user. Still owed on a quiet machine for
+  INV-10: the cold figure and the -frameledger A/B.
+  B6 prepared 2026-11-20, awaiting the user's look. Shots: four views
+  (E1M1 twice, E2M2 start, E1M3 start), rasterised and ray-traced,
+  PNGs against the pack, in Scratchpad/DOOM_Ants/d0632/b6out
+  (compare-*.png side by side, zoom-*.png centre at three times).
+  Mean difference 0.10 to 0.43 of 255; at most 1.7% of pixels differ
+  by more than 8; a repeat of one PNG shot differed by 0. Download
+  sizes, one build with the art swapped: AppImage 138.3 MB with the
+  pack, 174.6 MB with PNGs; Windows zip 131.9 against 168.3 MB. HD
+  load, shared machine at load 4 to 10, two rounds (b6time.sh): E1M1
+  cached 0.14 and 0.17 s with the pack, 1.7 and 11.2 s from PNGs;
+  first read 0.8 and 2.5 s against 6.8 and 32.5 s. E2M2 cached 0.14
+  and 0.29 s against 4.3 and 15.7 s; first read 0.9 and 4.0 s against
+  10.5 and 11.6 s. Video memory for the set: E1M1 112.0 MB (580.0),
+  E2M2 156.4 MB (814.4). Still owed on a quiet machine for INV-10:
+  the cold figure and the -frameledger A/B. Open for the user: any
+  damaged picture, and whether height maps show terracing.
+  Closed 2026-11-20. The user looked at the B6 comparison pictures
+  that day: "with my eyes all look good". No picture went on the
+  baker's override list. Height-map terracing was judged from the
+  stills only, not from play. INV-10's first-read budget and its
+  frame-time A/B are still unmeasured on a quiet machine: DOOM-0637.
+  **Layman:** The high-detail pictures are stored ready for the graphics card, so levels load in a fraction of the time and the art takes about a fifth of the video memory.
+  Kind: feature.
+  Source: user-request-2026-11-19.
+  Lanes: renderer, assets.
+
+- ✅ [DOOM-0629] **Flickering, strobing and glowing lights do not flicker in Solid and Ultra, and light switches do not change the room.**
+  User, 2026-11-17: "we don't have the flickering lights in Solid and Ultra."
+  Cause (code-read, not yet run): walls and floors take their sector's
+  lightlevel once, when RB_BuildLevelMesh emits them (emit_wall,
+  emit_flat_wall, emit_subsector_caps). The per-tic RB_UpdateMeshHeights
+  refreshes z and the live texture id but never the vertex `light` field.
+  The p_lights.c thinkers (T_FireFlicker, T_LightFlash, T_StrobeFlash,
+  T_Glow) and EV_TurnTagLightsOff / EV_LightTurnOn change
+  sector->lightlevel every tic, so Classic shows them and the 3D views do
+  not. Sprites and the weapon read the live level each frame, so in a
+  flickering room the monsters flicker and the walls do not.
+  Both views read the same vertex field (mesh.vert inLight;
+  pathtrace.comp vb.v[i0 + 10u]), so one refresh reaches both.
+  Shape of the fix: refresh `light` in RB_UpdateMeshHeights, writing only
+  on change. Walls light from seg->frontsector, which no vertex field
+  names (vsector is the moving-plane sector), so the mesh needs a CPU-side
+  light-sector index per vertex. Reuse the DOOM-0406 clamp (see
+  DOOM-0559). The static wall runs (DOOM-0612) skip per-vertex work and
+  need the light refresh too. A light change moves no geometry, so no
+  acceleration-structure refit.
+  Check: a test that changes a sector's lightlevel and sees the vertex
+  light follow; then E1M1's flickering areas side by side in Classic and
+  Solid.
+  Fixed 2026-11-17. RB_UpdateMeshHeights refreshes each wall and flat
+  vertex's light every tic, on the per-vertex walk and the static wall
+  runs. vert_light.h names the lighting sector: the vertex's sidedef's
+  sector for walls, relief walls and filled steps; vsector for caps.
+  The three build sites share its clamp. tests/vert_light_test.cpp
+  locks it; its wiring check failed on the unfixed code.
+  Checked in-game on E1M1's strobing room (sector 64), Solid raster, 70
+  consecutive frames: top-of-frame brightness spread 0.0 before, 43.9
+  to 48.8 after, with walls, ceiling and floor dimming together. Scan
+  cost unchanged within noise (Ultra traced, about 0.2-0.3 ms/frame for
+  both builds). The strobe dims less than Classic's; that is DOOM-0630.
+  **Layman:** In the original game some rooms flicker, strobe or pulse, and some switches turn a room's lights off. Solid and Ultra keep every wall and floor at the brightness it had when the level loaded.
+  Kind: fix.
+  Source: user-report-2026-11-17.
+  Lanes: renderer.
+
+- ✅ [DOOM-0630] **Solid and Ultra spread DOOM's light levels less than Classic, so dark rooms read brighter.**
+  User, 2026-11-17: "the original tends to be darker than Solid and
+  Ultra."
+  Likely cause (code-read; to be confirmed by a same-viewpoint capture):
+  the two renderers turn a sector's lightlevel into brightness differently.
+  Classic (R_InitLightTables) picks a colormap from
+  startmap = (15 - lightlevel/16) * 4 minus a distance term, so each
+  16-unit step in light level costs four of the 32 colormaps. Far away a
+  level-255 room stays at full brightness, a level-160 room falls to about
+  a third, and a level of 112 or below goes to the darkest colormap. Near
+  surfaces are brighter than that.
+  Solid's raster shade (mesh.frag) is linear instead:
+  lightlevel/255 * BASE_SECTOR_DIM (0.75) * a distance fade that reaches
+  its 0.35 floor only at 3000 units. Up close a level-112 room still shows
+  about a third of its texture's colour, and far fade is mild at DOOM's room sizes, so
+  dark rooms come out far brighter than Classic while full-bright rooms
+  come out dimmer. Point lights and bounce lift it further.
+  The traced view lights by its own transport plus an ambient floor of
+  sector light * AMBIENT_SECTOR_SCALE (pathtrace.comp), so it needs its
+  own comparison.
+  Open for the user: how close Solid should come to Classic's curve.
+  Interacts with BASE_SECTOR_DIM (DOOM-0170 spec, section 9 Q1).
+  Check: capture the same viewpoints in Classic and Solid and compare
+  mean brightness per sector light level.
+  User direction, 2026-11-17: "we don't necessarily have to use
+  the\noriginal's method but I do want the game to be a horror
+  experience\nthrough visuals." So the goal is dark, threatening rooms,
+  not a\ncopy of Classic's colormap curve. Next: measure Classic vs
+  Solid vs\nUltra at the same viewpoints, then propose a curve.
+  User, 2026-11-17: "I will leave it to you to figure out how to achieve
+  the moodier / horror look." The design is delegated; present the
+  result for the user's look.
+  Shipped 2026-11-18, after the user approved same-spot sheets.
+  Measured cause: not the sector term (Solid's sector term alone was
+  already darker than Classic) but the raster lamps. Each emitter
+  triangle's Le was normalised to unit strength, so E1M3's nukage
+  (forced Le 0.19, many triangles) lit rooms as full-strength green
+  lamps, and every room came out about equally bright.
+  Fix, in both 3D views: shaders/formulas/sector_light.glsl eases a
+  room's light from black at 64 to full at 204, and in the rasterised
+  view a dim room's light falls away with distance (light 255 never
+  fades). A room light below RASTER_LE_FULL lights in proportion to
+  its Le (pickups exempt, DOOM-0551). Lamp radius 512 -> 256.
+  Ultra rasterised mean brightness, Classic / before / after:
+  light 255 87/97/88, 160 89/54/38, 128 55/58/41, 112 49/58/45,
+  96 57/36/21. Traced outdoor white-out is DOOM-0321, not this.
+  **Layman:** Classic DOOM makes dim rooms very dark and lets far-away surfaces fade to black. Solid and Ultra turn the same light levels into a much flatter range, so the game looks brighter overall than the original.
+  Kind: fix.
+  Source: user-report-2026-11-17.
+  Lanes: renderer.
+
+- ✅ [DOOM-0633] **Move the vendored frameledger.h and its analyser from v0.2.0 to v0.7.0.**
+  frameledger v0.7.0 was published 2026-11-19 (tag v0.7.0, commit
+  64690fc). Its session reports: archive frameledger-v0.7.0.zip, SHA-256
+  e03ce95e1bf6fe81dbee7e0787c5c370edde98fb8acfe638c0d15c01f89ef1a2;
+  since v0.2.0 the header gained `#define FLED_VERSION` and one corrected
+  comment, with no code change, so the run file is the same. New in the
+  analyser: `report FILE --html PAGE`, the picture report. Unverified
+  here: check the checksum and diff the header when copying. Update
+  docs/standards/dependencies.md in the same commit.
+  Done 2026-11-20. The v0.7.0 archive's SHA-256 matched the reported
+  one. Its header differs from ours by the FLED_VERSION define and one
+  comment, as reported. Only the header is in this repository; the
+  analyser is not, so its move is the new pin in
+  docs/standards/dependencies.md. make and make test pass.
+  Release note (2026-12-22): no CHANGELOG entry; developer timing tool.
+  **Layman:** The frame-timing tool we bundle has a newer release; this brings our copy up to date.
+  Kind: chore.
+  Source: frameledger-release-2026-11-19.
+  Lanes: build.
+
+- ✅ [DOOM-0634] **Check whether the 3D views draw floor and ceiling pictures mirrored north to south.**
+  Found while reviewing ExperiRays' flats (2026-11-19). r_mesh.c gives
+  a flat vertex u = x and v = +y in map units (the mkv call in the cap
+  fan). Vanilla's R_MapPlane uses ds_yfrac = -viewy - ..., so a flat's
+  rows grow as DOOM y falls. Unverified: how the shaders and the atlas
+  map v to a texel row, so the flat may or may not be mirrored. Check: a
+  capture of a flat with readable direction (FLOOR1_6's arrows, or a
+  teleporter pad) in Classic against Solid at the same spot. A mirrored
+  flat would also mirror its HD art, so fix both together.
+  2026-11-20: confirmed and fixed. E3M5's skull pit (sector 158,
+  FLAT5_6), camera 1568 600 facing 90: Classic drew each skull's crown
+  to the north, Solid to the south. The cap fan now takes its texture
+  coordinate from RB_FlatUV (flat_uv.h), which gives v = -y;
+  tests/flat_uv_test.cpp holds it against Classic's own span
+  arithmetic and failed before the fix. After it, Solid's rasterised
+  and traced views both match Classic at that spot. HD art is read at
+  the same coordinates, so it turned with it; no Ultra capture was
+  taken. Not run: the -shotcompare golden, which is 640x360 and the
+  hidden display's window gives 640x299. It shows E1M1's floor, so
+  expect it to need a re-bless. Pictures:
+  Scratchpad/DOOM_Ants/d0634 (pit.png before, pit-after.png,
+  pit-traced.png).
+  **Layman:** Floor and ceiling pictures may be flipped in Solid and Ultra compared with the original game; this checks, and fixes it if so.
+  Kind: investigate.
+  Source: experirays-review-2026-11-19.
+  Lanes: renderer.
+
+- ✅ [DOOM-0635] **Hang a lower-unpegged step's texture from the far ceiling where both ceilings are sky, as the original does.**
+  Found answering ExperiRays (2026-11-19), by reading; not yet shown
+  on screen. Vanilla r_segs.c R_StoreWallRange sets worldtop = worldhigh
+  when the front and back ceilings are both sky, before the
+  ML_DONTPEGBOTTOM lower-wall rule, so the texture hangs from the BACK
+  ceiling. r_mesh.c emit_wall's PEG_LOWER case always anchors to the
+  front sector's ceiling. They differ when the two sky ceilings are at
+  different heights. Check first: find such a line in the IWADs and
+  compare Classic with Solid at the same spot; then fix the anchor, and
+  keep the per-frame peg (vtexsec) on the back ceiling.
+  2026-11-20: shown and fixed. A scan of doom.wad and doom2.wad found
+  113 such sides (Scratchpad/DOOM_Ants/d0635/scan.py). E3M6 linedef
+  662 (SW1BLUE, front ceiling 96, back 256), camera 896 3010 facing
+  90: Classic drew the switch at eye level, Solid at the floor.
+  emit_wall now asks RB_LowerPegFromBack (step_wall.h) and pegs to
+  the back sector's ceiling under two skies, anchor sector included;
+  step_wall_test holds the rule and failed before the fix. After it,
+  Solid's rasterised view matches Classic at that spot. Not captured:
+  the traced view, Ultra, and a moving sky ceiling. Pictures:
+  Scratchpad/DOOM_Ants/d0635 (pair.png before, pair-after.png).
+  **Layman:** On some outdoor steps the wall picture sits at the wrong height in Solid and Ultra compared with the original game.
+  Kind: fix.
+  Source: experirays-review-2026-11-19.
+  Lanes: renderer.
+
+- ✅ [DOOM-0636] **Write the run file's `schema` from FLED_SCHEMA, not a literal 1.**
+  RL_BuildHeader in run_ledger.c appends the text {"schema":1 by hand.
+  FrameLedger's FLED-0040 (accepted 2026-11-20) defines FLED_SCHEMA in
+  frameledger.h as the lowest schema the header's own lines are valid
+  under, and asks an engine to write it. Both are 1 today, so no file
+  changes; the literal goes wrong when a vendored header needs schema 2.
+  Done 2026-11-20: RL_BuildHeader writes FLED_SCHEMA. The header text is
+  unchanged; run_ledger_test pins it and passes.
+  Release note (2026-12-22): no CHANGELOG entry; developer timing tool.
+  **Layman:** A one-line tidy-up so our timing files always carry the right format number after a FrameLedger update.
+  Kind: chore.
+  Source: peer-frameledger-2026-11-20.
+  Lanes: tooling.
+
+- ✅ [DOOM-0637] **Measure the packed HD art's two unproven budgets on a quiet machine: first-read load and frame time.**
+  DOOM-0632 closed 2026-11-20 with INV-10 part-measured. Its spec's
+  section 6 sets four budgets. Two were met on a shared machine: E2M2
+  cached HD load (0.14 to 0.29 s against 1.0 s) and E2M2's HD set
+  (156.4 MB against 260 MB). Two are owed here, on a quiet machine:
+  1. E1M1 Ultra, first read from the hard drive, against 3.0 s. Shared
+     machine so far: 0.8 and 2.5 s. Kit:
+     Scratchpad/DOOM_Ants/d0632/b6time.sh 1 1 <rounds>.
+  2. Frame time does not grow in either view: -frameledger at E2M2's
+     start, interleaved A/B, pack against PNGs, per
+     docs/standards/performance.md. Never run.
+  Pin render_scale_dynamic 0. A miss is a defect against DOOM-0632's
+  spec; file it as its own item.
+  2026-11-20: the frame-time A/B here also bears on DOOM-0628
+  (streaming, shelved). The user's reason for streaming is frame time.
+  The A/B compares the same scene with 156.4 MB and 814.4 MB of art
+  loaded, so it shows whether the amount of loaded art moves frame
+  time at all.
+  Measured 2026-11-20 at 904535e, the user having said the GPU was
+  quiet (load average under 2; frameledger still warned that the GPU
+  read above 20% busy before some runs).
+  1. E1M1 Ultra, first read from the hard drive, release build, five
+     interleaved rounds: 0.60 to 0.65 s from the pack against 3.0 s.
+     From PNGs: 5.6 to 9.8 s. Met.
+  2. Frame time, E2M2 start, window 4608x2400 at render_scale 50,
+     three interleaved runs a side, frameledger compare, PNGs then
+     pack. Dev build, not the spec's release build: -inspect -freeze
+     hold the scene still. Rasterised, 3000 frames: frame/wall 7.57 to
+     7.36 ms, gpu/scene 4.93 to 4.67 ms; nothing slower. Traced, 1500
+     frames: frame/wall 41.0 to 41.4 ms, judged unchanged; gpu/trace
+     23.4 to 22.9 ms. Met. Five finishing passes read slower in the
+     traced view: DOOM-0639.
+  For DOOM-0628: with 814.4 MB loaded against 156.4 MB, frame time
+  moved by 0.2 ms rasterised and not measurably traced. The two arms
+  also differ in picture format, so this is not the amount alone.
+  Kit: Scratchpad/DOOM_Ants/d0637/ab.sh.
+  Release note (2026-12-22): no CHANGELOG entry; measurement only.
+  **Layman:** Two speed checks on the packed art were only ever run while other jobs shared the machine; this repeats them when it is quiet.
+  Kind: perf.
+  Source: DOOM-0632-close-2026-11-20.
+  Lanes: renderer.
+
+- ✅ [DOOM-0645] **E1M1's floor lamps are black in Ultra and light nothing near them in the rasterised view.**
+  User, 2026-11-21: the lamp stands in E1M1 are black and do not
+  seem to cast light; make them silver in line with the original
+  and ensure they cast light.
+  Seen 2026-11-21 at E1M1 `600 -3236 200`, render scale 100
+  (Scratchpad d0645/now/sheet.png): in Ultra the COLU model's body
+  is flat black (doom_colu.py's body colour is 0.05), where the
+  game's sprite is dark metal with grey highlights. With -rtview 0
+  the wall beside the lamp is unlit in both Solid and Ultra; with
+  -rtview 6 it is lit in both. The 2026-11-17 captures (Scratchpad
+  d0620/c4/lampnear-v0-*.png) show the same unlit wall with
+  -rtview 0, for the sprite and for the model, so the missing
+  light is older than today's work. Cause not found yet: start at
+  how mesh.frag treats a light whose reach is 0.
+  Built 2026-11-21. The body above was wrong on one point: the wall
+  beside the lamp was lit in the rasterised view. With the lamps
+  switched off it read 44 of 255 and with them on 107. The light was
+  an even wash: a wall further off read 114, so nothing showed it was
+  the lamp's. Cause: the room-light sum sits near its roll-off ceiling
+  across the lamp's whole room. Fix: a light Thing that is not a
+  pickup now adds a close pool (reach 160, strength 1.5, its own
+  colour-keeping roll-off) on top of the room light; DOOM-0170 section
+  4.1 and section 6 carry it. Solid at E1M1 `790 -3232 180`: wall
+  beside the lamp 107 to 222, floor 64 to 125. The traced captures
+  moved under 0.05% of pixels. The COLU model is steel grey, with a
+  faint glow that fades down the column, because the rasterised view
+  lights a model by its room alone. Open: the user's look.
+  Captures: Scratchpad d0645/after/ba-sheet.png, silver3/crops.png.
+  **Layman:** The lamp stands should be silver like the 1993 game's and should visibly light the floor and walls around them.
+  Kind: fix.
+  Source: user-request-2026-11-21.
+  Lanes: renderer.
+
+- ✅ [DOOM-0646] **The blue, yellow and red strips on key doors are lights and cast their colour.**
+  User, 2026-11-21. The key-door textures (DOORBLU, DOORRED,
+  DOORYEL and the skull forms DOORBLU2, DOORRED2, DOORYEL2) are
+  not on wall_light_tex in r_mesh.c, so they emit nothing. This is
+  part of DOOM-0642 stage 1 (every screen and light casts light).
+  Check each texture's derived colour and strength with captures
+  in both views, in Solid and Ultra.
+  Built 2026-11-21. The six names are on wall_light_tex. Listing
+  alone lit only the yellow strips: DOORBLU and DOORRED peak at 0.45
+  linear, under the derivation's 0.5 bright test, and derived no
+  light. wall_dim_light names those two and they are read at 0.25.
+  wall_light_cast sets DOORBLU 12, DOORRED 8, DOORBLU2 3, DOORRED2
+  40, because blue and red read far dimmer than yellow at the same
+  strength. Captures before and after at E1M3 (blue, yellow), E1M2
+  (red) and E2M6 (skull forms), Solid and Ultra, -rtview 0 and 6:
+  Scratchpad d0646/sheet-blu-yel.png, sheet3-blu-red.png,
+  sheet3-skull.png. Pixels moved over 2% fuzz, Solid rasterised:
+  yellow 4.5%, red 2.7%, blue 1.1%. The traced blue and red move
+  about 0.6%. E2M6's skull spot is no equivalence fixture: a control
+  with none of this change read the same 2.5 levels darker as the
+  later runs, so the first two captures caught another light state.
+  Open: the user's look; the strips' own glow is DOOM-0647.
+  **Layman:** The coloured strips beside a locked door glow and tint the wall and floor near them blue, yellow or red.
+  Kind: enhancement.
+  Source: user-request-2026-11-21.
+  Lanes: renderer.
+
+- ✅ [DOOM-0649] **Rasterised view: many dim lights crowd brighter ones out of a subsector's 16 slots.**
+  RebuildStaticPointLightCache in r_vulkan.cpp keeps each
+  subsector's nearest RASTER_MAX_LIGHTS_PER_SUBSECTOR emitter
+  triangles by distance alone, not by what they give. A long listed
+  wall enters as many weak triangles. Found when B2's picks went on
+  wall_light_tex: rasterised view means fell at SILVER3 on MAP24
+  (123 to 104, its green wash gone), COMPTALL on E1M1 (40 to 36),
+  COMP2 on E2M2 (54 to 50) and SW1BRCOM on E1M3 (69 to 64); the
+  traced view held or rose at every spot. Kit and sheet: Scratchpad
+  d0642/b2 (cap.sh, ba-raster.png). Options put to the user: rank by
+  contribution (Le over distance), or 32 slots. The user chose
+  instead to start from -skyonly and test each light on its own; this
+  stays open until then. BuildRasterPointLights' merge must use the
+  same key as the cache.
+  Closed by DOOM-0652 B1 (2026-11-21): the per-subsector nearest-16 list
+  is gone. Each light-grid cell lists every light whose range reaches
+  it, with no ranking (tests/light_grid_test.cpp, INV-3), so a dim light
+  can no longer push a bright one out. Every IWAD map loads with no cell
+  over RASTER_CELL_LIGHTS. The spots measured above were not
+  re-captured.
+  **Layman:** In the smooth view, each spot of floor takes light from only its 16 nearest light pieces, so a wall of dim screens can push out a bright coloured lamp nearby and the room gets darker.
+  Kind: fix.
+  Source: found-2026-11-21 (DOOM-0642 B2 captures).
+
+- ✅ [DOOM-0651] **Traced fog glows with sky light deep inside rooms that cannot see the sky.**
+  User 2026-11-21, in the DOOM-0650 light lab: "the fog adds a little
+  light even in pitch black rooms." Measured, Solid, traced view,
+  E2M1 start `0 48 90`, every light off (-lightlab 0), view mean of 255:
+  fog off 0.8, fog High 45.9. A diagnostic run with the fog's sun share
+  dropped read 40.1, so most of it is the ambient sky share in
+  pathtrace.comp's fog march: kFogColor * kSkyShaftStrength *
+  kSkyAmbientFrac * mix(kIndoorSkyLight, 1, seepT). seepT, the seep
+  field's grade of nearness to an opening, is high in this sealed
+  corridor; E1M1's field reads 2020 of 2937 cells as seeped. Part fixed
+  with DOOM-0650: kIndoorSkyLight's floor (0.45) goes when the lab's
+  room switch is off. Left: a fog sky term that follows what the air can
+  see, not how near an opening it is. Pictures: Scratchpad d0650/fog.
+  Built 2026-11-23: each seep cell gets a visibility, the share of
+  32 directions that see outdoor air (sky_vis.h RB_SkyVisCell, sight by
+  P_CheckSightTrace; doubled, capped at 1). The fog's sky light and sun
+  spill use seepT times it, only under sourcedLightOnly(): DOOM-0642 INV-6
+  keeps the default look until B7, whose section 12 now lists it. Baked
+  only while the room light is off (3.3-5.9 ms, E2M1/E1M1, on a door's
+  settle). E2M1 `0 48 90`, -lightlab 0, fog High: 45.3 -> 7.8 (fog off
+  0.7). E1M1 start room, which sees the courtyard through one window:
+  51.5 -> 6.2. Room light on: unchanged within run noise (64.8-71.2).
+  Test: sky_vis_test. Close on the user's look. Pictures: Scratchpad
+  d0651/shots, d0651/open/cmp.png.
+  Closed 2026-11-25 on the user's word: the sealed-room fog look stands;
+  the outdoor-light question it raised was DOOM-0658.
+  Release note (2026-12-22): no CHANGELOG entry; affects developer light
+  lab only.
+  **Layman:** Fog in a pitch-black room still glows grey, because the game guesses the room is near the open sky when it is not.
+  Kind: fix.
+  Source: user-report-2026-11-21.
+  Lanes: renderer.
+
+- ✅ [DOOM-0652] **Rasterised view: hard straight light/dark lines across floors and walls that follow no wall.**
+  User 2026-11-21, light lab on E1M1, rasterised view: "There are
+  these lines showing shaded vs light areas but where are these lines
+  coming from. Before we get to choosing lighting conditions I think we
+  need to fix the lighting system first." Shots: dev-shots
+  shot-0099..0105 with their notes; shot-0103's red floor area has a
+  hard straight edge.
+  Lead, unproven: mesh.frag lights a fragment from its subsector alone:
+  one GI SH probe (giIrradiance) and the subsector's own nearest-16
+  light list (BuildRasterPointLights), with no blend across subsector
+  borders, so light steps at BSP split lines. Same list as DOOM-0649.
+  Cold reviews asked of Vestige, UT_Ants and ExperiRays.
+  Measured 2026-11-21 (kit Scratchpad d0652/ab.sh): -lightlab 79,
+  bounce off, keeps the bands at full strength; -lightlab 0, sky only,
+  shows them faint. So the nearest-16 point-light lists cause most of
+  it and the probes add a faint layer; the reviews had it the other way
+  round. The user sees the same lines on ceilings. Spec:
+  docs/specs/DOOM-0652-shared-light-grid.md (B1-B4). It also closes
+  DOOM-0649.
+  B1 built 2026-11-21: clustered lights (128-unit lattice), the
+  (1-(d/R)^4)^2 window capped at 512 units, every light in range listed
+  per cell of the seep grid, REJECT gate kept. Captures (kit
+  d0652/ab.sh): the straight floor band at shot-0100's spot is gone; the
+  straight edges left at both spots also show with -lightlab 0, so they
+  are the probes' (B3). The far tails now end at 512 units, so walls far
+  from any light are darker; for the user to judge. For B4: the scene
+  pass at the busiest cells, Solid rasterised at 100 % scale in a
+  1708x800 window, went from 1.5-1.8 ms to 5.4-7.1 ms (E1M4, MAP28,
+  E3M6), above the 60 FPS floor but well below the old speed; and a full
+  grid rebuild (a switch press) costs up to 9.8 ms, a one-frame hitch.
+  B2 built 2026-11-22: every raster light has a polar wall map (256
+  directions, drawn on the CPU from the lines in range); mesh.frag fades
+  a light out past the nearest one-sided or shut two-sided line. REJECT
+  is gone from the raster lights; the cell lists cull with the wall maps
+  instead. A door or lift that shuts or opens redraws the maps of the
+  lights in range (E1M1 door, 2 lines, 18 maps, 0.86 ms). Load-time
+  build: E1M1 1.1 ms, E1M2 4.5 ms. Scene pass, Solid rasterised, 100 %,
+  quiet machine, B1 -> B2: E1M4 5.64 -> 1.45 ms, MAP28 3.66 -> 1.32,
+  E3M6 4.47 -> 3.40, E1M1 0.72 -> 0.50. Look change: light leaking
+  through walls stops. E1M1's start room is lit by one light inside a
+  recess, so its side walls go dark (bounce returns in B3). For the user
+  to judge. Kit: d0652/ab.sh, door.sh, perf.sh.
+  B3 built 2026-11-22: the bounce light's probes stand on a 3D lattice
+  (seep cells in xy, 128 units in z, at most 8 layers); a layer within
+  one spacing of a low room's air moves into it. The bake seeds by ray
+  index, stores each probe's reach along six axes, and marks a probe
+  inside solid map invalid. mesh.frag, pathtrace.comp and the bake's
+  bounces blend 8 corners by world position (giIrradianceAt), dropping
+  corners behind a wall. Captures (d0652/ab.sh, B2 vs B3): the straight
+  floor edges at both spec spots are gone, with -lightlab 0 and with
+  lights on; the start room matches in both views. All 68 IWAD maps load
+  and bake, no non-finite values. For B4: bake 0.66 s on E1M1, 4.4 s on
+  MAP24 (41671 probes), 2.1 s MAP15. Scene pass, Solid rasterised, 100 %,
+  quiet machine, B2 -> B3: E1M1 0.47 -> 1.16 ms, E1M4 1.22 -> 2.08,
+  E3M6 4.06 -> 5.08, MAP28 1.96 -> 2.90.
+  2026-11-22: B4 shipped 919979e. Vestige's code review: no blocker; two
+  should-fix leaks in the probe blend. (1) Reach is six axis rays tested
+  as a box, so a wall at 45 degrees does not block a corner. (2) When no
+  corner reaches, all present corners blend unmasked, so a corridor
+  narrower than a cell takes the next rooms' light. Tried here: four
+  diagonal reach rays, as a half-plane and as a nearest-ray distance.
+  Both hid light from E1M1's start-room pillars (a ray clipping a
+  pillar corner, or a flat face, rejects points that see the probe),
+  so neither shipped; patch kept in Scratchpad d0652. Planned B5: a
+  small polar wall map per probe, drawn on the CPU from the 2D lines as
+  B2 does for lamps (exact for vertical walls; ±z reach stays), plus
+  moving a void column's probe into the cell's air so narrow corridors
+  get their own. Vestige's nit: the polar lookup tapers a lamp shadow
+  for about half a bin past a pillar edge. UT_Ants' review is pending.
+  2026-11-22, Vestige on B5 (for the spec amendment): (1) a 2D map
+  knows walls, not floors: keep the ±z reach rays, or carry each bin's
+  open z gap. (2) Two-sided lines with any opening count as open
+  (r_lightwall.c LW_OPEN), so a probe under a tall ledge sees the floor
+  above; one opening-height test per bin fixes (1) and (2) together.
+  (3) Cost: 8 corner reads plus 8 dependent bin reads per pixel, so bake
+  a per-cube "all 8 corners see the whole cube" bit and skip the maps in
+  open rooms. (4) A probe moved off its lattice point: draw its map from
+  the moved position, and either weight by that position or state in the
+  spec that the trilinear weight error is accepted.
+  UT_Ants review of c5f339f..919979e (2026-11-22): no bug;
+  giIrradianceAt and lgrid::ProbeBlendSH agree; bounce reuse holds. Four
+  stale comments fixed. For B5: (a) UTA-0185 — probe columns sit on the
+  cell grid, so a probe a few units inside a wall on that grid may stay
+  valid and dark; check on a real map, and consider a half-spacing
+  lookup offset. (b) Cheaper 8-corner read, unmeasured: scalar loads
+  when subgroupAllEqual(cell); pad rec0 to 16 bytes and read vec4s; fp16
+  SH and reach. Avoid a filtered 3D texture (drops the reach mask) and
+  L0-only SH. (c) The C/GLSL blend parity check is DOOM-0655; B4's
+  two-pass GLSL rewrite has no C counterpart test yet.
+  B5 built 2026-11-22: each probe has a 32-bin polar wall map, drawn
+  on the CPU from its own position and height, in place of the ±x and
+  ±y reach; ±z reach stays. A two-sided line whose opening does not
+  hold the probe's height blocks it. A void column's probes move to an
+  air sample in the cell, clear of walls where one is. Two traps found
+  on the way: a long wall cut into linedefs, seen edge-on, put joints
+  in the bins (probe maps now write centre rays only); and Ultra's
+  relief panels sink lit faces up to 12 units behind the line (bins
+  hold a point 14 units behind the wall, square to it). Magenta
+  fallback debug build, E1M1, B4 -> B5 fallback pixels: start room
+  1018 -> 0, shot-0100 spot 0 -> 0, shot-0103 spot 551 -> 0. All 68
+  IWAD maps load and bake, no non-finite values; E1M1 probes 2831 ->
+  4111, inside solid 19 -> 19. Real display, quiet machine, Solid
+  rasterised 100 %, scene pass B4 -> B5: E1M1 0.83 -> 1.01 ms, E1M4
+  1.57 -> 1.98, E3M6 4.47 -> 4.69, MAP28 2.33 -> 2.69. MAP24 (Solid,
+  50 %): bake passes 26 -> 34 ms, wall maps 30.5 ms on the CPU.
+  Vestige's per-cube open bit is the lever if the read cost matters.
+  Look: B4 and B5 captures match closely (d0652/cmp_b5_*.png); for
+  the user to judge with the earlier B2 and B3 pictures.
+  Closed 2026-11-22: B1-B5 built (last f103b83), both peer reviews
+  folded, user accepted the look the same day.
+  Release note (2026-12-22): no CHANGELOG entry; the DOOM-0649 entry
+  covers it.
+  **Layman:** The smooth view lights the map in invisible patches, and the light jumps where two patches meet, drawing straight lines on floors.
+  Kind: fix.
+  Source: user-2026-11-21.
+  Evidence: linuxdoom-1.10/dev-shots/shot-0103.png, linuxdoom-1.10/dev-shots/shot-0100.png
+
+- ✅ [DOOM-0653] **Traced view speckles in dim areas: NEE picks lights by global power, not by what reaches the point.**
+  shadeSurface in pt_common.glsl picks a static emitter by a power CDF
+  over the whole map, so a dim corner far from the brightest lights
+  spends most samples on lights that give it nothing. Plan: pick from
+  the cell list that DOOM-0652's shared light grid builds, weighted by
+  estimated contribution at the point. Blocked by DOOM-0652 B1.
+  Spec: docs/specs/DOOM-0653-cell-light-pick.md (2026-11-22). Baseline
+  speckle, E1M1, -rtview 4, wall and flat lights only: start room
+  77.26, courtyard 24.29 specks per 1000 dim pixels (Scratchpad
+  d0653/speck.py); lamps alone 7.57. The static pick makes the grain.
+  B1 built 2026-11-23 (Scratchpad d0653, binary b1dev). E1M1,
+  -rtview 4, -lightlab 3: start room 77.26 -> 4.28 specks per 1000
+  dim px (INV-5 bar 38.6, met); courtyard 24.29 -> 13.86 (bar 12.1,
+  missed: B2 tunes). Mean brightness kept (start 8.15 -> 8.47,
+  courtyard 60.9 -> 61.4; less firefly-clamp loss). INV-1: rv.sh
+  lab3 0.0125% PASS (was 0.2027%), now on the shipped pick. INV-7:
+  raster start room 0 px differ; courtyard differs only on the
+  animated nukage. Lists built lazily on the first traced frame or
+  -rtverify, so Solid's raster view never pays. 68 IWAD maps load,
+  0 errors; up to 448 clusters in range of a cell (MAP24), so the 32
+  cap cuts most cells and the global share covers the rest. Build
+  time, real display (cage): E1M1 9.8 ms, E3M6 24.0, MAP24 26.2:
+  over the spec 6 budget of 20 ms on MAP24, owed to B2. Found:
+  shader rnd() can return exactly 1.0, which sent an empty list to
+  the cluster draw (GPU fault); fixed, nee_sampling_test holds it.
+  B2 built 2026-11-23: NEE_GLOBAL_FRAC 0.25 -> 0.1, NEE_NEAR 64
+  -> 16, NEE_SAMPLES 6 -> 4 (spec section 7 holds the sweep and
+  timings). E1M1 -rtview 4, -lightlab 3: start room 77.26 -> 5.68
+  specks per 1000 dim px (bar 38.6, met); courtyard 24.23 -> 14.34
+  (bar 12.1, missed; at 6 samples 12.00 or 13.4 by capture frame).
+  The courtyard's animated glowing floor puts each capture on one of
+  two frames that differ by about 1.4; nothing freezes it. Megakernel,
+  held machine + GPU lock: pre-B1 E1M4 10.68 / E3M6 19.44 ms; the B2
+  pick at 6 samples 11.45 / 23.30; at 4 samples 10.13 / 19.85. The
+  pick itself costs nothing (forced global share 1: 19.42); the cost
+  was more samples landing on lights that reach the point, each
+  casting a shadow ray. MAP24 list build 19.6-21.9 -> 16.2-17.2 ms
+  (budget 20): entries written straight into one array.
+  -rtverify start 0.0101% PASS. RIS over 8 candidates met the
+  courtyard bar (10.67) but tripled the megakernel: rejected.
+  Denoised -rtview 6 stills: start room 0.20 -> 0.25, courtyard 0.72
+  -> 1.18 (6 samples: 0.69). Awaits the user's look; Scratchpad
+  d0653 look4_cmp_*.png, raw4_cmp_*.png.
+  Closed 2026-11-23: B1-B2 built (last cb42a27). User accepted the
+  look and chose 4 light samples per pixel over 6 the same day.
+  ExperiRays EXRAY-0048/0049 (2026-11-23), independent check: on
+  E1M1, 4 picks at share 0.1 converged about 6 % faster than 8 picks,
+  beyond the repeat spread (within 1.5 %). On UT_Ants' DM-MementoMori
+  all settings tied. All three engines keep 4 picks at 0.1.
+  **Layman:** In the ray-traced view, dark corners look grainy because the game spends its light samples on bright lamps far away instead of the ones nearby.
+  Kind: fix.
+  Source: user-2026-11-21 (light lab handoff).
+  Lanes: renderer.
+
+- ✅ [DOOM-0656] **-rtverify on MAP24 exits with code 247 and prints no verdict.**
+  Found 2026-11-23. Scratchpad d0653/rvmap.sh (rv.sh with IWAD= and
+  WARP=), IWAD=doom2.wad WARP=24, private cage display: the log ends
+  after the light grid lines, with no [rtverify] lines and no error,
+  exit 247. Same on the pre-DOOM-0653 binary (d0653/dev), so older
+  than DOOM-0653. Refute: run it under a debugger or with ASAN and
+  see where it exits.
+  2026-12-29: answered. The run was killed, it did not quit: the
+  script's 180 s limit sent TERM, which the engine did not act on in
+  time, then KILL, and xwfb-run reports a killed child as 247. MAP24
+  needs about 8 minutes on a shared machine and then prints a verdict
+  (27% with the reference unsettled, so noise). -rtverify now prints a
+  line when it starts measuring.
+  **Layman:** The ray tracer's self-test quits without an answer on one Doom II level.
+  Kind: investigate.
+  Source: found-2026-11-23-DOOM-0653.
+  Lanes: renderer, tests.
+
+- ✅ [DOOM-0657] **Light lab: say what each key press switched on or off, by name.**
+  User 2026-11-23: "Sometimes it will say everything but torch. That
+  doesn't tell me what that button actually turned on and off." The
+  on-screen line today names the whole state ("All on except: ...").
+  Want: on each press, a line naming the key's light kind and its new
+  state (e.g. "6 bounce light: off"), plus the full state. The F12 note
+  should keep the state as now. Context: shots 0286-0289 read -lightlab
+  79 (bounce off) where the user meant to turn bounce on.
+  Closed 2026-11-25 on the user's word: the light lab's line names what
+  each press switched.
+  Release note (2026-12-22): no CHANGELOG entry; developer light lab
+  only.
+  **Layman:** When you press a number key in the light lab, the screen should say exactly what that key turned on or off, not just what is still on.
+  Kind: ux.
+  Source: user-report-2026-11-23.
+  Lanes: renderer.
+
+- ✅ [DOOM-0658] **E2M1: outdoor light does not bounce into the start room in the light lab.**
+  User 2026-11-23, shot 0286 (repeat line: -warp 2 1 -skill 3
+  -warpto -117 12 345 -lightlab 79), Ultra traced. The F12 note says
+  bounce (key 6) was OFF though the user meant it on, so first capture
+  the spot at -lightlab 111 against 79: if bounce brings the courtyard
+  light in, this is the light-lab key line (see the sibling item), not a
+  renderer bug. User likes this setting's look otherwise ("awesome,
+  could be better").
+  User 2026-11-23: bounce on or off makes no visible difference, only
+  the frame rate changes. Shots 0290 (-lightlab 111, bounce on) and 0291
+  (79, off) at -warpto -9 86 348: whole-image mean absolute difference
+  2.2 %, about traced-frame noise. So the key press is not the cause;
+  find what bounce actually changes in the traced view (sky light
+  reaching the room through the opening), and why it barely shows.
+  Found 2026-11-24. Two causes. (1) The switch: the traced view's
+  indirect light is the probe bake alone, and key 6 only dropped the
+  emitters from it; passes 2-3 still bounced the sky fill. Fixed: in the
+  lab, bounce off bakes pass 1 alone with no emitters, so probes hold
+  only the sky each sees directly (bake line "1 bounces"). (2) The main
+  one: the bake's sky is a constant SKY_COLOR (0.20, 0.26, 0.40) while
+  the sky seen through the opening reads near white. At -9 86 348, Ultra
+  traced, mean of 255: lab 111 23.76, lab 79 23.55 after the fix (base
+  24.38 / 23.62). So bounce works but has almost nothing to carry.
+  Facing 270 shows the bright opening with dark walls beside it. Next:
+  try a bake sky fill that follows the visible sky, under the lab /
+  sourcedLightOnly first, and show the user. Pictures: Scratchpad
+  d0658/grid.png, looks.png.
+  Experiment 2026-11-24 (throwaway builds, bake.comp sky fill scaled;
+  not committed). x4: probes' mean DC 0.006 -> 0.013, picture barely
+  moves (facing the opening 57.24 -> 57.41). x16: DC 0.043-0.076; facing
+  the opening 60.09 and the walls beside it read blue-lit; facing 348
+  23.76 -> 26.52 with the room's walls visible. So sky light through the
+  opening does reach the room once the sky's light is strong enough: the
+  lever is the sky fill's strength (and the lack of any sun light on
+  surfaces), not the bounce. A stronger sky changes every outdoor scene,
+  so it is DOOM-0642's call and the user's look. Pictures: Scratchpad
+  d0658/sky16grid.png (top: facing the opening, normal vs x16; bottom:
+  facing 348).
+  User 2026-11-24: brighter sky light as in the x16 trial, but only at
+  that spot on E2M1, baked in there rather than changing the sky light.
+  Built: sky_spot.h holds E2M1's spot (the start room and its south
+  window, sectors 77-78, x16 sky fill), matched by map and by its sector
+  and line counts so Freedoom's or a mod's E2M1 does not take it;
+  bake.comp multiplies the sky fill for probes inside the box. Light lab
+  79: the walls beside the window take the blue sky light as in the
+  trial; the yard outside is unchanged. Close on the user's look.
+  Closed 2026-11-25 on the user's look at Scratchpad d0658b/sky.png: the
+  walls beside E2M1's start-room window catch the sky light; normal play
+  barely changes.
+  Release note (2026-12-22): no CHANGELOG entry; normal play barely
+  changes.
+  **Layman:** Light from the bright courtyard should spill into the room next to it, but the room stays black.
+  Kind: investigate.
+  Source: user-report-2026-11-23.
+  Lanes: renderer.
+
+- ✅ [DOOM-0659] **E2M1's glowing red wall blocks are mostly black in the traced view.**
+  User 2026-11-23, shot 0289 (-warp 2 1 -skill 3 -warpto 237 452
+  345 -lightlab 79), Ultra traced: the wall of red blocks around the
+  inverted cross. Their glow and bloom are liked; the blocks show large
+  black patches between bright spots. Find the texture and its emissive
+  mask (DOOM-0302 emisWeight, galbedo.a) and why the dark texels stay
+  black under a glow this strong.
+  Closed 2026-11-24 on the user's look: the red blocks and the red glow
+  in the room look right.
+  Release note (2026-12-22): no CHANGELOG entry; closed on a look; the
+  glow work has its own entry.
+  **Layman:** The red glowing blocks give a great glow, but the blocks themselves are full of black patches that make no sense next to their glow.
+  Kind: fix.
+  Source: user-report-2026-11-23.
+  Lanes: renderer.
+
+- ✅ [DOOM-0660] **Make the teleporter's pentagram and circle give off a little light.**
+  User 2026-11-23, shot 0288 (-warp 2 1 -skill 3 -warpto 29 510 130
+  -lightlab 79), Ultra traced: the red pentagram-and-circle flat on the
+  floor and ceiling. Want a small glow from the star and circle lines
+  only. Find the flat name and add it to the emissive set with a mask on
+  its lines; check both views (Solid gets it too, per CLAUDE.md's tier
+  table).
+  Built 2026-11-24. The flats are GATE1-3 (red field, lines drawn in
+  palette reds 67-79; GATE4 is grey and stays out). They get a forced Le
+  (0.12, 0.01, 0.01), so they cast light like any floor light (key 2),
+  and a GLOW_LINES material flag, in Solid's and Ultra's tables, whose
+  traced mask shows that glow only on red texels darker than the field.
+  Traced, Ultra and Solid: lines glow, faint red spill on nearby walls.
+  Solid raster: almost no change (MAE 0.04 %): the raster view shows no
+  per-texel glow on any wall or floor, and this cast light is too faint
+  to see there. Close on the user's look. Pictures: Scratchpad
+  d0660/grid.png.
+  User 2026-11-24 loved the traced glow and asked for it in the
+  rasterised view. Built: mesh.frag finds the lines in the original art
+  (formulas/glow_lines.glsl, shared with the trace; Ultra's darker HD
+  pad would pass the test over its whole field) and shows them at the
+  colour the traced view shows them, about (182, 33, 33). Light lab:
+  bright lines in both tiers' raster views. Normal play: a lighter red
+  tracing on the lit pad. Close on the user's look at the raster view.
+  Closed 2026-11-25 on the user's look at Scratchpad d0658b/tpzoom2.png:
+  the pentagram lines glow in the rasterised view in both tiers.
+  **Layman:** The teleporter pad's star and circle should glow faintly.
+  Kind: feature.
+  Source: user-report-2026-11-23.
+  Lanes: renderer.
+
+- ✅ [DOOM-0661] **Solid's traced view never flags the liquid flats, so nukage and lava lose their ripple, sheen and even glow.**
+  Found 2026-11-24 while building DOOM-0659, by reading r_vulkan.cpp:
+  FlagLiquidFlats runs only in LoadHdMaterials (Ultra). InitHdDefault,
+  the all-paletted control table Solid's traced view reads, sets every
+  flags word to 0. pathtrace.comp's isNukage/isLiquid read MatCtrl.flags,
+  so in Solid traced a liquid takes the bright-texel mask (patchy glow,
+  DOOM-0302) and no ripple or sheen (DOOM-0183). Unverified on screen.
+  Fix: call FlagLiquidFlats in InitHdDefault, then capture a nukage pool
+  in Solid traced before and after.
+  2026-11-26: confirmed on screen, then fixed. E1M1 -warpto 1831 -3254
+  90, fog off: before, Solid traced drew the pool as plain texture;
+  after, it glows as Ultra's does (MAE 4.50 against a same-build control
+  of 0.008). Solid raster and Ultra stay within control noise. Fix:
+  InitHdDefault calls FlagLiquidFlats. DOOM-0183 INV-5 and DOOM-0103
+  section 4 amended to match. Awaits the user's look; close on it.
+  Captures: Scratchpad d0661/cmp.png (before, after, Ultra).
+  **Layman:** In the Solid look with ray tracing on, green slime and lava may be missing their ripples and shine, because the game forgets to mark them as liquid.
+  Kind: fix.
+  Source: found-2026-11-24.
+  Lanes: renderer.
+
+- ✅ [DOOM-0751] **Shadow rays pass over sky walls, so lights leak into the next courtyard.**
+  Found 2026-12-15 tracing ExperiRays H8 (E1M1 start). The sky seal walls
+  (emit_sky_wall, sky_seal.h, DOOM-0322) and sky caps go only into the sky
+  BLAS, on mask 0x04, which only primary rays test. occluded() in
+  pt_common.glsl casts with mask 0x01, so a shadow ray passes over a
+  courtyard's wall above its sky ceiling. On E1M1 every leaking ray in
+  ExperiRays' copy of this mesh rule crossed lines 157, 158, 200-202 or
+  the upper of 212, the walls of sectors 11, 12 and 63 (sky, ceilings 24
+  and 64). In Classic those walls read as rising to the sky. Fix: add
+  0x04 to occluded()'s mask. A segment between two points below the lid
+  cannot cross the lid, so in practice only the seals block. The GI bake
+  (bake.comp) relies on a miss to collect sky radiance, so leave it as it
+  is, or count a hit on the sky instance as sky. Check: a lamp behind a
+  sky seal stops lighting the far side (A/B capture, E1M1 start); -rtverify
+  still passes.
+  2026-12-15: fixed: occluded() casts with 0x01 | 0x04, so sky seals and sky
+  floors block shadow rays; the bake keeps 0x01. ExperiRays' lab gained
+  the same rule (triangle class 6, branch skyseal). A capture at E1M1
+  start shows no change above the same-build noise.
+  **Layman:** In the ray-traced view, a little light from one outdoor area can shine over a wall into the next one, which the original game never shows.
+  Kind: fix.
+  Source: in-session-2026-12-15 (ExperiRays H8 ask B).
+
+- ✅ [DOOM-0850] **The flesh floors SFLR6_1, SFLR7_1 and SFLR7_4 light rooms as if they were lamps.**
+  Flats still take the peak gate that DOOM-0307 replaced for walls: a
+  few near-white texels make the whole floor a light. SFLR6_1 derives Le
+  9.5/3.9/1.7 against lava's forced 0.55/0.19/0.03, on 24 floors in
+  doom.wad and 9 in doom2.wad. On E3M1's opening yard it whites out the
+  fog (DOOM-0321) and floodlights the level. The other flats that pass
+  the gate (FLOOR1_7, TLITE6_*, FLAT22, RROCK02) are real lights.
+  2026-12-25: shipped (188f301). E3M1 is much darker for it, lit by its
+  red sky and real lamps; the user has not yet looked.
+  User look, 2026-12-25: "The screenshots look great. The more atmospheric
+  it is, the better." The darker E3M1 stays.
+  **Layman:** In some hell levels the fleshy ground shone like a floodlight, about 17 times stronger than lava. It is ordinary ground and should be lit, not glow.
+  Kind: fix.
+  Source: found during DOOM-0321, 2026-12-25.
+  Lanes: renderer, lighting.
+
+- ✅ [DOOM-0851] **Make the flesh floors and walls look like real flesh in Ultra.**
+  User, 2026-12-25: "For the fleshy levels, if we can make it look like
+  real flesh on Ultra, that will be great", and of the hell levels: "The
+  more atmospheric it is, the better."
+  Art: self-made or CC0 (docs/standards/assets.md), sculpted in Blender
+  and baked, keeping each original's layout and colours. Start with
+  SFLR6_1, which covers E3M1's opening yard, then SFLR6_4, SFLR7_1 and
+  SFLR7_4. Walls after: SKIN2, SKINCUT, SKINEDGE, SKINFACE, SKINLOW,
+  SKINMET1/2, SKINSCAB, SKINSYMB, SKSNAKE1/2, SKSPINE1/2, SP_FACE1/2,
+  SLOPPY1/2 and SW1SKIN/SW2SKIN.
+  Surface: deep folds in the height map and a low, uneven roughness for a
+  wet shine come first and may need no engine change. Consider after a
+  look at those: light glowing softly through thin skin, and a slow pulse.
+  Both are effects, so Solid gets them too. The floors must not cast light
+  again (DOOM-0850).
+  2026-12-25: the four floors are done (SFLR6_1, SFLR6_4, SFLR7_1,
+  SFLR7_4), built by floors/doom_sflr6.py in the shared Blender Scripts.
+  The user asked for less visible tiling, so one tangle now covers
+  256 x 256 units (uv_scale 0.25) instead of 64 x 64, and the four floors
+  share it, so the guts run on where two of them meet. This gives up the
+  original's exact layout. Wet shine, folds and depth needed no engine
+  change. Cost in E3M1's yard at 4270x2000, render scale 50: 0.44 ms more
+  in the trace pass, 1.05 ms more in the raster scene pass. The user has
+  yet to rule on the look. Left: the walls listed above.
+  2026-12-25: the user approved the floors' look from the screenshots
+  ("it looks awesome"). The walls follow in the same red.
+  2026-12-26: first walls done. SKSNAKE1/2 wear the floors' guts; SKIN2
+  is new (walls/doom_skin2.py). materials.csv has a `flow` flag: Ultra
+  carries such a picture round joined walls (wall_flow.h), since
+  wall_span_tiles cut it at every bend. Look call on them owed. Left:
+  SKINEDGE and SKINFACE next, then SKINLOW, SKINMET1/2, SKINCUT, SKINSCAB,
+  SKINSYMB, SKSPINE1/2, SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
+  2026-12-26: the user is "very happy with the fleshy walls" (SKSNAKE1/2
+  and SKIN2), so that look call is closed. SKINFACE and SKINEDGE are done,
+  both by walls/doom_skinface.py: SKINFACE is raw muscle, cords and fat
+  round dark hollows; SKINEDGE is SKIN2's hide torn open over it. Cost at
+  E2M5 (28 -384 180), 4270x2000, render scale 50: about 0.1 ms more in the
+  trace pass and in the raster scene pass. Look call on these two owed.
+  Left: SKINLOW, SKINMET1/2, SKINCUT, SKINSCAB, SKINSYMB, SKSPINE1/2,
+  SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
+  2026-12-26: SKSPINE1 and SKSPINE2 are done (walls/doom_skspine.py):
+  SKIN2's hide split open over a backbone, ribs and SKINFACE's muscle. The
+  originals' tan hide is red here, to match the other walls. Each tile
+  holds several different spines. Cost at E3M1 (240 -1526 270), 4270x2000,
+  render scale 50: 0.35 ms more in the trace pass, 0.26 ms more in the
+  raster scene pass. Look call owed. Left: SKINLOW, SKINMET1/2, SKINCUT,
+  SKINSCAB, SKINSYMB, SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
+  2026-12-27: the user approved the look of SKINFACE, SKINEDGE and
+  SKSPINE1/2 ("they look good"). The rest of the wall list is done.
+  walls/doom_skinframe.py makes SKINLOW, SKINMET1/2, SKINSCAB, SKINSYMB,
+  SKINCUT and SW1SKIN/SW2SKIN: SKIN2's hide laced into riveted iron.
+  walls/doom_skinfaces.py makes SP_FACE1/2 and SLOPPY1/2. Cost at E3M6
+  (1511 -919 135), 4270x2000, render scale 50: about 0.4 ms more in the
+  trace pass and in the raster scene pass, 60 MB more texture memory.
+  Open: the look call on these twelve, then whether to try the soft glow
+  through thin skin and the slow pulse.
+  User 2026-12-27: approved the framed skins, switches, skulls and gore
+  (SKINLOW, SKINMET1/2, SKINSCAB, SKINSYMB, SKINCUT, SW1SKIN/SW2SKIN,
+  SLOPPY1/2). SP_FACE1/2 are to be redone: the faces look drawn, with flat
+  eyes and even teeth. Then try the glow through thin skin, judged from
+  pictures; the slow pulse waits on that look.
+  2026-12-27, faces redone as asked: SP_FACE1 is now faces pressing out from
+  behind tight skin, eyes shut and mouths hollow or torn, with no teeth; its
+  colour carries some shading, since flat light hid the relief. SP_FACE2's
+  skulls have uneven, chipped and missing teeth. The user's look is owed.
+  Next: the glow through thin skin, in both views and Solid too.
+  2026-12-27: the user approved the faces and skulls. The glow through thin
+  skin is being built (shaders/formulas/skin_glow.glsl); it is shown only,
+  never cast (DOOM-0850).
+  2026-12-30: the glow through thin skin is on master (look approved
+  2026-12-27), both tiers and both views; it is shown only and lights
+  nothing. Left: the slow pulse, whose look the user sees before it goes
+  in.
+  User 2026-12-30: yes, add the slow pulse.
+  2026-12-30: the slow pulse is in: a five-second beat that travels, in
+  both views and both tiers. Everything listed above is done.
+  **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
+  Kind: feature.
+  Source: user-request-2026-12-25.
+  Lanes: assets, renderer, shaders.
+
+- ✅ [DOOM-0854] **Ultra shows the 1993 picture on a pressed switch and on two of every three slime frames.**
+  Found 2026-12-27 from the user's F12 shot-0071 (E1M2, SW1COMP pressed).
+  rb_drop_unused (rb_materials.h) drops every HD row the level mesh does
+  not name at load. The mesh names a switch's unpressed texture and one
+  frame of an animation, so SW2COMP, SW2STRTN, SW2SKIN and two of
+  NUKAGE1/2/3 never load. Fix: a switch pair or an animation cycle counts
+  as used when any one of it is.
+  Shipped 2026-12-27: rb_mark_swaps marks a switch's two faces and every
+  frame of an animation as used, with the set's highest traffic so a full
+  budget keeps them. E1M2 loads the extra art. Not seen: a switch pressed in
+  a running game.
+  **Layman:** Pressing a switch, or watching the slime move, brings back the old blocky picture for a moment; the new one should stay.
+  Kind: fix.
+  Source: user-request-2026-12-27.
+  Lanes: renderer.
+
+- ✅ [DOOM-0855] **Cut the holes in Ultra's grate from HD art, so their edges are straight.**
+  User, 2026-12-27, F12 shot-0070 (E1M1 3105 -4226 320): BRNBIGC,
+  BRNBIGL and BRNBIGR. The art is HD but the holes are not: mesh.frag,
+  shadow.frag and pathtrace.comp all test the 1993 texel for palette
+  index 0. Needs an HD mask the three tests share.
+  Shipped 2026-12-27: the cutout flag in materials.csv makes the height map
+  the hole mask, read by hdHole in all three shaders. Seen on E1M1 in both
+  views. A traced shadow ray still takes the grate as solid, as before.
+  **Layman:** The rusty grate near the end of the first level has blocky, stair-shaped holes; they should be clean diagonal slots.
+  Kind: fix.
+  Source: user-request-2026-12-27.
+  Lanes: renderer, shaders, assets.
+
+- ✅ [DOOM-0856] **Give Ultra art to the E1M2 walls and flats that still have none.**
+  User, 2026-12-27: "E1M2 still has a lot of walls and surfaces requiring
+  updating"; F12 shot-0072 shows SW1STON1. No row in
+  assets/ultra/materials.csv on 2026-12-27, largest area first. Walls:
+  STARTAN2, PIPE2, NUKESLAD, STEP5, SLADPOIS, SLADRIP1/2/3, LITE4, STARG1,
+  SW1PIPE, STEP3, SW1SLAD, SW1STON1, LITEBLU3, LITE5. Flats: MFLR8_1,
+  FLOOR5_3, FLOOR4_5, FLAT22, FLOOR4_1, CONS1_1, FLOOR5_4, CONS1_7,
+  FLOOR0_3, FLOOR3_3, CONS1_5. Each switch needs its pressed state too.
+  AASTINKY is the game's own placeholder and is left out.
+  Art direction: DOOM-0610's worn metal.
+  2026-12-27: every surface on the list has art (walls/doom_e1m2.py), and
+  each switch its pressed state. Seen in the game, traced: all but the SLADRIP
+  drain up close, the pressed switches, SW1PIPE (a monster stood in front) and
+  the CONS1 desk tops. The user's look is owed.
+  2026-12-27: the user approved the look.
+  **Layman:** The second level gets the same worn-metal HD treatment as the first, switches included.
+  Kind: feature.
+  Source: user-request-2026-12-27.
+  Lanes: assets, renderer.
+
+- ✅ [DOOM-0857] **Smooth the blocky hazard stripes on the computer walls and the flat sides of the floor lamp.**
+  User, 2026-12-27, F12 shot-0073 (E1M2 -70 -585 64). The stripes:
+  paint_hazard in walls/doom_comptall.py wears the paint in 8-pixel
+  squares. The lamp: decorations/doom_colu.py lathes COLU with 12 sides.
+  2026-12-27: the stripes have soft edges and smooth wear; the lamp has 16
+  sides, the most its 300-triangle limit allows. The user's look is owed.
+  2026-12-27: the user approved the look.
+  **Layman:** The yellow warning stripes look pixelated and the pole lamp looks like it has flat sides; both should look smooth up close.
+  Kind: enhancement.
+  Source: user-request-2026-12-27.
+  Lanes: assets.
+
+- ✅ [DOOM-0859] **The lamps on Ultra's key doors and exit door cast light but look switched off when ray traced.**
+  User, 2026-12-27, F12 shot-0074 and shot-0075 (E1M2, the red door, from
+  the east and the west): red lights on one side, unlit on the other. The
+  traced view lets a texel glow only where its painted colour is above
+  EMIS_MASK_LO (pt_common.glsl). wornmetal.py's lamp() paints a lens at 0.55
+  of its colour, just under that, so DOORRED, DOORBLU, DOORYEL and EXITDOOR
+  glow nowhere. On the east side the lamps beside the strips light them,
+  which hid it. The rasterised view reads the glow map and is right.
+  Checked against every HD wall the engine calls a light: only these four.
+  2026-12-27: fixed in the art. lamp() in wornmetal.py takes a paint strength;
+  the strips and exit door pass a bright one, and the strips have a hotter
+  bulb. The four walls went from no traced glow to about 0.9 of full on
+  their lamps. The room's light is unchanged: it comes from the 1993 art.
+  **Layman:** The strips of coloured lamps beside locked doors lit the room but looked dead themselves. They should look lit from every side.
+  Kind: fix.
+  Source: user-request-2026-12-27.
+  Lanes: assets, renderer.
+
+- ✅ [DOOM-0860] **Slime and lava show as flat sheets of colour with ray tracing on.**
+  The traced view paints the liquid's own glow as one flat colour. That was chosen after the user's 2026-08-02 report that bright patches in the goo read as separate lamps. DOOM-0538 gave the raster view another rule, liquidGlowShown() in shaders/formulas/liquid.glsl: the art fully lit, plus a small share of the glow. The traced view could use the same rule.
+  The user's look call: show both side by side first. Pictures of both views today: linuxdoom-1.10/dev-shots/look/doom-0538-goo.html.
+  User asked for it 2026-12-29 after seeing both views. The trace shows
+  a liquid by the rasterised rule (liquidGlowShown), and both views read
+  its art through formulas/liquid_art.glsl, which hides the tile repeat
+  (0.01 of the plain tile's, simulated). Ultra's HD nukage included.
+  Cost at most 0.2 ms at 4K. -rtverify PASS at E1M1 and MAP01. Pictures:
+  linuxdoom-1.10/dev-shots/look/doom-0860-liquids.html.
+  User 2026-12-30: look accepted, keep.
+  **Layman:** With ray tracing on, a slime pool is one plain green and a lava pool one plain orange. With it off, you can see the texture in them.
+  Kind: enhancement.
+  Source: DOOM-0538 comparison 2026-12-29.
+
+- ✅ [DOOM-0488] **Classic bitmap Options menu: the OPTIONS banner overlaps the End Game row.**
+  Seen 2026-10-08 in a Classic capture of the Options menu in a level
+  (DEV build of 0025375, -warp 1 1 -devmenu options -devshot 150,
+  1280x800 window). The banner patch and the End Game row share the
+  same rows. Probable cause, unverified: DOOM-0206's HUD-safe shift
+  (M_ClassicMenuShift) moves the option rows up and leaves the banner
+  where it was. DOOM-0211 replaces this screen with the crisp menu
+  wherever its font loads, so the bug survives only on the bitmap
+  fallback path. Fix there, or confirm the fallback is the only reach.
+  2026-12-24: fixed and merged on b44-merge (2303edd). Reached only when
+  the crisp menu font does not load, so the unit test is the only proof.
+  2026-12-24: merged to master (51c3140); the full test run passed.
+  Release note (2026-12-24): no CHANGELOG entry; developer builds only.
+  **Layman:** In Classic's old-style menu, the big red OPTIONS title is drawn on top of the first menu line.
+  Kind: fix.
+  Source: in-session-2026-10-08.
+  Lanes: menu.
+  Evidence: /home/ants/doom-scratch/p0211/menu-a.png
+
+- ✅ [DOOM-0489] **Crisp menu: a long label runs into its slider when the picture is narrow.**
+  Seen 2026-10-08 in a Classic Options capture with fillstretch 0 at
+  1066x800 (the picture alone): "Mouse Sensitivity" overlaps the slider.
+  M_DrawCrispMenu puts the label column at dispW/4 and the value column's
+  right edge at dispW*3/4, but the glyph size floors at 24 px (rb_text
+  size rule) and the 1.7 scale is fixed, so the label's pixel width does
+  not shrink with the picture. Not caused by DOOM-0211: Solid draws the
+  same layout and would overlap at the same picture size. Not seen at
+  1280x800 or wider. Fix: size the value column from the widest label, or
+  scale the font with the picture's width as well as its height.
+  2026-12-24: fixed and merged on b44-merge (020be2f). Captures at
+  1066x800 and 1280x800 are owed.
+  2026-12-24: Merged to master. The captures at 1066x800 and 1280x800
+  are still owed.
+  2026-12-24: captures at 1066x800 and 1280x800 of the Video, Options
+  and Sound Volume menus show no label touching its slider or value.
+  **Layman:** On a small or narrow game picture, menu labels like Mouse Sensitivity overlap their slider bar.
+  Kind: fix.
+  Source: in-session-2026-10-08 DOOM-0211 B2 capture.
+  Evidence: /home/ants/doom-scratch/p0211/b2-fs0-menu.png
+
+- ✅ [DOOM-0803] **Let the player redefine the keyboard keys and remap the controller buttons.**
+  A Controls menu listing each game action (move, turn, strafe, fire,
+  use, weapons, automap, flashlight, RT toggle, menu) with its key and
+  its controller button. Selecting a row waits for the next key or
+  button press and binds it; a reset-to-defaults row restores today's
+  layout. Bindings save to the config. DOOM-0038 shipped the gamepad
+  with a fixed layout and left in-menu rebinding for later. Taken after
+  the 2026-12-17 review fix batches (DOOM-0755..0796), per the user.
+  Spec reviewed 2026-12-23: docs/specs/DOOM-0803-controls-menu.md is
+  accepted and ready to build. One review loop, 12 findings, all fixed;
+  no deferred tail.
+  Shipped 2026-12-23, merge e16e5b4. Contract:
+  docs/specs/DOOM-0803-controls-menu.md. Two cold code reviewers found
+  four small faults, all fixed. 15 demos match the old build in picture
+  and in play, and 68 maps start. The Windows build starts and plays under
+  Wine, then hangs on exit (DOOM-0325). Not yet tried with a real
+  controller.
+  User 2026-12-30: tried with a real controller, and it is great.
+  **Layman:** Add a Controls menu where you choose which key or controller button does each action, saved between games.
+  Kind: feature.
+  Source: user-request-2026-12-19.
+
+- ✅ [DOOM-0804] **Add a weapon wheel for the controller.**
+  Keyboard players pick any weapon at once with the number keys; on a
+  controller the D-pad only steps one weapon at a time (i_video.c, the
+  DOOM-0153 D-pad block feeding weaponcycle). While a button is held,
+  show the owned weapons in a ring; the stick picks one, releasing the
+  button selects it. The pick must reach the game the way a number key
+  does, through the ticcmd, so demos and netgames stay in step. Draw it
+  in every tier, HUD-safe like the menus. Which button opens it should
+  follow DOOM-0803's rebinding. Taken after the 2026-12-17 review fix
+  batches, per the user.
+  Decided by the user 2026-12-23: seven places, like the number keys, picked with the right stick, on the
+  lead's recommendation; "if it needs to be changed later, we will". The design is in
+  docs/specs/DOOM-0804-weapon-wheel.md.
+  2026-12-24: merged to master (51c3140); the full test run passed. Feel
+  on a real controller is the user's to judge; report changes as new
+  items.
+  2026-12-27: the user approved the look ("else, it is perfect"), asking
+  only that the pistol be shown without the hand. The WAD has no such
+  picture, so ours is drawn in the code (weapon_wheel.c ww_pistol).
+  **Layman:** Hold a controller button to bring up a ring of your weapons, point the stick at one and let go to switch to it.
+  Kind: feature.
+  Source: user-request-2026-12-19.
+
+- ✅ [DOOM-0831] **With -windowed, the window can open larger than the screen.**
+  I_CreateWindow (i_video.c) asks for SCREENWIDTH*scale by
+  SCREENHEIGHT*scale and never looks at the size of the screen. On a
+  1280x800 virtual display the game was seen to open 1536 wide, with
+  both edges of the menu off the screen. The cause of that one sighting
+  was not traced. Full screen is the default and takes the screen's size.
+  Fix: limit the window to the display's usable area.
+  Priority: 4 — only a chosen window on a small screen is affected.
+  2026-12-24: fixed on branch b45-s: the default window shrinks to the
+  usable screen, keeping its shape; -2, -3 and -scale are kept as asked.
+  Owed: one look on a small display.
+  2026-12-24: done. On a 1024x768 screen the window drew 1066x800 before
+  and 853x640 now.
+  **Layman:** On a small screen, starting the game in a window can cut off both sides of the picture and the menus.
+  Kind: fix.
+  Source: DOOM-0803 build, 2026-12-23.
+
+- ✅ [DOOM-0862] **The weapon wheel's hand is cut off.**
+  User 2026-12-30, after trying the wheel on a real controller: "Tried and it is great, just the hand is cut off." Likely cause, not yet confirmed on screen: M_WheelSheetRGBA (m_menu.c) uses PUNGA0, the first-person fist, which DOOM draws cut at the wrist because it sits at the bottom of the screen. Look with -devwheel first. Options: another fist frame, or finish the wrist as WW_SheetAddPistol does its own pistol.
+  2026-12-30: done. PUNGA0 was the cause; the wheel now shows PUNGD0,
+  the punch at full reach, which has the whole hand. Checked with
+  -devwheel in Classic and Solid.
+  **Layman:** In the weapon wheel, the picture for your fists stops short at the wrist.
+  Kind: fix.
+  Source: user-play-test-2026-12-30.
+  Lanes: ui.
+
+- ✅ [DOOM-0529] **Let Claude play DOOM: a developer-only bot that records demo runs that look like real play.**
+  User, 2026-10-30, relayed by the website session: "I need Claude to learn how to play the game so that it can do the recordings." Runs must look like real play: moving with purpose, aiming, shooting, surviving about 20 seconds. Stiff scripted movement will not do.
+  Design: an in-engine bot behind DOOM_DEV, so releases do not contain it. `-botplay SEED` with `-record NAME` fills each ticcmd from the game's real state, so what it writes is an ordinary demo. It routes across the map's sectors, opens doors, faces and leads visible monsters with a limited, slightly noisy turn rate, strafes while fighting, and picks up items when hurt. It runs one tic per frame on the Classic renderer, so a run costs seconds. A harness tries many seeds, scores each (alive at the end, kills, distance, time stuck, facing something worth seeing) and keeps the best.
+  Done when: a chosen run replays identically under -timedemo (per-tic state hash), lasts at least 20 s alive, and a person watching it does not call it stiff. Nothing mechanical decides that last part; the user judges it.
+  No spec: one subsystem, nothing binds to it, cheap to redo, absent from releases.
+  2026-10-30: built (b3c1500). E1M2 skill 2: 40 of 40 seeds alive at 700
+  tics. Seed 27 at 600 tics replays to the same state on all five views.
+  Open: the user's verdict on whether it looks played, not scripted. Not
+  tried: maps beyond E1M1, E1M2, E1M3 and E1M5.
+  User 2026-10-30, relayed by the website session: sample approved,
+  wanted better runs: keep off walls, open rooms, fights in view. Built:
+  walls push the move away, the look turns from a near wall, and each
+  second prints what the camera had ([botw]). Frame dump gained
+  -dumpfrom and -dumpto, so a stretch of a long run can be filmed.
+  Measured on 156 runs on 13 maps, skill 3: the best stretches have a
+  wall filling the view for 0 to 1% of tics and a monster in the centre
+  third for about 80%.
+  User 2026-11-02: the improved runs look played, not scripted.
+  **Layman:** Claude plays the game itself and records the run, so nobody has to sit at the controls for the trailer.
+  Kind: feature.
+  Source: user-request-2026-10-30-via-website-session.
+
+## 0.10.0 — The codebase can be trusted
+
+Work only a maintainer sees: duplication, dead code, static analysis that covers
+nothing, documents that contradict the code, and the harnesses that make a
+defect visible before a player finds it.
+
+- 📋 [DOOM-0261] **Decide whether to migrate SDL2 -> SDL3, or record the hold.**
+  SDL3 is the current major and SDL2 is maintenance-only; SDL2_mixer 2.8.2 and the staged Windows deps are all SDL2-series. The dependencies standard requires latest-stable or a logged reason, and today there is neither a migration nor a ledger entry.
+  Waiting-on: user (stay on SDL2 for now, or move to SDL3?, 2026-12-23). Recommended: stay until 1.0.0
+  and record the hold in the dependencies standard, because the move touches
+  window, sound and controller code at once and gives players nothing new. The
+  standard allows an older version only when the newer one breaks something, so
+  this exception needs the user's word.
+  User 2026-12-30: test SDL3, and move to it if there are gains. This
+  replaces the recommendation to wait for 1.0.0.
+  **Layman:** The game uses the previous generation of the SDL library; we should decide whether to move.
+  Kind: chore.
+  Source: indie-review-2026-07-26 build-ci-packaging.
+
+- 🚧 [DOOM-0316] **Split part 2 of 3 — fog light sources and the bakes, extracted from the DOOM-0011 spec.**
+  Second of the three-way split the user approved on DOOM-0308: §4.4 light
+  sources and shafts, plus the bakes. Part 1 is DOOM-0310 (density + the
+  fields, shipped); part 3 is resolve + composite (§4.6/§4.6a).
+
+  SCOPE GREW on 2026-08-04 from a user request, and the request turns out
+  to be exactly this part's subject: "dial up the fog around nukage and
+  water a bit more as a default, just to make it that much moodier (horror
+  ambience). That way we can show the nukage pools glowing. Also, wherever
+  there is nukage spilled on the floor, please make that glow as well."
+
+  MEASURED STATE, so the spec starts from the tree and not from recall
+  (headless ladder, E1M1 -warpto 3274 -3353 200, the roofed nukage room,
+  render_scale 100, Ultra RT):
+  - rt_fog 1 (Low, the shipped default) is very close to rt_fog 0 in this
+  room. The fog only reads at 2 and 3.
+  - The fog over a goo pool is NEUTRAL GREY, not green, at every strength.
+  - The pool casts NO light into the air above it.
+
+  ROOT CAUSE of the grey, and it is structural rather than a dial. In
+  marchFog (pathtrace.comp:1277) mediumTint multiplies the SKY term ALONE:
+  Ls = kFogColor * mediumTint * kSkyShaftStrength
+  * (kSkyAmbientFrac * skyLight + (1-kSkyAmbientFrac) * sunLit)
+  and skyLight = mix(kIndoorSkyLight, 1.0, seepT). In a roofed room seepT
+  is near 0, so the sky share is near kIndoorSkyLight and the goo tint is
+  multiplying a nearly-zero number. DOOM-0292 then gates the ambient share
+  on sky exposure as well, which is correct on its own terms and pushes the
+  same term further down. The two changes are not in conflict about what is
+  right; they jointly mean a coloured MEDIUM cannot show indoors, which is
+  where goo rooms are.
+
+  THE DESIGN QUESTION this part has to settle, therefore, is not "what is
+  kGooTint" but WHERE a liquid's colour enters the model. The promising
+  answer, and the one consistent with what is already decided: make liquid
+  surfaces FOG LIGHT SOURCES carrying their own Le, so a pool lights the
+  mist above it the way a torch does. That reuses the existing untinted
+  torch addend (pathtrace.comp:1280) and the user's own 2026-08-03 ruling
+  that an emitter keeps its own colour and reads THROUGH the medium rather
+  than being repainted by it -- so the green would come from the goo, not
+  from a tint applied to sky light that is not there.
+
+  OPEN, for the spec to answer:
+  - Do liquid flats enter the L3 fog-light bake as area emitters, and at
+  what cost? The bake ranks by unoccluded contribution and is capped by
+  kFogLightsPerCell; a large pool is not a point light and the ranking
+  assumes one.
+  - Spilled nukage on the floor is the DOOM-0181 stain/puddle layer, not a
+  liquid flat, so it carries no LIQUID_NUKAGE MatCtrl bit. Does it get
+  one, or its own weaker emitter class? DOOM-0302 already made
+  emisWeight() own the per-texel liquid mask.
+  - kAreaDensity (0.0020) and the shipped rt_fog default (1) are both first
+  guesses. Whether "moodier by default" is a density raise, a default
+  raise, or both is a look call -- take a ladder to it, do not pick.
+  - Does water get the same treatment as nukage? The user named both, and
+  water has no glow of its own.
+
+  Dependencies: DOOM-0310 (part 1) shipped. This part gates DOOM-0011 L5/L6.
+  Runs the rule-14 gate from loop 1 on its own bytes via /write-spec.
+  **Layman:** The part of the fog design document about what lights the fog up — and making the glowing green sludge actually light the mist above it.
+  Kind: doc.
+  Lanes: docs, fog, shaders.
+  Source: in-session-2026-08-04.
+  USER DECISIONS 2026-08-04, closing two of this part's open questions
+  before the spec is drafted:
+  - WATER GETS FOG TREATMENT ONLY, NOT GLOW. So the area-density profile
+  and the emissive-source work are separate mechanisms with separate
+  membership: nukage (and lava) are fog LIGHT SOURCES and also carry an
+  area density; water carries an area density and emits nothing. Do not
+  fold them into one "liquid" profile -- the spec needs a per-liquid
+  table with density and Le as independent columns, or water inherits a
+  glow nobody asked for.
+  - THE NEW DEFAULT FOG STRENGTH IS MEDIUM (rt_fog 2), chosen off the
+  headless ladder: Low is close to Off in the roofed nukage room, Medium
+  reads as atmosphere without obscuring the room, High is heavy for a
+  permanent default. Qualified by the user: "unless we can claw back
+  sufficient performance without affecting visuals" -- i.e. High is not
+  rejected on looks, it is rejected on cost, so this default is worth
+  revisiting if DOOM-0090 / DOOM-0091 free up budget. Record the reason
+  with the constant so a later session does not re-litigate the look.
+  Note the ladder was shot at render_scale 100; confirm Medium still
+  reads at the 50 the game boots on before pinning it.
+  CORRECTION 2026-08-04, before the spec was drafted: LIQUIDS ARE ALREADY
+  FOG LIGHT SOURCES. The earlier framing on this bullet -- "make liquid
+  surfaces fog light sources" -- proposed a mechanism that ships today, and
+  building to it would have re-implemented a working path.
+  The chain, verified in source rather than recalled:
+  `ForceLiquidEmissive` (r_vulkan.cpp) forces kNukageLe {0.05,0.19,0.02}
+  and kLavaLe {0.55,0.19,0.03} onto the NUKAGE1-3 / LAVA1-4 flats by name;
+  its own comment states that a material with Le>0 enters the NEE emitter
+  set via BuildStaticEmitterSet; and `BuildFogLightGrid` clusters
+  `g.staticWgt`, which is that set. So a nukage pool is already a candidate
+  fog light.
+  Measured on E1M1 (Ultra, rt_fog 2, render_scale 50, -noinput -inspect):
+  DOOM-0011 L3 fog lights -- 174 emitter tris -> 107 clustered lights
+  (intensity 0 / 6104 med / 67782), 1085 air / 758 with a candidate /
+  435 lit of 3525 cells, 7792 sight tests (5.0 ms, bake+upload).
+  Note `L.lum` is an AREA-WEIGHTED accumulation, not per-material Le --
+  `L.lum = max(L.r, L.gr, L.b)` at r_vulkan.cpp with only the centroid
+  divided by area -- so reach = sqrt(lum / RB_FOG_LIGHT_CUTOFF) puts a
+  median light at ~390 units, not the ~2 units a per-material reading of Le
+  would give. Do not repeat that arithmetic error; it was made and caught
+  in this session.
+  SO THE REAL QUESTION FOR THE SPEC NARROWS to why a pool that IS a
+  candidate produces no visible glow, and there are three live suspects,
+  none yet discriminated:
+  (a) DOOM-0302 re-tuned kNukageLe DOWN ~51x in linear green (0.35/1.30/
+  0.15 -> 0.05/0.19/0.02) to fix a blown-out surface once emisWeight
+  made the whole flat emit. That fix was right for the SURFACE and
+  its effect on the pool's FOG contribution was never considered --
+  reach and ranking both derive from the same Le. One constant is
+  serving two consumers with opposite needs, which is the shape of
+  the bug and is probably the answer.
+  (b) kFogLightsPerCell = 2. A pool competes for two slots against wall
+  lights ranked by lum*win^2/(d^2+kTorchSoftR2); a large dim pool can
+  lose to a small bright lamp even where the pool is what the player
+  is looking at.
+  (c) kTorchShaftStrength = 0.047 scales the whole emitter side.
+  Discriminate before designing: the bake already prints per-cell candidate
+  counts, and an A/B raising kNukageLe alone answers (a) directly.
+  Extraction seam, measured 2026-08-04 so it is not re-derived: this part's
+  source is docs/specs/DOOM-0011-volumetric-lighting.md **lines 378-1189**
+  (`### 4.4 Light sources & shafts` through the end of the DOOM-0296
+  amendment, stopping before `### 4.5 Area profiles`, which is the
+  umbrella's). That span carries §4.4(a) sky shafts, §4.4(b) torch shafts,
+  the DOOM-0295 half-rate amendment, the DOOM-0289 sun-clearance amendment
+  (the interval derivation, the storage contract, the build, the re-flood,
+  the three bounded approximations) and the DOOM-0296 fog-light re-bake.
+  Follow docs/specs/DOOM-0310-fog-density-fields.md for shape: same eleven
+  sections, invariants RENUMBERED FROM 1 with a §2 mapping table back to the
+  umbrella's ids, and a hand-written `0-split` provenance row opening the
+  cold-eyes log (no reviewer dispatched, so no severity counts). Per §2 of
+  part 1 this part owns umbrella INV-2, INV-3, INV-13, INV-14 and the seep
+  field's `.b`/`.a` channels; part 1 owns `.r`/`.g` and its build, sampler
+  state, world->UV transform, cell-size rule and void ring, which this part
+  inherits unchanged.
+  Format standard: the project has NO docs/standards/spec*.md, so
+  ~/.claude/skills/_shared/spec-format.md governs (verified, not recalled).
+  DISCRIMINATED 2026-08-04, headless A/B on kNukageLe alone. Suspect (a) is
+  confirmed and, more usefully, is confirmed NOT fixable by a dial: the two
+  consumers saturate in the wrong order.
+  Ladder, E1M1 -warpto 3274 -3353 200, Ultra RT, rt_fog 2, render_scale 100,
+  -noinput -inspect -freeze -devshot 90, one binary rebuilt per rung.
+  Mean GREEN (0-255, sRGB frame) in two boxes; control = two runs of the same
+  binary, which moved the pool box by 0.01 and the wall box by 0.25, so
+  everything below is far above the noise floor:
+  Le x    pool surface   %clipped   glow band above pool edge
+  1x       133.01           0.0%       57.67   (shipped default)
+  2x       173.96           0.0%       66.94
+  5x       235.40           0.0%       86.86
+  10x      243.87          94.7%      112.55
+  20x      247.27          94.7%      148.23
+  The pool surface CLIPS between 5x and 10x -- at 10x, 94.7% of the surface
+  box is at G>=250, i.e. the flat white-green slab DOOM-0302 was tuned to
+  remove. The fog glow does not read until ~20x. There is no value of
+  kNukageLe that gives a visible fog glow and a textured surface, so the spec
+  must SPLIT the constant (surface Le vs fog-emitter Le) or give liquid
+  emitters their own fog-side gain. A single re-tune is not an option.
+  The fog response is real and correctly localised, not a global lift.
+  Isolating it against rt_fog 0 at the same Le:
+  glow band just above the pool: fog adds 34.8 at 1x, 104.1 at 20x
+  same wall, well above the pool: fog adds  5.3 at 1x,  10.6 at 20x
+  so the added radiance falls off with height away from the pool, which is
+  the signature of a working local fog light rather than an ambient raise.
+  Suspect (b) kFogLightsPerCell is NOT the limiter, and the bake print says so
+  directly: 174 emitter tris -> 107 clustered lights at EVERY rung, with cells
+  carrying a candidate at 758 / 782 / 782 for 1x / 5x / 20x. The pool is
+  already a candidate everywhere it should be; only its magnitude was short.
+  Worth noting for the ranking discussion: max cluster intensity holds at
+  67782 through 5x and only jumps to 244781 at 20x, so below ~10x the pool is
+  not the brightest emitter in its own room.
+  Suspect (c) kTorchShaftStrength (0.047) survives as the other half of the
+  same story -- it scales the whole emitter side of marchFog, so it is the
+  reason the required Le is ~20x rather than ~2x. Raising it globally would
+  brighten torch shafts too, so the per-liquid fog gain is the narrower knob.
+  Tree restored to the shipped constants and rebuilt; no source change landed.
+  ROOT CAUSE CORRECTED 2026-08-04, by measurement, BEFORE the spec was
+  drafted. The bullet's earlier root cause -- "in a roofed room seepT is near
+  0, so the sky share is near kIndoorSkyLight and the goo tint is multiplying
+  a nearly-zero number" -- is WRONG, and building to it would have chased a
+  magnitude problem that does not exist. kIndoorSkyLight is 0.45
+  (pt_common.glsl), not ~0, and kSkyAmbientFrac is 0.65, so the tinted sky
+  share is ~0.29 of full, not a rounding error.
+  THE REAL CAUSE IS THE KEYING, NOT THE MAGNITUDE. mediumTint and areaMult
+  are selected from the PRIMARY HIT's material (`h.ctrlFlags & LIQUID_NUKAGE`,
+  pathtrace.comp), so a ray that crosses a goo room and lands on a WALL is
+  never tinted and never thickened, however strong the constants.
+  Proof, and it is unambiguous: kGooTint was set to pure red (1,0,0) for one
+  throwaway build and the frame diffed against the shipped build. Exactly
+  4.04% of pixels moved (threshold 20, noise-floor max 18), and their bounding
+  box is the pool's own visible surface -- the two nukage polygons. Walls,
+  ceiling and all the air above the pool: unchanged. Capture retained as
+  dev-shots/MASK-gootint.png.
+  Corroborating hue measurement, fog-on minus fog-off at the shipped Le, mean
+  delta over the glow band just above the pool edge: dRGB (31.7, 34.8, 40.2),
+  G/R = 1.10 -- neutral, as kFogColor (0.55,0.56,0.56) is. At 20x kNukageLe
+  the same band reads dRGB (61.9, 104.1, 59.7), G/R = 1.68. So the ONLY route
+  by which liquid colour currently reaches the air is the untinted EMITTER
+  addend carrying the pool's own Le -- never mediumTint.
+  THIS FALSIFIES A DECLARED RELAXATION IN PART 1. DOOM-0310 §3 tables the
+  goo profile's primary-hit keying as bounded because "every pixel of a
+  profiled room keys the same way, so the error shows only at a doorway edge".
+  Measured in the E1M1 roofed goo room it is 4.04% of the frame that keys as
+  goo -- the error is the other 96%, not a doorway edge. Part 1's §3 table and
+  its INV-9 carve-out both need amending; that is a cross-part finding this
+  part must file rather than absorb.
+  AND IT BLOCKS THE WATER HALF OF THE REQUEST OUTRIGHT. The user's already-
+  recorded decision is that water gets fog density and no glow. Density is
+  areaSigma, which is behind the same primary-hit gate, and water carries no
+  emitter to route around it -- so "dial up the fog around water" is not
+  reachable by any tuning of the shipped mechanism.
+  USER DECISION 2026-08-04, taken on two captures rather than in the abstract
+  (dev-shots/B-20x-fog2.png = pool-as-lamp, dev-shots/H-goo-unkeyed.png = the
+  medium itself green, a deliberately over-applied throwaway probe): BOTH
+  MECHANISMS, with membership per liquid.
+  - A per-cell LIQUID-PROXIMITY FIELD decides "is this air near liquid",
+  keyed on position rather than on the primary hit, and drives BOTH the
+  density raise and the tint. This is what water rides; it is also what
+  makes the tint survive a ray that lands on a wall. The seep field is the
+  precedent to copy -- same grid, same cell, same build pass -- and the
+  channel budget is the first thing the spec must settle, since RGBA16F is
+  already fully spoken for (.r/.g part 1, .b/.a INV-13).
+  - The EMITTER path keeps the glow and stays untinted, per the user's
+  2026-08-03 ruling. It needs the surface/fog Le split the ladder above
+  forces.
+  - Water: density only, no glow, no tint of its own.
+  So the spec owns a per-liquid table with density, tint and Le as
+  INDEPENDENT columns, exactly as the earlier decision note required, plus
+  the field that makes the first two reachable at all.
+  Spec written, and its mist near liquids built on local branch
+  doom-0316-mist, not merged. It waits on the user: the look
+  (dev-shots/look/doom-0316-mist.html) and the cost, 0.55 ms of trace at
+  E1M1's slime yard and 0.2 ms on a dry level against a budget of 0.3
+  and none. The glow half of the request was already built (DOOM-0330,
+  DOOM-0321).
+  User 2026-12-30: make the mist cheaper before it goes in, then show
+  it. Branch doom-0316-mist holds the build; a level with no liquid must
+  cost nothing.
+
+- 📋 [DOOM-0317] **Split part 3 of 3 — fog resolve and composite, extracted from the DOOM-0011 spec.**
+  Third of the three-way split the user approved on DOOM-0308: §4.6 half-res,
+  denoise and composite, plus §4.6a fogging the sky backdrop (aerial
+  perspective). Part 1 is DOOM-0310 (density + fields, shipped); part 2 is
+  light sources + bakes.
+
+  Written after part 2, because the composite consumes whatever the light
+  model produces and part 2 may add a source (liquid emitters are under
+  consideration there). Extracting it first would gate it on a contract that
+  is still moving.
+
+  Carries DOOM-0011 Q32 (the sky backdrop's fog treatment), which is one of
+  the two look calls L4 still owes.
+
+  Runs the rule-14 gate from loop 1 on its own bytes via /write-spec.
+  **Layman:** The last part of the fog design document: how the fog is blended into the finished picture, including the sky behind it.
+  Kind: doc.
+  Source: in-session-2026-08-04.
+  Lanes: docs, fog, shaders.
+
+- 📋 [DOOM-0352] **Nothing here says how we would know DOOM_Ants works.**
+  Diagnosed 2026-08-14 by `adopt-project`, run from ~/.claude. Two cold
+  readers, five documents each, plus a second pass. No source was read
+  and no test was run -- this is not an audit and says nothing about
+  code quality.
+
+  **Verdict: state 1**, on ~/.claude/workflow.md's five states. That is
+  the discovery state, and it holds however much code exists. This
+  project has 178 shipped roadmap bullets, 1,292 files, and ten items in
+  flight -- a claim of state 5, ten times over.
+
+  What the reading found:
+
+  - **What it is for: YES**, stated and quotable.
+  - **How we would know it works: NO.**
+
+  The second pass found exactly one criterion: *"The Ultra path tracer
+  targets a 60 FPS floor on the reference GPU (an AMD RX 6600)"* -- and
+  the same file calls it *"a target, not a guarantee"*.
+
+  The stated purpose is a game that still **looks and feels like DOOM**
+  at modern fidelity. *"The feel of the original"* is defined in none of
+  the five documents read. Fast is not working when half the purpose is
+  how it looks.
+
+  **What would close this.** One document a stranger could read to learn
+  what would count as this working -- covering feel and fidelity, not
+  only frame rate. Discovery is a conversation, not a writing task, so
+  this is not a doc someone drafts alone.
+
+  Recorded rather than acted on: the diagnosis was produced elsewhere,
+  and what to do about it is this project's call.
+  Two signs folded in 2026-09-21, by the user's decision. Both were roadmap
+  items carrying the project's own headline goals from CLAUDE.md's opening
+  paragraph, and both sat as `considered` -- so the definition of success
+  was recorded as undecided. They are closed as items (DOOM-0010,
+  DOOM-0012) and belong here instead, because each is a measure of done
+  rather than a unit of work.
+
+  - **Dynamic lighting.** Lights move and react -- muzzle flashes,
+    flickering lamps -- lighting the scene live, in BOTH 3D tiers, with ray
+    tracing on or off. Only the shadow quality scales with the RT toggle.
+    The muzzle-flash half of this is shipped; the rest is the light and
+    materials release.
+
+  - **A 60 FPS floor.** The game holds 60 frames per second. Quote the
+    render scale with any figure, per the project's own rule -- a number
+    without its scale is not a measurement. The frame budget release owns
+    the work, and Ultra's ray-traced view is the case still short of it
+    (DOOM-0279).
+
+  Both need a stated measurement method before they can be checked, which
+  is this item's job. Neither is checkable as written: "lights react" names
+  no observation, and a frame-rate floor needs a map, a tier, a render
+  scale and a duration before anyone can pass or fail it.
+  User 2026-12-30: the session drafts one short page, the user approves
+  it.
+  **Layman:** We can say what this project is for, but not what "done and working" looks like -- so nothing can tell us we got there.
+  Kind: doc.
+  Source: adopt-project-run-2026-08-14 (from ~/.claude).
+
+- 🚫 [DOOM-0416] **Nobody has checked whether every shipped feature has the spec its own standards require.**
+  Recorded so the gap is visible rather than assumed closed.
+
+  What the 2026-09-01 sweep DID cover on the document side: places where a
+  contract document and the code disagree (DOOM-0395, nine of them, each naming
+  which side the lane judged wrong), and project/tool config files that are absent
+  (DOOM-0415). Both are "a document that exists is wrong" or "a config file is
+  absent".
+
+  What it did NOT cover: whether a feature that shipped has the spec, ADR or
+  standard that spec-format.md section 1 would have required for it. review-code
+  reviews source against the contracts a subsystem is bound by; it cannot see a
+  contract that was never written, because there is nothing to read. The tree holds
+  19 specs and 3 ADRs against ~390 roadmap items, which is not itself evidence of a
+  gap -- spec-format.md section 1's whole point is that most work needs no spec --
+  but it means nobody has asked the question.
+
+  The two skills that answer it are review-ledger (does the record match what git
+  and the tree actually contain?) and verify-delivery (does a feature claimed as
+  shipped actually run?). Neither has been run on this project in this session.
+
+  Two concrete prompts for whoever picks this up, both surfaced by the sweep:
+    - DOOM-0410 records that r_vulkan.cpp ships single-mip HD materials while
+      DOOM-0042 promises a vkCmdBlitImage down-chain and derives its VRAM budget
+      from it. The code comment calls single-mip a v1 decision -- but NO contract
+      records that deferral, so a decision was taken and never written down.
+    - DOOM-0412 records that the shipped sprite design contradicts both DOOM-0008
+      and DOOM-0009, and that DOOM-0009 contradicts itself 200 lines apart. That is
+      the shape of a design that changed without an amendment.
+  Waiting-on: user (is a search for missing design documents wanted?, 2026-12-23). Recommended: no;
+  close it. Most work needs no spec, and the two gaps named here have their own
+  items.
+  User 2026-12-30: no search for missing design documents.
+  **Layman:** The review looked at whether the code is correct and whether the documents that exist are accurate. It did not check the third thing: whether a document that SHOULD exist is missing entirely. That needs a different pass.
+  Kind: investigate.
+  Source: review-code 2026-09-01 -- stated as a coverage gap, not a finding.
+  Lanes: docs.
+
+- 🚫 [DOOM-0329] **Decide whether the Windows smoke should boot with -nomusic.**
+  DOOM-0327 gives packaging/windows-smoke.sh the option: a -nomusic boot
+  never registers a MIDI song, so DOOM-0325's Mix_HaltMusic deadlock cannot
+  fire and the full script would reach exit 0 instead of its designed exit
+  3. That turns the full run back into a usable pass/fail gate.
+
+  The reason it was not just done: exit 3 is the only thing currently
+  making DOOM-0325 visible, and a green smoke would quietly retire that
+  signal. If it is taken, keep a music-on run alongside -- either a second
+  invocation or a flag -- so the deadlock still has somewhere to show up,
+  and revert to music-on once DOOM-0325 is settled.
+
+  Needs a call from the user, not a code decision.
+  **Layman:** Choose whether the Windows test run should start the game with music off, so it can finish cleanly.
+  Kind: chore.
+  Source: in-session-2026-08-05 (split out of DOOM-0327).
+  Resolved (2026-08-05): NO -- the user's call. The full windows-smoke.sh
+  run keeps booting with music on and keeps exiting 3. Rationale, in the
+  user's terms: exit 3 is the only thing keeping DOOM-0325 visible, and a
+  green smoke would quietly retire that signal. The cost of leaving it is
+  nil today, because the run CI actually performs is --syntax-only, which
+  exits 0. Revisit only if DOOM-0325 is settled or if the full run is ever
+  promoted into CI.
+  Dropped 2026-12-10 (weekly considered review): its revisit trigger,
+  DOOM-0325, has shipped, so the music-on smoke no longer hangs and
+  -nomusic is not needed.
+
+- 💭 [DOOM-0368] **cppcheck's ~1,400-finding cosmetic tail on the inherited 1997 engine.**
+  What is left after the 2026-09-01 defect pass, all on inherited id code and all
+  cosmetic: unusedStructMember 609, staticFunction 338, variableScope 269,
+  cstyleCast 172, constVariablePointer 121, constParameterPointer 104,
+  constVariable 31.
+
+  Every one was examined as a class on 2026-09-01 and none is a defect. Acting on
+  them would touch nearly every file in the engine, produce a diff no behaviour
+  test can validate, and add regression surface to a renderer that is verified
+  largely by eye. Recorded as considered rather than planned: the decision to take
+  it is a judgement about the value of uniformity against that risk, and the
+  defects it might have hidden have now been separately triaged.
+
+  Of these, `staticFunction` is the only one with any mechanical value — internal
+  linkage lets the compiler optimise harder and catches an accidental export — so
+  if any of the tail is ever taken, take that one alone.
+  **Layman:** The code checker has about 1,400 style opinions about id Software's original 1993 code — things like how casts are written. None of them is a bug. Changing them would touch nearly every file for no behaviour change.
+  Kind: refactor.
+  Source: check-code --tree 2026-09-01, deferred by the user.
+  Lanes: engine.
+
+- 🚫 [DOOM-0732] **Decide whether to split p_spec.c, and by what seam.**
+  DOOM-0699 row 150 proposes a split; its premise (that the file is hard
+  to navigate) was not checked, and a split moves every note that cites
+  the file. Check the premise first: if a reader cannot find a special's
+  handler from its number, split by the line-trigger kind (walk, use,
+  shoot) and prove it with the per-tic playsim A/B.
+  2026-12-18: tests/tag_lists_test.cpp now includes p_spec.c to test the
+  sector tag chains (DOOM-0757); a split must move that include with the
+  code.
+  Closed 2026-12-23, by reading: the split is not needed. Each line special is a numbered case inside a
+  function named for its trigger (P_CrossSpecialLine, P_ShootSpecialLine here, P_UseSpecialLine in
+  p_switch.c), so a reader finds a handler by searching for its number.
+  **Layman:** Possibly break one large file about map triggers into smaller ones, if that really helps.
+  Kind: chore.
+  Source: full-review-2026-11-28 (readability, queued by DOOM-0699).
+
+- 📋 [DOOM-0145] **Windows 0.2.0 build: 3D view renders as a small centered box with garbled (uninitialized) borders.**
+  Reported on the shipped 0.2.0 Windows build. Symptoms: (1) fullscreen window, but the actual game view is a small centered rectangle with garbled imagery (fragments of the DOOM II title art + scattered text) filling the surrounding area; (2) the 2D menu + status-bar overlay render cleanly at full width ON TOP of the garbage (confirmed by screenshot of the in-game ESC menu); (3) audio "struggling" (unspecified — crackle vs missing music vs none).
+
+  Leading hypothesis (display): in a 3D mode (Solid/Ultra) the scene is traced into a render-scale sub-rectangle (default render_scale=50%, m_misc.c:255) that TAAU upscales to the display. If TAAU is not upscaling to fill the swapchain on this GPU, the present (which uses full g.extent, r_vulkan.cpp:4947) shows the 50% box + never-cleared swapchain borders = the garbage. Default renderer is RB_CLASSIC (m_misc.c:253), so this only bites if the friend selected Solid/Ultra, OR a config persisted a 3D mode. Alt hypotheses to rule out: a Classic-path SDL present/pitch bug specific to Windows; the DOOM-0050 2D-overlay-over-3D family.
+
+  Disambiguating facts needed (cannot reproduce without the friend's box): render mode selected; GPU + Windows version; whether switching to Classic and/or setting Render Scale 100% clears it; whether -windowed changes it. Likely real fixes once pinned: (a) clear the full swapchain image each frame so uncovered borders are black not garbage; (b) ensure TAAU upscales to full display extent (or blit the render sub-rect scaled to g.extent when TAAU off). Audio is a separate sub-investigation (SDL_OpenAudio 11025 Hz legacy device, i_sound.c:825).
+  **Layman:** On Windows, the game view shows up as a small box in the middle of the screen with garbled junk around it; sound also struggles.
+  Kind: fix.
+  Source: user-report-2026-06-30 (Windows friend; original verbal report + in-game menu screenshot).
+  Confirmed by friend's in-game photo (2026-06-30): the 3D scene renders CORRECTLY but only into a ~50%-size centered sub-rectangle (= render_scale=50%); the status bar draws full-width and correct; the uncovered border region shows stale/uninitialized framebuffer content (leftover menu/skill-select text: NEW GAME, NIGHTMARE!, etc.). So this is NOT a crash or RT-capability failure — the engine works; it's a present/upscale bug. Code: r_vulkan.cpp:4454 gates the render sub-rectangle on taauActive = (rb_rtdebug==6 && rb_upscaler==1 && taauPipeline!=NULL); at render_scale<100 the rendered region is not being scaled to fill g.extent on this GPU, and the borders are never cleared. Immediate user workaround (any one): Options->Renderer-> Render Scale=100%, OR Upscaler=Off, OR Renderer=Classic. Real fix: (a) always blit/scale the rendered region to the full display extent (never present the sub-rect 1:1); (b) clear the swapchain image to black each frame so uncovered areas aren't garbage. Still need: friend's GPU model + audio specifics.
+  GTX 1050 / Win10 test (2026-06-30, screenshots (1)&(2)): in SOLID renderer the view is FULL-SCREEN and clean at 35-59 FPS — no small box, no garbled borders. This isolates the bug: it is NOT Solid mode and NOT a generic Windows present bug. It is specific to a 3D path running at render_scale<100% where the upscale-to-display is not filling the swapchain (i.e. the Ultra/TAAU path: taauActive at r_vulkan.cpp:4454 traces into a 50% sub-rect; if its output is not blitted scaled-to-g.extent, you get the friend's small-box+garbage). Confirms the fix: (a) always scale the rendered sub-region to the full display extent on present; (b) clear the swapchain to black each frame. Practical guidance for the friend NOW: use Solid (works); Ultra needs RT hardware the GTX 1050 lacks anyway (ties to DOOM-0059/DOOM-0026 capability gating). Still want: one Ultra-mode screenshot on the GTX 1050 to confirm whether Ultra runs/garbles/gates-off there.
+  Friend's machine identified (2026-06-30): GTX 2060 (RT-capable, has RT cores) on a 4K laptop. So the small-box repro = Ultra at render_scale 50% on a 4K display = a 1920x1080 render box shown un-upscaled in the centre of a 3840x2160 screen, surrounded by uncleared garbage. Matches the present/upscale theory exactly. This is the one machine that reproduces DOOM-0145 (RX 6600 upscales fine; GTX 1050 has no Ultra). Verification of the fix will need the GTX 2060 box. NOTE: separate from the GTX 1050 "not full screen / border" report, which is the in-game Screen Size (screenblocks) ornamental border + Classic's 4:3 letterbox on a 16:9 display — tracked separately.
+  Progress (2026-09-30): read against today's code, not re-tested. The present
+  path has been rewritten since 0.2.0. With the upscaler inactive the tracer now
+  renders at the display's own size, so there is no sub-rectangle to show. With
+  it active, the upscale pass is dispatched over the whole display image and the
+  blit to the swapchain takes that image, full size. So the two fixes this item
+  asks for are, by reading, already what the code does. What reading cannot
+  show is why the GTX 2060 showed the box in the first place, and the only
+  machine that reproduced it is the friend's. Needs one run of the current
+  release there in Ultra at Render Scale 50% before this can close.
+  Decision (user, 2026-09-30): ask Charl to run the current release in Ultra at
+  Render Scale 50% on the GTX 2060 laptop; the item stays open until he reports.
+  Waiting-on: user (has Charl run v0.8.0 in Ultra at Render Scale 50%?, 2026-12-23). Recommended: ask
+  Charl for one session that covers this and DOOM-0480.
+  User 2026-12-30: Charl has been asked, no answer yet, and needs a new
+  version to test with.
+  2026-12-31: Charl tests this on 0.9.0, so it waits under the next
+  release.
+
+- 📋 [DOOM-0480] **Exercise the minimise fix on Windows, in Solid and in Ultra.**
+  DOOM-0390 added `SurfaceHasArea` so a frame is skipped, not drawn, while the
+  surface reports no area. Linux desktops do not report a zero extent on
+  minimise, so the fix has never run on the case it is for. On the Windows
+  test box or a tester's machine: start a level in Solid, minimise, wait a few
+  seconds, restore; repeat in Ultra with ray tracing on. Pass: the game is
+  still running and draws normally after the restore. Also worth a look: CPU
+  use while minimised (the skipped frames sleep 10 ms each).
+  Solid half run 2026-10-08 on the Windows test box (GTX 1050, Win10
+  22H2), current master, -windowed, via a one-off interactive scheduled
+  task (C:\doom-ants-test\p0480): minimise 15 s, restore: the game
+  stayed alive and drew after restore (325-557 fps lines), clean quit.
+  PASS for the pass condition. But the DOOM-0390 skip never engaged
+  (0.71 core while minimised, profile lines kept coming) -- filed
+  separately. Ultra half NOT run: that box has no hardware ray tracing;
+  it needs Charl's RTX laptop. Two traps: over SSH the session is hidden
+  (no MainWindowHandle), so the run must go through an Interactive-logon
+  scheduled task; and the task's UserId must be the Explorer owner
+  (SPAREPC\ant), not $env:USERDOMAIN (HOME.EARTH), or registration fails
+  with 'No mapping between account names and security IDs'.
+  Correction 2026-10-08: the first Solid run above never minimised the
+  game -- the harness held the destroyed startup window's handle (see
+  DOOM-0485). Re-run with the handle re-read after the level load:
+  Solid PASS for real. Minimised 15 s at 0.01 core (0.73 drawing), no
+  frames presented while minimised, drew at full fps after restore,
+  clean quit, 0 errors. Third trap for this harness: re-read
+  MainWindowHandle after the 3D window opens. Ultra half still needs
+  an RT machine (Charl's).
+  Waiting-on: user (one run on Charl's laptop, 2026-12-23): in Ultra with ray tracing on, minimise for
+  15 seconds and restore. Recommended: the same session as DOOM-0145.
+  User 2026-12-30: waits for the same Charl session as DOOM-0145, on a
+  new version.
+  2026-12-31: Charl tests this on 0.9.0, so it waits under the next
+  release.
+  **Layman:** Minimising the game window on Windows should pause drawing and come back cleanly; that has been fixed by reading the code and not yet tried on a Windows machine.
+  Kind: test.
+  Source: in-session-2026-09-30 (DOOM-0390 closed without a Windows run).
+  Lanes: renderer, windows.
+
+## 0.11.0 — The frame budget
+
+Performance and pacing, and the benchmark harness that makes a regression
+visible. The 60 FPS floor named in CLAUDE.md is the sign this release is judged
+against.
+
+- 🚫 [DOOM-0058] **Replace the per-material manual sub-allocator with VMA.**
+  DOOM-0009 build step 1 backs all N bindless material images with ONE device allocation, binding each at a manually-aligned offset (r_vulkan.cpp UploadAtlas). That keeps the allocation count at 1 (clear of the driver's per-allocation limit on large WADs) but is a minimal hand-rolled sub-allocator. Swap it for the Vulkan Memory Allocator (VMA) when the AS/buffer allocations of later build steps arrive, so all GPU memory goes through one battle-tested allocator. No behaviour change; robustness + less bespoke code.
+  2026-12-11: skipped in the fix queue pending the user's call;
+  recommended drop. The engine makes a few dozen allocations against a
+  4096 driver limit, the hand-rolled HD sub-allocator works, and the
+  switch touches every GPU resource (about 200 call sites in
+  r_vulkan.cpp) for no visible or measured gain.
+  User, 2026-12-11: dropped on the recommendation in the 2026-12-11 note
+  above (no visible or measured gain for a rewrite of every GPU
+  resource).
+  **Layman:** Tidy up how the game reserves video memory for textures so it scales to big mods.
+  Kind: refactor.
+  Source: in-session-2026-06-25 DOOM-0009 build step 1 increment 2.
+
+- 📋 [DOOM-0088] **FSR 3 frame generation (interpolated frames), gated behind DOOM-0048.**
+  Deferred out of DOOM-0009 by the 2026-06-28 §4.4 decision. FSR 3 frame
+  generation is invasive (proxy swapchain, HUD/UI composition handling, frame
+  pacing) and has no clean seam while the engine is present-locked to the 35 Hz
+  tic. HARD-GATED behind DOOM-0048 (decouple render rate). The RX 6600 (RDNA2)
+  supports it (vendor-agnostic, shader-based). Distinct from the upscaler axis
+  (TAAU / FSR 2 / FSR 3.1) which ships in DOOM-0009 step 6.
+  **Layman:** An optional mode that inserts AI-guessed in-between frames to make motion look smoother — kept separate from the sharpness upscaler, and only after the engine can render faster than the 35-times-a-second game clock.
+  Kind: feature.
+  Source: in-session-2026-06-28 (DOOM-0009 §4.4 upscaler decision).
+
+- 🚫 [DOOM-0107] **Sprites: unit-quad BLAS + per-instance transforms instead of a per-frame triangle-soup rebuild.**
+  DOOM-0100 shipped world sprites as a triangle-soup BLAS rebuilt every frame (simplest reuse of RB_BuildSprites). The DOOM-0008/0009 spec's design is one unit-quad BLAS reused via per-instance billboard transforms (TLAS instance update, no per-frame BLAS build) — cheaper. Switch to it if the per-frame sprite-BLAS build measures costly in the perf pass. Same on-screen result.
+  2026-12-11: dropped on its own condition (switch only if the per-frame
+  sprite-BLAS build measures costly). Measured (Scratchpad d0090:
+  crowd.py adds 2000 imps to DOOM II MAP01; prof.sh, Ultra traced): the
+  whole AS-update bucket goes 0.26 -> 0.40 ms and the frame 206 -> 192
+  fps. Per-instance transforms would also put 2000 instances in the
+  TLAS, so the saving is not even certain.
+  **Layman:** A faster way to feed the on-screen monsters/items to the ray tracer each frame.
+  Kind: perf.
+  Source: in-session-2026-06-29.
+
+- 📋 [DOOM-0109] **Per-object motion vectors for moving sprites (reduce denoiser ghosting).**
+  The SVGF/TAAU motion vectors (svgf_composite) are camera-only, so a moving sprite (walking monster, flying projectile) reprojects to the wrong history texel and can ghost/smear. Derive per-sprite motion from the mobj's previous-tic position and write it into the motion buffer for sprite pixels. Pairs with DOOM-0100/0102.
+  **Layman:** Stop fast-moving monsters from smearing slightly in the denoised ray-traced view.
+  Kind: enhancement.
+  Source: in-session-2026-06-29.
+
+- 📋 [DOOM-0121] **Event-driven lazy per-sector irradiance re-bake on door/lift moves.**
+  Per docs/research/DOOM-0092-restir-cost-benefit.md §2. Keep the static sector-keyed irradiance bake; on a door/lift visibility change, mark the <=2 affected sectors dirty and re-fill only their cache entries (trigger = the existing sector-move thinker). Avoids a continuously-traced dynamic DDGI field (costs every frame + thin-wall leaks). Storage granularity (per-vertex vs SH-L1 probe) stays the DOOM-0009 spec Sec.9 open item.
+  **Layman:** When a door or lift opens, only the couple of rooms it affects get their baked lighting refreshed -- cheaper than constantly recomputing the whole level's bounce light.
+  Kind: implement.
+  Source: research-2026-06-29 DOOM-0092 Q2.
+
+- 🚧 [DOOM-0170] **Raster "performance mode" — modern lighting/shadows/reflections when ray tracing is OFF (both Solid and Ultra).**
+  User model (PS5 quality/performance modes): RT-on = quality mode (path tracer, unchanged); RT-off (rb_rtdebug==0) = performance mode — the SAME lighting ideas done the cheap raster way, and it must beat Classic. Tier stays "which art" (Solid=classic, Ultra=HD); RT on/off is the quality/performance toggle INSIDE each tier. Mutual-exclusion holds (RT-off never runs the tracer; RT-on never runs this stack).
+  Spec written: docs/specs/DOOM-0170-raster-performance-mode.md. /cold-eyes 4-loop polish-converged 2026-07-09 (0 CRITICAL/HIGH; also added a reciprocal supersession pointer to DOOM-0009 §2). Implementation-ready, layered build: L1 lighting (point lights + baked-probe bounce) first, then L2 shadows (SSAO + key-light shadow map + blob), then L3 scoped SSR — each rebuilt + play-tested on the RX 6600 before the next.
+  Progress (2026-07-09): L1 lighting landed. L1a baked-probe indirect bounce (mesh.frag reads probes via gl_PrimitiveID→triSs→subsector, buffer_reference-via-push; geometryShader feature enabled) shipped f748452. L1b dynamic point lights this commit: per-subsector nearest-N (N=16) cull from the NEE emitter list runs on the CPU each raster frame (BuildRasterPointLights, reusing probe centroids + DOOM-0119 REJECT matrix), uploaded to a host-visible SSBO mesh.frag loops per fragment (Le · 1/(1+(d/RADIUS)²) · N·L, no cast shadows). Also wired BuildDynamicEmitters into the raster frame branch so emissive sprites (torches/lamps/barrels) reach the emitter list in Solid (they only ran on traced frames before). Push block now 124 B (probes+triSs+lights addrs + probeCount). Spec §4.1/§6 reconciled to shipped reality (Le-as-intensity; raw luminance·area weight is unrecoverable post-merge). Build + make test green. NEXT: user play-test on RX 6600 (torch pools light? FPS ≥ 60? tune RADIUS/STRENGTH), then L2 shadows.
+  L1 SIGNED OFF (2026-07-09, user play-test accepted). Final L1 tuning after 3 rounds: point lights blew to white (raw NEE Le is radiometric — sprite maxLe 17.43 = ~1.45×12 boost; big surfaces enter as many triangles summed 16-wide), fixed by using Le as COLOUR only (normalize by max channel) + Reinhard roll-off ceiling. Then too subtle → split into two dials: POINT_LIGHT_GAIN (3.0, single-light pop) + POINT_LIGHT_STRENGTH (0.7, cluster ceiling). User's own insight: dim the flat sector light so additive lights have headroom → BASE_SECTOR_DIM (0.75, §9 Q1 rebalance). Final look: atmospheric, lit, no white-out, ~60fps@4K. Values remain tunable (§9 Q1) once L2/L3 land. Commits 175dfba (impl) + d9ff5b8 (bound) + fe0d5bd (dials+dim). NEXT: L2 shadows.
+  L2a step 1 SHIPPED + self-verified (55f7e52): off-screen scene target (scenePass) + composite pass. World now renders to g.sceneImage → composite fullscreen samples to swapchain → HUD on top. 8-bit passthrough (identical look), zero validation errors, 61fps@4K. NEW SELF-TEST CAPABILITY (user-suggested): build → launch E1M1 windowed in Solid (renderer=2 in ~/.doomrc) via `linuxxdoom -iwad wads/doom.wad -warp 1 1 -windowed` → spectacle screenshot → read image + grep /tmp/doomlaunch.log for [validation] errors. Removes the blind-refactor risk (caught + fixed a renderpass dependencyCount-compatibility bug in one cycle). TWO PERF LEVERS UNLOCKED by the off-screen target (both serve the buttery-smooth goal): (1) raster currently renders at FULL 4K — render_scale (config=50) only ever affected the RT path (RecordRtTrace), never raster; now I can size g.sceneImage to render_scale and upscale in the composite = ~4× raster perf at 50%. (2) render only the view area above the HUD (~16% fewer px, user idea). NEXT: L2a step 2 (size scene to render_scale + HDR float + tonemap via existing pbr_neutral_tonemap.glsl), then L2b SSAO / L2c flashlight shadow map / L2d blob, each self-verified before handing over.
+  L2a step 2 SHIPPED (26e4b0c, self-verified E1M1: 0 validation errors, 78 FPS @ 50% scale). (1) Raster now honours render_scale: world draws into the [0,uvScale] corner of the full-size scene target (scaled viewport, clamp 25..100), composite upscales it via a vec2 push-constant + a dedicated linear+clamp sampler; read per-frame like the tracer (menu takes effect, no swapchain rebuild); 100% = uvScale(1,1) = byte-identical. Whole-target clear avoids a linear edge-tap seam. (2) Present mode prefers MAILBOX (fall back FIFO): FPS no longer blocked at vsync — runs flat-out, lowest latency, tear-free (60 FPS is a FLOOR not a ceiling per user; 78 observed). FINDING: 4K->1080p only moved 61->78 FPS, so Solid is CPU-bound (per-frame emitter merge + light cull + sprite rebuild from L1b), NOT pixel-bound — dirty-flagging that CPU work is the real throughput lever (L1b sprites rarely change). NEXT: L2a step 3 HDR float scene target + tonemap (pbr_neutral_tonemap.glsl) → L2b SSAO → L2c flashlight shadow map → L2d blob. Also logged DOOM-0172 (Solid-tier art upscaling, user idea, orthogonal).
+  Progress (2026-07-10): L2a step 3 shipped (4e168d1) — HDR float scene canvas (R16G16B16A16_SFLOAT) + PBR-Neutral tone-map in composite.frag, so raster highlights (muzzle flash, explosions, stacked lights) roll off softly instead of clipping to white. Same tone operator as the RT denoiser (svgf_composite) → Solid/Ultra tone-matched; identity below the 0.76 knee so the DOOM palette/midtones are untouched (no dimming). World/sky/wire pipelines now build against the float scenePass; added rtWeaponPipeline (8-bit twin) for the RT weapon overlay. Self-test E1M1 Solid: 0 validation errors, not dimmed, 75/62 FPS (avg/low above 60 floor). Un-play-tested by user: soft-highlight look on live muzzle flash/explosions + confirm Ultra weapon overlay still draws. NEXT: L2b shadows (SSAO contact shadows → flashlight/key-light shadow map → blob shadows).
+  Progress (2026-07-12): L2c — flashlight cast-shadow map SHIPPED (commit e1516e0, pushed). Spec §4.4 key-light shadow map, first of the L2 shadows layer. Each torch-on frame renders the world (walls/flats + monster/item billboards; psprite+sky clipped out in shadow.vert) depth-only from the flashlight viewpoint into a fixed 2048² D32 map (new shadow.vert/frag), then mesh.frag does a 3×3 PCF compare gating ONLY the additive flashlight term (base sector light untouched). Torch off = pass skipped (zero cost), parked depth image keeps the set-1 descriptor valid. lightVP reaches mesh.frag via a new set-1 descriptor (shadow sampler + UBO) since the push block is at the 124 B floor; single-frame-in-flight so the UBO is one persistently-mapped buffer. Shadow map is window/render-scale independent (built once in CreateShadowResources; needed CreateCommandsAndSync moved ahead of it so BeginOneTime has a command pool). Ultra RT unaffected (tracer does its own shadows; weapon overlay binds the parked set). Self-verified: make + make test green, E1M1 Solid 0 validation errors torch on & off, scene renders. Shadow bias/look + billboard-caster quality pending user play-test (drive into a dark area, aim torch at a pillar/monster). NEXT in shadows layer: L2d blob shadows (simple grounding oval), then L2b SSAO (needs the DIRECT/INDIRECT MRT split per §4.3, biggest of the three; also lays the G-buffer for L3 SSR).
+  L2d blob shadows SHIPPED (5a79f98, pushed, self-verified E1M1 Solid: 0 validation errors, make test green). §4.5: RB_BuildBlobs emits one horizontal quad per solid/pickup Thing at floorz (skips player body, MF_MISSILE, non-solid corpses); blob.vert/blob.frag draw a soft radial dark oval faded by sector light; dedicated alpha-blend pipeline (SRC_ALPHA/1-SRC_ALPHA, depth-test on/write off) draws from g.spriteVbuf after the world, before the billboards. Single HDR target for now; moves to DIRECT when L2b adds the MRT split. Cyan debug pass confirmed correct centring/size/on-floor, sprite on top, no z-fight. Un-play-tested: strength/size feel (BLOB_STRENGTH 0.55, radius 1.35x, tunable). NEXT: L2b SSAO (contact shadows) — needs the DIRECT/INDIRECT MRT split (§4.3) + sampleable depth = biggest of the three, lays the G-buffer for L3 SSR.
+  Progress (2026-07-12): L2b SSAO shipped in two steps. L2b-1 (f70d1e8) split the raster scene into two HDR targets — AMBIENT (sector light + baked bounce) and DIRECT (flashlight + point lights + sprite/sky colour) — a visible no-op that lays the MRT groundwork. L2b-2 (e2d6ffa) added the half-res SSAO pass: mesh.frag packs forward-distance linear depth into DIRECT.a (raster camera is yaw-only, so it equals clip.w), ssao.frag reconstructs view positions from it with just the fixed 90° FOV + aspect (no depth buffer / matrix / NORMAL target — normals from screen-space derivatives), 16-tap hemisphere + IGN rotation, composite blurs and applies DIRECT + AO×AMBIENT. New rb_ssao gate (persisted "ssao", default on). Deviations from spec text (fold into §3/§4.3 at L2 wrap-up): AO darkens AMBIENT = sector+bounce not bounce-alone (bounce too faint to show); normals from depth not a NORMAL target (deferred to L3 which needs the shine bit); blob darkens ambient-only via per-output alpha (independentBlend off). Self-test: 0 validation, make+test green, cranked-intensity capture confirmed occlusion in ceiling recesses / pillar-floor junctions / corners, not on flat lit surfaces or sprites. Tuning dials kSsao* (radius 64, intensity 1.6, power 1.5, bias 1.5) — play-test. NEXT: L3 scoped SSR (wet-floor reflections). Un-play-tested: L2b look/strength on live monsters; RT weapon overlay visual on Ultra (uses the new SINGLE_TARGET mesh.frag variant; reasoned INV-4-preserving).
+  Progress (2026-07-12, play-test fix ec9a2ab): user play-tested L2b on RX 6600 — floor-to-wall AO and blob shadows under enemies were invisible (though the raw-AO debug view confirmed the occlusion WAS being computed on the floor). Root cause: both darkened only AMBIENT, but DOOM's emitter-heavy floors get a large DIRECT share (L1b point lights) left untouched, so total floor brightness barely moved. Fix: composite now applies AO to DIRECT too, weighted (AO_DIRECT_WEIGHT=0.6): final = direct*mix(1,ao,0.6) + ambient*ao — contact shadows read on lit floors while flashlight/lamp beams + weapon/sprites stay bright. Blobs now darken BOTH targets (opaque grounding shadow blocks all light). Self-verified E1M1: clear grounding at pillar bases / wall-floor junctions / ceiling recesses. Deliberate deviation from §4.3 ("AO never touches DIRECT") — ambient-only is invisible on DOOM content; fold into §4.3 at L2 wrap-up. Flashlight cast-shadow (L2c): user couldn't confirm (room too bright) — additive flashlight adds little in a lit room so its shadow is invisible; needs a DARK room with the torch ON aimed at a pillar/monster to verify.
+  Progress (2026-07-14): L2b SSAO play-test tune (ff757af) — sprites (monsters/items) now excluded from SSAO by negating their packed depth in mesh.frag (ssao.frag skips negative samples as both receiver and occluder), killing the black halo around monsters; RADIUS 64->40, BIAS 1.5->2.0, INTENSITY 1.6->1.3, composite AO_DIRECT_WEIGHT 0.6->0.5 to fix corner-streaks + over-dark floors. User confirmed floor AO + blob shadows now read; flashlight cast-shadow (L2c) STILL not visible to user across 2 play-tests — separate investigation pending (is the shadow pass producing a visible term at all?). Also bfe2ffe: gated the RT on-screen mode/PROFILER label overlay on rb_rtdebug_menu so "DENOISED"/"PROFILER" text no longer shows in normal Ultra play (only in the Debug Views diagnostic cycle). PERF (INV-2 breach): user reports mid-50s FPS (avg/low ~50/45) at 50% render scale — below the 60 floor. Math check: the 2x HDR MRT buffers are only ~1.8 GB/s on a 224 GB/s card, so NOT bandwidth-bound; cost is ALU (mesh.frag per-fragment GI+16-light loop, SSAO taps, and the 2048^2 flashlight shadow full-scene depth re-render when torch on). NEXT: add per-pass raster GPU timing (extend the `\` rb_profile which only covers RT passes today) to cut the proven hotspot, rather than guess. Candidate safe trims: SSAO 16->8 taps, flashlight shadow 2048->1024.
+  Progress (2026-07-14b): flashlight cast-shadow ROOT CAUSE found + fixed (dfdb0d7). It was co-located with the camera (leye=eye, lfwd=view dir) — geometrically the one setup that casts NO visible shadow (every shadow hides directly behind its caster). Fix: offset the torch up+right (view-space, 28/22 units, Doom 3-style) in BOTH the shadow-map viewpoint AND the mesh.frag cone (matched constants) so parallax swings shadows into view. Awaiting user play-test (dark room, torch on, aim at pillar/monster). Also extended the `\` GPU profiler to the Solid raster passes (8230035): new [raster_profile] line. FIRST RX 6600 MEASUREMENT (E1M1, 50% scale, torch on) OVERTURNS earlier guesses: per-pass GPU = shadow 0.42 / scene 5.2 / ssao 1.8 / composite 0.45 / hud 0.18 ms = ~8ms GPU total. The flashlight shadow is CHEAP (0.42ms), NOT the hog I feared. GPU hotspots: scene MRT pass (5.2ms, the per-fragment GI+16-light loop) then SSAO (1.8ms). BUT ~8ms GPU vs ~19.6ms frame (51 fps) => the frame is CPU/serialization-bound (single-frame-in-flight serializes CPU prep + GPU exec), NOT GPU-bound. So GPU cuts alone won't reach 60. NEXT: add a CPU-side timer to find the ~11ms (candidates: per-frame BuildRasterPointLights + BuildDynamicEmitters + NEE CDF rebuild), and/or 2-frames-in-flight to overlap CPU+GPU. Cheap GPU wins still available (SSAO 16->8 taps ~ -0.9ms) but secondary to the CPU gap.
+  Progress (2026-07-14c): CPU-side frame profiler added (df26c48) — [cpu_profile] fenceWait/build/record/submit/present-total + [cpu_build] sprites/lights/reheight, same `\` toggle as the GPU line. PINPOINTED the ~11ms CPU gap (E1M1, 50%, torch on): present-total 18.9ms ≈ whole 19ms frame; build 11.0 = sprites 0.03 + LIGHTS 8.0 + REHEIGHT 3.0; fenceWait 7.5 (≈ 7.5ms GPU). Frame = 11ms CPU build THEN 7.5ms blocked on GPU, SERIALIZED (single-frame-in-flight). Root cause: BuildRasterPointLights O(subsectors×emitters) per-subsector nearest-N cull runs EVERY frame but is camera-independent (only depends on emitter positions = static for walls/torches); RB_UpdateMeshHeights rescans the whole mesh each frame even when no door/lift moves. Both recompute near-identical results on a static scene. FIX (next, needs play-test): dirty-flag both — rebuild point-lights only when the emitter set changes (split static-once vs dynamic-merge), skip re-height when no sector is actively moving. Two levers, both quantified: (a) cut the 11ms build (long pole + pure waste) → ~90fps ceiling; (b) 2-frames-in-flight to overlap the 11ms CPU with the 7.5ms GPU. (a) first (bigger + enables b). Sprite builds are already cheap (0.03ms). Await user go-ahead on the dirty-flag fix.
+  Progress (2026-07-14): L2 perf — static point-light cull cached (commit, pushed). The CPU profiler's "lights 8ms" pole was the per-subsector nearest-N cull re-running the UNPRUNED static-emitter pass every frame (static wall/flat lights carry the no-reject sentinel -> tested vs every subsector, but never move). Split into RebuildStaticPointLightCache (static nearest-N computed once, on g.staticLightsDirty set by BuildStaticEmitterSet) + a per-frame dynamic-sprite merge on top; provably the same nearest-N of the union, moving fireball-lights still update. Merge kept in local RAM, single sequential write to the write-combined light buffer (reading back mapped GPU mem made the 1st cut 20ms — classic trap). Measured E1M1/50%/flashlight: build 11.0->6.1ms (lights 8.0->2.8), frame 18.9->~14.7ms (52->65 fps). Frame now GPU-bound (fenceWait 8.3ms). Reheight (3ms) left alone — that per-vertex scan also drives animated-texture cycling (DOOM-0066), can't blanket-skip. Next lever if more fps wanted: 2-frames-in-flight to overlap the 6.1ms CPU with the 8.3ms GPU. Awaiting user play-test (lighting look unchanged + moving lights).
+  User play-test SIGN-OFF (2026-07-14): flashlight now casts shadows correctly (L2c Doom-3 offset dfdb0d7); AO (L2b), blob shadows (L2d), and the enemy black-halo fix (ff757af) all "look like they're supposed to"; no visual regression from the L2 perf light-cache split — so the 52->65fps fix is confirmed lighting-identical on hardware. L2b/L2c/L2d + the perf fix are user-confirmed. Remaining for DOOM-0170: L3 scoped SSR, then L2 wrap-up (fold §3/§4.3 spec deviations into docs/specs/DOOM-0170-raster-performance-mode.md + /cold-eyes). Optional perf lever still open: 2-frames-in-flight to overlap the 6.1ms CPU build with the 8.3ms GPU (frame is now GPU-bound).
+
+  Today mesh.frag is only "classic DOOM lighting in 3D" (sector light x distance + flashlight cone) — no dynamic point lights, shadows, reflections, or bounce. This feature grows the raster path into a short multi-pass pipeline.
+
+  Design forks (user-decided 2026-07-09): (1) build EVERYTHING (lights+bounce+SSAO+key-light shadow map+blob shadows+scoped SSR) — implement in verifiable layers; (2) reflections = scoped SSR on liquids/metal only (nukage/water/blood/polished), half-res, blurred sheen, else matte; (3) shadows = SSAO contact + ONE dominant-light shadow map (flashlight/outdoor sun; monsters+items render into it) + cheap blob shadow under each monster/barrel.
+
+  Pipeline (per frame, RT-off): 1 key-light shadow map; 2 main pass (mesh.frag: albedo x sector-light + nearest ~12-16 point lights from the existing NEE emitter list + baked SH-L1 probe bounce + shadowed key light -> HDR colour + normals); 3 SSAO half-res; 4 scoped SSR half-res; 5 composite+tonemap -> swapchain, HUD on top; blob shadows.
+
+  Reuse: the per-frame emitter list (BuildStaticEmitterSet/BuildDynamicEmitters) and the one-time GI bake (RunGiBake SH-L1 probes) already exist — raster just isn't fed them yet. Non-RT GPUs: SSAO/SSR/shadows/blobs are pure raster (no RT); probe bounce falls back to flat ambient when no bake (no crash). 60 FPS floor is hard: half-res screen passes, one shadow map, capped point lights, scales with Render Scale. Each effect individually toggleable to isolate hardware issues.
+
+  Layered build: L1 lighting (point lights + probe bounce), L2 shadows (SSAO+shadow map+blob), L3 scoped SSR — each rebuilt + play-tested on the RX 6600 before the next. Spec: docs/specs. Needs /cold-eyes per house rule 14 before implementation.
+  **Layman:** With ray tracing off, the classic view still gets modern shadows, lighting and reflections done the fast raster way — like a console's "Performance Mode" next to the ray-traced "Quality Mode".
+  Kind: feature.
+  Source: user-request-2026-07-09.
+
+- 📋 [DOOM-0188] **Trace the ray-traced lighting at reduced resolution (¼/½) and bilateral-upscale it.**
+  Cheaper-RT research lever #1. Our megakernel traces at/near screen res; id's final-gather traces 1 ray/pixel at 1/2 or 1/4 res with a normal/depth bilateral upscale (reuses the TAAU we already have, DOOM-0090). Up to ~16x fewer primary GI rays. Expected payoff: the largest single cut to the ~12ms trace in the goo room, for modest quality softening. Effort: low-medium. Pairs with denoise-at-trace-res (see the A-SVGF item). Ref: Sousa, 'FAST AS HELL: idTech 8 GI', SIGGRAPH 2025.
+  2026-12-11, checked against the tree: half of this has shipped. The
+  traced view already lights at half resolution — build step 6c casts
+  the matte light's shadow rays from one pixel per 2x2 block and
+  svgf_temporal.comp rebuilds the other three with a
+  normal-and-depth-aware upsample — and DOOM-0596's dynamic render scale
+  shrinks the whole trace. What is left, quarter resolution and
+  denoising at trace resolution, is being measured by ExperiRays as
+  EXRAY-0034 (H14, from this item). Build here only after its result.
+  **Layman:** Do the expensive lighting math on a smaller copy of the picture, then smartly scale it back up — the single biggest, lowest-risk speed-up id used in DOOM: The Dark Ages (they never trace at full screen resolution).
+  Kind: perf.
+  Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
+
+- 📋 [DOOM-0189] **World-space radiance cache — reuse lit results across frames; rays become visibility-only.**
+  Cheaper-RT research lever #2 — highest ceiling, biggest rewrite. Amortize indirect shading across frames via a hash-grid / DDGI-style probe cache; terminate paths after ~1 bounce into the cache (shorter paths) and feed the denoiser pre-smoothed input (cuts BOTH the ~12ms trace and the ~7ms denoise). This is the structural difference between 'path tracer + denoiser' (us) and 'cache-fed GI that only traces visibility' (id). Study refs: AMD GI-1.0 / Capsaicin (Sponza 4.2ms@1080p RX6900XT), NVIDIA SHaRC (RTXGI 2.0), DDGI (Majercik JCGT), Metro Exodus EE infinite-bounce DDGI. Needs a new cache + update pass. Effort: medium-high. Its own brainstorm->spec->cold-eyes cycle when tackled.
+  2026-12-11, checked against the tree: not built. GI is still the
+  load-time probe bake (bake.comp). ExperiRays builds and measures the
+  world-space hash grid as EXRAY-0015 (H2), which names this item. Build
+  here only after its result.
+  **Layman:** Remember lighting results in a reusable 3D grid so we don't recompute them from scratch every frame. This is THE core trick behind DOOM: The Dark Ages hitting 60fps — their whole lighting step costs ~2ms versus our ~19ms.
+  Kind: perf.
+  Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
+
+- 💭 [DOOM-0190] **Overlap ray tracing with the rest of the frame (async compute + 2 frames in flight).**
+  Cheaper-RT research lever #4. id bought ~0.4-0.5ms on base consoles purely by running GI async with raster and said they couldn't hit target without it. Our CPU profiler (DOOM-0187 session) shows a serialized 'CPU build -> fence-wait on GPU' frame; the MEMORY note already scopes '2 frames in flight -> ~110fps'. Hides GPU RT cost behind other work rather than reducing it; no quality change. Effort: medium. Relates to DOOM-0170 (raster perf mode) and the general frame-pacing work.
+  2026-12-11, measured from today's DOOM-0090 runs (Ultra traced,
+  1920x1080 window, render scale 50, RX 6600): E1M1 frame 5.9 ms, of
+  which the CPU's build + record + submit is about 1.0 ms and the fence
+  wait 4.8 ms; MAP29 1.8 ms of 6.7. That 1-1.8 ms is the most a second
+  traced frame in flight can win, and it shrinks as a share when the GPU
+  work grows at higher resolution. Async compute wins about nothing in
+  the traced view: the megakernel draws the primary rays, so there is no
+  raster pass to overlap. Moved to considered: revisit if a CPU-heavy
+  map makes the CPU side a real share of a traced frame.
+  **Layman:** Let the graphics card do the ray tracing at the same time as its other work, instead of one-then-the-other. Our own profiler shows the frame currently runs the CPU build and then sits waiting on the GPU — that stall is recoverable for free (no visual change).
+  Kind: perf.
+  Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey) + in-session profiler notes.
+
+- 📋 [DOOM-0191] **Upgrade the denoiser in place — adaptive A-SVGF + blue-noise, run at trace resolution.**
+  Cheaper-RT research lever #5. Keep our SVGF architecture; add A-SVGF gradient-driven adaptive temporal accumulation (kills ghosting/lag while keeping effective sample count), blue-noise ray directions (filter-friendly residual noise, fewer rays for the same floor), and run the denoise at the 1/4-1/2 trace res. Cheapest quality-per-effort denoise lever. Refs: A-SVGF (KIT adaptive temporal filtering), NVIDIA NRD (ReBLUR/ReLAX) as an alternative drop-in. Effort: low-medium. The DOOM-0009 step-6 note already flagged 'A-SVGF then FSR2'.
+  2026-12-11, checked against the tree: the adaptive anti-ghosting part
+  has shipped (svgf_temporal.comp, the "A" in A-SVGF). Denoising at
+  trace resolution is ExperiRays' EXRAY-0034, with DOOM-0188. Still open
+  here: blue-noise ray directions; the tracer draws from a white-noise
+  hash (pt_common.glsl rnd/pcgHash).
+  **Layman:** Make the noise-cleanup step smarter and run it on the smaller (lower-res) image — trims the ~7ms denoiser and reduces smearing/ghosting when things move.
+  Kind: perf.
+  Source: research-2026-07-17 (DOOM-0183 cheaper-RT survey).
+
+- 🚧 [DOOM-0277] **Pace Ultra's ray-traced view to an even 30 FPS instead of a variable one.**
+  User decision 2026-07-27, after the fog measurement: "for Ultra with ray
+  tracing, we can make it 30 FPS but we need to ensure proper frame
+  pacing." Accepting 30 is the right call; the pacing is what makes 30
+  feel like 30 rather than like a bad 40.
+
+  Today there is NO pacing of any kind. The swapchain prefers MAILBOX
+  (r_vulkan.cpp:1439) with FIFO only as a fallback, and there is no frame
+  limiter anywhere in the tree - so frames present the instant they are
+  ready, at whatever irregular cadence the scene produces. On a 60 Hz
+  display a ~31 FPS stream lands unevenly across refreshes, which reads as
+  judder even when the average is fine.
+
+  A paced 30 means presenting on a fixed cadence - every second refresh on
+  a 60 Hz panel - which requires the frame to reliably FIT in 33.3 ms.
+
+  It currently does not: measured mean is 32.53 ms with a 36.01 ms max, so
+  a naive lock would miss its slot constantly and alternate 33/50 ms,
+  which is worse than no lock. THE PACING WORK IS BLOCKED ON HEADROOM, not
+  the other way round - land the perf levers first.
+
+  Also needed: read the display's actual refresh rate rather than assuming
+  60, and decide what happens on a 120/144 Hz panel (present every 4th).
+  User 2026-11-15: a steady 30 FPS is now the ray-traced views' floor
+  (performance standard). This item's pacing is part of it; the headroom
+  it was blocked on is still missing (E1M1 traced at 22 FPS,
+  user-measured 2026-11-15).
+  User 2026-12-11: build it. The traced view presents on an even beat by
+  default (every 2nd refresh at 60 Hz, every 4th at 120 Hz), with a menu
+  row to turn the lock off.
+  2026-12-11, built: frame_pace.h decides the beat
+  (tests/frame_pace_test.cpp); r_vulkan.cpp switches the traced view to
+  FIFO, waits for the last frame to show (VK_KHR_present_wait, timer
+  fallback) and holds the next until just after the refresh before its
+  target; a floor of one paced period less 2 ms covers displays that
+  show a frame at once. Video menu row Traced Frame Pacing, config
+  rt_pace (default 1). Measured on a private 60 Hz display, E1M1 Ultra
+  traced: unpaced 166.8 FPS light / 48.5 FPS heavy with uneven gaps;
+  paced 31.9 FPS, gap 31.3 ms, 100% of frames within 2 ms (that display
+  has no refresh, so the floor sets the pace). Not yet seen on a real
+  monitor, where the gap should be 33.3 ms. Known: entering the traced
+  view rebuilds the swapchain one frame later, once per switch.
+  User 2026-12-30: not tried yet, the machine was too busy. Ask again
+  when it is quiet.
+  **Layman:** Lock the ray-traced mode to a steady 30 frames a second, evenly spaced, so it feels smooth instead of stuttery even though it is not fast.
+  Kind: perf.
+  Source: user-request-2026-07-27.
+  Lanes: renderer.
+
+- 🚧 [DOOM-0279] **Get the ray-traced views to a steady 30 FPS, then toward 60 - and give the remaining effects a budget to fit in.**
+  User, 2026-07-27: "please log a roadmap entry to try and get this back
+  to 60 FPS even though I probably have to resign myself to the fact that
+  it may not be possible on my hardware" - and, in the same breath, "keep
+  in mind we got more effects to add to this view."
+
+  THE HONEST ARITHMETIC, measured on the RX 6600 in E1M1 (Ultra RT, 50%
+  render scale, fog High): present-total 32.53 ms = fenceWait 28.54 (the
+  GPU wall: megakernel 21.21 + denoise/taau 7.01 + blit 0.29) + CPU build
+  3.61 + record/submit. 60 FPS needs 16.7 ms. So even deleting the fog
+  ENTIRELY leaves 24.15 ms - about 41 FPS. 60 is not a tuning problem on
+  this hardware; it needs the path tracer roughly halved, which is what
+  DOOM-0188 (quarter-res GI), DOOM-0189 (radiance cache), DOOM-0190 (async
+  + 2 frames in flight) and DOOM-0191 (A-SVGF) are for. Lowering the
+  render scale below 50% is the one lever that reaches 60 TODAY, at a cost
+  in sharpness.
+
+  TWO LEVERS THAT COST NOTHING IN LOOK, AND SHOULD LAND FIRST:
+  - DOOM-0276 - the fog's per-sample up-ray becomes a field lookup
+  (expect most of 7.93 ms).
+  - DOOM-0197 - extend the raster path's build-ahead overlap to RT. The
+  CPU build is 3.61 ms and it is SERIALISED in front of a 28.54 ms GPU
+  wait, so overlapping it is worth ~3.6 ms and touches no pixel. The
+  same change took the raster path from 70 to 161 FPS.
+
+  Together those two plausibly take 32.5 ms toward ~21 ms.
+
+  THE POINT OF THAT HEADROOM IS THE EFFECTS STILL QUEUED, not a higher
+  number. Still to land in this view: DOOM-0011 L2 (sky shafts - a SECOND
+  ray per fog sample), L3 (torch shafts), L4 (colour profiles), plus
+  DOOM-0103 reflections and whatever follows. Accepting 30 FPS at 32.5 ms
+  leaves 0.8 ms of slack under the 33.3 ms frame, which is not a budget -
+  it is a cliff, and the next effect goes over it.
+
+  So the deliverable here is not only speed: it is a PER-EFFECT ms BUDGET
+  for the RT view, in the manner of DOOM-0011 spec 6's table, so each new
+  effect is measured against a share rather than against "does it still
+  feel alright".
+  2026-10-24, user play-test: Solid shows the same gap. Rasterised over
+  200 FPS; ray tracing on drops to 40-50 FPS. Settings from the F12
+  notes of shots 0017-0021: 3840x2160, render scale 50, fog 3, bloom 2.
+  Solid and Ultra share one ray-traced renderer, so this item covers
+  Solid's ray-traced view too.
+  2026-11-09, review-code --performance at c048226: GPU candidates for the
+  ray-traced views. None is measured. Measure each with the rb_profile
+  pass named, at render scale 50, before and after.
+  - pathtrace.comp:1709 [HIGH]: mode 6 returns early on 3 of 4 pixels,
+    so the lighting runs on quarter-full waves. Split into a full-res
+    G-buffer pass and a half-res lighting dispatch. LARGER. See DOOM-0188.
+  - svgf_atrous.comp:89 [HIGH]: every a-trous pass reloads position and
+    normal for all 24 taps. Pack a compact guide once. LARGER.
+  - svgf_atrous.comp:92: specular is filtered on every pass even when
+    specular is off. Pass the setting; skip the loads. QUICK.
+  - taau.comp:88: 17 storage-image loads per display pixel, filtering
+    by hand. Bind as sampled images; shared-memory tile. LARGER.
+  - pt_common.glsl:664: RIS does full work for every sprite light at
+    every lit pixel. Target from the centroid; sample the survivor. LARGER.
+  - pt_common.glsl:629: loop-invariant cdfMax load inside the loop. QUICK.
+  - pt_common.glsl:399: one exp per fog step can be shared. Needs a new
+    -shotcompare golden. QUICK.
+  - pathtrace.comp:1303: rough/metal fetched on 3 of 4 pixels then
+    discarded. Move after the half-res gate. QUICK.
+  - pathtrace.comp:447: every world triangle returns to the shader for a
+    software back-face test. Opaque wall geometry + hardware cull. LARGER.
+  - r_vulkan.cpp:2698/:2706: refit, sprite BLAS and TLAS run serially
+    with barriers between; a dead mask write blocks TLAS UPDATE. Batch the
+    builds. QUICK. See DOOM-0091.
+  - r_vulkan.cpp:9268: bloom images change layout six times a frame;
+    park in GENERAL. QUICK.
+  - r_vulkan.cpp:9910 / label.comp:62: the debug label dispatches over
+    the whole display. Debug Views only. QUICK.
+  - r_vulkan.cpp:8952: per-level read-only data stays in host-visible
+    memory the megakernel reads every frame. Stage to DEVICE_LOCAL. LARGER.
+  - r_vulkan.cpp:9553: ten BufferAddress calls per frame; cache them. QUICK.
+  - bake.comp:76: one thread per probe runs 256 rays in sequence, so the
+    level-load bake leaves the GPU idle. One workgroup per probe. LARGER.
+  Source: review-code-perf-2026-11-09 (off-repo record), lanes 2, 4, 6, 7.
+  User 2026-11-15: Ultra traced on E1M1 runs at 22 FPS. "I love the look
+  ... but I would like it playable." The ray-traced views' floor is now
+  a steady 30 FPS (performance standard, replacing the 60 target of
+  2026-10-26). 60 stays this item's stretch goal: the user's words,
+  "unless you can come up with a very, very effective way of doing ray
+  tracing without sacrificing the quality". Reaching 30 comes first.
+  2026-11-15, measured at f62bee4 (E1M1 start, the user's settings, 4270x2000
+  swapchain at render scale 50): 50.95 ms present-total, 19.6 FPS.
+  Megakernel 31.01, denoise+post+taau 16.23 (a-trous 10.28) ms; CPU under
+  1 ms. specular 0 saves about 4.5 ms of megakernel; rt_fog 0 about 3 ms;
+  RADV_PERFTEST=cswave32 nothing. Runs drift about 15%, so interleave A/B.
+  Two items in the 2026-11-09 list no longer hold: since DOOM-0597 every
+  pixel runs NEE when specular is on, so pathtrace.comp:1709's "3 of 4
+  lanes return early" applies only with the lobe off; and the a-trous
+  still filters specular when it is off. Shadow rays already use
+  TerminateOnFirstHit | Opaque. About 18 ms must go for 30 FPS, which no
+  lossless item on the list reaches alone. Research and table:
+  docs/research/DOOM-0279-rt-frame-time-2026-11-15.md. The way forward
+  the research points to is idTech 8's: lighting at reduced resolution,
+  denoised there, behind the new quality settings.
+  User 2026-11-15: ray tracing "should shift with the capability of
+  the hardware"; a top-end card should get more than today's look.
+  DOOM-0617's hardware test already picks the top preset a card holds;
+  presets past Ultra (more rays, full-resolution lighting) are later
+  work here, once the 30 FPS floor holds on the RX 6600.
+  User 2026-11-19: "I want you to use every trick there is to get the
+  cost of frames down" and "Come up with better calculations for ray
+  tracing for example." A standing direction, not one task. Where the
+  tricks already queued live: this release's planned items (the
+  reduced-resolution trace DOOM-0188, the radiance cache DOOM-0189,
+  async compute DOOM-0190, the denoiser DOOM-0191, the sprite BLAS
+  DOOM-0107), the new DOOM-0631 and DOOM-0632, and the ExperiRays
+  project, which the user set up on 2026-11-17 for original
+  ray-tracing methods. Not ranked against each other since
+  docs/research/DOOM-0279-rt-frame-time-2026-11-15.md.
+  Full review 2026-11-28 found this again: pathtrace.comp:1891 — Traced
+    view misses its steady 30 FPS floor; megakernel is 31.01 ms of… Not
+    placed in a batch: this is the umbrella frame-rate goal; batches
+    15-17 (DOOM-0678 to DOOM-0680) are the review's concrete steps
+    toward it.
+  2026-12-07 (DOOM-0678): E1M1 start, Ultra traced, render scale 50 fixed
+  on a 3840x2160 display (1920x1080 traced), RX 6600: megakernel 3.0 ms,
+  denoise+post+taau 1.4 ms per-frame medians; about 69 FPS by
+  present-total. The 31.01 ms of 2026-11-15 is not what this spot
+  measures today; other maps not timed.
+  2026-12-12, measured at 7b5bf28 at the user's size (4270x2000 window, render scale 50 fixed = 2135x1000 traced, fog 3, bloom 2, rt_pace 0), RX 6600, -inspect -freeze, per-frame medians of two runs each (repeat runs agree to 0.05 ms). The floor is NOT met. The 2026-12-07 note above traced only 854x400: its kit had no -scale, so its 69 FPS does not stand.
+  Map starts, median frame: E1M1 32.4-35.1 ms; MAP01 24.3; E3M1 19.3. Means are far worse (E1M1 17-19 FPS): about 1 frame in 10 takes 80-150 ms in a still scene, every pass slowed together and the fence wait longer than the passes, which fits a shared or slowed GPU more than the engine; the desktop was busy (GPU 88% before runs). Re-time on an idle machine before acting on the tail.
+  E1M1 frame, GPU ms: trace 18.65; denoise+post 11.2 (a-trous 6.65, temporal 1.6, TAAU 1.47, composite 0.78, bloom 0.24, tonemap 0.18); sprites 0.33; blit 0.34. About 2.8 ms of slack under 33.3.
+  Per effect, saving when off (trace / denoise+post): specular 3.2 / 3.4, frame -6.5; fog 3 1.4 / 0.3, frame -2; bloom 2 0 / 0.6; detile 2 0.3 / 0; filth 0.15 / 0; wet none measured. rt_shadows, rt_ao, rt_quality change nothing here: they drive DOOM-0617's Effects mode, not this view.
+  Biggest levers in this frame: the specular lobe (~20%) and the a-trous denoiser (6.65 ms at this size). Kit: Scratchpad/DOOM_Ants/d0279/ (run.sh, med.py, tail.py).
+  2026-12-19 at 9688abf, the user's settings (render scale 50 fixed,
+  Ultra traced, 4270x2000 window), MOVING via -timedemo, pacing off.
+  Median frame 23-25 ms on all three demos, but E1M5 (demo1) and E2M2
+  (demo2) have 12% and 19% of frames over 33.3 ms (p90 52 / 78 ms, p99
+  ~170 ms), in clusters of 2-6 frames. E3M5 (demo3) had none. Modelled
+  at 60 Hz with pacing on: 22.9 / 21.9 / 30.0 FPS, which matches the
+  user's ~23 FPS in play. In the slow frames trace roughly doubles
+  (10-12 -> 19-22 ms) and the fence wait (82-102 ms) is far longer than
+  the GPU span (36-42 ms), so about half of each slow frame is spent
+  waiting on the GPU outside every profiled pass. Cause not settled:
+  another process sharing the GPU (desktop 0-84% busy before the runs)
+  or engine GPU work outside the timers (e.g. the RefitAS one-time
+  submit). Kit: Scratchpad/DOOM_Ants/rtperf-2026-12-19/motion.sh.
+  2026-12-29, timed at eed421a on an otherwise idle machine: Ultra traced,
+  render scale 50 fixed (2135x1000), fog 3, bloom 2, pacing off. The 30 FPS
+  floor is met at this scale. Median frame, all 68 map starts: 14.6 to 25.3 ms,
+  worst E4M2; a few starts had one to three single frames over 33.3 ms. Moving
+  (-timedemo): demo1 22.2, demo2 19.7, demo3 22.2 ms, with no frame over
+  33.3 ms on the second run of each; the first runs had 11, 6 and 0. So
+  2026-12-19's 12 % and 19 % of slow frames did not come back. Why is not
+  settled: the desktop was busy then, and speed work has landed since.
+  Shares at the E1M1 start, GPU ms: trace 11.46, a-trous 5.94, temporal 1.55,
+  TAAU 1.54, composite 0.61, blit 0.41, sprites 0.35, bloom 0.20, tonemap
+  0.14. About 10 ms is spare there, and 8 ms at E4M2, for the effects to come.
+  Shipped the same day: the a-trous pass adds its edge stops as exponents and
+  takes one exp a channel (doom_edge_stop_exponent, doom_luminance_stop_scale).
+  a-trous 5.94 -> 5.31 ms, whole frame -0.6 ms, still and moving, three runs
+  each. The denoiser's output differs by at most 0.004. Running step 8 through
+  the shared-memory tile as well was slower (+0.3 ms).
+  Left here for 60 FPS: TAAU reads its colour input texel by texel, and the
+  temporal pass loads each image singly; neither is measured. The larger steps
+  have their own items: DOOM-0188, 0189, 0191 and 0805.
+  Kit: Scratchpad/DOOM_Ants/d0279b/ (time.sh, sweep.sh, ab.sh, dump.sh, an.py).
+  **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
+  Kind: perf.
+  Lanes: renderer, shaders.
+
+- 📋 [DOOM-0332] **1-D shadow maps for point lights in the rasterised view, exploiting DOOM's flat map.**
+  Found reviewing GZDoom at the user's request; feeds DOOM-0170's raster
+  "performance mode", where today the only real shadow caster is the
+  flashlight (DOOM-0170 L2c) plus blob shadows (L2d).
+
+  GZDoom's trick, from hw_shadowmap.cpp's design comment: because DOOM is
+  flat-mapped, a point light's shadow is a 1-D problem, not a cube map.
+  Each light gets ONE ROW of a single 1024x1024 R32F texture -- so 1024
+  lights in one texture -- and the row is split into four 256-texel
+  quadrants for +Y / +X / -Y / -X, the 2-D analogue of a cube face. The
+  whole thing is generated by ONE full-screen fragment pass that ray-tests
+  a GPU-uploaded AABB tree over the map's line segments; the lighting
+  shader then picks its quadrant from the direction to the light and does
+  a single texture fetch.
+
+  Worth taking here specifically because it is the substitution this
+  project already runs on: DOOM-0276 (the up-ray), DOOM-0289 (the sun ray)
+  and the seep field all replaced 3-D per-sample rays with a 2-D lookup on
+  exactly the same reasoning -- vanilla DOOM is flat-mapped, so the
+  question is decidable from XY alone. This is that argument applied to
+  shadows, and the BSP line data it needs is already parsed.
+
+  Known limits, inherited: a 2-D occluder set cannot shadow over or under
+  anything, so a light above a low wall still shadows as though the wall
+  were infinite. Acceptable in the rasterised view, whose whole premise is
+  cheap fakes that hold up (CLAUDE.md's tier table); Ultra's ray-traced
+  view keeps real geometry shadows and must not regress.
+
+  Scope note: this is a Solid/Ultra RASTER-view feature. Per the tier
+  rules, do not gate it on Ultra.
+  Prior art (2026-09-26, from the UT_Ants session): for shadow-map bias,
+  UT_Ants uses slope-scaled depth bias plus a receiver bias, and NO
+  normal offset. A normal offset tried twice: once it changed no pixel,
+  once it was large enough to leak light through floors. Reasoning in
+  /mnt/Games/Scripts/Linux/UT_Ants/src/urender/shaders/shadows.glsl.
+  **Layman:** Let every lamp and fireball in the rasterised (non-ray-traced) view cast a real shadow, cheaply, by taking advantage of the fact that DOOM's world is really a 2-D floor plan.
+  Kind: feature.
+  Source: upstream-review-2026-08-05 (gzdoom src/common/rendering/hwrenderer/data/hw_shadowmap.cpp).
+
+- 📋 [DOOM-0430] **Draw more frames than the engine's 35 tics per second, as the id/Bethesda re-release does.**
+  This is what the 2024 id/Bethesda re-release does, and it is the fix rather
+  than a way around one. Verified 2026-09-07 before designing to it: that
+  release keeps the game's internal 35 tics per second and raises only the
+  DRAWING rate -- the cap went from 35 to 120, and `cl_engineFPS -1` removes it
+  (doomwiki.org KEX Engine; DOOM + DOOM II community discussion).
+
+  The tic rate is not a limitation to be removed. It is the demo format, the
+  netgame lockstep, every movement constant and every animation duration.
+  Raising it re-times the game and desynchronises every existing demo, which is
+  why no source port does it and why the re-release did not. What is wrong today
+  is narrower: the engine draws exactly one frame per tic, so the frame rate is
+  the tic rate.
+
+  The work is to let the renderer run free and draw where things genuinely are
+  BETWEEN two updates. Each such frame is a true picture of a real in-between
+  position, not a repeated or invented one.
+
+  What that needs:
+    - Split the loop so the simulation still advances at 35 Hz while the
+      renderer runs at the display's rate, carrying a fraction between the last
+      two tics.
+    - Carry that fraction through everything the view is built from: player
+      position and angle, the view bob, sector floor and ceiling heights, and
+      every moving sprite. Anything left out will visibly stutter against the
+      rest, which is the usual way this ships half-done.
+    - Keep the previous tic's state to work from, which is new storage on mobj_t
+      and on the moving-plane thinkers.
+    - Leave the status bar and menus alone; they are drawn in integer screen
+      space and gain nothing.
+
+  Doing the split without the in-between positions makes things WORSE than the
+  cap -- the same 35 distinct positions shown at uneven intervals -- so the two
+  halves are one item, not a feature and a follow-up.
+
+  Interacts with what is already here: DOOM-0074's build-ahead already separates
+  the CPU frame build from the GPU, INV-10 requires the simulation to stay
+  render-tier-independent, and DOOM-0085's netgame work depends on the tic rate
+  being untouched.
+
+  Applies to all three tiers; Classic gains as much as Solid and Ultra.
+
+  Needs a spec first (house rule 14): it touches the tic loop, the renderer and
+  every moving thing.
+  **Layman:** The game's movement and its drawing are locked together at 35 frames a second, which is why it can look choppy on a modern monitor. Unlock the drawing so it can run as fast as the screen allows, while the game itself keeps its original timing.
+  Kind: feature.
+  Source: user-request-2026-09-07.
+
+- 📋 [DOOM-0431] **Repeatable benchmark harness — no way to measure where a frame's time goes and compare it to last week.**
+  The engine already counts a lot: `[cpu_profile]` (fence-wait / build /
+  record / submit / present), `[cpu_build]` (sprites / lights / reheight)
+  and the DOOM-0090 per-pass GPU timings for both the raster and RT paths.
+  What is missing is everything around those numbers.
+
+  They are printf to a scrolling terminal, so nothing can read them back.
+  They describe wherever the player happened to be standing, so two runs
+  are not comparable. Nothing records a baseline, so "is this slower than
+  last week" has no answer. Every perf gate written so far — DOOM-0011,
+  DOOM-0181, DOOM-0183 — invented its own hand-measured route and squinted
+  at a scrolling log.
+
+  There is also a blind spot the profiler's own comment admits: the gap
+  between the FPS counter's frame time and present-total is the game tick
+  plus the software 2D overlay, and nothing times either. Memory use and
+  level-load time are not tracked at all.
+
+  The repeatable-workload half is already solved and unused for this.
+  `-timedemo` free-runs (G_TimeDemo sets `singletics`, bypassing the 35 Hz
+  tic pacing) and renders in any tier; `-warpto X Y ANGLE` with `-freeze`
+  and `-inspect` pins an exact still spot in a world that is not moving.
+  Its one wart is that it reports through `I_Error`, so the answer lands
+  on stderr behind a failing exit code and a script cannot tell a finished
+  run from a crash.
+
+  Scope agreed with the user 2026-09-12: both workload kinds, whole-frame
+  scope including memory and load time, both a human-readable table and a
+  machine-readable file with a baseline comparison, run on demand. Built
+  in two phases — the runner and comparator first over the counters that
+  already exist, then the blind-spot counters.
+
+  Reference design: the Vestige project's `engine/profiler/profile_log.*`
+  (throttled CSV) and `tools/perf_gate.py` (baseline comparison with
+  OK/WARN/FAIL/IMPROVED verdicts and real exit codes), MIT and by the same
+  author.
+  Progress (2026-09-12): contract and build order written and gated, no code
+  yet. `docs/specs/DOOM-0431-bench-harness.md` (Status: Reviewed) and
+  `docs/plans/DOOM-0431-bench-harness.md` (Status: not started). Both ran
+  `review-contract` to their cap of 2; 31 verified findings across 18 cold
+  lanes, none dismissed, none deferred. The spec's cap was violent — most of
+  its loop 2 landed on loop 1's own repairs — so §13 routes it to
+  implementation rather than a third cold read.
+
+  Next action is build step B1, the CSV emitter and its unit test, which needs
+  no GPU.
+
+  Two things owed and recorded rather than done. The spec is long against
+  `/mnt/Games/CLAUDE.md`'s prose rules; stale-prone counts are stripped but the
+  explanation the fixes added is not, and a trim is owed as its own pass rather
+  than folded into a build step. And B6 must ask the user two questions before
+  capturing a baseline: whether it is committed to the tree at all (§10 Q4), and
+  which metrics are gated (§10 Q5).
+
+  The gates found one cross-document defect worth naming here because it reaches
+  outside this item: DOOM-0345 INV-7 carries a standing grep for the literal
+  `nq = g.profRasterFrame ? 7u : 10u;` in `r_vulkan.cpp`, and build step B2
+  rewrites that line to use named constants. The grep is updated in the same
+  change, or a shipped feature's invariant test reads as broken.
+  Prior art (2026-09-26, from the Vestige session): Vestige solved this
+  measurement problem. Warm up by TIME, not frames: at least 600 ms AND
+  16 frames, then report min/median/max. Vestige measured an RX 6600
+  settling only around frame 15, and 3 warm-up frames gave a 76% swing
+  between identical runs. Gate on the MINIMUM, not a high percentile.
+  Abort if an engine instance is already running. Comparator: Vestige
+  tools/perf_gate.py (design in
+  docs/phases/phase_10_perf_regression_gate_design.md; exit codes 0
+  pass, 1 regression, 2 inconclusive, 3 config error), fed by a CSV the
+  engine writes (engine/profiler/profile_log.cpp). Warm-up code:
+  tests/test_fog_benchmark.cpp near kBenchWarmupMillis. Paths under
+  /mnt/Games/Scripts/Linux/Vestige, MIT, same author.
+  2026-10-24, user decision: stays parked. DOOM Ants adopts the shared
+  frameledger analyser instead (DOOM-0502). Its one-second CSV cannot
+  give a 1% low, and its demo1 scene fails the IWAD version check
+  (DOOM-0503).
+  **Layman:** One command that runs the game through the same fixed situations every time and tells you what is costing the most, and whether a change made it slower.
+  Kind: implement.
+  Source: user-request-2026-09-12.
+  Lanes: renderer, tooling.
+
+- 📋 [DOOM-0594] **Give the rasterised view a temporal upscaler, as the traced view has.**
+  taau.comp runs only in the traced view (rb_rtdebug 6 with upscaler 1).
+  The raster path needs per-pixel motion vectors and a jittered
+  projection before it can feed the same TAAU contract.
+  **Layman:** Below 100% render scale the rasterised view is only stretched; this gives it the same sharpening the ray-traced view gets.
+  Kind: feature.
+  Source: user-request-2026-11-09.
+  Lanes: renderer.
+
+- 🚧 [DOOM-0595] **Make the traced view's upscaler sharper and steadier, and test other reconstruction filters.**
+  taau.comp phase 1: bilinear current sample, min/max colour clamp,
+  fixed 0.1 blend. Candidates: nearest, Catmull-Rom/Lanczos-style
+  reconstruction, variance clipping, confidence-weighted blend.
+  Measure flicker and frame cost against the current filter.
+  2026-11-10 research, anti-flicker candidates (user chose to file):
+  FSR 2's luma-instability term (ffx_fsr2_accumulate.h). It keeps a
+  short luma history, spots values that flip back and forth with the
+  jitter, and keeps un-rectified history there, gated by velocity.
+  Also: variance clipping in YCoCg with gamma about 1, clipping toward
+  the mean rather than clamping (Salvi GDC 2016, Karis 2014). Karis:
+  clamping a sub-pixel feature gives sawtooth flicker; lower the blend
+  when history is near the clamp. Risk: slight ghosting.
+  2026-11-10 source read (FSR 2 ffx_fsr2_upsample.h; FSR 3 accumulate):
+  FSR weights each frame by 1/12 (FSR 3: 1/16) of the Lanczos2 weight
+  with history capped at 1, about a 5-6% blend on a static pixel; ours
+  is up to 0.2 (taau.comp, 0.2*exp(-2.29 d^2)). Lowering it, raised
+  again with velocity, is the likeliest cheap flicker cut. tcap4
+  captures are frozen, so judge ghosting with tturn.sh. FSR 3 also
+  widens the clamp on luma and far depth; Unity HDRP's anti-flicker
+  gates the widening on temporal contrast (idea only: Unity Companion
+  License).
+  2026-11-10 blend cut DONE (taau.comp): still-pixel peak 1/12,
+  rising to 0.2 by 2 display px/frame of motion; proximity kernel
+  narrowed to exp(-4.58 d^2), floor 0.02 of the peak. Scale 50,
+  E1M1 close/far: flicker 0.176->0.113 / 0.068->0.038; edge agreement
+  with the scale-100 reference 0.894->0.887 / 0.747->0.734; PSNR
+  -0.3/-0.4 dB; frame cost flat; fast turn shows no ghosting. 1/16
+  flickered a little less but lost more edge. Without the narrower
+  kernel the lower peak softened edges 3 %. History fetch (bilinear
+  vs Catmull-Rom, static snap) made no difference. Still open: FSR
+  luma-instability term, YCoCg variance clip.
+  2026-11-10 YCoCg variance clip TRIED, REJECTED (not shipped). Scale 50,
+  E1M1 close/far vs the shipped RGB min/max clamp (flicker 0.114 /
+  0.038, edge agreement 0.888 / 0.748). Clip toward the box centre at
+  gamma 1: flicker 0.239 / 0.091, edges 0.692 / 0.689, TAAU +0.08 ms.
+  Gamma 2 and 3 barely better (0.202-0.207 close; edges 0.72). A plain
+  per-channel clamp in YCoCg at gamma 3: flicker 0.120 / 0.049, edges
+  0.888 / 0.739, so YCoCg alone gains nothing. Cause: clipping moves
+  all three channels toward the centre, so with noisy traced input it
+  pulls history to the neighbourhood mean every frame, which acts as a
+  high blend. Karis's sawtooth warning holds here. Still open: FSR
+  luma-instability term. Patches in the scratch noise kept/ folder.
+  2026-11-11 FSR luma-instability term DONE (taau.comp). History
+  alpha stores each frame's 3x3 mean luma (8-bit quantised). Where the
+  clamp moves history and the pixel is still, a luma that swung back
+  toward frame N-2 past N-1 keeps unclamped history. Two frames, not
+  FSR's four: N-1 from hist[prev], N-2 from hist[cur] at d before the
+  overwrite. Scale 50, E1M1 close/far vs the shipped build: flicker
+  0.114->0.105 / 0.038->0.037; edge agreement same (0.888 / 0.748);
+  TAAU +0.12 ms at 4270x2000 (+0.2 ms before the N-2 read was gated on
+  the clamp). Blind judge: preferred, no new artefacts, not visible at
+  normal play. User play-test the same day: far shimmer remains, on
+  specular highlights on floors and ceilings only.
+  **Layman:** The ray-traced picture is rebuilt from a half-size image; this makes that rebuild crisper and stops edges shimmering.
+  Kind: enhancement.
+  Source: user-request-2026-11-09.
+  Lanes: renderer.
+
+- 📋 [DOOM-0601] **Keep HD texture detail out of the traced view's TAAU: rebuild lighting, then multiply by albedo read at display res.**
+  UT_Ants' idea (2026-11-10). Accumulate radiance/albedo in TAAU,
+  then multiply by albedo fetched at display res with a display-res
+  footprint (a primary-visibility + albedo pass, cheap next to the
+  trace). Texture detail never enters the history or the clamp, so it
+  cannot shimmer, and close sharpness comes from the right mip rather
+  than a bias (DOOM-0598). The SVGF / DLSS-RR pattern. Large: a new
+  pass and a display-res G-buffer channel. Measure against
+  DOOM-0598's numbers.
+  **Layman:** Texture detail in the ray-traced view would come out pin-sharp and steady, because the upscaler would only smooth the lighting, never the textures.
+  Kind: enhancement.
+  Source: peer-review-2026-11-10 (DOOM-0598).
+  Lanes: renderer, shaders.
+
+- 🚫 [DOOM-0602] **Build sharper HD mips with a windowed (Kaiser or Lanczos) downsample instead of the box blit.**
+  Vestige's idea (2026-11-10). The HD mip chain comes from
+  vkCmdBlitImage LINEAR 2:1, a box filter, so each level is soft. A
+  windowed downsample makes every level sharper at the same LOD, so
+  far surfaces gain sharpness without the shimmer a negative bias
+  brings. Pairs with RCAS (DOOM-0599). Normal maps must stay
+  unnormalised, or keep the box filter for them.
+  Built, baked and looked at, then dropped: nobody could see it. An
+  eight-tap Kaiser filter keeps 95% of fine detail per level where the
+  2x2 mean keeps 83%, and leaves 1% false pattern against 29%; but the
+  HD art holds almost no detail that fine. Whole pictures at E1M1 and
+  E3M1 differ by 0.05 of 255 on average, and a 400% zoom on distant
+  walls shows no difference. The pack would grow by 0.7 MB. Normal and
+  height maps would have kept the mean.
+  **Layman:** Textures at a distance look crisper in every view, at no cost while playing.
+  Kind: enhancement.
+  Source: peer-review-2026-11-10 (DOOM-0598).
+  Lanes: renderer, shaders.
+
+- 🚧 [DOOM-0617] **Add ray-tracing quality settings: a preset row plus one row per costly part, each Low / Medium / High / Ultra.**
+  User 2026-11-15: "Perhaps we need quality settings in the settings menu
+  to manage quality of various aspects of this engine." Shape chosen by the
+  user the same day: one preset row (Low / Medium / High / Ultra, plus
+  Custom when a detail row is changed by hand) and a detail row per costly
+  part, each Low / Medium / High / Ultra. The existing Render Scale, Fog and
+  Bloom rows stay. The user also agreed (2026-11-15) that the default may
+  lose a little sharpness to reach 30 FPS, provided the loss sits behind
+  this setting, the top setting keeps today's look, and before-and-after
+  shots with FPS figures are shown first. Candidate rows, ranked in
+  docs/research/DOOM-0279-rt-frame-time-2026-11-15.md: lighting
+  resolution, denoiser, highlights, fog, bounces. Needs a spec
+  (menu, config and renderer). Serves DOOM-0279.
+  User 2026-11-15, later the same day, chose a new shape over the
+  preset-plus-quality-rows one: the rasterised view is the base; each
+  traced effect (shadows, reflections, bounce light, corner shading)
+  has its own switch; an effect switched off is faked cheaply
+  (DOOM-0618); a Full ray tracing choice keeps today's look; a preset
+  row and an automatic hardware test pick the switches the card can
+  hold at 30 FPS. The research's quality levers (lighting resolution,
+  denoiser) may still sit inside an effect. Next: the spec.
+  Spec: docs/specs/DOOM-0617-rt-effect-switches.md, accepted
+  2026-11-15 after one review-contract loop (the one-loop cap).
+  12 verified findings, 11 fixed (677e1c6). One design question
+  is left open in its section 10 and must be settled before B3:
+  what the traced shadow pass multiplies by (albedo, diffW and the
+  highlight inputs reach no target). Loop log:
+  docs/reviews/DOOM-0617-rt-effect-switches-loop-log.md.
+  2026-11-15: the user answered the spec's open questions (loop log
+  row amend-1): test target 30 FPS traced / 60 not, "for a start";
+  highlights stay unshadowed at first; the test measures with Ultra's
+  art where supported; switches for Shadows and Corner Shading now.
+  Next: B1.
+  2026-11-17: B1 built. Keys gfx_preset, rt_mode, rt_shadows, rt_ao,
+  rt_quality, gfx_gpu_id; Video menu rows Preset, Ray Tracing
+  (Off/Effects/Full), Traced Shadows, Traced Corner Shading, Trace
+  Quality (the last three shown only in Effects); rt_mode drives
+  rb_rtdebug in both 3D tiers in place of RB_ApplyTierRt's forcing; `~`
+  flips Off and the last mode. Decisions in gfx_settings.h, held by
+  tests/gfx_settings_test.cpp and config_bounds_test.cpp (INV-9).
+  INV-1/INV-2 against 1cdfa2d: Solid Off pixel-identical; Ultra Off with
+  -rtview 0 pixel-identical; Full within the same-build noise; Effects
+  identical to Off. Next: B2.
+  **Layman:** A quality menu like other PC games have: pick one preset, or tune each part, so the ray-traced view can trade a little sharpness for a steady 30 FPS.
+  Kind: feature.
+  Source: user-request-2026-11-15.
+  Lanes: renderer, menu.
+
+- 📋 [DOOM-0618] **List every ray-traced effect that has no faked twin in the rasterised view, and file each.**
+  User 2026-11-15: "For rasterised we also still need to fake the ray
+  traced effects as well." Order agreed the same day: right after the
+  ray-traced speed push (DOOM-0279), so the fakes copy the final set of
+  effects. The rule is CLAUDE.md's Render tiers table. DOOM-0238 (faked
+  fog and god rays) is one already filed.
+  **Layman:** The fast rasterised view should fake each ray-traced effect cheaply; this finds the ones it still lacks.
+  Kind: investigate.
+  Source: user-request-2026-11-15.
+  Lanes: renderer.
+
+- 📋 [DOOM-0625] **Export the loaded level as a glTF 2.0 binary scene for ExperiRays, written to scratch only.**
+  ExperiRays (/mnt/Games/Scripts/Linux/ExperiRays, docs/design.md close
+  call 5) reads engine scenes as glTF 2.0 binary plus the lab's own
+  `extras`, which get a spec there first. DOOM_Ants writes: the level
+  mesh as built for the BLAS (Ultra's real-geometry walls and models
+  included), material ids, the emitter list, and per-triangle subsector
+  and sector ids, so the lab can split vanilla walls from 3D geometry
+  (H9) and key caches by sector (H2). Output path given at run time;
+  never committed (game data). Blocked by the lab's extras spec.
+  2026-11-17: ExperiRays' EXRAY-0001 (glTF extras and camera path)
+  is accepted by all three engines, commit 2c2efbc in ExperiRays. This
+  item is no longer blocked on it. DOOM_Ants' review asked for, and
+  got: step planes 3/4 with a clamp sector, texture re-pegging (v_span,
+  uv_scale baked into TEXCOORD_0), triangle_class, sky occluders,
+  model lights as a list with reach 0 = no cut-off, xfov, art sets
+  "solid" and "ultra". Exporter output is proved by loading it through
+  the lab's reader.
+  **Layman:** A developer switch saves the current level's 3D shape and lights to a file the ray-tracing lab can load, so the lab can test ideas on real DOOM_Ants scenes.
+  Kind: feature.
+  Source: experirays-design-review-2026-11-17.
+  Lanes: renderer.
+
+- 📋 [DOOM-0709] **Try GTAO in place of the rasterised view's SSAO, at the same cost or less.**
+  The raster view already has SSAO (shaders/ssao.frag, half size, 16 samples),
+  which never darkens sprites or the sky. GTAO would replace it, not add a
+  pass: a half-size compute pass reading depth (normals rebuilt from depth,
+  as SSAO does), with an edge-aware blur since the raster view keeps no
+  frame history. Keep SSAO's rule that sprites, the weapon and the sky
+  neither block nor take occlusion. Risks: card-shaped shadows behind
+  billboard sprites, halos round pillars, corners darkened twice by the
+  light probes and Ultra's HD AO maps. The traced view takes DOOM-0105's
+  short AO rays instead. Keep it only if a same-scale capture comparison
+  looks better and 60 FPS holds. A one-channel depth input would help
+  both SSAO and GTAO.
+  Moved to planned 2026-12-10 (weekly considered review): nothing blocks
+  the experiment; its keep-or-drop test is already stated.
+  **Layman:** A more accurate way of darkening corners and creases, swapped in for the current one only if it looks better without slowing the game.
+  Kind: investigate.
+  Source: user-request-2026-11-29 (render-pipeline deck).
+
+- 📋 [DOOM-0754] **Record other programs' GPU load in each -frameledger run.**
+  frameledger FLED-0133 (its 4d6fce2) adds include/frameledger_gpu.h. Wire it in:
+  fled_gpu_start(own_root) after the level load and GI bake, behind a
+  device-idle wait; fled_gpu_tick each frame; fled_gpu_close after present,
+  never inside a timed frame; finish at run end. own_root is a pid the run
+  script exports ($$ before xwfb-run), so cage and Xwayland count as ours.
+  Writes gpu_busy_pct.peak and gpu_busiest_other.
+  2026-12-30: waits for a frameledger release. frameledger_gpu.h is on
+  its main branch only (02fd60f), not in v0.9.0, the newest release, and
+  vendored code here comes from stable releases. Design ready: a small
+  SDL thread started when the run opens calls tick and close every 100
+  ms, so no frame pays for them; the run script passes -frameledger-root
+  $$; the close needs more header room than RL_HEADER_SLACK (32).
+  **Layman:** Timing runs will note when another program was using the graphics card at the same time, so a slow result caused by someone else's work is not mistaken for a slowdown in the game.
+  Kind: implement.
+  Source: in-session-2026-12-17 (frameledger FLED-0133).
+  Lanes: tooling.
 
 - 🚫 [DOOM-0848] **Measure whether the sprite-light lists make the traced view flicker, and cure it if so.**
   ExperiRays put DOOM-0722's lists in its copy of our method
@@ -22733,24 +25499,6 @@ in CLAUDE.md describes.
   Kind: enhancement.
   Source: user-request-2026-06-29.
 
-- ✅ [DOOM-0114] **Some allowlisted glowing pickups (key skulls, armor bonus) don't visibly cast light.**
-  DOOM-0084/0112: sprite_glows() allowlists the key skulls (BSKU/RSKU/YSKU) and armor/health bonuses (BON1/BON2), and bottles now light correctly — but skulls and the armor bonus show no surrounding light. Likely causes to check: (a) their sprite texture's computed Le (ComputeMaterialEmissive area-weighted bright-texel mean) falls below the emitter-min gate, so they never enter the emitter list; (b) the billboard is so small its area term makes the contribution negligible even when direct-sampled; (c) armor genuinely lit but drowned by adjacent sky/skylight. Instrument per-sprite Le + emitter inclusion to disambiguate, then raise the gate/boost or floor the area for tiny pickups.
-  **Layman:** The blue bottles glow and light the room now, but the floating key-skulls and the green armor bonus still don't throw any light (the armor may also just be washed out by bright skylight near it). Find out why those particular pickups stay dark and fix them.
-  Kind: fix.
-  Source: user-request-2026-06-29.
-  User re-confirmed 2026-07-04: the ARMOUR pickup (armor bonus BON2 / green) and key skulls still cast no surrounding glow, while the health/bonus bottle now DOES cast light (resolved -> matches "bottles now light correctly"). Strong likelihood this is cause (a): the old AREA-AVERAGED emitter-min gate (kEmitterMinLum) drowned these small-bright-region sprites so they never entered the NEE emitter set. The DOOM-0082 fix (commit fc93658, peak-region gate in emissive_derive.h, NOT yet in the user's build) replaces exactly that area-average qualification with a near-fullbright peak-region gate -> a small bright armor/skull region should now qualify. NEXT: rebuild with fc93658 and re-test the armor bonus + key skulls in Ultra RT; if they now cast, DOOM-0114 cause (a) is resolved by DOOM-0082 and only tuning remains; if still dark, fall to cause (b) tiny-billboard area term (floor the area for small pickups) or (c) drowned by skylight. Green armor -> green glow expected (peak gate + VALUE/max-channel derivation is hue-correct).
-  Update 2026-07-04: DOOM-0157 (shipped, commit 01f0e6a) gave these same pickups (skull keys, armour bonus) a guaranteed faint self-emission Le via the allowFaint fallback in emissive_derive.h, and the user signed off that they now read fine in-game. That resolves the VISIBILITY half — the eyes now self-illuminate in a dark room. This item's original framing was specifically "don't visibly CAST light onto surroundings"; the faint Le is deliberately dim (self-glow, not room-pooling), so a pickup POOLING light on nearby walls is still not delivered and would need a stronger Le / dedicated NEE emitter weight for these lumps. Kept open (planned) for that room-cast half only; the user has not asked for it and may never — de-prioritised. See [[DOOM-0157]].
-  Aesthetic detail (user 2026-07-17, from RT DOOM 1+2 videos): once the bonus armour (BON2, green) casts light, its 'eyes' need a LOT more green glow than a subtle emit — the exaggerated RT-DOOM look. Track the intensity dial-up under DOOM-0193 (glow dial-up pass); this item still owns the root fix (why it casts no light at all today).
-  Parked 2026-10-08 (user's choice): the self-glow half is delivered by
-  DOOM-0157; the room-lighting half waits until the user asks for
-  pickups that light their surroundings.
-  User, 2026-12-11: un-parked; do the room-lighting half now (supersedes
-  the 2026-10-08 park).
-  Shipped 2026-12-11. Key skulls already pool light: E2M9's blue skull
-  lights its alcove in Solid's traced view (Le about 15 since the
-  DOOM-0082 peak gate). The armour bonus half shipped with DOOM-0323
-  (ae14be8).
-
 - 📋 [DOOM-0132] **Anisotropic texture filtering (with mipmaps) for grazing-angle surfaces, gated on a true-colour material path.**
   Goal: sharpen textures viewed at oblique/grazing angles (DOOM's long floors and corridor walls receding into the distance), where point-sampling without mipmaps currently shimmers/moires.
 
@@ -22769,24 +25517,6 @@ in CLAUDE.md describes.
   **Layman:** Floors and walls seen edge-on currently shimmer and smear; anisotropic filtering keeps them crisp into the distance — but it needs a true-colour texture path first and should stay tunable so DOOM's chunky-pixel look survives.
   Kind: enhancement.
   Source: user-request-2026-06-29.
-
-- ✅ [DOOM-0164] **World-lock the sky so distant mountains stop drifting when the player turns (low priority, later).**
-  Found 2026-07-03 (user testing, DOOM 1 E1M1 outdoor, Solid/Ultra). The sky panorama drifts relative to the world as the player yaws -- distant "mountains" slide instead of holding a fixed world bearing. Root cause: the sky is a SCREEN-space lookup keyed on view yaw (mesh.frag / pathtrace.comp skyPanorama map screen-x -> ray-yaw offset via atan, panned by pc.yaw), so it is pinned to the camera, not to world directions. Classic DOOM has the same 1:1 yaw-locked sky (it never truly world-locks either), but with the DOOM-0141/0162 world-space sky dome now carrying the panorama the mismatch is more noticeable: the dome geometry is world-locked while the texture painted on it pans with yaw, so the sky appears to slide across the fixed dome. Fix direction (bigger change, deferred by user 2026-07-03): map the sky by WORLD azimuth/elevation of the view ray (or the dome surface direction) instead of screen x/yaw, so a given sky texel always sits over the same world compass bearing -- mountains then hold still as you turn. Decide raster (mesh.frag) + RT (pathtrace.comp) together so both tiers match. LOW PRIORITY: user is fine with the current behaviour; investigate later.
-  2026-11-02, user: the mountains move as if the FOV were exceptionally
-  high. The older diagnosis above is wrong: yaw - atan(ndcX) IS the
-  world bearing, so the sky never drifted sideways. The fault was
-  vertical. Rows were fixed to screen y while perspective stretches the
-  sky sideways towards the frame's edges, so mountains widened and
-  squashed as they crossed the screen. Fixed in mesh.frag and
-  pathtrace.comp with row = 100 + (uv.y - 0.5) * 200 / sqrt(1 + ndcX^2),
-  a true cylinder; screen centre unchanged, Classic untouched. E3M1 192
-  -1400 65, Ultra traced, rt_fog 0: mean change 4.51, mountains rise
-  towards the edges, centre holds. Ship = the user's look in play; a
-  still cannot show motion.
-  User 2026-11-02: looked in play, the sky is right.
-  **Layman:** When you turn left or right outdoors, the far mountains slide a little instead of sitting still like real scenery; pin the sky to fixed compass directions so it stays put. Minor -- parked for later.
-  Kind: fix.
-  Source: user-testing-2026-07-03.
 
 - 📋 [DOOM-0172] **Solid-tier art upscaling — smooth/enhance the low-res paletted textures & sprites like a PS1/2 emulator.**
   User ask: game art (wall/flat textures, pickups, enemy sprites) is still very low-res even as the render resolution rises; can we upscale it like PS1/2 emulators do, for the Solid renderer ONLY (Ultra gets its own hand-authored HD art). Two complementary routes, cheapest first:
@@ -22993,18 +25723,6 @@ in CLAUDE.md describes.
   **Layman:** Give the non-ray-traced "Original" view (Solid and Ultra with ray tracing off) the same shafts-of-light-and-fog look as the ray-traced view, faked with cheap screen tricks since the rasteriser can't trace light through air.
   Kind: feature.
   Source: user-request-2026-07-23.
-
-- ✅ [DOOM-0251] **pt_common.glsl carries forward-staged fog helpers that are dead until DOOM-0011 L2-L4.**
-  fogPhaseHG() is defined but never called, and kFogAnisotropy, kFogPoolHeight, kSunDir, kGooTint, kHellTint and kTorchShaftStrength have zero references (pt_common.glsl:41-46,52-56). Verified by grep across shaders/. The comments tag them L2/L3/L4, so this is deliberate staging rather than an oversight — left in place. Fold each into the layer that uses it as DOOM-0011 lands, or drop them if the design moves on.
-  2026-12-24: all but one of these are used now. kGooTint is the one
-  left; remove it once the shader tidy on DOOM-0735 and 0736 is merged.
-  2026-12-24: every name but kGooTint is used now. That one stays on
-  purpose: its comment in pt_common.glsl and the DOOM-0310 spec keep it
-  for tinting goo air per march sample. Release note (2026-12-24): no
-  CHANGELOG entry; nothing a player sees.
-  **Layman:** Some shader code was written early for a feature that isn't built yet, so it currently does nothing.
-  Kind: chore.
-  Source: debt-sweep-2026-07-26.
 
 - 📋 [DOOM-0278] **Motion blur for the 3-D views - camera-velocity first, per-object only once monsters are models.**
   User asked (2026-07-27) for "perhaps some per object motion blur" as
@@ -23558,222 +26276,6 @@ in CLAUDE.md describes.
   non-metal surface. kPuddleGlow lives in shaders/formulas/liquid.glsl
   and both views read it.
 
-- ✅ [DOOM-0321] **Volumetric fog blows out to pure white across long open sight lines, losing its tint entirely.**
-  User play-test 2026-08-04, Ultra + ray tracing on, render_scale 50,
-  rt_fog Med, on an open hell landscape: "Something is definitely causing
-  the white blown out colour." Their captures show the lower half of the
-  frame going to near-pure white below a hard horizontal boundary, with the
-  red sky and mountains above rendering correctly.
-
-  THE DIAGNOSIS TO TEST FIRST, because it reconciles two observations that
-  look contradictory and would otherwise send the next session hunting a
-  tint bug that does not exist. Measured earlier the same day on the E3M1
-  SURFACE, mean RGB of the fogged frame: sky (153,80,80) R/G 1.93, horizon
-  (137,78,67) R/G 1.75, ground (86,37,25) R/G 2.32 -- clearly red-tinted --
-  and E3M6 gave R/G 1.99-2.91. So kHellTint IS reaching marchFog. Yet the
-  user's open-expanse captures are white. Both are true, and the reconciling
-  mechanism is SATURATION KILLING THE HUE.
-
-  In-scatter accumulates along the ray. Per unit of path the hell fog's
-  colour is kFogColor * kHellTint = (0.495, 0.196, 0.168) -- red-dominant.
-  But accumulate that over a long enough path and the channels clip in
-  order: red saturates first, then green, then blue, and once all three are
-  pinned the result is WHITE regardless of how strongly it was tinted. A
-  tint only survives while the brightest channel is below the ceiling. Short
-  paths (a walled courtyard, the E3M1 blood room) stay red; a sight line
-  across open ground runs far enough to saturate. That predicts exactly the
-  observed pattern -- red near geometry, white across the open -- and the
-  hard horizontal boundary is where the ground plane starts offering
-  unbounded path length.
-
-  How to test it, cheaply and without guessing: capture the same open view
-  at rt_fog 1 / 2 / 3. If this is saturation, the white REGION grows with
-  strength while its colour stays pinned at white, and at rt_fog 1 the same
-  pixels should read red rather than pale. If instead the colour is wrong at
-  every strength, the cause is elsewhere and this diagnosis is dropped.
-
-  RELATED BUT NOT THE SAME as the user's other two fog notes from the same
-  session ("it shouldn't be so bright under a red sky", "the fog should be a
-  lot thicker"), which are dials on DOOM-0011. This one is a defect: no dial
-  setting should produce a white sheet over the floor. Note the two pull in
-  OPPOSITE directions -- raising density to make the fog thicker makes this
-  saturation worse -- so this must be fixed BEFORE the density is re-tuned,
-  or the tuning will be done against a broken ceiling.
-
-  Candidate fixes, none chosen: clamp the accumulated in-scatter below the
-  saturation point; apply the tint AFTER accumulation so hue survives
-  clipping; or bound the effective path length the way kFogSkyDist already
-  bounds the sky term's.
-  **Layman:** Looking across a big open hell area, the mist goes blank white instead of staying red — and it hides the whole floor.
-  Kind: fix.
-  Lanes: shaders, fog.
-  Source: user-play-test-2026-08-04.
-  Progress (2026-08-04): REPRODUCED HEADLESSLY, so this no longer depends
-  on the user's screenshots. Fixture `-warp 3 1 -warpto 192 -1400 90` on
-  E3M1's opening courtyard, Ultra + rt_view 6 + rt_fog 2: everything below
-  the horizon goes to near-white and the ASHWALL perimeter, the building
-  and the trees all disappear into it, exactly as captured. The same
-  fixture at rt_fog 0 renders the scene normally, so the blow-out is the
-  fog term and nothing else.
-  Note when re-measuring: fog exists ONLY in the RT view. Solid raster
-  (renderer 2, rt_view 0) is byte-identical at rt_fog 0 and rt_fog 2 --
-  verified, two captures compared -- so never A/B the fog dials in Solid
-  and conclude anything.
-  The white also swallows the DOOM-0322 vantage, which is why that defect
-  had to be diagnosed with fog off.
-  Progress (2026-08-31): the saturation diagnosis is CONFIRMED by the
-  dial sweep this bullet asked for, and one half of its prediction is
-  falsified. Ultra + rt_view 6, render_scale 100, E3M1 `-warpto 192 -980
-  90`, horizon band (the longest sight line in frame), mean RGB:
-    fog 0: 86.8 / 37.0 / 19.3   R/G 2.35
-    fog 1: 230.2 / 149.1 / 113.2  R/G 1.54
-    fog 2: 244.8 / 169.9 / 138.0  R/G 1.44
-    fog 3: 248.5 / 181.5 / 153.8  R/G 1.37
-  Red pins while green and blue keep climbing -- red rises +143.4, then
-  +14.6, then +3.7, which is ceiling compression -- so the hue marches
-  monotonically toward grey exactly as predicted.
-  FALSIFIED: "at rt_fog 1 the same pixels should read red rather than
-  pale". They do not. rt_fog 1, the SHIPPED DEFAULT, has already lost
-  more than half the tint at this vantage (2.35 -> 1.54). So there is no
-  dial setting at which this vantage looks right, and the fix cannot be
-  to ship a lower default.
-  The mechanism is confined to open sight lines, which supports rather
-  than weakens the diagnosis: in a genuinely enclosed part of the same
-  level (sector 5, `-warpto -400 866 0`, left-hand wall region) the light
-  the fog ADDS is 40.1 / 12.7 / 11.4, R/G 3.16 -- strongly red, nowhere
-  near the ceiling. The tint is correct wherever the path is short.
-  Evidence: dev-shots/DOOM-0011-look/ (hell-fog0..3, hellroom-fog0..2).
-  CONSEQUENCE FOR DOOM-0011: this bullet's warning holds and now has
-  numbers behind it. The L4 look call on the hell tint (spec Q7/Q20)
-  cannot be taken on an open vantage until this is fixed, because the
-  user would be judging a hue the ceiling has already destroyed.
-  Progress (2026-08-31, cont.): the defect is WIDER than this bullet's
-  headline. It is not confined to hell and the tint loss is a symptom
-  rather than the disease. Same build and settings, E1M1's open-sky
-  courtyard `-warpto 1400 -3300 0` -- a level with no hell haze and no
-  kHellTint anywhere in the frame -- rt_fog 0 vs 2, mean RGB:
-    far ground band   44.5 / 34.8 / 22.2  ->  211.7 / 219.7 / 211.0
-    mid wall band     58.4 / 40.4 / 12.7  ->  223.3 / 239.5 / 220.4
-  Unfogged the two bands are plainly different surfaces; fogged they are
-  within ~12 levels of each other and both near-white. The scene has been
-  replaced by fog, not veiled by it.
-  So the mechanism to fix is the UNBOUNDED in-scatter on a long sight
-  line. Hell only makes it legible, because there a saturating red is the
-  thing that visibly turns grey. Any fix keyed on kHellTint or on the hell
-  profile would leave E1M1 exactly as it is.
-  Suggests the third of this bullet's candidate fixes -- bound the
-  effective path length, the way kFogSkyDist already bounds the sky term
-  -- since that is the only one of the three that acts on an untinted
-  level too. Not chosen here; recorded so the choice is made with this
-  case in view.
-  Evidence: dev-shots/DOOM-0011-look/ (goosky-fog0, goosky-fog2).
-  User decision 2026-09-25: once this is fixed, tint the sky's
-  closed-form fog with mediumTint (DOOM-0011 Q32; DOOM-0407's first
-  finding is the same seam).
-  Measured 2026-10-30 at E1M4, demo e1m4sk3s2: with rt_fog 1 a white
-  bank covers the far half at rt_brightness 11, 12 and 13, in both Solid
-  and Ultra traced. Mean pixel about 120 against 46 with rt_fog 0, so it
-  is the fog and not the brightness. The trailer films outdoor scenes
-  with rt_fog 0.
-  2026-12-24: it also happens in a closed-in lava yard, not only on long
-  sight lines. E4M3 at -warpto 190 786 190, Ultra traced, render scale
-  100: at fog Medium and Low the walls wash out and a cacodemon ahead is
-  nearly invisible; with fog off it is plain to see. A build from before
-  DOOM-0836 looks the same. The lava itself is pale and flat even with
-  fog off.
-  User, 2026-12-25: the fog in the hell levels should be reddish. So the
-  fix must keep the red at every dial setting, on open views too.
-  2026-12-25, shipped (1819900). The cause was not the long sight line:
-  with the glowing-surface light removed, all three test views cleared.
-  Each glowing floor was baked as one point lamp whose strength grew with
-  its area; on E3M1 one floor triangle came out about 170 times the map's
-  median light. The light is now spread over its own size, lava lost a
-  gain meant for nukage, and the sky's fog takes the hell tint. DOOM-0850
-  was the other half on E3M1. E1M1's courtyard fog is still a pale grey
-  at Medium: that is the sky's own fog, a brightness choice
-  (kSkyShaftStrength), not this defect.
-
-- ✅ [DOOM-0323] **The armour bonus's pulsing green eyes derive Le=0, so DOOM-0157's faint path never fires for the one sprite it was written for.**
-  User 2026-08-04, having identified the pickup as SPR_BON2 from a
-  photograph: "it's green eyes keep fading in and out, so I am hoping that
-  when it fades in, that it lights up the surrounding area."
-
-  THE PULSE IS REAL AND IS IN THE ARTWORK. info.c walks S_BON2 through
-  frames 0,1,2,3,2,1 at 6 tics each -- a ping-pong over four lumps, 36 tics
-  (~1.03 s) per cycle. Measured max-channel peak of each lump against
-  PLAYPAL, decoded to linear the same way emissive_derive.h does:
-  BON2A0 0.227   BON2B0 0.227   BON2C0 0.292   BON2D0 0.429
-  An 89% swing dimmest to brightest. The user's description is exactly right.
-
-  THE DEFECT. emissive_derive.h's kBrightLum is 0.5, and the bright-texel
-  sum only accumulates texels with value() > kBrightLum. EVERY armour-bonus
-  frame peaks below 0.5, so sr+sg+sb == 0 on all four. derive_material_le's
-  allowFaint escape hatch is guarded by `!allowFaint || (sr+sg+sb) <= 0.0`,
-  so it cannot fire when the sum is zero -- and the header comment at
-  emissive_derive.h:79-81 names "the armour bonus's gleam" as the very case
-  allowFaint exists for. DOOM-0157 wired the sprite up (SPR_BON2 is in
-  sprite_glows(), r_mesh.c:1768, and reaches the derive via
-  RB_SpriteLumpGlows) but the threshold below it makes the whole path dead
-  for this sprite. Verified by reimplementing the engine's own formula over
-  the WAD lumps: all four frames yield Le exactly {0,0,0}.
-  Contrast SPR_CEYE (the Evil Eye), which clears the strict PEAK gate on its
-  own with Le=(0.714,0.192,0.094) -- which is why that one glows and this one
-  does not, and why the two were easy to confuse.
-
-  FIX SHAPE, and the measured numbers that pick it. Lower the bright
-  threshold FOR allowFaint TILES ONLY. It must not move globally: kBrightLum
-  = 0.5 is what stops a uniformly tinted wall averaging up and flooding a
-  room with colour (emissive_derive.h:34-35), which is the exact failure the
-  peak gate was introduced to end.
-  Modelled Le.g per frame A..D at candidate thresholds:
-  thr 0.40 -> 0.000 0.000 0.000 0.143   only frame D lights: a BLINK
-  thr 0.25 -> 0.000 0.000 0.097 0.337   frames C and D: a genuine RAMP
-  0.25 is the one that delivers what the user asked for, because the
-  animation then reads 0, 0, 0.097, 0.337, 0.097, 0 across the cycle -- up
-  and back down -- rather than a single-frame flash. Colour comes out
-  correctly green-dominant, (0.066, 0.337, 0.046).
-
-  WHY THE PULSE NEEDS NO NEW MECHANISM. Le is derived per ATLAS LUMP
-  (ComputeMaterialEmissive, r_vulkan.cpp:5291) and each animation frame is
-  its own lump, so once the frames derive non-zero the modulation is
-  automatic. ⚠ COROLLARY, and it rules out the obvious shortcut: do NOT fix
-  this the way ForceLiquidEmissive fixes nukage, by overwriting Le with a
-  name-keyed CONSTANT. A constant is identical across the four lumps and
-  would flatten the pulse to a steady glow -- the one property the user
-  actually asked for. Scale or re-derive; never replace.
-
-  MAGNITUDE IS A SEPARATE QUESTION AND IT IS DOOM-0316'S. Le.g 0.337 makes
-  the eyes self-illuminate; whether it also throws light far enough to read
-  on the floor and in the fog is the same one-constant-cannot-serve-both
-  split DOOM-0316 measured for liquids. So this bullet's THRESHOLD half is
-  independent and shippable on its own; its CAST-LIGHT half inherits
-  DOOM-0316. Splitting it that way avoids blocking a verified one-line-class
-  defect behind a spec that has not been started.
-  Ordering note: this shares DOOM-0319's shape (a green prop that is green
-  without being bright), so whoever builds the barrel forced-Le should check
-  whether one threshold change serves both before adding a second mechanism.
-  Parked 2026-10-08 with DOOM-0114 (user's choice): reopen together when
-  room-lighting pickups are wanted.
-  2026-10-26, a reference from the user (a pasted image, no file path):
-  a ray-traced DOOM 64 video frame of three armour bonuses, which the
-  user calls "skulls". The helmets themselves stay dark. Their eyes
-  and visor glow a saturated green, and each casts a small green pool
-  of light on the floor around it. That is the target for this item.
-  User, 2026-12-11: un-parked; do the room-lighting half now (supersedes
-  the 2026-10-08 park).
-  Shipped 2026-12-11 (ae14be8). A glowing sprite with no texel over
-  kBrightLum is read again at kDimLightBrightLum
-  (emis::derive_glow_sprite_le). Measured per frame: BON2A/B stay 0,
-  C 0.10 and D 0.34 green, so the eyes pulse and light. E1M1 at
-  -warpto 3500 -3200 0, Solid traced: a green pool under each bonus
-  (scratch d0323 sheets). Raster: the pickup pool at full strength,
-  as every pickup has since DOOM-0482. Ultra's model already cast.
-  Only other frame changed in either IWAD: PSTRA0, faint red.
-  **Layman:** The little armour helmets have green eyes that pulse brighter and dimmer, but they never light up the room around them — the code meant to make them glow can't actually trigger on them.
-  Kind: fix.
-  Source: user-request-2026-08-04.
-  Lanes: renderer, shaders.
-
 - 📋 [DOOM-0330] **A distant toxic pool ignores the fog, and never tints the air above it.**
   User feedback taking the DOOM-0011 look call (2026-08-05), given
   alongside sign-off on the fog DENSITY: "the green pool now seems to
@@ -24156,618 +26658,6 @@ in CLAUDE.md describes.
   Le through NEE and the GI bake, exactly as this bullet's conclusion says.
   So the remaining work really is only the AIR term, per half 2.
 
-- ✅ [DOOM-0331] **Bloom on the HDR views, so emissive things read as bright rather than merely light-coloured.**
-  Found reviewing GZDoom at the user's request. GZDoom ships
-  bloomextract.fp / bloomcombine.fp / blur.fp as post-process passes;
-  DOOM_Ants ships NONE of that -- grepped, and there is no bloom, no
-  auto-exposure, no FXAA and no depth-of-field anywhere in the shaders,
-  r_vulkan.cpp or the roadmap (DOOM-0278 motion blur is the only
-  post-process item filed).
-
-  Why this one first, of everything upstream has that we do not: we
-  already did the expensive half. DOOM-0011/L2a put HDR float render
-  targets and a PBR-Neutral tonemap in place, and DOOM-0084/0302/0183 fill
-  the scene with genuine emitters -- lamps, muzzle flashes, glowing
-  nukage, lava. Bloom is the pass that turns "this texel is 4.0 linear"
-  into something the eye reads as a light source. Without it every
-  emitter is capped by the tonemap at roughly paper-white and no brighter,
-  which is exactly why a lamp and a white wall can end up looking alike.
-
-  Applies to Solid and Ultra, both views (INV: nothing on Classic). Belongs
-  after the tonemap, before the HUD.
-
-  Cheapest-wins shape, matching GZDoom's: bright-pass extract at half or
-  quarter res, a separable blur pyramid, one additive combine. Costs one
-  small dial (threshold + intensity) and should sit under the Render
-  Effects submenu (DOOM-0205) like every other toggle.
-
-  Measure against the 60 fps floor before shipping; a quarter-res
-  three-level pyramid is normally well under a millisecond, but Solid's
-  smoothness is a protected property (CLAUDE.md).
-  **Layman:** Make lamps, fireballs and glowing goo bleed a little light into the air around them, the way bright things do in a photo — the single cheapest thing that makes the lighting read as "real".
-  Kind: feature.
-  Source: upstream-review-2026-08-05 (gzdoom wadsrc/static/shaders/pp).
-  Progress (2026-08-07): spec written and through the rule-14 gate —
-  `docs/specs/DOOM-0331-bloom.md`, **converged by cap at 3 cold-eyes loops**
-  (2 lanes each, 94 findings, 0 dismissed, 84 fixed). NOT yet implemented;
-  no engine code touched. Status: spec draft, awaiting the §10 Q3 answer
-  before L5 can be written.
-
-  Three findings the review caught that would each have shipped a defect:
-
-  1. The bright pass thresholded Rec.709 **luminance** while every
-  threshold and preset was written in linear **magnitude**. Those agree
-  only for greys, so a red fireball or pure-red lava at 4x white
-  (luminance 0.850) would have extracted ZERO, a blue emitter 0.289,
-  while a white wall at 1.0 sat right on the blooming threshold — this
-  bullet's own complaint with the causality reversed. Now thresholds the
-  max channel, which is what `pbrNeutralToneMapping` keys its own
-  compression on.
-  2. `toneEncode()` in `svgf_composite.comp` *contains* the exposure and is
-  local to that shader, so the plan to "move the tone-map out" would have
-  double-exposed the frame and broken the fogged sky (`rt_fog` defaults
-  on, and that branch calls `toneEncode` too).
-  3. The profiler widening needs **ten** sites, not the two first written —
-  including `uint64_t ts[8]`, a stack array `vkGetQueryPoolResults` would
-  have overflowed, and both `printf` sites, whose omission MISLABELS the
-  performance table rather than breaking it.
-
-  **One open question blocks the build**, not just the look: §10 Q3 — the
-  RT threshold is applied post-exposure, so what counts as a light source
-  moves with the player's Brightness slider, while the raster path applies
-  no exposure at all. The answer decides the line L5 writes.
-
-  **Size caveat for whoever implements this.** The spec is 1512 lines and
-  did not converge inside 3 loops; loops 2 and 3 each found new structural
-  draft defects, and 5 of loop 2's 10 CRIT+HIGH were collateral from loop
-  1's own fixes. Recommend splitting it along the raster / RT seam (the
-  raster chain + the dial in one part, the RT tone-map split in the other)
-  before implementing, per global rule 14's split-rather-than-loop guidance.
-  A 10-item editorial tail is filed in the spec's own loop log — fold it in,
-  do not re-review to rediscover it.
-  Progress (2026-08-12): **split, and the blocking question answered.** Three
-  notes above are now superseded and are left as a record: the 1512-line size
-  caveat, the "one open question blocks the build" paragraph, and the 10-item
-  editorial tail.
-
-  1. **Split along the raster/RT seam**, per global rule 14's
-  split-rather-than-loop guidance. This bullet keeps the shared core (the
-  bright pass, the blur, the preset table, the menu dial) and the RASTER
-  chain; the ray-traced chain is now **DOOM-0345**, which is blocked by this
-  one. Spec is still `docs/specs/DOOM-0331-bloom.md` — path and id kept so
-  inbound citations stay valid — narrowed 1496 -> 1194 lines, with DOOM-0345
-  at 944. Invariants renumbered from 1 in each part; the umbrella's numbering
-  is dead and the map from old to new is DOOM-0331 §2.
-
-  2. **§10 Q3 answered by the user (2026-08-12), recorded as §3 decision 5:**
-  what counts as a light source does NOT move with the Brightness slider. The
-  threshold is defined in scene radiance units on both chains. This unblocks
-  the RT build step that was waiting on it.
-
-  It also SIMPLIFIED the RT design rather than complicating it. The old plan
-  had to carve the exposure out of `toneEncode()` and share an exposure-free
-  half; with the exposure applied one pass later instead, the whole function
-  lifts out intact as a shared `toneExposeEncode(L, ev)` and both extracts
-  become identical apart from their source. One rule the umbrella wrote is
-  inverted by this and is flagged where it lives: `rt_tonemap` DOES carry an
-  EV now (DOOM-0345 §5).
-
-  3. **The 10-item editorial tail is folded in**, not re-reviewed. One of the
-  ten was a factual disagreement and is settled: only mode 4 tone-maps inside
-  `pathtrace.comp` (verified — its two `toneEncode` call sites both sit in the
-  `mode == 4u` branch), so the umbrella's "modes 1-4" was wrong and its §9
-  "mode 4" was right.
-
-  Neither part inherits the umbrella's review history — those three loops ran
-  against a document that no longer exists, so each part runs the gate from
-  loop 1 on its own bytes. Both carry a `0-split` provenance row saying no
-  reviewer was dispatched. NOT yet gated, NOT implemented; no engine code
-  touched.
-  Gate (2026-08-12): **3 cold-eyes loops, 2 lanes each, 29 verified
-  findings, 0 dismissed, all 29 fixed, no deferred tail. NOT converged —
-  loop 3 was not empty.** Spec is 1368 lines (it grew 1194 -> 1368 during
-  review, which is the documented over-size signal).
-
-  Two loop-3 findings would each have shipped a broken feature:
-
-  1. **The gate was wrong.** The spec said `rb_rtdebug == 0`; the correct
-  condition is `!rtActive`, which is strictly wider — the raster chain
-  also draws on any machine without working ray tracing, where
-  `rb_rtdebug` sits at its persisted default of 6. Bloom would have been
-  silently absent on every non-RT machine at default config, with INV-2
-  passing because everything was off.
-
-  2. **The floor rested on a false premise.** "Paletted art tops out at
-  1.0 in the AMBIENT term" is not true: `mesh.frag` ADDS
-  `GI_BOUNCE_STRENGTH * albedo * giIrradiance(...)` on top of
-  `albedo * sect`, unclamped. Ordinary art in a bounce-lit room can
-  exceed 1.0 and bloom — the "pale walls glow" complaint this bullet
-  opens with. The floor is now a MEASURED gate (§10 Q5 at L3) and the
-  preset values are provisional until it is taken.
-
-  Earlier loops caught the profiler widening being under-counted twice
-  (3 sites where 6 are needed), a barrier instruction that was work for
-  nothing, and several invariant tests that would have failed a correct
-  build or passed a broken one.
-
-  **Not converging is the honest status.** The findings' character did
-  shift each loop — design-level falsehoods, then implementation detail,
-  then verification depth — but loop 3 still produced two build-changing
-  items. Options are recorded in the session summary: implement L1-L2 now
-  (the settled half), split again, or run more loops past the cap.
-  Progress (2026-08-12): **L1 SHIPPED (e66df36, pushed).** The dial, doing
-  nothing yet — `rb_bloom` + `rt_bloom` config key + `kBloomPresets[4]` +
-  the `vid_bloom` menu row / `bloomNames` / `M_ChangeBloom` + the
-  `-shotverify` pin. No render change; nothing reads the preset table
-  until L2.
-
-  Verified, not asserted: `make` clean, `make test` green (9 binaries),
-  headless boot smoke exit 0, and the pre-push hook's container CI mirror
-  green on BOTH jobs. INV-1's two greps pass (exactly m_misc.c / m_menu.c /
-  r_vulkan.cpp; RendererMenu carries no bloom row), INV-7's pin grep
-  returns 1, VideoMenu is 21 rows with 21 matching labels, a temp-config
-  round-trip loads `rt_bloom 3` and writes back 3, and a hand-edited
-  `rt_bloom 9` boots and shuts down clean with the row reading "Off".
-
-  **DECIDED BY THE USER 2026-08-12 — do not reopen.** The gate ran its
-  three loops and did NOT converge (loop 3 was not empty on either spec).
-  Faced with implement-now / split-again / loop-past-the-cap, the user
-  chose **implement now**. The reasoning: the findings' character shifted
-  each loop — design-level falsehoods, then implementation detail, then
-  verification depth — so the remaining risk is the kind a compiler and
-  the first A/B capture catch in minutes, not the kind a reader catches.
-  A future session should NOT re-propose splitting these specs or running
-  further review loops on them as a precondition for building.
-
-  **Next: L2** (the extract) — `bloomImage[0..2]` with the park,
-  `bloom_extract_raster.comp`, `formulas/scene_recombine.glsl`, and
-  `composite.frag` refactored onto the include with the combine still
-  absent. Still no visible change; L2's gate is that the frame is
-  unchanged.
-
-  Owed and NOT done: three spec clauses were amended from contact with the
-  build (logged as the `3-impl` loop-log row), and rule 14 wants a re-gate
-  on them. Also §10 Q5 — the AMBIENT ceiling measurement — gates L3, and
-  the preset values stay provisional until it is taken.
-  Progress (2026-08-12): L2 SHIPPED (0e5a486) — the extract, writing a
-  target nothing reads yet. bloomImage[0..2] (all three parked
-  SHADER_READ_ONLY_OPTIMAL so every per-frame barrier names one old
-  layout), formulas/scene_recombine.glsl carrying the WHOLE raster
-  recombination, composite.frag moved onto it, bloom_extract_raster.comp,
-  its pipeline/set/barriers/dispatch, and CurrentBloomPreset() clamping
-  rb_bloom at its first engine-side reader. Verified: make + make test
-  green, Classic bootsmoke exit 0, -rtverify PASS, zero validation output
-  with the dispatch confirmed running.
-
-  L2's A/B gate did NOT come back in the shape 7 predicts, and the
-  clause is the thing at fault rather than the build. Solid, E1M1
-  -warpto 3274 -3353 200, three captures: SIGNAL (post vs pre) mean 0.00
-  / max 13.7 / 0.0% of pixels > 2, NOISE (same build vs its own control)
-  mean 0.11 / max 102.7 / 0.3%, EFFECT 0 px. The control moves MORE than
-  the change, so 7's "max <= 1.0" cannot discriminate here: -freeze holds
-  mobj thinkers only (sector-light and animated-texture thinkers keep
-  running) and -devshot counts presents, not tics. A second spot behaves
-  the same. What carries the step instead is deterministic: composite.frag's
-  id-normalised SPIR-V function body is instruction-for-instruction
-  identical across the refactor, 109 lines each way, bar the six mandated
-  ImplicitLod -> ExplicitLod Lod 0 swaps and one hoisted aoEnable load.
-  INV-2's baseline stays the pre-L2 commit. Recorded in the spec's 7;
-  whether that clause's threshold changes is an open user decision, and
-  it would need rule 14's re-gate.
-  Progress (2026-08-13): L3 done -- bloom_blur.comp dispatched twice
-  (dir (2,0) then (0,1)), the composite's fourth binding, and the
-  additive combine in composite.frag. A lamp now blooms in Solid.
-  §10 Q5 measured and answered: the AMBIENT/recombined ceiling over
-  non-emissive E1M1 art is ~1.35, not the 1.0 §4.2 assumed -- but no
-  preset retune followed, because Q5 was framed against a hard
-  threshold and the quadratic soft knee absorbs the difference. At the
-  shipped presets the residual over plain wall (0.44/255 mean, 0.4 % of
-  pixels) is indistinguishable from the same-build noise floor
-  (0.41/255, 0.4 %). INV-4 is measured rather than asserted from here.
-  INV-2 proved deterministically instead of photographically:
-  composite.frag's SPIR-V is purely additive across the change (172 ->
-  190 id-normalised lines, every pre-existing instruction unchanged and
-  in order), so bloom 0 is byte-identical by construction. Next: L4 --
-  the six profiler sites, then the §6 measurement and the user look
-  call.
-  Progress (2026-08-13): L4 profiler slot DONE + pushed (14182d2). Bloom is
-  timed at raster slot 4 in frame order; composite moved 4->5, HUD 5->6, nq
-  6u->7u on the raster arm, and the [raster_profile] print carries six
-  buckets. Five sites, not the spec's six -- sites 1 and 6 collapse into one
-  unconditional `if (rprof)` write after the bloom block, which also closes a
-  hole in the spec's own `!bloomActive` dummy (it misses frames where the dial
-  is on but the chain is skipped for no camera/atlas, losing the whole print
-  to VK_NOT_READY). INV-6's three greps pass; build + 9 test binaries green;
-  zero Vulkan validation output.
-  Measured (RX 6600, Solid renderer 2, 50% scale, E1M1 -warpto 1056 -3616 270,
-  8 steady-state prints per arm): bloom 2 = 160.1 fps / present-total 5.75 ms /
-  bloom bucket 0.43 ms; bloom 0 = 161.1 fps / 5.71 ms / 0.01 ms. The 60 fps
-  floor is cleared 2.7x and the two arms are indistinguishable in fps.
-  OPEN: INV-5's "<= 5% of present-total" reads 7.5% against the bloom bucket
-  (what §6 calls the numerator), 4.7% against the arms' GPU delta, and 0%
-  against frame time -- the bucket over-reads because its BOTTOM_OF_PIPE
-  segment absorbs drain that `composite` and `scene` carried before. Which
-  numerator §6 means is undecided and goes to the pending re-gate.
-  STILL OWED before the bullet flips: the human look call on hardware (§10
-  Q1/Q2 -- halo size/strength, flashlight on a white wall; Claude cannot inject
-  menu keystrokes under Wayland), the -shotcompare golden re-bless (§12, already
-  owed for rt_fog), then CHANGELOG.
-  Progress (2026-08-13): **the owed look call must be made on the
-  RASTERISED view, and the first attempt was not.** The user play-tested
-  E1M1 for the halo, saw no bloom at all, and reported it as missing.
-  Nothing was wrong: they were on Ultra with ray tracing on, and the
-  bloom chain is gated `!rtActive` (§4.4) -- the ray-traced chain is
-  DOOM-0345 and is not built. Their config had `rt_view 6`, the default
-  denoised RT view, so Ultra alone was enough to see nothing.
-
-  For whoever runs the look call: pick **Solid** in the menu, or press
-  `~` from Ultra to flip to the raster view. `rt_bloom` defaults to 2
-  (Medium) so no config change is needed. Worth saying out loud when
-  asking for the look call, because "Ultra is the best tier" is the
-  natural assumption and it is the one tier where this feature is
-  currently invisible.
-
-  Recording it here rather than in DOOM-0345 because it is DOOM-0331 that
-  owes the look call, and this is the trap standing in front of it.
-  Progress (2026-08-14): **the -shotcompare golden re-bless was never
-  this feature's to owe, and the "STILL OWED" line above is wrong on that
-  point.** Corrected here rather than in the spec, for the reason at the
-  end.
-
-  The golden is `linuxdoom-1.10/tests/goldens/e1m1_ultra_rt.png` and
-  -shotverify/-shotcompare capture the **Ultra ray-traced** view: the
-  DOOM-0208 canonical pin sets `rb_rtdebug = 6` (r_vulkan.cpp:10351), so
-  the capture frame takes the `if (rtActive)` arm at r_vulkan.cpp:10432 --
-  RecordRtTrace + RecordRtOverlay -- and the `else` branch that closes at
-  r_vulkan.cpp:10930 never executes. Every DOOM-0331 bloom dispatch lives
-  inside that `else` (the chain starts at r_vulkan.cpp:10491). So pinning
-  `rb_bloom = 2` in the golden config changes the extract, the blur and
-  the combine that the golden frame does not run, and moves the stored
-  image by exactly zero.
-
-  What IS owed against that golden: rt_fog, from before this feature (the
-  pin block's own comment records it), and now **DOOM-0345**, whose R2
-  puts a real halo on the ray-traced view -- the one chain the golden
-  photographs. Both are DOOM-0202's decision to grant, as both specs say.
-
-  The claim came from this spec's section 12, which reasoned that shipping
-  `bloom = 2` by default plus INV-7's pin "means every -shotcompare run
-  differs from the stored golden". True of the pin in general, false of
-  this feature: DOOM-0345's own section 12 gets it right in passing when
-  it says "the golden is captured in the RT view, so this spec moves it
-  further than DOOM-0331 does".
-
-  **Deliberately not edited in the spec.** The clause is now moot rather
-  than merely wrong -- DOOM-0345 shipped the same day and a re-bless IS
-  owed against that golden, so nobody conforming to section 12 would now
-  do anything different. Editing it would re-arm rule 14's gate for a line
-  that no longer changes what anyone builds. Recorded here, where a future
-  session actually reads it. The empirical version of this proof is no
-  longer available, incidentally: with DOOM-0345 live, a bloom-on/off pair
-  of -shotcompare captures moves for 0345's reasons.
-  Progress (2026-08-14): **section 10 Q3 has its measurement, and the
-  confound is gone -- the two chains disagree because of the CHAIN, not
-  the art.** DOOM-0351's new `-rtview` parm made the missing arm
-  photographable: Solid with the ray-traced view on, which keeps the
-  paletted art and changes only the chain.
-
-  E1M1 1056 -3616 270, the shipped Medium preset, bloom 2 vs bloom 0 in
-  each configuration, block map over the 12x8 grid:
-
-  Solid + raster (paletted) : peak block  0.2/255,  0 of 96 blocks
-  Solid + RT     (paletted) : peak block 20.5/255, 48 of 96 blocks
-  Ultra + RT     (HD art)   : peak block 22.9/255, 48 of 96 blocks
-
-  Two further raster spots agree with the first row: the courtyard
-  (1800 -3200 0) and the nukage room (3274 -3353 200) both read mean 0.00
-  with under 0.1% of pixels moving. So at the shipped preset the halo is
-  strong on the traced view and all but invisible on the rasterised one,
-  and HD art contributes only ~11% on top of the traced result.
-
-  The likely cause is the one L3 already measured from the other end: the
-  raster recombination's ceiling over ordinary art is ~1.35, and the
-  preset's soft knee was tuned to leave that alone, while path-traced
-  radiance around an emitter goes far higher. The remedy, if the user
-  wants the two to agree, is DOOM-0345 INV-8's: a named per-chain scale
-  constant, never a second preset table.
-
-  Not a defect and not fixed -- Q3 is a look question and this is the
-  measurement it was waiting on. The judgement is the user's, at the same
-  sitting as the Q1/Q2 look call.
-  §10 Q3 ANSWERED and ACTED ON (2026-08-20). The user chose to MATCH the two
-  chains: the rasterised view now glows where the traced one does.
-
-  **It takes TWO named per-chain constants, not one, and that is measured
-  rather than preferred.** INV-8 anticipated "a named per-chain scale constant"
-  (singular). One cannot do it, because the chains differ in two independent
-  ways. `kBloomRasterScale` = 1.5 carries the raster peak into the traced
-  chain's units for the THRESHOLD test alone -- what counts as a light -- and
-  `kBloomRasterGain` = 10.0 multiplies the preset intensity at the raster
-  combine -- how bright the halo is. Neither is a second preset table, which is
-  what INV-8 actually rules out.
-
-  The threshold scale multiplies the peak and never the extracted colour: the
-  soft-knee weight it produces is unitless, so the halo stays in the raster
-  chain's own units. That is exactly why the scale alone left the result ~10x
-  too dim and a gain was needed on top.
-
-  Measured at E1M1 1056 -3616 270, Solid, bloom 2 vs 0, against the traced
-  view's own block map. At scale 1.5 the rasterised view reproduces the traced
-  view's SHAPE exactly -- the same six centre blocks stay at 0.0 while the side
-  blocks glow. Before: mean 0.34/255, and what little moved was the message
-  line, which the noise map carried too. After: mean 3.19/255, blocks 4.0-9.3,
-  centre still 0.0. The traced view at the same retuned preset reads 5.49, so
-  Solid lands at ~58% of its strength.
-
-  Two things the sweep settled that are worth not re-deriving. **Pushing the
-  scale instead of the gain is strictly worse**: 1.2/15 measured DIMMER than
-  1.5/10 (mean 1.66 vs 4.05), because a smaller scale shrinks every pixel's
-  weight as well as the population; and scale 2.5 lit the six centre blocks the
-  traced view leaves dark, which is the wash this design has to avoid. **And no
-  pair of numbers makes the two identical**: at matched magnitude the rasterised
-  halo moves 34% of pixels against the traced view's 7%. The raster chain has a
-  broad population of mid-bright surfaces just under the threshold where the
-  traced chain has a few very bright emitters. That is the chains' own dynamic
-  range showing, and it means Solid's glow is inherently broader and flatter.
-  Whether that reads as "one feature" is the user's call at the next sitting.
-
-  **Correction to what the user was told when they chose this:** it does NOT
-  cost Solid any speed. The extract and blur passes were already dispatched on
-  the raster chain every frame -- they were producing a near-zero result, not
-  being skipped -- so the cost was already being paid and only the values
-  changed.
-
-  §10 Q1/Q2 (halo size and strength; the flashlight on a white wall): strength
-  answered "a little too strong" and acted on via the shared intensity ladder
-  (details on DOOM-0345). **The flashlight arm is NOT tested** -- "didn't try"
-  -- and stays open.
-  Q2's test named a surface that does not exist (2026-08-20). The user, asked
-  to try "the flashlight on a white wall": "There are no white walls in DOOM 1
-  or 2." Correct -- the palette is browns, greys and greens. The phrase came
-  from the spec's own §10 Q2 and had been repeated at them unchecked.
-
-  The QUESTION is unaffected, and it is a real one: does an ordinary,
-  non-emissive surface bloom when the flashlight lights it hard? That is the
-  false-positive arm -- the halo is meant to mark light SOURCES, not anything
-  merely bright. Spec §10 Q2 reworded to name surfaces that exist: the pale
-  tech panels (STARTAN, STARGR) and the light concrete and metal flats, at
-  point-blank range with the flashlight on. Example only, so no gate
-  (CLAUDE.md rule 14's No branch).
-
-  Left alone deliberately: "white wall" elsewhere in the spec -- §4.2's
-  threshold table and the luminance worked example -- where it means the
-  1.0-linear REFERENCE VALUE rather than a piece of art. Changing those would
-  break the arithmetic they document.
-
-  Next session can answer this WITHOUT the user. The flashlight is
-  `rb_flashlight` (r_vulkan.cpp) and persists as `flashlight` in ~/.doomrc, so
-  the capture harness can set it in a temp config exactly as it sets renderer /
-  rt_view / rt_bloom. Park the camera close to a pale tech wall with no emitter
-  in frame, capture bloom 2 vs bloom 0 with the flashlight on, and read the
-  block map: any lift on that wall IS the false positive. That turns the last
-  open look question into a measurement, and only the halo-strength judgement
-  then genuinely needs eyes.
-  Progress (2026-08-21): **§10 Q2's measurement half is ANSWERED, and the
-  answer is yes on ONE chain only.** E1M1 `1432 -3456 180` — point-blank
-  STARTAN3 filling the frame, sector light 255 (the brightest ordinary art
-  in the map), no emitter in view, flashlight on, bloom 2 vs 0, each arm
-  against a same-build control at 0.00/255.
-
-  - **Solid, rasterised view: the wall blooms.** SIGNAL mean 0.95/255, max
-    23.0, 15.9% of pixels. The lift sits on the brightest band — the top
-    371 rows of 1738 — and is deepest at the flashlight's up+right hot
-    spot, where the hottest 128 px tile rises from rgb 225/159/97 to
-    235/170/109, a 6.7% lift.
-  - **Solid + traced view, and Ultra + traced view: it does NOT.** Both
-    mean 0.02/255, max 1.0, 0.0% of pixels, EFFECT 0 px. Not a dead chain:
-    at the emitter fixture `1056 -3616 270` the same configs give 3.46 mean
-    / 37.0% (raster) and 5.84 mean / 7.0% / max 212 (traced).
-  - **The flashlight is an amplifier, not the cause.** With it OFF the same
-    wall still blooms — mean 0.33, 5.2%, confined to the top 130 rows. The
-    flashlight roughly triples both the area (5.2 → 15.9%) and the mean
-    (0.33 → 0.95) and pushes the band 130 → 371 rows down the wall.
-
-  **Cause, and it is arithmetic rather than a tuning miss.**
-  `bloom_extract_raster.comp:83` computes `peak = max(c.rgb) * pc.chainScale`
-  and *then* tests it against the shared threshold, so `kBloomRasterScale`
-  1.5 divides the raster chain's effective ramp start by itself: Medium's
-  1.50/0.35 ramps from 1.15 on the traced chain but from **0.767** on the
-  raster one — below paper-white. Any fully-lit bright texel qualifies
-  there and cannot qualify on the traced chain. That is why the arms split.
-
-  **The tension this exposes, for whoever picks the fix.** The constant that
-  makes the rasterised view match the traced one (DOOM-0345, the user's
-  2026-08-20 call) is the same constant that drops its ramp start below
-  white. §10 Q2 names the fix as "raising the presets' ramp start above
-  1.0"; on the raster chain that means raising the threshold to compensate
-  for `chainScale`, which by construction unpicks the shape match the
-  scale was chosen to produce. Not re-measured here: whether the wall
-  bloomed before the match landed.
-
-  **What is left of Q2 is the judgement half only** — does a 6.7% warm lift
-  on the brightest panel of a lit wall read badly? Captured side by side it
-  reads as a slight exposure lift on the orange panel, not as a halo, but
-  that is the user's call and it is a raster-view call, not an Ultra one.
-  Evidence (local, gitignored): `dev-shots/DOOM-0331-q2/` holds all 22
-  frames as `{solid_ras,solid_rt,ultra_rt,nofl,lampras,lamprt}_{on,off,ctrl}.png`
-  plus each run's log. Reproducible without them: the coordinates above, a
-  freshly-written config per run (trap 2) carrying only `renderer`,
-  `rt_view`, `rt_bloom`, `flashlight`, `rt_fog 0`, `render_scale 50`, and
-  `-inspect -freeze -noinput -devshot 150` off a `make DEV=1` build.
-  Progress (2026-08-22): **what the Q2 measurement means for the spec's own
-  invariants, checked so the next session does not re-derive it.**
-
-  The flashlight half is **expected behaviour, not a leak**: §4.2's "What the
-  floor does NOT bound either: DIRECT" says outright that a wall with lamps
-  trained on it exceeds 1.0 and *will* bloom, and §3 decision 2 chose brightness
-  over an emissive flag precisely so that happens. The measurement confirms the
-  design's own prediction rather than contradicting it.
-
-  The **flashlight-OFF** half is the one that bites. With no DIRECT term the
-  wall still blooms (0.33 mean, 5.2%), and that is AMBIENT alone — the case
-  umbrella INV-5 / DOOM-0331 INV-4 ("only over-white light blooms") is supposed
-  to bound. §4.2 already flags the floor argument as provisional pending §10 Q5,
-  but its arithmetic is written in traced-chain units and **predates
-  `kBloomRasterScale`**, which DOOM-0345 added afterwards. Dividing the raster
-  ramp start by 1.5 puts it at 0.767 — below 1.0 — so on the raster chain INV-4
-  fails on arithmetic alone, without needing Q5's GI-bounce measurement at all.
-  Sector light tops out at 1.0 in AMBIENT and 1.0 > 0.767.
-
-  So Q5 is still owed (the AMBIENT ceiling is still unmeasured), but it is no
-  longer what decides INV-4 for the rasterised view. Nothing to un-ship: there
-  is no bloom test in `linuxdoom-1.10/tests/`, so no assertion was relying on
-  the floor. Left for the same call as Q2's judgement half, because raising the
-  raster ramp start above 1.0 and keeping DOOM-0345's shape match are the same
-  dial pulled two ways.
-
-  Reproduction tooling kept beside the frames in `dev-shots/DOOM-0331-q2/`:
-  `cap.sh` (writes a fresh config per run, per trap 2) and `wallprobe.py`
-  (finds a point-blank vantage on a named wall texture straight from the WAD —
-  that is how `1432 -3456 180` was chosen rather than walked to).
-  Resolved (2026-08-25): §10 Q2's fix half is built, and the answer is
-  that the false positive was ARITHMETIC rather than a taste call.
-  kBloomRasterScale multiplied the raster peak BEFORE the threshold
-  comparison, which is a DIVISION of every preset's ramp start —
-  Medium's 1.15 ran at 0.767, below paper-white — so INV-4 and INV-9
-  were both breached while the preset table part 1 of INV-4's test
-  reads never moved.
-
-  The repair keeps the constant and narrows what it multiplies. §4.2
-  bounds AMBIENT, not the sum: AMBIENT is sector light plus a GI bounce
-  and tops out near paper-white, while DIRECT is unbounded by design and
-  INV-4 says a heavily point-lit wall is MEANT to bloom. So the unit
-  conversion now applies to DIRECT alone — pk = sp.direct * chainScale +
-  sp.ambient. sceneRecombineParts() hands the extract the two terms and
-  sceneRecombine() is their sum, so §5's one-derivation rule holds:
-  composite.frag's compiled SPIR-V is unchanged (opcode multiset
-  identical, two constant-pool entries reorder).
-
-  Measured, Solid raster, bloom 2 vs 0, each arm against a same-build
-  control. Wall E1M1 1432 -3456 180: 0.60 mean / 5.1% of pixels (noise
-  0.16 / 0.3%) -> 0.10 / 0.2% (noise 0.03 / 0.1%). Emitter 1056 -3616
-  270: 33.8% -> 19.2% of pixels (noise 0.2%) — the approved glow
-  survives, and moves TOWARD the traced view's 7%, which is the match
-  §10 Q3's look call asked for. -rtverify PASS, rel-MSE unchanged at
-  0.2058%.
-
-  INV-9's half was real and had never been measured: at E1M1 1900 -3100
-  270 (the courtyard) the pre-fix sky band moved 0.55/255 against a
-  0.00 noise floor. Sky generation is now STATED rather than left to
-  arithmetic — the extract zeroes the weight at viewZ >= 50000.0, the
-  same far depth ssao.frag already uses, mirroring DOOM-0345 INV-5.
-  Reception is untouched, so a lamp beside a sky edge still bleeds onto
-  the backdrop. The post-fix photographic arm cannot assert an exact
-  zero: that spot's own control moves 0.56-0.80/255 between runs.
-
-  tests/bloom_threshold_test.cpp locks all of it and is the durable
-  half — INV-4's written test surface read the preset table and was
-  structurally blind to a per-chain factor applied downstream of it.
-  The new test computes the ramp start AFTER every such factor, and
-  prints the counterfactual (0.767) in its own output. Four mutations
-  verified it reddens for the right reason.
-
-  STILL OPEN and not closed by this: §10 Q5, the GI-bounce AMBIENT
-  ceiling. The bounce-heavy room at 3000 -4400 90 still moves 1.5% of
-  pixels against a 0.5% noise floor, which is the ceiling INV-4's own
-  text calls "asserted, not proven". Also open: a second user look call
-  on the softer Solid halo (19.2% vs the 33.8% they last saw).
-  Progress (2026-08-25b): §10 Q5 — the GI-bounce AMBIENT ceiling —
-  is ANSWERED, and by computing it rather than photographing it. INV-4's
-  own text called this ceiling "asserted, not proven"; L3's 2026-08-13
-  answer was a threshold sweep at three camera spots, which reads the SUM
-  and can only bound the rooms it was aimed at.
-
-  The ceiling has a closed form. mesh.frag writes
-  AMBIENT = albedo*sect + albedo*giIrradiance(probe,n), with albedo <= 1
-  and sect <= BASE_SECTOR_DIM; giIrradiance is an SH-L1 evaluation whose
-  maximum over a surface normal is exact. RunGiBake now takes it over
-  every probe during the readback it already does, and prints the bound
-  with the worst probe's position so INV-4's photographic half can be
-  aimed at the real worst case. E1M1: max giIrradiance 0.424 at
-  (2080 -3648 80), AMBIENT bound 1.174. The two methods agree within 0.03
-  where they overlap.
-
-  VERDICT: the ramp start does NOT clear the ceiling at Medium (1.15) or
-  High (1.00); Low (1.50) clears it outright. That is not a failure by
-  itself — the ramp start is where the knee begins at ZERO weight, and
-  the extract's own arithmetic at peak 1.174 gives w = 0.00035 (Medium)
-  and w = 0.018 (High). Photographed at (2080 -3648) facing the brightest
-  plain wall, Solid raster, each arm against a same-build control: Medium
-  moves 0.0/255 on EVERY world block; High moves 0.1-0.6/255 against a
-  0.0 noise floor. Recorded, not retuned — the lever is the intensity
-  column, and moving it would cost the halo the user approved to remove
-  something no play-test can see.
-
-  The 1.5% at 3000 -4400 90 that this question was still carrying was
-  never AMBIENT: its block map moves only in the ceiling's red lamp array
-  and a nukage pool, both of which reach the extract through DIRECT,
-  which INV-4 exempts by name. The rest was the fullscreen HUD numerals,
-  which the same capture's NOISE row also moves.
-
-  Guard: kAmbientSectorMax mirrors mesh.frag's BASE_SECTOR_DIM because
-  C++ cannot read a GLSL constant, and bloom_threshold_test now scrapes
-  both and reddens if they part company — the same shape of defect as
-  the Q2 breach. Mutation-probed.
-
-  Verified: make test 11/11, non-DEV build clean, -rtverify PASS with
-  rel-MSE unchanged at 0.2058%.
-  Progress (2026-08-25, later): the user's look call came back "I don't
-  see the bloom", and they were right — §10 Q2's fix (23791db) carried a
-  regression nothing checked for. kBloomRasterGain (10.0) was measured
-  against the arithmetic that fix REPLACED. Scaling DIRECT alone instead
-  of the sum shrinks the peak, so the unitless weight, so the halo;
-  23791db re-measured the false positive it killed and never re-measured
-  the true positive.
-
-  Measured at the tuning spot E1M1 1056 -3616 270, Solid raster, bloom 2
-  vs 0, each arm against its own same-build control, restricted to the
-  light-strip region so the retired false positive cannot flatter the
-  number. The pre-fix arithmetic was rebuilt and captured rather than
-  cited: strip glow 7.03/255 before, 2.28 shipped, 11.74 on the traced
-  view. Gain 50.0 restores 6.54 and the plain far wall stays at 0.00 —
-  the gain scales the extracted halo, never the threshold that decides
-  what is extracted, so matching the magnitude cannot reintroduce Q2's
-  false positive.
-
-  Response is sub-linear (10 → 2.28, 30 → 4.92, 50 → 6.54, 110 → 9.43).
-  Parity with the traced view is NOT reachable from this constant: at 110
-  the glow eats the dark bars between the strips and still does not reach
-  into the room. The limit is bloom_blur.comp's single 9-tap Gaussian
-  (sigma 2 at quarter res, ±26 display px) against the mip pyramid the
-  reference implementations use — filed as DOOM-0360.
-
-  Verified: make test 11/11, non-DEV build clean, -rtverify PASS with
-  rel-MSE unchanged at 0.2058% (the constant is raster-only). Still owed:
-  the user's look call on gain 50 vs 110.
-  Resolved (2026-08-27): the gain 50 vs 110 look call is answered — the
-  user chose 50, which is what 09266b3 already ships, so no code change.
-  Re-shot at E1M1 1056 -3616 270, Solid raster, -inspect -freeze, off /
-  50 / 110 with the user's own fog setting: at 110 the halo spreads over
-  the dark bars between the light strips and starts thinning them, where
-  at 50 the bars stay bars. Neither reaches into the room — that is the
-  single 9-tap blur, DOOM-0360, not the gain.
-  Progress (2026-08-27): three of §10's five questions closed, and the
-  spec now carries the answers (it previously carried none of them —
-  Q2's answer had only ever been written here).
-    Q1 — user, both halves: gain 50 over 110, and the halo's size is
-      accepted as it stands, widening deferred to DOOM-0360.
-    Q2 — the false positive is fixed and measured: plain wall and floor
-      read 0.00/255 in the raster chain at the shipped presets.
-    Q3 — measured then judged. One coordinate, both chains on the same
-      Solid art, each arm against its own control: light strips 6.64 /
-      7.11 raster against 10.89 / 11.04 traced; plain wall and floor
-      0.00 / 0.00 raster and 0.06 / 0.03 traced, at or under control
-      noise. Same blocks bloom in both chains, neither false-positives,
-      strength differs by about 1.6×. Accepted as one feature; NO
-      per-chain scale constant was added.
-    Q5 — already closed 2026-08-25.
-  Remaining before the flip: Q4's visual half (open Video options and
-  confirm 21 rows stay HUD-safe) and DOOM-0345 §10 Q1 (fire a weapon and
-  see whether TAAU smears the muzzle flash's halo). Both need a keyboard —
-  the harness cannot inject input under Wayland.
-  User 2026-11-02: the bloom checks pass (Video options rows clear of
-  the HUD; firing does not smear the flash's glow).
-
 - 📋 [DOOM-0334] **Eye adaptation: the view adjusts when moving between dark and bright, for the tension it buys.**
   User approved 2026-08-05 on the upstream review: "eyes adjusting from
   dark to light and vice versa, sure, can add some tension to certain
@@ -24894,197 +26784,6 @@ in CLAUDE.md describes.
   Source: user-request-2026-08-07 (seen in a YouTube video of another DOOM source port).
   Lanes: renderer, sprites.
 
-- ✅ [DOOM-0345] **Bloom on the ray-traced view, which needs the RT tone-map split.**
-  Split out of DOOM-0331 on 2026-08-12, which had converged by cap at 3
-  cold-eyes loops and was 1496 lines — larger than the review's design
-  point, with 5 of loop 2's 10 CRIT+HIGH findings being collateral from
-  loop 1's own fixes. DOOM-0331 keeps the shared core (the bright pass,
-  the blur, the preset table, the menu dial) and the raster chain; this
-  item carries the ray-traced chain alone.
-
-  Blocked by DOOM-0331: this reuses its `bloom_blur.comp`, its
-  `bloomImage[0..2]` targets and its `kBloomPresets` table, and adds only
-  what the RT chain needs on top.
-
-  The whole of the risk lives here. `svgf_composite.comp` computes the
-  radiance and tone-maps it in one step, so there is no gap to add a
-  bloom term into — the surface tone-map has to move out into a new
-  `rt_tonemap.comp`, behind a `-DBLOOM_SPLIT` shader variant gated on
-  `rb_bloom > 0` so Off still costs nothing. Three traps the DOOM-0331
-  review already paid for and this spec inherits: `toneEncode()` contains
-  the exposure and is local to that shader, so it cannot simply be called
-  from a second one; the sky branch calls `toneEncode` too when fog is on
-  (the default), so moving it out wholesale ships a linear un-encoded
-  sky; and the RT profiler slots append rather than insert, or
-  `profMs[7]` silently absorbs the new passes.
-
-  Spec: docs/specs/DOOM-0345-bloom-ray-traced.md.
-  **Layman:** Make lamps, fireballs and glowing goo bleed light into the air around them in the ray-traced view too, not just the fast one.
-  Kind: feature.
-  Source: spec-split-2026-08-12 (DOOM-0331 §4.6).
-  Gate (2026-08-12): **3 cold-eyes loops, 2 lanes each, 18 verified
-  findings, 1 dismissed, all 18 fixed, no deferred tail. NOT converged —
-  loop 3 was not empty.** Spec is 1080 lines (grew 944 -> 1080 during
-  review).
-
-  The single most valuable finding of the whole run was found while
-  VERIFYING a lane's claim, not by a lane: binding 7 is declared
-  `layout(set = 0, binding = 7, rgba8)`. Retargeting that descriptor at
-  the fp16 `rtHdrImage` without also declaring it `rgba16f` clamps every
-  HDR store to [0,1] — the intermediate would hold nothing above white,
-  the bright pass would find nothing to extract, and the feature would
-  ship doing visibly nothing while compiling, running at full speed and
-  passing INV-1. No validation layer catches it.
-
-  Others that would have shipped defects: the sky store's alpha does
-  change on the split variant (1.0 -> 0.0), and leaving it breaks three
-  invariants together on the default fog path; "the exposure lands on a
-  sky pixel exactly once" is false with `rt_fog 0`, where it lands zero
-  times by DOOM-0141's design, and an implementer testing that invariant
-  would have added one; on the split path `rtImage`'s WRITER changes to
-  `rt_tonemap`, so the dependency ordering TAAU's read has to move with
-  it; and `rtHdrImage` had no creation-time `UNDEFINED` -> `GENERAL`
-  transition.
-
-  Four findings across loops 2 and 3 were earlier loops' own fixes coming
-  back — including one whose prescription was right and whose stated
-  reasoning was wrong. That is the cold re-read doing its job.
-  Progress (2026-08-14): **R1 SHIPPED (e7e7bdd)** -- the tone-map split,
-  gated, with nothing added yet. formulas/tonemap_encode.glsl carries
-  toneExposeEncode(L, ev); svgf_composite.comp calls it and, under
-  -DBLOOM_SPLIT, stores unexposed linear radiance into the new rtHdrImage
-  (binding 7 redeclared rgba16f, sky store's alpha 1.0 -> 0.0) while
-  rt_tonemap.comp exposes and encodes one pass later. rb_bloom == 0 runs
-  the un-split pipeline and never touches rtHdrImage.
-
-  The strongest evidence is deterministic rather than photographic: the
-  un-split shader's id-normalised SPIR-V function body is
-  instruction-for-instruction identical across the lift (993 lines each
-  way, 0 diff), so INV-1's byte-identity holds by construction. The split
-  path was separately proved LIVE on bloom 2 and never entered on bloom 0
-  -- without that, every "near-identical" number below would be trivially
-  true of a skipped path.
-
-  Measured (RX 6600, Ultra RT, 50% scale, three captures per arm):
-  E1M1 1056 -3616 270 SIGNAL 0.03/255 max 6.3 vs NOISE 0.03/255 max 5.3,
-  EFFECT 0 px. Sky-facing courtyard 1800 -3200 0 with fog ON: SIGNAL 0.38
-  max 3.3 vs NOISE 0.14 max 1.3, with the SKY blocks at 0.0-0.1 and the
-  floor blocks at 1.0-1.6 -- the fp16 dither is on the surface path and
-  the sky encode is intact (INV-4). rb_exposure sweep at both extremes:
-  SIGNAL equals NOISE at each end (0.08/0.07 at EV -4.0, 0.03/0.03 at EV
-  -0.25), so no double exposure (INV-6). -rtverify PASS both arms,
-  rel-MSE 0.2058% unchanged (INV-3).
-
-  OPEN, for the pending re-gate: **R1's stated tolerance fails a correct
-  build.** The spec gates the split arm at SIGNAL mean <= 0.02 / max <=
-  1.0; the harness's own same-build noise floor at these spots is 0.03 /
-  5.3, i.e. above the bound. The spec already records that this tolerance
-  was chosen by argument rather than measurement and that nothing checks
-  it -- this is the measurement, and it is the same shape as DOOM-0331's
-  own 7 clause. Next: R2 (the extract and the combine).
-  Progress (2026-08-14): **R2 and R3 SHIPPED (1dc9d3e, 62e99e7). The build
-  is complete; what is left is a human look call.**
-
-  R2 -- bloom_extract_rt.comp (sky masked by the alpha flag, no exposure
-  term, DOOM-0331's blur reused unmodified) and the combine going live.
-  Measured at E1M1 1056 -3616 270, Ultra RT, 50% scale, with the control
-  the harness actually asks for (a second capture of the ON arm): SIGNAL
-  6.16/255 max 224.7, 7.1% of pixels moved; NOISE 0.02/255; EFFECT
-  368,893 px. INV-5 proved harder than the spec's own test asks -- over
-  the sky region a bloom 3 vs bloom 2 capture is BIT-IDENTICAL (max 0,
-  0.00% moved) while the same frame's world strip moves 86% of its pixels
-  on that preset change.
-
-  R3 -- the pool widened 8 -> 10, all nine sites, TAAU's interval moved
-  to ts[3] - ts[9] so it cannot absorb the new passes, and both dummy
-  blocks verified BY RUN rather than by argument (mode 6 dial-off, and
-  modes 1-4 via a temporarily forced rb_rtdebug -- there is no headless
-  route to those, see the new bullet below).
-
-  **Section 6 / INV-9: the budget is cleared on every candidate
-  numerator.** RX 6600, Ultra RT, 50% scale, E1M1 1056 -3616 270, four
-  steady-state print pairs per arm: bloom 2 = 49 fps, present-total 20.05
-  ms, bloom 0.19-0.20 ms, rt_tonemap 0.13 ms; bloom 0 = 49-50 fps,
-  present-total 19.91 ms, both buckets 0.00. That is 1.6% against the two
-  new buckets, 2.1% against the arms' GPU delta and 0.7% against frame
-  time, so the numerator question DOOM-0331's INV-5 had to settle does
-  not arise here. The sub-buckets sum EXACTLY to their umbrella in both
-  arms, which is the arithmetic proof that nothing is silently absorbed.
-
-  **Section 10 Q2, the half assigned to Claude, is measured -- and the
-  answer is that the two chains do NOT currently agree.** At the same
-  coordinate and the same shipped preset: Ultra RT moves 48 of 96 blocks
-  with a peak block delta of 22.9/255; Solid raster moves NONE above 1.0
-  (peak block 0.2). Two further Solid spots (the courtyard 1800 -3200 0
-  and the nukage room 3274 -3353 200) read mean 0.00 with under 0.1% of
-  pixels moving. **The measurement is confounded and says so:** the Ultra
-  arm carries HD art as well as the RT chain, and both push the same way.
-  Isolating the chain needs Solid with the Ray Tracing row ON, which is
-  not reachable headlessly (see below), so the split between "the RT
-  chain blooms more" and "the HD art is brighter" is the user's to judge
-  by eye. This is the RT arm of DOOM-0331 section 10 Q3, and its answer
-  belongs there; INV-8 says the remedy, if one is wanted, is a named
-  per-chain scale constant and never a second preset table.
-
-  STILL OWED before the bullet flips: the look call on hardware (Q1 --
-  does TAAU smear a muzzle flash's halo into afterglow or ghosting; Q2 --
-  do the two chains feel like one feature), then the -shotcompare golden
-  re-bless, which is DOOM-0202's to grant and not this feature's, then
-  CHANGELOG.
-  LOOK CALL ANSWERED (2026-08-20), on Ultra with the traced view. The user's
-  words: bloom is "definitely visible" -- the feature reads.
-
-  - **Q1 (does TAAU smear a muzzle flash into afterglow or ghosting): NO.**
-    "I didn't notice an issue." Fires while moving, no trail. This closes the
-    one §10 question this bullet owned, and it closes it clean.
-  - **Halo strength: a little TOO STRONG, and "it looked blurry"**, seen mainly
-    around the white lights. Acted on -- the whole intensity ladder cut to 0.71x
-    (Low 0.20 -> 0.14, Medium 0.35 -> 0.25, High 0.55 -> 0.39). Thresholds
-    untouched: what was wrong is how bright the halo is, not what counts as a
-    light. Measured at E1M1 1056 -3616 270, Ultra RT, bloom 2 vs 0: SIGNAL mean
-    6.35 -> 5.49/255, peak block 23.7 -> 20.3, coverage 7.2% -> 7.0%. The mean
-    falls less than the dial does because the halo's core is already clipped.
-  - **Flashlight on a white wall: NOT TESTED.** "Didn't try." Still open; it is
-    DOOM-0331 §10's question, not this bullet's.
-
-  INV-1 and INV-3 re-checked after the retune, not assumed: bloom 0 is unmoved
-  in both views (0.17 and 0.48 mean against a 0.27/0.49 same-build noise floor)
-  and -rtverify PASSes with rel-MSE unchanged at 0.2058%.
-
-  The captures were proved to be Ultra with the traced view rather than assumed
-  -- the user asked. Three independent signs: the config carries renderer 1 +
-  rt_view 6, the log carries "HD load done - 18 material(s)" (which only Ultra
-  prints), and -rtverify run against that same config completes and PASSes,
-  where DOOM-0347 has it hang forever on a non-Ultra config.
-
-  Still owed before the flip: a second look at the retuned strength, the
-  flashlight question, and DOOM-0202's -shotcompare golden re-bless.
-  Progress (2026-08-27): §10 Q2 is answered — the two chains read as one
-  feature. Measurement and judgement are recorded once, in DOOM-0331 §10
-  Q3, as this spec's bullet says they should be. Q1 (does TAAU smear a
-  muzzle flash's halo into afterglow or ghosting?) is still open and needs
-  the user at a keyboard: it takes a fired weapon, which the capture
-  harness cannot produce. It and DOOM-0331 §10 Q4's visual half are the
-  two remaining checks before either item flips.
-  User 2026-11-02: firing does not smear the flash's halo, which closes
-  the last check both this item and DOOM-0331 named. The older asks on
-  this item (a second look at strength, flashlight on a white wall, the
-  DOOM-0202 golden re-bless) were not asked again; the golden re-bless
-  stays with DOOM-0202.
-  Full review 2026-11-28 found this again: r_vulkan.cpp:10728 —
-    Ray-traced bloom shows no measurable on/off difference at the… Not
-    reopened: unverified. DOOM-0666 (batch 3) traces the code first,
-    then the user looks; flip back only on verified evidence.
-  Regression found and fixed 2026-11-28 (DOOM-0666). From DOOM-0511
-  (2026-10-26) the traced view showed no bloom: shownEmission caps a
-  light surface's shown glow at 0.6, under every ramp start, and the
-  extract read the capped value. The split store's alpha now carries the
-  uncapped/capped peak ratio and bloom_extract_rt.comp scales by it.
-  Measured at E1M1 1056 -3616 270, Solid, -rtview 6, rt_bloom 2 vs 0:
-  before, 0 px moved beyond a same-build control; after, 12.4 % of
-  pixels (control 0.3 %), light-strip blocks about 10/255, plain wall
-  0.0-0.1. Still owed: the user's look on screen.
-
 - 📋 [DOOM-0360] **Widen the bloom halo — replace the single Gaussian with a mip pyramid.**
   bloom_blur.comp is ONE 9-tap separable Gaussian, sigma 2 texels at
   quarter res — a reach of roughly ±26 display pixels, about 0.7% of
@@ -25184,21 +26883,6 @@ in CLAUDE.md describes.
   Source: in-session-2026-09-30 (found answering UT_Ants).
   Lanes: renderer.
 
-- ✅ [DOOM-0475] **Sprite lamps cast direct light but contribute nothing to the baked bounce.**
-  `bake.comp` passes `omniStart == emitCount`, so the omnidirectional sprite-light
-  loop in `shadeSurface` is empty during the bake, and the bake runs at level load
-  before sprite emitters exist. Static lamp Things do not move; they could be in
-  the bake. Measure first how much bounce a lamp-only room is missing.
-  2026-11-27: built as DOOM-0642 B3 (see there). Measured: a
-  lamp-only room gains a small warm bounce; candles barely register.
-  Closes with DOOM-0642 B3 on the user's look.
-  2026-12-10: the user accepted DOOM-0642 B3's look (re-captured after
-  DOOM-0664). Closed.
-  **Layman:** A room lit only by a lamp or torch gets the lamp's direct light but none of the soft light that should bounce off the walls.
-  Kind: investigate.
-  Source: in-session-2026-09-30 (found answering UT_Ants).
-  Lanes: renderer.
-
 - 📋 [DOOM-0476] **A surface reads one probe with no blending, so bounce light steps at subsector borders.**
   `giIrradiance` is called with the hit triangle's own subsector index, in both
   `pathtrace.comp` and `mesh.frag`. There is no interpolation between neighbouring
@@ -25230,65 +26914,6 @@ in CLAUDE.md describes.
   Kind: investigate.
   Source: in-session-2026-09-30 (UT_Ants reported this class of bug in its own baker).
   Lanes: renderer.
-
-- ✅ [DOOM-0487] **De-tiling breaks the grout lines of regular tile floors, so the tiles look misaligned.**
-  User, looking at DOOM-0271's 64-vs-48 shots of the E1M1 courtyard
-  (FLOOR7_1): "The texture is still misaligned though." Cause, on
-  reading detileCellUVh in pathtrace.comp: each cell's UV offset is a
-  continuous random value of up to +/-0.65 tile, so on a texture with a
-  regular grout grid the lines jump at every blend seam. Neither cell
-  size fixes it. Candidate fixes: (a) snap the offset to whole multiples
-  of the texture's own sub-tile step for grid-pattern flats (a per-
-  material step in materials.csv); (b) mirror-only, no offset, on those
-  materials; (c) turn de-tiling off for them. Needs the user's eyes:
-  measure which reads best on FLOOR7_1 / FLOOR5_1 / FLOOR7_2.
-  2026-12-29: the floors it names stopped being de-tiled in DOOM-0604
-  (87c2179). Of the 11 materials still de-tiled, only SUPPORT2 has straight
-  lines, and it now carries noDetile (see DOOM-0534).
-  **Layman:** On floors made of neat square tiles, the trick that hides repetition shifts patches of floor by random amounts, so the tile lines no longer meet up.
-  Kind: fix.
-  Source: user-play-test-2026-10-08 (DOOM-0271 before/after shots).
-  Lanes: renderer, shaders.
-  Evidence: /home/ants/doom-scratch/p0271/compare_floorA.png, /home/ants/doom-scratch/p0271/compare_floorB.png
-
-- ✅ [DOOM-0509] **Fog and sky light are a fixed near-white, so fog under a red or orange sky reads white.**
-  The fog's in-scatter colour is the constant kFogColor (near-white),
-  the sky's own distance haze is a constant grey SKY_FOG_COL, and the
-  light a surface gets from the sky is the constant SKY_COLOR (pale
-  blue). The only tint is kHellTint, chosen by episode and map number
-  in r_backend.c, applied to the sky share of the fog only.
-  Fix direction: derive one sky colour per level from the sky texture
-  and use it for the fog, the sky haze and the sky light. See also
-  DOOM-0321 (fog blows out to white on long sight lines), which may be
-  part of the same symptom.
-  Reference: the user's ray-traced mod screenshots of yellow, red and
-  orange skies tinting the scene (2026-10-26).
-  2026-10-26: the user's red-sky reference (a ray-traced mod, open hell
-  courtyard) shows the target: under a red sky the air, the ground and
-  the weapon all take the sky's red. Sent as a pasted image. Its file is
-  probably ~/Pictures/Screenshots/Screenshot_20261026_004633.png, not
-  confirmed.
-  2026-10-26, another reference from the user: a Classic / ray-traced
-  pair from the same video's hell section, an open hell courtyard
-  under the red mountain sky. Sent as a pasted image; no file path.
-  Classic shows green marble ground and walls. Ray-traced, the whole
-  scene (ground, walls, the skull door, the weapon) takes the sky's
-  red, and the scene stays dark, not bright. Same target as the
-  earlier red-sky reference: the sky's colour lights the level.
-  User, 2026-12-25: "I want the fog in the hell levels to be redish."
-  2026-12-29: built. Each level's sky art gives one tint (sky_tint.h,
-  average colour above the horizon, 70% strength, red skies lose 12%
-  more blue so they do not read pink). It colours the traced fog, the
-  baked sky light in both views, and the mist below the horizon. Same
-  speed. Before/after pictures:
-  linuxdoom-1.10/dev-shots/look/doom-0509-sky.html. The user's look call
-  is owed.
-  User 2026-12-30: look accepted, keep as it is; the red-sky fog needs
-  no thickening.
-  **Layman:** Fog should take its colour from the sky above it; under a red hell sky it currently shows white.
-  Kind: fix.
-  Source: user-request-2026-10-26.
-  Evidence: /home/ants/Pictures/Screenshots/Screenshot_20261026_002228.png, /home/ants/Pictures/Screenshots/Screenshot_20261026_002334.png, /home/ants/Pictures/Screenshots/Screenshot_20261026_002441.png
 
 - 📋 [DOOM-0510] **Treat water and blood floors as liquids, with a rippled, reflective surface.**
   The renderer classifies only two liquid kinds, LIQUID_NUKAGE and
@@ -25445,20 +27070,6 @@ in CLAUDE.md describes.
   Kind: feature.
   Source: review-contract-2026-10-26.
 
-- ✅ [DOOM-0518] **renderer.md calls Solid a rasteriser only, though each tier has both views.**
-  docs/standards/renderer.md describes Solid as a "Vulkan rasteriser".
-  CLAUDE.md § Render tiers gives Solid and Ultra each a rasterised and a
-  ray-traced view. Found by the CLAUDE.md tier review, 2026-10-26.
-  Placed in DOOM-0690 (full-review batch 27 of 43); do it in that
-    batch's session.
-  2026-12-12: closed in DOOM-0690 (87e1045): renderer.md gives Solid and
-  Ultra each a rasterised and a ray-traced view.
-  Release note (2026-12-22): no CHANGELOG entry; documentation and
-  comments only.
-  **Layman:** One of the project's rule files still describes Solid the old way; it needs bringing up to date.
-  Kind: doc-fix.
-  Source: review-contract-2026-10-26.
-
 - 📋 [DOOM-0520] **Liquids react to things in them: ripples where touched, and splashes on entering, wading and leaving.**
   User's list, 2026-10-26: a ripple deformation on the liquid surface
   where it is touched, and a splash particle effect when the player,
@@ -25486,85 +27097,6 @@ in CLAUDE.md describes.
   **Layman:** Standing near lava should make the air shimmer, like the heat over a hot road.
   Kind: feature.
   Source: user-request-2026-10-26.
-
-- ✅ [DOOM-0534] **Ultra's HD walls show straight seams where the art steps sideways at E1M4.**
-  Seen 2026-10-30 on the near wall in demo e1m4sk3s2, tic 205: straight horizontal and vertical lines where the pattern jumps. Both of Ultra's views show the same lines in the same places, so DOOM-0182's rasterised path did not bring them. Cause unknown. Capture: scratch/fled/bot/seam.png.
-  2026-12-29: the wall was BROWNGRN. Cause: detilePOM marches one cell's
-  height map, so relief with no depth limit slides the picture by a
-  different amount in each cell. BROWNGRN's art was replaced with noDetile
-  on 2026-11-13. SUPPORT2, the last such row, stepped the same way and now
-  has noDetile; rb_materials_test refuses the combination. Seen before and
-  after at E1M7 -1530 -36 40.
-  **Layman:** On some HD walls in Ultra you can see straight lines where the pattern does not join up.
-  Kind: fix.
-  Source: found-2026-10-30-doom-0182-capture.
-
-- ✅ [DOOM-0535] **Surface relief makes busy original art look wavy in the rasterised views at E2M2.**
-  Seen 2026-10-30 in demo e2m2sk3s7, tic 395: a wall of the original art looks wavy and blotchy in Solid's and Ultra's rasterised views, and clean in Ultra's traced view. That wall has no HD art, so it takes DOOM-0273's one-sample parallax. Cause suspected, not proven; to test, capture the spot with surface_detail 0. Capture: scratch/fled/bot/e2m2.png.
-  Likely cause found 2026-10-30 by cold review of DOOM-0182: mesh.frag's
-  DOOM-0273 block builds T and B from screen derivatives without the
-  sign for window y running down, so both axes are reversed on a surface
-  facing the viewer. Painting HD surfaces by direction proved the same
-  formula wrong there: 0% right before DOOM-0182's fix, 71% of the
-  picture after (the rest is sprites, weapon and HUD-free art). The
-  derived path still has it, so relief lights inverted and parallax
-  slides the wrong way in Solid and Ultra raster. Left unfixed on
-  purpose: a fix changes Solid's pixels, and the user chose depth 0.12
-  and strength 4.0 by eye on the present look, so the user should see it
-  first.
-  2026-11-02: sign fixed in mesh.frag's derived path, as the HD branch
-  has it. Solid raster, E1M1 1432 -3456 180, flashlight on, 21.01 mean
-  change against a 0.0 same-build control. Sideways slide of the art
-  remains and still reads as wavy up close, so the sign was not the
-  whole cause; depth 0.12 and strength 4.0 were picked on the reversed
-  look and may need re-picking. Comparison:
-  scratch/ultra-pass/relief-compare.png. Waits on the user's choice.
-  User 2026-11-02, F12 shot dev-shots/shot-0047.png, E1M2 1438 301 139,
-  Ultra traced: the derived fake depth on TEKWALL4 does not look right.
-  That wall now has baked art (DOOM-0537), so derived relief no longer
-  draws there; every wall without baked art still has it.
-  User 2026-11-02: halve the depth; strength stays.
-  2026-11-02: kSurfHeightScale 0.12 to 0.06, strength unchanged. Solid
-  raster E1M1 1432 -3456 180 flashlight on, before and after:
-  scratch/fog0536/relief.png. The before binary is older than this one
-  change, so its 12.1 mean change is not this change alone. Ship = the
-  user's look.
-  User's look 2026-11-02: good, ship it.
-  **Layman:** Without ray tracing, the fake depth on some detailed walls makes them look wavy.
-  Kind: fix.
-  Source: found-2026-10-30-doom-0182-capture.
-
-- ✅ [DOOM-0536] **Fog stops in a straight wall under the edge of a roof opening instead of filling the space.**
-  Seen at E1M4 1718 882 276, Ultra traced, rt_fog 3. pathtrace.comp switched the
-  bank's height (kFogPoolHeight 112) to the indoor one (kFogIndoorPool 18) on the
-  open-sky mask, so density at eye height stepped about sevenfold at the roof
-  edge. Now graded by seepT squared. Largest jump over 8 pixels across the
-  roofline: 18.9 before, 5.8 after. Cost: roofed air near an opening is foggier;
-  the left wall's mean went 104.7 to 148.8 at that spot. If that is too much, the
-  power on seepT is the dial. Ship = the user's look in play.
-  Spec amended: docs/specs/DOOM-0310-fog-density-fields.md, the
-  seep-field section and its loop log.
-  User 2026-11-02: better, but still a bit of a fog wall; it should fill
-  the space more.
-  2026-11-02, built, ship = the user's look in play. Two causes
-  remained. The seep field measured to each opening's midpoint, so a
-  cell one column from open sky read 205 units at E1M4; it now uses the
-  nearest point (seep_dist.h). Roofed air also takes kSunSpill 0.8 of
-  the sun's share, graded by seepT squared. Rise across the edge at E1M4
-  1718 882 276, Ultra traced, rt_fog 3, 100 pixels across the upper
-  frame: 33.0 before, 11.1 distance fix alone, 1.9 both; 3.1 with fog
-  forced even. User then: insanely bright; kSkyShaftStrength 0.85 to
-  0.55, picked over 0.70 by eye; the rise reads 5.3 there. Other spots,
-  before and after at 0.85: E1M1 1056 -3616 270 mean 131.8 to 130.7,
-  E1M1 1432 -3456 180 125.5 to 123.1, E1M4 1718 300 90 122.7 to 130.2.
-  Stills only; sealed rooms hold by construction, not measured.
-  Captures: scratch/fled/look/fog0536-*.png; sheet
-  scratch/fog0536/grid2.png.
-  User's look 2026-11-02: good, ship it.
-  **Layman:** Fog should spread out under a roof the way real fog does, not stop in a straight line beneath the hole in the ceiling.
-  Kind: fix.
-  Source: user-play-test-2026-11-02.
-  Evidence: linuxdoom-1.10/dev-shots/shot-0046.png
 
 - 🚧 [DOOM-0537] **Replace Ultra's walls with models built in Blender and baked to materials, computer and wire walls first.**
   User's decisions 2026-11-02: bake first, real geometry may follow; each texture keeps
@@ -25636,34 +27168,6 @@ in CLAUDE.md describes.
   **Layman:** Ultra's computer and wire walls become detailed 3D models, turned into HD surfaces, with the same layout as DOOM's originals.
   Kind: feature.
   Source: user-request-2026-11-02.
-
-- ✅ [DOOM-0538] **Ultra's rasterised view lacks the traced view's light effects.**
-  User 2026-11-02: Ultra raster seems to miss a lot of the lighting effects.
-  Known from reading mesh.frag: it does not read the HD emissive, roughness or
-  metallic maps, and has no wet sheen or ripple. The traced denoised view does not
-  use the emissive map either (DOOM-0178). A capture at E1M7 -1504 42 90 also shows
-  the raster view tinting that wall pink where the trace does not. Needs a full gap
-  list against the traced view, then one fake per effect under DOOM-0170.
-  Evidence: scratch/ultra-pass/comptall-ingame.png.
-  2026-11-02: first gap closed. mesh.frag now reads the HD emissive map
-  into DIRECT, so screens and status lights show lit whatever the room's
-  light, and bloom may catch them. E1M7 -1504 42 90, Ultra raster: 10.7%
-  of pixels moved; E2M2 790 1472 180: 2.3%. Only COMPTALL and TEKWALL1
-  carry the map. It does not cast light on the room yet: the light list
-  comes from the paletted art. Still missing against the trace:
-  roughness, metallic, wet sheen, ripple, the pink tint at E1M7.
-  2026-11-02: emissive is now a floor, not a sum. Added on top of a
-  bright albedo it passed the bloom ramp and status lights smeared into
-  blobs.
-  Slime and lava glow and slime looks wet in the rasterised view, by
-  formulas/liquid.glsl shared with the trace; the old sheen that could
-  not be seen is replaced by the normal highlight. The user liked the
-  rasterised look 2026-12-29. -rtverify PASS at E1M1 and MAP01; E2M1 is
-  INCONCLUSIVE from noise, with the same figures on the build before the
-  change.
-  **Layman:** With ray tracing off, Ultra should still have the same lighting effects, done the cheap way, as the project's tier rules promise.
-  Kind: fix.
-  Source: user-play-test-2026-11-02.
 
 - 🚧 [DOOM-0539] **Replace every pickup's sprite with a real Blender model in the 3D views, with lights placed inside it.**
   User 2026-11-02: new models for all the pickups, so that light sources can be set accurately within them. The engine has no model loader, so this needs one: a spec first (spec-format.md section 1). Monsters stay out of scope (DOOM-0080). Related: DOOM-0112 glowing collectibles, DOOM-0482 pickup light reach.
@@ -25830,34 +27334,6 @@ in CLAUDE.md describes.
   Kind: investigate.
   Source: found-2026-11-02-doom-0539-b3.
 
-- ✅ [DOOM-0541] **Build COMPTILE's recesses, pins and bars as real geometry in Ultra instead of faking them with parallax.**
-  User 2026-11-02, shots dev-shots/shot-0049 to shot-0056: the parallax fake sells from some angles and fails badly from others; build this wall as actual geometry, in the same layout. Fakes remain fine elsewhere. Parent: DOOM-0537.
-  Built 2026-11-02, waiting on the user's look. wall_relief.h turns
-  relief.csv's sunk rectangles into real faces on the wall, in Ultra
-  only; COMPTILE is the one wall using it, with parallax turned off.
-  Depth 12 map units for the blue middle, niches and plate gaps, 4 for
-  the bars. Everything sits behind the wall's plane, so nothing can
-  touch the player. The blue grid is still flat art on the recess's
-  floor, not raised lines. The grey plates' screws and trim are flat art
-  too. Walls on sectors that can move stay flat: relief vertices stand
-  still, and RB_ReliefSpecialMoves counts any unknown special as moving.
-  Art spanning several tiles is not handled, as COMPTILE spans one. A
-  side wall stands where two collinear linedefs meet across a recess;
-  not seen in captures, not excluded. Switching tier rebuilds the
-  level's mesh; tried Ultra to Solid and back with a throwaway build.
-  E1M1 went 3159 to 10387 triangles; static emitters stayed 170. Solid
-  raster at E1M1 2426 -2432 180 against the commit before: 0.000. Solid
-  traced 0.0060, same-build control 0.0058. -rtverify PASS. GPU pass
-  medians, 1843x1152, facing the wall, two runs each, machine busy:
-  raster scene 12.9 and 11.8 ms against the fake's 24.9 and 16.3; trace
-  19.7 and 19.8 ms against 18.7 and 18.7. Full-frame figures were too
-  noisy to quote, and the rebuild's effect on a moving door's refit is
-  not measured. Windows not run. Sheet: scratch/fled/look/r1-sheet.png.
-  User 2026-11-03: COMPTILE's real geometry is good.
-  **Layman:** The blue processor wall gets real depth, so it holds up from every angle instead of smearing when seen from the side.
-  Kind: feature.
-  Source: user-play-test-2026-11-02.
-
 - 🚧 [DOOM-0542] **Give Ultra's HD walls metal: COMPTILE's grey panels show a very rough reflection.**
   User 2026-11-02: the grey parts between the blue are metal with a very rough reflection. Today the HD path loads no roughness or metallic map (kHdV1Maps skips RB_RGH and RB_MET) and the trace is Lambert except wet sheen. Related: DOOM-0103, DOOM-0517, DOOM-0104.
   2026-11-03: blocked behind DOOM-0103 (no specular lobe yet) and
@@ -25887,164 +27363,6 @@ in CLAUDE.md describes.
   **Layman:** The grey plates on the blue processor wall look like rough metal that picks up a smeared hint of the room's light.
   Kind: feature.
   Source: user-play-test-2026-11-02.
-
-- ✅ [DOOM-0543] **Make Ultra's floors like the VkDOOM video's hex tiles: real bevels, each tile catching light differently, grime in the gaps.**
-  User 2026-11-02: "We still need to do the floor like it was done in that video you analysed." Reading taken from the study: scratch/ref-frames/vkdoom/sheet-012.png, 1:39 to 1:41, notes-part1.md (roughness varies tile by tile, dirt between tiles) and the dark glossy floors at 0:17 and 3:09. Not confirmed with the user which floor they meant.
-  User 2026-11-03 confirmed: the floor meant is the VkDOOM video's hex
-  tiles at 1:39.
-  2026-11-04: the reference's 1:39 floor is FLOOR4_8 (dark grey hex);
-  1:43's brown hex is FLOOR5_2, and FLOOR5_1 is the third hex flat
-  (scratch/hex0543/flats.png). Ultra's FLOOR4_8 was a CC0 photo of square
-  tiles, not DOOM's layout. Now built in Blender: Blender
-  Scripts/floors/doom_floor4_8.py (new floors/ category) keeps the flat's
-  lattice, measured from its mortar: flat-topped hexes 48 x 32 texels,
-  centres (40,16) and (8,32), four per 64x64, repeating without a seam.
-  Bevelled slate tiles, moss blotches, dirt in the gaps, and per-tile
-  roughness 0.22 to 0.70, which DOOM-0103's lobe now shows. Maps at
-  512x512 with a new rgh map; model in Models/Architecture, maps in
-  Textures/Ground/doom_floor4_8_floor. E1M1 590 -3480 334, Ultra: sheet
-  scratch/fled/look/f48-sheet.png (old photo squares vs new hexes, both
-  views). Next: FLOOR5_2 and FLOOR5_1 on the same builder.
-  User 2026-11-05: FLOOR4_8 approved.
-  2026-11-04: FLOOR5_1 and FLOOR5_2 rebuilt the same way. The hex code
-  moved to Blender Scripts/lib/hexfloor.py; floors/doom_floor4_8.py,
-  doom_floor5_1.py and doom_floor5_2.py each pass the flat's colours
-  (measured from the WAD; FLOOR5_1 grey with rust blotches). The shared
-  builder reproduces the shipped FLOOR4_8 (rgh, nrm, ao, hgt bit-identical;
-  albedo within one level). Both replace CC0 photos that did not keep the
-  hex layout. E2M1 test scene, Ultra traced: FLOOR5_2's tiles catch the
-  red cross one by one (scratch/fled/look/f5x-sheet.png). FLOOR5_1 is
-  not yet seen in play: two E1M1 spots faced walls.
-  User 2026-11-05: FLOOR5_2's gloss approved as it is. Shipped.
-  **Layman:** Floor tiles look like separate worn slabs that catch the light one by one, as in the reference video.
-  Kind: feature.
-  Source: user-play-test-2026-11-02.
-
-- 🚧 [DOOM-0565] **The traced view bubbles with noise; most of it is the volumetric fog march, not the pickup lights first blamed.**
-  User 2026-11-05, Ultra traced: "There is an insane amount of noise though
-  (bubbling)."
-  Measured 2026-11-05 (scratch/noise: dem.sh, dscore.py). Demo e1m1sk3s2
-  tics 40-45, Ultra traced, 1920x1080 private display, 3 runs per build;
-  score = per-pixel luma spread across runs, mean (p99):
-  cb18dfe (B3, no pickup glow) 0.77 (4.4); 9316f71 (B4, model lights)
-  1.28 (7.8); 5dd31bc 1.35 (7.3); HEAD cd7a7b9 1.30 (7.0); HEAD with no
-  models.csv (pickups glow as sprites) 1.22 (7.6). specular 0 vs 1 on a
-  frozen frame: 1.33 vs 1.15, so Shine is not the cause.
-  Noise maps put it on floors and walls near BON1s. Cause:
-  pt_common.glsl's DOOM-0120 RIS picks one of the omni sprite and model
-  lights per pixel and spends one shadow ray on it; with many bonuses
-  around, the survivor's visibility flips frame to frame. E1M1 has 57
-  such emitters (maxLe 200) against 16 before B4.
-  Refute: the same score after a fix at or below 0.77, and the frame cost.
-  2026-11-05 CORRECTION: the figures above are NOT evidence. They are
-  spreads ACROSS separate runs, and separate runs differ for timing
-  reasons (regional brightness shifts; the same build scored 0.56 and
-  1.27 in two sessions). The headline's cause is therefore unproven.
-  Measured instead within ONE run (new DEV flag -devshots K: K
-  consecutive frozen frames; scratch/noise/tcap2.sh, t2score.py): E1M1
-  144 -2986 270, Ultra traced, per-pixel std over 8 frames: fog on
-  (rt_fog 2, default) 2.11, fog off 0.41. At the BON1 spot 590 -3480 334
-  with fog off, 1 vs 4 RIS survivors: 0.284 vs 0.281, no difference. So
-  the bubbling is mostly the volumetric fog march, and the 4-survivor
-  change the user chose on the flawed figures was reverted before commit
-  (kept as scratch/noise/kept/ris4.patch). Next: whether DOOM-0536's fog
-  spread (50f202d..9b2ed3f) made it worse, then a fog-noise fix.
-  2026-11-05, same method (-devshots 8, E1M1 144 -2986 270, Ultra
-  traced, rt_fog 2), per-pixel std over frames / mean luma: 17eabfc
-  (before DOOM-0536) 3.35 / 61.0; 9b2ed3f (after DOOM-0536) 1.36 / 55.9;
-  HEAD 2.12 / 69.7. The fog noise is long-standing, worse before
-  2026-11-02, up again since. Consecutive-frame differences are dense
-  per-pixel speckle plus round blotches, thickest low down where fog is
-  densest (scratch/noise/crop-seq.png): noise, not the wisps' intended
-  drift. The fog march's step jitter is per pixel only, so the per-frame
-  change comes from elsewhere in the march or from how its result meets
-  the denoiser. NEXT: locate which per-frame input the fog takes
-  (marchFog's lamp and sky terms, rippleTime) and whether the fog is
-  added after SVGF; then a fix that smooths it over time. Waiting-on:
-  user (is fog-off in Ultra traced calm enough for you? If yes, the
-  bubbling is the fog and I fix that next; recommendation: yes, fix the
-  fog, 2026-11-05).
-  2026-11-09, within-run (-devshots 8, scratch/noise/tcap3.sh,
-  tcap4.sh). TWO sources. (1) Fog: its per-frame input is the wisp clock
-  (rippleTime); march jitter is fixed per pixel, and the fog is folded
-  in the composite after SVGF, so nothing smooths it. E1M1 start, rt_fog
-  2: flicker 1.66, -rippletime 8 pinned 0.35, fog off 0.41; upscaler 0
-  does not help (3.03). NOT fixed yet. (2) The user's "film grain" (F12
-  shots 0058-0061, E1M1 1054 -3548 266, CEIL3_5 ceiling by the light
-  panels) is the DOOM-0103 specular channel, not fog: specular 0 took
-  still-frame ceiling grain 8.5 to 0.6 and flicker 4.3 to 1.2; fog off
-  and surface_detail 0 did not. FIXED (uncommitted at time of note): the
-  specular channel gets its own à-trous ping-pong (satrous[2]) and rough
-  lobes a 0.03 temporal floor; grain 0.71, flicker 1.21, brightness
-  kept. DOOM-0103 spec §4.2, §6, INV-3 amended. Cost about +0.5 ms
-  denoise at an 854x400 render under load; re-time quiet. Waiting-on:
-  user look at the build. User's 2026-11-05 fog-off question is
-  superseded: their 2026-11-09 reply asks for the shine kept with no
-  noise.
-  User 2026-12-30: it still bubbles. Fix the fog's own shimmer next.
-  2026-12-30, measured, nothing changed in the code yet. Ultra traced, 1920x1080, scale 50, 8 pictures in a row, frozen monsters, camera still. "Speckle" is the frame-to-frame change left after taking off its smooth part (score.py): fog on / fog on with the wisp clock pinned / fog off.
-  E1M1 144 -2986 270: 0.380 / 0.356 / 0.374, so fog is no longer the cause there.
-  E3M3 293 -240 260: 0.369 / 0.171 / 0.279, so the drifting wisps cause about half of it there.
-  E1M1 1056 -3616 270: 0.235 / 0.234 / 0.234; a bright, nearly still view, of no use.
-  Untested idea for the wisp part: marchFog offsets its samples per pixel, and far samples lie further apart than the wisps are wide, so neighbours read unrelated wisps. Read wisp() at an offset every pixel shares, s = (i + 0.5) / kFogSteps, and keep the per-pixel jitter for the rest, which hides banding in the light shafts. Costs next to nothing. Check the shafts for bands.
-  Still open: what speckles with fog off (E1M1), and the same measure with the camera moving, as the user plays.
-  Kit: Scratchpad/DOOM_Ants/d0565 (run.sh, shots.sh, score.py; base is today's developer build).
-  2026-12-31, FIXED in part, two commits. Measured while moving, at the
-  user's settings (Ultra traced, scale 50): the same demo with 3 random
-  seeds, share of pixels whose spread is over 2 of 255 levels.
-  Before / after: E1M2 -530 352 175 turning 11.65% / 4.77%; E1M2
-  -2160 -398 192 running 6.16% / 1.54%, turning 10.38% / 3.25%; E1M2
-  -70 -585 64 running 7.56% / 4.70%, turning 4.10% / 0.27%.
-  The first spot running is unchanged at 1.9%.
-  Cause: leftover light-sampling grain, not the fog (same score with fog
-  off). Three of four matte readings were thrown away, and columns just
-  turned into view have no history. Now every reading counts, and those
-  columns take up to 16 light samples.
-  The wisp idea above is refuted: speckle at E3M3 stayed 0.369.
-  score.py's still-camera speckle is partly 8-bit rounding (0.195 of 0.302
-  at E3M3): do not judge by it; use the seed method.
-  Still open: E3M3's drifting wisps, untouched by this.
-  Waiting-on: the user's look while playing.
-  Kit: Scratchpad/DOOM_Ants/d0565 (mv.sh, heat.py, seed.patch).
-  **Layman:** The ray-traced view shimmers and boils on floors near health bonuses and other glowing pickups; this makes it settle.
-  Kind: fix.
-  Source: user-play-test-2026-11-05.
-  Lanes: shaders, renderer.
-
-- ✅ [DOOM-0566] **-rtverify fails its direct-light check when run at a warped spot with a player's config.**
-  Found 2026-11-09. scratch/noise/tcap4.sh with XARGS=-rtverify at E1M1
-  -warpto 1054 -3548 266 and the config from dev-shots/shot-0058.txt:
-  "INV-6 direct-light rel-MSE = 16.9528% ... FAIL (bar 0.50%)", the same
-  figure on b3ee67b and on the DOOM-0565 build. At the default start with
-  scratch/val/val.sh it passes (0.1973%). Unknown whether the test is
-  only valid at the start or the estimator is wrong at that spot (near
-  the light panels). Refute: find which setting or position moves it.
-  2026-11-22, 3a86047, private GPU display (Scratchpad d0653/rv.sh, Ultra,
-  rt_fog 0, no player config). E1M1 default start, all lights:
-  9.9488% FAIL; 59 sprite lights are now present on the first frame,
-  so the verify path covers them and fails. Same start, -lightlab 3
-  (static only): 0.2027% PASS. Courtyard -warpto 1833 -3622 107,
-  -lightlab 3: 62.9448% FAIL. DOOM-0653's pick is expected to tell
-  the old pick's noise from bias at the courtyard; its B1 records it.
-  Under Xvfb (not cage) -rtverify hung for 27 minutes and ignored
-  timeout's TERM; run it under xwfb-run cage.
-  2026-11-23, DOOM-0653 B1 (shipped static pick now verified):
-  courtyard -warpto 1833 -3622 107 -lightlab 3: 5.2711% FAIL (was
-  62.9448% on the global pick), so most of that failure was the old
-  pick's noise; what is left is unexplained. E3M6 default start, all
-  lights: 99.9967% FAIL on B1 and 100.0012% on the pre-B1 binary, so
-  not B1's; 124 sprite lights are in the verify path there.
-  2026-12-29: answered. The light picking is right at both spots and the
-  failures are the test's own noise. The picking's picture still moved
-  by as much as its error over the last half of its samples: courtyard
-  61% against 62%, the shot-0058 spot 2.9% (reference 1.6%) against
-  3.8%, E3M6's start 30% against 31%. At the courtyard one pixel held
-  97.5% of the error. -rtverify now prints that shift and says
-  INCONCLUSIVE when noise could explain the error.
-  **Layman:** The ray tracer's built-in self-test only passes at the level's start; run elsewhere it reports a failure that may be real or may be the test's own limit.
-  Kind: investigate.
-  Source: found-2026-11-09-DOOM-0565.
-  Lanes: renderer, tests.
 
 - 📋 [DOOM-0576] **Blood behaves as a fluid when a monster is shot, in Solid and Ultra.**
   User request 2026-11-09. Blood that sprays, falls and
@@ -26286,158 +27604,6 @@ in CLAUDE.md describes.
   Source: user-request-2026-11-13.
   Lanes: renderer.
 
-- ✅ [DOOM-0611] **Real-depth walls cost raster time by triangle count, near or far; find why before many walls use them.**
-  Found 2026-11-13 while measuring DOOM-0610. STARTAN3 as relief
-  geometry took E1M1 from 10443 to 97875 triangles and Ultra's raster
-  scene pass from about 1.0 to 3.6 ms at 50 % scale, 1708x800; the two
-  lighter versions fell on the same line, about 0.03 ms per thousand
-  triangles. The cost was the same facing the wall and along it.
-  Not investigated. Guesses, unverified: the whole level is drawn each
-  frame with no culling, and small far triangles each pay the full
-  surface shader. Ten walls like this one would add tens of
-  milliseconds. Candidates: a depth pre-pass, relief only near the
-  player, or fewer steps per wall.
-  2026-11-13, cause found and fixed. Both guesses above were wrong.
-  The extra cost was the same at 25, 50 and 100 % scale (2.4 to 2.5 ms),
-  so it was not per pixel. The level vertex buffer asked for host-visible
-  memory and FindMemoryType took the first match, which on the RX 6600
-  (RADV) is system RAM: the card fetched every vertex across the bus each
-  frame. CreateRtBuffer now takes a preferred property; the level vertex
-  buffer prefers device-local host-visible memory and falls back when the
-  device has no such type or the allocation fails.
-  Measured, E1M1, Ultra raster, 1708x800 private display, lowest scene
-  pass of each run, before to after: 97875 triangles at 50 % 3.56 to
-  0.89 ms, at 100 % 4.81 to 2.40; 10443 triangles at 50 % 1.02 to 0.75,
-  at 100 % 2.43 to 2.25. Trace megakernel at 50 %, 97875 triangles:
-  3.5-4.1 to 3.3. CPU re-height 0.73 to 0.32 ms. Same picture outside the
-  profiler text. make and make test green.
-  Not run: Windows, other cards. Other host-visible buffers the card
-  reads each frame (sprites, lights) were left as they are: small.
-  **Layman:** Giving one wall real depth slows the non-traced Ultra view more than it should; this needs solving before many walls get it.
-  Kind: perf.
-  Source: measurement-2026-11-13.
-  Lanes: renderer.
-
-- ✅ [DOOM-0612] **The per-tic vertex scan costs more CPU with every wall given real depth.**
-  RB_UpdateMeshHeights visits every vertex once per game tic per
-  vertex-buffer copy, to move doors and lifts and to carry animated
-  textures and switch swaps. Relief walls multiply the vertices.
-  Measured 2026-11-13 on E1M3, Ultra, 50 % scale, private display, the
-  [cpu_build] reheight figure, lowest and highest row of one run, before
-  and after DOOM-0610's STARG3 and STARTAN1 rows (75962 to 248346
-  triangles): raster 0.15-0.21 to 0.75-1.74 ms a frame; traced
-  0.91-1.86 to 1.98-3.11. The raster view's whole CPU frame went from
-  1.76 to 2.92 ms; the traced view's did not rise (it waits on the card).
-  The machine was busy; the direction is clear, the sizes are rough.
-  The function's comment says not to narrow the scan (DOOM-0569, user
-  ruling 2026-11-09), so this needs the user before any change. One
-  route: relief faces stand on sectors that cannot move, so only their
-  texture id needs the scan; one check per wall could stand for all its
-  faces.
-  User 2026-11-14: lift DOOM-0569's "do not narrow" for this case; fix
-  before the second batch. Done: static_runs.h groups consecutive wall
-  vertices that follow no plane and share sidedef, slot and texture; the
-  mesh keeps that list, and the scan checks each run once and writes it
-  whole. tests/static_runs_test.cpp holds the grouping.
-  Proved equal: a temporary build ran the old and new scans side by side
-  each tic and compared the RAM copy and the return value. Ultra, crafted
-  demos: E1M1 78500 scans, E1M3 2100 tics with lifts moving, mixmap
-  104000 scans: 0 differences. With a relief texture forced to flip every
-  70 scans: 51000 scans, 0 differences; a mutant that skipped one vertex
-  per run write showed 5040 of 10010.
-  Measured, 50 % scale, private display, [cpu_build] reheight, lowest to
-  highest row, after batch 1 then after this: E1M3 STARG3 raster 0.75-1.74
-  to 0.03; traced 1.98-3.11 to 0.09-0.11. STARTAN1 raster 0.78-0.99 to
-  0.03, traced 2.02-2.21 to 0.09-0.11. E2M2 BROWN1 raster 0.12-0.18 to
-  0.03-0.05. E1M1 STARGR1 raster 0.31-0.78 to 0.01. Raster captures match
-  the batch-1 ones but for the profiler text and one distant sprite.
-  Found: E1M1's and mixmap's crafted demos do not end under -timedemo in
-  Ultra; not looked into.
-  **Layman:** Each wall rebuilt with real depth adds a little processor work every frame; on a level full of them it adds up to about a millisecond.
-  Kind: perf.
-  Source: DOOM-0610-measurement-2026-11-13.
-  Lanes: renderer.
-
-- ✅ [DOOM-0613] **Some crafted demos do not end under -timedemo in Ultra.**
-  Seen 2026-11-14 with a temporary DOOM-0612 comparison build, Ultra,
-  private display. The scratch kit's d1m1 (doom.wad) and mixmap (doom2)
-  demos ran until a 1200 s cutoff with no "timed N gametics" line; d1m3
-  and walkuse ended normally. One d1m3 run under a probe that changed
-  texturetranslation ended E1M3 early and then loaded E1M1 and kept going.
-  Not checked: whether a plain build or Classic does the same. The
-  2026-09-26 notes have these demos ending under Classic.
-  2026-11-15: cause found and fixed. SDL reads a gamepad from the
-  system, not the display, so a hidden run sees the machine's real pad.
-  During a demo any press opens the menu, and further presses of the
-  confirm button choose New Game, an episode and a skill: E1M1 loads,
-  demo playback stops, and the run never reaches its end. That matches
-  both symptoms.
-  Proof, with a virtual Xbox pad on /dev/uinput (the real pad hidden by
-  SDL_GAMECONTROLLER_IGNORE_DEVICES) pressing A eight times during the
-  d1m1 crafted demo, Ultra, private display: before the fix no "timed"
-  line, killed at 300 s, the level built twice; after, "timed 2100
-  gametics", built once.
-  Fix: -timedemo and -bootsmoke now imply -noinput (I_InputDisabled),
-  as -shotverify and -shotcompare already did. ab_capture.sh already
-  passes -noinput. Closing the window still works.
-  **Layman:** A test recording that should play once and quit kept the game running instead.
-  Kind: investigate.
-  Source: DOOM-0612-verification-2026-11-14.
-  Lanes: renderer.
-
-- ✅ [DOOM-0614] **SP_HOT1's relief shows a second, shifted block grid on E3M1's diagonal wall.**
-  Seen 2026-11-15, Ultra, raster and traced, private display, E3M1 line
-  181 (one-sided, diagonal, two segs; the second seg's offset 344 is the
-  truncated 344.81), camera -253 551 48. Thin grooves run through the
-  middle of painted blocks, as if a second block grid sat at an offset.
-  Deterministic between runs.
-  Ruled out: the rows (they overlay SP_HOT1's albedo exactly); the
-  builder (wall_relief.h run offline on both segs gives a clean grid);
-  the layout (GSTONE1 has the same rows and is clean on E2M2); the
-  texture (SP_HOT1 is clean on E2M5's straight line 1345); walls behind
-  or step faces (none within 16 units). Not yet tried: another texture
-  on a diagonal wall; whether the second grid is a shadow of the real
-  one. A probe with two test rectangles placed one about 30 texels left
-  and 20 up of where the art puts it, which the art-coordinate path
-  (relief_emit samples at the build's tu, tv) should make impossible.
-  SP_HOT1's rows are out of relief.csv until this is understood.
-  Kit: Scratchpad/DOOM_Ants/d0610/rtest/r2.c (offline build of the two
-  segs), probe/ (test-rectangle capture).
-  2026-11-15, later: diagonal walls in general are not it. STARTAN3 on
-  E1M1's diagonal line 110 (camera -119 -3526 42), raster, shows one
-  clean grid that matches the art, with and without its relief rows. So
-  the walls already live are not affected. What E3M1's line 181 has that
-  these do not: lower-unpegged (flags 0x11) and a seg offset truncated
-  from 344.81. Next: capture SP_HOT1 there with the line's flag cleared in
-  a test PWAD, then with the seg split moved.
-  2026-11-15, later still: not the pegging. A test PWAD with line 181's
-  lower-unpegged flag cleared (probe/e3m1-peg.wad) gives the same frame.
-  Look of the stray lines: thin, straight, some running past the wall's
-  own block rows onto the whole width, as if separate thin geometry stood
-  in front. Next: read which quads the mesh holds near line 181 (a DEV
-  dump of relief_emit's output for texnum SP_HOT1), and the seg split.
-  2026-11-15, solved: not a defect a player can see. The test camera
-  (-253 551) stood outside the map, behind line 186, a one-sided
-  SP_HOT1 wall parallel to line 181 and 66 units in front of it, facing
-  it. From behind, line 186's flat faces are culled but its relief side
-  faces are not; nearer the camera, its block grid looked about twice the
-  size of line 181's. A DEV dump of relief_emit's quads for line 181
-  showed one clean grid. From inside the corridor (-187 626 48, and the
-  seg join at -105 525 48), raster and traced, the wall is clean.
-  Also seen: the second seg starts 0.81 units along from where its
-  truncated offset (344) puts its art, so its blocks sit 0.81 units off
-  the first seg's. The flat wall's art shifts the same way, so relief and
-  art agree; not visible in the capture.
-  SP_HOT1's rows and noPom are back, as batch three had them. Side faces
-  seen from outside the map: DOOM-0615.
-  Kit: Scratchpad/DOOM_Ants/d0610/d0614/ (probe.diff, plot.py).
-  Release note (2026-12-22): no CHANGELOG entry; investigation; old look
-  kept.
-  **Layman:** On one slanted red-brick wall in E3M1, the new real-depth bricks showed extra grooves that cut through the middle of bricks, so SP_HOT1 keeps its old painted depth for now.
-  Kind: investigate.
-  Source: DOOM-0610-batch3-2026-11-15.
-  Lanes: renderer.
-
 - 🚫 [DOOM-0615] **Relief side faces show through the back of a one-sided wall when seen from outside the map.**
   Found on DOOM-0614: a camera behind E3M1's line 186 sees the side
   faces of its relief, since only the flat faces are culled from behind.
@@ -26536,57 +27702,6 @@ in CLAUDE.md describes.
   Source: user-request-2026-11-15.
   Lanes: renderer.
 
-- ✅ [DOOM-0621] **Give Ultra art to the E1M1 walls and flats that still have none.**
-  User 2026-11-15: "I noted still some surfaces that need to be
-  updated." They chose to have the whole list done. E1M1 textures with
-  no row in assets/ultra/materials.csv on 2026-11-15: walls LITE3,
-  SLADWALL, SW1COMP, SW1STRTN, NUKE24, BRNBIGL, BRNBIGC, BRNBIGR,
-  EXITSIGN, PLANET1, STEP1; flats NUKAGE3, FLAT14, FLAT18, TLITE6_1,
-  TLITE6_4, TLITE6_6, STEP2, FLOOR1_1, FLOOR6_2. Most visible first.
-  Art direction: one worn-metal look (DOOM-0610). Order (user
-  2026-11-15): after the props.
-  2026-12-27: every name on the list has art, built by
-  walls/doom_e1m1.py in the shared Blender Scripts. NUKAGE1, NUKAGE2,
-  SW2COMP and SW2STRTN are done too: the slime animates and the switches
-  have a pressed state. Only the sky has no row. Cost at E1M1
-  (2852 -3169 83), 4270x2000, render scale 50: none measurable in either
-  view; 58 MB more texture memory. Look call owed.
-  User 2026-12-27: approved the look.
-  **Layman:** The last plain-looking walls and floors in the first level get the same worn-metal HD treatment as the rest.
-  Kind: feature.
-  Source: user-request-2026-11-15.
-  Lanes: renderer.
-
-- ✅ [DOOM-0626] **Load a level's pickup and decoration models only when it can show them, so DOOM-0539's batch 2 fits E2M2's texture memory.**
-  Found 2026-11-17 building DOOM-0620. EnsureHdMaterials loads every
-  models.csv row on every level: rb_drop_unused exempts a model's atlas
-  (isModel). E2M2 Ultra went 742.4 to 758.4 MB of 768 with the four
-  decoration models (d0620/e2m2.sh, two runs of one DEV build). Each model
-  is up to 4 MB, so batch 2's remaining pickups cannot fit. Options: load
-  only the sprites a level's things can show, including drops and
-  spawner targets, or smaller maps for small pickups (256 is 1 MB).
-  Spec docs/specs/DOOM-0539-pickup-models.md section 5 owns the budget.
-  User 2026-11-17: load only the models a level can show, drops
-  included, rather than smaller maps.
-  2026-11-17: built. RB_MarkLevelSprites (r_mesh.c) marks each Thing's
-  sprite and its monsters' death drops (model_drops, held to P_KillMobj
-  by tests/model_drops_test.cpp); EnsureHdMaterials skips other
-  models.csv rows. Ultra, one DEV build: E1M1 43 materials 552.0 MB,
-  unchanged (it holds all eight props); E2M2 758.4 to 754.4 MB (it holds
-  seven of the eight); MAP18 426.3 MB. So the filter does not by itself
-  make batch 2 fit E2M2, which holds most props: over the 768 MB
-  ceiling, rb_apply_budget turns models back to sprites first. The
-  ceiling is DOOM-0042's soft default. Asked the user whether to raise
-  it.
-  2026-11-17: user chose to raise the ceiling. kHdBudgetMB 768 to 1024
-  MB; DOOM-0042's spec default amended, its loop log moved to
-  docs/reviews/. E2M2 now has about 270 MB of room. CHANGELOG
-  Unreleased, Changed.
-  **Layman:** The 3D props each take video memory on every level, even levels without them; the next batch of pickups would not fit on the fullest level.
-  Kind: enhancement.
-  Source: found-2026-11-17-DOOM-0620.
-  Lanes: renderer.
-
 - 📋 [DOOM-0627] **The NEE emitter diagnostic printed the same count with and without the decoration models.**
   Found 2026-11-17 building DOOM-0620. E1M1 Ultra traced, -rtview 6:
   the "RB_Vulkan NEE: N static + M sprite emitters" line read 170 + 57
@@ -26599,101 +27714,6 @@ in CLAUDE.md describes.
   Kind: investigate.
   Source: found-2026-11-17-DOOM-0620.
   Lanes: renderer.
-
-- ✅ [DOOM-0632] **Ship Ultra's HD art pre-packed in a GPU-compressed format, so a level loads without unpacking PNGs.**
-  User 2026-11-19 chose "Pack first, then stream": build this before
-  DOOM-0628 and show before-and-after shots with load times.
-  Measured 2026-11-19 (private display, load 3 to 7, release build at
-  acf7510, log timestamps; kit Scratchpad/DOOM_Ants/d0628/run.sh):
-  E2M2 Ultra, files cached: HD load 4.9 s twice, of which PNG decode
-  4.3 s and upload with mip blits 0.5 s. E1M1 cached: 2.2 s (decode
-  1.9, upload 0.4). E1M1 first read from the hard drive (sdb,
-  rotational): 13.6 s, 9.5 s of it before the first material finished.
-  The art is RGBA8 with a 4/3 mip factor (814.4 MB on E2M2); a
-  block-compressed format is 1 byte per pixel, a quarter of that.
-  Questions for its spec: the format per map (colour, normals, single
-  channels); mips stored in the file; one file per material or one
-  pack; the encoder and where it runs (bake time, never at load); what
-  the engine does on a card without the format; whether PNG stays as
-  the source and the fallback; release size; the quality check (the
-  user's eye on before-and-after shots). A new on-disk format, so it
-  needs a spec and the contract review.
-  User 2026-11-19, later: "compression that is fast to
-  compress/decompress." For the spec: the GPU format is never
-  unpacked, so a fast general compressor (LZ4 or zstd class) can sit
-  on top of the packed file to make it smaller on disk. It pays on a
-  hard drive only if unpacking is quicker than reading the bytes it
-  saved; measure both on sdb before choosing.
-  Spec: docs/specs/DOOM-0632-packed-hd-art.md, accepted 2026-11-19
-  after one review-contract loop (two lanes, 10 findings fixed, capped
-  by the user's one-loop rule). Next: B1, the pack reader and its test.
-  B1 built 3491007 (2026-11-19): rb_hdpack.h and tests/hd_pack_test.cpp.
-  Next: B2, the baker and `make hdpack`.
-  B2 built d2ef125 (2026-11-19): `make hdpack`, then
-  `linux/hdpack ../assets/ultra`. The committed art bakes to 249.4 MB
-  in 1 min 52 s; assets/ultra/ultra.hdpack is baked locally and ignored.
-  B3 first figures, same day: `zstd -3` takes the whole pack to 130.0 MB
-  and `-9` to 121.9 MB (about half; the public 6 to 7% figure does not
-  hold for this art), and unpacks it all in 0.77 s on one thread. LZ4 is
-  not installed and not yet measured. The spec's rule needs load times,
-  so B4 (the loader) is built before B3 is decided.
-  Next: B4 in r_vulkan.cpp: enable textureCompressionBC, probe the pack
-  in EnsureHdMaterials, prebuilt levels in UploadImageBatch.
-  B4 built b8cbd51 (2026-11-19): the loader takes each picture from
-  ultra.hdpack and falls back to its PNG. Measured the same day on a
-  busy machine (load 15 to 19, another job on sdb): E2M2 Ultra cached,
-  HD load 0.15 s and 156.4 MB (4.9 s and 814.4 MB from PNGs); E1M1
-  cached 0.14 s; E1M1 cold 1.2 s with the drive free, 5.5 to 6.6 s
-  while the other job used it. Still owed for INV-10: the cold figure
-  and the -frameledger A/B on a quiet machine. Capture trap: -rtview 3
-  in Ultra shows the original art, so it cannot compare pack with PNGs;
-  use the rasterised view. Kit: Scratchpad/DOOM_Ants/d0632 (caps.sh,
-  fb.sh, order.py). Next: B3, the compressor choice, then B5.
-  B3 built a0399cd (2026-11-19): LZ4, by the spec's rule. The pack is
-  138.0 MB (249.4 MB stored; the PNGs are 163.8 MB). E2M2 Ultra HD
-  load, shared machine: cold from sdb 1.24 and 1.00 s with LZ4 against
-  1.69 and 1.44 s stored; cached 0.13 to 0.14 s against 0.09 to 0.11 s.
-  Zstandard was measured outside the game only (slower cold, and four
-  times slower to unpack). LZ4 v1.11.1 is vendored. Owed at B5 before
-  any release: LZ4's BSD licence notice in both downloads. Still owed
-  for INV-10 on a quiet machine: the cold figure and the -frameledger
-  A/B. Next: B5, packaging/ultra-art.sh and both build scripts.
-  B5 built 48ee0b2 (2026-11-20): both downloads carry ultra.hdpack in
-  place of the PNGs, plus LICENSE-LZ4.txt. release.sh's check compares
-  the pack's names with the committed PNG list and refuses a download
-  without the notice. A build-only release run passed; the AppImage,
-  run outside the source tree, loaded E1M1 with 242 packed images and
-  none from PNGs. windows-smoke.sh now runs hd_pack_test as a Windows
-  program under Wine (passed). Sizes of that build: AppImage 138.3 MB,
-  Windows zip 131.9 MB; the PNG-carrying sizes are still to measure
-  for B6. Next: B6, the before-and-after shots, load times and
-  download sizes for the user. Still owed on a quiet machine for
-  INV-10: the cold figure and the -frameledger A/B.
-  B6 prepared 2026-11-20, awaiting the user's look. Shots: four views
-  (E1M1 twice, E2M2 start, E1M3 start), rasterised and ray-traced,
-  PNGs against the pack, in Scratchpad/DOOM_Ants/d0632/b6out
-  (compare-*.png side by side, zoom-*.png centre at three times).
-  Mean difference 0.10 to 0.43 of 255; at most 1.7% of pixels differ
-  by more than 8; a repeat of one PNG shot differed by 0. Download
-  sizes, one build with the art swapped: AppImage 138.3 MB with the
-  pack, 174.6 MB with PNGs; Windows zip 131.9 against 168.3 MB. HD
-  load, shared machine at load 4 to 10, two rounds (b6time.sh): E1M1
-  cached 0.14 and 0.17 s with the pack, 1.7 and 11.2 s from PNGs;
-  first read 0.8 and 2.5 s against 6.8 and 32.5 s. E2M2 cached 0.14
-  and 0.29 s against 4.3 and 15.7 s; first read 0.9 and 4.0 s against
-  10.5 and 11.6 s. Video memory for the set: E1M1 112.0 MB (580.0),
-  E2M2 156.4 MB (814.4). Still owed on a quiet machine for INV-10:
-  the cold figure and the -frameledger A/B. Open for the user: any
-  damaged picture, and whether height maps show terracing.
-  Closed 2026-11-20. The user looked at the B6 comparison pictures
-  that day: "with my eyes all look good". No picture went on the
-  baker's override list. Height-map terracing was judged from the
-  stills only, not from play. INV-10's first-read budget and its
-  frame-time A/B are still unmeasured on a quiet machine: DOOM-0637.
-  **Layman:** The high-detail pictures are stored ready for the graphics card, so levels load in a fraction of the time and the art takes about a fifth of the video memory.
-  Kind: feature.
-  Source: user-request-2026-11-19.
-  Lanes: renderer, assets.
 
 - 💭 [DOOM-0628] **Stream Ultra's HD art in and out of video memory as the player moves through a level, paced to the drive it loads from.**
   User 2026-11-17: "Can we perhaps build a system that streams the level
@@ -26739,96 +27759,6 @@ in CLAUDE.md describes.
   **Layman:** Instead of loading every high-detail texture and prop when a level starts, the game loads what is near the player and lets go of what is far away, faster or slower depending on the drive.
   Kind: feature.
   Source: user-request-2026-11-17.
-  Lanes: renderer.
-
-- ✅ [DOOM-0629] **Flickering, strobing and glowing lights do not flicker in Solid and Ultra, and light switches do not change the room.**
-  User, 2026-11-17: "we don't have the flickering lights in Solid and Ultra."
-  Cause (code-read, not yet run): walls and floors take their sector's
-  lightlevel once, when RB_BuildLevelMesh emits them (emit_wall,
-  emit_flat_wall, emit_subsector_caps). The per-tic RB_UpdateMeshHeights
-  refreshes z and the live texture id but never the vertex `light` field.
-  The p_lights.c thinkers (T_FireFlicker, T_LightFlash, T_StrobeFlash,
-  T_Glow) and EV_TurnTagLightsOff / EV_LightTurnOn change
-  sector->lightlevel every tic, so Classic shows them and the 3D views do
-  not. Sprites and the weapon read the live level each frame, so in a
-  flickering room the monsters flicker and the walls do not.
-  Both views read the same vertex field (mesh.vert inLight;
-  pathtrace.comp vb.v[i0 + 10u]), so one refresh reaches both.
-  Shape of the fix: refresh `light` in RB_UpdateMeshHeights, writing only
-  on change. Walls light from seg->frontsector, which no vertex field
-  names (vsector is the moving-plane sector), so the mesh needs a CPU-side
-  light-sector index per vertex. Reuse the DOOM-0406 clamp (see
-  DOOM-0559). The static wall runs (DOOM-0612) skip per-vertex work and
-  need the light refresh too. A light change moves no geometry, so no
-  acceleration-structure refit.
-  Check: a test that changes a sector's lightlevel and sees the vertex
-  light follow; then E1M1's flickering areas side by side in Classic and
-  Solid.
-  Fixed 2026-11-17. RB_UpdateMeshHeights refreshes each wall and flat
-  vertex's light every tic, on the per-vertex walk and the static wall
-  runs. vert_light.h names the lighting sector: the vertex's sidedef's
-  sector for walls, relief walls and filled steps; vsector for caps.
-  The three build sites share its clamp. tests/vert_light_test.cpp
-  locks it; its wiring check failed on the unfixed code.
-  Checked in-game on E1M1's strobing room (sector 64), Solid raster, 70
-  consecutive frames: top-of-frame brightness spread 0.0 before, 43.9
-  to 48.8 after, with walls, ceiling and floor dimming together. Scan
-  cost unchanged within noise (Ultra traced, about 0.2-0.3 ms/frame for
-  both builds). The strobe dims less than Classic's; that is DOOM-0630.
-  **Layman:** In the original game some rooms flicker, strobe or pulse, and some switches turn a room's lights off. Solid and Ultra keep every wall and floor at the brightness it had when the level loaded.
-  Kind: fix.
-  Source: user-report-2026-11-17.
-  Lanes: renderer.
-
-- ✅ [DOOM-0630] **Solid and Ultra spread DOOM's light levels less than Classic, so dark rooms read brighter.**
-  User, 2026-11-17: "the original tends to be darker than Solid and
-  Ultra."
-  Likely cause (code-read; to be confirmed by a same-viewpoint capture):
-  the two renderers turn a sector's lightlevel into brightness differently.
-  Classic (R_InitLightTables) picks a colormap from
-  startmap = (15 - lightlevel/16) * 4 minus a distance term, so each
-  16-unit step in light level costs four of the 32 colormaps. Far away a
-  level-255 room stays at full brightness, a level-160 room falls to about
-  a third, and a level of 112 or below goes to the darkest colormap. Near
-  surfaces are brighter than that.
-  Solid's raster shade (mesh.frag) is linear instead:
-  lightlevel/255 * BASE_SECTOR_DIM (0.75) * a distance fade that reaches
-  its 0.35 floor only at 3000 units. Up close a level-112 room still shows
-  about a third of its texture's colour, and far fade is mild at DOOM's room sizes, so
-  dark rooms come out far brighter than Classic while full-bright rooms
-  come out dimmer. Point lights and bounce lift it further.
-  The traced view lights by its own transport plus an ambient floor of
-  sector light * AMBIENT_SECTOR_SCALE (pathtrace.comp), so it needs its
-  own comparison.
-  Open for the user: how close Solid should come to Classic's curve.
-  Interacts with BASE_SECTOR_DIM (DOOM-0170 spec, section 9 Q1).
-  Check: capture the same viewpoints in Classic and Solid and compare
-  mean brightness per sector light level.
-  User direction, 2026-11-17: "we don't necessarily have to use
-  the\noriginal's method but I do want the game to be a horror
-  experience\nthrough visuals." So the goal is dark, threatening rooms,
-  not a\ncopy of Classic's colormap curve. Next: measure Classic vs
-  Solid vs\nUltra at the same viewpoints, then propose a curve.
-  User, 2026-11-17: "I will leave it to you to figure out how to achieve
-  the moodier / horror look." The design is delegated; present the
-  result for the user's look.
-  Shipped 2026-11-18, after the user approved same-spot sheets.
-  Measured cause: not the sector term (Solid's sector term alone was
-  already darker than Classic) but the raster lamps. Each emitter
-  triangle's Le was normalised to unit strength, so E1M3's nukage
-  (forced Le 0.19, many triangles) lit rooms as full-strength green
-  lamps, and every room came out about equally bright.
-  Fix, in both 3D views: shaders/formulas/sector_light.glsl eases a
-  room's light from black at 64 to full at 204, and in the rasterised
-  view a dim room's light falls away with distance (light 255 never
-  fades). A room light below RASTER_LE_FULL lights in proportion to
-  its Le (pickups exempt, DOOM-0551). Lamp radius 512 -> 256.
-  Ultra rasterised mean brightness, Classic / before / after:
-  light 255 87/97/88, 160 89/54/38, 128 55/58/41, 112 49/58/45,
-  96 57/36/21. Traced outdoor white-out is DOOM-0321, not this.
-  **Layman:** Classic DOOM makes dim rooms very dark and lets far-away surfaces fade to black. Solid and Ultra turn the same light levels into a much flatter range, so the game looks brighter overall than the original.
-  Kind: fix.
-  Source: user-report-2026-11-17.
   Lanes: renderer.
 
 - 🚧 [DOOM-0631] **Add level of detail to the 3D views: far things draw from cheaper versions, with no visible pop-in.**
@@ -26919,134 +27849,6 @@ in CLAUDE.md describes.
   **Layman:** Things far from the player are drawn from simpler, cheaper versions, and the swap to the detailed version is blended so you never see it happen.
   Kind: feature.
   Source: user-request-2026-11-19.
-  Lanes: renderer.
-
-- ✅ [DOOM-0633] **Move the vendored frameledger.h and its analyser from v0.2.0 to v0.7.0.**
-  frameledger v0.7.0 was published 2026-11-19 (tag v0.7.0, commit
-  64690fc). Its session reports: archive frameledger-v0.7.0.zip, SHA-256
-  e03ce95e1bf6fe81dbee7e0787c5c370edde98fb8acfe638c0d15c01f89ef1a2;
-  since v0.2.0 the header gained `#define FLED_VERSION` and one corrected
-  comment, with no code change, so the run file is the same. New in the
-  analyser: `report FILE --html PAGE`, the picture report. Unverified
-  here: check the checksum and diff the header when copying. Update
-  docs/standards/dependencies.md in the same commit.
-  Done 2026-11-20. The v0.7.0 archive's SHA-256 matched the reported
-  one. Its header differs from ours by the FLED_VERSION define and one
-  comment, as reported. Only the header is in this repository; the
-  analyser is not, so its move is the new pin in
-  docs/standards/dependencies.md. make and make test pass.
-  Release note (2026-12-22): no CHANGELOG entry; developer timing tool.
-  **Layman:** The frame-timing tool we bundle has a newer release; this brings our copy up to date.
-  Kind: chore.
-  Source: frameledger-release-2026-11-19.
-  Lanes: build.
-
-- ✅ [DOOM-0634] **Check whether the 3D views draw floor and ceiling pictures mirrored north to south.**
-  Found while reviewing ExperiRays' flats (2026-11-19). r_mesh.c gives
-  a flat vertex u = x and v = +y in map units (the mkv call in the cap
-  fan). Vanilla's R_MapPlane uses ds_yfrac = -viewy - ..., so a flat's
-  rows grow as DOOM y falls. Unverified: how the shaders and the atlas
-  map v to a texel row, so the flat may or may not be mirrored. Check: a
-  capture of a flat with readable direction (FLOOR1_6's arrows, or a
-  teleporter pad) in Classic against Solid at the same spot. A mirrored
-  flat would also mirror its HD art, so fix both together.
-  2026-11-20: confirmed and fixed. E3M5's skull pit (sector 158,
-  FLAT5_6), camera 1568 600 facing 90: Classic drew each skull's crown
-  to the north, Solid to the south. The cap fan now takes its texture
-  coordinate from RB_FlatUV (flat_uv.h), which gives v = -y;
-  tests/flat_uv_test.cpp holds it against Classic's own span
-  arithmetic and failed before the fix. After it, Solid's rasterised
-  and traced views both match Classic at that spot. HD art is read at
-  the same coordinates, so it turned with it; no Ultra capture was
-  taken. Not run: the -shotcompare golden, which is 640x360 and the
-  hidden display's window gives 640x299. It shows E1M1's floor, so
-  expect it to need a re-bless. Pictures:
-  Scratchpad/DOOM_Ants/d0634 (pit.png before, pit-after.png,
-  pit-traced.png).
-  **Layman:** Floor and ceiling pictures may be flipped in Solid and Ultra compared with the original game; this checks, and fixes it if so.
-  Kind: investigate.
-  Source: experirays-review-2026-11-19.
-  Lanes: renderer.
-
-- ✅ [DOOM-0635] **Hang a lower-unpegged step's texture from the far ceiling where both ceilings are sky, as the original does.**
-  Found answering ExperiRays (2026-11-19), by reading; not yet shown
-  on screen. Vanilla r_segs.c R_StoreWallRange sets worldtop = worldhigh
-  when the front and back ceilings are both sky, before the
-  ML_DONTPEGBOTTOM lower-wall rule, so the texture hangs from the BACK
-  ceiling. r_mesh.c emit_wall's PEG_LOWER case always anchors to the
-  front sector's ceiling. They differ when the two sky ceilings are at
-  different heights. Check first: find such a line in the IWADs and
-  compare Classic with Solid at the same spot; then fix the anchor, and
-  keep the per-frame peg (vtexsec) on the back ceiling.
-  2026-11-20: shown and fixed. A scan of doom.wad and doom2.wad found
-  113 such sides (Scratchpad/DOOM_Ants/d0635/scan.py). E3M6 linedef
-  662 (SW1BLUE, front ceiling 96, back 256), camera 896 3010 facing
-  90: Classic drew the switch at eye level, Solid at the floor.
-  emit_wall now asks RB_LowerPegFromBack (step_wall.h) and pegs to
-  the back sector's ceiling under two skies, anchor sector included;
-  step_wall_test holds the rule and failed before the fix. After it,
-  Solid's rasterised view matches Classic at that spot. Not captured:
-  the traced view, Ultra, and a moving sky ceiling. Pictures:
-  Scratchpad/DOOM_Ants/d0635 (pair.png before, pair-after.png).
-  **Layman:** On some outdoor steps the wall picture sits at the wrong height in Solid and Ultra compared with the original game.
-  Kind: fix.
-  Source: experirays-review-2026-11-19.
-  Lanes: renderer.
-
-- ✅ [DOOM-0636] **Write the run file's `schema` from FLED_SCHEMA, not a literal 1.**
-  RL_BuildHeader in run_ledger.c appends the text {"schema":1 by hand.
-  FrameLedger's FLED-0040 (accepted 2026-11-20) defines FLED_SCHEMA in
-  frameledger.h as the lowest schema the header's own lines are valid
-  under, and asks an engine to write it. Both are 1 today, so no file
-  changes; the literal goes wrong when a vendored header needs schema 2.
-  Done 2026-11-20: RL_BuildHeader writes FLED_SCHEMA. The header text is
-  unchanged; run_ledger_test pins it and passes.
-  Release note (2026-12-22): no CHANGELOG entry; developer timing tool.
-  **Layman:** A one-line tidy-up so our timing files always carry the right format number after a FrameLedger update.
-  Kind: chore.
-  Source: peer-frameledger-2026-11-20.
-  Lanes: tooling.
-
-- ✅ [DOOM-0637] **Measure the packed HD art's two unproven budgets on a quiet machine: first-read load and frame time.**
-  DOOM-0632 closed 2026-11-20 with INV-10 part-measured. Its spec's
-  section 6 sets four budgets. Two were met on a shared machine: E2M2
-  cached HD load (0.14 to 0.29 s against 1.0 s) and E2M2's HD set
-  (156.4 MB against 260 MB). Two are owed here, on a quiet machine:
-  1. E1M1 Ultra, first read from the hard drive, against 3.0 s. Shared
-     machine so far: 0.8 and 2.5 s. Kit:
-     Scratchpad/DOOM_Ants/d0632/b6time.sh 1 1 <rounds>.
-  2. Frame time does not grow in either view: -frameledger at E2M2's
-     start, interleaved A/B, pack against PNGs, per
-     docs/standards/performance.md. Never run.
-  Pin render_scale_dynamic 0. A miss is a defect against DOOM-0632's
-  spec; file it as its own item.
-  2026-11-20: the frame-time A/B here also bears on DOOM-0628
-  (streaming, shelved). The user's reason for streaming is frame time.
-  The A/B compares the same scene with 156.4 MB and 814.4 MB of art
-  loaded, so it shows whether the amount of loaded art moves frame
-  time at all.
-  Measured 2026-11-20 at 904535e, the user having said the GPU was
-  quiet (load average under 2; frameledger still warned that the GPU
-  read above 20% busy before some runs).
-  1. E1M1 Ultra, first read from the hard drive, release build, five
-     interleaved rounds: 0.60 to 0.65 s from the pack against 3.0 s.
-     From PNGs: 5.6 to 9.8 s. Met.
-  2. Frame time, E2M2 start, window 4608x2400 at render_scale 50,
-     three interleaved runs a side, frameledger compare, PNGs then
-     pack. Dev build, not the spec's release build: -inspect -freeze
-     hold the scene still. Rasterised, 3000 frames: frame/wall 7.57 to
-     7.36 ms, gpu/scene 4.93 to 4.67 ms; nothing slower. Traced, 1500
-     frames: frame/wall 41.0 to 41.4 ms, judged unchanged; gpu/trace
-     23.4 to 22.9 ms. Met. Five finishing passes read slower in the
-     traced view: DOOM-0639.
-  For DOOM-0628: with 814.4 MB loaded against 156.4 MB, frame time
-  moved by 0.2 ms rasterised and not measurably traced. The two arms
-  also differ in picture format, so this is not the amount alone.
-  Kit: Scratchpad/DOOM_Ants/d0637/ab.sh.
-  Release note (2026-12-22): no CHANGELOG entry; measurement only.
-  **Layman:** Two speed checks on the packed art were only ever run while other jobs shared the machine; this repeats them when it is quiet.
-  Kind: perf.
-  Source: DOOM-0632-close-2026-11-20.
   Lanes: renderer.
 
 - 📋 [DOOM-0638] **Find why the barrel's 3D model looks like a plain olive block from far away, unlike its sprite.**
@@ -27467,66 +28269,6 @@ in CLAUDE.md describes.
   Source: user-request-2026-11-21.
   Lanes: renderer, assets.
 
-- ✅ [DOOM-0645] **E1M1's floor lamps are black in Ultra and light nothing near them in the rasterised view.**
-  User, 2026-11-21: the lamp stands in E1M1 are black and do not
-  seem to cast light; make them silver in line with the original
-  and ensure they cast light.
-  Seen 2026-11-21 at E1M1 `600 -3236 200`, render scale 100
-  (Scratchpad d0645/now/sheet.png): in Ultra the COLU model's body
-  is flat black (doom_colu.py's body colour is 0.05), where the
-  game's sprite is dark metal with grey highlights. With -rtview 0
-  the wall beside the lamp is unlit in both Solid and Ultra; with
-  -rtview 6 it is lit in both. The 2026-11-17 captures (Scratchpad
-  d0620/c4/lampnear-v0-*.png) show the same unlit wall with
-  -rtview 0, for the sprite and for the model, so the missing
-  light is older than today's work. Cause not found yet: start at
-  how mesh.frag treats a light whose reach is 0.
-  Built 2026-11-21. The body above was wrong on one point: the wall
-  beside the lamp was lit in the rasterised view. With the lamps
-  switched off it read 44 of 255 and with them on 107. The light was
-  an even wash: a wall further off read 114, so nothing showed it was
-  the lamp's. Cause: the room-light sum sits near its roll-off ceiling
-  across the lamp's whole room. Fix: a light Thing that is not a
-  pickup now adds a close pool (reach 160, strength 1.5, its own
-  colour-keeping roll-off) on top of the room light; DOOM-0170 section
-  4.1 and section 6 carry it. Solid at E1M1 `790 -3232 180`: wall
-  beside the lamp 107 to 222, floor 64 to 125. The traced captures
-  moved under 0.05% of pixels. The COLU model is steel grey, with a
-  faint glow that fades down the column, because the rasterised view
-  lights a model by its room alone. Open: the user's look.
-  Captures: Scratchpad d0645/after/ba-sheet.png, silver3/crops.png.
-  **Layman:** The lamp stands should be silver like the 1993 game's and should visibly light the floor and walls around them.
-  Kind: fix.
-  Source: user-request-2026-11-21.
-  Lanes: renderer.
-
-- ✅ [DOOM-0646] **The blue, yellow and red strips on key doors are lights and cast their colour.**
-  User, 2026-11-21. The key-door textures (DOORBLU, DOORRED,
-  DOORYEL and the skull forms DOORBLU2, DOORRED2, DOORYEL2) are
-  not on wall_light_tex in r_mesh.c, so they emit nothing. This is
-  part of DOOM-0642 stage 1 (every screen and light casts light).
-  Check each texture's derived colour and strength with captures
-  in both views, in Solid and Ultra.
-  Built 2026-11-21. The six names are on wall_light_tex. Listing
-  alone lit only the yellow strips: DOORBLU and DOORRED peak at 0.45
-  linear, under the derivation's 0.5 bright test, and derived no
-  light. wall_dim_light names those two and they are read at 0.25.
-  wall_light_cast sets DOORBLU 12, DOORRED 8, DOORBLU2 3, DOORRED2
-  40, because blue and red read far dimmer than yellow at the same
-  strength. Captures before and after at E1M3 (blue, yellow), E1M2
-  (red) and E2M6 (skull forms), Solid and Ultra, -rtview 0 and 6:
-  Scratchpad d0646/sheet-blu-yel.png, sheet3-blu-red.png,
-  sheet3-skull.png. Pixels moved over 2% fuzz, Solid rasterised:
-  yellow 4.5%, red 2.7%, blue 1.1%. The traced blue and red move
-  about 0.6%. E2M6's skull spot is no equivalence fixture: a control
-  with none of this change read the same 2.5 levels darker as the
-  later runs, so the first two captures caught another light state.
-  Open: the user's look; the strips' own glow is DOOM-0647.
-  **Layman:** The coloured strips beside a locked door glow and tint the wall and floor near them blue, yellow or red.
-  Kind: enhancement.
-  Source: user-request-2026-11-21.
-  Lanes: renderer.
-
 - 📋 [DOOM-0647] **A key door's blue and red strips cast light but do not look lit themselves.**
   Seen 2026-11-21 in the DOOM-0646 captures (Scratchpad
   d0646/sheet-blu-red.png). The traced view shows a light's own glow
@@ -27567,30 +28309,6 @@ in CLAUDE.md describes.
   Source: user-request-2026-11-21.
   Lanes: renderer.
 
-- ✅ [DOOM-0649] **Rasterised view: many dim lights crowd brighter ones out of a subsector's 16 slots.**
-  RebuildStaticPointLightCache in r_vulkan.cpp keeps each
-  subsector's nearest RASTER_MAX_LIGHTS_PER_SUBSECTOR emitter
-  triangles by distance alone, not by what they give. A long listed
-  wall enters as many weak triangles. Found when B2's picks went on
-  wall_light_tex: rasterised view means fell at SILVER3 on MAP24
-  (123 to 104, its green wash gone), COMPTALL on E1M1 (40 to 36),
-  COMP2 on E2M2 (54 to 50) and SW1BRCOM on E1M3 (69 to 64); the
-  traced view held or rose at every spot. Kit and sheet: Scratchpad
-  d0642/b2 (cap.sh, ba-raster.png). Options put to the user: rank by
-  contribution (Le over distance), or 32 slots. The user chose
-  instead to start from -skyonly and test each light on its own; this
-  stays open until then. BuildRasterPointLights' merge must use the
-  same key as the cache.
-  Closed by DOOM-0652 B1 (2026-11-21): the per-subsector nearest-16 list
-  is gone. Each light-grid cell lists every light whose range reaches
-  it, with no ranking (tests/light_grid_test.cpp, INV-3), so a dim light
-  can no longer push a bright one out. Every IWAD map loads with no cell
-  over RASTER_CELL_LIGHTS. The spots measured above were not
-  re-captured.
-  **Layman:** In the smooth view, each spot of floor takes light from only its 16 nearest light pieces, so a wall of dim screens can push out a bright coloured lamp nearby and the room gets darker.
-  Kind: fix.
-  Source: found-2026-11-21 (DOOM-0642 B2 captures).
-
 - 🚧 [DOOM-0650] **Add a light lab: walk a map lit by the sky alone and switch each kind of light on and off live.**
   User 2026-11-21: "build a copy of a map I don't have to use the game
   to run but it runs the map with all the lighting off (except the
@@ -27620,392 +28338,6 @@ in CLAUDE.md describes.
   Source: user-request-2026-11-21.
   Lanes: renderer.
 
-- ✅ [DOOM-0651] **Traced fog glows with sky light deep inside rooms that cannot see the sky.**
-  User 2026-11-21, in the DOOM-0650 light lab: "the fog adds a little
-  light even in pitch black rooms." Measured, Solid, traced view,
-  E2M1 start `0 48 90`, every light off (-lightlab 0), view mean of 255:
-  fog off 0.8, fog High 45.9. A diagnostic run with the fog's sun share
-  dropped read 40.1, so most of it is the ambient sky share in
-  pathtrace.comp's fog march: kFogColor * kSkyShaftStrength *
-  kSkyAmbientFrac * mix(kIndoorSkyLight, 1, seepT). seepT, the seep
-  field's grade of nearness to an opening, is high in this sealed
-  corridor; E1M1's field reads 2020 of 2937 cells as seeped. Part fixed
-  with DOOM-0650: kIndoorSkyLight's floor (0.45) goes when the lab's
-  room switch is off. Left: a fog sky term that follows what the air can
-  see, not how near an opening it is. Pictures: Scratchpad d0650/fog.
-  Built 2026-11-23: each seep cell gets a visibility, the share of
-  32 directions that see outdoor air (sky_vis.h RB_SkyVisCell, sight by
-  P_CheckSightTrace; doubled, capped at 1). The fog's sky light and sun
-  spill use seepT times it, only under sourcedLightOnly(): DOOM-0642 INV-6
-  keeps the default look until B7, whose section 12 now lists it. Baked
-  only while the room light is off (3.3-5.9 ms, E2M1/E1M1, on a door's
-  settle). E2M1 `0 48 90`, -lightlab 0, fog High: 45.3 -> 7.8 (fog off
-  0.7). E1M1 start room, which sees the courtyard through one window:
-  51.5 -> 6.2. Room light on: unchanged within run noise (64.8-71.2).
-  Test: sky_vis_test. Close on the user's look. Pictures: Scratchpad
-  d0651/shots, d0651/open/cmp.png.
-  Closed 2026-11-25 on the user's word: the sealed-room fog look stands;
-  the outdoor-light question it raised was DOOM-0658.
-  Release note (2026-12-22): no CHANGELOG entry; affects developer light
-  lab only.
-  **Layman:** Fog in a pitch-black room still glows grey, because the game guesses the room is near the open sky when it is not.
-  Kind: fix.
-  Source: user-report-2026-11-21.
-  Lanes: renderer.
-
-- ✅ [DOOM-0652] **Rasterised view: hard straight light/dark lines across floors and walls that follow no wall.**
-  User 2026-11-21, light lab on E1M1, rasterised view: "There are
-  these lines showing shaded vs light areas but where are these lines
-  coming from. Before we get to choosing lighting conditions I think we
-  need to fix the lighting system first." Shots: dev-shots
-  shot-0099..0105 with their notes; shot-0103's red floor area has a
-  hard straight edge.
-  Lead, unproven: mesh.frag lights a fragment from its subsector alone:
-  one GI SH probe (giIrradiance) and the subsector's own nearest-16
-  light list (BuildRasterPointLights), with no blend across subsector
-  borders, so light steps at BSP split lines. Same list as DOOM-0649.
-  Cold reviews asked of Vestige, UT_Ants and ExperiRays.
-  Measured 2026-11-21 (kit Scratchpad d0652/ab.sh): -lightlab 79,
-  bounce off, keeps the bands at full strength; -lightlab 0, sky only,
-  shows them faint. So the nearest-16 point-light lists cause most of
-  it and the probes add a faint layer; the reviews had it the other way
-  round. The user sees the same lines on ceilings. Spec:
-  docs/specs/DOOM-0652-shared-light-grid.md (B1-B4). It also closes
-  DOOM-0649.
-  B1 built 2026-11-21: clustered lights (128-unit lattice), the
-  (1-(d/R)^4)^2 window capped at 512 units, every light in range listed
-  per cell of the seep grid, REJECT gate kept. Captures (kit
-  d0652/ab.sh): the straight floor band at shot-0100's spot is gone; the
-  straight edges left at both spots also show with -lightlab 0, so they
-  are the probes' (B3). The far tails now end at 512 units, so walls far
-  from any light are darker; for the user to judge. For B4: the scene
-  pass at the busiest cells, Solid rasterised at 100 % scale in a
-  1708x800 window, went from 1.5-1.8 ms to 5.4-7.1 ms (E1M4, MAP28,
-  E3M6), above the 60 FPS floor but well below the old speed; and a full
-  grid rebuild (a switch press) costs up to 9.8 ms, a one-frame hitch.
-  B2 built 2026-11-22: every raster light has a polar wall map (256
-  directions, drawn on the CPU from the lines in range); mesh.frag fades
-  a light out past the nearest one-sided or shut two-sided line. REJECT
-  is gone from the raster lights; the cell lists cull with the wall maps
-  instead. A door or lift that shuts or opens redraws the maps of the
-  lights in range (E1M1 door, 2 lines, 18 maps, 0.86 ms). Load-time
-  build: E1M1 1.1 ms, E1M2 4.5 ms. Scene pass, Solid rasterised, 100 %,
-  quiet machine, B1 -> B2: E1M4 5.64 -> 1.45 ms, MAP28 3.66 -> 1.32,
-  E3M6 4.47 -> 3.40, E1M1 0.72 -> 0.50. Look change: light leaking
-  through walls stops. E1M1's start room is lit by one light inside a
-  recess, so its side walls go dark (bounce returns in B3). For the user
-  to judge. Kit: d0652/ab.sh, door.sh, perf.sh.
-  B3 built 2026-11-22: the bounce light's probes stand on a 3D lattice
-  (seep cells in xy, 128 units in z, at most 8 layers); a layer within
-  one spacing of a low room's air moves into it. The bake seeds by ray
-  index, stores each probe's reach along six axes, and marks a probe
-  inside solid map invalid. mesh.frag, pathtrace.comp and the bake's
-  bounces blend 8 corners by world position (giIrradianceAt), dropping
-  corners behind a wall. Captures (d0652/ab.sh, B2 vs B3): the straight
-  floor edges at both spec spots are gone, with -lightlab 0 and with
-  lights on; the start room matches in both views. All 68 IWAD maps load
-  and bake, no non-finite values. For B4: bake 0.66 s on E1M1, 4.4 s on
-  MAP24 (41671 probes), 2.1 s MAP15. Scene pass, Solid rasterised, 100 %,
-  quiet machine, B2 -> B3: E1M1 0.47 -> 1.16 ms, E1M4 1.22 -> 2.08,
-  E3M6 4.06 -> 5.08, MAP28 1.96 -> 2.90.
-  2026-11-22: B4 shipped 919979e. Vestige's code review: no blocker; two
-  should-fix leaks in the probe blend. (1) Reach is six axis rays tested
-  as a box, so a wall at 45 degrees does not block a corner. (2) When no
-  corner reaches, all present corners blend unmasked, so a corridor
-  narrower than a cell takes the next rooms' light. Tried here: four
-  diagonal reach rays, as a half-plane and as a nearest-ray distance.
-  Both hid light from E1M1's start-room pillars (a ray clipping a
-  pillar corner, or a flat face, rejects points that see the probe),
-  so neither shipped; patch kept in Scratchpad d0652. Planned B5: a
-  small polar wall map per probe, drawn on the CPU from the 2D lines as
-  B2 does for lamps (exact for vertical walls; ±z reach stays), plus
-  moving a void column's probe into the cell's air so narrow corridors
-  get their own. Vestige's nit: the polar lookup tapers a lamp shadow
-  for about half a bin past a pillar edge. UT_Ants' review is pending.
-  2026-11-22, Vestige on B5 (for the spec amendment): (1) a 2D map
-  knows walls, not floors: keep the ±z reach rays, or carry each bin's
-  open z gap. (2) Two-sided lines with any opening count as open
-  (r_lightwall.c LW_OPEN), so a probe under a tall ledge sees the floor
-  above; one opening-height test per bin fixes (1) and (2) together.
-  (3) Cost: 8 corner reads plus 8 dependent bin reads per pixel, so bake
-  a per-cube "all 8 corners see the whole cube" bit and skip the maps in
-  open rooms. (4) A probe moved off its lattice point: draw its map from
-  the moved position, and either weight by that position or state in the
-  spec that the trilinear weight error is accepted.
-  UT_Ants review of c5f339f..919979e (2026-11-22): no bug;
-  giIrradianceAt and lgrid::ProbeBlendSH agree; bounce reuse holds. Four
-  stale comments fixed. For B5: (a) UTA-0185 — probe columns sit on the
-  cell grid, so a probe a few units inside a wall on that grid may stay
-  valid and dark; check on a real map, and consider a half-spacing
-  lookup offset. (b) Cheaper 8-corner read, unmeasured: scalar loads
-  when subgroupAllEqual(cell); pad rec0 to 16 bytes and read vec4s; fp16
-  SH and reach. Avoid a filtered 3D texture (drops the reach mask) and
-  L0-only SH. (c) The C/GLSL blend parity check is DOOM-0655; B4's
-  two-pass GLSL rewrite has no C counterpart test yet.
-  B5 built 2026-11-22: each probe has a 32-bin polar wall map, drawn
-  on the CPU from its own position and height, in place of the ±x and
-  ±y reach; ±z reach stays. A two-sided line whose opening does not
-  hold the probe's height blocks it. A void column's probes move to an
-  air sample in the cell, clear of walls where one is. Two traps found
-  on the way: a long wall cut into linedefs, seen edge-on, put joints
-  in the bins (probe maps now write centre rays only); and Ultra's
-  relief panels sink lit faces up to 12 units behind the line (bins
-  hold a point 14 units behind the wall, square to it). Magenta
-  fallback debug build, E1M1, B4 -> B5 fallback pixels: start room
-  1018 -> 0, shot-0100 spot 0 -> 0, shot-0103 spot 551 -> 0. All 68
-  IWAD maps load and bake, no non-finite values; E1M1 probes 2831 ->
-  4111, inside solid 19 -> 19. Real display, quiet machine, Solid
-  rasterised 100 %, scene pass B4 -> B5: E1M1 0.83 -> 1.01 ms, E1M4
-  1.57 -> 1.98, E3M6 4.47 -> 4.69, MAP28 2.33 -> 2.69. MAP24 (Solid,
-  50 %): bake passes 26 -> 34 ms, wall maps 30.5 ms on the CPU.
-  Vestige's per-cube open bit is the lever if the read cost matters.
-  Look: B4 and B5 captures match closely (d0652/cmp_b5_*.png); for
-  the user to judge with the earlier B2 and B3 pictures.
-  Closed 2026-11-22: B1-B5 built (last f103b83), both peer reviews
-  folded, user accepted the look the same day.
-  Release note (2026-12-22): no CHANGELOG entry; the DOOM-0649 entry
-  covers it.
-  **Layman:** The smooth view lights the map in invisible patches, and the light jumps where two patches meet, drawing straight lines on floors.
-  Kind: fix.
-  Source: user-2026-11-21.
-  Evidence: linuxdoom-1.10/dev-shots/shot-0103.png, linuxdoom-1.10/dev-shots/shot-0100.png
-
-- ✅ [DOOM-0653] **Traced view speckles in dim areas: NEE picks lights by global power, not by what reaches the point.**
-  shadeSurface in pt_common.glsl picks a static emitter by a power CDF
-  over the whole map, so a dim corner far from the brightest lights
-  spends most samples on lights that give it nothing. Plan: pick from
-  the cell list that DOOM-0652's shared light grid builds, weighted by
-  estimated contribution at the point. Blocked by DOOM-0652 B1.
-  Spec: docs/specs/DOOM-0653-cell-light-pick.md (2026-11-22). Baseline
-  speckle, E1M1, -rtview 4, wall and flat lights only: start room
-  77.26, courtyard 24.29 specks per 1000 dim pixels (Scratchpad
-  d0653/speck.py); lamps alone 7.57. The static pick makes the grain.
-  B1 built 2026-11-23 (Scratchpad d0653, binary b1dev). E1M1,
-  -rtview 4, -lightlab 3: start room 77.26 -> 4.28 specks per 1000
-  dim px (INV-5 bar 38.6, met); courtyard 24.29 -> 13.86 (bar 12.1,
-  missed: B2 tunes). Mean brightness kept (start 8.15 -> 8.47,
-  courtyard 60.9 -> 61.4; less firefly-clamp loss). INV-1: rv.sh
-  lab3 0.0125% PASS (was 0.2027%), now on the shipped pick. INV-7:
-  raster start room 0 px differ; courtyard differs only on the
-  animated nukage. Lists built lazily on the first traced frame or
-  -rtverify, so Solid's raster view never pays. 68 IWAD maps load,
-  0 errors; up to 448 clusters in range of a cell (MAP24), so the 32
-  cap cuts most cells and the global share covers the rest. Build
-  time, real display (cage): E1M1 9.8 ms, E3M6 24.0, MAP24 26.2:
-  over the spec 6 budget of 20 ms on MAP24, owed to B2. Found:
-  shader rnd() can return exactly 1.0, which sent an empty list to
-  the cluster draw (GPU fault); fixed, nee_sampling_test holds it.
-  B2 built 2026-11-23: NEE_GLOBAL_FRAC 0.25 -> 0.1, NEE_NEAR 64
-  -> 16, NEE_SAMPLES 6 -> 4 (spec section 7 holds the sweep and
-  timings). E1M1 -rtview 4, -lightlab 3: start room 77.26 -> 5.68
-  specks per 1000 dim px (bar 38.6, met); courtyard 24.23 -> 14.34
-  (bar 12.1, missed; at 6 samples 12.00 or 13.4 by capture frame).
-  The courtyard's animated glowing floor puts each capture on one of
-  two frames that differ by about 1.4; nothing freezes it. Megakernel,
-  held machine + GPU lock: pre-B1 E1M4 10.68 / E3M6 19.44 ms; the B2
-  pick at 6 samples 11.45 / 23.30; at 4 samples 10.13 / 19.85. The
-  pick itself costs nothing (forced global share 1: 19.42); the cost
-  was more samples landing on lights that reach the point, each
-  casting a shadow ray. MAP24 list build 19.6-21.9 -> 16.2-17.2 ms
-  (budget 20): entries written straight into one array.
-  -rtverify start 0.0101% PASS. RIS over 8 candidates met the
-  courtyard bar (10.67) but tripled the megakernel: rejected.
-  Denoised -rtview 6 stills: start room 0.20 -> 0.25, courtyard 0.72
-  -> 1.18 (6 samples: 0.69). Awaits the user's look; Scratchpad
-  d0653 look4_cmp_*.png, raw4_cmp_*.png.
-  Closed 2026-11-23: B1-B2 built (last cb42a27). User accepted the
-  look and chose 4 light samples per pixel over 6 the same day.
-  ExperiRays EXRAY-0048/0049 (2026-11-23), independent check: on
-  E1M1, 4 picks at share 0.1 converged about 6 % faster than 8 picks,
-  beyond the repeat spread (within 1.5 %). On UT_Ants' DM-MementoMori
-  all settings tied. All three engines keep 4 picks at 0.1.
-  **Layman:** In the ray-traced view, dark corners look grainy because the game spends its light samples on bright lamps far away instead of the ones nearby.
-  Kind: fix.
-  Source: user-2026-11-21 (light lab handoff).
-  Lanes: renderer.
-
-- ✅ [DOOM-0656] **-rtverify on MAP24 exits with code 247 and prints no verdict.**
-  Found 2026-11-23. Scratchpad d0653/rvmap.sh (rv.sh with IWAD= and
-  WARP=), IWAD=doom2.wad WARP=24, private cage display: the log ends
-  after the light grid lines, with no [rtverify] lines and no error,
-  exit 247. Same on the pre-DOOM-0653 binary (d0653/dev), so older
-  than DOOM-0653. Refute: run it under a debugger or with ASAN and
-  see where it exits.
-  2026-12-29: answered. The run was killed, it did not quit: the
-  script's 180 s limit sent TERM, which the engine did not act on in
-  time, then KILL, and xwfb-run reports a killed child as 247. MAP24
-  needs about 8 minutes on a shared machine and then prints a verdict
-  (27% with the reference unsettled, so noise). -rtverify now prints a
-  line when it starts measuring.
-  **Layman:** The ray tracer's self-test quits without an answer on one Doom II level.
-  Kind: investigate.
-  Source: found-2026-11-23-DOOM-0653.
-  Lanes: renderer, tests.
-
-- ✅ [DOOM-0657] **Light lab: say what each key press switched on or off, by name.**
-  User 2026-11-23: "Sometimes it will say everything but torch. That
-  doesn't tell me what that button actually turned on and off." The
-  on-screen line today names the whole state ("All on except: ...").
-  Want: on each press, a line naming the key's light kind and its new
-  state (e.g. "6 bounce light: off"), plus the full state. The F12 note
-  should keep the state as now. Context: shots 0286-0289 read -lightlab
-  79 (bounce off) where the user meant to turn bounce on.
-  Closed 2026-11-25 on the user's word: the light lab's line names what
-  each press switched.
-  Release note (2026-12-22): no CHANGELOG entry; developer light lab
-  only.
-  **Layman:** When you press a number key in the light lab, the screen should say exactly what that key turned on or off, not just what is still on.
-  Kind: ux.
-  Source: user-report-2026-11-23.
-  Lanes: renderer.
-
-- ✅ [DOOM-0658] **E2M1: outdoor light does not bounce into the start room in the light lab.**
-  User 2026-11-23, shot 0286 (repeat line: -warp 2 1 -skill 3
-  -warpto -117 12 345 -lightlab 79), Ultra traced. The F12 note says
-  bounce (key 6) was OFF though the user meant it on, so first capture
-  the spot at -lightlab 111 against 79: if bounce brings the courtyard
-  light in, this is the light-lab key line (see the sibling item), not a
-  renderer bug. User likes this setting's look otherwise ("awesome,
-  could be better").
-  User 2026-11-23: bounce on or off makes no visible difference, only
-  the frame rate changes. Shots 0290 (-lightlab 111, bounce on) and 0291
-  (79, off) at -warpto -9 86 348: whole-image mean absolute difference
-  2.2 %, about traced-frame noise. So the key press is not the cause;
-  find what bounce actually changes in the traced view (sky light
-  reaching the room through the opening), and why it barely shows.
-  Found 2026-11-24. Two causes. (1) The switch: the traced view's
-  indirect light is the probe bake alone, and key 6 only dropped the
-  emitters from it; passes 2-3 still bounced the sky fill. Fixed: in the
-  lab, bounce off bakes pass 1 alone with no emitters, so probes hold
-  only the sky each sees directly (bake line "1 bounces"). (2) The main
-  one: the bake's sky is a constant SKY_COLOR (0.20, 0.26, 0.40) while
-  the sky seen through the opening reads near white. At -9 86 348, Ultra
-  traced, mean of 255: lab 111 23.76, lab 79 23.55 after the fix (base
-  24.38 / 23.62). So bounce works but has almost nothing to carry.
-  Facing 270 shows the bright opening with dark walls beside it. Next:
-  try a bake sky fill that follows the visible sky, under the lab /
-  sourcedLightOnly first, and show the user. Pictures: Scratchpad
-  d0658/grid.png, looks.png.
-  Experiment 2026-11-24 (throwaway builds, bake.comp sky fill scaled;
-  not committed). x4: probes' mean DC 0.006 -> 0.013, picture barely
-  moves (facing the opening 57.24 -> 57.41). x16: DC 0.043-0.076; facing
-  the opening 60.09 and the walls beside it read blue-lit; facing 348
-  23.76 -> 26.52 with the room's walls visible. So sky light through the
-  opening does reach the room once the sky's light is strong enough: the
-  lever is the sky fill's strength (and the lack of any sun light on
-  surfaces), not the bounce. A stronger sky changes every outdoor scene,
-  so it is DOOM-0642's call and the user's look. Pictures: Scratchpad
-  d0658/sky16grid.png (top: facing the opening, normal vs x16; bottom:
-  facing 348).
-  User 2026-11-24: brighter sky light as in the x16 trial, but only at
-  that spot on E2M1, baked in there rather than changing the sky light.
-  Built: sky_spot.h holds E2M1's spot (the start room and its south
-  window, sectors 77-78, x16 sky fill), matched by map and by its sector
-  and line counts so Freedoom's or a mod's E2M1 does not take it;
-  bake.comp multiplies the sky fill for probes inside the box. Light lab
-  79: the walls beside the window take the blue sky light as in the
-  trial; the yard outside is unchanged. Close on the user's look.
-  Closed 2026-11-25 on the user's look at Scratchpad d0658b/sky.png: the
-  walls beside E2M1's start-room window catch the sky light; normal play
-  barely changes.
-  Release note (2026-12-22): no CHANGELOG entry; normal play barely
-  changes.
-  **Layman:** Light from the bright courtyard should spill into the room next to it, but the room stays black.
-  Kind: investigate.
-  Source: user-report-2026-11-23.
-  Lanes: renderer.
-
-- ✅ [DOOM-0659] **E2M1's glowing red wall blocks are mostly black in the traced view.**
-  User 2026-11-23, shot 0289 (-warp 2 1 -skill 3 -warpto 237 452
-  345 -lightlab 79), Ultra traced: the wall of red blocks around the
-  inverted cross. Their glow and bloom are liked; the blocks show large
-  black patches between bright spots. Find the texture and its emissive
-  mask (DOOM-0302 emisWeight, galbedo.a) and why the dark texels stay
-  black under a glow this strong.
-  Closed 2026-11-24 on the user's look: the red blocks and the red glow
-  in the room look right.
-  Release note (2026-12-22): no CHANGELOG entry; closed on a look; the
-  glow work has its own entry.
-  **Layman:** The red glowing blocks give a great glow, but the blocks themselves are full of black patches that make no sense next to their glow.
-  Kind: fix.
-  Source: user-report-2026-11-23.
-  Lanes: renderer.
-
-- ✅ [DOOM-0660] **Make the teleporter's pentagram and circle give off a little light.**
-  User 2026-11-23, shot 0288 (-warp 2 1 -skill 3 -warpto 29 510 130
-  -lightlab 79), Ultra traced: the red pentagram-and-circle flat on the
-  floor and ceiling. Want a small glow from the star and circle lines
-  only. Find the flat name and add it to the emissive set with a mask on
-  its lines; check both views (Solid gets it too, per CLAUDE.md's tier
-  table).
-  Built 2026-11-24. The flats are GATE1-3 (red field, lines drawn in
-  palette reds 67-79; GATE4 is grey and stays out). They get a forced Le
-  (0.12, 0.01, 0.01), so they cast light like any floor light (key 2),
-  and a GLOW_LINES material flag, in Solid's and Ultra's tables, whose
-  traced mask shows that glow only on red texels darker than the field.
-  Traced, Ultra and Solid: lines glow, faint red spill on nearby walls.
-  Solid raster: almost no change (MAE 0.04 %): the raster view shows no
-  per-texel glow on any wall or floor, and this cast light is too faint
-  to see there. Close on the user's look. Pictures: Scratchpad
-  d0660/grid.png.
-  User 2026-11-24 loved the traced glow and asked for it in the
-  rasterised view. Built: mesh.frag finds the lines in the original art
-  (formulas/glow_lines.glsl, shared with the trace; Ultra's darker HD
-  pad would pass the test over its whole field) and shows them at the
-  colour the traced view shows them, about (182, 33, 33). Light lab:
-  bright lines in both tiers' raster views. Normal play: a lighter red
-  tracing on the lit pad. Close on the user's look at the raster view.
-  Closed 2026-11-25 on the user's look at Scratchpad d0658b/tpzoom2.png:
-  the pentagram lines glow in the rasterised view in both tiers.
-  **Layman:** The teleporter pad's star and circle should glow faintly.
-  Kind: feature.
-  Source: user-report-2026-11-23.
-  Lanes: renderer.
-
-- ✅ [DOOM-0661] **Solid's traced view never flags the liquid flats, so nukage and lava lose their ripple, sheen and even glow.**
-  Found 2026-11-24 while building DOOM-0659, by reading r_vulkan.cpp:
-  FlagLiquidFlats runs only in LoadHdMaterials (Ultra). InitHdDefault,
-  the all-paletted control table Solid's traced view reads, sets every
-  flags word to 0. pathtrace.comp's isNukage/isLiquid read MatCtrl.flags,
-  so in Solid traced a liquid takes the bright-texel mask (patchy glow,
-  DOOM-0302) and no ripple or sheen (DOOM-0183). Unverified on screen.
-  Fix: call FlagLiquidFlats in InitHdDefault, then capture a nukage pool
-  in Solid traced before and after.
-  2026-11-26: confirmed on screen, then fixed. E1M1 -warpto 1831 -3254
-  90, fog off: before, Solid traced drew the pool as plain texture;
-  after, it glows as Ultra's does (MAE 4.50 against a same-build control
-  of 0.008). Solid raster and Ultra stay within control noise. Fix:
-  InitHdDefault calls FlagLiquidFlats. DOOM-0183 INV-5 and DOOM-0103
-  section 4 amended to match. Awaits the user's look; close on it.
-  Captures: Scratchpad d0661/cmp.png (before, after, Ultra).
-  **Layman:** In the Solid look with ray tracing on, green slime and lava may be missing their ripples and shine, because the game forgets to mark them as liquid.
-  Kind: fix.
-  Source: found-2026-11-24.
-  Lanes: renderer.
-
-- ✅ [DOOM-0751] **Shadow rays pass over sky walls, so lights leak into the next courtyard.**
-  Found 2026-12-15 tracing ExperiRays H8 (E1M1 start). The sky seal walls
-  (emit_sky_wall, sky_seal.h, DOOM-0322) and sky caps go only into the sky
-  BLAS, on mask 0x04, which only primary rays test. occluded() in
-  pt_common.glsl casts with mask 0x01, so a shadow ray passes over a
-  courtyard's wall above its sky ceiling. On E1M1 every leaking ray in
-  ExperiRays' copy of this mesh rule crossed lines 157, 158, 200-202 or
-  the upper of 212, the walls of sectors 11, 12 and 63 (sky, ceilings 24
-  and 64). In Classic those walls read as rising to the sky. Fix: add
-  0x04 to occluded()'s mask. A segment between two points below the lid
-  cannot cross the lid, so in practice only the seals block. The GI bake
-  (bake.comp) relies on a miss to collect sky radiance, so leave it as it
-  is, or count a hit on the sky instance as sky. Check: a lamp behind a
-  sky seal stops lighting the far side (A/B capture, E1M1 start); -rtverify
-  still passes.
-  2026-12-15: fixed: occluded() casts with 0x01 | 0x04, so sky seals and sky
-  floors block shadow rays; the bake keeps 0x01. ExperiRays' lab gained
-  the same rule (triangle class 6, branch skyseal). A capture at E1M1
-  start shows no change above the same-build noise.
-  **Layman:** In the ray-traced view, a little light from one outdoor area can shine over a wall into the next one, which the original game never shows.
-  Kind: fix.
-  Source: in-session-2026-12-15 (ExperiRays H8 ask B).
-
 - 📋 [DOOM-0849] **Coloured lights and coloured glass light the scene, and the fog, in their own colour.**
   User, 2026-12-25: "we need to support coloured lights and coloured
   glass (although I don't think DOOM has any glass windows) which in turn
@@ -28028,164 +28360,6 @@ in CLAUDE.md describes.
   Kind: feature.
   Source: user-request-2026-12-25.
   Lanes: renderer, shaders, fog.
-
-- ✅ [DOOM-0850] **The flesh floors SFLR6_1, SFLR7_1 and SFLR7_4 light rooms as if they were lamps.**
-  Flats still take the peak gate that DOOM-0307 replaced for walls: a
-  few near-white texels make the whole floor a light. SFLR6_1 derives Le
-  9.5/3.9/1.7 against lava's forced 0.55/0.19/0.03, on 24 floors in
-  doom.wad and 9 in doom2.wad. On E3M1's opening yard it whites out the
-  fog (DOOM-0321) and floodlights the level. The other flats that pass
-  the gate (FLOOR1_7, TLITE6_*, FLAT22, RROCK02) are real lights.
-  2026-12-25: shipped (188f301). E3M1 is much darker for it, lit by its
-  red sky and real lamps; the user has not yet looked.
-  User look, 2026-12-25: "The screenshots look great. The more atmospheric
-  it is, the better." The darker E3M1 stays.
-  **Layman:** In some hell levels the fleshy ground shone like a floodlight, about 17 times stronger than lava. It is ordinary ground and should be lit, not glow.
-  Kind: fix.
-  Source: found during DOOM-0321, 2026-12-25.
-  Lanes: renderer, lighting.
-
-- ✅ [DOOM-0851] **Make the flesh floors and walls look like real flesh in Ultra.**
-  User, 2026-12-25: "For the fleshy levels, if we can make it look like
-  real flesh on Ultra, that will be great", and of the hell levels: "The
-  more atmospheric it is, the better."
-  Art: self-made or CC0 (docs/standards/assets.md), sculpted in Blender
-  and baked, keeping each original's layout and colours. Start with
-  SFLR6_1, which covers E3M1's opening yard, then SFLR6_4, SFLR7_1 and
-  SFLR7_4. Walls after: SKIN2, SKINCUT, SKINEDGE, SKINFACE, SKINLOW,
-  SKINMET1/2, SKINSCAB, SKINSYMB, SKSNAKE1/2, SKSPINE1/2, SP_FACE1/2,
-  SLOPPY1/2 and SW1SKIN/SW2SKIN.
-  Surface: deep folds in the height map and a low, uneven roughness for a
-  wet shine come first and may need no engine change. Consider after a
-  look at those: light glowing softly through thin skin, and a slow pulse.
-  Both are effects, so Solid gets them too. The floors must not cast light
-  again (DOOM-0850).
-  2026-12-25: the four floors are done (SFLR6_1, SFLR6_4, SFLR7_1,
-  SFLR7_4), built by floors/doom_sflr6.py in the shared Blender Scripts.
-  The user asked for less visible tiling, so one tangle now covers
-  256 x 256 units (uv_scale 0.25) instead of 64 x 64, and the four floors
-  share it, so the guts run on where two of them meet. This gives up the
-  original's exact layout. Wet shine, folds and depth needed no engine
-  change. Cost in E3M1's yard at 4270x2000, render scale 50: 0.44 ms more
-  in the trace pass, 1.05 ms more in the raster scene pass. The user has
-  yet to rule on the look. Left: the walls listed above.
-  2026-12-25: the user approved the floors' look from the screenshots
-  ("it looks awesome"). The walls follow in the same red.
-  2026-12-26: first walls done. SKSNAKE1/2 wear the floors' guts; SKIN2
-  is new (walls/doom_skin2.py). materials.csv has a `flow` flag: Ultra
-  carries such a picture round joined walls (wall_flow.h), since
-  wall_span_tiles cut it at every bend. Look call on them owed. Left:
-  SKINEDGE and SKINFACE next, then SKINLOW, SKINMET1/2, SKINCUT, SKINSCAB,
-  SKINSYMB, SKSPINE1/2, SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
-  2026-12-26: the user is "very happy with the fleshy walls" (SKSNAKE1/2
-  and SKIN2), so that look call is closed. SKINFACE and SKINEDGE are done,
-  both by walls/doom_skinface.py: SKINFACE is raw muscle, cords and fat
-  round dark hollows; SKINEDGE is SKIN2's hide torn open over it. Cost at
-  E2M5 (28 -384 180), 4270x2000, render scale 50: about 0.1 ms more in the
-  trace pass and in the raster scene pass. Look call on these two owed.
-  Left: SKINLOW, SKINMET1/2, SKINCUT, SKINSCAB, SKINSYMB, SKSPINE1/2,
-  SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
-  2026-12-26: SKSPINE1 and SKSPINE2 are done (walls/doom_skspine.py):
-  SKIN2's hide split open over a backbone, ribs and SKINFACE's muscle. The
-  originals' tan hide is red here, to match the other walls. Each tile
-  holds several different spines. Cost at E3M1 (240 -1526 270), 4270x2000,
-  render scale 50: 0.35 ms more in the trace pass, 0.26 ms more in the
-  raster scene pass. Look call owed. Left: SKINLOW, SKINMET1/2, SKINCUT,
-  SKINSCAB, SKINSYMB, SP_FACE1/2, SLOPPY1/2, SW1SKIN and SW2SKIN.
-  2026-12-27: the user approved the look of SKINFACE, SKINEDGE and
-  SKSPINE1/2 ("they look good"). The rest of the wall list is done.
-  walls/doom_skinframe.py makes SKINLOW, SKINMET1/2, SKINSCAB, SKINSYMB,
-  SKINCUT and SW1SKIN/SW2SKIN: SKIN2's hide laced into riveted iron.
-  walls/doom_skinfaces.py makes SP_FACE1/2 and SLOPPY1/2. Cost at E3M6
-  (1511 -919 135), 4270x2000, render scale 50: about 0.4 ms more in the
-  trace pass and in the raster scene pass, 60 MB more texture memory.
-  Open: the look call on these twelve, then whether to try the soft glow
-  through thin skin and the slow pulse.
-  User 2026-12-27: approved the framed skins, switches, skulls and gore
-  (SKINLOW, SKINMET1/2, SKINSCAB, SKINSYMB, SKINCUT, SW1SKIN/SW2SKIN,
-  SLOPPY1/2). SP_FACE1/2 are to be redone: the faces look drawn, with flat
-  eyes and even teeth. Then try the glow through thin skin, judged from
-  pictures; the slow pulse waits on that look.
-  2026-12-27, faces redone as asked: SP_FACE1 is now faces pressing out from
-  behind tight skin, eyes shut and mouths hollow or torn, with no teeth; its
-  colour carries some shading, since flat light hid the relief. SP_FACE2's
-  skulls have uneven, chipped and missing teeth. The user's look is owed.
-  Next: the glow through thin skin, in both views and Solid too.
-  2026-12-27: the user approved the faces and skulls. The glow through thin
-  skin is being built (shaders/formulas/skin_glow.glsl); it is shown only,
-  never cast (DOOM-0850).
-  2026-12-30: the glow through thin skin is on master (look approved
-  2026-12-27), both tiers and both views; it is shown only and lights
-  nothing. Left: the slow pulse, whose look the user sees before it goes
-  in.
-  User 2026-12-30: yes, add the slow pulse.
-  2026-12-30: the slow pulse is in: a five-second beat that travels, in
-  both views and both tiers. Everything listed above is done.
-  **Layman:** In the hell levels the ground and walls made of guts and skin should look wet, soft and alive in Ultra, not like a flat drawing.
-  Kind: feature.
-  Source: user-request-2026-12-25.
-  Lanes: assets, renderer, shaders.
-
-- ✅ [DOOM-0854] **Ultra shows the 1993 picture on a pressed switch and on two of every three slime frames.**
-  Found 2026-12-27 from the user's F12 shot-0071 (E1M2, SW1COMP pressed).
-  rb_drop_unused (rb_materials.h) drops every HD row the level mesh does
-  not name at load. The mesh names a switch's unpressed texture and one
-  frame of an animation, so SW2COMP, SW2STRTN, SW2SKIN and two of
-  NUKAGE1/2/3 never load. Fix: a switch pair or an animation cycle counts
-  as used when any one of it is.
-  Shipped 2026-12-27: rb_mark_swaps marks a switch's two faces and every
-  frame of an animation as used, with the set's highest traffic so a full
-  budget keeps them. E1M2 loads the extra art. Not seen: a switch pressed in
-  a running game.
-  **Layman:** Pressing a switch, or watching the slime move, brings back the old blocky picture for a moment; the new one should stay.
-  Kind: fix.
-  Source: user-request-2026-12-27.
-  Lanes: renderer.
-
-- ✅ [DOOM-0855] **Cut the holes in Ultra's grate from HD art, so their edges are straight.**
-  User, 2026-12-27, F12 shot-0070 (E1M1 3105 -4226 320): BRNBIGC,
-  BRNBIGL and BRNBIGR. The art is HD but the holes are not: mesh.frag,
-  shadow.frag and pathtrace.comp all test the 1993 texel for palette
-  index 0. Needs an HD mask the three tests share.
-  Shipped 2026-12-27: the cutout flag in materials.csv makes the height map
-  the hole mask, read by hdHole in all three shaders. Seen on E1M1 in both
-  views. A traced shadow ray still takes the grate as solid, as before.
-  **Layman:** The rusty grate near the end of the first level has blocky, stair-shaped holes; they should be clean diagonal slots.
-  Kind: fix.
-  Source: user-request-2026-12-27.
-  Lanes: renderer, shaders, assets.
-
-- ✅ [DOOM-0856] **Give Ultra art to the E1M2 walls and flats that still have none.**
-  User, 2026-12-27: "E1M2 still has a lot of walls and surfaces requiring
-  updating"; F12 shot-0072 shows SW1STON1. No row in
-  assets/ultra/materials.csv on 2026-12-27, largest area first. Walls:
-  STARTAN2, PIPE2, NUKESLAD, STEP5, SLADPOIS, SLADRIP1/2/3, LITE4, STARG1,
-  SW1PIPE, STEP3, SW1SLAD, SW1STON1, LITEBLU3, LITE5. Flats: MFLR8_1,
-  FLOOR5_3, FLOOR4_5, FLAT22, FLOOR4_1, CONS1_1, FLOOR5_4, CONS1_7,
-  FLOOR0_3, FLOOR3_3, CONS1_5. Each switch needs its pressed state too.
-  AASTINKY is the game's own placeholder and is left out.
-  Art direction: DOOM-0610's worn metal.
-  2026-12-27: every surface on the list has art (walls/doom_e1m2.py), and
-  each switch its pressed state. Seen in the game, traced: all but the SLADRIP
-  drain up close, the pressed switches, SW1PIPE (a monster stood in front) and
-  the CONS1 desk tops. The user's look is owed.
-  2026-12-27: the user approved the look.
-  **Layman:** The second level gets the same worn-metal HD treatment as the first, switches included.
-  Kind: feature.
-  Source: user-request-2026-12-27.
-  Lanes: assets, renderer.
-
-- ✅ [DOOM-0857] **Smooth the blocky hazard stripes on the computer walls and the flat sides of the floor lamp.**
-  User, 2026-12-27, F12 shot-0073 (E1M2 -70 -585 64). The stripes:
-  paint_hazard in walls/doom_comptall.py wears the paint in 8-pixel
-  squares. The lamp: decorations/doom_colu.py lathes COLU with 12 sides.
-  2026-12-27: the stripes have soft edges and smooth wear; the lamp has 16
-  sides, the most its 300-triangle limit allows. The user's look is owed.
-  2026-12-27: the user approved the look.
-  **Layman:** The yellow warning stripes look pixelated and the pole lamp looks like it has flat sides; both should look smooth up close.
-  Kind: enhancement.
-  Source: user-request-2026-12-27.
-  Lanes: assets.
 
 - 🚫 [DOOM-0858] **Replace the stair steps round Ultra's wall panels with one sloped face, for far fewer triangles.**
   User, 2026-12-27: "look into reducing the poly count of any HD art
@@ -28215,38 +28389,6 @@ in CLAUDE.md describes.
   Kind: perf.
   Source: user-request-2026-12-27.
   Lanes: renderer, assets.
-
-- ✅ [DOOM-0859] **The lamps on Ultra's key doors and exit door cast light but look switched off when ray traced.**
-  User, 2026-12-27, F12 shot-0074 and shot-0075 (E1M2, the red door, from
-  the east and the west): red lights on one side, unlit on the other. The
-  traced view lets a texel glow only where its painted colour is above
-  EMIS_MASK_LO (pt_common.glsl). wornmetal.py's lamp() paints a lens at 0.55
-  of its colour, just under that, so DOORRED, DOORBLU, DOORYEL and EXITDOOR
-  glow nowhere. On the east side the lamps beside the strips light them,
-  which hid it. The rasterised view reads the glow map and is right.
-  Checked against every HD wall the engine calls a light: only these four.
-  2026-12-27: fixed in the art. lamp() in wornmetal.py takes a paint strength;
-  the strips and exit door pass a bright one, and the strips have a hotter
-  bulb. The four walls went from no traced glow to about 0.9 of full on
-  their lamps. The room's light is unchanged: it comes from the 1993 art.
-  **Layman:** The strips of coloured lamps beside locked doors lit the room but looked dead themselves. They should look lit from every side.
-  Kind: fix.
-  Source: user-request-2026-12-27.
-  Lanes: assets, renderer.
-
-- ✅ [DOOM-0860] **Slime and lava show as flat sheets of colour with ray tracing on.**
-  The traced view paints the liquid's own glow as one flat colour. That was chosen after the user's 2026-08-02 report that bright patches in the goo read as separate lamps. DOOM-0538 gave the raster view another rule, liquidGlowShown() in shaders/formulas/liquid.glsl: the art fully lit, plus a small share of the glow. The traced view could use the same rule.
-  The user's look call: show both side by side first. Pictures of both views today: linuxdoom-1.10/dev-shots/look/doom-0538-goo.html.
-  User asked for it 2026-12-29 after seeing both views. The trace shows
-  a liquid by the rasterised rule (liquidGlowShown), and both views read
-  its art through formulas/liquid_art.glsl, which hides the tile repeat
-  (0.01 of the plain tile's, simulated). Ultra's HD nukage included.
-  Cost at most 0.2 ms at 4K. -rtverify PASS at E1M1 and MAP01. Pictures:
-  linuxdoom-1.10/dev-shots/look/doom-0860-liquids.html.
-  User 2026-12-30: look accepted, keep.
-  **Layman:** With ray tracing on, a slime pool is one plain green and a lava pool one plain orange. With it off, you can see the texture in them.
-  Kind: enhancement.
-  Source: DOOM-0538 comparison 2026-12-29.
 
 ## 0.13.0 — The player's experience
 
@@ -28473,46 +28615,6 @@ controls they expect to rebind.
   Kind: enhancement.
   Source: user-request-2026-06-28.
 
-- ✅ [DOOM-0488] **Classic bitmap Options menu: the OPTIONS banner overlaps the End Game row.**
-  Seen 2026-10-08 in a Classic capture of the Options menu in a level
-  (DEV build of 0025375, -warp 1 1 -devmenu options -devshot 150,
-  1280x800 window). The banner patch and the End Game row share the
-  same rows. Probable cause, unverified: DOOM-0206's HUD-safe shift
-  (M_ClassicMenuShift) moves the option rows up and leaves the banner
-  where it was. DOOM-0211 replaces this screen with the crisp menu
-  wherever its font loads, so the bug survives only on the bitmap
-  fallback path. Fix there, or confirm the fallback is the only reach.
-  2026-12-24: fixed and merged on b44-merge (2303edd). Reached only when
-  the crisp menu font does not load, so the unit test is the only proof.
-  2026-12-24: merged to master (51c3140); the full test run passed.
-  Release note (2026-12-24): no CHANGELOG entry; developer builds only.
-  **Layman:** In Classic's old-style menu, the big red OPTIONS title is drawn on top of the first menu line.
-  Kind: fix.
-  Source: in-session-2026-10-08.
-  Lanes: menu.
-  Evidence: /home/ants/doom-scratch/p0211/menu-a.png
-
-- ✅ [DOOM-0489] **Crisp menu: a long label runs into its slider when the picture is narrow.**
-  Seen 2026-10-08 in a Classic Options capture with fillstretch 0 at
-  1066x800 (the picture alone): "Mouse Sensitivity" overlaps the slider.
-  M_DrawCrispMenu puts the label column at dispW/4 and the value column's
-  right edge at dispW*3/4, but the glyph size floors at 24 px (rb_text
-  size rule) and the 1.7 scale is fixed, so the label's pixel width does
-  not shrink with the picture. Not caused by DOOM-0211: Solid draws the
-  same layout and would overlap at the same picture size. Not seen at
-  1280x800 or wider. Fix: size the value column from the widest label, or
-  scale the font with the picture's width as well as its height.
-  2026-12-24: fixed and merged on b44-merge (020be2f). Captures at
-  1066x800 and 1280x800 are owed.
-  2026-12-24: Merged to master. The captures at 1066x800 and 1280x800
-  are still owed.
-  2026-12-24: captures at 1066x800 and 1280x800 of the Video, Options
-  and Sound Volume menus show no label touching its slider or value.
-  **Layman:** On a small or narrow game picture, menu labels like Mouse Sensitivity overlap their slider bar.
-  Kind: fix.
-  Source: in-session-2026-10-08 DOOM-0211 B2 capture.
-  Evidence: /home/ants/doom-scratch/p0211/b2-fs0-menu.png
-
 - 📋 [DOOM-0512] **Every screen that shows a menu or text uses the new menu style, including the game-select screen and the quit prompt.**
   User request 2026-10-26: "all screens that offer menus or text
   (game select screen and exit game screen) must be converted to the
@@ -28607,51 +28709,6 @@ controls they expect to rebind.
   Kind: feature.
   Source: full review 2026-12-17, finding D15 (DOOM-0765).
 
-- ✅ [DOOM-0803] **Let the player redefine the keyboard keys and remap the controller buttons.**
-  A Controls menu listing each game action (move, turn, strafe, fire,
-  use, weapons, automap, flashlight, RT toggle, menu) with its key and
-  its controller button. Selecting a row waits for the next key or
-  button press and binds it; a reset-to-defaults row restores today's
-  layout. Bindings save to the config. DOOM-0038 shipped the gamepad
-  with a fixed layout and left in-menu rebinding for later. Taken after
-  the 2026-12-17 review fix batches (DOOM-0755..0796), per the user.
-  Spec reviewed 2026-12-23: docs/specs/DOOM-0803-controls-menu.md is
-  accepted and ready to build. One review loop, 12 findings, all fixed;
-  no deferred tail.
-  Shipped 2026-12-23, merge e16e5b4. Contract:
-  docs/specs/DOOM-0803-controls-menu.md. Two cold code reviewers found
-  four small faults, all fixed. 15 demos match the old build in picture
-  and in play, and 68 maps start. The Windows build starts and plays under
-  Wine, then hangs on exit (DOOM-0325). Not yet tried with a real
-  controller.
-  User 2026-12-30: tried with a real controller, and it is great.
-  **Layman:** Add a Controls menu where you choose which key or controller button does each action, saved between games.
-  Kind: feature.
-  Source: user-request-2026-12-19.
-
-- ✅ [DOOM-0804] **Add a weapon wheel for the controller.**
-  Keyboard players pick any weapon at once with the number keys; on a
-  controller the D-pad only steps one weapon at a time (i_video.c, the
-  DOOM-0153 D-pad block feeding weaponcycle). While a button is held,
-  show the owned weapons in a ring; the stick picks one, releasing the
-  button selects it. The pick must reach the game the way a number key
-  does, through the ticcmd, so demos and netgames stay in step. Draw it
-  in every tier, HUD-safe like the menus. Which button opens it should
-  follow DOOM-0803's rebinding. Taken after the 2026-12-17 review fix
-  batches, per the user.
-  Decided by the user 2026-12-23: seven places, like the number keys, picked with the right stick, on the
-  lead's recommendation; "if it needs to be changed later, we will". The design is in
-  docs/specs/DOOM-0804-weapon-wheel.md.
-  2026-12-24: merged to master (51c3140); the full test run passed. Feel
-  on a real controller is the user's to judge; report changes as new
-  items.
-  2026-12-27: the user approved the look ("else, it is perfect"), asking
-  only that the pistol be shown without the hand. The WAD has no such
-  picture, so ours is drawn in the code (weapon_wheel.c ww_pistol).
-  **Layman:** Hold a controller button to bring up a ring of your weapons, point the stick at one and let go to switch to it.
-  Kind: feature.
-  Source: user-request-2026-12-19.
-
 - 📋 [DOOM-0828] **Netgame chat cannot type every character on a keyboard that is not US English.**
   HU_Responder builds chat text from key symbols and its own shift tables
   (english_shiftxform, french_shiftxform). So on a French keyboard Shift
@@ -28681,33 +28738,6 @@ controls they expect to rebind.
   **Layman:** Sound effects vary slightly in pitch each time. This checks by listening whether that variation sounds natural or jumps in steps.
   Kind: fix.
   Source: D13 of review batch 42 (DOOM-0796), 2026-12-23.
-
-- ✅ [DOOM-0831] **With -windowed, the window can open larger than the screen.**
-  I_CreateWindow (i_video.c) asks for SCREENWIDTH*scale by
-  SCREENHEIGHT*scale and never looks at the size of the screen. On a
-  1280x800 virtual display the game was seen to open 1536 wide, with
-  both edges of the menu off the screen. The cause of that one sighting
-  was not traced. Full screen is the default and takes the screen's size.
-  Fix: limit the window to the display's usable area.
-  Priority: 4 — only a chosen window on a small screen is affected.
-  2026-12-24: fixed on branch b45-s: the default window shrinks to the
-  usable screen, keeping its shape; -2, -3 and -scale are kept as asked.
-  Owed: one look on a small display.
-  2026-12-24: done. On a 1024x768 screen the window drew 1066x800 before
-  and 853x640 now.
-  **Layman:** On a small screen, starting the game in a window can cut off both sides of the picture and the menus.
-  Kind: fix.
-  Source: DOOM-0803 build, 2026-12-23.
-
-- ✅ [DOOM-0862] **The weapon wheel's hand is cut off.**
-  User 2026-12-30, after trying the wheel on a real controller: "Tried and it is great, just the hand is cut off." Likely cause, not yet confirmed on screen: M_WheelSheetRGBA (m_menu.c) uses PUNGA0, the first-person fist, which DOOM draws cut at the wrist because it sits at the bottom of the screen. Look with -devwheel first. Options: another fist frame, or finish the wrist as WW_SheetAddPistol does its own pistol.
-  2026-12-30: done. PUNGA0 was the cause; the wheel now shows PUNGD0,
-  the punch at full reach, which has the whole hand. Checked with
-  -devwheel in Classic and Solid.
-  **Layman:** In the weapon wheel, the picture for your fists stops short at the wrist.
-  Kind: fix.
-  Source: user-play-test-2026-12-30.
-  Lanes: ui.
 
 ## 1.0.0 — Other people can run it
 
@@ -28938,28 +28968,6 @@ minor may break.
   clip, a menu clip, separate sfx and music wavs. Each clip was checked as
   12 still frames; nobody has listened to the sound. Details on DOOM-0530
   and in the delivery's notes.md. Next is the website session's edit.
-
-- ✅ [DOOM-0529] **Let Claude play DOOM: a developer-only bot that records demo runs that look like real play.**
-  User, 2026-10-30, relayed by the website session: "I need Claude to learn how to play the game so that it can do the recordings." Runs must look like real play: moving with purpose, aiming, shooting, surviving about 20 seconds. Stiff scripted movement will not do.
-  Design: an in-engine bot behind DOOM_DEV, so releases do not contain it. `-botplay SEED` with `-record NAME` fills each ticcmd from the game's real state, so what it writes is an ordinary demo. It routes across the map's sectors, opens doors, faces and leads visible monsters with a limited, slightly noisy turn rate, strafes while fighting, and picks up items when hurt. It runs one tic per frame on the Classic renderer, so a run costs seconds. A harness tries many seeds, scores each (alive at the end, kills, distance, time stuck, facing something worth seeing) and keeps the best.
-  Done when: a chosen run replays identically under -timedemo (per-tic state hash), lasts at least 20 s alive, and a person watching it does not call it stiff. Nothing mechanical decides that last part; the user judges it.
-  No spec: one subsystem, nothing binds to it, cheap to redo, absent from releases.
-  2026-10-30: built (b3c1500). E1M2 skill 2: 40 of 40 seeds alive at 700
-  tics. Seed 27 at 600 tics replays to the same state on all five views.
-  Open: the user's verdict on whether it looks played, not scripted. Not
-  tried: maps beyond E1M1, E1M2, E1M3 and E1M5.
-  User 2026-10-30, relayed by the website session: sample approved,
-  wanted better runs: keep off walls, open rooms, fights in view. Built:
-  walls push the move away, the look turns from a near wall, and each
-  second prints what the camera had ([botw]). Frame dump gained
-  -dumpfrom and -dumpto, so a stretch of a long run can be filmed.
-  Measured on 156 runs on 13 maps, skill 3: the best stretches have a
-  wall filling the view for 0 to 1% of tics and a monster in the centre
-  third for about 80%.
-  User 2026-11-02: the improved runs look played, not scripted.
-  **Layman:** Claude plays the game itself and records the run, so nobody has to sit at the controls for the trailer.
-  Kind: feature.
-  Source: user-request-2026-10-30-via-website-session.
 
 - 📋 [DOOM-0530] **A developer-only frame dump: one image per tic from a demo, with an in-between frame, in every view.**
   For DOOM-0339. Real-time capture drifts when a view runs slower than real time. Under -timedemo the engine steps one tic per drawn frame, so frame numbers line up across views. The flag dumps each frame, and in Solid and Ultra also one interpolated frame between tics, for 70 fps; Classic stays 35 and is doubled in the edit (website session agreed 2026-10-30).
