@@ -18,13 +18,14 @@
 // and pbr_neutral_tonemap.glsl in itself, so they are NOT included separately here).
 #include "formulas/tonemap_encode.glsl"
 #include "formulas/svgf_shared.glsl"   // svgfReprojectPrev (DOOM-0440)
+#include "formulas/gpos.glsl"          // gposUnpack (DOOM-0279)
 #include "formulas/fixed_colormap.glsl"   // DOOM-0455: invulnerability + visor
 #include "formulas/shown_emission.glsl"   // DOOM-0511: the emitter's visible glow
 #include "formulas/rt_hdr.glsl"           // RT_HDR_SKY_ALPHA
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 0, binding = 0, rgba32f) uniform image2D gpos[2];    // .w = matId (<0 sky)
+layout(set = 0, binding = 0, rg32ui) uniform uimage2D gpos[2];   // the hit record (gpos.glsl)
 // DOOM-0455: the visor's lamp needs the normal. The set layout already carries it for
 // svgf_temporal.comp, so this pass only declares it.
 layout(set = 0, binding = 1, rgba16f) uniform image2D gnorm[2];   // world normal.xyz
@@ -63,6 +64,13 @@ layout(buffer_reference, scalar) readonly buffer MatEmis { float m[]; };
 // misc3.z DOOM-0455's RB_FIXED_* mode.
 #define SVGF_PC_MATEMIS
 #include "formulas/svgf_push.glsl"
+
+// This frame's world point under texel q, and its material id in w (< 0 = sky).
+vec4 gposAt(ivec2 q)
+{
+    return gposUnpack(imageLoad(gpos[pc.misc.x], q).xy, q, pc.curPos, pc.curDir, pc.curRight, pc.curUp,
+                      int(pc.misc.y), int(pc.misc.z));
+}
 
 // The last fog texel the megakernel wrote: it writes texel j from even pixel 2j, and only
 // inside this frame's w x h, which a lowered render scale makes smaller than the image.
@@ -103,14 +111,9 @@ vec4 fetchFogBilinearPlain(ivec2 p)
 // geometry is. (They suspected AO. AO cannot reach the fog: it is baked into `albedo`, and
 // the fog is folded AFTER the albedo multiply below.)
 //
-// There is NO depth buffer to guide with. `gpos` already holds the primary hit's WORLD
-// POSITION in .xyz -- .w is a material id, so weighting by it would compare material ids
-// and mean nothing. Weight each of the four taps by how far its own hit point sits from
+// gposAt() gives the primary hit's WORLD POSITION in .xyz -- .w is a material id, so
+// weighting by it would compare material ids and mean nothing. Weight each of the four taps by how far its own hit point sits from
 // this pixel's, and a tap that was looking at something else stops contributing.
-//
-// `pc.misc.x` -- NOT `cur`: that is a local inside main(), which this function sits above
-// and cannot see. Do NOT resolve a compile error here by hardcoding gpos[0]; that reads
-// the wrong half of the double-buffered gbuffer, which is worse than not compiling.
 //
 // kFogDepthSigma is declared HERE and not in pt_common.glsl, which this shader does not
 // include -- the same limitation that forces the sky fog to be computed in the megakernel (spec 4.6a).
@@ -137,7 +140,7 @@ vec4 fetchFog(ivec2 p, vec4 gpFull)
         ivec2 q  = clamp(i0 + o, lo, hi);
         // Each half-res fog texel j was marched from full-res pixel 2*j (the even/even
         // point sample), so that is the gbuffer texel carrying its hit point.
-        vec4 gq = imageLoad(gpos[pc.misc.x], q * 2);
+        vec4 gq = gposAt(q * 2);
         if (gq.w < 0.0) continue;                          // that tap was looking at sky
         float w = wb * exp(-length(gq.xyz - gpFull.xyz) / kFogDepthSigma);
         sum  += w * imageLoad(fogImg, q);
@@ -162,7 +165,7 @@ void main()
     if (p.x >= w || p.y >= h) return;
     uint cur = pc.misc.x, fin = pc.misc.w;
 
-    vec4 gp    = imageLoad(gpos[cur], p);
+    vec4 gp    = gposAt(p);
     vec3 illum = imageLoad(atrous[fin], p).rgb;
 
     // DOOM-0141: sky backdrop (matId < 0). gillum carries the DISPLAY-encoded sky

@@ -128,7 +128,7 @@ int neeCellAt(vec3 p)
 // DEMODULATED illumination. gpos/gnorm ping-pong by frame parity (pc.misc3.w):
 // mode 6 writes [cur]; the temporal pass reprojects last frame's [prev]. Only the
 // feed half of the set is declared here (the denoiser passes declare the rest).
-layout(set = 2, binding = 0, rgba32f) uniform writeonly image2D gpos[2];   // worldPos.xyz, .w = matId (<0 sky)
+layout(set = 2, binding = 0, rg32ui) uniform writeonly uimage2D gpos[2];   // the hit record (gpos.glsl)
 layout(set = 2, binding = 1, rgba16f) uniform writeonly image2D gnorm[2];  // world normal.xyz
 layout(set = 2, binding = 2, rgba16f) uniform writeonly image2D galbedo;   // surface albedo.rgb
 layout(set = 2, binding = 3, rgba16f) uniform writeonly image2D gillum;    // demodulated noisy illum
@@ -657,6 +657,7 @@ const float kSpectreTint      = 0.45;   // darker than spectre_bend.glsl's raste
 #include "formulas/hd_surface.glsl"
 #include "formulas/bubbles.glsl"        // DOOM-0619: shared with mesh.frag
 #include "formulas/liquid_art.glsl"     // DOOM-0860: shared with mesh.frag
+#include "formulas/gpos.glsl"           // gposPack (DOOM-0279)
 #include "formulas/skin_glow.glsl"      // DOOM-0851: shared with mesh.frag
 const float kSkinGlowGain = 0.7;        // against this view's room light
 
@@ -1587,7 +1588,9 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
 
     // The full-res G-buffer preserves edges for filtering and demodulation.
     uint par = pc.misc3.w;
-    imageStore(gpos[par],  ivec2(px), vec4(h.hitP, float(h.id)));
+    imageStore(gpos[par],  ivec2(px),
+               uvec4(gposPack(h.hitP, h.id, ray.spectreT > 0.0, ivec2(px), pc.camPos, pc.camDir,
+                              pc.camRight, pc.camUp, int(pc.misc.y), int(pc.misc.z)), 0u, 0u));
     // DOOM-0302: galbedo.a carries the full emission WEIGHT, not a 0/1 enable
     // -- the enable times the per-texel mask. The mask used to be recomputed in
     // svgf_composite.comp from this same albedo, which meant two shaders had to
@@ -1655,7 +1658,7 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
 void feedSky(ViewRay ray, uvec2 px, uint imgW, uint imgH)
 {
     uint par = pc.misc3.w;
-    imageStore(gpos[par],  ivec2(px), vec4(0.0, 0.0, 0.0, -1.0));
+    imageStore(gpos[par],  ivec2(px), uvec4(0u, kGposSky, 0u, 0u));
     imageStore(gnorm[par], ivec2(px), vec4(0.0, 0.0, 1.0, 0.0));
     imageStore(galbedo,    ivec2(px), vec4(0.0));
     imageStore(gillum,     ivec2(px), vec4(skyPanorama(px, imgW, imgH) * ray.spectreTint, 0.0));

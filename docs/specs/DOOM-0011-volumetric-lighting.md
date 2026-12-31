@@ -459,7 +459,7 @@ Fog is low-frequency, so compute it **cheaply and smooth it**:
   the gbuffer's **world position**, cheapest and self-contained; (b) run the existing
   edge-aware **a-trous** passes (`r_vulkan.cpp` `RecordRtTrace`) on the fog channel too. Start with
   (a); escalate to (b) only if the fog crawls/flickers. **There is no depth buffer to guide
-  with** — `gpos` carries the primary hit's world position in `gp.xyz` and its *material
+  with** — `gposAt` gives the primary hit's world position in `gp.xyz` and its *material
   id* in `gp.w`, so the guide compares hit **positions**, not depths. **At sky pixels** (the
   `gp.w < 0.0` sentinel of the sky-passthrough branch, `svgf_composite.comp:93`) there is no
   hit point to compare right at the sky/wall seam where shafts read — so there L5's upsample

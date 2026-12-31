@@ -22,15 +22,15 @@
 //
 #extension GL_GOOGLE_include_directive : require
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 16, local_size_y = 16) in;
 
 // Set 2 in the trace pipeline; set 0 here. Frame ping-pong arrays (gpos/gnorm/
 // hcol/hmom) index by parity: [cur] is this frame, [prev] last frame.
-layout(set = 0, binding = 0, rgba32f) uniform image2D gpos[2];   // worldPos.xyz, .w = matId (<0 sky)
+layout(set = 0, binding = 0, rg32ui) uniform uimage2D gpos[2];   // the hit record (gpos.glsl)
 layout(set = 0, binding = 1, rgba16f) uniform image2D gnorm[2];  // world normal.xyz
 layout(set = 0, binding = 3, rgba16f) uniform image2D gillum;    // demodulated noisy illum (current)
 layout(set = 0, binding = 4, rgba16f) uniform image2D hcol[2];   // integrated colour history
-layout(set = 0, binding = 5, rgba32f) uniform image2D hmom[2];   // .r m1, .g m2, .b histLen (fp32: DOOM-0409)
+layout(set = 0, binding = 5, rg32ui) uniform uimage2D hmom[2];  // luma moments and history length (packMom)
 layout(set = 0, binding = 6, rgba16f) uniform image2D atrous[2]; // [0] = integrated colour + .a variance
 // DOOM-0103 §4.2: the specular channel. gspec is this frame's noisy sum (NEE pixels only,
 // NOT demodulated); hspec is its own history, read [prev] and written [cur]. It never
@@ -48,6 +48,7 @@ layout(set = 0, binding = 12, rgba16f) uniform image2D satrous[2];
 #include "formulas/svgf_push.glsl"
 
 #include "formulas/svgf_shared.glsl"   // lum, svgfReprojectPrev (DOOM-0440)
+#include "formulas/gpos.glsl"          // gposUnpack (DOOM-0279)
 #include "formulas/formulas.glsl"      // doomTemporalAlpha: both histories' blend (DOOM-0388)
 
 // The variances and the highlight's second moment are stored in rgba16f images (atrous[],
@@ -69,17 +70,51 @@ float historyVariance(float m1, float m2, bool valid, float newHist, bool noSamp
     return min(var, kHalfCeil);
 }
 
+// DOOM-0279: the 3x3 matte average below reads three images per neighbour. A 16x16 group
+// first copies its pixels and a one-pixel border into shared memory, so each texel is
+// loaded about once, not nine times. The rgba16f images are kept as packed halves, which
+// hold their values exactly.
+const int kTileGroup = 16;
+const int kTileDim   = kTileGroup + 2;
+shared vec4  tPos[kTileDim * kTileDim];
+shared uvec2 tNrm[kTileDim * kTileDim];
+shared uvec2 tIll[kTileDim * kTileDim];
+
+// DOOM-0279: the matte light's temporal history, in 8 bytes a pixel, since this pass is held
+// back by how much it reads and writes. x = the luma mean as a float; y = the luma's stddev
+// and the history length as halves. The stddev, not the second moment, because a half would
+// overflow on the square (DOOM-0409) and would lose a small variance under a large mean.
+uvec2 packMom(float m1, float m2, float len)
+{
+    return uvec2(floatBitsToUint(m1), packHalf2x16(vec2(min(sqrt(max(m2 - m1 * m1, 0.0)), kHalfCeil), len)));
+}
+
+uvec2 packH(vec4 v)    { return uvec2(packHalf2x16(v.xy), packHalf2x16(v.zw)); }
+vec4  unpackH(uvec2 u) { return vec4(unpackHalf2x16(u.x), unpackHalf2x16(u.y)); }
+
 void main()
 {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     int   w = int(pc.misc.y), h = int(pc.misc.z);
-    if (p.x >= w || p.y >= h) return;
     uint cur = pc.misc.x, prev = cur ^ 1u;
+    ivec2 tileOrg = ivec2(gl_WorkGroupID.xy) * kTileGroup - 1;   // image texel at tile index 0
+    for (int i = int(gl_LocalInvocationIndex); i < kTileDim * kTileDim; i += kTileGroup * kTileGroup) {
+        ivec2 q = tileOrg + ivec2(i % kTileDim, i / kTileDim);
+        if (q.x < 0 || q.y < 0 || q.x >= w || q.y >= h) continue;   // never read
+        tPos[i] = gposUnpack(imageLoad(gpos[cur], q).xy, q, pc.curPos, pc.curDir, pc.curRight, pc.curUp, w, h);
+        tNrm[i] = packH(imageLoad(gnorm[cur], q));
+        tIll[i] = packH(imageLoad(gillum, q));
+    }
+    barrier();
+    // This stays after barrier(): every thread of the group fills the tile.
+    if (p.x >= w || p.y >= h) return;
+    ivec2 tl = p - tileOrg;
+    int   tp = tl.y * kTileDim + tl.x;   // this pixel's tile index
     // DOOM-0768: with specular off this pass neither reads nor writes the highlight's
     // images; the host clears its history when the setting comes back on.
     bool specOn = pc.misc3.y != 0u;
 
-    vec4  gp    = imageLoad(gpos[cur], p);
+    vec4  gp    = tPos[tp];
     vec4  gs0   = specOn ? imageLoad(gspec, p) : vec4(0.0);
     vec3  spec  = gs0.rgb;                   // every pixel traces its own (DOOM-0597)
     float rough = gs0.a;                     // DOOM-0565: the lobe's roughness
@@ -87,9 +122,9 @@ void main()
     // Sky / miss: no surface, so no temporal reprojection. Pass the stored linear
     // colour straight to the spatial pass (which also skips sky) with zero variance.
     if (gp.w < 0.0) {
-        vec3 illum = imageLoad(gillum, p).rgb;
+        vec3 illum = unpackH(tIll[tp]).rgb;
         float l = lum(illum);
-        imageStore(hmom[cur], p, vec4(l, l * l, 1.0, 0.0));
+        imageStore(hmom[cur], p, uvec4(packMom(l, l * l, 1.0), 0u, 0u));
         imageStore(atrous[0], p, vec4(illum, 0.0));
         if (specOn) {
             imageStore(hspec[cur], p, vec4(0.0));
@@ -99,7 +134,7 @@ void main()
     }
 
     vec3 wpos = gp.xyz;
-    vec3 n    = imageLoad(gnorm[cur], p).xyz;
+    vec3 n    = unpackH(tNrm[tp]).xyz;
 
     // DOOM-0565: average valid matte samples over 3x3, guided by normals and world distance.
     // With the lobe off only the even/even pixel of each 2x2 block has one (.a == 1), and
@@ -112,11 +147,12 @@ void main()
     for (int dx = -1; dx <= 1; dx++) {
         ivec2 sp = p + ivec2(dx, dy);
         if (sp.x < 0 || sp.y < 0 || sp.x >= w || sp.y >= h) continue;
-        vec4 sgi = imageLoad(gillum, sp);
+        int  t   = tp + dy * kTileDim + dx;
+        vec4 sgi = unpackH(tIll[t]);
         if (sgi.a < 0.5) continue;
-        vec4 sgp = imageLoad(gpos[cur], sp);
+        vec4 sgp = tPos[t];
         if (sgp.w < 0.0) continue;
-        vec3  sn = imageLoad(gnorm[cur], sp).xyz;
+        vec3  sn = unpackH(tNrm[t]).xyz;
         float wn = max(dot(sn, n), 0.0);
         float wz = exp(-0.5 * length(sgp.xyz - wpos) / pxSpan);
         float wt = wn * wz + 1e-4;
@@ -143,7 +179,8 @@ void main()
                           pw, ph, prevScreen, vz)) {
         ivec2 pp = ivec2(int(floor(prevScreen.x)), int(floor(prevScreen.y)));   // nearest pixel
         if (pp.x >= 0 && pp.y >= 0 && pp.x < pw && pp.y < ph) {
-            vec4 gpPrev = imageLoad(gpos[prev], pp);
+            vec4 gpPrev = gposUnpack(imageLoad(gpos[prev], pp).xy, pp, pc.prevPos, pc.prevDir,
+                                     pc.prevRight, pc.prevUp, pw, ph);
             if (gpPrev.w >= 0.0) {                        // prev pixel was a surface
                 vec3  nPrev = imageLoad(gnorm[prev], pp).xyz;
                 // Accept if the reprojected pixel saw (nearly) the same world point.
@@ -158,8 +195,9 @@ void main()
                         histS = hs.rgb;
                         m2s   = hs.a;
                     }
-                    vec4 hm = imageLoad(hmom[prev], pp);
-                    m1 = hm.r; m2 = hm.g; hist = hm.b;
+                    uvec2 hm = imageLoad(hmom[prev], pp).xy;
+                    vec2  sl = unpackHalf2x16(hm.y);
+                    m1 = uintBitsToFloat(hm.x); m2 = m1 * m1 + sl.x * sl.x; hist = sl.y;
                     valid = true;
                 }
             }
@@ -202,7 +240,7 @@ void main()
 
     float var = historyVariance(nm1, nm2, valid, newHist, noSample);
 
-    imageStore(hmom[cur], p, vec4(nm1, nm2, newHist, 0.0));
+    imageStore(hmom[cur], p, uvec4(packMom(nm1, nm2, newHist), 0u, 0u));
     imageStore(atrous[0], p, vec4(outC, var));
 
     // DOOM-0103 §4.2: a highlight moves with the view while history is reprojected by

@@ -237,12 +237,48 @@ int main()
     check(std::regex_search(pt, std::regex("\\bconst\\s+uint\\s+NEE_SAMPLES\\s*=\\s*"
                                           + std::to_string(new_view::kBaseSamples) + "u\\s*;")),
           "pathtrace.comp NEE_SAMPLES agrees with new_view.h");
-    check(has(body(st, "main"), "vec4 sgi = imageLoad(gillum, sp);\n"
+    check(has(body(st, "main"), "vec4 sgi = unpackH(tIll[t]);\n"
                                "        if (sgi.a < 0.5) continue;"),
           "svgf_temporal skips neighbouring matte samples with alpha below 0.5");
 
     // DOOM-0671: a carried pixel keeps its second moment.
     check(has(st, "(noSample && valid) ? m2 :"), "svgf_temporal carries m2 for a no-sample pixel");
+
+    // DOOM-0279: the matte history is 8 bytes a pixel. A half cannot hold the second moment
+    // (DOOM-0409), so it stores the stddev, and the reader squares it back.
+    check(has(st, "binding = 5, rg32ui) uniform uimage2D hmom[2];") &&
+          has(vk, "|| i == SV_HMOM0 || i == SV_HMOM1) ? VK_FORMAT_R32G32_UINT"),
+          "hmom is rg32ui in svgf_temporal and in r_vulkan.cpp");
+    check(has(body(st, "packMom"), "sqrt(max(m2 - m1 * m1, 0.0))") &&
+          has(body(st, "main"), "m2 = m1 * m1 + sl.x * sl.x;"),
+          "svgf_temporal stores the stddev and rebuilds the second moment from it");
+
+    // DOOM-0279: gpos.glsl packs the hit into 8 bytes and rebuilds the point along
+    // pathtrace.comp's primary ray, so the two must build that ray the same way, jitter
+    // included; a slip in either shows only as ghosting in motion.
+    {
+        const std::string gp  = code("shaders/formulas/gpos.glsl");
+        const std::string hit = body(gp, "gposUnpack");
+        const std::string ptm = body(pt, "main");
+        check(has(ptm, "ndcX = (2.0 * (float(px.x) + 0.5 + pc.camPos.w) / float(imgW)) - 1.0;") &&
+              has(ptm, "ndcY = (2.0 * (float(px.y) + 0.5 + pc.camDir.w) / float(imgH)) - 1.0;") &&
+              has(ptm, "+ pc.camUp.xyz    * (-ndcY * pc.camUp.w)"),
+              "pathtrace.comp's primary ray is the one gposUnpack rebuilds");
+        check(has(hit, "ndcX = 2.0 * (at.x + 0.5 + pos.w) / float(w) - 1.0;") &&
+              has(hit, "ndcY = 2.0 * (at.y + 0.5 + dir.w) / float(h) - 1.0;") &&
+              has(hit, "right.xyz * (ndcX * right.w) - up.xyz * (ndcY * up.w)"),
+              "gposUnpack rebuilds pathtrace.comp's primary ray");
+        // Without the bend, a moving Spectre leaves a trail of stale wall behind it.
+        check(has(body(pt, "shadeFeed"), "gposPack(h.hitP, h.id, ray.spectreT > 0.0,"),
+              "shadeFeed marks a hit seen through a Spectre as bent");
+        check(has(gp, "const uint kGposSky = 0xFFFFu;") && has(vk, "sky.uint32[1] = 0xFFFFu;") &&
+              has(body(pt, "feedSky"), "uvec4(0u, kGposSky, 0u, 0u)"),
+              "a cleared gpos and a sky pixel both read as sky");
+        const char* fmt = "binding = 0, rg32ui) uniform";
+        check(has(pt, fmt) && has(st, fmt) && has(sa, fmt) && has(sc, fmt) &&
+              has(vk, "(i == SV_GPOS0 || i == SV_GPOS1"),
+              "gpos is rg32ui in every pass");
+    }
 
     // DOOM-0671: the label plate is as wide as the characters it can draw.
     check(has(body(lb, "main"), "labelW = int(n * cw)"), "label.comp sizes its plate by the clamped count");

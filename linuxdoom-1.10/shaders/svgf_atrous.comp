@@ -29,7 +29,7 @@ layout(local_size_x = 16, local_size_y = 16) in;
 layout(local_size_x = 8, local_size_y = 8) in;
 #endif
 
-layout(set = 0, binding = 0, rgba32f) uniform image2D gpos[2];
+layout(set = 0, binding = 0, rg32ui) uniform uimage2D gpos[2];   // the hit record (gpos.glsl)
 layout(set = 0, binding = 1, rgba16f) uniform image2D gnorm[2];
 layout(set = 0, binding = 4, rgba16f) uniform image2D hcol[2];
 layout(set = 0, binding = 6, rgba16f) uniform image2D atrous[2];
@@ -43,11 +43,19 @@ layout(set = 0, binding = 12, rgba16f) uniform image2D satrous[2];
 #include "formulas/svgf_push.glsl"
 
 #include "formulas/svgf_shared.glsl"   // lum (DOOM-0440)
+#include "formulas/gpos.glsl"          // gposUnpack (DOOM-0279)
 #include "formulas/formulas.glsl"      // DOOM-0388: the normal, depth and luminance edge stops
 
 // DOOM-0603: the shading normal's tilt, as pathtrace.comp packs it into gnorm.w.
 // Only valid where gnorm.w > 0.5; 0 means none was stored.
 vec2 tiltOf(float t) { t -= 1.0; return vec2(floor(t / 32.0), t - 32.0 * floor(t / 32.0)) / 31.0; }
+
+// The world point under texel q, and its material id in w (< 0 = sky).
+vec4 loadPos(ivec2 q)
+{
+    return gposUnpack(imageLoad(gpos[pc.misc.x], q).xy, q, pc.curPos, pc.curDir, pc.curRight, pc.curUp,
+                      int(pc.misc.y), int(pc.misc.z));
+}
 
 #ifdef ATROUS_TILE
 const int kTileGroup = 16;
@@ -69,7 +77,7 @@ vec4 colAt(ivec2 q)  { return unpackH(tCol[tileAt(q)]); }
 vec4 spcAt(ivec2 q)  { return unpackH(tSpc[tileAt(q)]); }
 vec4 nrmAt(ivec2 q)  { return unpackH(tNrm[tileAt(q)]); }
 #else
-vec4 posAt(ivec2 q)  { return imageLoad(gpos[pc.misc.x], q); }
+vec4 posAt(ivec2 q)  { return loadPos(q); }
 vec4 colAt(ivec2 q)  { return imageLoad(atrous[pc.misc2.x], q); }
 vec4 spcAt(ivec2 q)  { return imageLoad(satrous[pc.misc2.x], q); }
 vec4 nrmAt(ivec2 q)  { return imageLoad(gnorm[pc.misc.x], q); }
@@ -97,7 +105,7 @@ void main()
         ivec2 q = tileOrg + (ivec2(i % kTileDim, i / kTileDim) << tileShift);
         if (q.x < 0 || q.y < 0 || q.x >= w || q.y >= h) continue;   // never read
         int t = tileAt(q);
-        tPos[t] = imageLoad(gpos[cur], q);
+        tPos[t] = loadPos(q);
         tCol[t] = packH(imageLoad(atrous[ping], q));
         tNrm[t] = packH(imageLoad(gnorm[cur], q));
         if (specOn) tSpc[t] = packH(imageLoad(satrous[ping], q));

@@ -465,9 +465,10 @@ namespace {
 
 // SVGF denoiser images (DOOM-0009 build step 6), indices into g.svImg/svMem/svView.
 // gpos/gnorm/hcol/hmom/atrous/hspec/satrous ping-pong (2 each); albedo/illum are
-// current-frame only. gpos and hmom are rgba32f (world position needs the precision + holds
-// matId exactly; DOOM-0409 for the moments), motion is rg16f, fog is half the render size,
-// and the rest are rgba16f (CreateSvgfTargets). ClearSvgfHistory says which are cleared.
+// current-frame only. gpos and hmom are rg32ui (shaders/formulas/gpos.glsl and
+// svgf_temporal.comp's packMom), motion is rg16f, fog is half the render size, and the rest
+// are rgba16f (CreateSvgfTargets). ClearSvgfHistory says which are cleared. Every byte here
+// costs frame time: halving gpos and hmom took 0.8 ms off a frame (DOOM-0279).
 enum {
     SV_GPOS0, SV_GPOS1, SV_GNORM0, SV_GNORM1, SV_ALBEDO, SV_ILLUM,
     SV_HCOL0, SV_HCOL1, SV_HMOM0, SV_HMOM1, SV_ATROUS0, SV_ATROUS1,
@@ -1361,8 +1362,8 @@ struct VulkanState
     VkPipeline            rcasPipeline   = VK_NULL_HANDLE;   // DOOM-0599: shares taau set + layout
     uint32_t svgfFrame = 0;                       // parity counter for the history ping-pong
     // Previous denoised frame's camera basis, for the temporal reprojection.
-    float prevCamPos[3]   = {};
-    float prevCamDir[3]   = {};
+    float prevCamPos[4]   = {};                   // w = that frame's jitter x
+    float prevCamDir[4]   = {};                   // w = that frame's jitter y
     float prevCamRight[4] = {};                   // w = tan(hFov/2)
     float prevCamUp[4]    = {};                   // w = tan(vFov/2)
     new_view::CameraRing newViewCameras;
@@ -1567,9 +1568,10 @@ static_assert(sizeof(RtTonemapPC) == 20,
 struct SvgfPC {
     float    prevPos[4], prevDir[4], prevRight[4], prevUp[4];
     uint32_t misc[4], misc2[4], misc3[4];   // the table above
+    float    curPos[4], curDir[4], curRight[4], curUp[4];   // this frame's, for gposUnpack
     uint64_t matEmis;
 };
-static_assert(sizeof(SvgfPC) == 120, "SVGF push-constant layout must match the shaders");
+static_assert(sizeof(SvgfPC) == 184, "SVGF push-constant layout must match the shaders");
 static constexpr int kAtrousIters = 4;   // a-trous passes a frame; hole steps 1, 2, 4 and 8
 
 // The temporal upscaler's push block, shared by taau.comp and rcas.comp.
@@ -3765,22 +3767,23 @@ void CreateLabelPipeline()
                       &g.labelPipeline);
 }
 
-// Temporal upscaler (build step 6-d): its own 4-binding descriptor set + compute
+// Temporal upscaler (build step 6-d): its own 5-binding descriptor set + compute
 // pipeline. b0 = render-res denoised colour (rtImage), b1 = render-res motion vector
-// (SV_MOTION), b2 = display-res history[2], b3 = display-res output. The push range
-// is TaauPC (parity + display/render dims + jitter). Built once with the
-// SVGF pipelines; the image views are pointed in by WriteTaauDescriptor on (re)size.
+// (SV_MOTION), b2 = display-res history[2], b3 = display-res output, b4 = the history
+// again, for filtered reads. The push range is TaauPC (parity + display/render dims +
+// jitter). Built once with the SVGF pipelines; the image views are pointed in by WriteTaauDescriptor on (re)size.
 void CreateTaauPipeline()
 {
-    const uint32_t counts[4] = { 1, 1, 2, 1 };   // inColor, inMotion, hist[2], out
-    VkDescriptorSetLayoutBinding b[4] = {};
-    for (uint32_t i = 0; i < 4; i++) {
+    const uint32_t counts[5] = { 1, 1, 2, 1, 2 };   // inColor, inMotion, hist[2], out, histTex[2]
+    VkDescriptorSetLayoutBinding b[5] = {};
+    for (uint32_t i = 0; i < 5; i++) {
         b[i].binding         = i;
-        b[i].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        b[i].descriptorType  = (i < 4) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                       : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         b[i].descriptorCount = counts[i];
         b[i].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    CreatePassDescriptorSets(b, 4, "taau", &g.taauDsLayout, &g.taauDsPool, { &g.taauDs });
+    CreatePassDescriptorSets(b, 5, "taau", &g.taauDsLayout, &g.taauDsPool, { &g.taauDs });
     CreateComputeLayout(&g.taauDsLayout, 1, sizeof(TaauPC), "taau", &g.taauPipeLayout);
     CreateComputePipe(taau_comp_spv, taau_comp_spv_len, g.taauPipeLayout, "taau", &g.taauPipeline);
     // DOOM-0599: RCAS reads hist[cur] (b2) and writes the output (b3) through the same set.
@@ -3986,7 +3989,7 @@ void DestroySvgfTargets()
 static void ClearSvgfHistory(VkCommandBuffer cb)
 {
     VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    VkClearColorValue sky = {};  sky.float32[3] = -1.0f;   // matId < 0 -> never validates
+    VkClearColorValue sky = {};  sky.uint32[1] = 0xFFFFu;   // gpos.glsl kGposSky -> never validates
     VkClearColorValue zero = {};
     // DOOM-0011 L1: neutral no-fog value (rgb=0 inscatter, a=1 transmittance) so any
     // half-res texel never written by this frame's megakernel (there is no rb_fog==0
@@ -4048,10 +4051,10 @@ void CreateSvgfTargets()
 {
     const uint32_t W = g.extent.width, H = g.extent.height;
     for (uint32_t i = 0; i < SV_COUNT; i++) {
-        // The moments are fp32 too (DOOM-0409): m2 = l*l overflows a half at l ~ 256, and
-        // m2 - m1*m1 cancels to quantisation noise between near-equal halves long before.
+        // hmom keeps a float mean beside a stddev as a half (svgf_temporal.comp packMom):
+        // m2 = l*l itself overflows a half at l ~ 256 (DOOM-0409).
         VkFormat fmt = (i == SV_GPOS0 || i == SV_GPOS1
-                        || i == SV_HMOM0 || i == SV_HMOM1) ? VK_FORMAT_R32G32B32A32_SFLOAT
+                        || i == SV_HMOM0 || i == SV_HMOM1) ? VK_FORMAT_R32G32_UINT
                      : (i == SV_MOTION)                    ? VK_FORMAT_R16G16_SFLOAT
                                                            : VK_FORMAT_R16G16B16A16_SFLOAT;
         // DOOM-0011 L1: the fog target is HALF the render extent — it is
@@ -4088,28 +4091,31 @@ void CreateSvgfTargets()
 // label shader). Called from CreateTaauTargets (init + each resize).
 void WriteTaauDescriptor()
 {
-    VkDescriptorImageInfo info[5] = {};
-    const VkImageView views[5] = {
+    VkDescriptorImageInfo info[7] = {};
+    const VkImageView views[7] = {
         g.rtView,                 // b0 inColor  (render-res denoised)
         g.svView[SV_MOTION],      // b1 inMotion (render-res MV)
         g.taView[TA_HIST0], g.taView[TA_HIST1],   // b2 hist[2]
         g.taView[TA_OUT],         // b3 outColor (display-res)
+        g.taView[TA_HIST0], g.taView[TA_HIST1],   // b4 histTex[2]: b2 again, filtered
     };
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < 7; i++) {
+        info[i].sampler     = (i < 5) ? VK_NULL_HANDLE : g.compositeSampler;   // linear + clamp
         info[i].imageView   = views[i];
         info[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     }
-    struct { uint32_t binding, first, count; } map[4] = { {0,0,1},{1,1,1},{2,2,2},{3,4,1} };
-    VkWriteDescriptorSet wr[4] = {};
-    for (int i = 0; i < 4; i++) {
+    struct { uint32_t binding, first, count; } map[5] = { {0,0,1},{1,1,1},{2,2,2},{3,4,1},{4,5,2} };
+    VkWriteDescriptorSet wr[5] = {};
+    for (int i = 0; i < 5; i++) {
         wr[i].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         wr[i].dstSet          = g.taauDs;
         wr[i].dstBinding      = map[i].binding;
-        wr[i].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        wr[i].descriptorType  = (i < 4) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                        : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         wr[i].descriptorCount = map[i].count;
         wr[i].pImageInfo      = &info[map[i].first];
     }
-    vkUpdateDescriptorSets(g.device, 4, wr, 0, nullptr);
+    vkUpdateDescriptorSets(g.device, 5, wr, 0, nullptr);
 
     // labelTaauDs: the svgfDs bindings with binding 7 (output) = the upscaled TAAU output.
     WriteSvgfSet(g.labelTaauDs, g.taView[TA_OUT]);
@@ -4136,7 +4142,8 @@ void CreateTaauTargets()
         // resize via vkCmdClearColorImage, which requires TRANSFER_DST (DOOM-0133).
         CreateImage({ W, H, 1 }, fmt,
                     VK_IMAGE_USAGE_STORAGE_BIT
-                    | ((i == TA_OUT) ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : VK_IMAGE_USAGE_TRANSFER_DST_BIT),
+                    | ((i == TA_OUT) ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                                      : VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT),
                     VK_IMAGE_ASPECT_COLOR_BIT, "taau", &g.taImg[i], &g.taMem[i], &g.taView[i]);
     }
 
@@ -12561,14 +12568,15 @@ struct SvgfDumpPC {   // SvgfPC less matEmis
     uint32_t misc[4], misc2[4], misc3[4];
 };
 static_assert(sizeof(SvgfDumpPC) == 112, "SvgfDumpPC must be SvgfPC's first 112 bytes");
-struct SvgfDumpImage { const char* name; int sv; bool fp32; };
-static size_t SvgfDumpPixelBytes(const SvgfDumpImage& im) { return im.fp32 ? 16u : 8u; }   // RGBA
+struct SvgfDumpImage { const char* name; int sv; bool pos; };   // pos: gpos, packed
+static size_t SvgfDumpPixelBytes(const SvgfDumpImage&) { return 8u; }   // rg32ui or rgba16f
 static struct {
     std::string dir;
     int         want = 0, done = 0, warm = 0;
     bool        on = false, live = false, pending = false;
     uint32_t    w = 0, h = 0;
     SvgfDumpPC  temporal = {}, atrous[kAtrousIters] = {};
+    float       cam[4][4] = {};      // the frame's curPos, curDir, curRight, curUp
     std::string frames;              // capture.json's frame entries so far
     VkBuffer       buf = VK_NULL_HANDLE;
     VkDeviceMemory mem = VK_NULL_HANDLE;
@@ -12758,8 +12766,26 @@ static void SvgfDumpCollect()
     const unsigned char* src = (const unsigned char*)svgfDump.map;
     std::vector<float> out(px * 4);
     for (const SvgfDumpImage& im : kSvgfDumpImages) {
-        if (im.fp32) {
-            std::memcpy(out.data(), src, px * SvgfDumpPixelBytes(im));
+        if (im.pos) {
+            // The capture's format holds world positions: gposUnpack's arithmetic
+            // (gpos.glsl). A sky pixel keeps the zeros it always had.
+            const auto& cam = svgfDump.cam;
+            const float W = (float)svgfDump.w, H = (float)svgfDump.h;
+            for (size_t k = 0; k < px; k++) {
+                uint32_t rec[2];
+                std::memcpy(rec, src + k * 8, 8);
+                const bool  sky = (rec[1] & 0xFFFFu) == 0xFFFFu;
+                float       depth;
+                std::memcpy(&depth, &rec[0], 4);
+                const float ax = (float)(k % svgfDump.w) + (float)(int8_t)(rec[1] >> 16) * (W / 512.0f);
+                const float ay = (float)(k / svgfDump.w) + (float)(int8_t)(rec[1] >> 24) * (W / 512.0f);
+                const float nx = 2.0f * (ax + 0.5f + cam[0][3]) / W - 1.0f;
+                const float ny = 2.0f * (ay + 0.5f + cam[1][3]) / H - 1.0f;
+                for (int c = 0; c < 3; c++)
+                    out[k * 4 + c] = sky ? 0.0f
+                        : cam[0][c] + depth * (cam[1][c] + cam[2][c] * nx * cam[2][3] - cam[3][c] * ny * cam[3][3]);
+                out[k * 4 + 3] = sky ? -1.0f : (float)(rec[1] & 0xFFFFu);
+            }
         } else {
             for (size_t k = 0; k < px * 4; k++) {
                 uint16_t hv;
@@ -12927,16 +12953,19 @@ static void SvgfBarrier()
                          1, &mb, 0, nullptr, 0, nullptr);
 }
 
-// The SVGF passes' shared push block: last denoised frame's camera, this frame's parity and
-// render size, and the exposure EV.
-static void FillSvgfPushConstants(SvgfPC& spc, uint32_t svgfParity, uint32_t w, uint32_t h)
+// The SVGF passes' shared push block: last denoised frame's camera and this frame's, this
+// frame's parity and render size, and the exposure EV.
+static void FillSvgfPushConstants(SvgfPC& spc, const RtPushConstants& pc, uint32_t svgfParity,
+                                  uint32_t w, uint32_t h)
 {
-    spc.prevPos[0]   = g.prevCamPos[0];   spc.prevPos[1]   = g.prevCamPos[1];   spc.prevPos[2]   = g.prevCamPos[2];
-    spc.prevDir[0]   = g.prevCamDir[0];   spc.prevDir[1]   = g.prevCamDir[1];   spc.prevDir[2]   = g.prevCamDir[2];
-    spc.prevRight[0] = g.prevCamRight[0]; spc.prevRight[1] = g.prevCamRight[1]; spc.prevRight[2] = g.prevCamRight[2];
-    spc.prevRight[3] = g.prevCamRight[3];
-    spc.prevUp[0]    = g.prevCamUp[0];    spc.prevUp[1]    = g.prevCamUp[1];    spc.prevUp[2]    = g.prevCamUp[2];
-    spc.prevUp[3]    = g.prevCamUp[3];
+    std::memcpy(spc.prevPos,   g.prevCamPos,   sizeof(spc.prevPos));
+    std::memcpy(spc.prevDir,   g.prevCamDir,   sizeof(spc.prevDir));
+    std::memcpy(spc.prevRight, g.prevCamRight, sizeof(spc.prevRight));
+    std::memcpy(spc.prevUp,    g.prevCamUp,    sizeof(spc.prevUp));
+    std::memcpy(spc.curPos,    pc.camPos,      sizeof(spc.curPos));     // w = jitter x
+    std::memcpy(spc.curDir,    pc.camDir,      sizeof(spc.curDir));     // w = jitter y
+    std::memcpy(spc.curRight,  pc.camRight,    sizeof(spc.curRight));   // w = tan(hFov/2)
+    std::memcpy(spc.curUp,     pc.camUp,       sizeof(spc.curUp));      // w = tan(vFov/2)
     spc.misc[0] = svgfParity;
     spc.misc[1] = w; spc.misc[2] = h;
     // DOOM-0096 brightness: map the rb_exposure slider to a photographic EV and hand it
@@ -12972,8 +13001,11 @@ static uint32_t RecordSvgfFilter(SvgfPC& spc, uint32_t svgfParity, const TraceFr
     spc.misc2[2] = g.svgfPrevW ? g.svgfPrevW : w;
     spc.misc2[3] = g.svgfPrevH ? g.svgfPrevH : h;
     vkCmdPushConstants(g.cmd, g.svgfPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(spc), &spc);
-    if (SvgfDumpCapturing()) std::memcpy(&svgfDump.temporal, &spc, sizeof(SvgfDumpPC));
-    vkCmdDispatch(g.cmd, gx, gy, 1);
+    if (SvgfDumpCapturing()) {
+        std::memcpy(&svgfDump.temporal, &spc, sizeof(SvgfDumpPC));
+        std::memcpy(svgfDump.cam, spc.curPos, sizeof(svgfDump.cam));
+    }
+    vkCmdDispatch(g.cmd, (w + 15) / 16, (h + 15) / 16, 1);   // svgf_temporal.comp's 16x16 groups
     // DOOM-0144: split the denoise+TAAU bucket into its sub-passes (slots 5/6/7).
     if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TEMPORAL_END);
 
@@ -13175,7 +13207,7 @@ static void RecordDenoiseChain(const TraceFrame& tf, const RtPushConstants& pc,
                                uint32_t svgfParity, bool bloomActive)
 {
     SvgfPC spc = {};
-    FillSvgfPushConstants(spc, svgfParity, tf.w, tf.h);
+    FillSvgfPushConstants(spc, pc, svgfParity, tf.w, tf.h);
 
     vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                             g.svgfPipeLayout, 0, 1, &g.svgfDs, 0, nullptr);
@@ -13572,7 +13604,7 @@ void RecordRtTrace(uint32_t idx)
     // validates). The basis is copied from this frame's push block (pc).
     if (denoise)
     {
-        // xyz only for the position and direction: their w carries this frame's jitter.
+        // The position's and direction's w carry this frame's jitter, which gposUnpack needs.
         std::memcpy(g.prevCamPos,   pc.camPos,   sizeof(g.prevCamPos));
         std::memcpy(g.prevCamDir,   pc.camDir,   sizeof(g.prevCamDir));
         std::memcpy(g.prevCamRight, pc.camRight, sizeof(g.prevCamRight));   // w = tan(hFov/2)
