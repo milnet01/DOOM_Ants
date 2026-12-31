@@ -302,9 +302,9 @@ layout(push_constant) uniform PC {
     uvec4 misc;      // x unused (mode is a specialization constant), y = width, z = height, w = numWall
     uvec4 misc2;     // x = emitter count (3b); y = probe count (4c);
                      // z = muzzle-flash strobe (muzzleFlashDelta); w = flashlight toggle (DOOM-0183 Q8)
-    uvec4 misc3;     // step-4d verify: x = sample-seed base, y = spp this dispatch,
-                     // z = estimator (0 = power-NEE, 1 = brute-force); x is also mode 6's
-                     // per-frame seed; w = SVGF frame parity (mode 6)
+    uvec4 misc3;     // x = sample-seed base, w = SVGF frame parity (mode 6)
+                     // mode 5: y = spp this dispatch, z = estimator (0 power-NEE, 1 brute-force)
+                     // mode 6: y = new-view columns (left low 16, right high 16), z = strip spp
     uvec4 misc4;     // DOOM-0100: x = sprite material base (numWall+numFlat);
                      // y = omniStart (DOOM-0084); z = numSectors (DOOM-0119 REJECT
                      // cull dim, 0 = off); w = sky wall-texture id (DOOM-0141)
@@ -1536,6 +1536,15 @@ void verifyAccumulate(TriangleHit tri, ViewRay ray, uvec2 px)
     imageStore(accumImg, ivec2(px), prev + vec4(sum, float(spp)));
 }
 
+uint feedSampleCount(uint x)
+{
+    uint packed = pc.misc3.y;
+    if (packed == 0u) return NEE_SAMPLES;
+    uint left = packed & 0xFFFFu;
+    uint right = packed >> 16u;
+    return (x < left || x >= pc.misc.y - right) ? pc.misc3.z : NEE_SAMPLES;
+}
+
 // Mode 6's primary hit: the denoise feed (build step 6a). Writes the G-buffer only, never
 // outImg. Same shading as mode 4 but DEMODULATED: albedo is factored out (stored separately so the spatial filter never
 // blurs texture detail) and self-emission is excluded (re-added crisp in
@@ -1613,7 +1622,7 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
     vec3 spec;
     // No emission here: the composite re-adds it from galbedo.a.
     vec3 illum = shadeSurface(primarySurfaceHit(h, s, sp, vec3(sp.diffW)), frameLights(),
-                              NEE_SAMPLES, false, spec, seed);
+                              feedSampleCount(px.x), false, spec, seed);
     illum += fill;
     primaryHitDeltas(illum, s, vec3(1.0), sp, spec);
 

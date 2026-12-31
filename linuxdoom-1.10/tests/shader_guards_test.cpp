@@ -6,6 +6,7 @@
 // replaced. Each names the defect it stops coming back.
 
 #include "../effects_clock.h"
+#include "../new_view.h"
 #include "../rb_materials.h"   // RB_FLAG_*
 #include "scrape_util.h"
 
@@ -191,6 +192,11 @@ int main()
     // DOOM-0565: a traced matte sample is valid at any pixel. The temporal filter skips missing samples.
     check(has(body(pt, "shadeFeed"), "imageStore(gillum, ivec2(px), vec4(illum, 1.0));"),
           "shadeFeed marks every traced matte sample valid");
+    check(has(body(pt, "shadeFeed"), "frameLights(),\n                              feedSampleCount(px.x), false, spec, seed);"),
+          "shadeFeed passes the per-pixel sample count to shadeSurface");
+    check(std::regex_search(pt, std::regex("\\bconst\\s+uint\\s+NEE_SAMPLES\\s*=\\s*"
+                                          + std::to_string(new_view::kBaseSamples) + "u\\s*;")),
+          "pathtrace.comp NEE_SAMPLES agrees with new_view.h");
     check(has(body(st, "main"), "vec4 sgi = imageLoad(gillum, sp);\n"
                                "        if (sgi.a < 0.5) continue;"),
           "svgf_temporal skips neighbouring matte samples with alpha below 0.5");

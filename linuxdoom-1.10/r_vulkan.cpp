@@ -62,6 +62,7 @@
 // Power-importance emitter-sampling math (build step 3c-2), shared with the
 // unbiasedness test (tests/nee_sampling_test.cpp) so both use one implementation.
 #include "nee_sampling.h"
+#include "new_view.h"
 #include "device_pick.h"    // RB_PickDevice (DOOM-0225)
 
 // Per-material emitter derivation (build step 3b, §4.2), shared with
@@ -1352,6 +1353,7 @@ struct VulkanState
     float prevCamDir[3]   = {};
     float prevCamRight[4] = {};                   // w = tan(hFov/2)
     float prevCamUp[4]    = {};                   // w = tan(vFov/2)
+    new_view::CameraRing newViewCameras;
 
     // GI bake compute pass (DOOM-0009 build step 4b-ii). Its own descriptor set
     // (TLAS only — no output image) + pipeline; set 1 (materials) is shared with
@@ -3393,7 +3395,8 @@ struct RtPushConstants {
     uint32_t misc[4];       // mode, width, height, numWall (flat-id offset)
     uint32_t misc2[4];      // emitterCount, probeCount, muzzle-flash(z), flashlight(w)
     // misc3..misc7: each lane is listed in docs/standards/renderer.md's push-constant table.
-    uint32_t misc3[4];      // x = seed base, y = spp, z = estimator (y, z: -rtverify only), w = SVGF parity
+    uint32_t misc3[4];      // x = seed base, w = SVGF parity
+                           // y/z = spp/estimator in mode 5, packed new-view columns/strip spp in mode 6
     uint32_t misc4[4];      // x = sprite material base, y = omniStart, z = g.rejectSectors (0 = cull off), w = sky texnum
     uint32_t misc5[4];      // x = grime id, y = de-tile quality, z = dirt id, w = filth on
     uint64_t vertsAddr;
@@ -4009,6 +4012,7 @@ static void ClearSvgfSpecHistory()
 static void ResetSvgfCamera()
 {
     g.svgfFrame = 0;
+    g.newViewCameras.reset();
     std::memset(g.prevCamPos,   0, sizeof(g.prevCamPos));
     std::memset(g.prevCamDir,   0, sizeof(g.prevCamDir));
     std::memset(g.prevCamRight, 0, sizeof(g.prevCamRight));
@@ -12753,8 +12757,7 @@ struct TraceFrame {
 };
 
 // RecordRtTrace's push block, filled from this frame's view and settings. No Vulkan call.
-// c and s are the cos and sin of the view yaw. It leaves misc3 alone: RecordRtTrace sets
-// its seed base (x) and SVGF parity (w) after the call.
+// c and s are the cos and sin of the view yaw. RecordRtTrace fills misc3 after the call.
 static void FillRtPushConstants(RtPushConstants& pc, float c, float s, const TraceFrame& tf)
 {
     const uint32_t w = tf.w, h = tf.h, dispW = tf.dispW, dispH = tf.dispH;
@@ -13408,6 +13411,20 @@ void RecordRtTrace(uint32_t idx)
     // edge-stop then collapses to identity — the denoiser does nothing). The frozen
     // px-only seed mode 4 uses is fine for a one-shot noisy view but fatal here.
     pc.misc3[0] = g.svgfFrame;
+    const new_view::Camera camera = {
+        { pc.camDir[0], pc.camDir[1], pc.camDir[2] },
+        { pc.camRight[0], pc.camRight[1], pc.camRight[2] }, pc.camRight[3]
+    };
+    if (denoise)
+    {
+        constexpr uint32_t kColumnBits = 16;
+        constexpr uint32_t kMaxPackedColumns = (1u << kColumnBits) - 1u;
+        const auto columns = g.newViewCameras.columns(camera, w);
+        const uint32_t left = std::min(columns.left, kMaxPackedColumns);
+        const uint32_t right = std::min(columns.right, kMaxPackedColumns);
+        pc.misc3[1] = left | (right << kColumnBits);
+        pc.misc3[2] = new_view::sampleCount(left + right, w);
+    }
 
     // Set 0 = RT (TLAS + output image); set 1 = the raster materials set (palette
     // LUT + bindless material array), so the textured trace samples the same
@@ -13491,6 +13508,7 @@ void RecordRtTrace(uint32_t idx)
         std::memcpy(g.prevCamDir,   pc.camDir,   sizeof(g.prevCamDir));
         std::memcpy(g.prevCamRight, pc.camRight, sizeof(g.prevCamRight));   // w = tan(hFov/2)
         std::memcpy(g.prevCamUp,    pc.camUp,    sizeof(g.prevCamUp));      // w = tan(vFov/2)
+        g.newViewCameras.push(camera);
         g.svgfPrevW = w; g.svgfPrevH = h;
         g.svgfFrame++;
     }

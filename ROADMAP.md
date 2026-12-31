@@ -25989,6 +25989,23 @@ in CLAUDE.md describes.
   Untested idea for the wisp part: marchFog offsets its samples per pixel, and far samples lie further apart than the wisps are wide, so neighbours read unrelated wisps. Read wisp() at an offset every pixel shares, s = (i + 0.5) / kFogSteps, and keep the per-pixel jitter for the rest, which hides banding in the light shafts. Costs next to nothing. Check the shafts for bands.
   Still open: what speckles with fog off (E1M1), and the same measure with the camera moving, as the user plays.
   Kit: Scratchpad/DOOM_Ants/d0565 (run.sh, shots.sh, score.py; base is today's developer build).
+  2026-12-31, FIXED in part, two commits. Measured while moving, at the
+  user's settings (Ultra traced, scale 50): the same demo with 3 random
+  seeds, share of pixels whose spread is over 2 of 255 levels.
+  Before / after: E1M2 -530 352 175 turning 11.65% / 4.77%; E1M2
+  -2160 -398 192 running 6.16% / 1.54%, turning 10.38% / 3.25%; E1M2
+  -70 -585 64 running 7.56% / 4.70%, turning 4.10% / 0.27%.
+  The first spot running is unchanged at 1.9%.
+  Cause: leftover light-sampling grain, not the fog (same score with fog
+  off). Three of four matte readings were thrown away, and columns just
+  turned into view have no history. Now every reading counts, and those
+  columns take up to 16 light samples.
+  The wisp idea above is refuted: speckle at E3M3 stayed 0.369.
+  score.py's still-camera speckle is partly 8-bit rounding (0.195 of 0.302
+  at E3M3): do not judge by it; use the seed method.
+  Still open: E3M3's drifting wisps, untouched by this.
+  Waiting-on: the user's look while playing.
+  Kit: Scratchpad/DOOM_Ants/d0565 (mv.sh, heat.py, seed.patch).
   **Layman:** The ray-traced view shimmers and boils on floors near health bonuses and other glowing pickups; this makes it settle.
   Kind: fix.
   Source: user-play-test-2026-11-05.

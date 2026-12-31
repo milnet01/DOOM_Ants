@@ -232,6 +232,8 @@ The pipeline, in order:
   surface pixel traces for its own highlight (DOOM-0103 §4.2). With the lobe off,
   only the even/even pixel of each 2×2 block traces. Indirect light comes from
   the baked GI cache (§4.3).
+  Columns that entered view over the last four denoised frames get up to 16
+  direct-light samples per traced pixel, with fewer samples for wider strips.
   - The G-buffer and albedo stay full-res, for sharp edges and demodulation.
   - The temporal stage averages valid matte samples in a 3×3 neighbourhood,
     weighted by surface normals and world-space distance. This feeds the à-trous

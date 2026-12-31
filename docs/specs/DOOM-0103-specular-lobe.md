@@ -348,6 +348,12 @@ before and after, with `specular` 1 and `surface_detail` 1:
   three interleaved runs a side judged by frameledger `compare`. The user
   chose that over a 2-sample version costing 1.2 ms, which kept under half
   of the shimmer cut.
+- **Light for a turning view (DOOM-0565)**, 2026-12-31, the user's settings,
+  two E1M2 spots, two interleaved runs a side on a busy machine. Averaging
+  every pixel's matte light cost about 0.1 ms. A new strip about a sixth of
+  the view wide added about 2 ms to the megakernel; one half the view wide
+  added no more. Do not loosen the bump stop there instead: it cut the grain
+  further, but washed out grooves and rims as they came into view.
 - **The bump stop (DOOM-0603)** measured 0.2 ms more on the frame's GPU span
   on 2026-11-12, at the same spot and settings as the line above. frameledger
   `compare` judged that unchanged.

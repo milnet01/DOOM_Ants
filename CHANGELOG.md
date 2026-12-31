@@ -329,6 +329,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **The ray-traced view bubbles far less while you move** (DOOM-0565)
+  Blotches of grain used to crawl over lit walls and ceilings, worst where a
+  turn had just brought them into view. Lit surfaces now hold much steadier.
+  Turning costs a little more of each frame than standing still.
+
 - **Fog drifts evenly through wide openings** (DOOM-0555)
   Fog that leaks indoors was measured from the middle of each opening, so beside a wide one it could be far too thin or stop short in steps. It now thins evenly with the distance from the opening.
 
