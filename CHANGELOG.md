@@ -15,6 +15,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Ray tracing runs a little faster** (DOOM-0279)
+  Cleaning up the noise in the picture takes less work, so each frame with ray tracing on is
+  drawn about 4% sooner. The picture looks the same.
+
 - **Fog costs less with ray tracing on** (DOOM-0316)
   The game draws the same fog with less work, so frames with fog take a little less time.
 

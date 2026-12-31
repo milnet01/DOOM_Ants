@@ -24214,6 +24214,20 @@ against.
   temporal pass loads each image singly; neither is measured. The larger steps
   have their own items: DOOM-0188, 0189, 0191 and 0805.
   Kit: Scratchpad/DOOM_Ants/d0279b/ (time.sh, sweep.sh, ab.sh, dump.sh, an.py).
+  2026-12-31 (bbc8fbc): both leads above measured, at 2135x1000 on the RX 6600.
+  Kept: gpos and hmom are 8 bytes a pixel, not 16; the temporal pass reads its
+  3x3 average from shared memory; the card filters TAAU's history. Temporal
+  1.70 -> 1.21 ms, a-trous 5.42 -> 5.20, composite 0.61 -> 0.50, TAAU 1.55 ->
+  1.51. Whole frame about 0.85 ms less: E1M1 21.7 -> 20.8, E4M2 24.0 -> 23.2.
+  Dropped: one walk for TAAU's box and sample, with or without a shared tile,
+  was 0.05 to 0.45 ms slower. Fewer loads bought little; fewer bytes did.
+  Left, none measured: write the final picture straight to the screen's image
+  and skip the copy (blit, 0.41 ms); gnorm in 4 bytes, not 8; hspec and
+  satrous[0] hold the same colour twice. 60 FPS needs 16.7 ms, and the trace
+  alone is 10.7 to 12.8 ms at these two spots, so the larger steps
+  (DOOM-0188, 0189, 0191, 0805) still decide it.
+  Check any change to gpos on a moving Spectre: E3M6, -warpto 1850 224 0.
+  Kit: Scratchpad/DOOM_Ants/d0279c/ (ab.sh, dump.sh, sp3.sh, pics.sh, look.sh).
   **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
   Kind: perf.
   Lanes: renderer, shaders.
