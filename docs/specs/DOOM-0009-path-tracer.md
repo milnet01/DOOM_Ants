@@ -227,18 +227,15 @@ The pipeline, in order:
   matte DOOM art rarely needs it)
 - Firefly clamp + NaN guards (Russian-roulette termination is moot while the live
   path stays single-bounce)
-- **Half-resolution lighting trace.** The live, noisy direct/NEE shadow-ray
-  lighting is cast for one pixel per 2×2 block: the fixed even/even sample,
-  *straight* half-res, not checkerboard. It is the biggest ms lever, and near-free
-  on matte art.
-  - It applies to the live *direct* trace only; the indirect bounce is already
-    baked into the GI cache (§4.3).
+- **Lighting samples (build step 6c).** Every surface pixel that traces direct
+  lighting supplies a matte sample (DOOM-0565). With the lobe enabled each
+  surface pixel traces for its own highlight (DOOM-0103 §4.2). With the lobe off,
+  only the even/even pixel of each 2×2 block traces. Indirect light comes from
+  the baked GI cache (§4.3).
   - The G-buffer and albedo stay full-res, for sharp edges and demodulation.
-  - The denoiser reconstructs it with a joint-bilateral upsample at the temporal
-    stage, guided by the full-res G-buffer, which then feeds the à-trous spatial
-    pass. That pass IS the A-SVGF spatial filter, not a separate stage.
-  - The specular lobe is the exception: since DOOM-0597 every pixel traces NEE for
-    its own highlight, and only the matte sum is half-res (DOOM-0103 §4.2).
+  - The temporal stage averages valid matte samples in a 3×3 neighbourhood,
+    weighted by surface normals and world-space distance. This feeds the à-trous
+    A-SVGF spatial filter.
 - **A-SVGF** (adaptive spatiotemporal variance-guided filtering) denoise
   (purpose-built for the muzzle-flash sudden-light case; clean-room from the paper,
   Q2RTX as readable GPL reference). *On disk this ships as three passes that keep

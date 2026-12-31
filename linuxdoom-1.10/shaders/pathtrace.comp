@@ -131,9 +131,8 @@ layout(set = 2, binding = 3, rgba16f) uniform writeonly image2D gillum;    // de
 // rgb = inscatter (linear radiance), a = transmittance. Megakernel WRITE side; the
 // composite reads the same binding (svgf_composite.comp, set 0) as its READ side.
 layout(set = 2, binding = 9, rgba16f) uniform writeonly image2D fogImg;
-// DOOM-0103 §4.2: the noisy specular light, at the pixels that trace NEE only (the
-// temporal pass upsamples the rest, as for gillum). NOT divided by albedo: a dielectric
-// highlight takes the light's colour, not the surface's.
+// DOOM-0103 §4.2: the noisy specular light, NOT divided by albedo: a dielectric highlight
+// takes the light's colour, not the surface's.
 layout(set = 2, binding = 10, rgba16f) uniform writeonly image2D gspec;
 
 // Materials (set 1) — shared verbatim with the raster pass (r_vulkan.cpp
@@ -1261,7 +1260,7 @@ PrimaryHit primaryHitSurface(TriangleHit tri, ViewRay ray)
     // DOOM-0181 L4: fetch AO ONCE here (de-tiled to match albedo/normal; §4.3) — it feeds
     // both the crevice-pooled filth in applyGrime and the ambient term. Paletted / no-AO
     // hits fall back to hdAO (== 1.0 there, so no crevice darkening). Mode 6 needs it
-    // before its half-res early-return, so every stored galbedo carries the filth.
+    // before lighting can be skipped, so every stored galbedo carries the filth.
     h.ao = (h.mc.usePBR != 0u && h.mc.maps[4] >= 0 && detileFor(h.mc))
          ? detileR(uint(h.mc.maps[4]), h.sUV, h.dG)
          : hdAO(h.mc, h.id, h.sUV);
@@ -1546,7 +1545,7 @@ void verifyAccumulate(TriangleHit tri, ViewRay ray, uvec2 px)
 void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
 {
     const vec3 n = tri.n;
-    const bool gridPx = ((px.x | px.y) & 1u) == 0u;   // lends its 2x2 block fog and matte light
+    const bool gridPx = ((px.x | px.y) & 1u) == 0u;
 
     // DOOM-0011 L1: half-res fog march, one sample per 2x2 block, at the grid pixel.
     // rb_fog-gated (INV-8); when off, store the neutral no-fog value so the composite
@@ -1562,14 +1561,7 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
     PrimaryHit h = primaryHitSurface(tri, ray);
     h.albedo *= ray.spectreTint;   // DOOM-0508
 
-    // build step 6c (half-resolution lighting): the G-buffer (position /
-    // normal / albedo) is written at FULL resolution for EVERY pixel — it
-    // carries the sharp edges the denoiser upsample and demodulation lean on.
-    // The matte light is the half-res lever: only the even/even pixel of each
-    // 2x2 block supplies it. The other three pixels are reconstructed in the
-    // temporal pass from these grid samples, guided by this full-res G-buffer,
-    // and skip the shadow rays too unless the highlight is on (DOOM-0597 below).
-    // gillum.a flags a real sample (1) vs a pixel to reconstruct (0).
+    // The full-res G-buffer preserves edges for filtering and demodulation.
     uint par = pc.misc3.w;
     imageStore(gpos[par],  ivec2(px), vec4(h.hitP, float(h.id)));
     // DOOM-0302: galbedo.a carries the full emission WEIGHT, not a 0/1 enable
@@ -1580,13 +1572,9 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
     // makes that impossible to get wrong, and the composite hands it to
     // shownEmission, sign and all (DOOM-0511).
     imageStore(galbedo,    ivec2(px), vec4(h.albedo, h.addEmis ? h.emisW : 0.0));
-    // DOOM-0597: every pixel traces NEE, for its own highlight. A highlight
-    // hangs on the normal-map texel under the pixel, so one shared per 2x2 block
-    // jumped as the TAAU jitter moved the grid sample to another texel: far
-    // floors shimmered at render scale 50 (2026-11-11). The matte light still
-    // comes from the grid pixel alone (gillum.a), since per-pixel matte noise
-    // doubled close flicker; the other three pixels' matte sum is discarded, so
-    // they skip primaryHitFill (DOOM-0678).
+    // DOOM-0597: every pixel traces for its own highlight. A highlight hangs on the
+    // normal-map texel under the pixel, so one shared per 2x2 block jumped with the TAAU
+    // jitter, and far floors shimmered.
 
     // Direct NEE with albedo 1 + no emission -> the pure incident/PI direct
     // irradiance; baked GI irradiance is already albedo-free; the muzzle
@@ -1602,9 +1590,8 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
     // the high-frequency map detail, or it treats bumps as edges and under-denoises),
     // and gpos stored the TRUE hitP, so only the shadow rays use the lifted point.
     SpecIn sp = primarySpecIn(h, ray.dir, n);
-    // With the lobe off there is no highlight to trace, so the other three
-    // pixels skip NEE as they did before DOOM-0597. DOOM-0678: and the shading
-    // normal too: gnorm.w stores no tilt, which only the highlight's filter reads.
+    // With the lobe off, the grid supplies matte samples and the other pixels skip lighting.
+    // DOOM-0678: gnorm.w needs no tilt because only the highlight's filter reads it.
     if (!gridPx && !specOn(sp.setting, sp.ctrlFlags)) {
         imageStore(gnorm[par], ivec2(px), vec4(n, 0.0));
         imageStore(gillum, ivec2(px), vec4(0.0));
@@ -1622,7 +1609,7 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
         imageStore(gnorm[par], ivec2(px), vec4(n, qd.x * 32.0 + qd.y + 1.0));
     }
     // Demodulated: the composite re-applies albedo, so modAlbedo is vec3(1.0).
-    vec3 fill = gridPx ? primaryHitFill(h, s, tri.vb.v[tri.i0 + VERT_LIGHT], vec3(1.0)) : vec3(0.0);
+    vec3 fill = primaryHitFill(h, s, tri.vb.v[tri.i0 + VERT_LIGHT], vec3(1.0));
     vec3 spec;
     // No emission here: the composite re-adds it from galbedo.a.
     vec3 illum = shadeSurface(primarySurfaceHit(h, s, sp, vec3(sp.diffW)), frameLights(),
@@ -1631,7 +1618,8 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
     primaryHitDeltas(illum, s, vec3(1.0), sp, spec);
 
     if (any(isnan(illum)) || any(isinf(illum))) illum = vec3(0.0);
-    imageStore(gillum, ivec2(px), vec4(illum, gridPx ? 1.0 : 0.0));
+    // DOOM-0565: mark every traced matte sample for the temporal filter.
+    imageStore(gillum, ivec2(px), vec4(illum, 1.0));
     // DOOM-0103: the specular sum, never divided by albedo (INV-3). DOOM-0565: .a
     // carries the lobe's roughness, which sets how long its history may run.
     if (any(isnan(spec)) || any(isinf(spec))) spec = vec3(0.0);

@@ -188,6 +188,13 @@ int main()
     check(has(body(sc, "fogTexelHi"), "(ivec2(int(pc.misc.y), int(pc.misc.z)) - 1) / 2"),
           "fogTexelHi clamps to this frame's written fog texels");
 
+    // DOOM-0565: a traced matte sample is valid at any pixel. The temporal filter skips missing samples.
+    check(has(body(pt, "shadeFeed"), "imageStore(gillum, ivec2(px), vec4(illum, 1.0));"),
+          "shadeFeed marks every traced matte sample valid");
+    check(has(body(st, "main"), "vec4 sgi = imageLoad(gillum, sp);\n"
+                               "        if (sgi.a < 0.5) continue;"),
+          "svgf_temporal skips neighbouring matte samples with alpha below 0.5");
+
     // DOOM-0671: a carried pixel keeps its second moment.
     check(has(st, "(noSample && valid) ? m2 :"), "svgf_temporal carries m2 for a no-sample pixel");
 

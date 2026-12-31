@@ -208,13 +208,11 @@ differs.
   (rgba16f, set 2), at the pixels that trace NEE. It is **not** divided by
   albedo: a dielectric highlight is the light's colour, not the surface's.
   Its alpha carries the lobe's roughness.
-- Every pixel traces NEE for its own highlight (DOOM-0597, 2026-11-11). The
-  matte sum still comes from the grid pixel alone: `svgf_temporal.comp`
-  upsamples `gillum` for the other three, and not `gspec`. A highlight shared
-  across the block followed whichever normal-map texel the TAAU jitter put
-  under the grid pixel, so far floors shimmered at render scale 50. Per-pixel
-  matte light was tried too: it doubled close flicker. With the lobe off
-  (`specOn` false), the other three pixels skip NEE.
+- With the lobe enabled, each surface pixel traces NEE for its own highlight
+  (DOOM-0597). Every pixel that traces also stores a matte sample in `gillum`.
+  `svgf_temporal.comp` averages valid matte samples in a 3×3 neighbourhood
+  (DOOM-0565). With the lobe off (`specOn` false), only the even/even pixel of
+  each 2×2 block traces.
 - It then blends `gspec` with its own history, `hspec[2]`, ping-ponged by the
   same parity as `hcol[2]`, at a faster rate than
   `gillum`: `doomTemporalAlpha(newHist, roughness)` from `formulas.glsl`,

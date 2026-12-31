@@ -80,18 +80,15 @@ void main()
     bool specOn = pc.misc3.y != 0u;
 
     vec4  gp    = imageLoad(gpos[cur], p);
-    vec4  gi0   = imageLoad(gillum, p);
-    vec3  illum = gi0.rgb;
-    float l     = lum(illum);
     vec4  gs0   = specOn ? imageLoad(gspec, p) : vec4(0.0);
     vec3  spec  = gs0.rgb;                   // every pixel traces its own (DOOM-0597)
     float rough = gs0.a;                     // DOOM-0565: the lobe's roughness
 
     // Sky / miss: no surface, so no temporal reprojection. Pass the stored linear
     // colour straight to the spatial pass (which also skips sky) with zero variance.
-    // (gp.w < 0 identifies sky — not the half-res sample flag, which lives in gillum.a
-    // and is only consulted for surfaces, below.)
     if (gp.w < 0.0) {
+        vec3 illum = imageLoad(gillum, p).rgb;
+        float l = lum(illum);
         imageStore(hmom[cur], p, vec4(l, l * l, 1.0, 0.0));
         imageStore(atrous[0], p, vec4(illum, 0.0));
         if (specOn) {
@@ -104,43 +101,33 @@ void main()
     vec3 wpos = gp.xyz;
     vec3 n    = imageLoad(gnorm[cur], p).xyz;
 
-    // build step 6c: reconstruct the half-resolution lighting. The even/even grid
-    // pixels (gillum.a == 1) carry a real traced sample; the other three pixels of
-    // each 2x2 block are a joint-bilateral upsample of the up-to-four surrounding grid
-    // samples, weighted by full-res G-buffer similarity (normal + world distance) so
-    // the upsample stops at silhouettes. This is the spec's "reconstruct in the
-    // denoiser" step; the a-trous pass then refines it spatially. Only the matte light
-    // is upsampled: each pixel traces its own highlight (DOOM-0597), since a shared one
-    // jumped texels with the TAAU jitter.
-    bool noSample = false;
-    if (gi0.a < 0.5) {
-        ivec2 b      = ivec2(p.x & ~1, p.y & ~1);          // top-left grid sample
-        float camDst = length(wpos - pc.prevPos.xyz);      // ~camera->surface distance
-        float pxSpan = max(camDst * 2.0 * pc.prevRight.w / float(w), 1.0); // world/pixel
-        vec3  sum = vec3(0.0); float wsum = 0.0;
-        for (int dy = 0; dy <= 2; dy += 2)
-        for (int dx = 0; dx <= 2; dx += 2) {
-            ivec2 sp = b + ivec2(dx, dy);
-            if (sp.x >= w || sp.y >= h) continue;
-            vec4 sgp = imageLoad(gpos[cur], sp);
-            if (sgp.w < 0.0) continue;                     // skip sky samples
-            vec3  sn = imageLoad(gnorm[cur], sp).xyz;
-            float wn = max(dot(sn, n), 0.0);               // normal similarity
-            float wz = exp(-length(sgp.xyz - wpos) / pxSpan); // depth/world similarity
-            float ws = 1.0 / (1.0 + length(vec2(p - sp)));    // spatial falloff
-            float wt = wn * wz * ws + 1e-4;
-            sum  += imageLoad(gillum, sp).rgb * wt;
-            wsum += wt;
-        }
-        // wsum is 0 only when every grid sample was sky. The old fallback read the
-        // top-left one anyway -- a display-encoded sky texel taken as demodulated light,
-        // which the composite then multiplies by albedo (DOOM-0409). With no surface
-        // sample there is no estimate: say so, and let the variance hand the pixel to
-        // the a-trous pass's surface neighbours.
-        noSample = !(wsum > 0.0);
-        illum    = noSample ? vec3(0.0) : sum / wsum;
-        l        = lum(illum);
+    // DOOM-0565: average valid matte samples over 3x3, guided by normals and world distance.
+    // With the lobe off only the even/even pixel of each 2x2 block has one (.a == 1), and
+    // every 3x3 holds at least one of those.
+    float camDst = length(wpos - pc.prevPos.xyz);
+    float pxSpan = max(camDst * 2.0 * pc.prevRight.w / float(w), 1.0); // world/pixel
+    vec3  sum = vec3(0.0);
+    float wsum = 0.0;
+    for (int dy = -1; dy <= 1; dy++)
+    for (int dx = -1; dx <= 1; dx++) {
+        ivec2 sp = p + ivec2(dx, dy);
+        if (sp.x < 0 || sp.y < 0 || sp.x >= w || sp.y >= h) continue;
+        vec4 sgi = imageLoad(gillum, sp);
+        if (sgi.a < 0.5) continue;
+        vec4 sgp = imageLoad(gpos[cur], sp);
+        if (sgp.w < 0.0) continue;
+        vec3  sn = imageLoad(gnorm[cur], sp).xyz;
+        float wn = max(dot(sn, n), 0.0);
+        float wz = exp(-0.5 * length(sgp.xyz - wpos) / pxSpan);
+        float wt = wn * wz + 1e-4;
+        sum  += sgi.rgb * wt;
+        wsum += wt;
     }
+    // DOOM-0409: with no surface sample there is no estimate. Say so, and let the variance
+    // hand the pixel to its history or to the a-trous pass's surface neighbours.
+    bool noSample = !(wsum > 0.0);
+    vec3 illum = noSample ? vec3(0.0) : sum / wsum;
+    float l = lum(illum);
 
     // --- reproject this world point into the previous camera --------------------
     bool  valid = false;
