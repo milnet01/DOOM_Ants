@@ -12,7 +12,7 @@ light.
 
 ## Get it and play
 
-Latest release: **0.8.0**.
+Latest release: **0.9.0**.
 Download it from the [Releases](https://github.com/milnet01/DOOM_Ants/releases)
 page. You also need a DOOM `.wad` file, which holds the game's levels, art and
 sound. [Freedoom](https://freedoom.github.io/) (`freedoom1.wad` or
