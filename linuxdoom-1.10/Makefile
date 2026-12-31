@@ -9,6 +9,7 @@ CXX= g++  # 3D renderer back-end (DOOM-0008): C++ behind the plain-C seam
 
 # SDL2 replaces the legacy X11 video / sndserver audio (DOOM-0004).
 # SDL2_mixer renders the in-WAD music as General MIDI (DOOM-0016).
+# Held on SDL2 on purpose: the Version Exception Ledger in docs/standards/dependencies.md.
 SDL_CFLAGS:=$(shell pkg-config --cflags sdl2 SDL2_mixer)
 SDL_LIBS:=$(shell pkg-config --libs sdl2 SDL2_mixer)
 

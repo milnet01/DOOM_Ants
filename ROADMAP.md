@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=862 -->
+<!-- ants-roadmap-id-high-water: DOOM=863 -->
 
 # Roadmap
 
@@ -23322,7 +23322,7 @@ Work only a maintainer sees: duplication, dead code, static analysis that covers
 nothing, documents that contradict the code, and the harnesses that make a
 defect visible before a player finds it.
 
-- 📋 [DOOM-0261] **Decide whether to migrate SDL2 -> SDL3, or record the hold.**
+- ✅ [DOOM-0261] **Decide whether to migrate SDL2 -> SDL3, or record the hold.**
   SDL3 is the current major and SDL2 is maintenance-only; SDL2_mixer 2.8.2 and the staged Windows deps are all SDL2-series. The dependencies standard requires latest-stable or a logged reason, and today there is neither a migration nor a ledger entry.
   Waiting-on: user (stay on SDL2 for now, or move to SDL3?, 2026-12-23). Recommended: stay until 1.0.0
   and record the hold in the dependencies standard, because the move touches
@@ -23331,6 +23331,29 @@ defect visible before a player finds it.
   this exception needs the user's word.
   User 2026-12-30: test SDL3, and move to it if there are gains. This
   replaces the recommendation to wait for 1.0.0.
+  Tested 2026-12-31 and held on SDL2: SDL3 brings no gain today and breaks
+  two things on Windows. The Linux download already runs on SDL3, through
+  sdl2-compat, so only Windows still ships real SDL2.
+  - Speed: no difference. One build ran on SDL2 2.32.10 and on SDL3 3.4.22
+    behind sdl2-compat 2.32.76, three rounds each in Classic and rasterised
+    Solid, 1500 frames a run. Median Solid frame 1.97 to 1.99 ms against
+    1.97 to 1.98 on Linux, 1.77 to 1.78 against 1.76 to 1.78 on Windows.
+    Classic holds 35 FPS on both. A small probe with SDL3's own calls drew a
+    Classic-style frame no faster than through sdl2-compat.
+  - Crash: on the Windows test PC (GTX 1050) SDL3 crashed as the game closed
+    (0xC0000005) in 12 of 165 boot smokes, SDL2 in 0 of 165. It also
+    crashed 6 of 100 times with -nosound, so sound is not the cause. The
+    cause is not found.
+  - Music: SDL3_mixer 3.2.6 has no Windows MIDI player, and its official
+    Windows build has no FluidSynth. Read from the DLL, not played.
+  - CI: Ubuntu 24.04 and 26.04 have no SDL3_mixer package, so a move means
+    building it from source there.
+  Not measured: input delay, a real controller, and sound quality.
+  SDL3 would add mouse movement in fractions, the exact screen refresh rate,
+  and 3D sound positions in the mixer. Upstream plans no more SDL2 releases,
+  only critical fixes, so test again once DOOM-0708 is done or before
+  DOOM-0201 starts. Holds: the ledger in docs/standards/dependencies.md.
+  Kit: Scratchpad/DOOM_Ants/d0261/.
   **Layman:** The game uses the previous generation of the SDL library; we should decide whether to move.
   Kind: chore.
   Source: indie-review-2026-07-26 build-ci-packaging.
@@ -23654,6 +23677,8 @@ defect visible before a player finds it.
   scale and a duration before anyone can pass or fail it.
   User 2026-12-30: the session drafts one short page, the user approves
   it.
+  Draft written 2026-12-31: docs/definition-of-done.md. It waits on the
+  user's approval and binds nothing until then.
   **Layman:** We can say what this project is for, but not what "done and working" looks like -- so nothing can tell us we got there.
   Kind: doc.
   Source: adopt-project-run-2026-08-14 (from ~/.claude).
@@ -23828,6 +23853,17 @@ defect visible before a player finds it.
   Kind: test.
   Source: in-session-2026-09-30 (DOOM-0390 closed without a Windows run).
   Lanes: renderer, windows.
+
+- 📋 [DOOM-0863] **Move the CI runner from Ubuntu 24.04 to 26.04.**
+  Ubuntu 26.04 runners left preview on 2026-09-17, and the dependencies
+  standard says to use the newest runner GitHub offers. Change both
+  runs-on: lines in .github/workflows/build.yml; packaging/ci-local.sh reads
+  its container from them. The mingw compiler there is newer, so expect new
+  warnings.
+  **Layman:** The online build check runs on an older Ubuntu; the newer one is out and our own rule says to use it.
+  Kind: chore.
+  Source: in-session-2026-12-31 (found in DOOM-0261).
+  Lanes: ci.
 
 ## 0.11.0 — The frame budget
 
@@ -28690,6 +28726,8 @@ controls they expect to rebind.
   zip, DOOM_SOUNDFONT pointed at it as the AppImage does, and a
   windows-smoke.sh run. Also moves Windows off the native MIDI path that
   DOOM-0325's exit hang came from.
+  2026-12-31: this also clears the music half of the SDL3 hold (DOOM-0261).
+  When it is done, re-test SDL3 on Windows, the crash on exit included.
   **Layman:** Windows music uses Windows' own basic synth today; this would make it sound like the Linux version.
   Kind: enhancement.
   Source: full-review-2026-11-28 DOOM-0666 (user choice 2026-11-28).

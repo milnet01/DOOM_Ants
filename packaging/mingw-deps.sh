@@ -21,7 +21,9 @@
 set -euo pipefail
 
 # Latest stable within the SDL2 line at the last refresh (2026-12-23). The
-# engine is SDL2, not SDL3, so "latest" here means latest 2.x. Bumping any of
+# engine is held on SDL2, because SDL3 crashes on exit on Windows and its mixer
+# plays no music there without extra files (docs/standards/dependencies.md, Version Exception Ledger),
+# so "latest" here means latest 2.x. Bumping any of
 # these means re-running packaging/windows-smoke.sh before committing; see
 # docs/standards/dependencies.md.
 SDL2_VER=2.32.10

@@ -53,9 +53,13 @@ separate status to track, and "First broken version" is the sole re-test anchor.
 
 | Dependency | Held at | First broken version | What breaks (feature → symptom) | Recorded (ISO date) |
 |------------|---------|-----------------------|----------------------------------|---------------------|
-| _(none currently)_ | | | | |
+| SDL2 (Windows download) | 2.32.10 | SDL3 3.4.22, through sdl2-compat 2.32.76 | Closing the game on Windows → a crash in some runs, with sound on or off; SDL2 has none. Figures: DOOM-0261 | 2026-12-31 |
+| SDL2_mixer | 2.8.2 | SDL3_mixer 3.2.6 | Music on Windows → SDL3_mixer dropped Windows' own MIDI player, and its official Windows build has no FluidSynth, so the zip would play no music without extra files. DOOM-0708 would clear this | 2026-12-31 |
 
-No live holds today. A filled row looks like:
+The two rows move together: the engine's own code changes to SDL3 only when both clear.
+The Linux download already runs on SDL3, through sdl2-compat.
+
+A filled row looks like:
 
 ```
 | libfoo | 2.3.1 | 2.4.0 | Ultra HD upscaler → libfoo 2.4 dropped the foo_scale() entry point the path calls, link fails | 2026-08-01 |
