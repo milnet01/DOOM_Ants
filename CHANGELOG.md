@@ -271,8 +271,8 @@ All notable changes to DOOM_Ants are documented here. The format follows
   nothing is unpacked at load. Measured 2026-11-20 on a shared machine,
   E2M2's HD art loaded in 0.14 to 0.29 s once cached, against 4.3 to
   15.7 s from PNGs, and took 156.4 MB of video memory against 814.4 MB.
-  Both downloads are about 36 MB smaller. The PNGs stay in the source
-  tree as the originals, and the game falls back to them when the
+  Both downloads are now about 425 MB, because this release adds so much
+  new art. The PNGs stay in the source tree as the originals, and the game falls back to them when the
   packed file is missing. The downloads carry LZ4's licence notice.
 
 - **Solid and Ultra are darker and moodier: dim rooms are dark until a lamp or your torch lights them** (DOOM-0630)
