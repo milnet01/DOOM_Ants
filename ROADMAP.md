@@ -23572,6 +23572,10 @@ defect visible before a player finds it.
   User 2026-12-30: make the mist cheaper before it goes in, then show
   it. Branch doom-0316-mist holds the build; a level with no liquid must
   cost nothing.
+  Built and merged 2026-12-31. The fog march is a pass of its own (be8c3f2),
+  0.8 to 0.9 ms faster with fog on; the mist (379e4b3) adds about 0.06 ms,
+  and nothing on a level with no liquid. Figures: the spec, section 6.
+  Noise in motion is no worse. Open: the user's look at the mist.
 
 - 📋 [DOOM-0317] **Split part 3 of 3 — fog resolve and composite, extracted from the DOOM-0011 spec.**
   Third of the three-way split the user approved on DOOM-0308: §4.6 half-res,
