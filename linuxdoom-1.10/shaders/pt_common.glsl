@@ -101,23 +101,9 @@ const vec3  kSunDir          = normalize(vec3(0.30, 0.30, 1.0)); // world; +z is
                                  // directions (shafts land in the wrong place), which
                                  // shader_mirror_test.cpp catches. This declaration is
                                  // the authoritative one.
-// DOOM-0330: currently UNREFERENCED, and deliberately kept rather than deleted. L4 applied
-// it to every pixel whose primary hit was nukage, which tinted the whole march green and hid
-// the pool's fade (see marchFog's comment for the measurements). It comes back the moment
-// goo-ness is a per-cell property of the AIR -- same constant, sampled per march sample --
-// so deleting it now would only mean re-deriving the same three numbers later.
-const vec3  kGooTint         = vec3(0.35, 0.85, 0.30); // sickly green (L4)
-const float kAreaDensity     = 0.0020;           // L4: the GOO profile's extinction, added to
-                                 // sigma OUTSIDE the skyExposure gate (DOOM-0310 §4.1/§4.4) --
-                                 // goo rooms are roofed, so gating it would crush the pool to
-                                 // kIndoorFogScale (5%) and the feature would barely show.
-                                 // Deliberately below kFogBaseDensity (0.0033): sigma is clamped
-                                 // NOWHERE, so an OPEN-SKY nukage pool stacks this straight on
-                                 // top of a full-density aerial layer, and §4.2 recorded that a
-                                 // ~2x density raise alone washed the view out. If E1M1's
-                                 // courtyard nukage blows out, this is the lever -- not a clamp
-                                 // on sigma, which would silently cap hell-on-goo rooms too.
-                                 // Hell's equivalent is per-LEVEL and so runtime, on misc6.w.
+const float kLiquidFogPool   = 32.0;             // DOOM-0316: e-fold height of the mist over a
+                                 // liquid, above its floor. Waist height, so the mist
+                                 // lies on the pool and does not reach the skyline.
 const float kSkyShaftStrength   = 0.55;          // sky in-scatter gain (L1/L2). Brightness of the
                                  // fog ONLY -- extinction is kFogBaseDensity's job -- so this is
                                  // the "the fog is a bit bright outside" dial (user, 2026-07-26)

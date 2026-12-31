@@ -130,6 +130,28 @@ int main()
               "the sky closed form and the march share sunPhaseGain");
     }
 
+    // DOOM-0316 INV-6, INV-9: the fog at a point does not depend on the surface behind it, and
+    // a level with no liquid runs a build of the march that has no mist in it.
+    {
+        const std::string march = body(pt, "marchFog");
+        check(has(pt, "vec4 marchFog(vec3 ro, vec3 rd, float tHit, uvec2 px)") && !has(march, "LIQUID_"),
+              "marchFog takes nothing from the hit but its distance");
+        check(has(march, "bool  levelHasMist = mode == kFogMistMode || (mode == 4u && seep.skyTint.w > 0.0);"),
+              "the fog pass builds its mist in or out");
+        check(has(body(vk, "BuildLiquidAir"), "g.liquidMist         = here;") && has(body(vk, "UploadSeepField"), "g.liquidMist = false;"),
+              "only a level with a liquid runs the mist build");
+        const size_t gate = march.find("if (levelHasMist) {"), tap = march.find("texture(uLiquidAir,");
+        check(gate != std::string::npos && tap != std::string::npos && gate < tap &&
+              march.find('}', gate) > tap && march.find("uLiquidAir", tap + 20) == std::string::npos,
+              "the mist's one tap sits behind the level flag");
+        check(has(march, "* strength * skyExposure\n                          + haze * strength;") &&
+              has(march, "liquidAir.rgb * (strength * exp(") && has(march, "sigma += mistSigma;\n        }\n        sigma *= wisp("),
+              "the mist adds outside the open-sky gate, inside the dial and the wisps");
+        const size_t tint = march.find("if (mistSigma > 0.0)\n                Ls *="), lamps = march.find("Ls += torchHeld;");
+        check(tint < lamps && lamps != std::string::npos && march.find("Ls *=", lamps) == std::string::npos,
+              "the mist tints the sky's light and not the lamps'");
+    }
+
     // DOOM-0671: the sky-only base shows no HD emissive glow on the display path.
     check(has(pt, "if (!noSurfaceGlow()) L += hdEmissive("), "mode 4's HD glow is gated on noSurfaceGlow");
 
@@ -184,19 +206,23 @@ int main()
     check(has(be, "sp.direct  *= tint;") && has(be, "sp.ambient *= tint;"),
           "the bloom extract thresholds the Spectre's darkened value");
 
-    // DOOM-0316: the half-res march uses the same dither and fog dial as the trace.
+    // DOOM-0316: the half-res march runs in its own dispatch, after the trace's writes, only with
+    // fog on, and dithers by the full-res pixel as mode 4 does.
     check(scrape_call_pos(body(pt, "shadeFeed"), "marchFog") == std::string::npos,
           "shadeFeed does not call marchFog");
     check(!has(body(pt, "marchFog"), "gl_GlobalInvocationID"),
           "marchFog does not read gl_GlobalInvocationID");
     const std::string trace = body(vk, "RecordRtTrace");
-    const char* fogPipeline = "g.rtPipeline[kRtFogMode]";
+    const char* fogPipeline = "g.rtPipeline[g.liquidMist ? kRtFogMistMode : kRtFogMode]";
     check(trace.find(fogPipeline) == trace.rfind(fogPipeline) &&
           std::regex_search(trace, std::regex(
-              R"(if\s*\(denoise && pc\.misc6\[2\] != 0u\)\s*\{[^{}]*)"
-              R"(vkCmdBindPipeline\(g\.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g\.rtPipeline\[kRtFogMode\]\);)"
+              R"(if\s*\(denoise && pc\.misc6\[2\] != 0u\)\s*\{\s*SvgfBarrier\(\);\s*)"
+              R"(vkCmdBindPipeline\(g\.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,\s*g\.rtPipeline\[g\.liquidMist \? kRtFogMistMode : kRtFogMode\]\);)"
               R"(\s*vkCmdDispatch\([^;]+\);\s*\})")),
-          "RecordRtTrace dispatches the fog pass only in mode 6 with fog enabled");
+          "RecordRtTrace dispatches the fog pass behind a barrier, only in mode 6 with fog enabled");
+    check(has(body(pt, "encodeFogRay"), "min(tHit, kFogMaxDist) + 2.0") &&
+          has(body(pt, "resolveFog"), "marchFog(pc.camPos.xyz, pending.rgb, pending.a - 2.0, 2u * block)"),
+          "the fog pass takes back the length it was given, at the block's first pixel");
 
     // DOOM-0671: the fog upsample stops at the last texel written this frame.
     check(!has(sc, "imageSize(fogImg) - ivec2(1)"), "no fog fetch clamps to the image size");

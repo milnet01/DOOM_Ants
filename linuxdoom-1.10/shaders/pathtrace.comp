@@ -70,11 +70,15 @@ layout(set = 0, binding = 5) uniform SeepXform {
     vec2 invCell;   // 1 / cell size (world units -> cells)
     vec2 dims;      // cell counts, as float, for the UV divide
     uvec2 neeAddr;  // DOOM-0653: the traced view's NEE cell lists (NeeLists); 0 = none
-    vec4 skyTint;   // DOOM-0509: rgb = the colour the level's sky gives its air (sky_tint.h)
+    vec4 skyTint;   // DOOM-0509: rgb = the colour the level's sky gives its air (sky_tint.h);
+                    // w = 1 when the level has liquid mist, else 0 (DOOM-0316)
 } seep;
 // DOOM-0651: per seep cell, how much outdoor air it can see (sky_vis.h), on the same
 // grid and sampled through the same transform. R16F: the seep image's channels are full.
 layout(set = 0, binding = 7) uniform sampler2D uSkyVis;
+// DOOM-0316: per seep cell, the mist over slime, lava and water (liquid_fog.h), sampled the
+// same way: rgb = density x tint, whose largest channel is the density; a = the floor's height.
+layout(set = 0, binding = 8) uniform sampler2D uLiquidAir;
 
 vec2 worldToSeepUV(vec2 worldXY)
 {
@@ -351,7 +355,8 @@ layout(push_constant) uniform PC {
 // pixel-identical output (the executed path is unchanged). Default 6 = the
 // denoised Ultra play path. (pc.misc.x is now unused; misc.y/z/w still live.)
 layout(constant_id = 0) const uint mode = 6u;
-const uint kFogMode = 7u;
+const uint kFogMode     = 7u;   // DOOM-0316: the fog pass
+const uint kFogMistMode = 8u;   // the same with liquid mist, built apart so dry levels pay nothing
 
 // One pixel's first PRNG state in one frame. The frame is hashed on its own and then
 // folded through each coordinate, so no pixel's seed in one frame is another pixel's in
@@ -734,11 +739,6 @@ float wisp(vec3 p, vec3 o1, vec3 o2)
     return 1.0 + kWispAmp * n;
 }
 
-// DOOM-0316: single-scattering fog march, inline in mode 4, half-res in mode 6's fog pass.
-// ctrlFlags carries the hit's MatCtrl flags for the goo profile. It is not the
-// per-VERTEX flags word (FLAG_FLAT/FLAG_MASKED/FLAG_EMISSIVE...), which has no liquid bit:
-// testing that for LIQUID_NUKAGE compiles cleanly and never fires (DOOM-0011 L4).
-
 // DOOM-0011: optical depth for a ray that leaves the outdoor fog layer and never comes
 // back -- the sky backdrop. Closed form, no march. For an exponential layer the integral
 // along a straight ray has an exact answer:
@@ -920,8 +920,10 @@ vec3 skyFogInscatter(vec3 dir, float trans)
     return kFogColor * fogMediumTint() * skyFogGain(dir) * (1.0 - trans);
 }
 
+// DOOM-0011: view-ray fog march, single scattering: inline in mode 4 (full-res), in a pass of
+// its own after mode 6's trace (half-res, resolveFog). px is the full-res pixel, for the dither.
 // Returns (inscatter.rgb, transmittance). Linear radiance. rb_fog>0 checked by the caller.
-vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags, uvec2 px)
+vec4 marchFog(vec3 ro, vec3 rd, float tHit, uvec2 px)
 {
     float tMax = min(tHit, kFogMaxDist);
     float invN = 1.0 / float(kFogSteps);
@@ -940,25 +942,13 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags, uvec2 px)
     // the raw phase would dim the fog 12.6x (measurements: docs/history/pathtrace-measurements.md).
     float sunGain    = sunPhaseGain(rd);
 
-    // DOOM-0011 L4: the area profiles (spec §4.5). Each adds fog on top of the sky's haze.
-    // goo is keyed on this pixel's PRIMARY HIT being nukage: a declared relaxation of
-    // "density cannot depend on what the ray hits" (§4.1), so the room reads goo-foggy when
-    // you look at or across the goo. hell is a per-level frame constant, computed CPU-side
-    // (r_backend.c) into misc6.w. Both are settled before the march: neither varies along it.
-    // Densities add, but neither profile tints: a goo room on a hell level takes both
-    // densities and the level's sky tint.
-    float haze       = uintBitsToFloat(pc.misc6.w);   // hell profile; exactly 0 elsewhere
+    // DOOM-0011 L4: the hell profile (spec §4.5), a per-level density computed CPU-side
+    // (r_backend.c) into misc6.w; exactly 0 on other levels.
+    float haze       = uintBitsToFloat(pc.misc6.w);
     vec3  mediumTint = fogMediumTint();
-    float areaMult   = 0.0;                            // clear = 0, goo = 1.0 (spec §4.5)
-    // DOOM-0330: goo adds density and no tint. Keyed on the primary hit, a tint turned the
-    // pool's whole march green; kGooTint returns only as a property of the air, sampled per
-    // march sample (docs/history/pathtrace-measurements.md).
-    if ((ctrlFlags & LIQUID_NUKAGE) != 0u) {
-        areaMult = 1.0;                                // a MatCtrl bit
-    }
-    // The profile sum, ungated and unwisped -- `strength` and `wisp` are applied to it in
-    // the sigma line below, along with everything else (DOOM-0310 §4.1).
-    float areaSigma  = kAreaDensity * areaMult + haze;
+    // DOOM-0316: the mist over liquids is read from the field at each sample, never from what
+    // the ray hits, so it shows over a pool from anywhere.
+    bool  levelHasMist = mode == kFogMistMode || (mode == 4u && seep.skyTint.w > 0.0);
 
     // DOOM-0011 L3: the cloud's ground height is chosen per SAMPLE POSITION, never from the
     // primary hit, since the air at a point cannot depend on what the ray hits:
@@ -1016,14 +1006,14 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags, uvec2 px)
         //     makes the fog thicker outside and keeps roofed air on the seep grade.
         //   - The wisps MULTIPLY the whole medium, so kWispAmp = 0 is the exact identity
         //     (INV-11). Their drift time is the ripple clock, so no push lane (INV-5).
-        //   - The area profile adds OUTSIDE the skyExposure gate: goo and hell rooms are roofed,
-        //     and gating it would leave a thin tint that a play-test can pass (INV-9).
-        // `strength` is distributed onto each term, not factored out, so a frame with no
-        // profile in view is bit-identical (x + 0.0 == x).
-        float sigma = ( (fogDensity(p, baseZ, poolH) + floorFogDensity(p, baseZ, t))
-                          * strength * skyExposure
-                        + areaSigma * strength )
-                      * wisp(p, wispO1, wispO2);
+        //   - The hell haze and the liquid mist add OUTSIDE the skyExposure gate: hell and
+        //     slime rooms are roofed, and gating them would leave a thin tint that a
+        //     play-test can pass (INV-9).
+        // `strength` is distributed onto each term, not factored out, so air with no haze
+        // and no mist is bit-identical (x + 0.0 == x).
+        float drySigma  = (fogDensity(p, baseZ, poolH) + floorFogDensity(p, baseZ, t))
+                            * strength * skyExposure
+                          + haze * strength;
         // DOOM-0011 L2: the sky term has a direction. A sample the sun reaches gets the
         // directional share on top of the ambient one; the two sum to 1 (spec §4.4(a), see
         // kSkyAmbientFrac), so shadowed air stays lit, as under an overcast sky.
@@ -1060,6 +1050,18 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags, uvec2 px)
         // tune apart.
         vec3  Ls    = kFogColor * mediumTint * kSkyShaftStrength
                     * (kSkyAmbientFrac * skyLight + (1.0 - kSkyAmbientFrac) * sunLit);
+        // DOOM-0316: the mist over liquids. It gives the sky's light the liquid's own colour, by
+        // the mist's share of the air here (white over water). The torches stay untinted here too.
+        float sigma = drySigma;
+        if (levelHasMist) {
+            vec4 liquidAir = texture(uLiquidAir, worldToSeepUV(p.xy));
+            vec3 mist = liquidAir.rgb * (strength * exp(-max(0.0, p.z - liquidAir.a) / kLiquidFogPool));
+            float mistSigma = max(mist.r, max(mist.g, mist.b));
+            if (mistSigma > 0.0)
+                Ls *= (drySigma + mist) / (drySigma + mistSigma);
+            sigma += mistSigma;
+        }
+        sigma *= wisp(p, wispO1, wispO2);
         // DOOM-0011 L3: the torches, a plain addend: no indoor weighting (see
         // kFogLightsPerCell) and no kFogColor tint, since a torch has its own colour (Le).
         //
@@ -1085,22 +1087,19 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uint ctrlFlags, uvec2 px)
     return vec4(inscatter, trans);
 }
 
-// DOOM-0316: pending fog stores ray direction and distance + 2 (negative for nukage).
-// Finished fog has alpha in [0, 1], so abs(alpha) > 1.5 marks pending work.
-vec4 encodeFogRay(vec3 dir, float tHit, uint flags)
+// DOOM-0316: pending fog stores the ray's direction and its length + 2. Finished fog has
+// alpha in [0, 1], so alpha > 1.5 marks a block still to march.
+vec4 encodeFogRay(vec3 dir, float tHit)
 {
-    float distanceTag = min(tHit, kFogMaxDist) + 2.0;
-    return vec4(dir, (flags & LIQUID_NUKAGE) != 0u ? -distanceTag : distanceTag);
+    return vec4(dir, min(tHit, kFogMaxDist) + 2.0);
 }
 
 void resolveFog(uvec2 block)
 {
     vec4 pending = imageLoad(fogImg, ivec2(block));
-    if (abs(pending.a) <= 1.5)
-        return;
-    uint flags = pending.a < 0.0 ? LIQUID_NUKAGE : 0u;
-    imageStore(fogImg, ivec2(block),
-               marchFog(pc.camPos.xyz, pending.rgb, abs(pending.a) - 2.0, flags, 2u * block));
+    if (pending.a > 1.5)
+        imageStore(fogImg, ivec2(block),
+                   marchFog(pc.camPos.xyz, pending.rgb, pending.a - 2.0, 2u * block));
 }
 
 // DOOM-0439 — the primary-hit shading that mode 4 (the raw `~` display view) and mode 6 (the
@@ -1498,7 +1497,7 @@ vec3 shadeDisplay(TriangleHit tri, ViewRay ray, uvec2 px, uint imgW)
 
     if (any(isnan(L)) || any(isinf(L))) L = vec3(0.0);
     if (pc.misc6.z != 0u) {                  // rb_fog strength; 0 = skip entirely (INV-8)
-        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, h.mc.flags, px);
+        vec4 fog = marchFog(ray.eye, ray.dir, h.tHit + ray.spectreT, px);
         L = L * fog.a + fog.rgb;             // linear radiance, before tonemap (§4.6)
     }
     return toneExposeEncode(L, EXPOSURE_EV);
@@ -1579,7 +1578,7 @@ void shadeFeed(TriangleHit tri, ViewRay ray, uvec2 px)
     if (gridPx) {
         vec4 fog = vec4(0.0, 0.0, 0.0, 1.0);
         if (pc.misc6.z != 0u)
-            fog = encodeFogRay(ray.dir, tri.tHit + ray.spectreT, ctrl[hitMaterial(tri)].flags);
+            fog = encodeFogRay(ray.dir, tri.tHit + ray.spectreT);
         imageStore(fogImg, ivec2(px) / 2, fog);
     }
 
@@ -1698,7 +1697,7 @@ void main()
     const uvec2 px = gl_GlobalInvocationID.xy;
     const uint  imgW = pc.misc.y;
     const uint  imgH = pc.misc.z;
-    if (mode == kFogMode) {
+    if (mode == kFogMode || mode == kFogMistMode) {
         if (all(lessThan(px, (uvec2(imgW, imgH) + 1u) / 2u)))
             resolveFog(px);
         return;

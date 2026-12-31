@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # DOOM-0316 — Fog light sources and liquid mist (DOOM-0011 volumetrics, part 2 of 3)
 
-**Status:** spec draft (2026-12-30). §4.1–§4.3 describe what ships today. §4.4–§4.8 are not built.
+**Status:** built, and within its speed budget (§6). The densities and tints wait on the user's look (§10).
 **Kind:** implement.
 **Source:** ROADMAP DOOM-0316 (the user's requests of 2026-08-04, and the split approved on DOOM-0308).
 **Pairs with:** DOOM-0310 (part 1, fog density).
@@ -15,10 +15,9 @@ written with their id.
 ## Contents
 
 - §1 Goal — §2 Where this sits — §3 The problem, and what the user decided
-- §4 Design. **Built:** 4.1 the two sources · 4.2 the sky and its shafts · 4.3 the fog-light bake.
-  **To build:** 4.4 the liquid table · 4.5 the liquid-air field · 4.6 its density ·
-  4.7 its tint · 4.8 its glow
-- §5 Data & resources — §6 Performance budget — §7 Build order — §8 Invariants —
+- §4 Design: 4.1 the two sources · 4.2 the sky and its shafts · 4.3 the fog-light bake ·
+  4.4 the liquid table · 4.5 the liquid-air field · 4.6 its density · 4.7 its tint · 4.8 its glow
+- §5 Data & resources — §6 Performance budget — §7 Captures — §8 Invariants —
   §9 Alternatives considered — §10 Open questions — §11 What checks this —
   §12 Cross-doc impact — §13 Cold-eyes loop log
 
@@ -53,21 +52,10 @@ or elsewhere, resolves by this table.
 
 ## 3. The problem, and what the user decided
 
-Mist over liquid is thicker only for nukage, and only for pixels that show the nukage itself.
-`marchFog` reads the material of the surface the view ray lands on. So:
-
-1. Look across a pool at a wall, and the air over the pool is plain.
-2. Lava and water never thicken the air.
-3. No liquid's air has a colour of its own.
-
-What is **not** a problem any more:
-
-- **The glow is built.** Slime and lava are fog lights, and slime's fog gain is separate from its
-  surface light (§4.8). Captures of 2026-12-25 at Medium, with and without the fog lights, show
-  the slime courtyard and the roofed slime room gain green air, and the E4M3 lava yard gain orange,
-  while the pool's surface does not blow out. Those captures predate DOOM-0509 (sky tint) and
-  DOOM-0860 (liquid surfaces), so B1 repeats them.
-- **Fog already starts at Medium** (`rb_fog = 2`, `m_misc.c` `rt_fog`). The decision below has happened.
+Mist that hangs over a liquid belongs to the air, not to the surface a player looks at. Keyed on the
+surface the view ray lands on, it is lost as soon as the player looks across a pool at a wall. So the
+march reads a field that knows which air is near liquid (§4.5), and each liquid sets its own
+thickness, colour and glow (§4.4).
 
 **Decided by the user:**
 
@@ -87,13 +75,13 @@ Everything else in §4.4–§4.8 is this document's recommendation.
 
 ## 4. Design
 
-### 4.1 The two sources (built)
+### 4.1 The two sources
 
 Light enters the fog from two places only: the **sky** (§4.2) and the **static emitters** (§4.3).
 Things' lights, the muzzle flash and the flashlight never light it. Their absence is not a
 filter: the march reads one baked list, and that list is built from static emitters alone.
 
-### 4.2 The sky and its shafts (built)
+### 4.2 The sky and its shafts
 
 A march sample at `p` takes, before the fog-light term:
 
@@ -134,7 +122,7 @@ blend of two intervals is neither.
 **Accepted errors.** Shadow edges follow the grid, to about half a cell. The hull lights the gap
 between two separate windows. A ray that has escaped is not tested again.
 
-### 4.3 The fog-light bake (built)
+### 4.3 The fog-light bake
 
 **Which lights.** `ClusterStaticLights` merges the static emitter triangles that share a lattice cell
 (`RB_FOG_LIGHT_CLUSTER`) into one point light. Its strength is the sum of radiance × area. Its reach is
@@ -166,9 +154,9 @@ setting, so switching fog on never shows a stale grid. It runs after the seep fi
 no frame of a spread bake may take over 6 ms; the `RB_Vulkan: DOOM-0011 L3 fog lights` line prints the
 longest.
 
-### 4.4 The liquid table (to build)
+### 4.4 The liquid table
 
-One table in a new header, `liquid_fog.h`, readable by a unit test:
+One table in `liquid_fog.h`, readable by a unit test:
 
 ```c
 typedef struct {
@@ -183,18 +171,18 @@ const rb_liquid_fog_t* RB_LiquidFog(const char* flat);
 
 | Liquid | Flats | density | tint | glow |
 |---|---|---|---|---|
-| slime (nukage) | `NUKAGE1`–`3` | 0.006 | (0.41, 1.0, 0.35) | 4 |
-| lava | `LAVA1`–`4` | 0.003 | (1.0, 0.6, 0.4) | 1 |
-| water | `FWATER1`–`4`, `SWATER1`–`4` | 0.004 | (1, 1, 1) | 0 |
+| slime (nukage) | `NUKAGE1`–`3` | 0.002 | (0.705, 1.0, 0.675) | 4 |
+| lava | `LAVA1`–`4` | 0.0015 | (1.0, 0.6, 0.4) | 1 |
+| water | `FWATER1`–`4`, `SWATER1`–`4` | 0.002 | (1, 1, 1) | 0 |
 
-The glow values are today's. Density and tint are first guesses for B5's ladder. Slime's tint is
-`kGooTint`'s hue, scaled so its largest channel is 1. Blood and `SLIME01`–`08` have no row (§10 Q3).
+Density and tint were picked from pictures, and wait on the user's look (§10). Blood and `SLIME01`–`08` have no row (§10 Q3).
 
 Surface light stays where it is: `kNukageLe` and `kLavaLe` in `r_vulkan.cpp`. The table never changes it.
 
-### 4.5 The liquid-air field (to build)
+### 4.5 The liquid-air field
 
-A second per-cell image on the seep grid, `uLiquidAir`. It uses the same size, transform and sampler.
+A second per-cell image on the seep grid, `uLiquidAir`, built by `RB_BuildLiquidAir`. It uses the same
+size, transform and sampler.
 
 | Channel | Holds |
 |---|---|
@@ -204,7 +192,8 @@ A second per-cell image on the seep grid, `uLiquidAir`. It uses the same size, t
 Because the largest tint channel is 1, the density is the largest of `rgb`, and the shader needs no
 liquid table.
 
-**Nearness** is `clamp(1 − d / kLiquidFogReach, 0, 1)`, with `kLiquidFogReach` = 128 map units. `d` is
+**Nearness** is `clamp(1 − d / RB_LIQUID_FOG_REACH, 0, 1)`, with
+`RB_LIQUID_FOG_REACH` = 128 map units. `d` is
 the distance from the cell's centre to the liquid **through open space**: 0 inside a liquid sector,
 otherwise found as the seep field finds outdoor air — the same openings and the same
 `RB_SeepFlood`, started from the openings that border a liquid sector and stopped at the reach. Mist
@@ -219,67 +208,66 @@ therefore spills over a pool's edge and through a doorway, never through a wall.
 That also catches a floor that turns into or out of a liquid in play: the engine changes a floor's
 picture only as part of a floor move (`p_floor.c`, `p_plats.c`).
 
-**A level with no liquid** clears a flag, the spare `w` of `SeepXform.skyTint`, and the march skips the tap.
+**A level with no liquid** clears `g.liquidMist`. The play view then runs a build of the fog pass (DOOM-0011
+§4.6) that has no mist code: `kFogMode` on a dry level, `kFogMistMode` on one with liquid. A flag in one
+shared build is what the first form did, inside the trace, and it slowed dry levels too (§6). Mode 4 marches
+inside its own trace, so there a flag, the spare `w` of `SeepXform.skyTint`, decides.
 
-### 4.6 Its density (to build)
+### 4.6 Its density
 
-In `marchFog`, for each sample:
+In `marchFog`, for each sample, once the sky's light `Ls` is known (§4.2):
 
 ```glsl
-vec3 mist = vec3(0.0);
-if (liquidHere) {                                  // the level flag
-    vec4 la = texture(uLiquidAir, worldToSeepUV(p.xy));
-    mist = la.rgb * exp(-max(0.0, p.z - la.a) / kLiquidFogPool);
+float sigma = drySigma;
+if (levelHasMist) {                                // §4.5: constant in the fog pass
+    vec4  liquidAir = texture(uLiquidAir, worldToSeepUV(p.xy));
+    vec3  mist = liquidAir.rgb * (strength * exp(-max(0.0, p.z - liquidAir.a) / kLiquidFogPool));
+    float mistSigma = max(mist.r, max(mist.g, mist.b));
+    if (mistSigma > 0.0)                           // §4.7
+        Ls *= (drySigma + mist) / (drySigma + mistSigma);
+    sigma += mistSigma;
 }
-float mistSigma = max(mist.r, max(mist.g, mist.b));
+sigma *= wisp(p, wispO1, wispO2);
 ```
 
-`kLiquidFogPool` = 48 map units, about a man's height, so the mist lies on the pool and does not reach the skyline.
+`strength` is the fog dial, and `drySigma` the sample's σ without the mist, before the wisp.
+`kLiquidFogPool` = 32 map units, so the mist lies on the pool.
 
-`mistSigma` takes the place of the slime profile in DOOM-0310 §4.1's profile sum, beside the hell
+`mistSigma` joins DOOM-0310 §4.1's profile sum, beside the hell
 haze: **outside** the open-sky gate, **inside** the fog dial and the wisps. A sealed slime room so
-keeps its mist. `kAreaDensity`, `kGooTint` and `marchFog`'s `ctrlFlags` parameter are removed: no part of
-the fog then reads the surface behind it.
+keeps its mist. No part of the fog reads the surface behind it.
 
-**Accepted error.** Sky pixels use a closed form (DOOM-0011 §4.6a) and take no liquid mist. A player standing
-in a pool may see a slight step where a low wall meets the sky. B4 checks it.
+**Accepted error.** Sky pixels use a closed form (DOOM-0011 §4.6a) and take no liquid mist. Where a
+wall seen through the mist meets the sky, the wall is misted and the sky is not, from any distance.
+The step grows with the density (§10 Q1).
 
-### 4.7 Its tint (to build)
+### 4.7 Its tint
 
-The mist colours the sky's light by its share of the air at the sample:
-
-```glsl
-// other: the sample's σ before the wisp, without the mist; mist scaled by the same dial
-if (mistSigma > 0.0)
-    skyLs *= (other + mist * strength) / (other + mistSigma * strength);
-```
-
-It multiplies `mediumTint` on the sky term only. The fog-light term stays untinted (§3). Water's tint is white,
+The factor on `Ls` (§4.6) colours the sky's light by the mist's share of the air at the sample. It
+runs before the fog lights are added, so it multiplies `mediumTint` on the sky term only. The fog-light term stays untinted (§3). Water's tint is white,
 so the factor is 1.
 
-### 4.8 Its glow (part built)
+### 4.8 Its glow
 
-**Built:** `ForceLiquidEmissive` gives slime and lava their surface light, so both are static emitters and fog
-lights. `RB_FOG_LIGHT_GOO_GAIN` then multiplies slime's fog strength alone. The surface, the light it
-casts on walls, and the baked bounce do not see that gain. The surface itself shows its art plus a small
-share of its light (DOOM-0860).
+`ForceLiquidEmissive` gives slime and lava their surface light, so both are static emitters and fog
+lights. `FillFogGains` then hands the table's glow to the fog-light bake, where it multiplies the
+liquid's fog strength alone. The surface, the light it casts on walls, and the baked bounce do not
+see that gain. The surface itself shows its art plus a small share of its light (DOOM-0860). Water is
+not an emitter and does not become one.
 
-**To build:** the table's glow column replaces `RB_FOG_LIGHT_GOO_GAIN` and the slime-only list `gooMatIds`. The
-values are unchanged, so the picture is unchanged. Water is not an emitter and does not become one.
-
-Thicker air over a pool also shows more of the pool's own light, so B5 tunes density before anyone touches the glow.
+Thicker air over a pool also shows more of the pool's own light, so tune density before the glow.
 
 ## 5. Data & resources
 
 Set 0 of the traced pipeline (`g.rtDsLayout`):
 
-| Binding | Today | Change |
-|---|---|---|
-| 4 | seep field, RGBA16F; `.b`/`.a` are this part's | none |
-| 5 | `SeepXform` | `skyTint.w`: 1 when the level has liquid mist, else 0 |
-| 6 | `FogLights`: per cell, `RB_FOG_LIGHTS_PER_CELL` × (position, reach; colour × visibility, softening) | none |
-| 7 | `uSkyVis`, R16F | none |
-| 8 | free | `uLiquidAir`, RGBA16F |
+| Binding | Holds |
+|---|---|
+| 4 | the seep field, RGBA16F; `.b`/`.a` are this part's |
+| 5 | `SeepXform`; `skyTint.w` is 1 when the level has liquid mist, else 0; only mode 4 reads it |
+| 6 | `FogLights`: per cell, `RB_FOG_LIGHTS_PER_CELL` × (position, reach; colour × visibility, softening) |
+| 7 | `uSkyVis`, R16F |
+| 8 | `uLiquidAir`, RGBA16F |
 
 - **Memory:** 8 bytes a cell, at most 512 KiB at `RB_SEEP_MAXDIM` squared, and the same again in the shared
   staging buffer.
@@ -287,37 +275,37 @@ Set 0 of the traced pipeline (`g.rtDsLayout`):
   one-cell placeholder stands in before a level loads, as for binding 4.
 - No push constant, no config key, no menu row, no new dependency.
 
-The name `liquid_fog.h`, `uLiquidAir` and the two `kLiquidFog*` constants were searched for on 2026-12-30:
-`rg -i 'liquid_?fog|uLiquidAir' linuxdoom-1.10` finds nothing.
-
 ## 6. Performance budget
 
-**At most 0.3 ms added to the traced pass** (the megakernel) on the RX 6600, and none on a level with no
+**At most 0.3 ms added to the traced pass** (the trace and the fog pass after it) on the RX 6600, and none on a level with no
 liquid. The work is one texture tap and one exponential a sample, at the fog's existing half
-resolution.
+resolution. No mist value lives from one sample to the next.
+
+**Met.** Medians of the trace line on 2026-12-31, middle of three rounds, in ms. "Fog pass" is the same
+build without the mist:
+
+| Spot | Before both | Fog pass | With mist |
+|---|---|---|---|
+| E1M1 slime courtyard | 10.93 | 9.98 | 10.04 |
+| E1M1 roofed slime room | 11.68 | 10.74 | 10.81 |
+| E2M1, no liquid | 8.59 | 7.78 | 7.80 |
+| courtyard, fog off | 9.76 | 9.70 | 9.70 |
+
+Inside the trace the same mist cost about 0.5 ms, and 0.2 ms on a dry level: a value held across the
+march's loop raises the whole trace's register use, fog on or off. Keep the march in its own pass.
 
 How to measure:
 
 - A throwaway `-config` with `rt_profile 1`, `rt_pace 0`, `render_scale_dynamic 0`, `render_scale 50`,
   `rt_fog 3`. A 3840×2160 window on a private display, with `-noinput`.
-- Before and after builds, runs interleaved, three each. Compare medians of the megakernel line.
+- Before and after builds, runs interleaved, three each. Compare medians of the trace line, which covers the fog pass.
 - Spots: the E1M1 slime courtyard (`-warp 1 1 -warpto 1866 -3221 45`), and a level with no
   liquid as the control. Repeat the courtyard with `rt_fog 0`; it must not move.
 
 Processor side: building the field must keep the frame that does it within the 6 ms of §4.3. If it does
-not, build it on the frame before the bake starts.
+not, build it on the frame before the bake starts. The bake's printed line counts it.
 
-Over budget → read the tap once per `kTorchStride` samples, then re-measure.
-
-## 7. Build order
-
-| Step | Work | Check |
-|---|---|---|
-| B1 | Captures on today's build at each spot below, with and without the fog lights (`kTorchShaftStrength` 0 in a throwaway build). | Slime and lava air visibly gain the pool's colour at Medium. If one does not, tell the user before B2. |
-| B2 | §4.4's table; glow column in place of `RB_FOG_LIGHT_GOO_GAIN` and `gooMatIds`. | New `tests/liquid_fog_test.cpp`; `tests/fog_light_test.cpp`'s `gooMatIds` clause updated; captures identical to B1's. |
-| B3 | §4.5's field on the processor. | The same test file: `d` is 0 in a pool, mist crosses an opening, none crosses a wall, a lone narrow gutter still gives mist. |
-| B4 | The image, the level flag, §4.6; the primary-hit key removed. | A capture of a wall across a pool shows mist over the pool. A level with no liquid is identical to B1's. `-rtverify` passes. §6's timing. |
-| B5 | §4.7's tint, then the ladder: density at half, one and two times the table; tint on and off. | A page of pictures for the user, §10's defaults marked. Then the other documents (§12). |
+## 7. Captures
 
 **Spots.** Slime under open sky: E1M1 `-warpto 1400 -3300 0`. Slime under a roof: E1M1
 `-warpto 3274 -3353 200`. Lava: E4M3 `-warpto 190 786 190`. Water under open sky: DOOM II MAP01,
@@ -329,8 +317,7 @@ setting.
 
 ## 8. Invariants
 
-Numbered from 1; §2 maps the umbrella's old ids. INV-1 to INV-5 hold today. INV-6 to INV-11
-hold once their step is built.
+Numbered from 1; §2 maps the umbrella's old ids.
 
 - **INV-1** — Fog is lit by the sky and by static emitters only. Things' lights, the muzzle flash and the
   flashlight never light it.
@@ -366,31 +353,30 @@ hold once their step is built.
   `sed -n '/^vec3 torchInscatter/,/^}/p' linuxdoom-1.10/shaders/pathtrace.comp | grep -cE 'rayQuery|emitCount'` → 0.
   *Breaks when:* a per-sample shadow ray or light pick is added.
 
-- **INV-6** (B4) — The fog at a point does not depend on the surface behind it.
-  *Test:* `tests/shader_guards_test.cpp`, a new clause: `marchFog` takes no material flags and names no
+- **INV-6** — The fog at a point does not depend on the surface behind it.
+  *Test:* `tests/shader_guards_test.cpp`: `marchFog` takes no material flags and names no
   `LIQUID_` constant.
   *Breaks when:* a per-pixel material key returns, and a pool's mist vanishes for rays that end on a wall.
 
-- **INV-7** (B2) — Water adds density only: its glow is 0 and its tint is white.
+- **INV-7** — Water adds density only: its glow is 0 and its tint is white.
   *Test:* `tests/liquid_fog_test.cpp`.
   *Breaks when:* the liquids are folded into one row, or a water flat becomes an emitter.
 
-- **INV-8** (B3) — Mist reaches a cell only through open space.
+- **INV-8** — Mist reaches a cell only through open space.
   *Test:* `tests/liquid_fog_test.cpp`: a sealed room sharing a wall with a pool gets none.
   *Breaks when:* nearness is measured as a straight line.
 
-- **INV-9** (B4) — A level with no liquid makes the same picture as before the field, and the march skips the tap.
-  *Test:* B4's capture comparison, and a clause in `tests/shader_guards_test.cpp` that the tap sits behind
-  the level flag.
-  *Breaks when:* the flag is left set from the last level, or the density line is refactored so that adding 0
-  is not exact.
+- **INV-9** — A level with no liquid makes the same picture as before the field, and the march skips the tap.
+  *Test:* a capture of a dry level against a build without the field, and clauses in `tests/shader_guards_test.cpp`: the tap
+  sits behind `levelHasMist`, and `g.liquidMist` picks the fog pipeline.
+  *Breaks when:* the flag is left set from the last level, or a dry level runs the build with the mist.
 
-- **INV-10** (B2) — The glow column changes the fog only: not the liquid's surface, the light it casts, or the
+- **INV-10** — The glow column changes the fog only: not the liquid's surface, the light it casts, or the
   baked bounce.
   *Test:* `tests/fog_light_test.cpp`: the gain multiplies `fogI` and nothing else.
   *Breaks when:* the gain is folded into `kNukageLe`, and the pool's surface blows out.
 
-- **INV-11** (B2) — Every row's largest tint channel is exactly 1.
+- **INV-11** — Every row's largest tint channel is exactly 1.
   *Test:* `tests/liquid_fog_test.cpp`.
   *Breaks when:* a tint is tuned freely. A larger value brightens the mist; a smaller one makes the shader read
   too low a density from §4.5's image.
@@ -409,15 +395,15 @@ hold once their step is built.
 
 ## 10. Open questions
 
-Look questions for the user, all answered from B5's pictures. Building does not wait: the default stands until
-the user says otherwise.
+Look questions for the user, all answered from pictures at §7's spots. The default stands until the user
+says otherwise.
 
 | # | Question | Default |
 |---|---|---|
 | Q1 | How thick is the mist over each liquid? | §4.4's densities |
 | Q2 | Should slime and lava mist carry colour of its own, or only the pool's light? | A mild tint, as in §4.4 |
 | Q3 | Should blood and the brown `SLIME` floors have mist? | No |
-| Q4 | How far past the pool's edge, and how high, does it reach? | 128 and 48 map units |
+| Q4 | How far past the pool's edge, and how high, does it reach? | 128 and 32 map units |
 | Q5 | Is the glow right once the air is thicker? | Leave it at 4 for slime and 1 for lava |
 | Q6 | Does Medium still read well with the new mist? | Yes, keep Medium |
 
@@ -430,18 +416,16 @@ the user says otherwise.
 | INV-3 | **nothing automatic** — the command in §8, and a capture |
 | INV-4 | `tests/fog_bake_timer_test.cpp` for the timing; the trigger and the order by hand |
 | INV-5 | **nothing automatic** — the command in §8 |
-| INV-6, INV-9 | `tests/shader_guards_test.cpp`, from B4; the picture by hand |
-| INV-7, INV-8, INV-11 | `tests/liquid_fog_test.cpp`, from B2 and B3 |
-| INV-10 | `tests/fog_light_test.cpp`, from B2 |
+| INV-6, INV-9 | `tests/shader_guards_test.cpp`; the picture by hand |
+| INV-7, INV-8, INV-11 | `tests/liquid_fog_test.cpp` |
+| INV-10 | `tests/fog_light_test.cpp` |
 | The softening's ceiling (§4.3) | `tests/fog_light_test.cpp` |
-| The 0.3 ms (§6) | **nothing automatic** — measured at B4 |
+| The 0.3 ms (§6) | **nothing automatic** — measured by hand (§6) |
 
 ## 12. Cross-doc impact
 
-- **DOOM-0310**, now: §2's ownership row and the "neither has an id yet" line should name this document.
-- **DOOM-0310**, at B4: §3's slime relaxation, §4.1's profile sum, INV-9's carve-out and §5's constants.
-- **DOOM-0011**, at B4: §4.5's goo profile becomes a pointer here.
-- `CHANGELOG.md`: an entry at B4 and at B5.
+- **DOOM-0310** owns σ and the profile sum that the mist joins (its §4.1), and points here for the mist.
+- **DOOM-0011** §4.5 keeps the hell haze and points here for the liquids.
 
 ## 13. Cold-eyes loop log
 

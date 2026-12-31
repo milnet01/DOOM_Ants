@@ -54,9 +54,9 @@
 #include "r_backend.h"  // rendermode: pickup models are Ultra art (DOOM-0539)
 #include "r_mesh.h"
 #include "sprite_flags.h"
-#include "seep_dist.h"   // DOOM-0536 a cell's distance to an opening
 #include "seep_flood.h"  // the search over the openings, cut into pieces (DOOM-0555)
 #include "seep_index.h"  // DOOM-0760 openings grouped by sector, capped per sector
+#include "liquid_fog.h"  // DOOM-0316 the mist over slime, lava and water
 #include "patch_bounds.h"
 #include "atlas_bounds.h"
 #include "wall_relief.h"   // DOOM-0541 real depth in a wall
@@ -2025,7 +2025,7 @@ static void seep_rasterise(rb_seep_t* field, const rb_cellgeom_t* prevGeom,
             float cy = field->originY + iy * cell;
             float best = RB_SEEP_DMAX;
             float sky  = 0.0f;
-            int   sec, k;
+            int   sec;
 
             if (ix == 0 || iy == 0 || ix == gw - 1 || iy == gh - 1)
             {
@@ -2044,22 +2044,10 @@ static void seep_rasterise(rb_seep_t* field, const rb_cellgeom_t* prevGeom,
                 }
                 else
                 {
-                    for (k = secFirst[sec]; k < secFirst[sec + 1]; k++)
-                    {
-                        const rb_portal_t* pt = &portals[secList[k]];
-                        float nd;
-                        // The distance added is never negative, so an opening already as
-                        // far as the best cannot beat it: most of a sealed map's openings.
-                        if (pt->d >= best)
-                            continue;
-                        nd = pt->d + RB_SeepPointSegDist(cx, cy, pt->x1, pt->y1,
-                                                         pt->x2, pt->y2);
-                        if (nd < best)
-                            best = nd;
-                    }
+                    best = RB_SeepCellDist(portals, secFirst, secList, sec, cx, cy, RB_SEEP_DMAX);
                 }
             }
-            field->d[iy * gw + ix]   = (best < RB_SEEP_DMAX) ? best : RB_SEEP_DMAX;
+            field->d[iy * gw + ix]   = best;
             field->sky[iy * gw + ix] = sky;
         }
     }
@@ -2221,6 +2209,66 @@ int RB_SeepCellAir(const rb_seep_t* f, int ix, int iy, float* fz, float* cz)
         return 0;                       // wall, void ring, or a shut door: no air to light
     if (fz) *fz = c->fz;
     if (cz) *cz = c->cz;
+    return 1;
+}
+
+int RB_BuildLiquidAir(const rb_seep_t* f, float* rgba)
+{
+    const rb_cellgeom_t*    geom = f ? (const rb_cellgeom_t*)f->geom : NULL;
+    const rb_liquid_fog_t** rows;
+    rb_liquid_cells_t       cells;
+    rb_portal_t*            portals;
+    int*                    sector;
+    float*                  floorZ;
+    int*                    secFirst;
+    int*                    secList;
+    int                     i, np, wet = 0;
+
+    if (!geom || numsectors <= 0)
+        return 0;
+    rows = (const rb_liquid_fog_t**)malloc((size_t)numsectors * sizeof(*rows));
+    if (!rows)
+        I_Error("RB_BuildLiquidAir: out of memory for %d sectors", numsectors);
+    for (i = 0; i < numsectors; i++)
+    {
+        const int pic = sectors[i].floorpic;
+        rows[i] = (pic >= 0 && pic < numflats) ? RB_LiquidFog(lumpinfo[firstflat + pic].name) : NULL;
+        wet    |= rows[i] != NULL;
+    }
+    if (!wet)
+    {
+        free(rows);
+        return 0;
+    }
+
+    sector = (int*)malloc((size_t)f->w * (size_t)f->h * sizeof(int));
+    floorZ = (float*)malloc((size_t)f->w * (size_t)f->h * sizeof(float));
+    if (!sector || !floorZ)
+        I_Error("RB_BuildLiquidAir: out of memory for %dx%d cells", f->w, f->h);
+    for (i = 0; i < f->w * f->h; i++)
+    {
+        // The map's edge ring and a wall's inside hold no air; nor does a shut door.
+        sector[i] = geom[i].solid ? -1 : geom[i].sec;
+        floorZ[i] = geom[i].fz;
+    }
+    cells.w       = f->w;
+    cells.h       = f->h;
+    cells.originX = f->originX;
+    cells.originY = f->originY;
+    cells.cell    = f->cell;
+    cells.sector  = sector;
+    cells.floor   = floorZ;
+
+    portals = seep_collect_portals(&np);
+    seep_index_sectors(portals, np, &secFirst, &secList);
+    if (!RB_LiquidAirFill(&cells, rows, numsectors, portals, np, secFirst, secList, rgba))
+        I_Error("RB_BuildLiquidAir: out of memory for the search heap");
+    free(portals);
+    free(secFirst);
+    free(secList);
+    free(sector);
+    free(floorZ);
+    free(rows);
     return 1;
 }
 

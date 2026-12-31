@@ -10,7 +10,9 @@
 //   1. A light no bigger than a 64 x 64 panel keeps the fixed 32-unit radius.
 //   2. The peak, Le x area / softening, never passes 4 x Le, at any area.
 //   3. A bigger light is never dimmer in total: its peak does not fall as it grows.
-//   4. Only nukage takes the fog-only pool gain; lava, far brighter, does not (scrape).
+//   4. A liquid's fog gain (liquid_fog.h) scales the light a cluster gives the fog and
+//      nothing else: not the emitter's own record, nor the raster light's colour (DOOM-0316
+//      INV-10; scrape).
 //   5. The bake ranks lights by the softening the shader applies (source scrape).
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU.
@@ -40,8 +42,22 @@ int main()
              "5: the bake stores the softening in the light's last float");
     body_has("shaders/pathtrace.comp", "torchInscatter", "/(d2+leS.w)",
              "5: the shader softens by the baked value");
-    body_has("r_vulkan.cpp", "ForceLiquidEmissive",
-             "if(e.bit!=RB_FLAG_LIQUID_LAVA)g.gooMatIds.push_back(id);",
-             "4: lava is not on the list the pool gain reads");
+    body_has("r_vulkan.cpp", "FillFogGains", "RB_LiquidFog(a->names[id]))g.matFogGain[(size_t)id]=liquid->glow;",
+             "4: a liquid's gain comes from its table row");
+    body_has("r_vulkan.cpp", "BuildStaticEmitterSet",
+             "PushEmitter(g.staticEmit,tri,le[0],le[1],le[2]);",
+             "4: the emitter's own record takes the plain light");
+    body_has("r_vulkan.cpp", "ClusterStaticLights",
+             "L.fogI[k]+=rec[NEE_EMIT_LE+k]*a*fogGain;L.col[k]+=col[k];",
+             "4: the gain multiplies the fog's share alone");
+    {
+        const std::string vk = scrape_strip_code(scrape_read(std::string(DOOM_TESTS_ROOT) + "/r_vulkan.cpp"));
+        std::string cluster;
+        check(scrape_body_of(vk, "ClusterStaticLights", &cluster), "4: ClusterStaticLights is defined");
+        check_eq_int((int)scrape_count(cluster, std::regex("\\bfogGain\\b")), 2,
+                     "4: the gain is read once and used once");
+        check_eq_int((int)scrape_count(vk, std::regex("\\bmatFogGain\\b")), 5,
+                     "4: only the table fill and the fog's own list touch the gains");
+    }
     return check_summary("fog_light_test");
 }

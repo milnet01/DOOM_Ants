@@ -140,6 +140,7 @@ static_assert(sizeof(rb_matctrl_t) == 48, "rb_matctrl_t must be 48 bytes (std430
 #include "effects_clock.h"  // EffectsClockWrap: the effects clock's hourly wrap
 #include "fog_light.h"      // DOOM-0321: a big light lights the fog no brighter than itself
 #include "fog_bake_timer.h" // DOOM-0845: when the fog-light grid is baked again
+#include "liquid_fog.h"     // DOOM-0316: each liquid's fog-light gain
 #include "rt_verdict.h"     // DOOM-0419: what -rtverify's figures prove
 
 // The compiled shaders, embedded as byte arrays (Makefile: GLSL -> SPIR-V -> xxd -i).
@@ -272,7 +273,8 @@ static bool DeviceHasPresentWait(VkPhysicalDevice d)
 // The ray-traced view's push constants. Vulkan promises only 128 bytes, so a device is
 // asked for this many.
 static constexpr uint32_t kRtPushBytes = 256;
-static constexpr uint32_t kRtFogMode = 7u;
+static constexpr uint32_t kRtFogMode     = 7u;   // DOOM-0316: pathtrace.comp's fog pass
+static constexpr uint32_t kRtFogMistMode = 8u;   // and the same with liquid mist
 
 // Can this device run the ray-traced view? The extensions AND their feature bits
 // (accelerationStructure, rayQuery, and bufferDeviceAddress, which the AS build uses
@@ -1191,6 +1193,15 @@ struct VulkanState
     std::vector<float>    seepVis;
     bool                  skyVisNeedsBake  = false;   // the map changed; bake before next use
     bool                  skyVisNeedsCopy  = false;   // baked; copy it when next traced
+    // DOOM-0316: the mist over liquids (RB_BuildLiquidAir), RGBA16F on the seep grid at
+    // binding 8. Rebuilt whenever a fog-light bake starts (BuildLiquidAir) and copied through
+    // the seep staging buffer.
+    VkImage               liquidAirImage  = VK_NULL_HANDLE;
+    VkDeviceMemory        liquidAirMemory = VK_NULL_HANDLE;
+    VkImageView           liquidAirView   = VK_NULL_HANDLE;
+    std::vector<float>    liquidAir;                  // four floats a cell, as liquid_fog.h fills them
+    bool                  liquidAirNeedsCopy = false; // built; copy it when next traced
+    bool                  liquidMist = false;         // the level has a liquid: march with the mist
     VkBuffer              seepUbo      = VK_NULL_HANDLE;
     VkDeviceMemory        seepUboMem   = VK_NULL_HANDLE;
     void*                 seepUboMapped = nullptr;
@@ -1239,9 +1250,9 @@ struct VulkanState
     // DOOM-0129: the megakernel's view-mode is a spec-constant, so each mode gets
     // its own specialised pipeline (the unused debug modes dead-strip out). The
     // module is kept alive to build variants lazily; rtPipeline is indexed by mode
-    // value (slot 0 unused, slots 1..6 for views and the last slot for fog).
+    // value (slot 0 unused, slots 1..6 for views, the last two for fog).
     VkShaderModule        rtModule     = VK_NULL_HANDLE;
-    VkPipeline            rtPipeline[kRtFogMode + 1] = {};
+    VkPipeline            rtPipeline[kRtFogMistMode + 1] = {};
 
     // INV-6 verify accumulator (DOOM-0009 build step 4d). A fixed-size rgba32f
     // storage image (compute binding 2) the megakernel's mode-5 verify path sums
@@ -1387,9 +1398,9 @@ struct VulkanState
     // pool light + cast shadows onto their surroundings via the same NEE path.
     std::vector<float> staticEmit;                  // cached static emitter records
     std::vector<float> staticWgt;                   // cached static power weights
-    // DOOM-0330: one byte per static emitter record — "this triangle is nukage".
-    // Parallel to staticWgt (same order, same length), read by ClusterStaticFogLights.
-    std::vector<uint8_t> staticEmitGoo;
+    // DOOM-0316: each static emitter's fog-only gain (g.matFogGain of its material).
+    // Parallel to staticWgt (same order, same length), read by ClusterStaticLights.
+    std::vector<float> staticEmitFogGain;
     // DOOM-0497: each static emitter's subsector (the mesh's tri_ss), parallel to
     // staticWgt: the room each one's light faces (ClusterStaticLights).
     std::vector<int32_t> staticEmitSs;
@@ -1402,7 +1413,7 @@ struct VulkanState
     // (ascending): a lit lift side while the lift is down. RetexStaticEmitters checks them
     // each time, since a plane move can open one up without retexturing it.
     std::vector<int32_t> staticZeroLit;
-    std::vector<int>     gooMatIds;                 // unified ids of the nukage flats
+    std::vector<float>   matFogGain;                // per unified material id (FillFogGains)
 
     // GI bake probes (DOOM-0009 build step 4, DOOM-0652 B3). The probes stand on a 3D
     // lattice (BuildProbes), baked once per level load; the buffer's layout is
@@ -3542,7 +3553,7 @@ static void CreateVerifyAccumulator()
 
 void CreateRtComputePipeline()
 {
-    VkDescriptorSetLayoutBinding binds[8] = {};
+    VkDescriptorSetLayoutBinding binds[9] = {};
     binds[0].binding         = 0;   // TLAS
     binds[0].descriptorType  = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
     binds[0].descriptorCount = 1;
@@ -3583,8 +3594,12 @@ void CreateRtComputePipeline()
     binds[7].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     binds[7].descriptorCount = 1;
     binds[7].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
+    binds[8].binding         = 8;   // DOOM-0316: the mist over liquids (RGBA16F)
+    binds[8].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    binds[8].descriptorCount = 1;
+    binds[8].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
 
-    CreatePassDescriptorSets(binds, 8, "rt", &g.rtDsLayout, &g.rtDsPool, { &g.rtDs });
+    CreatePassDescriptorSets(binds, 9, "rt", &g.rtDsLayout, &g.rtDsPool, { &g.rtDs });
 
     // Push constant: RtPushConstants (declared with kRtPushBytes, which its size is
     // static_asserted against — a short range silently drops the trailing fields).
@@ -3605,6 +3620,7 @@ void CreateRtComputePipeline()
     g.rtModule = MakeShader(pathtrace_comp_spv, pathtrace_comp_spv_len);
     BuildRtPipeline(6u);
     BuildRtPipeline(kRtFogMode);
+    BuildRtPipeline(kRtFogMistMode);
 
     CreateVerifyAccumulator();
 }
@@ -4352,9 +4368,12 @@ static uint16_t FloatToHalf(float f)
 // Swap .b and .a and every cell reads as never-sunlit, since the shader's test becomes
 // `p.z >= zHi && p.z <= zLo`.
 // Half-floats per cell: the four above, in the seep image and in the staging buffer. The
-// sky visibility is not a fifth channel but an image of its own (g.skyVisImage); its one
-// half-float per cell sits in the staging buffer after every cell's seep.
+// liquid mist and the sky visibility are images of their own (g.liquidAirImage,
+// g.skyVisImage). The staging buffer holds every cell's seep, then every cell's mist, then
+// every cell's visibility: a copy must start on a whole texel, so the one-channel image
+// goes last.
 static constexpr size_t kSeepChannels         = 4;
+static constexpr size_t kLiquidAirChannels    = 4;
 static constexpr size_t kSkyVisStagingPerCell = 1;
 static void PackSeepTexels(uint16_t* dst)
 {
@@ -4369,9 +4388,9 @@ static void PackSeepTexels(uint16_t* dst)
     }
 }
 
-// The seep and sky-visibility images at this level's grid size (g.seepW x g.seepH), and the
-// mapped staging buffer RecordSeepRefresh copies through. The sky-visibility image starts
-// at 1, as g.seepVis does (UploadSeepField).
+// The seep, sky-visibility and liquid-mist images at this level's grid size (g.seepW x
+// g.seepH), and the mapped staging buffer RecordSeepRefresh copies through. The
+// sky-visibility image starts at 1, as g.seepVis does (UploadSeepField), and the mist at 0.
 static void RecreateSeepImages()
 {
     const uint32_t w = g.seepW, h = g.seepH;
@@ -4400,6 +4419,9 @@ static void RecreateSeepImages()
     if (g.skyVisView)   { vkDestroyImageView(g.device, g.skyVisView, nullptr); g.skyVisView   = VK_NULL_HANDLE; }
     if (g.skyVisImage)  { vkDestroyImage(g.device, g.skyVisImage, nullptr);    g.skyVisImage  = VK_NULL_HANDLE; }
     if (g.skyVisMemory) { vkFreeMemory(g.device, g.skyVisMemory, nullptr);     g.skyVisMemory = VK_NULL_HANDLE; }
+    if (g.liquidAirView)   { vkDestroyImageView(g.device, g.liquidAirView, nullptr); g.liquidAirView   = VK_NULL_HANDLE; }
+    if (g.liquidAirImage)  { vkDestroyImage(g.device, g.liquidAirImage, nullptr);    g.liquidAirImage  = VK_NULL_HANDLE; }
+    if (g.liquidAirMemory) { vkFreeMemory(g.device, g.liquidAirMemory, nullptr);     g.liquidAirMemory = VK_NULL_HANDLE; }
 
     // Staging for that refresh, sized to this level's grid and left mapped. One copy
     // is enough: the RT path is single-frame-in-flight and records after waiting
@@ -4408,10 +4430,8 @@ static void RecreateSeepImages()
     if (g.seepStaging)    { vkDestroyBuffer(g.device, g.seepStaging, nullptr); g.seepStaging = VK_NULL_HANDLE; }
     if (g.seepStagingMem) { vkFreeMemory(g.device, g.seepStagingMem, nullptr); g.seepStagingMem = VK_NULL_HANDLE; }
     {
-        // The staging layout: kSeepChannels half-floats per cell of seep (PackSeepTexels),
-        // then kSkyVisStagingPerCell of DOOM-0651's visibility (RecordSeepRefresh).
-        const VkDeviceSize bytes =
-            (VkDeviceSize)w * h * (kSeepChannels + kSkyVisStagingPerCell) * sizeof(uint16_t);
+        const VkDeviceSize bytes = (VkDeviceSize)w * h
+            * (kSeepChannels + kLiquidAirChannels + kSkyVisStagingPerCell) * sizeof(uint16_t);
         CreateRtBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        &g.seepStaging, &g.seepStagingMem, "seep staging");
@@ -4432,13 +4452,20 @@ static void RecreateSeepImages()
                            (VkDeviceSize)w * h * sizeof(uint16_t),
                            &g.skyVisImage, &g.skyVisMemory, &g.skyVisView);
     }
+    {
+        std::vector<uint16_t> none((size_t)w * h * kLiquidAirChannels, 0);
+        CreateSampledImage(w, h, VK_FORMAT_R16G16B16A16_SFLOAT, none.data(),
+                           (VkDeviceSize)w * h * kLiquidAirChannels * sizeof(uint16_t),
+                           &g.liquidAirImage, &g.liquidAirMemory, &g.liquidAirView);
+    }
 }
 
 // SeepXform (pathtrace.comp): three vec2s, a uvec2 and a vec4.
 static const VkDeviceSize kSeepXformBytes = 12 * sizeof(float);
+static const int kSeepXformMist = 11;   // its skyTint.w: 1 when the level has liquid mist
 
-// Point set 0's bindings 4, 5 and 7 at the seep image, its transform and the sky-visibility
-// image. No-op until the set exists.
+// Point set 0's bindings 4, 5, 7 and 8 at the seep image, its transform, the sky-visibility
+// image and the liquid mist. No-op until the set exists.
 static void PointSeepDescriptors()
 {
     if (g.rtDs == VK_NULL_HANDLE)
@@ -4455,8 +4482,10 @@ static void PointSeepDescriptors()
 
     VkDescriptorImageInfo visInfo = imgInfo;
     visInfo.imageView = g.skyVisView;
+    VkDescriptorImageInfo mistInfo = imgInfo;
+    mistInfo.imageView = g.liquidAirView;
 
-    VkWriteDescriptorSet writes[3] = {};
+    VkWriteDescriptorSet writes[4] = {};
     writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[0].dstSet          = g.rtDs;
     writes[0].dstBinding      = 4;
@@ -4475,7 +4504,13 @@ static void PointSeepDescriptors()
     writes[2].descriptorCount = 1;
     writes[2].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     writes[2].pImageInfo      = &visInfo;
-    vkUpdateDescriptorSets(g.device, 3, writes, 0, nullptr);
+    writes[3].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[3].dstSet          = g.rtDs;
+    writes[3].dstBinding      = 8;
+    writes[3].descriptorCount = 1;
+    writes[3].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[3].pImageInfo      = &mistInfo;
+    vkUpdateDescriptorSets(g.device, 4, writes, 0, nullptr);
 }
 
 // DOOM-0509: the level's sky tint (rb_mesh_t::skyTint), three floats; white before the first
@@ -4487,9 +4522,10 @@ static const float* LevelSkyTint()
 }
 
 // DOOM-0011 L1d: (re)upload the outdoor-proximity seep field and re-point set 0's
-// bindings 4 and 5 at it, and binding 7 at DOOM-0651's sky-visibility image. Called
-// once at pipeline creation with a 1x1 placeholder -- the descriptors have to be valid before the first dispatch, and the first level
-// is not built until later -- then again from RB_Vulkan_BuildLevel with the real
+// bindings 4 and 5 at it, binding 7 at DOOM-0651's sky-visibility image and binding 8 at
+// the liquid mist's. Called once at pipeline creation with a 1x1 placeholder -- the
+// descriptors have to be valid before the first dispatch, and the first level is not built
+// until later -- then again from RB_Vulkan_BuildLevel with the real
 // field. `f` may be null, which means "use the placeholder": every cell reads
 // RB_SEEP_DMAX and "roofed", so the seep contributes nothing and every fog sample
 // takes the indoor branch. DOOM-0276 made that second half load-bearing -- the mask
@@ -4564,6 +4600,7 @@ void UploadSeepField(rb_seep_t* f)
     g.seepVis.assign((size_t)w * h, 1.0f);
     g.skyVisNeedsBake = haveField;
     g.skyVisNeedsCopy = false;
+    g.liquidAirNeedsCopy = false;
 
     // The transform is per-level runtime data, so it can be neither a compile-time
     // const nor a push lane (that block is full -- INV-5). Created once.
@@ -4599,7 +4636,8 @@ void UploadSeepField(rb_seep_t* f)
         x[6] = 0.0f;
         x[7] = 0.0f;
         std::memcpy(x + 8, LevelSkyTint(), 3 * sizeof(float));
-        x[11] = 0.0f;
+        g.liquidMist = false;
+        x[kSeepXformMist] = 0.0f;   // no liquid mist until BuildLiquidAir finds some
     }
 
     PointSeepDescriptors();
@@ -4607,13 +4645,13 @@ void UploadSeepField(rb_seep_t* f)
 
 // DOOM-0281: keep the seep field honest while the map moves.
 //
-// Five jobs, in order: bake DOOM-0651's sky visibility (BuildSkyVis, CPU) when it is
+// Six jobs, in order: bake DOOM-0651's sky visibility (BuildSkyVis, CPU) when it is
 // stale and the room light is off, and copy it to its image; re-flood when an opening
 // has flipped since the last flood; re-march DOOM-0289's sun clearance when a plane
 // moved without flipping anything; re-bake DOOM-0296's fog-light grid
-// (StartFogLightBake, CPU) once the moving planes settle; then ease what the GPU is
-// sampling toward the new answer and copy it into the live image. The seep jobs are
-// skipped outright on a map where nothing has moved, which is nearly every frame.
+// (StartFogLightBake, CPU) once the moving planes settle, which rebuilds DOOM-0316's
+// liquid mist too, and copy the mist to its image; then ease what the GPU is sampling
+// toward the new answer and copy it into the live image. The seep jobs are skipped outright on a map where nothing has moved, which is nearly every frame.
 //
 // The two halves have different triggers and different update rules, and mixing them
 // up is the defect DOOM-0289 had to fix here: the seep is CONNECTIVITY-keyed and EASES
@@ -4678,10 +4716,11 @@ void RecordSeepRefresh(VkCommandBuffer cb)
     {
         g.skyVisNeedsCopy = false;
         const size_t n   = (size_t)g.seepW * g.seepH;
-        uint16_t*    dst = (uint16_t*)g.seepStagingMapped + n * kSeepChannels;
+        const size_t at  = n * (kSeepChannels + kLiquidAirChannels);
+        uint16_t*    dst = (uint16_t*)g.seepStagingMapped + at;
         for (size_t i = 0; i < n; i++)
             dst[i] = FloatToHalf(g.seepVis[i]);
-        RecordSeepStagingCopy(cb, g.skyVisImage, (VkDeviceSize)n * kSeepChannels * sizeof(uint16_t));
+        RecordSeepStagingCopy(cb, g.skyVisImage, (VkDeviceSize)at * sizeof(uint16_t));
     }
 
     // DOOM-0289. Declared OUTSIDE the dirty block: a multi-frame ease still needs its
@@ -4827,6 +4866,18 @@ void RecordSeepRefresh(VkCommandBuffer cb)
         // are spread over frames (DOOM-0806).
         StartFogLightBake(dt, true);
         break;
+    }
+
+    // DOOM-0316: the mist a bake above, or the level load, built. It snaps, as the fog
+    // lights do.
+    if (g.liquidAirNeedsCopy)
+    {
+        g.liquidAirNeedsCopy = false;
+        const size_t at  = (size_t)g.seepW * g.seepH * kSeepChannels;
+        uint16_t*    dst = (uint16_t*)g.seepStagingMapped + at;
+        for (size_t i = 0; i < g.liquidAir.size(); i++)
+            dst[i] = FloatToHalf(g.liquidAir[i]);
+        RecordSeepStagingCopy(cb, g.liquidAirImage, (VkDeviceSize)at * sizeof(uint16_t));
     }
 
     // Either half moving is enough. The eased half needs a copy every frame until it
@@ -6897,15 +6948,8 @@ static int FlatMaterialId(const char* name, int numWall, int numFlat)
 // OVERWRITING whatever the peak-gated derive produced. This is the whole cast-light
 // mechanism (INV-7): a material with Le>0 enters the NEE emitter set (BuildStaticEmitterSet)
 // and self-glows on the primary ray, with no new light type. Delivers DOOM-0083.
-// Side effect: it clears and refills g.gooMatIds, the fog-light bake's list of nukage
-// pools. Lava is not on it: its Le is already about three times nukage's, and with the
-// goo's fog gain on top it hid whole rooms (DOOM-0321).
 static void ForceLiquidEmissive(const rb_atlas_t* a, std::vector<float>& out)
 {
-    // DOOM-0330: the resolved ids are recorded as well as written. The fog-light bake needs
-    // "is this emitter a nukage pool?" and this is the one place that already knows, by the same
-    // name lookup — a second table would be a second answer waiting to disagree.
-    g.gooMatIds.clear();
     for (const auto& e : kLiquidFlats) {
         int id = FlatMaterialId(e.name, a->numwall, a->numflat);
         if (id < 0) continue;
@@ -6914,10 +6958,18 @@ static void ForceLiquidEmissive(const rb_atlas_t* a, std::vector<float>& out)
             out[id * 3 + 0] = le[0];
             out[id * 3 + 1] = le[1];
             out[id * 3 + 2] = le[2];
-            if (e.bit != RB_FLAG_LIQUID_LAVA)
-                g.gooMatIds.push_back(id);
         }
     }
+}
+
+// Fill g.matFogGain: what each material's light is multiplied by on its way into the fog
+// grid only (liquid_fog.h's glow; 1 for a material that is no liquid).
+static void FillFogGains(const rb_atlas_t* a)
+{
+    g.matFogGain.assign((size_t)(a->numwall + a->numflat + a->numsprite), 1.0f);
+    for (int id = a->numwall; id < a->numwall + a->numflat; id++)
+        if (const rb_liquid_fog_t* liquid = RB_LiquidFog(a->names[id]))
+            g.matFogGain[(size_t)id] = liquid->glow;
 }
 
 // Fill out[3*n] with each material's emitted radiance Le (linear RGB). The per-tile
@@ -6926,8 +6978,8 @@ static void ForceLiquidEmissive(const rb_atlas_t* a, std::vector<float>& out)
 // this decodes the palette once and walks every atlas tile through it. On the way it
 // applies the overrides: walls emit only if on the curated wall-light list (DOOM-0307),
 // scaled by their cast strength (DOOM-0511); then nukage/lava get their forced glow
-// (ForceLiquidEmissive, which also refills g.gooMatIds), the GATE1-3 teleporter
-// flats theirs (DOOM-0660), and the flesh floors none (DOOM-0850). The id ordering matches RB_BuildAtlas (walls, then flats,
+// (ForceLiquidEmissive), the GATE1-3 teleporter
+// flats theirs (DOOM-0660), and the flesh floors none (DOOM-0850). It fills g.matFogGain too. The id ordering matches RB_BuildAtlas (walls, then flats,
 // then sprites), so the shader indexes Le by the same unified id the textured decode uses.
 static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out)
 {
@@ -6978,6 +7030,7 @@ static void ComputeMaterialEmissive(const rb_atlas_t* a, std::vector<float>& out
     }
 
     ForceLiquidEmissive(a, out);   // DOOM-0183 L2: forced glow Le on nukage/lava (delivers DOOM-0083)
+    FillFogGains(a);
     for (const char* name : kGlowLineFlats) {   // DOOM-0660: the teleporters' faint glow
         const int id = FlatMaterialId(name, a->numwall, a->numflat);
         if (id >= 0 && (size_t)(id * 3 + 2) < out.size())
@@ -9544,13 +9597,6 @@ void BuildDynamicEmitters(bool gpuCopy = true)
     }
 }
 
-// Is this level-mesh triangle's live texture one of the nukage flats (g.gooMatIds)?
-static bool IsGooTri(const rb_vertex_t* tri)
-{
-    return std::find(g.gooMatIds.begin(), g.gooMatIds.end(), LevelMatId(tri))
-           != g.gooMatIds.end();
-}
-
 // One level-mesh triangle as a static NEE emitter: its Le, with *w its power weight
 // (luminance(Le) * area), or null when it is no light. kinds has bit 1 for walls and bit 2
 // for flats (the light lab's switches, DOOM-0650); a triangle of a kind switched off, a
@@ -9593,7 +9639,7 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
     g.prevStaticEmit.swap(g.staticEmit);
     g.staticEmit.clear();
     g.staticWgt.clear();
-    g.staticEmitGoo.clear();
+    g.staticEmitFogGain.clear();
     g.staticEmitSs.clear();
     g.staticEmitTri.clear();
     g.staticZeroLit.clear();
@@ -9627,9 +9673,7 @@ static void BuildStaticEmitterSet(const rb_vertex_t* v, bool allKinds = false)
         }
         PushEmitter(g.staticEmit, tri, le[0], le[1], le[2]);
         g.staticWgt.push_back(wgt);
-        // DOOM-0330: tag the nukage pools. Same order as staticWgt, so the fog-light bake can ask
-        // "is emitter e a pool?" by index without carrying the material id in the record.
-        g.staticEmitGoo.push_back(IsGooTri(tri) ? 1u : 0u);
+        g.staticEmitFogGain.push_back(g.matFogGain[(size_t)LevelMatId(tri)]);
         g.staticEmitSs.push_back(g.levelMesh->tri_ss[t]);
         g.staticEmitTri.push_back(t);
     }
@@ -9732,7 +9776,7 @@ static bool RetexStaticEmitters(const rb_vertex_t* v)
         const size_t e = (size_t)(std::lower_bound(g.staticEmitTri.begin(), g.staticEmitTri.end(), t)
                                   - g.staticEmitTri.begin());
         const rb_vertex_t* tri = &v[t * 3];
-        g.staticEmitGoo[e] = IsGooTri(tri) ? 1u : 0u;
+        g.staticEmitFogGain[e] = g.matFogGain[(size_t)LevelMatId(tri)];
         float* rec = &g.staticEmit[e * NEE_EMIT_STRIDE];
         if (rec[NEE_EMIT_LE] == le[0] && rec[NEE_EMIT_LE + 1] == le[1] && rec[NEE_EMIT_LE + 2] == le[2]
             && g.staticWgt[e] == w)
@@ -9859,13 +9903,6 @@ static const float    RB_FOG_LIGHT_CLUSTER = 64.0f;
 // capping shortens the glow instead of leaving a ring at 512).
 static const float    RB_FOG_LIGHT_CUTOFF   = 0.04f;
 static const float    RB_FOG_LIGHT_MAXREACH = 512.0f;
-// DOOM-0330: a nukage pool's intensity is multiplied by this ON THE WAY INTO THE FOG GRID ONLY —
-// the surface's own Le, the NEE direct light and the GI bake all keep the unscaled value.
-// A point light under-reads a broad POOL: the air just above the sheet is in its near
-// field (~1/d, not 1/d^2), and only kFogLightsPerCell of its many clusters are summed.
-// Scoped to pools because raising kTorchShaftStrength would brighten every torch shaft.
-// The E1M1 measurements and the 1x/3x/5x/10x calibration are on the DOOM-0330 bullet.
-static const float    RB_FOG_LIGHT_GOO_GAIN = 4.0f;
 // Height above a cell's floor at which visibility is tested. Indoors the fog is a knee-high
 // pool (kFogIndoorPool = 18, an e-fold above the floor), so this is where the air that the
 // torch has to light actually is — testing at the light's own height would ask about air
@@ -9911,7 +9948,7 @@ struct RbFogLight {
 // facing and the sector.
 struct RbLightCluster {
     float   x, y, z;        // area-weighted centroid, world units
-    float   fogI[3];        // sum(Le * area), nukage scaled by RB_FOG_LIGHT_GOO_GAIN
+    float   fogI[3];        // sum(Le * area * the material's fog gain)
     float   col[3];         // sum of the triangles' raster colours (RasterLightColour)
     float   nx, ny, nz;     // area-weighted normal, each turned toward its own room
     float   area;
@@ -10018,10 +10055,9 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         if (emitCluster)
             (*emitCluster)[(size_t)e] = ci;
 
-        // DOOM-0330: nukage pools get their fog-only gain here, per TRIANGLE rather than per
-        // cluster, so a cell that mixes goo with a wall panel scales only the goo's share.
-        const float gooGain = ((size_t)e < g.staticEmitGoo.size() && g.staticEmitGoo[(size_t)e])
-                       ? RB_FOG_LIGHT_GOO_GAIN : 1.0f;
+        // DOOM-0330: a liquid's fog-only gain goes on here, per TRIANGLE rather than per
+        // cluster, so a cell that mixes slime with a wall panel scales only the slime's share.
+        const float fogGain = (size_t)e < g.staticEmitFogGain.size() ? g.staticEmitFogGain[(size_t)e] : 1.0f;
         float col[3];
         RasterLightColour(&rec[NEE_EMIT_LE], 0.0f, col);
 
@@ -10032,7 +10068,7 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         L.x  += cx * a;  L.y += cy * a;  L.z += cz * a;   // area-weighted centroid
         for (int k = 0; k < 3; k++)
         {
-            L.fogI[k] += rec[NEE_EMIT_LE + k] * a * gooGain;       // intensity = sum(Le * area)
+            L.fogI[k] += rec[NEE_EMIT_LE + k] * a * fogGain;       // intensity = sum(Le * area)
             L.col[k]  += col[k];
         }
         L.nx += nx; L.ny += ny; L.nz += nz;               // |n| = 2 * area: area-weighted
@@ -10857,6 +10893,27 @@ void BuildSkyVis()
     fflush(stdout);
 }
 
+// DOOM-0316: bake g.liquidAir, the mist over the level's liquids (RB_BuildLiquidAir), and
+// set the flag that lets the march skip it on a level with none. RecordSeepRefresh copies it.
+static void BuildLiquidAir()
+{
+    const rb_seep_t* f  = g.seepField;
+    const double     t0 = CpuNowMs();
+    g.liquidAir.resize((size_t)f->w * f->h * kLiquidAirChannels);
+    // An empty map keeps the last level's field, whose cells name sectors that are gone.
+    const bool here = g.levelMesh && RB_BuildLiquidAir(f, g.liquidAir.data());
+    ((float*)g.seepUboMapped)[kSeepXformMist] = here ? 1.0f : 0.0f;
+    g.liquidMist         = here;
+    g.liquidAirNeedsCopy = here;
+    if (!here)
+        return;
+    int misty = 0;
+    for (size_t c = 0; c < g.liquidAir.size(); c += kLiquidAirChannels)
+        if (g.liquidAir[c] > 0.0f) misty++;
+    printf("RB_Vulkan: DOOM-0316 liquid mist — %d misty cells (%.1f ms).\n", misty, CpuNowMs() - t0);
+    fflush(stdout);
+}
+
 // One seep cell's air span, as RB_SeepCellAir answers it.
 struct FogAir { float fz, cz; int air; };
 
@@ -10907,7 +10964,8 @@ static void FogLightBakeEndFrame()
 // the static emitter set. Without them it uploads an empty grid and returns false; the
 // shader's reach == 0 test then skips every slot, so the fog is exactly its pre-L3 self.
 // Otherwise it marks the DOOM-0651 sky-visibility map stale (g.skyVisNeedsBake), so
-// RecordSeepRefresh rebakes that on the same triggers.
+// RecordSeepRefresh rebakes that on the same triggers, and builds the DOOM-0316 liquid
+// mist, whose time counts against the frame's budget as the rest of this does.
 static bool FogLightBakeBegin()
 {
     s_fogBake = FogLightBake();
@@ -10924,6 +10982,7 @@ static bool FogLightBakeBegin()
     g.skyVisNeedsBake = true;   // DOOM-0651: same triggers; RecordSeepRefresh bakes it
 
     const double t0 = CpuNowMs();
+    BuildLiquidAir();
     b.lights = ClusterStaticFogLights((int)g.staticWgt.size());
     b.grid.assign((size_t)cells * RB_FOG_LIGHTS_PER_CELL * RB_FOG_LIGHT_FLOATS, 0.0f);
     // Intensity stats, and the MEDIAN is the load-bearing one: kTorchShaftStrength is set
@@ -13448,7 +13507,8 @@ void RecordRtTrace(uint32_t idx)
     if (denoise && pc.misc6[2] != 0u)
     {
         SvgfBarrier();
-        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.rtPipeline[kRtFogMode]);
+        vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                          g.rtPipeline[g.liquidMist ? kRtFogMistMode : kRtFogMode]);
         vkCmdDispatch(g.cmd, (w + 15) / 16, (h + 15) / 16, 1);
     }
     if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_TRACE_END);
@@ -15585,6 +15645,9 @@ static void DestroyRtResources()
     if (g.skyVisView)   vkDestroyImageView(g.device, g.skyVisView, nullptr);   // DOOM-0651
     if (g.skyVisImage)  vkDestroyImage(g.device, g.skyVisImage, nullptr);
     if (g.skyVisMemory) vkFreeMemory(g.device, g.skyVisMemory, nullptr);
+    if (g.liquidAirView)   vkDestroyImageView(g.device, g.liquidAirView, nullptr);   // DOOM-0316
+    if (g.liquidAirImage)  vkDestroyImage(g.device, g.liquidAirImage, nullptr);
+    if (g.liquidAirMemory) vkFreeMemory(g.device, g.liquidAirMemory, nullptr);
     if (g.seepUbo)      vkDestroyBuffer(g.device, g.seepUbo, nullptr);
     if (g.seepUboMem)   vkFreeMemory(g.device, g.seepUboMem, nullptr);
     if (g.neeBuf)       vkDestroyBuffer(g.device, g.neeBuf, nullptr);   // DOOM-0653

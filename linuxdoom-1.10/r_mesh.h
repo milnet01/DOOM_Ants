@@ -323,6 +323,10 @@ void       RB_FreeSeepField(rb_seep_t* field);
 // untouched) when the cell holds no air at all -- a wall, the void ring, or a shut door.
 // The fog-light bake uses it to place its sight-test sample inside real air.
 int RB_SeepCellAir(const rb_seep_t* field, int ix, int iy, float* fz, float* cz);
+// DOOM-0316: the mist over slime, lava and water, on the seep field's grid: four floats a
+// cell into rgba (liquid_fog.h says what each holds), from the map as it stands. Returns 0
+// and leaves rgba alone when no floor is a liquid.
+int RB_BuildLiquidAir(const rb_seep_t* field, float* rgba);
 // DOOM-0806: every sector's floor and ceiling height (fixed_t), one int each into
 // arrays of numsectors. Copy takes them; Swap trades them with the live map and, called
 // again, trades them back, so line-of-sight tests can run against a held state.

@@ -14,8 +14,9 @@ fog-light grid when the map moves, INV-14) is entirely part 2's and appears nowh
 **Parent:** DOOM-0011 remains the umbrella spec — the goal, the scope, the shared
 invariants and the whole-feature performance gate stay there. This part owns **density,
 colour, and the two fields it reads — the seep field and the noise volume (§5)**. Sibling parts, named
-by the parent's section numbers: **DOOM-0011 §4.4** (light sources + the bakes) and
-**DOOM-0011 §4.6/§4.6a** (resolve + composite); neither has an id yet. §2's table is the
+by the parent's section numbers: **DOOM-0011 §4.4** (light sources + the bakes), now
+[DOOM-0316](DOOM-0316-fog-light-sources.md), and **DOOM-0011 §4.6/§4.6a** (resolve +
+composite), which has no id yet. §2's table is the
 single statement of who owns which invariant — this line does not restate it.
 
 **Beware two numbering spaces — the overlap is total, not partial.** A bare `§4.N` in this
@@ -45,6 +46,7 @@ L4 from.**
 
 | Loop | Tally | Outcome |
 |---|---|---|
+| **impl-6** (2026-12-30) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0316 B4: the slime profile and its primary-hit key are gone; the profile sum is the hell haze plus the liquid mist, read at the sample. |
 | **impl-5** (2026-12-29) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0509: `mediumTint` is the level's sky tint, not `kHellTint`, which is gone; Q20 closed. |
 | **impl-4** (2026-12-25) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0321: the sky closed form takes `mediumTint` through `fogMediumTint()`, which closes Q32. |
 | **impl-3** (2026-12-21) | — | **Not a review — no reviewer was dispatched.** Amendment from DOOM-0773 to the as-built L4: the goo profile keys on `FogHit.ctrlFlags`, not `matFlags`; goo no longer tints (DOOM-0330), so `mediumTint` is `kHellTint` or 1 where it was `kGooTint · kHellTint` for goo on hell; §5 brought to `pt_common.glsl`. |
@@ -98,7 +100,7 @@ Two things follow, and they are the reason this part was split out first:
    replaces all three.
 2. **L4's term has a forced position.** The area profiles attach **outside** the
    `skyExposure` gate and **inside** `wisp` and the strength dial. That is not a
-   preference — §4.4 shows the alternative drives a **sealed** goo room to as little as
+   preference — §4.4 shows the alternative drives a **sealed** slime room to as little as
    5 % density (`kIndoorFogScale`; a room near an opening grades higher) and so cancels
    the feature exactly where it is wanted.
 
@@ -115,7 +117,7 @@ later. All three σ statements were that shape.
 | Part | Owns | Invariants |
 |---|---|---|
 | **DOOM-0310** (this) | density; the aerial + floor layers; open-sky exposure; the seep field; the wisps; the fog's colour and in-scatter brightness | INV-9, INV-11, INV-12 |
-| part 2 (DOOM-0011 §4.4) | light sources, shafts, the sun-clearance bake, the fog-light bake | INV-2, INV-3, INV-13, INV-14 |
+| part 2, [DOOM-0316](DOOM-0316-fog-light-sources.md) (was DOOM-0011 §4.4) | light sources, shafts, the sun-clearance bake, the fog-light bake, the mist over liquids | INV-2, INV-3, INV-13, INV-14 |
 | part 3 (DOOM-0011 §4.6/§4.6a) | half-res, denoise, composite, the sky backdrop's closed form | INV-4, INV-10 |
 | **DOOM-0011** (umbrella) | goal, scope, tiers, the whole-feature perf gate, the profile *selection* of §4.5 | INV-1, INV-5, INV-6, INV-7, INV-8 |
 
@@ -187,14 +189,12 @@ floor pixels referenced the courtyard so their cloud sat low and the eye looked 
 top of it. The user named it exactly: *"we are not actually rendering a cloud, we are
 simulating the look of a cloud but only on some surfaces, not all."*
 
-**The rule has exactly two declared relaxations, and a third would be a defect.** They are
+**The rule has exactly one declared relaxation, and a second would be a defect.** It is
 declared because the difference between a relaxation and the pass-3 bug is whether it is
-written down and bounded, not whether it touches the view:
-
-| term | depends on | why it is allowed |
-|---|---|---|
-| `σ_floor`'s range factor | `t`, the ray's own parameter | bounded contribution is the whole point of the layer (§4.3) — and its *height* factor still depends on `p` alone |
-| the L4 **goo** profile addend | `marchFog`'s `ctrlFlags`, from the primary hit | every pixel of a profiled room keys the same way, so the error shows only at a doorway edge (§4.1). Hell is a per-level constant and needs no relaxation |
+written down and bounded, not whether it touches the view: `σ_floor`'s range factor depends
+on `t`, the ray's own parameter. A bounded contribution is the whole point of that layer
+(§4.3), and its *height* factor still depends on `p` alone. Hell is a per-level constant and
+the liquid mist is read at `p`, so neither needs one.
 
 **`σ_aerial` has none and must keep none** — that is the pass-3 fix itself. Anything that
 makes the *aerial* layer's `baseZ` or `poolH` depend on the hit reintroduces two clouds at
@@ -210,7 +210,7 @@ part may restate the formula, in whole or in part — §11 records that nothing 
 
 ```
 σ(p, t, τ) = ( ( σ_aerial(p) + σ_floor(p,t) ) · skyExposure(p)     // sky-sourced, §4.2/§4.3/§4.4
-             + Σ_profiles areaDensity(profile) · areaMult(profile) ) // room-sourced, L4
+             + σ_hell + σ_mist(p) )                                  // room-sourced, ungated
              · wisp(p, τ)                                           // §4.6
              · fogStrengthScale(rb_fog)                              // the `;` dial
 ```
@@ -224,12 +224,11 @@ call passes a different value to each:**
 | `t` | **distance along the view ray** — a property of the *view*, not the world | the march's loop variable |
 | `τ` | **elapsed seconds** — the drift clock | `misc6.x`, via `rippleTime()` |
 | `rb_fog` | the `;` strength level, 1–3 (0 gates the march out entirely) | `misc6.z` |
-| *the primary hit* | whether the **goo** profile applies — **the second of §3's two declared relaxations** | `marchFog`'s `ctrlFlags` |
+| *the liquid-air field* | the mist over slime, lava and water at `p` | DOOM-0316 §4.5's `uLiquidAir` |
 | *the level's hell flag* | the hell profile's density — **not hit-keyed**, a frame constant | `misc6.w` |
 
-So σ is fully written `σ(p, t, τ, rb_fog, hit)`. It is spelled `σ(p, t, τ)` above because
-the last two are frame- or pixel-constants rather than per-sample quantities — but an L4
-implementer needs all five, and the hit dependency is the one that carries a rule with it.
+So σ is fully written `σ(p, t, τ, rb_fog)`. It is spelled `σ(p, t, τ)` above because the
+last is a frame constant.
 
 `σ_floor` takes `t`; the wisps drift on `τ`. The march calls
 `wispOffsets(rippleTime(), wispO1, wispO2)` once per ray and `wisp(p, wispO1, wispO2)` per
@@ -243,36 +242,16 @@ got wrong:
    **both** sit inside the `skyExposure` gate.
 2. **`skyExposure` gates the sky-sourced terms ONLY — never the area profiles.** §4.4
    derives why, and it is the load-bearing rule of the whole section.
-3. **The profile term is a sum over profiles**, each with its own `areaDensity`, because
-   goo takes the compile-time `const` **`kAreaDensity`** while hell takes
-   the per-level runtime value on **`misc6.w`**, and a goo room *on* a hell level must get
-   both. `areaMult` is the per-profile weight and `mediumTint` the medium's scattering
-   colour; **profile *selection* — which room is goo, which level is hell, and the
-   values of `areaMult` and `mediumTint` — is DOOM-0011 §4.5's, not this part's.** This part owns
-   only where the resulting density attaches.
-4. **`wisp` and the dial multiply the whole medium**, so goo and hell billow too and the
+3. **The profile term is a sum over profiles**: hell's per-level density on **`misc6.w`**,
+   and the liquid mist's density at `p` (DOOM-0316 §4.6). A slime room *on* a hell level gets
+   both. **Which level is hell is DOOM-0011 §4.5's, and which air has mist is DOOM-0316's.**
+   This part owns only where the resulting density attaches.
+4. **`wisp` and the dial multiply the whole medium**, so the mist and hell billow too and the
    dial thins everything uniformly.
 
-**The profile term is the one addend that is NOT a pure function of `p`, and L4 must not
-be left to infer that.** DOOM-0011 §4.5 keys the goo profile on the **primary hit** — "the
-room reads goo-foggy when you are looking at or across the goo", blind to goo behind you
-or around a corner, an accepted v1 approximation (Q3). So **the goo profile's** `areaMult`
-is evaluated **once per pixel from `marchFog`'s `ctrlFlags`**, not per march sample. That is the hit's
-`MatCtrl` flags word, which holds `LIQUID_NUKAGE`; the per-vertex `matFlags` do not.
-**Hell is not hit-keyed at all** — it is a per-*level* flag whose density rides `misc6.w`,
-so it is a frame constant and raises none of this. §3's rule — density at a point
-must not depend on what the ray hits — is therefore **relaxed for this addend, in the same
-declared way §4.3 relaxes it for the floor layer's `t`**, and INV-9 records the carve-out.
-
-**Why the relaxation is tolerable here and was a defect in §3.** The pass-3 defect put
-*two different densities in one view* for the same air, because `baseZ` came from each
-pixel's own hit. Primary-hit keying does the same thing in principle — and the reason it
-is accepted rather than forbidden is that the error is **invisible in the case that
-matters**: a goo room's walls, floor and the goo itself all sit inside the profiled room,
-so every pixel of that view keys the same way. The visible failure is a doorway edge where
-half the screen keys goo and half does not, which is the artefact Q3's per-sector fog
-buffer would remove. **Judge it on hardware at L4; do not silently upgrade it to
-per-sample, which costs a material lookup per march step.**
+**No part of σ reads the surface behind the air.** The slime profile once did: it keyed on the
+primary hit, so a pool's mist vanished for every ray that ended on a wall. DOOM-0316 INV-6
+keeps that from coming back.
 
 **With no profile applying the profile sum is empty, and the expression above is then
 algebraically equal to the profile-free line** — not an approximation of it, though not
@@ -292,20 +271,20 @@ the form above puts `fogStrengthScale` last so the gate and the profile sum read
 Those are the same value and a *different* association, and float re-association is not
 bit-exact. **So L4 gets one instruction and it is not "preserve the order":**
 
-where **`areaSigma` = `Σ_profiles areaDensity(profile) · areaMult(profile)`** — the profile
-sum **alone**: ungated by `skyExposure`, unwisped, and with `strength` applied to it below
-like everything else. It is `0.0` whenever no profile applies.
+The profile sum is ungated by `skyExposure`, and `strength` and `wisp` apply to it like
+everything else. `haze` is `misc6.w`; `mistSigma` is DOOM-0316 §4.6's, with the dial already in it, and 0 away from liquid.
 
 ```glsl
 // Add the profile sum INSIDE the existing chain, distributing `strength` onto it.
-float sigma = ( (fogDensity(p, baseZ, poolH) + floorFogDensity(p, baseZ, t))
-                  * strength * skyExposure
-                + areaSigma * strength )
-              * wisp(p, wispO1, wispO2);
+float drySigma = (fogDensity(p, baseZ, poolH) + floorFogDensity(p, baseZ, t))
+                   * strength * skyExposure
+                 + haze * strength;
+float sigma    = drySigma + mistSigma;
+sigma *= wisp(p, wispO1, wispO2);
 ```
 
-That keeps every existing operation in its shipped order and *adds* one term, so when
-`areaSigma` is `0.0` the result is **bit-identical** — `x + 0.0 == x` exactly for every
+That keeps every existing operation in its shipped order and *adds* one term, so where
+`haze` and `mistSigma` are `0.0` the result is **bit-identical** — `x + 0.0 == x` exactly for every
 finite non-negative `x`, which σ always is. §7's acceptance row is written against that, and it is the only reason the row
 can pass. An implementer who instead transcribes the algebraic form literally gets a
 correct-looking frame that differs in the low bits, and then hunts a bug that is not there.
@@ -490,7 +469,7 @@ different gates: outdoor haze comes **from the sky** and must vanish under a roo
 outgassing and hell's haze are properties of **the room** and must not.
 
 **What the split does not rescue: the plain roofed room.** A dark, dry, non-hell interior
-is the *clear* profile and contributes no `areaMult`, so its air is only the seeped
+is the *clear* profile and has neither haze nor mist, so its air is only the seeped
 sky-sourced term. Torch shafts need *something* in that air to light, so
 **`kIndoorFogScale` must stay > 0** — Q12's `= 0` option is **struck**. It ships at
 **`0.05`**.
@@ -883,13 +862,13 @@ tints the same as a sunlit one, which is what a coloured medium does.
 Consequently: maps under
 a grey sky read SH2 near-white (the default and the majority of
 play); levels under a red or orange sky take that colour for the same wisps (`mediumTint`,
-DOOM-0011 §4.5); goo rooms add
-density but no tint, since a tint keyed on the primary hit turned a pool's whole march
-green; and emitter-lit fog is already coloured by construction, giving a warm core
+DOOM-0011 §4.5); the mist over
+slime and lava adds the liquid's own colour by its share of the air (DOOM-0316 §4.7); and emitter-lit fog is already coloured by construction, giving a warm core
 against a near-white surround — exactly the SH2 street-lamp look.
 
-**A goo room ON a hell level takes both profiles.** The **densities add** (that is why
-§4.1's profile term is a *sum*), and `mediumTint` stays the level's sky tint, since goo adds none.
+**A slime room ON a hell level takes both profiles.** The **densities add** (that is why
+§4.1's profile term is a *sum*), and `mediumTint` stays the level's sky tint, which the
+mist's own colour then multiplies.
 
 **The sky backdrop takes the tint too.** Sky pixels never march, so without it a hell level
 puts red fog on every wall and grey fog on the sky above. `fogMediumTint()`
@@ -943,8 +922,6 @@ wisps present (Q17).
 | `kWispVel1` / `kWispVel2` | `15·(8,3,1)` / `−kWispVel1` | ‖v‖ ≈ 129 u/s; zero net wind |
 | `kWispOffset2` | (17.3, 5.1, 23.7) | decorrelates the octaves at the origin |
 | `kWispSquashZ` / `kWispTexels` | 2.5 / 64.0 | wide-and-shallow banks; volume edge |
-| `kGooTint` | (0.35,0.85,0.30) | declared and unread (§4.6) |
-| `kAreaDensity` | 0.0020 (first guess) | goo's profile density. Hell's equivalent is runtime, on `misc6.w`. The `areaMult` and `mediumTint` values are DOOM-0011 §4.5's |
 | `RB_SEEP_CELL0` / `RB_SEEP_MAXDIM` | 64.0f / 256 | `r_mesh.c`; the cell **doubles** until it fits |
 | `RB_SEEP_FALLOFF` / `RB_SEEP_DMAX` | 384.0f / `8×` that | `r_mesh.h`; mirrors of the GLSL pair |
 
@@ -952,7 +929,7 @@ wisps present (Q17).
 **omission** more often than by a bad entry:*
 
 ```
-rg -no '^\s*(const\s+\S+|#define)\s+(kFog\w*|kWisp\w*|kSeep\w*|kFloorFog\w*|kIndoorFog\w*|kIndoorSky\w*|kSky\w*|kTorch\w*|kEyeAbove\w*|kGooTint|kAreaDensity|dMax|RB_SEEP\w*)' linuxdoom-1.10/ \
+rg -no '^\s*(const\s+\S+|#define)\s+(kFog\w*|kWisp\w*|kSeep\w*|kFloorFog\w*|kIndoorFog\w*|kIndoorSky\w*|kSky\w*|kTorch\w*|kEyeAbove\w*|dMax|RB_SEEP\w*)' linuxdoom-1.10/ \
   | sed 's/.*[[:space:]]//' | sort -u
 ```
 
@@ -996,16 +973,15 @@ denominator their measurement used, labelled; they are not comparable with each 
 are kept for what they say about *levers*, not about budget headroom.
 
 **L4's budget, since it is the one unbuilt term this part governs.** The profile addend is a
-per-sample multiply-add over a value that is *constant for the frame* (hell) or *constant
-for the pixel* (goo, primary-hit-keyed — §4.1), so it needs **no new texture tap, no ray and
-no per-sample material lookup**, and it should be at or near free. **Budget: ≤ 0.1 ms added to the fog's
+per-sample multiply-add over a value that is *constant for the frame* (hell), so it needs
+**no new texture tap, no ray and no per-sample material lookup** (the liquid mist has a tap,
+and its own budget in DOOM-0316 §6), and it should be at or near free. **Budget: ≤ 0.1 ms added to the fog's
 0.83 ms of the megakernel, at High on E1M1 — or, if the profiler's own repeat-run spread on
 the megakernel timer is coarser than that, within that spread.** Take the spread first, from
 two runs of the same build: a 0.1 ms figure is 0.67 % of a 14.96 ms kernel, and this feature
 has already had one change (`kFogSteps` 24 → 40) whose apparent effect sat *under* the
 engine's own noise. A budget finer than the instrument is not a gate.** A measurement materially above
-that means the addend was implemented per-sample rather than per-pixel — the mistake §4.1
-warns against.
+that means the addend was implemented per-sample rather than per-frame.
 
 **Measure it with the GPU per-pass profiler, fog-on vs fog-off at a fixed camera.** Neither
 `RADV_DEBUG=shaderstats` nor `-rtverify` yields milliseconds: the first reports registers and
@@ -1059,27 +1035,24 @@ owes its look judgement (Q7/Q20), as does DOOM-0300's drift speed (Q31).
 | **DOOM-0281** re-flood on a real opening flip | ✅ shipped (`e868b29` + re-tune `8b41786`) |
 | **DOOM-0292** `kIndoorSkyLight` | ✅ shipped |
 | **DOOM-0300** 15× drift speed + per-level heading | ✅ shipped — **the speed owes a user look judgement** (§10) |
-| **L4** area profiles — goo / hell | ✅ built 2026-08-03 to §4.1's placement, §4.4's gate and §4.6's tint site — **look sign-off owed** (Q7/Q20). Every acceptance row below measured; the wash-out risk did not materialise at `kAreaDensity` 0.0020 |
+| **L4** area profiles — goo / hell | ✅ built 2026-08-03 to §4.1's placement, §4.4's gate and §4.6's tint site — **look sign-off owed** (Q7/Q20). Every acceptance row below measured; the slime half is now DOOM-0316's liquid mist |
 
 **L4's acceptance rows**, since this part owns the density term it adds:
 
-- a goo room shows thicker fog **under a roof** — fails by construction if `skyExposure` ever
-  multiplies `areaMult`;
-- **an OPEN-SKY goo pool reads as thicker fog, not saturated to flat white.** This is the case every
+- a slime room shows thicker fog **under a roof** — fails by construction if `skyExposure` ever
+  multiplies the profile sum;
+- **an OPEN-SKY slime pool reads as thicker fog, not saturated to flat white.** This is the case every
   other row misses, and it is the risk the ungated profile term creates: outdoors the
   sky-sourced term is already at full density and the profile addend stacks straight on top
   of it, where §4.2 records that a ~2× density raise alone washed the view out. **σ is not
-  clamped anywhere** — nothing in the shipped march bounds it — so the outdoor goo case rests
-  entirely on `kAreaDensity` being small (0.0020 against the aerial layer's 0.0033). E1M1's
-  courtyard nukage is the fixture. If it washes out, the lever is `kAreaDensity`, **not** a
-  clamp on σ, which would silently cap hell-on-goo rooms too;
+  clamped anywhere** — nothing in the shipped march bounds it — so the outdoor case rests
+  on `liquid_fog.h`'s densities and on the mist's low e-fold height. E1M1's courtyard nukage
+  is the fixture. If it washes out, the lever is the density, **not** a clamp on σ, which
+  would silently cap slime rooms on hell levels too;
 - **E3M1 shows haze** with no open sky anywhere in the level;
-- a torch shaft inside a goo room reads **warm** (the torch term is untinted, §4.6);
-- **byte-identity, stated so it can actually pass:** on a level with **no goo profile in
-  view** *and* `misc6.w = 0`, the frame is byte-identical to today. **Not "`misc6.w = 0`"
-  alone** — goo's density is the compile-time `kAreaDensity`, not that lane, so a nukage
-  room gains its addend regardless of what `misc6.w` holds. A check written the shorter way
-  fails on the correct build. **A third condition comes with the colour half:** the
+- a torch shaft inside a slime room reads **warm** (the torch term is untinted, §4.6);
+- **byte-identity, stated so it can actually pass:** on a level with **no liquid** *and*
+  `misc6.w = 0`, the frame is byte-identical to the profile-free one. **A third condition comes with the colour half:** the
   level's sky must be grey, since any other sky tints the fog (DOOM-0011 §4.5);
 - **≤ 0.1 ms** added to the fog's 0.83 ms (§6).
 
@@ -1090,12 +1063,12 @@ owes its look judgement (Q7/Q20), as does DOOM-0300's drift speed (Q31).
 - **INV-9** — **density composition + the open-sky standard.** Fog density is exactly
   §4.1's σ and nothing else. `skyExposure = 1` under open sky and grades from `kSeepMax` to
   `kIndoorFogScale` under a roof; **it gates the sky-sourced addends ONLY, never
-  `areaMult`.** The aerial and floor layers are **separate addends on the gated side**:
-  fold the floor term into `areaMult` and it stops clearing under a roof; fold it into the
+  the profile sum.** The aerial and floor layers are **separate addends on the gated side**:
+  fold the floor term into the profile sum and it stops clearing under a roof; fold it into the
   aerial term and it inherits `kFogPoolHeight`, the one thing it must not share. Exposure
   is measured **per march sample** from the seep field — the `.g` mask picks the branch and
   `.r` grades the roofed one — never traced, and never as an epsilon on `d`.
-  *What breaks it:* the profile sum moved **inside** the `skyExposure` gate — a sealed goo
+  *What breaks it:* the profile sum moved **inside** the `skyExposure` gate — a sealed slime
   room is then driven to `kIndoorFogScale` (5 %) and L4's "E3M1 shows haze" falsifier fails
   by construction; a factor that multiplies only **part** of the sum rather than the whole
   of it; a sky-sourced addend placed outside the gate; the two sky-sourced layers merged
@@ -1106,9 +1079,9 @@ owes its look judgement (Q7/Q20), as does DOOM-0300's drift speed (Q31).
   and the sum**, not order. §7's byte-identity acceptance row asks for something stricter and
   separate: that the shipped **association** survive L4's edit. Satisfy it by adding the
   profile sum exactly as §4.1's code block shows, rather than by re-deriving the line.*
-  *Test:* `rg -n 'float sigma =' -A3 linuxdoom-1.10/shaders/pathtrace.comp` must show the
-  two addends, the gate, the dial and `wisp` — and, once L4 lands, the profile sum outside
-  the gate. Plus L4's "E3M1 shows haze" row.
+  *Test:* `rg -n 'float drySigma' -A3 linuxdoom-1.10/shaders/pathtrace.comp` must show the
+  two addends, the gate, the dial and `wisp`, with the hell haze and the mist outside the
+  gate; `tests/shader_guards_test.cpp` checks the last part. Plus L4's "E3M1 shows haze" row.
 
 - **INV-10** — *moved to part 3 (DOOM-0011 §4.6a, the sky backdrop's closed form).* Not
   withdrawn and not renumbered; it is listed here only so the gap between INV-9 and INV-11
@@ -1193,8 +1166,8 @@ owes its look judgement (Q7/Q20), as does DOOM-0300's drift speed (Q31).
 
 | id | Question | State |
 |---|---|---|
-| **Q3** | **Two halves, both this part's.** (a) The indoor floor reference is one value per pixel (the camera's floor), not per pocket. (b) The profile density is **primary-hit-keyed** rather than read from a per-sector fog volume — so goo behind you or around a corner does not fog the air (§4.1) | both accepted as v1 approximations; the per-sector fog buffer is the deferred honest alternative |
-| **Q7** | L4's goo/hell **densities** and the hell-detection thresholds — all first guesses | **open — L4's other tuning task**, with Q20. *(Distinct from DOOM-0183's own Q7; Q-ids are not unique across specs)* |
+| **Q3** | **Two halves, both this part's.** (a) The indoor floor reference is one value per pixel (the camera's floor), not per pocket. (b) The slime density was **primary-hit-keyed**, so slime behind you or around a corner did not fog the air | (a) accepted as a v1 approximation; (b) **closed** by DOOM-0316 §4.5's liquid-air field |
+| **Q7** | L4's hell **density** and the hell-detection thresholds — all first guesses | **open — L4's other tuning task**, with Q20. *(Distinct from DOOM-0183's own Q7; Q-ids are not unique across specs)* |
 | **Q9** | `kFogColor` is defined in **linear**, but the sky branch writes a display-encoded colour — does the same numeric triple transfer? | **CLOSED by the shipped code, 2026-08-03 — yes, because the sky is decoded first.** `svgf_composite.comp` folds the sky branch as `toneEncode(srgbToLinear(sky) · fog.a + fog.rgb)`: decode, fold in linear exactly as the surface path does, re-encode. So one `kFogColor` triple is correct on both branches and the parent's INV-4 ("the same colour space") is right rather than doubtful. **Q24b is the record of what went wrong before that fix** — folding directly showed the same fog ~2.5× darker on sky than on a wall, inverting aerial perspective at the very seam the fold exists to match |
 | **Q12** | `kIndoorFogScale`'s value | **closed** — `= 0` struck; ships 0.05 |
 | **Q16** | Is `kSeepMax` too low against the shipped indoor pool? | **closed** by DOOM-0281 — 0.5 → 0.9, falloff 192 → 384 |

@@ -6,6 +6,18 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Mist hangs over slime, lava and water with ray tracing on** (DOOM-0316)
+  Slime and lava have a mist tinted their own colour, and water has plain mist. It lies low on the
+  pool, thins out past its edge, and shows from wherever you stand. The fog setting makes it thicker
+  or thinner, and Off removes it.
+
+### Changed
+
+- **Fog costs less with ray tracing on** (DOOM-0316)
+  The game draws the same fog with less work, so frames with fog take a little less time.
+
 ## [0.9.0] - 2026-12-31
 
 ### Added

@@ -52,12 +52,17 @@ int main()
           "a zero-length opening is one point");
 
     // 4.
-    // Inside seep_rasterise, RB_BuildSeepField's per-cell step, comments blanked.
+    // Inside seep_rasterise, RB_BuildSeepField's per-cell step, comments blanked, and the
+    // step it shares with the liquid mist.
     const std::string src = scrape_strip_code(scrape_read(std::string(DOOM_TESTS_ROOT) + "/r_mesh.c"));
     std::string body, build;
     check(scrape_body_of(src, "seep_rasterise", &body), "r_mesh.c defines seep_rasterise");
-    check(scrape_count(body, std::regex("\\bRB_SeepPointSegDist\\s*\\(\\s*cx\\s*,\\s*cy\\s*,")) >= 1,
-          "seep_rasterise measures each cell through RB_SeepPointSegDist");
+    check(scrape_count(body, std::regex("\\bRB_SeepCellDist\\s*\\(")) >= 1,
+          "seep_rasterise measures each cell through RB_SeepCellDist");
+    const std::string flood = scrape_strip_code(scrape_read(std::string(DOOM_TESTS_ROOT) + "/seep_flood.h"));
+    check(scrape_body_of(flood, "RB_SeepCellDist", &body)
+              && scrape_count(body, std::regex("\\bRB_SeepPointSegDist\\s*\\(\\s*x\\s*,\\s*y\\s*,")) >= 1,
+          "RB_SeepCellDist measures through RB_SeepPointSegDist");
     check(scrape_body_of(src, "RB_BuildSeepField", &build)
               && scrape_count(build, std::regex("\\bseep_rasterise\\s*\\(")) >= 1,
           "RB_BuildSeepField rasterises through seep_rasterise");

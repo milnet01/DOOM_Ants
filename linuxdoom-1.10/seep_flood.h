@@ -1,5 +1,6 @@
 // seep_flood.h — the search behind the fog's seep field: how far each opening is from
-// outdoor air. Apart from RB_BuildSeepField() so a test can run it without the engine.
+// outdoor air. liquid_fog.h runs the same search from a pool's edge. Apart from
+// RB_BuildSeepField() so a test can run it without the engine.
 //
 // The distance between two openings is measured between their middles, so a long opening is
 // cut into pieces first (DOOM-0555). Whole, a wide roof edge put the room beyond it up to
@@ -11,6 +12,7 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include "seep_dist.h"
 #include "seep_index.h"
 
 // The longest piece, in world units: the seep grid's own first cell size.
@@ -85,7 +87,7 @@ static inline rb_heapent_t RB_HeapPop(rb_heapent_t* h, int* n)
 }
 
 // Dijkstra from every opening whose d is 0 at once, leaving each opening's d at its
-// distance from open sky, or at dmax, which the caller sets, where no route is shorter.
+// distance from the nearest of those, or at dmax, which the caller sets, where no route is shorter.
 // first and list are RB_SeepIndexSectors' groups.
 // Weights are portal-to-portal distances (non-negative) and the graph is finite,
 // so this terminates. An empty seed set -- a level with no open sky at all --
@@ -150,6 +152,28 @@ static inline int RB_SeepFlood(rb_portal_t* portals, int np, const int* first, c
     }
     free(heap);
     return 1;
+}
+
+// After the search: how far a point in sector `sec` is from where it started, through the
+// nearest of that sector's openings, or dmax where no route is shorter.
+static inline float RB_SeepCellDist(const rb_portal_t* portals, const int* first, const int* list,
+                                    int sec, float x, float y, float dmax)
+{
+    float best = dmax;
+    int   k;
+    for (k = first[sec]; k < first[sec + 1]; k++)
+    {
+        const rb_portal_t* pt = &portals[list[k]];
+        float nd;
+        // The distance added is never negative, so an opening already as far as the best
+        // cannot beat it: most of a sealed map's openings.
+        if (pt->d >= best)
+            continue;
+        nd = pt->d + RB_SeepPointSegDist(x, y, pt->x1, pt->y1, pt->x2, pt->y2);
+        if (nd < best)
+            best = nd;
+    }
+    return best;
 }
 
 #endif
