@@ -104,8 +104,8 @@ work that is not released yet; the Unreleased section of
 packages for **SDL2**, **SDL2_mixer** and the **Vulkan** loader + headers,
 plus **`glslc`** and **`xxd`** — the build compiles the shaders and embeds
 them, so it needs both. [`packaging/ci-deps.txt`](packaging/ci-deps.txt) is the
-authoritative list and names the Debian/Ubuntu package for each. The project's
-own checks build on Ubuntu 24.04, so its GCC 13 is new enough.
+authoritative list and names the Debian/Ubuntu package for each. The
+Linux release is built on Ubuntu 22.04, so its GCC 11 is new enough.
 
 The [`mold`](https://github.com/rui314/mold) linker is optional — the build
 uses it automatically when it's installed and falls back to the default

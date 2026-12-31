@@ -16,7 +16,7 @@
 #   container (default when podman/docker is present) -- runs the gate INSIDE the same
 #     Ubuntu image GitHub uses, with the exact apt install + make steps from build.yml.
 #     This is a faithful mirror: it uses CI's compiler and library versions, not this
-#     machine's (e.g. local gcc 15 vs CI's gcc 13 diverge), so it catches toolchain-
+#     machine's (the two gcc versions often differ), so it catches toolchain-
 #     specific breakage a native build would miss. This is the "matches GitHub exactly"
 #     path. The two jobs run at the same time, each in its own container, as on GitHub.
 #   native (--native, or auto-fallback when no container runtime) -- builds with THIS
