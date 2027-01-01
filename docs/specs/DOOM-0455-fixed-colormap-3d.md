@@ -63,10 +63,10 @@ neither powerup, every 3D frame is unchanged.
    | View | Owner of the world's final colour | Owner of the weapon's |
    |---|---|---|
    | Rasterised (Solid or Ultra) | `composite.frag` | `composite.frag` (the weapon is drawn into the scene targets by `mesh.frag`) |
-   | Ray-traced, bloom off | `svgf_composite.comp` | `mesh.frag` built `-DSINGLE_TARGET`, in `RecordRtOverlay`, after the blit |
+   | Ray-traced, bloom off | `svgf_composite.comp` | `mesh.frag` built `-DSINGLE_TARGET`, in `RecordRtOverlay`, after the traced world |
    | Ray-traced, bloom on | `rt_tonemap.comp` | the same overlay draw |
 
-   The ray-traced weapon is drawn after `vkCmdBlitImage`, so nothing that runs
+   The ray-traced weapon is drawn after the traced world, so nothing that runs
    on the traced image can reach it.
 
 **Files this touches:** `fixed_colormap.h` (new), `r_mesh.h`, `r_backend.c`,
@@ -372,7 +372,7 @@ Each step ends with `make` and `make test` green.
   window, type `idbeholdv` and press F12. The world and weapon are a grey
   negative. The sky matches a shot taken without the powerup.
   *Breaks when:* a site inverts before its sky test, or the traced weapon is
-  left out because it is drawn after the blit.
+  left out because it is drawn after the traced world.
 
 - **INV-5** — `fixedInvert` is applied after the bloom add and after the tone
   operator.

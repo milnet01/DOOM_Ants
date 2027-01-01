@@ -5,10 +5,10 @@
 
 #include <math.h>
 
-#define RB_SHARPNESS_MIN	0	// Off: the pass does not run
+#define RB_SHARPNESS_MIN	0	// Off: no sharpening
 #define RB_SHARPNESS_MAX	5
 
-// rcas.comp's lobe scale, exp2(-stops). Step 1 is 2 stops and step 5 is 0.4 stops, the
+// The lobe scale of formulas/rcas.glsl, exp2(-stops). Step 1 is 2 stops and step 5 is 0.4 stops, the
 // two ends measured at DOOM-0599 (shimmer grew about as much as sharpness at each).
 static inline float RB_SharpnessScale (int slider)
 {

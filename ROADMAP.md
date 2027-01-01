@@ -24232,6 +24232,27 @@ against.
   (DOOM-0188, 0189, 0191, 0805) still decide it.
   Check any change to gpos on a moving Spectre: E3M6, -warpto 1850 224 0.
   Kit: Scratchpad/DOOM_Ants/d0279c/ (ab.sh, dump.sh, sp3.sh, pics.sh, look.sh).
+  2027-01-01, the leads left on 2026-12-31. RX 6600, 4270x2000 window at
+  render scale 50, per-frame medians, two runs each, against bbc8fbc.
+
+  Kept: the final picture is drawn straight to the screen's image by
+  sharpen.frag, in RecordRtOverlay's pass, instead of being written to an
+  image and blitted. TAAU 1.52 -> 0.99 ms, the "blit" bucket (which now
+  holds the sharpening) 0.41 -> 0.58 in E1M1 and 0.43 -> 0.60 in E4M2;
+  whole frame 20.7 -> 20.4 and 23.0 -> 22.7. The blit stays for frames
+  with the Debug Views label, -shotverify, or no TAAU. So the "taau" and
+  "blit" buckets do not compare with older builds.
+
+  Dropped: gnorm at 4 bytes instead of 8. Packed by hand, the temporal
+  pass gained 0.12 ms and the a-trous passes lost 0.30; unpacked only
+  where neighbours differ, they lost 0.45 to 0.56. As rgba8_snorm,
+  unpacked by the card, the denoiser gained 0.12 (E1M1) and 0.06 (E4M2),
+  but the whole frame lost about 0.2 ms in E4M2, and directions and bump
+  tilt get coarser.
+
+  Not measured: hspec and the first a-trous image hold the same colour.
+  On paper the variance beside it cannot be rebuilt without reading hmom,
+  so sharing it means splitting an image to save about 4 bytes a pixel.
   **Layman:** The ray-traced mode runs at about 30 frames a second on this card; this is the long-term push to double that, and to stop each new effect quietly eating the difference.
   Kind: perf.
   Lanes: renderer, shaders.

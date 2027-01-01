@@ -280,6 +280,27 @@ int main()
               "gpos is rg32ui in every pass");
     }
 
+    // DOOM-0279: a traced frame drawn straight to the swapchain. Each slip below shows only
+    // as a stale or missing world on some frames, or as a write before the image is acquired.
+    {
+        const std::string tr = body(vk, "RecordRtTrace"), ov = body(vk, "RecordRtOverlay");
+        check(has(tr, "g.rtDirect = taauActive && !rb_rtdebug_menu && !g.shotCapture;"),
+              "the label and -shotverify frames keep the picture in an image");
+        check(has(ov, "if (!g.rtDirect && !drawOverlay"),
+              "RecordRtOverlay does not return early while the world is still to be drawn");
+        const size_t world = ov.find("RecordSharpen();"), gun = ov.find("g.rtWeaponPipeline");
+        check(world != std::string::npos && gun != std::string::npos && world < gun,
+              "the world is drawn before the weapon");
+        check(has(body(vk, "RecordWipeCapture"), "if (traced && g.rtDirect)"),
+              "a melt redraws the old world the way it was drawn");
+        check(has(vk, "waitStage = rtActive && !g.rtDirect"),
+              "a direct frame waits for the swapchain image at its colour-attachment stage");
+        // The other half of the history is last frame's picture, which no still shows.
+        check(has(code("shaders/sharpen.frag"), "pc.cur == 0u ? texelFetch(hist[0], p, 0).rgb : texelFetch(hist[1], p, 0).rgb;")
+                  && has(body(vk, "RecordTaau"), "g.sharpenPush = { svgfParity,"),
+              "sharpen.frag draws the half of TAAU's history this frame wrote");
+    }
+
     // DOOM-0671: the label plate is as wide as the characters it can draw.
     check(has(body(lb, "main"), "labelW = int(n * cw)"), "label.comp sizes its plate by the clamped count");
 

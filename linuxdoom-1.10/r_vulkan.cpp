@@ -161,6 +161,7 @@ RB_SHADER(overlay_frag)
 RB_SHADER(tint_frag)
 RB_SHADER(wipe_frag)
 RB_SHADER(gamma_frag)
+RB_SHADER(sharpen_frag)
 RB_SHADER(gamma_inplace_comp)
 RB_SHADER(composite_vert)
 RB_SHADER(composite_frag)
@@ -641,7 +642,7 @@ struct VulkanState
     std::vector<VertexRun> levelCutouts;
     // DOOM-0170 L2a step 3: 8-bit twin of `pipeline` (same shaders/state) built against
     // renderPass, for the RT/Ultra weapon overlay which draws onto the 8-bit swapchain
-    // after the traced blit — the one place the world pipeline still meets an 8-bit target.
+    // after the traced world — the one place the world pipeline still meets an 8-bit target.
     VkPipeline       rtWeaponPipeline = VK_NULL_HANDLE;
     // Same layout/shaders as `pipeline`, but depth test + write disabled, so the
     // sky backdrop paints behind everything and the world overdraws it.
@@ -718,17 +719,27 @@ struct VulkanState
     int32_t          wipeY[kWipeMaxCols] = {};
     // How the last presented frame drew its world, so a capture can draw it again:
     // 0 = nothing that can be (no frame yet, or the swapchain was rebuilt since);
-    // 1 = raster, the composite with lastCoPush; 2 = traced, lastRtFinal plus the
-    // weapon in lastWeaponBuf drawn with lastWeaponPc.
+    // 1 = raster, the composite with lastCoPush; 2 = traced, lastRtFinal (or, where
+    // rtDirect is set, TAAU's history through sharpenPush) plus the weapon in
+    // lastWeaponBuf drawn with lastWeaponPc.
     int              lastWorld       = 0;
     float            lastCoPush[5]   = {};   // DOOM-0455: + fixedMode (INV-9)
     VkImage          lastRtFinal     = VK_NULL_HANDLE;
+    // DOOM-0279: the traced world drawn straight to the swapchain by sharpen.frag, in
+    // RecordRtOverlay's pass, instead of into an image and then blitted.
+    bool             rtDirect        = false;   // the last traced frame took that way
+    struct { uint32_t cur; float scale; } sharpenPush = {};   // its push block
+    VkDescriptorSetLayout sharpenDsLayout = VK_NULL_HANDLE;
+    VkDescriptorPool sharpenDsPool   = VK_NULL_HANDLE;
+    VkDescriptorSet  sharpenDs       = VK_NULL_HANDLE;
+    VkPipelineLayout sharpenPipeLayout = VK_NULL_HANDLE;
+    VkPipeline       sharpenPipeline = VK_NULL_HANDLE;
     VkBuffer         lastWeaponBuf   = VK_NULL_HANDLE;
     uint32_t         lastWeaponVerts = 0;
     float            lastWeaponPc[32] = {};  // the mesh block, full at 128 B (INV-9)
-    // DOOM-0094: LOAD-variant of renderPass (colour loadOp=LOAD to keep the path-
-    // traced blit, depth cleared). Used after RecordRtTrace to draw the weapon
-    // viewmodel + the 2D HUD/menu/FPS overlay over the traced view. Format-compatible
+    // DOOM-0094: LOAD-variant of renderPass (colour loadOp=LOAD to keep a blitted
+    // trace, depth cleared). Used after RecordRtTrace to draw the traced world where the
+    // frame is rtDirect, then the weapon viewmodel + the 2D HUD/menu/FPS overlay over it. Format-compatible
     // with renderPass, so it reuses g.framebuffers and the world/overlay pipelines.
     VkRenderPass     rtOverlayPass   = VK_NULL_HANDLE;
 
@@ -1576,7 +1587,7 @@ static constexpr int kAtrousIters = 4;   // a-trous passes a frame; hole steps 1
 
 // The temporal upscaler's push block, shared by taau.comp and rcas.comp.
 struct TaauPC {
-    uint32_t misc[4];    // x = cur parity, y = display W, z = display H, w = 1: RCAS writes the output
+    uint32_t misc[4];    // x = cur parity, y = display W, z = display H, w = 1: a sharpening pass writes the output
     uint32_t misc2[4];   // x = render W, y = render H, z,w reserved
     float    jitter[4];  // xy = render-pixel jitter, z = RCAS lobe scale
 };
@@ -4117,6 +4128,11 @@ void WriteTaauDescriptor()
     }
     vkUpdateDescriptorSets(g.device, 5, wr, 0, nullptr);
 
+    // sharpen.frag reads the same two histories as b4.
+    wr[4].dstSet     = g.sharpenDs;
+    wr[4].dstBinding = 0;
+    vkUpdateDescriptorSets(g.device, 1, &wr[4], 0, nullptr);
+
     // labelTaauDs: the svgfDs bindings with binding 7 (output) = the upscaled TAAU output.
     WriteSvgfSet(g.labelTaauDs, g.taView[TA_OUT]);
 }
@@ -5402,8 +5418,8 @@ void CreateRenderPass()
     // with the pipelines built for g.renderPass, must carry an IDENTICAL dep or
     // every BeginRenderPass/Draw trips VUID-VkRenderPassBeginInfo-renderPass-00904
     // / VUID-vkCmdDraw-renderPass-02684. It therefore carries the UNION of what they
-    // need: the TRANSFER src orders rtOverlay's incoming blit (RecordRtTrace
-    // writes the swapchain image by transfer before the colour LOAD), and the
+    // need: the TRANSFER src orders rtOverlay's incoming blit (unless the frame is rtDirect,
+    // RecordRtTrace writes the swapchain image by transfer before the colour LOAD), and the
     // COLOR_ATTACHMENT_READ dst covers that same loadOp=LOAD. Both are inert for
     // renderPass/scenePass, whose colour is CLEARed and never transfer-written
     // beforehand — a wider EXTERNAL dependency is strictly more synchronisation,
@@ -5542,7 +5558,8 @@ void CreateRenderPass()
     // DOOM-0094: a LOAD-variant for the path-traced present path. RecordRtTrace blits
     // the traced world to the swapchain and leaves it in PRESENT_SRC; this pass LOADs
     // that colour (loadOp=LOAD, initialLayout PRESENT_SRC) and draws the weapon + the
-    // 2D overlay on top, handing the image back in PRESENT_SRC. Depth is still cleared
+    // 2D overlay on top, handing the image back in PRESENT_SRC. On an rtDirect frame there
+    // is nothing to keep, and sharpen.frag draws the world first. Depth is still cleared
     // (the weapon is a screen-space psprite that always sits on top). Same attachment
     // formats, so it is render-pass-compatible with g.framebuffers and the pipelines.
     // DOOM-0115 family 2: only the loadOp/initialLayout may differ here — those two
@@ -6115,7 +6132,7 @@ static void BuildWorldPipelines(const VkGraphicsPipelineCreateInfo& pci,
 
     // DOOM-0170 L2a step 3: 8-bit twin of the world pipeline for the RT weapon overlay.
     // The scene pipelines above target the float g.scenePass, so they cannot draw onto the
-    // 8-bit swapchain; RecordRtOverlay draws the weapon over the traced blit and needs a
+    // 8-bit swapchain; RecordRtOverlay draws the weapon over the traced world and needs a
     // renderPass-compatible pipeline. Identical state (FILL, depth-on) — only the pass
     // differs.
     VkGraphicsPipelineCreateInfo rwPci = pci;
@@ -6471,6 +6488,41 @@ static void BuildGammaPipeline(const VkGraphicsPipelineCreateInfo& ovPci,
     vkDestroyShaderModule(g.device, gFrag, nullptr);
 }
 
+// DOOM-0279: sharpen.frag, the traced world drawn to the swapchain. Binding 0 is TAAU's two
+// histories, pointed in by WriteTaauDescriptor.
+static void BuildSharpenPipeline(const VkGraphicsPipelineCreateInfo& ovPci,
+                                 const VkPipelineShaderStageCreateInfo* ovStages)
+{
+    VkDescriptorSetLayoutBinding sb = {};
+    sb.binding         = 0;
+    sb.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sb.descriptorCount = 2;
+    sb.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+    CreatePassDescriptorSets(&sb, 1, "sharpen", &g.sharpenDsLayout, &g.sharpenDsPool, { &g.sharpenDs });
+
+    VkPushConstantRange spcr = {};
+    spcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    spcr.size       = sizeof g.sharpenPush;
+    VkPipelineLayoutCreateInfo splci = {};
+    splci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    splci.setLayoutCount         = 1;
+    splci.pSetLayouts            = &g.sharpenDsLayout;
+    splci.pushConstantRangeCount = 1;
+    splci.pPushConstantRanges    = &spcr;
+    Check(vkCreatePipelineLayout(g.device, &splci, nullptr, &g.sharpenPipeLayout),
+          "vkCreatePipelineLayout(sharpen)");
+
+    VkShaderModule sFrag = MakeShader(sharpen_frag_spv, sharpen_frag_spv_len);
+    VkPipelineShaderStageCreateInfo sStages[2] = { ovStages[0], ovStages[1] };
+    sStages[1].module = sFrag;
+    VkGraphicsPipelineCreateInfo spci = ovPci;
+    spci.pStages = sStages;
+    spci.layout  = g.sharpenPipeLayout;
+    Check(vkCreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &spci, nullptr,
+                                    &g.sharpenPipeline), "vkCreateGraphicsPipelines(sharpen)");
+    vkDestroyShaderModule(g.device, sFrag, nullptr);
+}
+
 // DOOM-0716: the in-place gamma pass. Push: the exponent.
 static void BuildGammaInPlacePipeline()
 {
@@ -6697,6 +6749,7 @@ void CreatePipeline()
 
     BuildGammaPipeline(ovPci, ovStages, cb, dynState);
     BuildGammaInPlacePipeline();
+    BuildSharpenPipeline(ovPci, ovStages);
     vkDestroyShaderModule(g.device, ovVert, nullptr);
     vkDestroyShaderModule(g.device, ovFrag, nullptr);
 
@@ -13171,8 +13224,8 @@ static void RecordTaau(uint32_t svgfParity, const TraceFrame& tf)
     const float    jitterX = tf.jitterX, jitterY = tf.jitterY;
 
     SvgfBarrier();                        // composite writes rtImage + MV -> TAAU reads
-    // TAAU output -> GENERAL for the compute write (it sat in TRANSFER_SRC
-    // after last frame's blit; every display pixel is overwritten here).
+    // TAAU output -> GENERAL for the compute write (it sat in TRANSFER_SRC after the last
+    // frame that blitted it). A direct frame writes nothing there, but the set still names it.
     ParkInGeneral(g.cmd, g.taImg[TA_OUT], VK_ACCESS_SHADER_WRITE_BIT,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
@@ -13183,14 +13236,24 @@ static void RecordTaau(uint32_t svgfParity, const TraceFrame& tf)
     // DOOM-0599: the Sharpness slider; Off skips the RCAS pass entirely.
     const float rcasScale = RB_SharpnessScale(rb_sharpness);
     const bool  rcas = rcasScale > 0.0f && g.rcasPipeline != VK_NULL_HANDLE;
-    tpc.misc[3]   = rcas ? 1u : 0u;              // TAAU leaves the output to RCAS
+    tpc.misc[3]   = (rcas || g.rtDirect) ? 1u : 0u;   // TAAU leaves the output to RCAS or sharpen.frag
     tpc.jitter[2] = rcasScale;                   // read by rcas.comp only
     vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.taauPipeline);
     vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                             g.taauPipeLayout, 0, 1, &g.taauDs, 0, nullptr);
     vkCmdPushConstants(g.cmd, g.taauPipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tpc), &tpc);
     vkCmdDispatch(g.cmd, (dispW + 7) / 8, (dispH + 7) / 8, 1);
-    if (rcas) {
+    if (g.rtDirect)
+    {
+        g.sharpenPush = { svgfParity, rcas ? rcasScale : 0.0f };
+        VkMemoryBarrier mb = {};          // TAAU writes hist[cur] -> sharpen.frag reads it
+        mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(g.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+    }
+    else if (rcas) {
         SvgfBarrier();                    // TAAU writes hist[cur] -> RCAS reads its cross
         // Same pipeline layout, so the set and tpc pushed above stay bound for RCAS.
         vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.rcasPipeline);
@@ -13201,8 +13264,8 @@ static void RecordTaau(uint32_t svgfParity, const TraceFrame& tf)
 // Step 6's denoiser chain, mode 6 only: feed (the trace dispatch, already recorded) ->
 // temporal accumulation -> N edge-aware a-trous iterations -> composite, then the traced
 // bloom and TAAU. Every pass reads and writes SVGF storage images in GENERAL, with a
-// compute->compute barrier between passes. The composite writes rtImage (the image the
-// blit reads), so the rtImage transitions are unchanged.
+// compute->compute barrier between passes. The composite writes rtImage, which TAAU reads,
+// or without TAAU the blit.
 static void RecordDenoiseChain(const TraceFrame& tf, const RtPushConstants& pc,
                                uint32_t svgfParity, bool bloomActive)
 {
@@ -13243,8 +13306,8 @@ static void RecordDenoiseChain(const TraceFrame& tf, const RtPushConstants& pc,
 
     // 4) temporal upscale (build step 6-d): reconstruct the full display image
     //    from the render-res denoised colour (rtImage) + motion vectors + this
-    //    frame's jitter, accumulating into the parity history. TAAU only; the
-    //    blit then sources the upscaled output instead of rtImage.
+    //    frame's jitter, accumulating into the parity history. TAAU only;
+    //    the upscaled picture, not rtImage, then goes to the swapchain.
     if (tf.taauActive)
         RecordTaau(svgfParity, tf);
 }
@@ -13391,8 +13454,9 @@ static bool TaauActive()
 
 // The ray-traced frame, recorded in the profiler's phases: sprite BLAS/TLAS, the
 // megakernel trace, the denoiser chain with the traced bloom and TAAU (mode 6), then the
-// label and the blit. It leaves the swapchain image in PRESENT_SRC; RecordRtOverlay draws
-// the weapon and the 2D overlay over it.
+// label and the blit, unless the frame is rtDirect. It leaves the swapchain image in
+// PRESENT_SRC; RecordRtOverlay draws the world there if it is rtDirect, then the weapon and
+// the 2D overlay over it.
 void RecordRtTrace(uint32_t idx)
 {
     const uint32_t dispW = g.extent.width, dispH = g.extent.height;
@@ -13403,6 +13467,9 @@ void RecordRtTrace(uint32_t idx)
     // reconstructs the full display image; otherwise everything runs at display
     // resolution and the present path blits rtImage as before (no behaviour change).
     const bool taauActive = TaauActive();
+    // DOOM-0279: the label and -shotverify need the finished picture in an image; every
+    // other upscaled frame is drawn straight to the swapchain.
+    g.rtDirect = taauActive && !rb_rtdebug_menu && !g.shotCapture;
     uint32_t renderW = dispW, renderH = dispH;
     float jitterX = 0.0f, jitterY = 0.0f;
     if (taauActive) {
@@ -13548,8 +13615,8 @@ void RecordRtTrace(uint32_t idx)
     // Denoiser chain (step 6a/6b): feed (the dispatch above, mode 6) -> temporal
     // accumulation -> N edge-aware a-trous iterations -> composite, all reading/
     // writing SVGF storage images in GENERAL with a compute->compute barrier
-    // between passes. The composite writes rtImage (the same image the blit below
-    // reads), so the rtImage transitions are unchanged. Only mode 6 runs this.
+    // between passes. The composite writes rtImage, which TAAU reads, or without TAAU the
+    // blit below. Only mode 6 runs this.
     if (denoise)
         RecordDenoiseChain(tf, pc, svgfParity, bloomActive);
 
@@ -13571,11 +13638,11 @@ void RecordRtTrace(uint32_t idx)
     }
     if (prof) vkCmdWriteTimestamp(g.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.gpuTimerPool, TS_POST_END);
 
-    // The image the present path blits: the upscaled TAAU output (display-res) when
-    // TAAU ran, else rtImage (the megakernel / composite output, display-res on every
+    // The image the present path blits, unless the frame is rtDirect: the upscaled TAAU
+    // output (display-res) when TAAU ran, else rtImage (the megakernel / composite output, display-res on every
     // non-TAAU path). The label + blit below operate at display resolution on it.
     const VkImage finalImage = taauActive ? g.taImg[TA_OUT] : g.rtImage;
-    g.lastRtFinal = finalImage;   // DOOM-0379: a melt starting next frame copies it
+    g.lastRtFinal = finalImage;   // DOOM-0379: a melt starting next frame copies it, unless rtDirect
     g.lastWorld   = 2;
 
     // On-screen mode label (debug ONLY): stamp the active `~` mode's title top-centre into
@@ -13588,7 +13655,15 @@ void RecordRtTrace(uint32_t idx)
     if (rb_rtdebug_menu && !g.shotCapture)   // DOOM-0202: never bake the debug label into a -shotverify golden
         RecordModeLabel(tf);
 
-    RecordFinalBlit(idx, finalImage, tf);
+    if (g.rtDirect)
+        // Discarded: sharpen.frag draws every pixel. PRESENT_SRC is what rtOverlayPass loads
+        // from. The source stage is the one the submit waits the acquire semaphore at.
+        TransitionImage(g.cmd, g.images[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+    else
+        RecordFinalBlit(idx, finalImage, tf);
 
     if (prof) {
         g.gpuTimersInUse = true;   // TS_BLIT_END follows RecordGamma in RB_Vulkan_Present
@@ -13672,16 +13747,29 @@ static void WriteSampledImage(VkDescriptorSet ds, VkImageView view)
     vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
 }
 
+// The traced world from TAAU's history, sharpened (sharpen.frag), over the whole target of the
+// pass the caller has open. Binds its own set 0.
+static void RecordSharpen()
+{
+    vkCmdBindPipeline(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.sharpenPipeline);
+    vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            g.sharpenPipeLayout, 0, 1, &g.sharpenDs, 0, nullptr);
+    vkCmdPushConstants(g.cmd, g.sharpenPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                       0, sizeof g.sharpenPush, &g.sharpenPush);
+    vkCmdDraw(g.cmd, 3, 1, 0, 0);
+}
+
 // DOOM-0379: the first present of a melt, before the new world records -- draw the
 // PREVIOUS frame's world again into g.wipeImage. Nothing has written its sources since:
 // the raster world is the composite of the scene, AO and bloom targets, re-run with that
-// frame's push constants; the traced world is that frame's final image (left in
-// TRANSFER_SRC by its blit) plus the weapon RecordRtOverlay drew over it. Returns false,
-// and the melt then cuts straight to the new screen, where that frame cannot be redrawn.
+// frame's push constants; the traced world is TAAU's history of that frame, which this
+// frame only reads, or its final image (left in TRANSFER_SRC by its blit), plus the weapon
+// RecordRtOverlay drew over it. Returns false, and the melt then cuts straight to the new
+// screen, where that frame cannot be redrawn.
 static bool RecordWipeCapture()
 {
     if (!g.wipePipeline || !g.depthView || g.lastWorld == 0
-        || (g.lastWorld == 2 && !g.lastRtFinal))
+        || (g.lastWorld == 2 && !g.rtDirect && !g.lastRtFinal))
         return false;
 
     if (!g.wipeImage)
@@ -13706,7 +13794,7 @@ static bool RecordWipeCapture()
 
     const bool traced = g.lastWorld == 2;
     // From UNDEFINED in both branches: every texel is rewritten below.
-    if (traced)
+    if (traced && !g.rtDirect)
     {
         TransitionImage(g.cmd, g.wipeImage, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
@@ -13754,6 +13842,8 @@ static bool RecordWipeCapture()
     rp.pClearValues      = clears;
     vkCmdBeginRenderPass(g.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
     SetFullViewport(g.cmd, g.extent);
+    if (traced && g.rtDirect)
+        RecordSharpen();
     if (!traced)
     {
         vkCmdBindDescriptorSets(g.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -13865,10 +13955,11 @@ static void RecordOverlayTail(bool drawOverlay)
 }
 
 // DOOM-0094: draw the 2D presentation layer over the path-traced view. RecordRtTrace
-// blits the traced WORLD to the swapchain (and leaves it in PRESENT_SRC) but skips the
+// blits the traced WORLD to the swapchain (and leaves it in PRESENT_SRC), or leaves it to
+// be drawn here first (rtDirect, DOOM-0279). Either way it skips the
 // HUD/menu/messages/FPS overlay (all composited from screens[0]) and the player weapon
 // the raster path draws. This runs the LOAD-variant render pass (g.rtOverlayPass: colour
-// loadOp=LOAD keeps the trace, depth cleared) over g.framebuffers[idx] and draws (1) the
+// loadOp=LOAD keeps a blitted trace, depth cleared) over g.framebuffers[idx] and draws (1) the
 // weapon viewmodel psprite via the world pipeline (depth-cleared so it sits on top, as
 // the player weapon always does) and (2) the overlay compositor. World sprites
 // (monsters/items) are out of scope -- they need TLAS depth occlusion (DOOM-0084).
@@ -13878,7 +13969,7 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
     // DOOM-0379: what a melt starting after this frame draws again over the trace.
     g.lastWeaponBuf   = drawWeapon ? g.spriteVbuf : VK_NULL_HANDLE;
     g.lastWeaponVerts = drawWeapon ? g.spriteVertCount : 0;
-    if (!drawOverlay && !drawWeapon && !g.tintOn && !WipeDrawing())
+    if (!g.rtDirect && !drawOverlay && !drawWeapon && !g.tintOn && !WipeDrawing())
         return;   // nothing to composite; the trace already presents.
 
     // The overlay image upload is a transfer; it must precede the render pass.
@@ -13886,7 +13977,7 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
         UploadOverlayImage();
 
     VkClearValue clears[2] = {};
-    clears[1].depthStencil = { 1.0f, 0 };   // colour is LOAD (the trace); depth cleared
+    clears[1].depthStencil = { 1.0f, 0 };   // colour is LOAD (a blitted trace); depth cleared
 
     VkRenderPassBeginInfo rp = {};
     rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -13898,6 +13989,9 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
     vkCmdBeginRenderPass(g.cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
 
     SetFullViewport(g.cmd, g.extent);
+
+    if (g.rtDirect)
+        RecordSharpen();
 
     // DOOM-0170 L2c: set 0 = g.ds (materials); set 1 = g.shadowDs (flashlight shadow map +
     // lightVP). mesh.frag statically samples set 1, so bind it even where it goes unused
@@ -13914,7 +14008,7 @@ void RecordRtOverlay(uint32_t idx, bool drawOverlay)
     {
         float pcData[32] = {};
         static_assert(sizeof pcData == sizeof g.lastWeaponPc, "the mesh push block (INV-9)");
-        // DOOM-0455: the weapon is drawn after the blit, so nothing run on the traced
+        // DOOM-0455: the weapon is drawn after the world, so nothing run on the traced
         // image reaches it; it takes the powerup here. The debug views (rb_rtdebug 1..4)
         // get neither powerup, but still draw the weapon, so they push none.
         const uint32_t fixedMode = (rb_rtdebug == 6) ? (uint32_t)g.lastView.fixedMode
@@ -14368,7 +14462,7 @@ static const ProfPass kRtPasses[] = {
     { "bloom",        1, 8, TS_SVGF_COMPOSITE_END,  TS_RT_BLOOM_END },
     { "tonemap",      1, 9, TS_RT_BLOOM_END,        TS_TONEMAP_END },   // rt_tonemap (expose + combine)
     { "taau",         1, 7, TS_TONEMAP_END,         TS_POST_END },      // upscale (display res)
-    { "blit",         0, 3, TS_POST_END,            TS_BLIT_END },      // label + blit + overlay + gamma
+    { "blit",         0, 3, TS_POST_END,            TS_BLIT_END },      // label + blit, or sharpen.frag; overlay + gamma
 };
 
 // DOOM-0090: read back the previous frame's per-pass GPU timestamps (the fence
@@ -15047,7 +15141,7 @@ static bool RecordDevShot(uint32_t idx)
             // has no pending access of its own to flush, and naming one is what the
             // validation layer flags. The SRC STAGE still names both, because that is
             // the execution dependency that matters -- the raster path's last write to
-            // this image is a colour attachment, the RT path's is the blit.
+            // this image is a colour attachment, the RT path's is that or the blit.
             TransitionImage(g.cmd, g.images[idx], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
@@ -15525,10 +15619,11 @@ extern "C" void RB_Vulkan_Present(void)
     const double tSubmit0 = cprof ? CpuNowMs() : 0.0;
     if (cprof) g.cpuMs[2] += tSubmit0 - tRecord0;
 
-    // The RT path's first swapchain write is the blit (TRANSFER); the raster
-    // path's is the colour attachment. Wait the acquire semaphore at the matching
-    // stage so the image isn't written before it's acquired.
-    VkPipelineStageFlags waitStage = rtActive
+    // The RT path's first swapchain write is the blit (TRANSFER), unless it draws straight to
+    // the swapchain (rtDirect); that and the raster path start at the colour attachment. Wait
+    // the acquire semaphore at the matching stage so the image isn't written before it's
+    // acquired.
+    VkPipelineStageFlags waitStage = rtActive && !g.rtDirect
         ? VK_PIPELINE_STAGE_TRANSFER_BIT
         : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo si = {};
@@ -15823,6 +15918,10 @@ static void DestroyViewPasses()
     if (g.overlayPipeline) vkDestroyPipeline(g.device, g.overlayPipeline, nullptr);
     if (g.tintPipeline)   vkDestroyPipeline(g.device, g.tintPipeline, nullptr);
     if (g.tintPipeLayout) vkDestroyPipelineLayout(g.device, g.tintPipeLayout, nullptr);
+    if (g.sharpenPipeline)   vkDestroyPipeline(g.device, g.sharpenPipeline, nullptr);
+    if (g.sharpenPipeLayout) vkDestroyPipelineLayout(g.device, g.sharpenPipeLayout, nullptr);
+    if (g.sharpenDsPool)     vkDestroyDescriptorPool(g.device, g.sharpenDsPool, nullptr);
+    if (g.sharpenDsLayout)   vkDestroyDescriptorSetLayout(g.device, g.sharpenDsLayout, nullptr);
     if (g.gammaPipeline)  vkDestroyPipeline(g.device, g.gammaPipeline, nullptr);
     if (g.gammaPipeLayout) vkDestroyPipelineLayout(g.device, g.gammaPipeLayout, nullptr);
     if (g.gammaDsPool)    vkDestroyDescriptorPool(g.device, g.gammaDsPool, nullptr);

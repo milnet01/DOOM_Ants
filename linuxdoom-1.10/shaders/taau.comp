@@ -33,7 +33,7 @@ layout(set = 0, binding = 4) uniform sampler2D histTex[2];               // hist
 const float kInstMoveOff = 0.5;   // display px/frame at which the luma-instability term is off
 
 layout(push_constant) uniform PC {
-    uvec4 misc;    // x = cur parity, y = display W, z = display H, w = 1: RCAS writes the output
+    uvec4 misc;    // x = cur parity, y = display W, z = display H, w = 1: a sharpening pass writes the output
     uvec4 misc2;   // x = render W, y = render H, z,w reserved
     vec4  jitter;  // xy = current-frame jitter in render pixels
 } pc;
@@ -202,5 +202,5 @@ void main()
 
     if (any(isnan(outC)) || any(isinf(outC))) outC = cur_c;
     imageStore(hist[cur], d, vec4(outC, lumaNow));
-    if (pc.misc.w == 0u) imageStore(outColor, d, vec4(outC, 1.0));   // else DOOM-0599 RCAS does
+    if (pc.misc.w == 0u) imageStore(outColor, d, vec4(outC, 1.0));   // else rcas.comp or sharpen.frag does
 }

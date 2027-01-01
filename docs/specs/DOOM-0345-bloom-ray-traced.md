@@ -19,7 +19,7 @@ around them in the ray-traced view too — not just the fast one.
   tone-map pass and one HDR target.
 - **DOOM-0009 / DOOM-0090** — the RT path's denoise chain.
   `svgf_composite.comp` re-modulates albedo, re-adds emission, folds fog, and
-  tone-maps; `taau.comp` upscales; a blit puts the result on the swapchain. That
+  tone-maps; `taau.comp` upscales; `sharpen.frag` draws the result to the swapchain. That
   pre-tone-map radiance is where this feature taps the traced picture.
 - **DOOM-0096** — the Brightness slider (`rb_exposure`), whose exposure this
   spec moves one pass later. §3 decision 5 is why.
@@ -148,7 +148,7 @@ The ray-traced view, `rb_rtdebug == 6`, in **either** tier. The frame today is:
 ```
 megakernel -> SVGF temporal -> a-trous x4 -> svgf_composite.comp
    (re-modulate, re-add emission, fold fog, TONE-MAP, write rtImage)
-   -> TAAU -> blit -> RecordRtOverlay (weapon + HUD)
+   -> TAAU -> the swapchain -> RecordRtOverlay (weapon + HUD)
 ```
 
 Bloom splits the tone-map out of `svgf_composite` (§4.2) and inserts itself in
@@ -170,7 +170,7 @@ bloom_blur             (dispatch, quarter-res, dir = +Y)  -> bloomImage[2]
 rt_tonemap.comp      -> rtImage  (rtHdrImage + bloom * intensity, exposed and tone-mapped)
                       --- both paths rejoin here ---
 TAAU
-blit -> swapchain
+sharpen.frag -> swapchain (a blit, for a frame that needs the picture in an image)
 RecordRtOverlay      -> weapon + HUD, on top
 ```
 
@@ -798,13 +798,13 @@ follows the *chain* rather than the tier.
 
 - **INV-2** — the HUD, status bar, menu text and weapon sprite are never bloomed
   and never bloomed over. The combine runs inside `rt_tonemap.comp`, which
-  precedes the blit and therefore `RecordRtOverlay`.
+  precedes TAAU and therefore `RecordRtOverlay`.
   *Test:* structurally **and** photographically — the strip test alone cannot see
   the weapon sprite or an open menu, both of which sit inside the world area:
   ```
   # 1. structural: rt_tonemap is dispatched only in RecordRtBloom, and
   # RecordRtBloom is called only from RecordDenoiseChain, which RecordRtTrace
-  # runs before the blit and so before RecordRtOverlay. Grep the C++ PIPELINE
+  # finishes before RecordRtOverlay runs. Grep the C++ PIPELINE
   # identifier, not the GLSL filename - 'rt_tonemap' appears in no C++ line, so
   # grepping that can only ever return 0 and would pass whether the invariant
   # holds or is breached.
