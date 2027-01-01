@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=866 -->
+<!-- ants-roadmap-id-high-water: DOOM=871 -->
 
 # Roadmap
 
@@ -24279,7 +24279,7 @@ against.
   Kind: perf.
   Lanes: renderer, shaders.
 
-- 📋 [DOOM-0332] **1-D shadow maps for point lights in the rasterised view, exploiting DOOM's flat map.**
+- ✅ [DOOM-0332] **1-D shadow maps for point lights in the rasterised view, exploiting DOOM's flat map.**
   Found reviewing GZDoom at the user's request; feeds DOOM-0170's raster
   "performance mode", where today the only real shadow caster is the
   flashlight (DOOM-0170 L2c) plus blob shadows (L2d).
@@ -24314,6 +24314,11 @@ against.
   normal offset. A normal offset tried twice: once it changed no pixel,
   once it was large enough to leak light through floors. Reasoning in
   /mnt/Games/Scripts/Linux/UT_Ants/src/urender/shaders/shadows.glsl.
+  2027-01-01, found by DOOM-0618: already built as DOOM-0652 B2. Each
+  raster light, fixed or moving, has a 1-D map of the wall distance
+  round it (light_grid.h, r_lightwall.c, rasterLightAt in
+  raster_lights.glsl). What it leaves out, heights, is DOOM-0869.
+  Release note: no CHANGELOG entry of its own.
   **Layman:** Let every lamp and fireball in the rasterised (non-ray-traced) view cast a real shadow, cheaply, by taking advantage of the fact that DOOM's world is really a 2-D floor plan.
   Kind: feature.
   Source: upstream-review-2026-08-05 (gzdoom src/common/rendering/hwrenderer/data/hw_shadowmap.cpp).
@@ -24595,12 +24600,28 @@ against.
   Source: user-request-2026-11-15.
   Lanes: renderer, menu.
 
-- 📋 [DOOM-0618] **List every ray-traced effect that has no faked twin in the rasterised view, and file each.**
+- ✅ [DOOM-0618] **List every ray-traced effect that has no faked twin in the rasterised view, and file each.**
   User 2026-11-15: "For rasterised we also still need to fake the ray
   traced effects as well." Order agreed the same day: right after the
   ray-traced speed push (DOOM-0279), so the fakes copy the final set of
   effects. The rule is CLAUDE.md's Render tiers table. DOOM-0238 (faked
   fog and god rays) is one already filed.
+  2027-01-01: list made by reading pathtrace.comp, svgf_composite.comp
+  and pt_common.glsl against mesh.frag, mesh.vert and composite.frag,
+  with paired pictures at two spots (Scratchpad/DOOM_Ants/d0640/shots).
+  No twin: fog, light shafts and the mist over liquids (DOOM-0238);
+  lamps' and light walls' own glow and halo (DOOM-0867); shadows from
+  ledges and steps (DOOM-0869); highlight anti-aliasing (DOOM-0870);
+  the temporal upscaler, and with it edge smoothing and the
+  Sharpness setting (DOOM-0594).
+  A twin, but much weaker: lamps' colour on the room (DOOM-0868).
+  Twin present: bounce light, point lights and their wall shadows,
+  muzzle flash, torch and its shadow, highlights and metal, wet and
+  glowing liquids, puddles and filth, HD relief, bubbles, skin glow,
+  teleporter lines, Spectre, bloom, invulnerability and visor.
+  Neither view has reflections (DOOM-0104) or monster shadows cast by
+  lamps (DOOM-0108), so neither is a gap. Also filed: DOOM-0871.
+  Release note: no CHANGELOG entry; no code changed.
   **Layman:** The fast rasterised view should fake each ray-traced effect cheaply; this finds the ones it still lacks.
   Kind: investigate.
   Source: user-request-2026-11-15.
@@ -28019,7 +28040,7 @@ in CLAUDE.md describes.
   Source: DOOM-0637-frame-time-AB-2026-11-20.
   Lanes: renderer.
 
-- 📋 [DOOM-0640] **Find why Dynamic render scale keeps falling to its lowest size and climbing back in the rasterised view at a 4K-class window.**
+- ✅ [DOOM-0640] **Find why Dynamic render scale keeps falling to its lowest size and climbing back in the rasterised view at a 4K-class window.**
   Seen 2026-11-20 at 904535e, dev build, hidden display, Ultra, E1M1
   start, window 4608x2400, -inspect -freeze, the user having said the
   GPU was quiet. Kit: Scratchpad/DOOM_Ants/d0596/run.sh; logs in its
@@ -28040,6 +28061,25 @@ in CLAUDE.md describes.
   the hidden display, or from the engine; and whether the real 4K
   display shows the same. At a 1708x800 window both views climbed to
   100% and stayed.
+  2027-01-01: does not happen any more on a quiet machine, and the
+  cause is outside the engine. Same window (4608x2400), Ultra
+  rasterised, E1M1 start, each program's GPU use logged beside it
+  (kit Scratchpad/DOOM_Ants/d0640: rep2.sh, gpumon2.py, corr.py).
+  Dynamic, 75, 75 and 150 s: it climbs from 50% to 72 or 73% and
+  holds 85 to 88 FPS. The first run had one burst of about three
+  seconds early on, while desktop programs were drawing (78% to 52%
+  and back), then none. Two runs of 150 s, one fixed at 62% and one
+  Dynamic, had no slow second. So neither the engine nor the hidden
+  display makes the bursts.
+  Which program did is not proven. An ordinary second program
+  (another hidden engine, 3 s in every 12) took time between our
+  frames, 88 to 67 FPS, but left the GPU pass times and the scale
+  alone. November's bursts stretched the passes themselves, as
+  UT_Ants measured the same day for the desktop compositor with the
+  screen magnifier on (know_how timed-gpu-run-disturbers). Small
+  notifications did not bring it back. Not tried: a real 4K display,
+  or the magnifier lens moving during a run.
+  Release note: no CHANGELOG entry; no code changed.
   **Layman:** In the rasterised view on a very large window, the automatic picture size does not settle: every ten seconds or so it drops to its smallest and works its way back up.
   Kind: investigate.
   Source: DOOM-0596-quiet-gpu-runs-2026-11-20.
@@ -28543,6 +28583,75 @@ in CLAUDE.md describes.
   **Layman:** If a glowing floor rides a lift high enough, the fog above it may go dark.
   Kind: investigate.
   Source: in-session-2027-01-01 (review of DOOM-0478).
+  Lanes: renderer.
+
+- 📋 [DOOM-0867] **Lamps and light walls drawn from the original art do not glow in the rasterised view.**
+  The traced view shows a light surface at its own brightness
+  (shownEmission, emisWeight in pathtrace.comp) and hands the excess
+  to bloom (DOOM-0666). mesh.frag adds own glow only from an HD
+  emissive map, a teleporter's lines, a liquid or skin. A lamp or
+  GLOW_WHOLE wall without an emissive map is drawn as plain art under
+  the sector light, so it has no halo.
+  Seen 2027-01-01, fog off: E1M1 1703 -2399 18 (ceiling lamps, the
+  white wall light) and E2M1 -skill 3 237 452 345 (red wall), in Solid
+  and Ultra. Pictures: Scratchpad/DOOM_Ants/d0640/shots/lamp.png and
+  red.png; left rasterised, right traced, top Solid, bottom Ultra.
+  Lead: the material table already carries the glow flags to the
+  raster set; the per-material glow colour (matEmis) is not bound
+  there. Show pictures before shipping: it changes the look.
+  **Layman:** Ceiling lamps, lit panels and glowing walls should shine with a soft halo in the fast view, as they do with ray tracing on.
+  Kind: feature.
+  Source: DOOM-0618-gap-list-2027-01-01.
+  Lanes: renderer.
+
+- 📋 [DOOM-0868] **Lamps colour the room much less in the rasterised view than in the traced view.**
+  The faked twin exists (the light grid, raster_lights.glsl) but is
+  far fainter. Seen 2027-01-01 at E1M1 1703 -2399 18, Solid and Ultra:
+  the traced view's floor, steps and curtains turn red under the red
+  ceiling lamps; the rasterised ones keep their own colour. Same
+  picture as DOOM-0867: d0640/shots/lamp.png.
+  Unverified cause. Lead: rasterLightMix rolls each channel off below
+  1 and adds the light to display-encoded colour, where the trace adds
+  it in linear light; DOOM-0474 moved the bounce light to linear and
+  left the point lights. Show pictures before shipping.
+  **Layman:** Red lamps turn the floor and curtains red with ray tracing on, but barely tint them in the fast view; bring the two closer.
+  Kind: enhancement.
+  Source: DOOM-0618-gap-list-2027-01-01.
+  Lanes: renderer.
+
+- 📋 [DOOM-0869] **Ledges, steps and window sills cast no shadow from lamps in the rasterised view.**
+  The traced view's shadow rays test the real geometry. The
+  rasterised view's wall map (light_grid.h, r_lightwall.c, DOOM-0652
+  B2) is 2D: a two-sided line with any opening is LW_OPEN and lets all
+  light pass, whatever the heights of the light, the opening and the
+  lit point. Read in the code 2027-01-01, not measured in a picture.
+  Lead: the bounce probes already make this height test
+  (gapLo/gapHi in light_grid.h).
+  **Layman:** In the fast view a lamp's light is stopped by full walls but passes straight through steps, ledges and raised floors; a cheap height check would stop it.
+  Kind: enhancement.
+  Source: DOOM-0618-gap-list-2027-01-01.
+  Lanes: renderer.
+
+- 📋 [DOOM-0870] **Highlights on far bumpy surfaces have no anti-aliasing in the rasterised view.**
+  The traced view widens the highlight's roughness by the pixel's
+  footprint (primarySpecIn, DOOM-0597). mesh.frag uses the map's
+  roughness as it is, and has no temporal filter to hide the sparkle
+  (DOOM-0594). Read in the code 2027-01-01; the sparkle itself has not
+  been measured in this view. Measure it first with the DOOM-0565 kit.
+  **Layman:** Shiny floors far away may sparkle as you move in the fast view; the ray-traced view already smooths this.
+  Kind: enhancement.
+  Source: DOOM-0618-gap-list-2027-01-01.
+  Lanes: renderer.
+
+- 📋 [DOOM-0871] **The Video menu offers Brightness, Sharpness, Upscaler and Volumetric Fog in the rasterised view, where they do nothing.**
+  M_VideoRowHidden (m_menu_video.c) hides only the ray-tracing rows.
+  rb_exposure, rb_sharpness, the upscaler and rb_fog are read only on
+  the traced path in r_vulkan.cpp. Read in the code 2027-01-01. Fog
+  gains a raster twin with DOOM-0238 and the upscaler and sharpness
+  with DOOM-0594; Brightness has no item giving it one.
+  **Layman:** Some video settings only work with ray tracing on; hide or grey them when it is off, or make them work there too.
+  Kind: ux.
+  Source: DOOM-0618-gap-list-2027-01-01.
   Lanes: renderer.
 
 ## 0.13.0 — The player's experience
