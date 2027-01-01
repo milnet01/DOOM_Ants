@@ -229,6 +229,11 @@ int main()
     check(has(body(sc, "fogTexelHi"), "(ivec2(int(pc.misc.y), int(pc.misc.z)) - 1) / 2"),
           "fogTexelHi clamps to this frame's written fog texels");
 
+    // DOOM-0864: neither side of an outline takes the other side's fog.
+    check(has(body(sc, "fetchFog"), "const bool sky = gpFull.w < 0.0;") &&
+          has(body(sc, "fetchFog"), "if ((gq.w < 0.0) != sky) continue;"),
+          "a sky pixel blends the sky's fog texels, a surface pixel the surfaces'");
+
     // DOOM-0565: a traced matte sample is valid at any pixel. The temporal filter skips missing samples.
     check(has(body(pt, "shadeFeed"), "imageStore(gillum, ivec2(px), vec4(illum, 1.0));"),
           "shadeFeed marks every traced matte sample valid");

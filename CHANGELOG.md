@@ -22,6 +22,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 - **Fog costs less with ray tracing on** (DOOM-0316)
   The game draws the same fog with less work, so frames with fog take a little less time.
 
+### Fixed
+
+- **Walls meet the sky cleanly in fog with ray tracing on** (DOOM-0864)
+  A faint smeared line ran along every edge against the sky when fog was on. It is gone.
+
 ## [0.9.0] - 2026-12-31
 
 ### Added

@@ -86,7 +86,7 @@ ivec2 fogTexelHi()
 // (px & ~1), not a block average, so texel j lands exactly at full-res index 2j —
 // the texel-space coordinate is p/2 with NO pixel-centre offset (that offset formula
 // is for box-averaged downsamples, which this isn't). fetchFog() below is the
-// position-guided (bilateral) upsample; this plain version is its fallback.
+// guided upsample; this plain version is its fallback.
 vec4 fetchFogBilinearPlain(ivec2 p)
 {
     vec2  hf = vec2(p) * 0.5;
@@ -122,7 +122,7 @@ const float kFogDepthSigma = 256.0;   // world (DOOM) units; ~a room width. Tune
 
 vec4 fetchFog(ivec2 p, vec4 gpFull)
 {
-    if (gpFull.w < 0.0) return fetchFogBilinearPlain(p);   // sky: no hit point to guide with
+    const bool sky = gpFull.w < 0.0;   // no hit point to guide with: bilinear over the sky's own texels
 
     vec2  hf = vec2(p) * 0.5;
     ivec2 i0 = ivec2(floor(hf));
@@ -141,12 +141,12 @@ vec4 fetchFog(ivec2 p, vec4 gpFull)
         // Each half-res fog texel j was marched from full-res pixel 2*j (the even/even
         // point sample), so that is the gbuffer texel carrying its hit point.
         vec4 gq = gposAt(q * 2);
-        if (gq.w < 0.0) continue;                          // that tap was looking at sky
-        float w = wb * exp(-length(gq.xyz - gpFull.xyz) / kFogDepthSigma);
+        if ((gq.w < 0.0) != sky) continue;                 // one of the two was looking at sky
+        float w = sky ? wb : wb * exp(-length(gq.xyz - gpFull.xyz) / kFogDepthSigma);
         sum  += w * imageLoad(fogImg, q);
         wsum += w;
     }
-    // Every neighbour rejected (a lone surface pixel surrounded by sky): fall back rather
+    // Every neighbour rejected (a lone surface pixel in sky, or the reverse): fall back rather
     // than divide by zero, so the fetch always yields something.
     return (wsum > 1e-6) ? sum / wsum : fetchFogBilinearPlain(p);
 }
@@ -186,7 +186,7 @@ void main()
             // folding them directly showed the same fog ~2.5x darker here than on a wall,
             // inverting aerial perspective at the very seam this fold exists to match.
             // Decode, fold in linear exactly as the surface path does, re-encode.
-            vec4 fog = fetchFog(p, gp);                  // sky -> plain bilinear inside
+            vec4 fog = fetchFog(p, gp);                  // from the sky's own texels
             vec3 skyLin = vec3(srgbToLinear(sky.r), srgbToLinear(sky.g), srgbToLinear(sky.b));
             // DOOM-0345 R1 / INV-4: this encode does NOT move out with the surface one.
             // The fogged sky is folded in linear and re-encoded HERE, on both variants;

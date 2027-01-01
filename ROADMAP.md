@@ -23879,13 +23879,17 @@ defect visible before a player finds it.
   Source: in-session-2026-12-31 (found in DOOM-0261).
   Lanes: ci.
 
-- 🚧 [DOOM-0864] **The sky takes the wall's fog along every outline in the ray-traced view.**
+- ✅ [DOOM-0864] **The sky takes the wall's fog along every outline in the ray-traced view.**
   fetchFog in svgf_composite.comp skips fog texels that saw the sky when
   it blends a surface pixel, but a sky pixel took the plain blend, wall
   texels included. Measured at High fog, render scale 50: up to 21 of 255
   along the skyline at E3M1, 15 and 20 at two E1M1 spots, while two runs
   of one build match exactly.
   Fix: blend a sky pixel from the texels that saw the sky.
+  Shipped 2027-01-01: fetchFog blends each pixel from fog texels of its own
+  kind, sky or surface. Fog off is the same picture, byte for byte. Cost on
+  the RX 6600 at a 3200x2000 window, scale 50, E3M1's open sky: the composite
+  pass 0.31 to 0.33 ms.
   **Layman:** In the ray-traced views, a faint smeared line runs along the edge where a wall meets the sky when fog is on.
   Kind: fix.
   Source: in-session-2027-01-01 (found writing DOOM-0317).

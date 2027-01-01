@@ -115,13 +115,15 @@ Finished fog has alpha 0 to 1, so **alpha above 1.5 means the block still waits*
 Fog texel `j` was marched at full-size pixel `2j`, a point sample and not a block average. So the
 composite's pixel `p` reads at `p / 2`, with no half-pixel offset.
 
-**Surface pixels** (`fetchFog`) blend the four nearest texels. Each weight is the plain bilinear one times
-`exp(-d / kFogDepthSigma)`, where `d` is the distance between that texel's hit point and this pixel's. A
-texel that saw the sky counts for nothing. The guide is the **world position** in `gpos`; its `w` is a
+`fetchFog` blends the four nearest texels that saw the same kind of thing as the pixel: sky for a sky
+pixel, a surface for a surface pixel. If none did, it takes the plain bilinear blend of all four
+(`fetchFogBilinearPlain`).
+
+**Surface pixels** weight by depth too. Each weight is the plain bilinear one times
+`exp(-d / kFogDepthSigma)`, where `d` is the distance between that texel's hit point and this pixel's. The guide is the **world position** in `gpos`; its `w` is a
 material id and says nothing about depth.
 
-**Sky pixels** have no hit point, so they take the plain bilinear blend (`fetchFogBilinearPlain`). So
-does a surface pixel whose four texels all saw the sky.
+**Sky pixels** have no hit point, so their weights are the plain bilinear ones.
 
 **Both clamp to `fogTexelHi`**, the last texel written this frame. A lowered render scale makes that
 smaller than the image, and the rest holds an older frame.
@@ -270,10 +272,10 @@ Numbered from 1; §2 maps the umbrella's old ids.
   image's.
   *Breaks when:* the render scale drops, and the right and bottom edges show an older frame's fog.
 
-- **INV-6** — A surface pixel takes no fog from a texel that saw the sky, unless all four did.
-  *Test:* read `fetchFog`: a texel with `gq.w < 0.0` is skipped, and the fallback needs a weight sum of
-  almost 0.
-  *Breaks when:* the guide reads `w` as a depth, or the skip goes, and a pale fringe hugs every outline
+- **INV-6** — A surface pixel takes no fog from a texel that saw the sky, and a sky pixel none from a
+  texel that saw a surface, unless all four did.
+  *Test:* `tests/shader_guards_test.cpp`: `fetchFog` skips a texel of the other kind.
+  *Breaks when:* the guide reads `w` as a depth, or the skip goes, and a smeared fringe hugs every outline
   against the sky.
 
 ## 9. Alternatives considered
@@ -301,7 +303,7 @@ The ids are the umbrella's, since the shaders cite some of them.
 | Q18 | Half or full size in mode 6? | Half |
 | Q24 | Does thicker fog cost the mountains? | Yes (§4.6); the raise that asked was reverted |
 | Q24a | Why were the mountains clearer than the walls? | The sky had a wall's distance; it now has its own path (§4.6) |
-| **Q33** | Should a sky pixel next to an outline ignore texels that saw a surface, as INV-6 does the other way round? | **Open: DOOM-0864.** Today it blends them in, so a thin strip of sky along the outline takes the wall's fog |
+| Q33 | Should a sky pixel next to an outline ignore texels that saw a surface? | Yes (DOOM-0864, INV-6) |
 
 ## 11. What checks this
 
@@ -310,8 +312,7 @@ The ids are the umbrella's, since the shaders cite some of them.
 | INV-1 | **nothing automatic** — read by diff |
 | INV-2 | `tests/shader_guards_test.cpp`; the command in §8 |
 | INV-3 | **nothing automatic** — the command in §8, and a capture |
-| INV-4, INV-5 | `tests/shader_guards_test.cpp` |
-| INV-6 | **nothing automatic** — read by diff |
+| INV-4, INV-5, INV-6 | `tests/shader_guards_test.cpp` |
 | The fogged sky keeps its encode (§4.4) | DOOM-0345 INV-4's own check |
 
 ## 12. Cross-doc impact
