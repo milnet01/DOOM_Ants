@@ -528,6 +528,9 @@ static const float RB_PROBE_FADE_Z    = 16.0f;
 static const float RB_PROBE_MIN_W     = 0.05f;
 // How far inside a column's air a moved point sits (spec 4.5).
 static const float RB_PROBE_MARGIN    = 8.0f;
+// A column this close to a blocking line stands on it: half its rays start behind the wall, so
+// the bake would mark it inside solid map. It moves off, as a column in a wall does (DOOM-0865).
+static const float RB_PROBE_ON_WALL   = 1.0f;
 static const uint32_t PROBE_HDR = 8;    // MUST equal gi_probe.glsl's GI_PROBE_HDR
 static const uint32_t PROBE_REC = 24;   // MUST equal gi_probe.glsl's GI_PROBE_REC
 // Record float 22: the buffer index of the probe's polar map, or -1 for a probe with no wall
@@ -566,6 +569,18 @@ inline ProbeLattice MakeProbeLattice(float ox, float oy, float cell, int nx, int
 
 inline size_t ProbeIndexCount(const ProbeLattice& L) { return (size_t)L.nx * L.ny * L.nz; }
 inline size_t ProbeRecBase(const ProbeLattice& L)    { return PROBE_HDR + ProbeIndexCount(L); }
+
+// Whether (x, y) lies less than d from a one-sided or shut line among walls[ids[k]], k < n.
+inline bool NearBlockingWall(const Wall2D* walls, const uint32_t* ids, size_t n, float x, float y, float d)
+{
+    for (size_t k = 0; k < n; k++)
+    {
+        const Wall2D& w = walls[ids[k]];
+        if (w.kind != LW_OPEN && RB_SeepPointSegDist(x, y, w.x1, w.y1, w.x2, w.y2) < d)
+            return true;
+    }
+    return false;
+}
 
 // Where layer z's probe stands in a column whose air is [f, c], or NAN if it has none.
 // A layer inside the air stays put; one less than a layer outside it moves in, so a room

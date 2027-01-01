@@ -12018,7 +12018,7 @@ static void DestroyProbeBuffers()
     g.rejectSectors = 0;
 }
 
-// DOOM-0652 B5: a probe column whose centre is in a wall moves to an air sample of a 4 x 4
+// DOOM-0652 B5: a probe column whose centre is in or on a wall moves to an air sample of a 4 x 4
 // grid in its cell, so a corridor narrower than a cell gets probes of its own. The sample
 // nearest the centre wins among those RB_PROBE_MARGIN clear of every blocking line in
 // `lines`, then among the rest: a probe hugging a wall sees the backs of its faces and the
@@ -12039,13 +12039,8 @@ static bool MoveColumnToAir(const std::vector<lgrid::Wall2D>& walls, const std::
             float key = ox * ox + oy * oy, sf = 0.0f, sc = 0.0f;
             if (key >= best || !RB_PointAir(qx, qy, &sf, &sc) || !(sc > sf))
                 continue;
-            for (uint32_t id : lines)
-            {
-                const lgrid::Wall2D& w = walls[id];
-                if (w.kind != lgrid::LW_OPEN
-                    && RB_SeepPointSegDist(qx, qy, w.x1, w.y1, w.x2, w.y2) < lgrid::RB_PROBE_MARGIN)
-                { key += kHugsWall; break; }
-            }
+            if (lgrid::NearBlockingWall(walls.data(), lines.data(), lines.size(), qx, qy, lgrid::RB_PROBE_MARGIN))
+                key += kHugsWall;
             if (key >= best)
                 continue;
             best = key;
@@ -12097,6 +12092,9 @@ static void BuildProbeRecords(std::vector<float>& rec)
             // out past the map before any probe is baked there. The bake's back-hit
             // flag stays for what this misses.
             bool air = RB_SeepCellAir(f, ix, iy, &fz, &cz) && cz > fz;
+            if (air && lgrid::NearBlockingWall(walls.data(), wallIdx.data() + wallAt[c], wallAt[c + 1] - wallAt[c],
+                                               colX[c], colY[c], lgrid::RB_PROBE_ON_WALL))
+                air = false;
             // B5: a cell no line crosses is all void when its centre is.
             if (!air && wallAt[c + 1] > wallAt[c])
             {
@@ -12165,7 +12163,7 @@ static void BuildProbeRecords(std::vector<float>& rec)
     }
     const size_t nMaps = maps.size() / lgrid::RB_PROBE_POLAR_BINS;
     rec.insert(rec.end(), maps.begin(), maps.end());
-    printf("RB_Vulkan: GI probes: %u on the lattice, %d void columns moved into air, %zu wall maps (%.1f ms)\n",
+    printf("RB_Vulkan: GI probes: %u on the lattice, %d columns moved out of a wall, %zu wall maps (%.1f ms)\n",
            count, moved, nMaps, CpuNowMs() - t0);
 }
 

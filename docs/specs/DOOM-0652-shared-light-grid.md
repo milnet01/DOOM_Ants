@@ -157,8 +157,8 @@ Probes sit on a 3D lattice:
   Other layers are not baked.
 
 A column whose seep cell centre has no air (`RB_SeepCellAir`: inside a wall, past the map, or
-a shut door) moves its probes to an air point of a 4 × 4 grid of samples inside the cell,
-and takes that point's floor and ceiling (B5). The sample nearest the centre wins among
+a shut door), or stands within `RB_PROBE_ON_WALL` of a blocking line, moves its probes to an
+air point of a 4 × 4 grid of samples inside the cell, and takes that point's floor and ceiling (B5). The sample nearest the centre wins among
 those `RB_PROBE_MARGIN` clear of every blocking line, then among the rest: a probe hugging a
 wall sees the backs of its faces and the bake marks it invalid. Only a cell that some
 linedef crosses is searched: a cell no line crosses is all void when its centre is. A cell

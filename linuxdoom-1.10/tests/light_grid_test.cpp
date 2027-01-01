@@ -17,6 +17,8 @@
 //          the sight line hides nothing.
 //   INV-10 A two-sided line blocks a probe whose height its opening does not hold.
 //   INV-11 A corner fades out of the blend, never drops out at once (DOOM-0476).
+//   4.5    A probe column on a wall moves off it, and a point in line with a wall is not taken
+//          for the void (DOOM-0865).
 //
 // DOOM-0653 INV-6 (docs/specs/DOOM-0653-cell-light-pick.md): the traced view's NEE cell
 // lists hold at most the cap, each entry above 0 and sorted by cluster id, and a cell over
@@ -30,7 +32,7 @@
 
 #include "../light_grid.h"
 #include "nee_glsl.h"
-#include "check_util.h"
+#include "wiring_util.h"
 
 using namespace lgrid;
 
@@ -462,6 +464,22 @@ int main()
         const ProbeLattice big = MakeProbeLattice(0, 0, 64, 4, 4, -1000.0f, 3000.0f);
         check(big.nz <= RB_PROBE_MAXLAYERS && big.oz + (big.nz - 0.5f) * big.dz >= 3000.0f,
               "the layers fit the cap and still span the map's height");
+    }
+
+    // DOOM-0865: a probe column on a wall moves off it, and open air in line with a wall is air.
+    {
+        const Wall2D w[3] = { { 0, 0, 64, 0, LW_ONESIDED }, { 0, 32, 64, 32, LW_OPEN }, { 0, 64, 64, 64, LW_CLOSED } };
+        const uint32_t ids[3] = { 0, 1, 2 };
+        check(NearBlockingWall(w, ids, 3, 32, 0, RB_PROBE_ON_WALL), "0865: a point on a wall is on it");
+        check(!NearBlockingWall(w, ids, 3, 32, 2, RB_PROBE_ON_WALL), "0865: a point beside it is not");
+        check(!NearBlockingWall(w, ids, 3, 32, 32, RB_PROBE_ON_WALL), "0865: an open line blocks nothing");
+        check(NearBlockingWall(w, ids, 3, 32, 64, RB_PROBE_ON_WALL), "0865: a shut line blocks");
+        check(!NearBlockingWall(w, ids, 3, 128, 0, RB_PROBE_ON_WALL), "0865: in line with a wall is not on it");
+        check(!NearBlockingWall(w, ids, 0, 32, 0, RB_PROBE_ON_WALL), "0865: a cell with no lines has no wall");
+        body_has("r_vulkan.cpp", "BuildProbeRecords", "colX[c],colY[c],lgrid::RB_PROBE_ON_WALL))air=false;",
+                 "0865: a column on a wall is moved");
+        body_has("r_mesh.c", "RB_CellGeomAtPoint", "if(!past.isvoid){*out=past;returnsec;}",
+                 "0865: a void answer is checked with the leaf past the edge");
     }
 
     // DOOM-0653 INV-6: twelve clusters round a 4x4 grid of 64-unit cells, a cap of 5 so

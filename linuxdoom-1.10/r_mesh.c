@@ -1439,12 +1439,13 @@ static float RB_SunSlopeAndHeading(float* ux, float* uy)
     return RB_SUN_DIR_Z / ulen;                           // 2.357 at the shipped kSunDir
 }
 
-// DOOM-0289. Returns EXACTLY the sector index RB_SectorAtPoint would, and additionally
+// DOOM-0289. Returns EXACTLY the sector index RB_SectorAtPoint would (but see DOOM-0865
+// below, for a point on the edge of its leaf), and additionally
 // fills the geometry the clearance march needs -- from the same single subsector lookup,
 // so the BSP is descended once per cell rather than twice.
 //
 // ONE lookup, TWO independent verdicts, and they must not contaminate each other. The
-// sector index is what the seep has always used and it comes out unchanged; the `solid`
+// sector index is what the seep has always used, and the void test leaves it alone; the `solid`
 // flag is new and is the clearance march's alone. Returning -1 for a void cell would be
 // the natural-looking shortcut and it is a LOOK REGRESSION: the rasterise loop gates on
 // `sec >= 0`, so a wall-interior cell would flip from a real seep distance to
@@ -1515,6 +1516,21 @@ static int RB_CellGeomAtPoint(float x, float y, fixed_t nudgeX, fixed_t nudgeY,
             out->isvoid = 1;
             out->solid  = 1;                // in the void -- but `sc` is still returned
             break;
+        }
+    }
+
+    // DOOM-0865: a point in line with a wall, however far off, can sit on the edge of its
+    // leaf, and the nudge then steps out of that leaf into the next one. That is open air, not
+    // the void, so ask the leaf the nudged point is in, and take its sector with its answer.
+    if (out->isvoid && (nudgeX || nudgeY))
+    {
+        rb_cellgeom_t past;
+        int           sec = RB_CellGeomAtPoint(x + nudgeX / (float)FRACUNIT, y + nudgeY / (float)FRACUNIT,
+                                               0, 0, &past);
+        if (!past.isvoid)
+        {
+            *out = past;
+            return sec;
         }
     }
     return (int)(sc - sectors);
