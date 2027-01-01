@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=864 -->
+<!-- ants-roadmap-id-high-water: DOOM=866 -->
 
 # Roadmap
 
@@ -26988,7 +26988,7 @@ in CLAUDE.md describes.
   Source: in-session-2026-09-30 (found answering UT_Ants).
   Lanes: renderer.
 
-- 📋 [DOOM-0476] **A surface reads one probe with no blending, so bounce light steps at subsector borders.**
+- ✅ [DOOM-0476] **A surface reads one probe with no blending, so bounce light steps at subsector borders.**
   `giIrradiance` is called with the hit triangle's own subsector index, in both
   `pathtrace.comp` and `mesh.frag`. There is no interpolation between neighbouring
   probes. It is what keeps light from leaking through walls, so any blending must
@@ -27000,12 +27000,18 @@ in CLAUDE.md describes.
   so thin walls can still leak there; our per-subsector keying is what avoids
   that. Files: src/urender/shaders/probes.glsl (indirectAt),
   src/ubake/LightProbes.cpp.
+  Shipped 2027-01-01. The wording above predates DOOM-0652: the blend
+  exists, and the steps came from a probe corner being dropped at once
+  when a wall, floor or ceiling hides it. Seen in Solid (both views) and
+  Ultra traced at MAP15, -warpto 1484 -3776 180. A corner now fades out.
+  Jumps of over 5% fell from 70,588 to 7,370 raster and from 30,143 to
+  3,286 traced, of 113.6M samples over the maps. GPU time unchanged.
   **Layman:** The soft bounced light can change in a visible step where two floor cells meet, instead of fading smoothly.
   Kind: investigate.
   Source: in-session-2026-09-30 (found answering UT_Ants).
   Lanes: renderer.
 
-- 📋 [DOOM-0478] **The fog-light bake merges emitters by lattice cell without checking they can see each other.**
+- ✅ [DOOM-0478] **The fog-light bake merges emitters by lattice cell without checking they can see each other.**
   `ClusterStaticFogLights` keys each emitting triangle by the 64-unit lattice cell
   its centre falls in and sums the cell into one light at the area-weighted
   centre. `BuildFogLightGrid` then sight-tests fog cells against that centre. No
@@ -27015,6 +27021,14 @@ in CLAUDE.md describes.
   `RB_SeepCellAir`. If the count is zero on the shipped maps, record that and
   drop this. UT_Ants had the large form of it (three collinear lamps on three
   decks joined into one strip); the 64-unit cell rules that form out here.
+  Shipped 2027-01-01. Measured on all 68 maps: 651 of 11,320 clusters
+  spanned several sectors. The larger fault was found while counting: each
+  merged light stood exactly on its wall's line, which the map's sight
+  test calls blocked, so 37.5% of the lamp power never lit the fog (all of
+  it on MAP07, E3M9, E3M1, E4M5 and MAP05). Fog clusters now split by
+  sector and facing, the light stands in its room's air, and the shader
+  blends the four nearest fog cells. After: no cluster spans sectors, 1.0%
+  of the power is blocked. Traced GPU time unchanged.
   **Layman:** Two glowing panels on opposite sides of a thin wall can be treated as one light sitting in the wall, so fog may glow in the wrong room or not at all.
   Kind: investigate.
   Source: in-session-2026-09-30 (UT_Ants reported this class of bug in its own baker).
@@ -28494,6 +28508,28 @@ in CLAUDE.md describes.
   Kind: perf.
   Source: user-request-2026-12-27.
   Lanes: renderer, assets.
+
+- 📋 [DOOM-0865] **Bounce light drops to nothing where no probe stands near.**
+  Most bounce-light steps left after DOOM-0476 are points whose 8 lattice
+  corners hold no probe, so giIrradianceAt answers zero (seen in the
+  numbers on MAP13, MAP30 and E2M4). Measure first: capture a place where
+  it shows. If none is found, drop this.
+  **Layman:** In a few corners the soft bounced light stops dead, because the game has no light sample close by.
+  Kind: investigate.
+  Source: in-session-2027-01-01 (found measuring DOOM-0476).
+  Lanes: renderer.
+
+- 📋 [DOOM-0866] **A glowing floor raised past its room's middle height may light the fog from below itself.**
+  CacheSubsectors stores each subsector's mid-height at level load, and
+  ClusterStaticLights turns a flat's normal toward it. A floor lifted past
+  that height would have its normal turned down, so FogLightStand puts its
+  fog light under the floor and the re-bake finds it blocked. Not
+  reproduced. Probe: raise a lamp floor by over half the room's height,
+  re-bake, and print that light's z against the floor.
+  **Layman:** If a glowing floor rides a lift high enough, the fog above it may go dark.
+  Kind: investigate.
+  Source: in-session-2027-01-01 (review of DOOM-0478).
+  Lanes: renderer.
 
 ## 0.13.0 — The player's experience
 

@@ -275,7 +275,7 @@ const float kFloorFogRange   = 256.0;  // e-fold DISTANCE FROM THE CAMERA -- the
 // (MEASURED: 33 Pow ops survive in pathtrace.comp), so the old line cost three
 // quarter-rate transcendentals per evaluation -- log2 and exp2 to build the pow, then
 // a reciprocal for the divide -- against one rsq here. It runs once per march sample for
-// the sun and kFogLightsPerCell times per kTorchStride samples for the torches (DOOM-0295),
+// the sun and up to 4 * kFogLightsPerCell times per kTorchStride samples for the torches,
 // which is why a phase function is worth this much comment. The 1/4PI is a multiply so the term never reintroduces a divide even if a
 // caller ever passes a non-constant g.
 //

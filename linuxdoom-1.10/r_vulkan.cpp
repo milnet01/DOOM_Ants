@@ -1484,7 +1484,6 @@ struct VulkanState
     uint32_t                rasterWallsGen = 0;  // bumped when a line shut or opened (DOOM-0679)
     uint32_t                rasterDynGen = 0;    // bumped when the moving lights' lists are rebuilt
     std::vector<int32_t>    rasterClusterLight;  // cluster -> static light index, -1 unlisted
-    bool                    rasterBySector = false;   // clusters keyed on sector too
     std::vector<lgrid::Light2D> rasterStaticL2;  // the static lights, for re-listing
     std::vector<float>      rasterStaticPolar;   // their polar wall maps, RASTER_POLAR_BINS each
     // DOOM-0652 B2: the map's linedefs as light blockers, and each grid cell's list of the
@@ -10012,7 +10011,7 @@ struct RbLightCluster {
     float   col[3];         // sum of the triangles' raster colours (RasterLightColour)
     float   nx, ny, nz;     // area-weighted normal, each turned toward its own room
     float   area;
-    int32_t sector;         // the triangles' sector when split by sector, else -1
+    int32_t sector;         // the triangles' sector, -1 when it is not known
 };
 
 // DOOM-0652: a raster light's colour from its emitter Le. The hue is kept; a room light
@@ -10030,15 +10029,15 @@ static void RasterLightColour(const float* Le, float reach, float out[3])
 
 // Cluster the static emitter records (g.staticEmit, the RAM array the merged emitter
 // buffer's static slice is copied from) onto a lattice of `lattice` units. One
-// builder serves the fog and the raster light grid (DOOM-0652 spec 4.1). bySector also
-// keys on the triangle's sector, so a raster light's centre stays in its own room instead
-// of averaging across the wall between two; the fog passes false and gets exactly its
-// DOOM-0011 L3 clusters.
+// builder serves the fog and the raster light grid (DOOM-0652 spec 4.1). It also keys on
+// the triangle's sector, so a light's centre stays in its own room instead of averaging
+// across the wall between two. byFacing keys on the way it faces too (FogLightFacing): the
+// fog sight-tests the centre, which must not fall inside a pillar lit on every side.
 // Reads only the static records, [0, staticN) (INV-2). Dynamic sprite emitters (flying fireballs, the muzzle flash,
 // the flashlight) must never scatter, and they are also not knowable at bake time.
 // emitCluster, when given, gets each static emitter's cluster index, -1 for a degenerate
 // triangle (DOOM-0653's per-emitter cluster id).
-static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySector, float lattice,
+static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool byFacing, float lattice,
                                                        std::vector<int32_t>* emitCluster = nullptr)
 {
     std::vector<RbLightCluster> out;
@@ -10079,7 +10078,7 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         const int32_t ss  = (size_t)e < g.staticEmitSs.size() ? g.staticEmitSs[(size_t)e] : -1;
         const bool    haveSs = ss >= 0 && (size_t)ss < g.subCentroid.size();
         int32_t sec = -1;
-        if (bySector && haveSs && (size_t)ss < g.subSecSector.size())
+        if (haveSs && (size_t)ss < g.subSecSector.size())
             sec = g.subSecSector[(size_t)ss];
         // Turn the normal toward the room, whatever the triangle's winding: the room's
         // centroid sits on the lit side of a wall, and at mid-height between a floor and
@@ -10097,8 +10096,9 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
         uint64_t key = ((uint64_t)(kx & 0x1FFFFF) << 42)
                      | ((uint64_t)(ky & 0x1FFFFF) << 21)
                      |  (uint64_t)(kz & 0x1FFFFF);
-        // A second room, a second light; without bySector every room shares one.
-        const std::pair<uint64_t, int32_t> cellRoom(key, bySector ? sec : -1);
+        // A second room, a second light.
+        const int32_t room = byFacing ? 6 * (sec + 1) + FogLightFacing(nx, ny, nz) : sec;
+        const std::pair<uint64_t, int32_t> cellRoom(key, room);
 
         auto it = byCell.find(cellRoom);
         int  ci;
@@ -10151,9 +10151,17 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool bySecto
 static std::vector<RbFogLight> ClusterStaticFogLights(int staticN)
 {
     std::vector<RbFogLight> out;
-    for (const RbLightCluster& c : ClusterStaticLights(staticN, false, RB_FOG_LIGHT_CLUSTER))
+    for (const RbLightCluster& c : ClusterStaticLights(staticN, true, RB_FOG_LIGHT_CLUSTER))
     {
-        RbFogLight L = { c.x, c.y, c.z, c.fogI[0], c.fogI[1], c.fogI[2], 0.0f, 0.0f,
+        // DOOM-0478: off the panel, into its room's air, or the sight test below never
+        // reaches it.
+        const float at[3] = { c.x, c.y, c.z }, n[3] = { c.nx, c.ny, c.nz };
+        float p[3];
+        FogLightStand(at, n, [](const float* q) {
+            float fz, cz;
+            return RB_PointAir(q[0], q[1], &fz, &cz) && q[2] > fz && q[2] < cz;
+        }, p);
+        RbFogLight L = { p[0], p[1], p[2], c.fogI[0], c.fogI[1], c.fogI[2], 0.0f, 0.0f,
                          FogLightSoftR2(c.area) };
         L.lum = fmaxf(L.r, fmaxf(L.gr, L.b));
         if (L.lum <= 0.0f)
@@ -10317,9 +10325,8 @@ static void RebuildStaticLightGrid(int staticN)
 
     // The lights: one per cluster, at its centre pushed off its own surface
     // (RasterLightAt), coloured with the sum of its triangles' raster colours (spec 4.1).
-    g.rasterBySector = !g.subSecSector.empty();
     std::vector<int32_t> emitCluster;
-    const auto clusters = ClusterStaticLights(staticN, g.rasterBySector, RASTER_LIGHT_CLUSTER,
+    const auto clusters = ClusterStaticLights(staticN, false, RASTER_LIGHT_CLUSTER,
                                               &emitCluster);
     g.rasterLightsAt = 0;
     g.rasterClusterLight.assign(clusters.size(), -1);
@@ -10551,7 +10558,7 @@ static void RefreshStaticLightHeights(int staticN)
 {
     static const float RASTER_LIGHT_DRIFT = 1.0f;     // map units; a grid cell is 64
     std::vector<int32_t> emitCluster;
-    const auto clusters = ClusterStaticLights(staticN, g.rasterBySector, RASTER_LIGHT_CLUSTER,
+    const auto clusters = ClusterStaticLights(staticN, false, RASTER_LIGHT_CLUSTER,
                                               &emitCluster);
     if (emitCluster != g.neeEmitCluster || clusters.size() != g.rasterClusterLight.size())
     {
@@ -11123,10 +11130,9 @@ static bool FogLightBakeRows(double budgetMs)
     const rb_seep_t* f  = g.seepField;
     const double     t0 = CpuNowMs();
     // Ranking key, and it is deliberately the SAME curve the shader evaluates
-    // (torchInscatter): the two lights that trade places at a cell boundary then contribute
-    // equally there by construction, so the set changing between cells is a second-order
-    // step rather than a seam. Phase is left out — it depends on the view ray, which the
-    // bake does not have, and it is a per-sample factor common to every light anyway.
+    // (torchInscatter), so a cell keeps the lights that give its air the most. Phase is left
+    // out — it depends on the view ray, which the bake does not have, and it is a per-sample
+    // factor common to every light anyway.
     auto score = [&](const RbFogLight& L, float d2) -> float {
         const float r2 = L.reach * L.reach;
         if (d2 >= r2) return 0.0f;
@@ -12003,8 +12009,6 @@ static void DestroyProbeBuffers()
         g.lightSlotBytes[s]  = 0;
     }
     g.lightBuf = VK_NULL_HANDLE; g.lightMem = VK_NULL_HANDLE; g.lightMapped = nullptr;
-    g.subCentroid.clear();
-    g.subSecSector.clear();
     g.probeCount   = 0;
     g.probeLattice = {};
     g.rejectSectors = 0;
@@ -12161,6 +12165,21 @@ static void BuildProbeRecords(std::vector<float>& rec)
            count, moved, nMaps, CpuNowMs() - t0);
 }
 
+// This level's subsector tables: each one's centroid (which way a light faces) and its sector
+// (which room a light is in). The light clusters read them, and the fog's are made before
+// BuildProbes runs, so the level load calls this first: until DOOM-0478 that bake read the
+// last level's tables.
+static void CacheSubsectors()
+{
+    const int n = g.rtEnabled && g.levelMesh ? std::max(RB_NumSubsectors(), 0) : 0;
+    g.subCentroid.assign((size_t)n, rb_probe_t());
+    g.subSecSector.assign((size_t)n, 0);
+    if (n == 0)
+        return;
+    RB_BuildProbes(g.subCentroid.data(), n);
+    RB_BuildSubsectorSectors(g.subSecSector.data(), n);
+}
+
 // Place this level's GI-bake probes (DOOM-0009 build step 4b-i, DOOM-0652 B3): a 3D
 // lattice over the seep field, uploaded with the SH payload zeroed —
 // the bake compute pass (4b-ii) fills it, the megakernel reads it (4c). Rebuilt
@@ -12177,15 +12196,10 @@ void BuildProbes()
     if (n <= 0)
         return;
 
-    std::vector<rb_probe_t> probes(n);
-    const int got = RB_BuildProbes(probes.data(), n);
-
-    // DOOM-0170 L1b: cache the subsector centroids (which way a light faces, DOOM-0652)
-    // and allocate the raster light buffer. Host-visible + mapped: BuildRasterPointLights
+    // DOOM-0170 L1b: allocate the raster light buffer. Host-visible + mapped: BuildRasterPointLights
     // fills it each raster frame and grows it to fit, so probeCount>0 guarantees
     // mesh.frag's light buffer is bound (the same guard gates the bounce). Zeroed now so
     // a frame drawn before the first fill reads no grid (RG_ON 0).
-    g.subCentroid.assign(probes.begin(), probes.begin() + got);
     {
         const VkDeviceSize lsz = 64 * 1024;
         // DOOM-0074: one copy per in-flight slot (build-ahead writes the next frame's
@@ -12235,7 +12249,7 @@ void BuildProbes()
                         (VkDeviceSize)g.levelMesh->numtris * sizeof(int),
                         &g.triSsBuf, &g.triSsMem);
 
-    // DOOM-0119: REJECT-lump light-cull data. subSec maps subsector -> owning sector
+    // DOOM-0119: REJECT-lump light-cull data. g.subSecSector maps subsector -> owning sector
     // (same order as the probes/tri_ss above), and reject is the WAD REJECT bitmatrix
     // uploaded as uint words (the shader extracts the byte then the bit). The
     // megakernel skips a light whose sector this hit's sector provably can't see. A level
@@ -12253,14 +12267,9 @@ void BuildProbes()
     // either changes. Checked in 64-bit so the product cannot overflow the comparison.
     // Too small = leave the cull off (rejectSectors stays 0), costing only its speed-up.
     const long long rejectNeed = ((long long)numSec * (long long)numSec + 7) / 8;
-    // DOOM-0652: a CPU copy of the subsector->sector map keys the raster light clusters on
-    // sector (g.rasterBySector), so it is filled whether or not the REJECT cull is on.
-    std::vector<int32_t> subSec(n);
-    RB_BuildSubsectorSectors(subSec.data(), n);
-    g.subSecSector.assign(subSec.begin(), subSec.begin() + got);
     if (reject && numSec > 0 && (long long)rejectBytes >= rejectNeed)
     {
-        UploadAddressBuffer(subSec.data(), (VkDeviceSize)subSec.size() * sizeof(int32_t),
+        UploadAddressBuffer(g.subSecSector.data(), (VkDeviceSize)g.subSecSector.size() * sizeof(int32_t),
                             &g.subSecBuf, &g.subSecMem);
 
         // Pad the byte matrix up to a uint-word multiple so the shader's last word
@@ -12423,6 +12432,7 @@ extern "C" void RB_Vulkan_BuildLevel(void)
         if (g.rtEnabled)
             DestroyAccelerationStructures();
         BuildEmitterList();
+        CacheSubsectors();
         BuildFogLightGrid();
         BuildProbes();
         return;
@@ -12518,7 +12528,8 @@ extern "C" void RB_Vulkan_BuildLevel(void)
     // DOOM-0011 L3: which of those emitters lights which cell of air. Must come after
     // BOTH the emitter list (it clusters the static slice) and the seep field above (it
     // rides that grid and sight-tests from its per-cell floors), which is why it sits
-    // here rather than beside either one.
+    // here rather than beside either one. It reads the subsector tables too (DOOM-0478).
+    CacheSubsectors();
     BuildFogLightGrid();
 
     // DOOM-0842: the bake below lights the level with its lamps, and in Ultra those are the

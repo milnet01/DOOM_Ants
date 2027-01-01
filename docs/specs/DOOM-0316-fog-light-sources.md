@@ -125,7 +125,9 @@ between two separate windows. A ray that has escaped is not tested again.
 ### 4.3 The fog-light bake
 
 **Which lights.** `ClusterStaticLights` merges the static emitter triangles that share a lattice cell
-(`RB_FOG_LIGHT_CLUSTER`) into one point light. Its strength is the sum of radiance × area. Its reach is
+(`RB_FOG_LIGHT_CLUSTER`), a sector and the way they face (`FogLightFacing`) into one point light. Lamps
+on the two sides of a wall, or round a pillar, stay apart. The light stands off its surface in the
+room's air (`FogLightStand`): the map's sight test calls a point on a wall's own line blocked. Its strength is the sum of radiance × area. Its reach is
 where that falls to `RB_FOG_LIGHT_CUTOFF`, capped at `RB_FOG_LIGHT_MAXREACH`.
 
 **Which air.** For each seep cell that holds air, the bake scores the lights in reach, tests sight
@@ -136,8 +138,10 @@ radius squared.
 **The softening** (`FogLightSoftR2`, DOOM-0321) grows with the light's area. Air is never lit more than a
 few times brighter than the surface lighting it, so a lava sheet does not act as one lamp.
 
-**The march** (`torchInscatter`) sums the cell's slots, with a windowed inverse square and the phase
-function, times `kTorchShaftStrength`. It is evaluated once per `kTorchStride` samples, at the group's
+**The march** (`torchInscatter`) sums a cell's slots, with a windowed inverse square and the phase
+function, times `kTorchShaftStrength`. `torchBlend` blends the four nearest cells by distance, so a lamp
+one cell sees and the next does not fades across instead of drawing a line. A cell with no air
+counts as dark: left out, its share would go to cells across a wall. It is evaluated once per `kTorchStride` samples, at the group's
 midpoint, and added to `Ls` untinted.
 
 **When it re-bakes** (`fog_bake_timer.h`):
@@ -419,7 +423,7 @@ as built (2027-01-01), so each default stands until they say otherwise.
 | INV-6, INV-9 | `tests/shader_guards_test.cpp`; the picture by hand |
 | INV-7, INV-8, INV-11 | `tests/liquid_fog_test.cpp` |
 | INV-10 | `tests/fog_light_test.cpp` |
-| The softening's ceiling (§4.3) | `tests/fog_light_test.cpp` |
+| The softening's ceiling, which lamps merge, where the light stands and the blend between cells (§4.3) | `tests/fog_light_test.cpp` |
 | The 0.3 ms (§6) | **nothing automatic** — measured by hand (§6) |
 
 ## 12. Cross-doc impact

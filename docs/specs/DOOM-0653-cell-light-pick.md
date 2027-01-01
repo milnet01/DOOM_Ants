@@ -81,8 +81,8 @@ emitters only (`-lightlab 3`): 0.2027 % at E1M1's start, PASS; 62.9448 % at the 
 ### 4.1 What a cell lists
 
 The cells are the seep grid's, as DOOM-0652's raster lists use. The entries are the static
-light clusters from `ClusterStaticLights` with `bySector` true on the `RASTER_LIGHT_CLUSTER`
-lattice, so a cluster stays in its own room. Every static emitter of non-zero area belongs to
+light clusters from `ClusterStaticLights` on the `RASTER_LIGHT_CLUSTER` lattice, split by
+sector, so a cluster stays in its own room. Every static emitter of non-zero area belongs to
 exactly one cluster.
 
 A cluster's power `I` is the sum over its triangles of luminance(Le) × area: the weight the

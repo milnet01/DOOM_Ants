@@ -96,9 +96,9 @@ vec2 worldToSeepUV(vec2 worldXY)
 //
 // Set 0, binding 6. A storage buffer and not a texture because a light's POSITION must
 // not be interpolated -- blending two neighbouring cells' torches would place a light
-// where there is none. The set changing at a cell edge is not a seam in practice: the
-// bake ranks by the same falloff the march evaluates, so the two lights that trade places
-// at a boundary contribute equally there by construction.
+// where there is none. What may be blended is the light they give: one cell's list alone
+// changes at the cell's edge, where the next cell sees a lamp this one does not, so
+// torchBlend fades between cells.
 layout(set = 0, binding = 6, scalar) readonly buffer FogLights {
     vec4 e[];              // 2 vec4s per light: [2*(cell*N + j)] = posR, [+1] = leS
 } fogLights;
@@ -843,11 +843,11 @@ float skyFogOpticalDepth(vec3 ro, vec3 rd, float strength)
 // What the bake CANNOT see is a door opening later. The grid is baked with the map as it
 // stands at load, so a torch behind a door that opens mid-play stays unseen until the
 // level reloads. The error is one-directional and that is the point: doors are shut at
-// load, so the failure is a torch that does not light air it could, never one that lights
-// air through a wall.
-vec3 torchInscatter(vec3 p, vec3 rd)
+// load, so the failure is a torch that does not light air it could. What light crosses a wall
+// is what torchBlend carries over from the next cell, less than one cell deep.
+vec3 torchInscatter(int cell, vec3 p, vec3 rd)
 {
-    int  base = fogLightCell(p.xy) * kFogLightsPerCell * 2;
+    int  base = cell * kFogLightsPerCell * 2;
     vec3 sum  = vec3(0.0);
     for (int j = 0; j < kFogLightsPerCell; ++j)
     {
@@ -879,6 +879,25 @@ vec3 torchInscatter(vec3 p, vec3 rd)
         sum += leS.rgb * fall * ph;
     }
     return sum * kTorchShaftStrength;
+}
+
+// The four nearest cells' torches, blended by distance (DOOM-0478): one cell's list alone
+// changes at the cell's edge, and that drew a straight line through the fog. A cell with no
+// air counts as dark: left out, its share goes to the other cells, those across a wall too,
+// and that hazed E1M1's walls.
+vec3 torchBlend(vec3 p, vec3 rd)
+{
+    vec2 at = (p.xy - seep.origin) * seep.invCell;
+    vec2 lo = floor(at), f = at - lo;
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < 4; ++k)
+    {
+        vec2  o = vec2(float(k & 1), float(k >> 1));
+        vec2  w = mix(1.0 - f, f, o);
+        ivec2 c = clamp(ivec2(lo + o), ivec2(0), ivec2(seep.dims) - 1);
+        sum += w.x * w.y * torchInscatter(c.y * int(seep.dims.x) + c.x, p, rd);
+    }
+    return sum;
 }
 
 // The sun's forward-scatter gain along view ray rd: fogPhaseHG normalised by 4*PI (see
@@ -1076,7 +1095,7 @@ vec4 marchFog(vec3 ro, vec3 rd, float tHit, uvec2 px)
             // divide never samples past tMax.
             int   last = min(i + kTorchStride, kFogSteps) - 1;
             float sMid = (0.5 * float(i + last) + jitter) * invN;
-            torchHeld  = torchInscatter(ro + rd * (tMax * sMid * sMid), rd);
+            torchHeld  = torchBlend(ro + rd * (tMax * sMid * sMid), rd);
         }
         // Where `trans` breaks out below inside a group, the rest of the group is never drawn;
         // by then what it cuts is worth almost nothing.

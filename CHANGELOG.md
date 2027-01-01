@@ -24,6 +24,15 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Soft bounced light no longer stops in a hard line** (DOOM-0476)
+  In a few places the light reflected off floors and walls ended in a straight edge across a flat
+  wall. It fades out now.
+
+- **Lamps and glowing panels light the fog around them** (DOOM-0478)
+  With ray tracing on, many wall lamps and panels never lit the fog beside them, and on a few maps
+  none did. Now they do, so lit rooms look a little hazier. A lamp no longer shares its fog glow
+  with a lamp on the other side of a wall.
+
 - **Walls meet the sky cleanly in fog with ray tracing on** (DOOM-0864)
   A faint smeared line ran along every edge against the sky when fog was on. It is gone.
 
