@@ -33,7 +33,7 @@ player looks at.
 |---|---|
 | DOOM-0310 (part 1) | how thick the air is (σ), the seep field's grid and its `.r`/`.g`, the wisps, the fog's base colour |
 | **DOOM-0316** (this, part 2) | what lights the air: the sky term, the sun interval (`.b`/`.a`), the fog-light bake; and liquid air |
-| DOOM-0011 §4.6/§4.6a (part 3) | half resolution, denoise, composite, the sky backdrop |
+| DOOM-0317 (part 3) | half resolution, the upsample, the composite, the sky backdrop |
 | DOOM-0011 (umbrella) | goal, scope, speed gate, the hell haze (§4.5) |
 
 **Ray-traced view only.** The fog march is `marchFog` in `pathtrace.comp`. The rasterised view has
@@ -208,8 +208,8 @@ therefore spills over a pool's edge and through a doorway, never through a wall.
 That also catches a floor that turns into or out of a liquid in play: the engine changes a floor's
 picture only as part of a floor move (`p_floor.c`, `p_plats.c`).
 
-**A level with no liquid** clears `g.liquidMist`. The play view then runs a build of the fog pass (DOOM-0011
-§4.6) that has no mist code: `kFogMode` on a dry level, `kFogMistMode` on one with liquid. A flag in one
+**A level with no liquid** clears `g.liquidMist`. The play view then runs a build of the fog pass (DOOM-0317
+§4.2) that has no mist code: `kFogMode` on a dry level, `kFogMistMode` on one with liquid. A flag in one
 shared build is what the first form did, inside the trace, and it slowed dry levels too (§6). Mode 4 marches
 inside its own trace, so there a flag, the spare `w` of `SeepXform.skyTint`, decides.
 
@@ -237,7 +237,7 @@ sigma *= wisp(p, wispO1, wispO2);
 haze: **outside** the open-sky gate, **inside** the fog dial and the wisps. A sealed slime room so
 keeps its mist. No part of the fog reads the surface behind it.
 
-**Accepted error.** Sky pixels use a closed form (DOOM-0011 §4.6a) and take no liquid mist. Where a
+**Accepted error.** Sky pixels use a closed form (DOOM-0317 §4.5) and take no liquid mist. Where a
 wall seen through the mist meets the sky, the wall is misted and the sky is not, from any distance.
 The step grows with the density (§10 Q1).
 

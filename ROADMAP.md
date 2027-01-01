@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=863 -->
+<!-- ants-roadmap-id-high-water: DOOM=864 -->
 
 # Roadmap
 
@@ -23602,7 +23602,7 @@ defect visible before a player finds it.
   User 2027-01-01, shown the pictures: keep the mist as it is. Nothing is
   left open here.
 
-- 📋 [DOOM-0317] **Split part 3 of 3 — fog resolve and composite, extracted from the DOOM-0011 spec.**
+- ✅ [DOOM-0317] **Split part 3 of 3 — fog resolve and composite, extracted from the DOOM-0011 spec.**
   Third of the three-way split the user approved on DOOM-0308: §4.6 half-res,
   denoise and composite, plus §4.6a fogging the sky backdrop (aerial
   perspective). Part 1 is DOOM-0310 (density + fields, shipped); part 2 is
@@ -23617,6 +23617,12 @@ defect visible before a player finds it.
   the two look calls L4 still owes.
 
   Runs the rule-14 gate from loop 1 on its own bytes via /write-spec.
+  Shipped 2027-01-01: docs/specs/DOOM-0317-fog-resolve-composite.md, restated
+  against the code as built. DOOM-0011 keeps pointers for its sections 4.6 and
+  4.6a, INV-4, INV-10 and eight questions. Q32 had been answered already
+  (DOOM-0321). No review-contract: nothing is left to build from it. Writing it
+  turned up DOOM-0864.
+  Release note (2027-01-01): no CHANGELOG entry; documents.
   **Layman:** The last part of the fog design document: how the fog is blended into the finished picture, including the sky behind it.
   Kind: doc.
   Source: in-session-2026-08-04.
@@ -23872,6 +23878,18 @@ defect visible before a player finds it.
   Kind: chore.
   Source: in-session-2026-12-31 (found in DOOM-0261).
   Lanes: ci.
+
+- 🚧 [DOOM-0864] **The sky takes the wall's fog along every outline in the ray-traced view.**
+  fetchFog in svgf_composite.comp skips fog texels that saw the sky when
+  it blends a surface pixel, but a sky pixel took the plain blend, wall
+  texels included. Measured at High fog, render scale 50: up to 21 of 255
+  along the skyline at E3M1, 15 and 20 at two E1M1 spots, while two runs
+  of one build match exactly.
+  Fix: blend a sky pixel from the texels that saw the sky.
+  **Layman:** In the ray-traced views, a faint smeared line runs along the edge where a wall meets the sky when fog is on.
+  Kind: fix.
+  Source: in-session-2027-01-01 (found writing DOOM-0317).
+  Lanes: shaders, fog.
 
 ## 0.11.0 — The frame budget
 

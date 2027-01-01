@@ -16,7 +16,7 @@ invariants and the whole-feature performance gate stay there. This part owns **d
 colour, and the two fields it reads — the seep field and the noise volume (§5)**. Sibling parts, named
 by the parent's section numbers: **DOOM-0011 §4.4** (light sources + the bakes), now
 [DOOM-0316](DOOM-0316-fog-light-sources.md), and **DOOM-0011 §4.6/§4.6a** (resolve +
-composite), which has no id yet. §2's table is the
+composite), now [DOOM-0317](DOOM-0317-fog-resolve-composite.md). §2's table is the
 single statement of who owns which invariant — this line does not restate it.
 
 **Beware two numbering spaces — the overlap is total, not partial.** A bare `§4.N` in this
@@ -118,7 +118,7 @@ later. All three σ statements were that shape.
 |---|---|---|
 | **DOOM-0310** (this) | density; the aerial + floor layers; open-sky exposure; the seep field; the wisps; the fog's colour and in-scatter brightness | INV-9, INV-11, INV-12 |
 | part 2, [DOOM-0316](DOOM-0316-fog-light-sources.md) (was DOOM-0011 §4.4) | light sources, shafts, the sun-clearance bake, the fog-light bake, the mist over liquids | INV-2, INV-3, INV-13, INV-14 |
-| part 3 (DOOM-0011 §4.6/§4.6a) | half-res, denoise, composite, the sky backdrop's closed form | INV-4, INV-10 |
+| DOOM-0317 (part 3) | half-res, denoise, composite, the sky backdrop's closed form | INV-4, INV-10 |
 | **DOOM-0011** (umbrella) | goal, scope, tiers, the whole-feature perf gate, the profile *selection* of §4.5 | INV-1, INV-5, INV-6, INV-7, INV-8 |
 
 Every id INV-1..INV-14 appears in exactly one row. `rg -o 'INV-[0-9]+' ` over this table
@@ -450,7 +450,7 @@ above (**≈0.17 optical depth, ≈16 % haze** with the eye 65 u up), not the ro
 the closed form's `h₀ = max(0, ro.z − pc.fogFloorZ)` is the same reference the outdoor
 column uses. It is still far too large to leave on the skyline, and it shrinks as the eye
 rises. The derivation, both branches and the cancellation trap near
-`|rd.z| = kFloorFogPool / kFloorFogRange` are part 3's (INV-10).
+`|rd.z| = kFloorFogPool / kFloorFogRange` are part 3's (DOOM-0317 §4.6).
 
 ### 4.4 Open-sky exposure — the fog-placement standard
 
@@ -1083,14 +1083,12 @@ owes its look judgement (Q7/Q20), as does DOOM-0300's drift speed (Q31).
   two addends, the gate, the dial and `wisp`, with the hell haze and the mist outside the
   gate; `tests/shader_guards_test.cpp` checks the last part. Plus L4's "E3M1 shows haze" row.
 
-- **INV-10** — *moved to part 3 (DOOM-0011 §4.6a, the sky backdrop's closed form).* Not
+- **INV-10** — *moved to DOOM-0317* — its INV-2, the sky backdrop's closed form. Not
   withdrawn and not renumbered; it is listed here only so the gap between INV-9 and INV-11
   is legible rather than looking like a dropped contract. **It has an obligation against
   this part:** the closed form must carry the floor layer's second addend, sized by §4.3's
   *outdoor* pair.
-  *Test:* owned by part 3 and not restated here — the parent still holds the live clause
-  (`rg -n '^- \*\*INV-10' docs/specs/DOOM-0011-volumetric-lighting.md` → exactly one hit,
-  its definition). This part's only checkable share is that §4.3 states the outdoor figure
+  *Test:* owned by DOOM-0317 and not restated here. This part's only checkable share is that §4.3 states the outdoor figure
   the addend must be sized by, which §11 tabulates.
 
 - **INV-11** — **wisps.** Density is modulated by **two octaves of drifting 3-D value noise**

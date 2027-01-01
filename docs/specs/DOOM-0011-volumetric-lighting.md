@@ -2,11 +2,12 @@
 
 **Status:** accepted (2026-07-21). Part built, and split: part 1 is
 [DOOM-0310](DOOM-0310-fog-density-fields.md) (§4.3/§4.3a–c), part 2 is
-[DOOM-0316](DOOM-0316-fog-light-sources.md) (§4.4, and the mist over liquids). Part 3 (§4.6/§4.6a) is still to be extracted and remains in this document.
+[DOOM-0316](DOOM-0316-fog-light-sources.md) (§4.4, and the mist over liquids), part 3 is
+[DOOM-0317](DOOM-0317-fog-resolve-composite.md) (§4.6/§4.6a). This document keeps what the parts share.
 
 **Shipped:** L1, L1b, L1c, L1d, L1e, L2, L2b, L3, L3b and L4, plus the
 DOOM-0272/0276/0281/0289/0292/0295/0296/0300 amendments. Fog costs **0.83 ms of a
-14.96 ms megakernel** (2026-08-02). **Remaining layers: L5, L6.** L4's density term
+14.96 ms megakernel** (2026-08-02). **Remaining: L5's tuning (its upsample shipped, 49b47be) and L6.** L4's density term
 and its gate are specified in DOOM-0310 §4.1/§4.4; its tint decision is settled (a torch
 shaft is **not** tinted by the medium — `mediumTint` applies to the sky term only, user
 2026-08-03).
@@ -183,8 +184,8 @@ number as advisory, and record any drift you fix in `DOOM-0011-fix-ledger.md`.
   **4.4 light sources & shafts — MOVED to
   [DOOM-0316](DOOM-0316-fog-light-sources.md), part 2 of 3** ·
   4.5 area profiles ·
-  4.6 half-res, denoise, composite · **4.6a fogging the sky backdrop (aerial
-  perspective)**) —
+  **4.6 half-res, denoise, composite, and 4.6a the sky backdrop — MOVED to
+  [DOOM-0317](DOOM-0317-fog-resolve-composite.md), part 3 of 3**) —
   §5 Data & resources — §6 Performance budget — §7 Build order — §8 Invariants —
   §9 Alternatives considered — §10 Open questions
 
@@ -326,8 +327,7 @@ fallback if HG reads busy (Q5).
 **§4.3, §4.3a, §4.3b and §4.3c were extracted on 2026-08-03 into
 [`DOOM-0310-fog-density-fields.md`](DOOM-0310-fog-density-fields.md)** — part 1 of the
 three-way split the user approved that day, on DOOM-0308's structural recommendation.
-Part 2 (§4.4) is DOOM-0316. Part 3 (§4.6/§4.6a, resolve + composite) is still to be
-extracted and remains below.
+Part 2 (§4.4) is DOOM-0316. Part 3 (§4.6/§4.6a, resolve + composite) is DOOM-0317.
 
 **Part 1 owns fog density and the two fields:** the single authoritative statement of
 `σ`, the aerial layer, the floor layer, open-sky exposure and the outdoor-proximity seep,
@@ -435,134 +435,28 @@ grey sky must stay white), and the profile densities reach roofed rooms because 
 `skyExposure` gates only the **sky-sourced** haze — without that, hell
 interiors would have no fog to tint and slime interiors none at all.
 
-### 4.6 Half-res, denoise, composite
+### 4.6 Half-res, denoise, composite — MOVED TO DOOM-0317
 
-Fog is low-frequency, so compute it **cheaply and smooth it**:
+**§4.6 and §4.6a were extracted on 2027-01-01 into
+[`DOOM-0317-fog-resolve-composite.md`](DOOM-0317-fog-resolve-composite.md)** — part 3 of the split. It
+owns how the marched fog reaches the screen: half resolution and the fog pass, the upsample, the fold
+into the picture, and the fog on the sky behind the level. The removed text is
+`git show 3335caf:docs/specs/DOOM-0011-volumetric-lighting.md`.
 
-- **Half-res march.** Mirror mode 6's existing even/even 2×2 half-res gate
-  (`pathtrace.comp:1199`): march fog on one pixel in four, into a **new half-res fog
-  target** (`inscatter.rgb` + scalar `transmittance` packed into one `RGBA16F`
-  image). Mode 4 (NEE display) has **no** even/even gate and **no** SVGF upsample of
-  its own, so a half-res mode-4 march would need its **own** dither + in-megakernel
-  upsample; the simpler first cut is **full-res in mode 4**, half-res only in mode 6
-  (Q4). **Mode 6's half-res is re-opened at L1c** — see §6 item 2 and Q18.
-  **Mode 6's march is a pass of its own** (DOOM-0316): inside the trace, three lanes in four idled
-  while the fourth marched. The trace stores each block's pending ray in the fog target
-  (`encodeFogRay`: direction, and distance + 2 in alpha). A half-size dispatch of the same shader,
-  built as `kFogMode` or `kFogMistMode`, then replaces it with the fog (`resolveFog`). Finished fog
-  has alpha 0 to 1, so an alpha over 1.5 means the block still waits. Sky blocks are written finished.
-- **Denoise / upsample.** Fog **cannot** ride the SVGF illumination channel
-  (albedo re-multiply, §3 gap 3). **What L1 actually shipped is a plain, un-guided bilinear** (`fetchFogBilinearPlain`,
-  `svgf_composite.comp:53`, called at `:101` and `:129` — its own comment reads "plain
-  bilinear (L1)"). The guided variant below is **L5 work, not shipped**. Two
-  candidate paths (Q6): (a) a **bilateral upsample** of the half-res fog target guided by
-  the gbuffer's **world position**, cheapest and self-contained; (b) run the existing
-  edge-aware **a-trous** passes (`r_vulkan.cpp` `RecordRtTrace`) on the fog channel too. Start with
-  (a); escalate to (b) only if the fog crawls/flickers. **There is no depth buffer to guide
-  with** — `gposAt` gives the primary hit's world position in `gp.xyz` and its *material
-  id* in `gp.w`, so the guide compares hit **positions**, not depths. **At sky pixels** (the
-  `gp.w < 0.0` sentinel of the sky-passthrough branch, `svgf_composite.comp:93`) there is no
-  hit point to compare right at the sky/wall seam where shafts read — so there L5's upsample
-  must **fall back to the plain bilinear fetch** already shipped (unguided), keeping
-  the shaft-against-sky reconstruction smooth. (Until L5 lands, that "fallback" is simply
-  what both branches already do.)
-- **Composite — computed once, applied per-mode, always in linear radiance.**
-  `marchFog` *computes* `inscatter`/`transmittance`: inside the trace in mode 4, in the fog pass
-  in mode 6. Where they are *applied* differs by mode:
-  - **Mode 4 (NEE display, no denoiser):** fold into `L` **in the megakernel**, before
-    the mode-4 tonemap — `L = L * transmittance + inscatter`, then `colour =
-    toneEncode(L)` (`pathtrace.comp:1080-1083`).
-  - **Mode 6 (denoised play):** the fog pass writes fog to the half-res fog target;
-    it is applied in `svgf_composite.comp` **after** the albedo re-multiply
-    `L = albedo * illum + emis * … ` (`:123`, still linear) — `L = L * transmittance +
-    inscatter`, then `toneEncode(L)` (`:133`).
-  - **Both fold fog in linear radiance before the tonemap.** The mode-6
-    **sky-passthrough** branch (`svgf_composite.comp:93-107`) is the trap: it stores a
-    **display-encoded, fullbright** sky (`clamp(sky, 0, 1)`, deliberately *not*
-    tonemapped, to match the raster sky), so fog must be folded in **in the same
-    linear space** — treat the sky as linear, apply `sky * transmittance + inscatter`,
-    then re-clamp/encode — so it matches at the sky/wall seam where shafts read.
-    Compositing the two branches (or the two modes) in *different* colour spaces is the
-    failure mode to avoid (Q9).
+**Where the old citations resolve.** Code comments and the other documents still cite `§4.6`.
 
-### 4.6a Fogging the sky backdrop (aerial perspective)
+| cited as | now |
+|---|---|
+| §4.6 — the half-res march and its pass | **DOOM-0317 §4.1, §4.2** |
+| §4.6 — denoise and upsample | **DOOM-0317 §4.3** |
+| §4.6 — the composite and its colour space | **DOOM-0317 §4.4** |
+| §4.6a — the sky backdrop | **DOOM-0317 §4.5, §4.6** |
+| INV-4, INV-10 | **DOOM-0317** INV-1, INV-2 |
+| Q4, Q6, Q9, Q14, Q18, Q24, Q24a, Q24b | **DOOM-0317 §10**, under the same ids |
 
-**Why the mountains stayed crisp before L1b (diagnosis; since fixed by 1345c92).** `marchFog` runs **only** inside the world-hit
-branch (`if (committed && !isSky)`, `pathtrace.comp:874`; the terms are
-defined at `:868-871`); it is called at
-`pathtrace.comp:1080` (mode 4) / `:1209` (mode 6). A primary ray that hits
-the sky — a true miss, or a committed hit on the sky-backdrop instance (custom-index 2)
-— funnels to the sky `else` branch (`:1292-1339`; mode-6 sub-branch `:1301-1324`,
-mode-4 `:1326-1337`) and **never marches**: no `tHit` is
-computed, and in mode 6 the half-res fog target is **not written** for that pixel (it
-keeps its one-time neutral clear, `r_vulkan.cpp` `ClearSvgfHistory`). So the distant mountains
-receive **no distance-fog** — only `skyPanorama()`'s own screen-space horizon band
-(`SKY_FOG_COL` mixed by `smoothstep(0.50,0.63,suv.y)`, `pathtrace.comp:763-764`) and a
-one-texel bilinear leak at the sky/wall seam. That is why the mountains read sharp.
+### 4.6a Fogging the sky backdrop — MOVED TO DOOM-0317
 
-**The fix — aerial perspective on the sky (shipped in L1b, 1345c92; described here as the design).** A sky pixel is open-sky by definition
-(§4.3a), so give it the **full** fog. A sky ray has no finite `tHit`, so integrate
-analytically rather than marching. **Amended 2026-07-27 — the integral is now geometric,
-not a fixed distance.** For an exponential layer the integral along a straight ray to
-infinity has an exact closed form:
-
-`∫₀^∞ D·exp(−(z₀ + rd.z·t − base)/H) dt  =  D·exp(−h₀/H) · H/rd.z`
-
-— "density where you are, times `H/rd.z`". That one term is what makes the sky behave like a
-real bank: look steeply up and the ray leaves the layer almost at once, so the peaks stay
-clear; look along the horizon and it grazes for miles, so the skyline goes white. The old
-form gave **every** sky pixel the same haze over a fixed `kFogSkyDist`, which can never let a
-mountain rise out of the mist. `kFogSkyDist` survives as the layer's finite **horizontal
-extent** — what a perfectly horizontal ray gets instead of an infinite path (2048 =
-`kFogMaxDist`, so the skyline is never charged more air than the furthest wall the march
-covers — Q24a's point, preserved).
-
-**It must saturate SOFTLY.** The first cut wrote `min(H/rd.z, kFogSkyDist)`, which handed
-every pixel within ~3° of the horizon the identical clamped value: a flat band of uniform
-haze with a definite top edge, reported as *"the fog has a hard cut off line"*. Add the
-reciprocals instead —
-
-`1/path = rd.z / kFogPoolHeight + 1 / kFogSkyDist`
-
-— and the path approaches `kFogSkyDist` at the horizon and `H/rd.z` looking up with no kink
-anywhere between. `rd.z ≤ 0` (a below-horizon sky fill) falls out of the same expression.
-**Any future clamp on a smoothly-varying visual quantity should be read as this defect until
-proven otherwise:** a `min()` does not cap a gradient, it replaces part of it with a plateau,
-and a plateau in a gradient has an edge. The helper is
-`skyFogOpticalDepth(ro, rd, strength)` in `pathtrace.comp` — **not** `pt_common.glsl`, because
-it reads `pc` and the GI bake includes that header (INV-6). Fold with the same
-`sky = sky · transmittance + inscatter` used everywhere else:
-- **Mode 6:** `svgf_composite.comp` **cannot** compute the sky fog itself — it
-  `#include`s only `formulas.glsl` / `pbr_neutral_tonemap.glsl`, not `pt_common.glsl`,
-  so it has no access to `kFogMaxDist` / `kFogBaseDensity` / the tints. So do it the
-  cheap, plumbing-free way: have the **megakernel's mode-6 sky branch write the
-  closed-form aerial fog into the half-res `fogImg`** for sky pixels (it already holds
-  the `pt_common` consts) — the sky branch wrote **no** fog there before L1b — and the
-  composite's **existing** fog fold on the sky-passthrough branch
-  (`svgf_composite.comp:100-103`) then picks it up **unchanged**. No new composite-shader
-  code, no duplicated consts (INV-5-consistent).
-- **Mode 4:** in the megakernel sky branch, after `colour = skyPanorama(...)`
-  (`pathtrace.comp:1328`), fold the closed-form fog in before the write.
-
-Distant peaks fade into the haze colour; the near horizon matches the wall-line fog
-because it is the **same medium**. Because the sky is always outdoors, this term needs
-**no up-ray** and is cheap (a per-pixel closed form, no shadow ray). Fog-off
-(`rb_fog == 0`) leaves `transmittance = 1, inscatter = 0` → `sky · 1 + 0`, so the sky
-stays **byte-identical** (INV-7/INV-8). The existing `skyPanorama` `SKY_FOG_COL`
-screen-space band (`:763-764`, mixed at `:771`) overlaps the real distance-fog and must be
-reconciled so the horizon is not **double-hazed**; L1b halved it, and L1c re-judges it
-against the near-white base (Q14).
-
-**The sky's in-scatter tone follows `kFogColor` too (2026-07-25; SHIPPED).** Both closed
-forms now in-scatter `kFogColor` (`pathtrace.comp`, the two `kFogColor * skyFogGain(dir)
-* (1.0 - trans)` lines, each marked "L1c tone"). `skyFogGain` is the gain open-sky air gets in
-the march, the sun's phase share included, so the sky's haze and the walls' change with
-heading together. This passage said the swap was still owed
-until 2026-08-03, when it had in fact landed with L1c. It had to move
-alongside the foreground — otherwise the mountains haze **cool blue** while
-everything in front of them goes near-white, producing precisely the sky/wall seam L1c's
-own acceptance criterion is there to catch. Wisp-free (INV-10), but **not**
-colour-frozen.
+See the table above.
 
 ## 5. Data & resources
 
@@ -1302,13 +1196,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   march sample" means operationally, and it is checkable by grep.
 - **INV-2:** *moved to DOOM-0316* — its INV-1, the fog's two light sources.
 - **INV-3:** *moved to DOOM-0316* — its INV-2, the constant sun direction.
-- **INV-4:** Fog is a **separate channel composited *after* the SVGF albedo
-  re-multiply** (`svgf_composite.comp:123`) — it never rides `gillum`/`illum` (which
-  is multiplied by surface albedo). `inscatter`/`transmittance` are **linear
-  radiance**, folded in **before** the tonemap on **both** the surface path and the
-  sky-passthrough branch (`:93-107`) in the *same* colour space, so the sky/wall seam
-  matches (§4.6). *Test:* by diff: the fold sits **after** the albedo re-multiply, and
-  `inscatter`/`transmittance` appear in no `gillum`/`illum` expression.
+- **INV-4:** *moved to DOOM-0317* — its INV-1, the separate fog channel.
 - **INV-5:** The two runtime values ride **`misc6.z` (fog strength) + `misc6.w`
   (haze density)**. This feature adds **no** struct growth and does not use
   `misc7`, which DOOM-0273 added later (`docs/standards/renderer.md` lists its
@@ -1355,35 +1243,7 @@ The other layers' Verify cells fit in a line. These two do not, so they live her
   sky-sourced addends ONLY, never the profile sum.** §4.4's shafts and §4.5's profiles are
   both built on that split, and L4's "E3M1 shows haze" falsifier fails by construction
   if it is ever broken.
-- **INV-10 (sky-backdrop fog, 2026-07-24):** sky pixels receive **aerial-perspective
-  fog** (`skyExposure = 1`) along the ray's own slant path through the layer
-  (`skyFogOpticalDepth`, §4.6a), folded as `sky · transmittance +
-  inscatter` on the mode-6 sky-passthrough branch (`svgf_composite.comp:93-107`) and the
-  mode-4 sky branch (`pathtrace.comp:1326-1337`), in the **same linear space** as every other
-  fog fold (INV-4). Fog-off (`rb_fog == 0`) → `transmittance = 1, inscatter = 0`, so the
-  sky is **byte-identical** to today (INV-7/INV-8). No up-ray and no new resource
-  (INV-5) — the sky is outdoors by definition, and `pc.fogFloorZ` is a push-constant, not a
-  resource. **Amended 2026-07-25, re-amended twice on 2026-07-27:** the closed form omits `wisp`,
-  and its optical depth is `kFogBaseDensity · exp(−h₀/kFogPoolHeight) · fogStrengthScale · path`,
-  where `h₀ = max(0, ro.z − pc.fogFloorZ)` and `1/path = rd.z/kFogPoolHeight + 1/kFogSkyDist` —
-  the exact integral through an exponential layer, softly saturated at the horizon, so it is still
-  a closed form with no loop but the haze varies with the sky pixel's **elevation** and has no
-  plateau. **Amended again 2026-07-27 (§4.3c, DOOM-0272):** the optical depth is now a **sum of
-  two** closed forms, the aerial one above plus the floor layer's (§4.3c) — omit the second and the
-  skyline gains a step against the walls below it, which is the very seam this invariant
-  exists to prevent. **The step's SIZE is the OUTDOOR pair — ≈0.17 optical depth / ≈16 % haze
-  with the eye 65 u above `pc.fogFloorZ`, not the ≈0.46 / 37 % an earlier draft quoted here.**
-  A sky pixel is open-sky by definition, so it takes the outdoor `baseZ`; 37 % is the *roofed*
-  case and cannot apply to a sky ray. DOOM-0310 §4.3 derives both, and this addend is sized by
-  the outdoor one. The floor addend inherits every exclusion listed here: no `wisp`, no up-ray,
-  `skyExposure = 1`, `fogStrengthScale` applied once to the sum. A hard `min()` here is a defect, not a clamp (§4.6a). That is what lets a mountain rise out of the
-  mist; a fixed distance never could. The wisp exclusion is
-  **deliberate** (`wisp ≡ 1` for sky pixels) — a closed form requires constant density, and
-  billow structure on the mountains would be sub-pixel anyway. The consequence to watch is the
-  **sky/wall seam** between wisped foreground and un-wisped sky, which is an explicit L1c
-  acceptance item (§7). *Test:* that acceptance row — "no visible discontinuity at the
-  sky/wall seam" — plus, by diff, the sky branch never samples the noise volume (it takes only
-  `ro`, `rd` and the strength).
+- **INV-10:** *moved to DOOM-0317* — its INV-2, the sky backdrop's fog.
 - **INV-11:** *moved to DOOM-0310* — wisps.
 - **INV-12:** *moved to DOOM-0310* — the seep field.
 
@@ -1411,9 +1271,6 @@ reasoning stays there.
   grid + its own populate/scatter passes is a much larger system. A per-pixel march
   reuses the existing megakernel + SVGF and is enough for DOOM's room scales;
   revisit only if the per-pixel march proves too noisy/expensive (Q6).
-- **Fog inside the SVGF illumination channel.** Rejected — the composite
-  re-multiplies by albedo (`svgf_composite.comp:123`), which a view-ray term must not
-  receive (INV-4).
 - **Per-sector authored fog volumes.** Deferred: needs a per-sector attribute buffer
   the engine does not have (the seam carries only `skytexnum`). v1 derives density
   from the level (hell) + primary hit (liquid) instead (§4.5, Q3).
@@ -1435,6 +1292,8 @@ reasoning stays there.
 
 ## 10. Open questions
 
+Q4, Q6, Q9, Q14, Q18, Q24, Q24a and Q24b moved to [DOOM-0317 §10](DOOM-0317-fog-resolve-composite.md).
+
 - **Q1 (sun direction):** a single world-space `const` for all levels (v1), or
   per-level/per-sky tuning? Start `const`; the shaft angle is a look-tune (L2).
 - **Q2 (torch-shaft cost) — CLOSED 2026-08-03, and the answer refuses the trade.** The
@@ -1451,30 +1310,14 @@ reasoning stays there.
   `pc.fogFloorZ`; roofed air references the camera's floor. Both are per-frame constants, so
   density is a function of the sample position alone. Revisit only if a map's interiors need a
   finer indoor reference than "the floor the player is standing on".
-- **Q4 — CLOSED for mode 4 (§4.6):** mode 4 (display) marches **full-res**, matching the
-  shipped code (mode 4 has no even/even gate). Revisit only if its full-res march proves
-  too costly. **Mode 6's resolution is *not* settled here — it is Q18's**, re-opened at
-  L1c; mode 6 marches half-res today.
 - **Q5 (phase):** Henyey–Greenstein forward-bias vs isotropic — a shaft-shape tune
   (L2/L5).
-- **Q6 (denoise path):** position-guided bilateral upsample (cheap, self-contained) vs
-  routing the fog channel through the a-trous passes (`r_vulkan.cpp` `RecordRtTrace`). Start
-  bilateral;
-  escalate if the fog crawls (L5).
 - **Q7 (hell-haze tuning):** the v1 hell rule (§4.5: Inferno E≥3 / DOOM-II map≥20 /
   fire-sky) is a concrete default so L4 is testable; the exact map thresholds and haze
   density are tuned on hardware at L4.
 - **Q8 (tonemap headroom):** bright sky shafts must read strong without clipping to
   a flat white slab under the PBR-Neutral tonemap — verify at L2/L5 (same caution as
   DOOM-0183 Q7).
-- **Q9 (sky fog encode point):** *L1b shipped this fold; L1c must re-check it once the
-  foreground is wisped and the sky is not (INV-10).* The sky-passthrough branch stores a display-encoded
-  fullbright sky (`svgf_composite.comp:93-107`); folding fog in linear (§4.6) means
-  treating it as linear, compositing, then re-clamp/encode. **L1 (shipped, 84e8b35..e7753b3)**
-  wired this fold with `rb_fog`-gated `fetchFogBilinearPlain`; the round-trip is a **no-op by
-  construction** for an un-fogged pixel (`rb_fog==0` → `fog.a=1, fog.rgb=0` →
-  `sky·1+0`), so the fog-off sky stays byte-identical (INV-7/INV-8). L1b re-verified this held once the sky-distance fog (§4.6a) began writing real values for
-  sky pixels.
 - **Q10 (fog on/off by default):** ship `rb_fog=1` (subtle "Low" on, matching the
   on-by-default effect siblings — the spec's current pick) vs `rb_fog=0` (off, user
   opts in). On-by-default means the DOOM-0208 golden is re-blessed *with* fog
@@ -1495,16 +1338,6 @@ reasoning stays there.
   stays inside **L1b's own ≤ 4 % slice** (§7), flag otherwise. **Decided:
   the up-ray shipped in L1b (1345c92)** — this question is closed; the fallback remains
   documented as a standing perf lever.
-- **Q14 (double-haze, 2026-07-24) — CLOSED 2026-07-27: the band is OFF whenever fog is on.**
-  `skyPanorama`'s `SKY_FOG_COL` band is a **screen-space** wash pinned to the frame's vertical
-  midpoint. It knows nothing about the world, so it cannot agree with real fog at any setting —
-  L1b's `fog *= 0.5` only halved the mismatch, and it painted a grey ramp starting on the same
-  screen row no matter where the camera stood. Shipped: `if (pc.misc6.z != 0u) fog = 0.0;`.
-  The band existed to mask DOOM-0143's below-horizon row-clamp seam; real aerial fog now sits at
-  ~98 % right at the horizon, which hides that seam far better. **Fog OFF is untouched**, so
-  DOOM-0143's protection is intact there (INV-8). L1c's near-white base cannot re-open this — it
-  changes the fog's colour, and the band no longer runs. Contributed to the "hard cut off line"
-  report alongside the §4.6a hard clamp; both were fixed in the same pass.
 - **Q15 (up-ray direction, 2026-07-24):** straight world `+Z` up (simplest, chosen) vs
   a small cone / toward `kSunDir`. Straight up can misclassify a roofed room with a
   tiny sky-hole directly overhead as "outdoors"; L1b shipped straight-up and nothing
@@ -1517,11 +1350,6 @@ reasoning stays there.
 - **Q17 (pooling vs wisps, 2026-07-25):** SH2 fog is vertically uniform, but L3 adds
   height pooling. Judge `kFogPoolHeight` **with** the wisps present — a strong pool plus
   strong wisps may read as soup. **L3**, after L1c.
-- **Q18 (fog resolution, 2026-07-25):** keep mode-6 fog **half-res** with the wisps
-  (cheaper, and L5's position-guided upsample must then hold up against structured
-  density), or promote to **full-res** (dissolves the upsample problem entirely, but is
-  **contingent on L1c's measured step-count cost** — §6 item 2, they are not independent
-  levers)? **Measure half-res first at L1c** (§6).
 - **Q19 (distance-field cell size, 2026-07-25):** `64`-unit cells match DOOM's flat grid
   and keep the texture tiny, but a doorway is often only ~64–128 units wide, so a coarse
   cell may smear the opening's edge. Finer cells cost load time + memory. Judge at
@@ -1586,30 +1414,6 @@ reasoning stays there.
   room boundary. **Measure the scan alone at L3**; if per-sample selection does not fit L3's
   share, take the per-ray form and amend §4.4(b) to match. Reverting to "evaluate every emitter"
   is not an option — it is strictly more expensive than either. **L3.**
-- **Q24a (the mountains are UNDER-hazed — user play-test 2026-07-27, evidence in hand):** the
-  user asked whether the shipped look is right: *"The far walls are nearly white because of the
-  mist / fog but the distant mountains are much clearer."* **It is not right, and the cause is
-  arithmetic, not tuning.** Both paths use the same formula and the same `SKY_COLOR`, so the only
-  difference is the distance each is given — and the sky backdrop is handed exactly
-  `kFogMaxDist`, the same clamp a wall at 2048 units gets — identical haze for both. But the
-  backdrop depicts terrain at
-  effectively infinite distance, so it is systematically under-hazed against any surface at the
-  clamp, and a nearer bright wall ends up looking *more* distant than the mountains behind it —
-  aerial perspective inverted.
-  **SHIPPED 2026-07-27** as `kFogSkyDist = 4096.0`, used by both sky closed forms in place of
-  `kFogMaxDist`. **User-confirmed the same day:** *"the mountains now look much better in terms of
-  mist / fog."* **Superseded later that day, and the constant now means something else.** The sky
-  no longer has a fixed distance at all: §4.6a integrates the exact slant path through the layer,
-  so haze varies with the sky pixel's elevation and the inversion cannot recur by construction —
-  a horizon ray grazes the layer for longer than any wall ray, which is precisely what "further
-  away" should mean. `kFogSkyDist` survives as the layer's finite **horizontal extent** — what a
-  level ray gets instead of an infinite path — applied as a SOFT saturation, never a `min()`
-  (§4.6a: a hard clamp put a flat plateau with a visible edge across the first ~3° of sky). It is
-  back to 2048 (= `kFogMaxDist`) so the skyline is never charged more air than the furthest wall
-  the march covers. The "halve it to cancel a density doubling" trick is **gone**: it only bites
-  within a couple of degrees of the horizon (see Q24).
-  The "slightly darker outside" note in §4.3b is a separate knob and **was answered on
-  2026-07-27**: `kSkyShaftStrength` 1.0 → 0.85.
 - **Q25 (floor-fog placement, 2026-07-27):** does the floor layer (§4.3c) need its own open-sky
   test, or does sharing the aerial layer's `skyExposure` suffice? Sharing is free and is what the
   amendment assumes. The risk: the floor fog is densest exactly where the aerial layer is thinnest
@@ -1623,17 +1427,6 @@ reasoning stays there.
   the camera instead — `t = tMax·s²` with the Jacobian, at the same 24 samples. Measurement,
   the check against the general fog, and the choice of exponent are in §4.3c; the loop contract
   is in §4.2.
-- **Q24 (sky density after the L1c raise, 2026-07-26):** §4.3b's fork — give the sky term its own
-  effective density/distance, or keep it sharing `kFogBaseDensity` and re-check the mountains
-  after the ≈2× raise. L1c takes the second path, with "distant sky still readable at High" as
-  its acceptance check. **Superseded in mechanism by Q24a (shipped 2026-07-27):** the sky now has
-  its own distance, `kFogSkyDist`, so the resolution is to **lower that one constant** — not to add
-  a second sky constant, and not to touch `kFogBaseDensity`, which would undo the foreground tuning
-  L1c just did. **Re-opened 2026-07-27, wider than before:** since the sky's path is now geometric
-  (§4.6a), `kFogSkyDist` no longer cancels a density change except within a degree or two of the
-  horizon, so a doubling **will** move the mountains and there is no one-constant fix. The honest
-  levers are `kFogPoolHeight` (a shallower layer clears the sky faster with elevation) or a
-  sky-only density. Decide with the screenshot, not from the arithmetic. **L1c.**
 - **Q27 (a moving sun, 2026-07-30) — CLOSED by the user the day it was asked.** Baking the
   sun into a load-time field (§4.4's amendment, INV-13) makes `kSunDir`'s constancy
   structural: a day/night cycle would need the field rebuilt per direction, and a *fast*
