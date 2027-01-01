@@ -36,12 +36,12 @@ Two terms in `mesh.frag` are looked up once per subsector (`pc.triSs[gl_Primitiv
 never blended:
 
 - **Point lights.** `RebuildStaticPointLightCache` keeps each subsector's nearest
-  `RASTER_MAX_LIGHTS_PER_SUBSECTOR` emitter triangles by 2D distance to `g.subCentroid`, culled
+  `RASTER_MAX_LIGHTS_PER_SUBSECTOR` emitter triangles by 2D distance to its centroid, culled
   by `RejectHides`. `BuildRasterPointLights` merges the frame's sprite lights by the same key.
   The shader's falloff, `1 / (1 + d2 * RASTER_INV_RADIUS2)`, never reaches zero, so a light on
   one subsector's list and not its neighbour's stops in a straight line.
 - **Bounce.** `giIrradiance` (`shaders/formulas/gi_probe.glsl`) reads one SH-L1 probe per
-  subsector. `RB_BuildProbes` places it at the mean of the subsector's seg ends, at sector
+  subsector, at the mean of the subsector's seg ends and sector
   mid-height. `bake.comp` seeds each probe's rays independently.
 
 Measured 2026-11-21, E1M1 at shot-0100's spot (`-warpto 1833 -3622 107`), Ultra, rasterised,
@@ -87,7 +87,8 @@ builder the fog and the raster grid share. A raster cluster carries the area-wei
 pushed 2 units off its surface along the mean normal so its own wall does not shadow it, and a
 colour equal to the sum of its triangles' raster colours (`Le / max(maxchannel, RASTER_LE_FULL)`
 today, per triangle), so a panel lights a floor about as brightly as its nearest-N triangles
-did. The fog keeps its own gains.
+did. The fog keeps its own gains. A triangle's normal points the way its mesh face does, which
+holds for a ceiling lowered past its room's middle and for a lit wall alone in its subsector.
 
 Dynamic lights (sprites, models, fireballs) stay one light per record, as today.
 

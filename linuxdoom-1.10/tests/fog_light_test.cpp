@@ -20,6 +20,8 @@
 //   8. A level's first fog bake reads that level's own subsector tables (DOOM-0478; scrape).
 //   9. The march blends the four nearest cells' lights: one cell alone draws a line through
 //      the fog at the cell's edge (DOOM-0478; scrape).
+//  10. A light faces the way its surface does in the mesh, not toward its subsector's middle,
+//      which a lowered ceiling passes and a one-line subsector has on the line (DOOM-0866; scrape).
 //
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU.
 #include "../fog_light.h"
@@ -85,6 +87,11 @@ int main()
              "9: each cell counts by its distance");
     body_has("shaders/pathtrace.comp", "torchBlend", "returnsum;",
              "9: a cell with no air counts as dark, its share given to no other");
+
+    body_has("r_vulkan.cpp", "ClusterStaticLights",
+             "face=g.levelMesh->verts[(size_t)g.staticEmitTri[(size_t)e]*3];"
+             "if(nx*face.nx+ny*face.ny+nz*face.nz<0.0f){nx=-nx;ny=-ny;nz=-nz;}",
+             "10: each light is turned to its mesh face's normal");
 
     body_has("r_vulkan.cpp", "ClusterStaticFogLights", "FogLightSoftR2(c.area)",
              "5: each fog light takes its softening from its cluster's area");

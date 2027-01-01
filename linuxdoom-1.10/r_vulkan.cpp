@@ -1468,7 +1468,6 @@ struct VulkanState
     VkBuffer       lightBuf    = VK_NULL_HANDLE;
     VkDeviceMemory lightMem    = VK_NULL_HANDLE;
     void*          lightMapped = nullptr;
-    std::vector<rb_probe_t> subCentroid;         // per-subsector centroid (light facing)
     std::vector<int32_t>    subSecSector;        // per-subsector sector (raster light clusters)
     // The static part, rebuilt by RebuildStaticLightGrid only when the static set changes
     // (it is camera- and frame-invariant), and copied into a slot only when that slot
@@ -10018,7 +10017,7 @@ struct RbLightCluster {
     float   x, y, z;        // area-weighted centroid, world units
     float   fogI[3];        // sum(Le * area * the material's fog gain)
     float   col[3];         // sum of the triangles' raster colours (RasterLightColour)
-    float   nx, ny, nz;     // area-weighted normal, each turned toward its own room
+    float   nx, ny, nz;     // area-weighted normal, each turned the way its mesh face looks
     float   area;
     int32_t sector;         // the triangles' sector, -1 when it is not known
 };
@@ -10085,19 +10084,15 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool byFacin
 
         // The triangle's room: the subsector its face looks into (a wall's tri_ss).
         const int32_t ss  = (size_t)e < g.staticEmitSs.size() ? g.staticEmitSs[(size_t)e] : -1;
-        const bool    haveSs = ss >= 0 && (size_t)ss < g.subCentroid.size();
         int32_t sec = -1;
-        if (haveSs && (size_t)ss < g.subSecSector.size())
+        if (ss >= 0 && (size_t)ss < g.subSecSector.size())
             sec = g.subSecSector[(size_t)ss];
-        // Turn the normal toward the room, whatever the triangle's winding: the room's
-        // centroid sits on the lit side of a wall, and at mid-height between a floor and
-        // its ceiling.
-        if (haveSs)
-        {
-            const rb_probe_t& c = g.subCentroid[(size_t)ss];
-            if (nx * (c.x - cx) + ny * (c.y - cy) + nz * (c.z - cz) < 0.0f)
-            { nx = -nx; ny = -ny; nz = -nz; }
-        }
+        // Turn the normal the way the mesh says the face looks, whatever the triangle's
+        // winding. DOOM-0866: the subsector's middle cannot say it. A ceiling lowered past it
+        // turned over, and one on a single line has its middle on that line.
+        const rb_vertex_t& face = g.levelMesh->verts[(size_t)g.staticEmitTri[(size_t)e] * 3];
+        if (nx * face.nx + ny * face.ny + nz * face.nz < 0.0f)
+        { nx = -nx; ny = -ny; nz = -nz; }
 
         const int64_t kx = (int64_t)floorf(cx / lattice);
         const int64_t ky = (int64_t)floorf(cy / lattice);
@@ -12174,18 +12169,15 @@ static void BuildProbeRecords(std::vector<float>& rec)
            count, moved, nMaps, CpuNowMs() - t0);
 }
 
-// This level's subsector tables: each one's centroid (which way a light faces) and its sector
-// (which room a light is in). The light clusters read them, and the fog's are made before
-// BuildProbes runs, so the level load calls this first: until DOOM-0478 that bake read the
-// last level's tables.
+// This level's subsector table: each one's sector (which room a light is in). The light
+// clusters read it, and the fog's are made before BuildProbes runs, so the level load calls
+// this first: until DOOM-0478 that bake read the last level's table.
 static void CacheSubsectors()
 {
     const int n = g.rtEnabled && g.levelMesh ? std::max(RB_NumSubsectors(), 0) : 0;
-    g.subCentroid.assign((size_t)n, rb_probe_t());
     g.subSecSector.assign((size_t)n, 0);
     if (n == 0)
         return;
-    RB_BuildProbes(g.subCentroid.data(), n);
     RB_BuildSubsectorSectors(g.subSecSector.data(), n);
 }
 
