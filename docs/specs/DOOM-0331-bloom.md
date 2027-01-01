@@ -333,10 +333,9 @@ Two further properties this shape has to keep:
   §4.5's presets are a provisional answer to it.
 
   **The AMBIENT ceiling is NOT 1.0, and this is the floor argument's weakest
-  point.** `mesh.frag` writes `ambient = albedo * sect` and then, for any
-  subsector with a GI probe, **adds** `GI_BOUNCE_STRENGTH * albedo *
-  giIrradiance(...)` with `GI_BOUNCE_STRENGTH = 1.0`. Sector light alone tops out
-  at 1.0; sector light plus baked bounce does not, and nothing clamps the sum. So
+  point.** `mesh.frag` writes `ambient = albedo * sect` and then, where
+  a GI probe is near, **adds** the baked bounce (`bounceShown`, DOOM-0474). Sector light alone tops
+  out at `BASE_SECTOR_DIM`; sector light plus baked bounce does not, and nothing clamps the sum. So
   a plain wall in a strongly bounce-lit room can exceed 1.0 in AMBIENT alone and
   cross a preset's ramp start — the "pale walls glow" failure this whole feature
   exists to avoid.
@@ -1301,6 +1300,11 @@ h=int(a.shape[0]*0.805);print(numpy.abs(a[h:]-b[h:]).max())" on.png off.png
   wrote for this branch is the intensity column, and moving it would cost the halo the
   user approved to remove something no play-test can see.
 
+  *Amended 2027-01-01 (DOOM-0474).* `mesh.frag` now adds the bounce to the sector light in linear light
+  (`shaders/formulas/bounce_shown.glsl`), so the bound is the display value of that sum (`AmbientBound`), not
+  `0.75 + bounce`. It is always the lower of the two: the same print on E1M1 reads **0.979**, under every
+  preset's ramp start. A map with a much brighter bounce can still pass it; the print names the spot.
+
   The earlier 1.5 % at `3000 -4400 90` is accounted for and was never AMBIENT. Its
   block map moves only in the ceiling's red lamp array and in a nukage pool, both of
   which reach the extract through DIRECT (`mesh.frag`: `direct += POINT_LIGHT_STRENGTH
@@ -1554,7 +1558,8 @@ below is the look residual it leaves.
   **Still open 2026-08-27.** The `vid_bloom` row is present in `m_menu.c`. The
   user's visual half has not happened; with DOOM-0345 §10 Q1 it is one of the two
   remaining checks before the ROADMAP flip.
-- **Q5 — how high does AMBIENT actually go on non-emissive art?** §4.2's floor
+- **Q5 — how high does AMBIENT actually go on non-emissive art?** (Sums and figures here predate DOOM-0474;
+  INV-4's 2027-01-01 amendment has today's.) §4.2's floor
   argument originally assumed 1.0, and that is wrong: `mesh.frag` adds
   `GI_BOUNCE_STRENGTH * albedo * giIrradiance(...)` on top of `albedo * sect`,
   with nothing clamping the sum. Until the real ceiling is measured, no preset's
@@ -1666,6 +1671,7 @@ checkable — with only one bucket added on this chain, "the format string names
 | fix-0666 | 2026-11-28 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — fold-back from the 2026-11-28 full review (DOOM-0666). INV-3 said the weapon is never bloomed over, but the weapon is drawn into the scene, so draw order could not keep a halo off it, and the combine added one. `composite.frag` now skips the combine on the weapon's viewZ tag through `sceneIsWeapon()`, shared with the extract; `bloom_threshold_test` was seen red with the skip removed. INV-3 gained one sentence saying so. |
 | fix-0786 | 2026-12-23 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — from the 2026-12-17 full review (DOOM-0786). §5 said both consumers call `sceneRecombine()`; both call `sceneRecombineParts()` and add its terms, and the sum function had no caller, so it is deleted. §5 and INV-4's note name the parts function. §5 also dropped its call for Makefile dependency lines, which `glslc -MD` made needless. |
 | fix-0861 | 2026-12-30 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — amendment from DOOM-0861: the user asked for the traced bloom to default to Low, so each view has its own dial on the one menu row. |
+| fix-0474 | 2027-01-01 | 0 | 0 | 0 | 0 | 0 | **No reviewer dispatched** — from DOOM-0474: the bounce is added in linear light. §4.2 and INV-4's AMBIENT bound amended; §10 Q5 points at INV-4. |
 
 **What the umbrella's review bought, kept here because the reasoning is load-bearing
 and the document it was written in is gone.** Three findings that would each have

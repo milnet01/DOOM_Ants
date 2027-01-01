@@ -24,6 +24,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Very dark rooms keep their soft bounced light with ray tracing off** (DOOM-0474)
+  Light reflected off walls and floors was mixed in too faintly where a room was nearly black. It now
+  shows there as a dim glow on the walls, closer to the ray-traced view. Lit rooms look the same.
+
 - **Soft bounced light no longer stops in a hard line** (DOOM-0476)
   In a few places the light reflected off floors and walls ended in a straight edge across a flat
   wall. It fades out now.

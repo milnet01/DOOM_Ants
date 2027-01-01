@@ -279,8 +279,12 @@ reads it; the raster main pass now reads it too:
 ```
 probe   = probeBuf[ subSec(this fragment) ]
 indirect = evalSH_L1(probe, normal)              // low-frequency coloured bounce
-shade   += albedo * indirect
+shade   += albedo * bounceShown(sect, indirect)  // added in linear light (DOOM-0474)
 ```
+
+The sector light is a display value and the bounce is linear light. `bounceShown`
+(`shaders/formulas/bounce_shown.glsl`) adds them in linear light and returns the bounce's share
+of the shown sum. Things use it too, and so does the weapon in both views. `tests/light_glsl_test.cpp` checks it.
 
 - The per-fragment subsector id reaches `mesh.frag` via a new flat per-vertex
   attribute built alongside the mesh (the same triangle→subsector map `tri_ss` that

@@ -6,9 +6,13 @@
 // rasterLightAt/PolarLit and RasterFalloff, giProbeSees/ProbeSeesAcross,
 // giIrradianceAt/ProbeBlendSH. shader_mirror_test holds the constants equal.
 //
+// DOOM-0474: bounce_shown.glsl too. The raster view adds the bounce to the sector light in
+// linear light, as the traced view does, and mesh.frag uses it for surfaces and Things alike.
+//
 // Build/run: `make test` (from linuxdoom-1.10/). No WAD, no GPU, no display.
 #include "../light_grid.h"
 #include "check_util.h"
+#include "scrape_util.h"
 
 #include <cmath>
 #include <cstdint>
@@ -116,6 +120,10 @@ struct ProbesRO { const float* p; };
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #include "../shaders/formulas/raster_lights.glsl"
 #include "../shaders/formulas/gi_probe.glsl"
+// formulas.glsl's sRGB curve, which bounce_shown.glsl needs from its includer.
+static float srgbToLinear(float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
+static float linearToSrgb(float c) { return c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f; }
+#include "../shaders/formulas/bounce_shown.glsl"
 #pragma GCC diagnostic pop
 #undef GLSL_AS_CPP
 #undef RL_OUT
@@ -282,10 +290,30 @@ void checkIrradiance()
     check_eq_int(bad, 0, "giIrradianceAt blends the probes as ProbeBlendSH does");
 }
 
+// Decoding what the screen shows must give the two lights' linear sum, whatever the room's own.
+void checkBounceShown()
+{
+    for (const float sect : { 0.0f, 0.05f, 0.3f, 0.75f })
+        for (const float gi : { 0.0f, 0.002f, 0.05f, 0.4f })
+        {
+            const glsl::vec3 add = glsl::bounceShown(sect, glsl::vec3(gi, 0.0f, 2.0f * gi));
+            check_near(glsl::srgbToLinear(sect + add.x), glsl::srgbToLinear(sect) + gi, 1e-4, "red: sector light plus bounce, in linear light");
+            check_near(add.y, 0.0, 1e-4, "green: no bounce adds nothing");
+            check_near(glsl::srgbToLinear(sect + add.z), glsl::srgbToLinear(sect) + 2.0f * gi, 1e-4, "blue: each channel takes its own");
+        }
+    const std::string mf = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/mesh.frag");
+    check(scrape_count(mf, std::regex("giIrradianceAt\\(")) == 1
+              && mf.find("bounceShown(sect, GI_BOUNCE_STRENGTH * giIrradianceAt(") != std::string::npos,
+          "mesh.frag's surfaces show their bounce through bounceShown");
+    check(mf.find("albedo * (bounceShown(sect, GI_BOUNCE_STRENGTH * vThingGi) + vThingLit)") != std::string::npos,
+          "and so do its Things and the weapon");
+}
+
 }  // namespace
 
 int main()
 {
+    checkBounceShown();
     checkPolarCoord();
     checkRasterLight();
     checkProbeSees();

@@ -33,7 +33,8 @@ layout(location = 5) noperspective out vec2 vScreenUV;   // [0,1] across the fra
 layout(location = 6) out float vDist;      // world distance camera->vertex (falloff)
 layout(location = 7) out vec3  vWorldPos;  // world position; DOOM-0044 flashlight cone
 // DOOM-0642 B5: a Thing's bounce and point light, worked out here at its vertices; zero
-// on everything else. mesh.frag multiplies them by the albedo.
+// on everything else. mesh.frag puts the bounce through bounceShown and multiplies both by
+// the albedo.
 layout(location = 8) out vec3  vThingGi;
 layout(location = 9) out vec3  vThingLit;
 

@@ -1742,6 +1742,15 @@ static const float kAmbientSectorMax = 0.75f;
 // the same test.
 static const float kGiBounceStrength = 1.0f;
 
+// The most AMBIENT can hold where the bounce is at most giMax: bounce_shown.glsl's sum of the
+// two halves above, at albedo 1. The bounce is linear light and the sector term a display
+// value, so they are added in linear light (DOOM-0474).
+static float AmbientBound(float giMax)
+{
+    const float lin = powf((kAmbientSectorMax + 0.055f) / 1.055f, 2.4f) + kGiBounceStrength * giMax;
+    return 1.055f * powf(lin, 1.0f / 2.4f) - 0.055f;
+}
+
 // §4.5: a bloom dial (rb_bloom, rb_bloom_rt) is clamped at EVERY site that indexes an
 // array with it -- ~/.doomrc is hand-editable and `rt_bloom 9` would otherwise read past kBloomPresets. The menu
 // guards its own bloomNames[] lookup, the way fogNames does; this is the engine-side
@@ -11371,11 +11380,11 @@ static ProbeScan ScanProbeReadback(const float* pf)
     ProbeScan out;
     const size_t rec0 = lgrid::ProbeRecBase(g.probeLattice);
     // DOOM-0331 §10 Q5 — the map's AMBIENT ceiling, which INV-4's ramp start has to clear.
-    // mesh.frag writes AMBIENT = albedo * sect + GI_BOUNCE_STRENGTH * albedo *
-    // giIrradianceAt(pos, n), a convex blend of probes, so with albedo <= 1 (paletted art) and sect <=
-    // BASE_SECTOR_DIM (kAmbientSectorMax here), map-wide
-    //     AMBIENT <= kAmbientSectorMax + GI_BOUNCE_STRENGTH * max over probes and normals of giEvalSH()
-    // and that second term is a closed form of the SH-L1 payload already mapped here, so
+    // mesh.frag writes AMBIENT = albedo * (sect + bounceShown(sect, GI_BOUNCE_STRENGTH *
+    // giIrradianceAt(pos, n))), a convex blend of probes, so with albedo <= 1 (paletted art)
+    // and sect <= BASE_SECTOR_DIM (kAmbientSectorMax here), map-wide
+    //     AMBIENT <= AmbientBound(max over probes and normals of giEvalSH())
+    // and that maximum is a closed form of the SH-L1 payload already mapped here, so
     // the bound costs one pass over data the finiteness scan is walking anyway. It is a
     // BOUND, not a sample: taken per channel independently and over every normal DOOM can
     // present -- horizontal for walls, +-Z for flats -- so it cannot read low. §4.2 called
@@ -11727,9 +11736,9 @@ void RunGiBake()
     // photographic half of INV-4's test can be pointed at the surface this bound describes
     // instead of at a room somebody guessed was bright.
     printf("RB_Vulkan: GI bounce ceiling — max giIrradiance %.3f at probe %u (%.0f %.0f %.0f); "
-           "AMBIENT bound %.3f = %.2f sector + bounce (DOOM-0331 INV-4 floor is 1.00)\n",
+           "AMBIENT bound %.3f from %.2f sector + bounce (DOOM-0331 INV-4 floor is 1.00)\n",
            giMax, giMaxProbe, giProbePos[0], giProbePos[1], giProbePos[2],
-           kAmbientSectorMax + kGiBounceStrength * giMax, kAmbientSectorMax);
+           AmbientBound(giMax), kAmbientSectorMax);
     fflush(stdout);
 }
 

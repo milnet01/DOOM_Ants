@@ -26970,7 +26970,7 @@ in CLAUDE.md describes.
   Kind: enhancement.
   Source: user-request-2026-07-01 (Classic vs Ultra door screenshots).
 
-- 📋 [DOOM-0474] **The raster view adds linear bounce light to palette colour that was never made linear.**
+- ✅ [DOOM-0474] **The raster view adds linear bounce light to palette colour that was never made linear.**
   `mesh.frag` takes `albedo` straight from the palette with no `srgbToLinear`,
   multiplies it by sector light, then adds `albedo * giIrradiance(...)`, which is
   linear radiance from the bake. `composite.frag` tone-maps and does not sRGB-encode.
@@ -26983,6 +26983,12 @@ in CLAUDE.md describes.
   the baker stores the bounce already in display terms and the shader adds it
   AFTER the power. Files in the UT_Ants repo: src/urender/shaders/scene.frag,
   src/ubake/LightProbes.cpp (radianceAlong).
+  Shipped 2027-01-01; the user approved it from before-and-after
+  pictures. The bounce term is converted, not the whole scene: sector light
+  and bounce are added in linear light and shown again (bounceShown), for
+  surfaces, Things and the weapon. Bright rooms barely move; very dark places
+  gain faint light on the walls. Solid's scene pass costs 0.01 to 0.02 ms
+  more. The bloom's AMBIENT bound drops, on E1M1 from about 1.17 to 0.98.
   **Layman:** In the non-ray-traced view, the soft bounced light is mixed in using the wrong brightness scale, so it may be fainter or a different tint than intended.
   Kind: investigate.
   Source: in-session-2026-09-30 (found answering UT_Ants).

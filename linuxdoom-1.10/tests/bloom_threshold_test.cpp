@@ -249,8 +249,7 @@ int main()
           "the raster combine adds no bloom over the weapon");
 
     // ---- 4. The AMBIENT ceiling's sector half is not a stale copy (§10 Q5). ----
-    // RunGiBake prints the map's AMBIENT bound as kAmbientSectorMax + max giIrradiance,
-    // and INV-4's floor is read against that number. The first half MIRRORS mesh.frag's
+    // RunGiBake prints the map's AMBIENT bound, AmbientBound of max giIrradiance, and INV-4's floor is read against that number. The sector half MIRRORS mesh.frag's
     // BASE_SECTOR_DIM, because C++ cannot read a GLSL constant. Q2's breach was a factor
     // applied in one place invalidating a check that read another, so the mirror gets a
     // check of its own rather than a comment asking the next reader to keep them in step.
@@ -291,8 +290,9 @@ int main()
                       "GI_BOUNCE_STRENGTH (%.3f vs %.3f)", (double)bounceMirror, (double)bounceDial);
         check(bounceMirror == bounceDial, what);
     }
-    check(has(squeeze(vk), "kAmbientSectorMax + kGiBounceStrength * giMax"),
+    check(has(squeeze(vk), "powf((kAmbientSectorMax + 0.055f) / 1.055f, 2.4f) + kGiBounceStrength * giMax;"),
           "the printed AMBIENT bound scales the bounce by the mirrored dial");
+    check(has(squeeze(vk), "AmbientBound(giMax), kAmbientSectorMax);"), "and that bound is the one printed");
 
     return check_summary("bloom_threshold_test");
 }

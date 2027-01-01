@@ -24,8 +24,8 @@ layout(location = 4) flat in int vFlags;
 layout(location = 5) noperspective in vec2  vScreenUV;   // [0,1] across the frame (sky only)
 layout(location = 6) in float vDist;       // world distance camera->fragment
 layout(location = 7) in vec3  vWorldPos;   // world position (DOOM-0044 flashlight)
-// DOOM-0642 B5/B6: a Thing's or the weapon's bounce (times albedo and GI_BOUNCE_STRENGTH)
-// and point light (times albedo), from mesh.vert; zero on everything else.
+// DOOM-0642 B5/B6: a Thing's or the weapon's bounce (linear light, for bounceShown) and point
+// light (times albedo), from mesh.vert; zero on everything else.
 layout(location = 8) in vec3  vThingGi;
 layout(location = 9) in vec3  vThingLit;
 
@@ -88,8 +88,9 @@ layout(set = 1, binding = 0) uniform sampler2DShadow shadowMap;
 layout(set = 1, binding = 1) uniform SceneUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } scene;
 
 // Both builds light with the flashlight, whose cone is formulas.glsl's doomFlashlightCone
-// (DOOM-0388). It also gives the world build srgbToLinear and linearToSrgb.
+// (DOOM-0388). It also gives srgbToLinear and linearToSrgb.
 #include "formulas/formulas.glsl"
+#include "formulas/bounce_shown.glsl"   // DOOM-0474
 
 // DOOM-0273: derived surface detail on walls and flats (one-sample parallax + the derived
 // normal for the flashlight and point lights). Not in the weapon overlay build, which
@@ -149,9 +150,9 @@ const float PI = 3.14159265358979;
 
 // DOOM-0170 L1a bounce strength (§9 Q1 tuning dial). 1.0 = the physically-correct
 // baked indirect, matching the RT view (which reads the same probes). The bake's
-// indirect irradiance is low (mean DC ~0.013 on E1M1), so this fill is faint on top
-// of DOOM's bright flat sector light — the visible lift comes from L1b's direct
-// point lights + a later sector-light rebalance; kept here as the tunable dial.
+// indirect irradiance is low (mean DC ~0.013 on E1M1), so this fill is faint on top of
+// bright sector light; in a dark room it shows more, as the two add in linear light
+// (bounceShown). Kept here as the tunable dial.
 // MIRRORED by kGiBounceStrength in r_vulkan.cpp, which scales the AMBIENT bound
 // DOOM-0331 INV-4 is read against; bloom_threshold_test.cpp fails if they differ.
 const float GI_BOUNCE_STRENGTH = 1.0;
@@ -398,13 +399,13 @@ float addFlashlight(vec3 albedo, vec3 shadeN, float sect, inout vec3 direct)
 // short-circuit before reading probeCount; Things take the same light from mesh.vert,
 // added by main(). Off when probeCount==0 (non-RT GPU or no bake) -> the plain
 // sector-lit look.
-void addWorldLights(vec3 albedo, vec3 shadeN, inout vec3 ambient, inout vec3 direct)
+void addWorldLights(vec3 albedo, vec3 shadeN, float sect, inout vec3 ambient, inout vec3 direct)
 {
     if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE | FLAG_SKY | FLAG_SKYDOME)) == 0 &&
         pc.probeCount > 0u)
     {
         vec3 nrm = normalize(vNormal);
-        ambient += GI_BOUNCE_STRENGTH * albedo * giIrradianceAt(pc.probes, vWorldPos, nrm);
+        ambient += albedo * bounceShown(sect, GI_BOUNCE_STRENGTH * giIrradianceAt(pc.probes, vWorldPos, nrm));
 
         // DOOM-0652: direct light from every light whose range reaches this
         // fragment's cell of the light grid (raster_lights.glsl). Each is a point
@@ -708,7 +709,7 @@ void main()
     // The stages that add light, in the order their terms sum. `flash` is what the flashlight
     // added, for the visor's headroom below (DOOM-0455).
     const float flash = addFlashlight(albedo, shadeN, sect, direct);
-    addWorldLights(albedo, shadeN, ambient, direct);
+    addWorldLights(albedo, shadeN, sect, ambient, direct);
 
     // DOOM-0642 B5: a monster, item or model takes the same bounce and point lights, worked
     // out at its vertices by mesh.vert (zero when it takes none), all DIRECT like the rest of
@@ -716,7 +717,7 @@ void main()
     // 6 % of Solid's frame against a 5 % budget (spec 6).
     // B6: the weapon too, lit at the eye.
     if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE)) != 0)
-        direct += albedo * (GI_BOUNCE_STRENGTH * vThingGi + vThingLit);
+        direct += albedo * (bounceShown(sect, GI_BOUNCE_STRENGTH * vThingGi) + vThingLit);
 
 #ifndef SINGLE_TARGET
     ambient *= hdOcc;   // DOOM-0182: the HD AO map; 1.0 on everything else
@@ -733,8 +734,8 @@ void main()
     // DOOM-0455: the light-amp visor is a lamp at the camera, not a filter on the final
     // colour, so a room with no light still shows its shapes. It goes into DIRECT, which
     // the composite darkens by only half the AO, and it fills only the headroom sector
-    // light and the flashlight leave, so a lit surface tops out at its albedo as in
-    // Classic's row 1, and it fades out as that light rises to full, so a lit room
+    // light and the flashlight leave, so a surface those two light tops out at its albedo as
+    // in Classic's row 1 (bounce and point lights still add on top), and it fades out as that light rises to full, so a lit room
     // keeps its own shading. The weapon is full bright. The sky returned above.
     if (pc.fixedMode == RB_FIXED_VISOR)
     {
