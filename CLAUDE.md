@@ -14,6 +14,9 @@ released 1997-12-23), being modernised in two stages:
 The roadmap (`ROADMAP.md`) is the source of truth for what's planned,
 in progress, and shipped. Finished items graduate into `CHANGELOG.md`.
 
+[`docs/definition-of-done.md`](docs/definition-of-done.md) says when the
+project is done: the signs that make a release 1.0.0, and how to check each.
+
 ## Render tiers
 
 The tiers are chosen in the menu. **What separates them is the ART, not the

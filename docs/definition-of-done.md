@@ -2,8 +2,6 @@
 
 Genre: prose
 
-**Draft, 2026-12-31. It binds nothing until the user approves it (DOOM-0352).**
-
 DOOM_Ants is done when a stranger can download it, play DOOM in it, and find that it still
 feels like DOOM, looks as its three tiers promise, and runs smoothly. That release is 1.0.0.
 

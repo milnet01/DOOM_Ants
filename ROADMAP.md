@@ -23358,7 +23358,7 @@ defect visible before a player finds it.
   Kind: chore.
   Source: indie-review-2026-07-26 build-ci-packaging.
 
-- 🚧 [DOOM-0316] **Split part 2 of 3 — fog light sources and the bakes, extracted from the DOOM-0011 spec.**
+- ✅ [DOOM-0316] **Split part 2 of 3 — fog light sources and the bakes, extracted from the DOOM-0011 spec.**
   Second of the three-way split the user approved on DOOM-0308: §4.4 light
   sources and shafts, plus the bakes. Part 1 is DOOM-0310 (density + the
   fields, shipped); part 3 is resolve + composite (§4.6/§4.6a).
@@ -23599,6 +23599,8 @@ defect visible before a player finds it.
   0.8 to 0.9 ms faster with fog on; the mist (379e4b3) adds about 0.06 ms,
   and nothing on a level with no liquid. Figures: the spec, section 6.
   Noise in motion is no worse. Open: the user's look at the mist.
+  User 2027-01-01, shown the pictures: keep the mist as it is. Nothing is
+  left open here.
 
 - 📋 [DOOM-0317] **Split part 3 of 3 — fog resolve and composite, extracted from the DOOM-0011 spec.**
   Third of the three-way split the user approved on DOOM-0308: §4.6 half-res,
@@ -23620,7 +23622,7 @@ defect visible before a player finds it.
   Source: in-session-2026-08-04.
   Lanes: docs, fog, shaders.
 
-- 📋 [DOOM-0352] **Nothing here says how we would know DOOM_Ants works.**
+- ✅ [DOOM-0352] **Nothing here says how we would know DOOM_Ants works.**
   Diagnosed 2026-08-14 by `adopt-project`, run from ~/.claude. Two cold
   readers, five documents each, plus a second pass. No source was read
   and no test was run -- this is not an audit and says nothing about
@@ -23679,6 +23681,8 @@ defect visible before a player finds it.
   it.
   Draft written 2026-12-31: docs/definition-of-done.md. It waits on the
   user's approval and binds nothing until then.
+  User 2027-01-01: approved as drafted. docs/definition-of-done.md is no
+  longer a draft, and CLAUDE.md links it.
   **Layman:** We can say what this project is for, but not what "done and working" looks like -- so nothing can tell us we got there.
   Kind: doc.
   Source: adopt-project-run-2026-08-14 (from ~/.claude).

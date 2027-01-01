@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # DOOM-0316 — Fog light sources and liquid mist (DOOM-0011 volumetrics, part 2 of 3)
 
-**Status:** built, and within its speed budget (§6). The densities and tints wait on the user's look (§10).
+**Status:** built, and within its speed budget (§6). The user kept the look as built (§10).
 **Kind:** implement.
 **Source:** ROADMAP DOOM-0316 (the user's requests of 2026-08-04, and the split approved on DOOM-0308).
 **Pairs with:** DOOM-0310 (part 1, fog density).
@@ -175,7 +175,7 @@ const rb_liquid_fog_t* RB_LiquidFog(const char* flat);
 | lava | `LAVA1`–`4` | 0.0015 | (1.0, 0.6, 0.4) | 1 |
 | water | `FWATER1`–`4`, `SWATER1`–`4` | 0.002 | (1, 1, 1) | 0 |
 
-Density and tint were picked from pictures, and wait on the user's look (§10). Blood and `SLIME01`–`08` have no row (§10 Q3).
+Density and tint were picked from pictures, and the user kept them (§10). Blood and `SLIME01`–`08` have no row (§10 Q3).
 
 Surface light stays where it is: `kNukageLe` and `kLavaLe` in `r_vulkan.cpp`. The table never changes it.
 
@@ -395,8 +395,8 @@ Numbered from 1; §2 maps the umbrella's old ids.
 
 ## 10. Open questions
 
-Look questions for the user, all answered from pictures at §7's spots. The default stands until the user
-says otherwise.
+Look questions for the user, answered from pictures at §7's spots. The user saw the mist and kept it
+as built (2027-01-01), so each default stands until they say otherwise.
 
 | # | Question | Default |
 |---|---|---|
