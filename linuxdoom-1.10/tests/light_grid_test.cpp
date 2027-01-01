@@ -16,6 +16,7 @@
 //   INV-9  The same for a wall at any angle (B5's per-probe polar map), and a pillar beside
 //          the sight line hides nothing.
 //   INV-10 A two-sided line blocks a probe whose height its opening does not hold.
+//   INV-11 A corner fades out of the blend, never drops out at once (DOOM-0476).
 //
 // DOOM-0653 INV-6 (docs/specs/DOOM-0653-cell-light-pick.md): the traced view's NEE cell
 // lists hold at most the cap, each entry above 0 and sorted by cluster id, and a cell over
@@ -358,6 +359,33 @@ int main()
         check(!ProbeBlendSH(lattice(none, all, farX).data(), -500.0f, py, pz, shNone) && shNone[0] == 0.0f,
               "INV-6: a point with no corner present reads zero");
 
+        // INV-11: walked in quarter units through each way a corner goes out of sight, the
+        // light never jumps. The far corners are some 45 brighter than the near ones; a corner
+        // dropped at once jumps by 12 or more.
+        const auto walk = [&](const std::vector<float>& buf, int axis, float from, float to) {
+            float at[3] = { px, py, pz }, was[12], now[12], jump = 0.0f;
+            at[axis] = from;
+            ProbeBlendSH(buf.data(), at[0], at[1], at[2], was);
+            for (; at[axis] <= to; at[axis] += 0.25f)
+            {
+                ProbeBlendSH(buf.data(), at[0], at[1], at[2], now);
+                for (int c = 0; c < 12; c++) jump = std::max(jump, std::fabs(now[c] - was[c]));
+                std::copy(now, now + 12, was);
+            }
+            return jump;
+        };
+        check(walk(lattice(wallX, all, farX), 0, 1.0f, 63.0f) < 6.0f,
+              "INV-11: no jump as a wall comes between");
+        check(walk(lattice(both, all, farX), 0, 1.0f, 63.0f) < 6.0f,
+              "INV-11: nor where the last corner in sight goes");
+        // The near corners' z reach stops at 20, so the walk up loses them one layer at a time.
+        std::vector<float> low = lattice(none, all, farX);
+        for (int k = 0; k < 8; k++)
+            if (!(k & 1))
+                for (int a = 4; a < 6; a++)
+                    low[ProbeRecBase(probes) + (size_t)k * PROBE_REC + 16 + a] = 20.0f;
+        check(walk(low, 2, 1.0f, 63.0f) < 6.0f, "INV-11: nor as a floor or ceiling does");
+
         // INV-9: a shut line along x + y = 120 hides the (64, 64) corners from the point,
         // though their axis reach to it is clear. A corner short of a 45-degree wall is the
         // case B3's six reach rays missed.
@@ -398,14 +426,14 @@ int main()
         bool seen = true;
         for (float x = -160.0f; x <= 160.0f; x += 1.0f)
             if (x * x + 144.0f <= 160.0f * 160.0f)
-                seen = seen && ProbeSeesAcross(m, x, 12.0f);
-        check(seen, "INV-9: a wall cut into short lines hides no point in front of it");
-        check(!ProbeSeesAcross(m, 0.0f, 40.0f), "INV-9: and still hides the point behind it");
+                seen = seen && ProbeSeesAcross(m, x, 12.0f) == 1.0f;
+        check(seen, "INV-9: a wall cut into short lines dims no point in front of it");
+        check(ProbeSeesAcross(m, 0.0f, 40.0f) == 0.0f, "INV-9: and still hides the point behind it");
         // A relief recess (Ultra's sunk wall panels, up to 12 units deep) puts a lit point
         // behind the line. Seen at a slant its distance past the wall along the ray is many
         // times its depth; it must still be seen.
-        check(ProbeSeesAcross(m, 60.0f, 30.0f), "INV-9: a point 10 units into a recess is seen at a slant");
-        check(!ProbeSeesAcross(m, 60.0f, 44.0f), "INV-9: one 24 units behind the wall is not");
+        check(ProbeSeesAcross(m, 60.0f, 30.0f) > 0.0f, "INV-9: a point 10 units into a recess is seen at a slant");
+        check(ProbeSeesAcross(m, 60.0f, 44.0f) == 0.0f, "INV-9: one 24 units behind the wall is not");
     }
 
     // INV-10: a two-sided line blocks a probe whose height its opening does not hold. A
@@ -418,9 +446,9 @@ int main()
         float below[RB_PROBE_POLAR_BINS], within[RB_PROBE_POLAR_BINS];
         const bool b1 = BuildProbePolarMap(0, 0, 32.0f, 192.0f, ledge.data(), lo, hi, id, 1, below);
         const bool b2 = BuildProbePolarMap(0, 0, 100.0f, 192.0f, ledge.data(), lo, hi, id, 1, within);
-        check(b1 && !ProbeSeesAcross(below, 80.0f, 0.0f), "INV-10: a probe below a ledge does not see its top");
-        check(ProbeSeesAcross(below, 30.0f, 0.0f), "INV-10: it still sees the floor before the ledge");
-        check(!b2 && ProbeSeesAcross(within, 80.0f, 0.0f), "INV-10: a probe within the opening sees past it");
+        check(b1 && ProbeSeesAcross(below, 80.0f, 0.0f) == 0.0f, "INV-10: a probe below a ledge does not see its top");
+        check(ProbeSeesAcross(below, 30.0f, 0.0f) == 1.0f, "INV-10: it still sees the floor before the ledge");
+        check(!b2 && ProbeSeesAcross(within, 80.0f, 0.0f) == 1.0f, "INV-10: a probe within the opening sees past it");
     }
 
     // Spec 4.5: placement. A layer inside a column's air stays; one less than a layer

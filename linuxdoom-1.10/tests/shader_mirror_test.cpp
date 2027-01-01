@@ -204,6 +204,9 @@ int main()
         same(gp, "GI_PROBE_REC",   lg, "PROBE_REC");
         same(gp, "GI_PROBE_NBIAS", lg, "RB_PROBE_NBIAS");
         same(gp, "GI_PROBE_SLACK", lg, "RB_PROBE_SLACK");
+        same(gp, "GI_PROBE_FADE_XY", lg, "RB_PROBE_FADE_XY");
+        same(gp, "GI_PROBE_FADE_Z",  lg, "RB_PROBE_FADE_Z");
+        same(gp, "GI_PROBE_MIN_W",   lg, "RB_PROBE_MIN_W");
         // B5: where a record keeps its polar map, and the map's bin count.
         same(gp, "GI_PROBE_MAP",   lg, "PROBE_MAP");
         same(gp, "GI_PROBE_BINS",  lg, "RB_PROBE_POLAR_BINS");

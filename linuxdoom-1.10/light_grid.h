@@ -517,6 +517,15 @@ static const float RB_PROBE_NBIAS     = 8.0f;
 // A corner's reach may fall this short of the point and still count (UT_Ants'
 // PROBE_SIGHT_SLACK). MUST equal gi_probe.glsl's GI_PROBE_SLACK.
 static const float RB_PROBE_SLACK     = 8.0f;
+// A corner fades out over this much as a wall (XY) or a floor or ceiling (Z) comes between it
+// and the point; dropped at once, it drew a hard line across a flat surface (DOOM-0476).
+// Each is its slack plus RB_PROBE_NBIAS, so a wall's own face, read that far in front of the
+// wall, counts in full (light_grid_test.cpp). MUST equal gi_probe.glsl's GI_PROBE_FADE_XY and GI_PROBE_FADE_Z.
+static const float RB_PROBE_FADE_XY   = 22.0f;
+static const float RB_PROBE_FADE_Z    = 16.0f;
+// Below this much weight in sight the unmasked blend fades in, so a point that loses its last
+// corner does not jump either. MUST equal gi_probe.glsl's GI_PROBE_MIN_W.
+static const float RB_PROBE_MIN_W     = 0.05f;
 // How far inside a column's air a moved point sits (spec 4.5).
 static const float RB_PROBE_MARGIN    = 8.0f;
 static const uint32_t PROBE_HDR = 8;    // MUST equal gi_probe.glsl's GI_PROBE_HDR
@@ -598,23 +607,25 @@ inline bool BuildProbePolarMap(float px, float py, float pz, float R, const Wall
     return false;
 }
 
-// B5: does a probe see the point (dx, dy) from it across its map? The wall distance is
+// B5: how much of a probe the point (dx, dy) from it sees across its map: 1 in the clear,
+// fading to 0 over RB_PROBE_FADE_XY as a wall comes between. The wall distance is
 // interpolated between the two nearest bins, as PolarLit does; the map already holds
 // RB_PROBE_WALL_SLACK past each wall. gi_probe.glsl's giProbeSees is the copy that runs.
-inline bool ProbeSeesAcross(const float* map, float dx, float dy)
+inline float ProbeSeesAcross(const float* map, float dx, float dy)
 {
     const int   B  = RB_PROBE_POLAR_BINS;
     const float p  = PolarCoord(dx, dy, B) - 0.5f;
     const float fl = std::floor(p);
     const int   i0 = ((int)fl + B) % B, i1 = (i0 + 1) % B;
     const float wall = map[i0] + (map[i1] - map[i0]) * (p - fl);
-    return std::sqrt(dx * dx + dy * dy) <= wall;
+    return std::clamp((wall - std::sqrt(dx * dx + dy * dy)) / RB_PROBE_FADE_XY, 0.0f, 1.0f);
 }
 
 // The 12 SH-L1 coefficients blended at world point p (already offset along its normal)
-// from the 8 corners around it: a corner without a valid probe is dropped, and so is one
-// with a wall between it and p (B5: its polar map across, its z reach up and down); the
-// weight left is renormalised. If every present corner is blocked, they are blended unmasked rather than giving black (UT_Ants' indirectAt).
+// from the 8 corners around it: a corner without a valid probe is dropped, and one fades out
+// as a wall comes between it and p (B5: its polar map across, its z reach up and down); the
+// weight left is renormalised. If every present corner is blocked, they are blended unmasked
+// rather than giving black (UT_Ants' indirectAt).
 // Returns false with sh zeroed when no corner has a probe. gi_probe.glsl's
 // giIrradianceAt is the copy that runs; this one is what the tests read.
 inline bool ProbeBlendSH(const float* buf, float px, float py, float pz, float sh[12])
@@ -644,18 +655,19 @@ inline bool ProbeBlendSH(const float* buf, float px, float py, float pz, float s
         for (int a = 0; a < 3; a++) w *= o[a] ? f[a] : 1.0f - f[a];
         // B5: across by the probe's polar map, up and down by its z reach (spec 4.5).
         const float d[3] = { px - r[0], py - r[1], pz - r[2] };
-        bool reaches = std::fabs(d[2]) <= (d[2] >= 0.0f ? r[20] : r[21]) + RB_PROBE_SLACK;
-        if (reaches && r[PROBE_MAP] >= 0.0f)
-            reaches = ProbeSeesAcross(buf + (size_t)r[PROBE_MAP], d[0], d[1]);
+        const float reach = d[2] >= 0.0f ? r[20] : r[21];
+        float sees = std::clamp((reach + RB_PROBE_SLACK - std::fabs(d[2])) / RB_PROBE_FADE_Z, 0.0f, 1.0f);
+        if (sees > 0.0f && r[PROBE_MAP] >= 0.0f)
+            sees *= ProbeSeesAcross(buf + (size_t)r[PROBE_MAP], d[0], d[1]);
         for (int k = 0; k < 12; k++) all[k] += w * r[4 + k];
         wAll += w;
-        if (!reaches)
-            continue;
-        for (int k = 0; k < 12; k++) sum[k] += w * r[4 + k];
-        wSum += w;
+        for (int k = 0; k < 12; k++) sum[k] += w * sees * r[4 + k];
+        wSum += w * sees;
     }
-    if (wSum > 0.0f)      for (int k = 0; k < 12; k++) sh[k] = sum[k] / wSum;
-    else if (wAll > 0.0f) for (int k = 0; k < 12; k++) sh[k] = all[k] / wAll;
+    // A little of the unmasked blend, more as the last corner in sight fades out.
+    const float blind = std::max(RB_PROBE_MIN_W - wSum, 0.0f);
+    if (wAll > 0.0f)
+        for (int k = 0; k < 12; k++) sh[k] = (sum[k] + blind * all[k]) / (wSum + blind * wAll);
     return wAll > 0.0f;
 }
 

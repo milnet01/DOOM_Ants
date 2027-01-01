@@ -171,8 +171,9 @@ cast the same rays to the same hits, so they trace no shadow rays: they add the 
 pass's direct light back and copy its reach and valid flag.
 
 `giIrradianceAt(pos, n)` blends the 8 lattice corners around `pos + n * RB_PROBE_NBIAS`
-trilinearly. A corner is dropped when it is not baked, or when a wall stands between it and
-the point. Its weight goes to the corners left. The weights
+trilinearly. A corner is dropped when it is not baked. It fades out as a wall comes between it and
+the point: dropped at once, it drew a hard line across a flat surface (DOOM-0476). Its weight goes
+to the corners left. The weights
 are the lattice's, also for a moved probe; the error that leaves is accepted.
 
 "A wall between" is tested in two parts (B5):
@@ -187,14 +188,19 @@ are the lattice's, also for a moved probe; the error that leaves is accepted.
   that depth grows. Its range is `RB_PROBE_POLAR_REACH` cells. A two-sided line whose
   opening does not hold the probe's height blocks it as a shut one would, so a probe under a
   ledge does not see the floor on top. The read interpolates the wall distance between the
-  two nearest bins, as `PolarLit` does. A probe with no wall in range stores no map and is
+  two nearest bins, as `PolarLit` does, and the corner fades to nothing over the
+  `RB_PROBE_FADE_XY` before it. A probe with no wall in range stores no map and is
   never blocked across.
-- **Up and down.** The ±z reach, within `RB_PROBE_SLACK`, as before. A 2D map does not know
+- **Up and down.** The ±z reach, within `RB_PROBE_SLACK`, fading over `RB_PROBE_FADE_Z`. A 2D map does not know
   floors and ceilings.
+
+Each fade is its slack plus `RB_PROBE_NBIAS`, so a wall's own face, read that far in front of
+the wall, counts in full.
 
 The ±x and ±y reach is still baked and no longer read. When
 every present corner falls short, they blend with no reach test (UT_Ants' `indirectAt`), as
-a point on a ledge between probes would otherwise go black. With no corner present the
+a point on a ledge between probes would otherwise go black. That blend fades in as the weight in
+sight falls below `RB_PROBE_MIN_W`. With no corner present the
 answer is zero. `lgrid::ProbeBlendSH` is the C copy the tests read.
 
 `mesh.frag`, `pathtrace.comp` and `bake.comp`'s bounce passes call it in place of
@@ -273,7 +279,8 @@ Each stage ends with `make`, `make test` and the § 8 captures.
 - **INV-5** A closed door blocks light, and an open one does not. *Breaks when:* polar maps are
   not rebuilt when a sector moves. *Test:* manual. On E1M2, light behind the first door before
   and after opening it; the far room's floor brightens only once it is open.
-- **INV-6** A probe on the far side of a wall adds nothing to a point. *Breaks when:* the reach
+- **INV-6** A probe on the far side of a wall adds nothing to a point that sees other probes
+  (§ 4.5's last-corner blend is the exception). *Breaks when:* the reach
   test is skipped. *Test:* `tests/light_grid_test.cpp` blends a point beside a wall with one
   corner across it holding bright SH. The result equals the blend of the near corners alone.
 - **INV-7** DOOM-0642's E1M2 case stays fixed: the blue `FLAT22` ceiling panels do not tint the
@@ -292,6 +299,9 @@ Each stage ends with `make`, `make test` and the § 8 captures.
   not block one whose height it does. *Breaks when:* an open line is skipped whatever the
   probe's height. *Test:* `tests/light_grid_test.cpp` draws a ledge line's map from below and
   from within its opening.
+- **INV-11** A probe fades out of the blend as a wall, floor or ceiling hides it; the light does
+  not jump. *Breaks when:* a corner is kept or dropped by a yes-or-no test. *Test:*
+  `tests/light_grid_test.cpp` walks a point through each case in quarter units.
 
 ## 9. Alternatives considered (and rejected)
 
@@ -342,6 +352,7 @@ Each stage ends with `make`, `make test` and the § 8 captures.
 | INV-8 | `scripts/ab_capture.sh` |
 | INV-9 | `tests/light_grid_test.cpp` |
 | INV-10 | `tests/light_grid_test.cpp` |
+| INV-11 | `tests/light_grid_test.cpp` |
 | The shader and C copies of the falloff and grid constants agree | `tests/shader_mirror_test.cpp`, once B1 adds the pairs |
 
 ## 12. Cross-doc impact

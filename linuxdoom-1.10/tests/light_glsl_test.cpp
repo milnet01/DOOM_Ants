@@ -206,7 +206,7 @@ void checkRasterLight()
 void checkProbeSees()
 {
     const int bins = lgrid::RB_PROBE_POLAR_BINS;
-    int bad = 0, seen = 0, hidden = 0;
+    int bad = 0, seen = 0, hidden = 0, fading = 0;
     for (int i = 0; i < 20000; i++)
     {
         std::vector<float> map(bins);
@@ -214,12 +214,13 @@ void checkProbeSees()
         const float dx = rnd(-250.0f, 250.0f), dy = rnd(-250.0f, 250.0f);
         glsl::ProbesRO pr;
         pr.p = map.data();
-        const bool want = lgrid::ProbeSeesAcross(map.data(), dx, dy);
-        bad += glsl::giProbeSees(pr, 0u, glsl::vec2(dx, dy)) != want;
-        seen += want;
-        hidden += !want;
+        const float want = lgrid::ProbeSeesAcross(map.data(), dx, dy);
+        bad += std::fabs(glsl::giProbeSees(pr, 0u, glsl::vec2(dx, dy)) - want) > 1e-4f;
+        seen += want == 1.0f;
+        hidden += want == 0.0f;
+        fading += want > 0.0f && want < 1.0f;
     }
-    check(seen > 0 && hidden > 0, "the samples reach seen and hidden points");
+    check(seen > 0 && hidden > 0 && fading > 0, "the samples reach seen, hidden and fading points");
     check_eq_int(bad, 0, "giProbeSees answers as ProbeSeesAcross does");
 }
 
