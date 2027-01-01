@@ -28515,23 +28515,31 @@ in CLAUDE.md describes.
   Source: user-request-2026-12-27.
   Lanes: renderer, assets.
 
-- 📋 [DOOM-0865] **Bounce light drops to nothing where no probe stands near.**
+- ✅ [DOOM-0865] **Bounce light drops to nothing where no probe stands near.**
   Most bounce-light steps left after DOOM-0476 are points whose 8 lattice
   corners hold no probe, so giIrradianceAt answers zero (seen in the
   numbers on MAP13, MAP30 and E2M4). Measure first: capture a place where
   it shows. If none is found, drop this.
+  Done 2027-01-01 (0b29c03). Cause: a grid point in line with a wall, however
+  far off, was read as solid. Real surface with no probe near fell by about two
+  thirds over 68 maps. Patches remain, such as E3M4's high shaft; more probes
+  per layer gained little. The user approved the look from pictures.
   **Layman:** In a few corners the soft bounced light stops dead, because the game has no light sample close by.
   Kind: investigate.
   Source: in-session-2027-01-01 (found measuring DOOM-0476).
   Lanes: renderer.
 
-- 📋 [DOOM-0866] **A glowing floor raised past its room's middle height may light the fog from below itself.**
+- ✅ [DOOM-0866] **A glowing floor raised past its room's middle height may light the fog from below itself.**
   CacheSubsectors stores each subsector's mid-height at level load, and
   ClusterStaticLights turns a flat's normal toward it. A floor lifted past
   that height would have its normal turned down, so FogLightStand puts its
   fog light under the floor and the re-bake finds it blocked. Not
   reproduced. Probe: raise a lamp floor by over half the room's height,
   re-bake, and print that light's z against the floor.
+  Done 2027-01-01 (74ec0f6). No raised floor does this in the 68 maps, but
+  E2M4's glowing crusher ceiling did, and so did lit walls alone in their
+  subsector on 19 maps (MAP21 clearest). Each light now faces the way its mesh
+  surface does. The user approved the look from pictures.
   **Layman:** If a glowing floor rides a lift high enough, the fog above it may go dark.
   Kind: investigate.
   Source: in-session-2027-01-01 (review of DOOM-0478).

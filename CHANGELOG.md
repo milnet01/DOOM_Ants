@@ -24,6 +24,15 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **Soft bounced light reaches more corners** (DOOM-0865)
+  On many maps, patches of wall and floor got no light reflected from the surfaces around them,
+  because the game misread open space in line with a wall as solid. About two thirds of that area is
+  lit now. With ray tracing on, fog in some open courtyards looks a little brighter and thicker.
+
+- **Glowing walls light the fog in front of them** (DOOM-0866)
+  With ray tracing on, some glowing walls on 19 maps, and a glowing crusher on E2M4, sent their light
+  the wrong way and left the fog in front of them dark. MAP21 shows the change best.
+
 - **Very dark rooms keep their soft bounced light with ray tracing off** (DOOM-0474)
   Light reflected off walls and floors was mixed in too faintly where a room was nearly black. It now
   shows there as a dim glow on the walls, closer to the ray-traced view. Lit rooms look the same.
