@@ -22,7 +22,7 @@ layout(buffer_reference, scalar) readonly buffer LightsRO { uint u[]; };
 const uint RG_ORIGIN_X = 0u, RG_ORIGIN_Y = 1u, RG_INV_CELL = 2u, RG_W = 3u, RG_H = 4u,
            RG_IDX = 5u, RG_STATIC_LIGHTS = 6u, RG_CELLS = 7u, RG_DYN_LIGHTS = 8u,
            RG_DYN_CELLS = 9u, RG_DYN_IDX = 10u, RG_STATIC_POLAR = 11u, RG_DYN_POLAR = 12u,
-           RG_ON = 13u, RG_FLASH = 14u;
+           RG_ON = 13u, RG_FLASH = 14u, RG_STATIC_STEPS = 15u, RG_DYN_STEPS = 16u;
 
 // DOOM-0868: a light's colour arrives as its true output (r_vulkan.cpp's RasterLightColour:
 // brightness times area), so a big bright panel outshines a small lamp as it does in the
@@ -39,6 +39,42 @@ const float RASTER_LIGHT_PLANE   = 3.0;    // a flat light gives nothing this cl
 const uint  RASTER_POLAR_BINS    = 256u;
 const float RASTER_POLAR_NBIAS   = 4.0;
 const float RASTER_POLAR_SOFT    = 4.0;
+
+// DOOM-0869: each light's step map, the ledges, sills and lintels that hide the most in each
+// direction. Both MUST equal light_grid.h's.
+const uint  RASTER_STEP_SLOTS    = 2u;
+const float RASTER_STEP_SOFT     = 4.0;
+
+// light_grid.h's StepLit: how lit a point is past one edge.
+float stepLit(uint edge, float t, float d, float lz, float z, float size)
+{
+    if (edge == 0u || d <= t) return 1.0;
+    float u    = t / d;
+    float lip  = float(int(edge << 16u) >> 16);
+    float over = lz + (z - lz) * u - lip;
+    float soft = max(size * (1.0 - u), RASTER_STEP_SOFT);
+    return clamp(0.5 + ((edge >> 31u) != 0u ? RASTER_STEP_SOFT - over : over + RASTER_STEP_SOFT)
+                       / (2.0 * soft), 0.0, 1.0);
+}
+
+// light_grid.h's StepsLit, for the step map at word m, between bins i0 and i1 at f: how lit the
+// point at 2D distance d and height z is, past every edge that direction keeps.
+float stepsLit(LightsRO L, uint m, uint i0, uint i1, float f, float d, float lz, float z, float size)
+{
+    float lit0 = 1.0, lit1 = 1.0;
+    for (uint s = 0u; s < RASTER_STEP_SLOTS; s++)
+    {
+        uint e0 = L.u[m + i0 * RASTER_STEP_SLOTS + s], e1 = L.u[m + i1 * RASTER_STEP_SLOTS + s];
+        if ((e0 | e1) == 0u) continue;
+        float t0 = float((e0 >> 16u) & 0x7fffu) / 64.0, t1 = float((e1 >> 16u) & 0x7fffu) / 64.0;
+        bool  one = ((e0 ^ e1) & 0x8000ffffu) == 0u && e0 != 0u && e1 != 0u;
+        float l0 = stepLit(e0, one ? mix(t0, t1, f) : t0, d, lz, z, size);
+        float l1 = one ? l0 : stepLit(e1, t1, d, lz, z, size);
+        lit0 = min(lit0, l0);
+        lit1 = min(lit1, l1);
+    }
+    return mix(lit0, lit1, f);
+}
 
 // The diamond angle of d in bins, [0, RASTER_POLAR_BINS): light_grid.h's PolarCoord.
 float polarCoord(vec2 d)
@@ -81,10 +117,11 @@ RasterCell rasterCellAt(LightsRO L, vec2 p)
 
 // The k-th light of cell c, seen from pos, with walls tested from wallP (pos moved NBIAS off
 // its surface, so a wall facing the light does not shadow itself). False when the light's
-// range ends short of pos or a wall stands between. Otherwise dir is the unit direction to
+// range ends short of pos, it stands behind a surface facing n, or a wall or ledge stands
+// between; n zero asks for no facing test. Otherwise dir is the unit direction to
 // the light, lit its colour times its falloff (without the surface's facing term), and reach
 // what the caller sorts it by: above zero a pickup's own pool, 0 any other light.
-bool rasterLightAt(LightsRO L, RasterCell c, uint k, vec3 pos, vec2 wallP,
+bool rasterLightAt(LightsRO L, RasterCell c, uint k, vec3 pos, vec2 wallP, vec3 n,
                    RL_OUT(vec3) dir, RL_OUT(vec3) lit, RL_OUT(float) reach)
 {
     dir = vec3(0.0); lit = vec3(0.0); reach = 0.0;
@@ -98,7 +135,7 @@ bool rasterLightAt(LightsRO L, RasterCell c, uint k, vec3 pos, vec2 wallP,
     float range = uintBitsToFloat(L.u[o + 3u]);
     vec3  dd = lc - pos;
     float d2 = dot(dd, dd);
-    if (d2 >= range * range)
+    if (d2 >= range * range || dot(n, dd) < 0.0)
         return false;
     // DOOM-0652 B2 (spec 4.4): the wall distance in this direction, linearly
     // interpolated between the two nearest bins (light_grid.h's PolarLit), and a step SOFT
@@ -108,11 +145,26 @@ bool rasterLightAt(LightsRO L, RasterCell c, uint k, vec3 pos, vec2 wallP,
     float pf = floor(pb);
     uint  pm = L.u[st ? RG_STATIC_POLAR : RG_DYN_POLAR] + li * RASTER_POLAR_BINS;
     uint  i0 = uint(int(pf) + int(RASTER_POLAR_BINS)) % RASTER_POLAR_BINS;
+    uint  i1 = (i0 + 1u) % RASTER_POLAR_BINS;
     float w0 = uintBitsToFloat(L.u[pm + i0]);
-    float w1 = uintBitsToFloat(L.u[pm + (i0 + 1u) % RASTER_POLAR_BINS]);
-    float vis = clamp((mix(w0, w1, pb - pf) - length(wq)) / RASTER_POLAR_SOFT + 1.0, 0.0, 1.0);
+    float w1 = uintBitsToFloat(L.u[pm + i1]);
+    float wd = length(wq);
+    // A bin's sign says whether its direction keeps an edge in the step map.
+    bool  edges = min(w0, w1) < 0.0;
+    float vis = clamp((mix(abs(w0), abs(w1), pb - pf) - wd) / RASTER_POLAR_SOFT + 1.0, 0.0, 1.0);
     if (vis <= 0.0)
         return false;                  // a wall stands between
+    // DOOM-0869: the ledges between. A flat light shows an edge its width only as far as the
+    // sight line is steep.
+    if (edges)
+    {
+        vec4  face = st ? unpackSnorm4x8(L.u[o + 7u]) : vec4(0.0);
+        float seen = mix(1.0, min(abs(dd.z) / max(wd, 1.0), 1.0), abs(face.z));
+        vis *= stepsLit(L, L.u[st ? RG_STATIC_STEPS : RG_DYN_STEPS] + li * RASTER_POLAR_BINS * RASTER_STEP_SLOTS,
+                        i0, i1, pb - pf, wd, lc.z, pos.z, face.w * 127.0 * seen);
+        if (vis <= 0.0)
+            return false;              // a ledge stands between
+    }
     vec3  col = vec3(uintBitsToFloat(L.u[o + 4u]), uintBitsToFloat(L.u[o + 5u]),
                      uintBitsToFloat(L.u[o + 6u]));
     dir = dd * inversesqrt(max(d2, 1e-8));
@@ -133,16 +185,15 @@ bool rasterLightAt(LightsRO L, RasterCell c, uint k, vec3 pos, vec2 wallP,
         float soft2 = RASTER_LIGHT_RADIUS * RASTER_LIGHT_RADIUS;
         att *= w * w * soft2;
         // DOOM-0868: a lit wall or flat shines the way it faces, out of both sides, as the
-        // traced view's does. Its last word is its faces' mean normal and its size
-        // (light_grid.h's PackLightFacing). Its own face takes none, or this stand-in just off
+        // traced view's does. Its own face takes none, or this stand-in just off
         // it would blotch its glow. The normal is short where they look different
         // ways; that share shines evenly.
         if (st)
         {
-            vec4  f    = unpackSnorm4x8(L.u[o + 7u]);
-            float size = f.w * 127.0;
-            float off  = max(abs(dot(f.xyz, dd)) - RASTER_LIGHT_PLANE, 0.0);
-            att  *= off * inversesqrt(max(d2, 1e-8)) + 0.5 * max(1.0 - length(f.xyz), 0.0);
+            vec4  face = unpackSnorm4x8(L.u[o + 7u]);   // its mean normal and size (PackLightFacing)
+            float size = face.w * 127.0;
+            float off  = max(abs(dot(face.xyz, dd)) - RASTER_LIGHT_PLANE, 0.0);
+            att  *= off * inversesqrt(max(d2, 1e-8)) + 0.5 * max(1.0 - length(face.xyz), 0.0);
             soft2 = max(soft2, size * size);
         }
         att /= soft2 + d2;

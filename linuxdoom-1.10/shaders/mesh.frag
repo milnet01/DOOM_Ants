@@ -419,8 +419,8 @@ void addWorldLights(vec3 albedo, vec3 shadeN, float sect, inout vec3 ambient, in
         // DOOM-0652: direct light from every light whose range reaches this
         // fragment's cell of the light grid (raster_lights.glsl). Each is a point
         // stand-in for a cluster of NEE area lights (or one moving sprite's), with a
-        // Lambert facing term here. No cast shadows (that is the RT-on / key-light
-        // job, §4.4); a light's polar wall map stops it at the walls between (B2).
+        // Lambert facing term here. A light's polar wall map stops it at the walls
+        // between (B2) and its step map at the ledges (DOOM-0869); Things cast no shadow.
         vec3 plight = vec3(0.0);
         vec3 ppool  = vec3(0.0);   // DOOM-0539/0551: pickup lights, rolled off apart
 #ifndef SINGLE_TARGET
@@ -439,7 +439,7 @@ void addWorldLights(vec3 albedo, vec3 shadeN, float sect, inout vec3 ambient, in
             {
                 vec3  dir, pointLit;
                 float reach;
-                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, pointLit, reach))
+                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, shadeN, dir, pointLit, reach))
                     continue;
                 float ndl = max(dot(shadeN, dir), 0.0);
 #ifndef SINGLE_TARGET

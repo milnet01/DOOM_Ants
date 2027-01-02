@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=874 -->
+<!-- ants-roadmap-id-high-water: DOOM=876 -->
 
 # Roadmap
 
@@ -28625,7 +28625,7 @@ in CLAUDE.md describes.
   Source: DOOM-0618-gap-list-2027-01-01.
   Lanes: renderer.
 
-- 📋 [DOOM-0869] **Ledges, steps and window sills cast no shadow from lamps in the rasterised view.**
+- ✅ [DOOM-0869] **Ledges, steps and window sills cast no shadow from lamps in the rasterised view.**
   The traced view's shadow rays test the real geometry. The
   rasterised view's wall map (light_grid.h, r_lightwall.c, DOOM-0652
   B2) is 2D: a two-sided line with any opening is LW_OPEN and lets all
@@ -28633,17 +28633,30 @@ in CLAUDE.md describes.
   lit point. Read in the code 2027-01-01, not measured in a picture.
   Lead: the bounce probes already make this height test
   (gapLo/gapHi in light_grid.h).
+  Shipped 2027-01-02, look approved by the user: each raster light keeps
+  the two edges a direction that hide the most (the step map, DOOM-0652
+  spec 4.4). Scene pass at 4K, scale 100, E1M1 / E1M3 / MAP01: Solid
+  6.70 / 8.42 / 6.28 ms before, 6.89 / 7.69 / 6.36 after; Ultra 9.94 /
+  13.30 / 7.30 before, 10.96 / 13.71 / 7.85 after. The floor at E1M3
+  stays bright through its grate: DOOM-0874.
   **Layman:** In the fast view a lamp's light is stopped by full walls but passes straight through steps, ledges and raised floors; a cheap height check would stop it.
   Kind: enhancement.
   Source: DOOM-0618-gap-list-2027-01-01.
   Lanes: renderer.
 
-- 📋 [DOOM-0870] **Highlights on far bumpy surfaces have no anti-aliasing in the rasterised view.**
+- 🚫 [DOOM-0870] **Highlights on far bumpy surfaces have no anti-aliasing in the rasterised view.**
   The traced view widens the highlight's roughness by the pixel's
   footprint (primarySpecIn, DOOM-0597). mesh.frag uses the map's
   roughness as it is, and has no temporal filter to hide the sparkle
   (DOOM-0594). Read in the code 2027-01-01; the sparkle itself has not
   been measured in this view. Measure it first with the DOOM-0565 kit.
+  Measured 2027-01-02 and dropped. The camera crept one unit a frame at
+  seven spots on E1M1, E1M2, E1M3, E1M7, E2M4 and E3M3, both tiers.
+  The share of pixels that jump by more than 16 levels barely depends
+  on the highlight: E1M7 in Solid 31.4% with Shine off, 33.6% on, 33.6%
+  with the lobe widened as primarySpecIn does; at some spots Shine off
+  scores worse. The bumps jump, not the highlight: see the item on
+  Solid's surface detail.
   **Layman:** Shiny floors far away may sparkle as you move in the fast view; the ray-traced view already smooths this.
   Kind: enhancement.
   Source: DOOM-0618-gap-list-2027-01-01.
@@ -28693,6 +28706,28 @@ in CLAUDE.md describes.
   picture that is opaque.
   **Layman:** Light should partly pass through a grate; the ray-traced view treats it as a solid wall and the fast view as open air.
   Kind: enhancement.
+  Source: DOOM-0869-pictures-2027-01-02.
+  Lanes: renderer.
+
+- 📋 [DOOM-0875] **Solid's surface bumps are not smoothed with distance, so far surfaces shimmer as you move.**
+  mesh.frag's readSurface samples the derived normal (surfSample) at
+  full size at any distance; Ultra's HD maps are mipmapped. Creeping one
+  unit a frame, pixels that jump by more than 40 levels: E1M7 496 -1872
+  180, 10.0% with Surface Detail on and 0.5% off; E1M1 680 -3232 180,
+  8.1% and 5.2%; E1M3 and E3M3 about the same either way. Lead: flatten
+  the normal and the relief as a texel shrinks below a pixel.
+  **Layman:** In Solid's fast view, far walls and floors flicker as you walk, because the added bumps are drawn at full detail however far away they are; smoothing them with distance would calm it.
+  Kind: enhancement.
+  Source: DOOM-0870-measurement-2027-01-02.
+  Lanes: renderer.
+
+- 📋 [DOOM-0876] **Faint vertical stripes show on a wall near a corner in the rasterised view.**
+  Seen in Ultra at E1M1 1703 -2399 18, on the alcove's back wall by its
+  right corner, before and after DOOM-0869; the traced view has none.
+  Cause not looked for. Suspect: the SSAO pass, since the stripes sit
+  in the corner's darkening. Check with SSAO off first.
+  **Layman:** In the fast view a plain wall can show soft vertical stripes beside a corner; the ray-traced view shows the wall smooth.
+  Kind: fix.
   Source: DOOM-0869-pictures-2027-01-02.
   Lanes: renderer.
 

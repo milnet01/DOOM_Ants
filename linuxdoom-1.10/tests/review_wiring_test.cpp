@@ -357,6 +357,15 @@ static void doom_0676()
              "DOOM-0676: idclev hands cht_GetParam its buffer size");
 }
 
+// DOOM-0869: a line between two open skies records no ceiling height, so a door there shows only
+// as a flip, which must still redraw the lights.
+static void doom_0869()
+{
+    body_has("r_vulkan.cpp", "RefreshRasterWalls",
+             "if(flip||std::memcmp(&nowSides[i],&g.rasterSides[i],sizeofnowSides[i])!=0)",
+             "DOOM-0869: a line that shut or opened counts as moved");
+}
+
 // DOOM-0871: the rows only the traced view reads are hidden in the rasterised one.
 static void doom_0871()
 {
@@ -429,6 +438,7 @@ int main()
     doom_0674();
     doom_0675();
     doom_0676();
+    doom_0869();
     doom_0871();
     doom_0837();
     doom_0839();

@@ -3,7 +3,7 @@
 //
 // shaders/formulas/raster_lights.glsl and gi_probe.glsl are compiled as C++ through the
 // shim below and run on the same buffers as the C: polarCoord/PolarCoord,
-// rasterLightAt/PolarLit and RasterFalloff, giProbeSees/ProbeSeesAcross,
+// rasterLightAt/PolarLit, StepsLit and RasterFalloff, giProbeSees/ProbeSeesAcross,
 // giIrradianceAt/ProbeBlendSH. shader_mirror_test holds the constants equal.
 //
 // DOOM-0474: bounce_shown.glsl too. The raster view adds the bounce to the sector light in
@@ -44,7 +44,7 @@ static vec3 operator/(vec3 a, vec3 b) { return vec3(a.x / b.x, a.y / b.y, a.z / 
 static vec3 operator*(vec3 a, float s) { return vec3(a.x * s, a.y * s, a.z * s); }
 static vec3 operator*(float s, vec3 a) { return a * s; }
 static vec3 operator-(float s, vec3 a) { return vec3(s - a.x, s - a.y, s - a.z); }
-static vec3 operator+(float s, vec3 a) { return vec3(s + a.x, s + a.y, s + a.z); }
+[[maybe_unused]] static vec3 operator+(float s, vec3 a) { return vec3(s + a.x, s + a.y, s + a.z); }
 [[maybe_unused]] static vec3& operator+=(vec3& a, vec3 b) { a.x += b.x; a.y += b.y; a.z += b.z; return a; }
 [[maybe_unused]] static vec3& operator*=(vec3& a, float s) { a.x *= s; a.y *= s; a.z *= s; return a; }
 [[maybe_unused]] static vec3& operator/=(vec3& a, float s) { a.x /= s; a.y /= s; a.z /= s; return a; }
@@ -174,14 +174,17 @@ void checkPolarCoord()
 void checkRasterLight()
 {
     const uint32_t bins = (uint32_t)lgrid::RASTER_POLAR_BINS;
-    enum { IDX = 16, LIGHT = 17, MAP = 25 };
-    std::vector<uint32_t> u(MAP + bins, 0u);
+    const uint32_t slots = lgrid::RASTER_STEP_SLOTS;
+    enum { IDX = 17, LIGHT = 18, MAP = 26 };
+    const uint32_t steps = MAP + bins;
+    std::vector<uint32_t> u(steps + bins * slots, 0u);
     u[glsl::RG_STATIC_LIGHTS] = LIGHT;
     u[glsl::RG_STATIC_POLAR] = MAP;
     u[glsl::RG_DYN_LIGHTS] = LIGHT;
     u[glsl::RG_DYN_POLAR] = MAP;
+    u[glsl::RG_STATIC_STEPS] = u[glsl::RG_DYN_STEPS] = steps;
     glsl::LightsRO L;
-    int bad = 0, lit = 0, walled = 0, far = 0;
+    int bad = 0, lit = 0, walled = 0, far = 0, ledged = 0, hidden = 0;
     for (int i = 0; i < 40000; i++)
     {
         const float lx = rnd(-100.0f, 100.0f), ly = rnd(-100.0f, 100.0f), lz = rnd(0.0f, 100.0f);
@@ -201,15 +204,29 @@ void checkRasterLight()
         for (uint32_t k = 0; k < bins; k++)
         {
             map[k] = base + rnd(-6.0f, 6.0f);
-            u[MAP + k] = bits(map[k]);
         }
+        // One in two lights has edges: each slot one lip for most bins, now and then another or none.
+        for (uint32_t k = 0; k < bins * slots; k++)
+            u[steps + k] = i % 4 < 2 || rnd(0.0f, 1.0f) < 0.1f ? 0u
+                : lgrid::PackStep(40.0f + 30.0f * (float)(k % slots) + rnd(-3.0f, 3.0f),
+                                  rnd(0.0f, 1.0f) < 0.2f ? 70.0f : 40.0f, k % slots != 0);
+        for (uint32_t k = 0; k < bins; k++)
+            u[MAP + k] = bits(lgrid::StepBinSign(map[k], &u[steps + k * slots]));
         const float px = lx + rnd(-500.0f, 500.0f), py = ly + rnd(-500.0f, 500.0f), pz = rnd(0.0f, 100.0f);
         const float wx = px + rnd(-4.0f, 4.0f), wy = py + rnd(-4.0f, 4.0f);
 
         const float dx = px - lx, dy = py - ly, dz = pz - lz;
         const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-        const float vis = lgrid::PolarLit(map.data(), wx - lx, wy - ly);
-        const bool wantOn = d < range && vis > 0.0f;
+        const float flat = std::sqrt((wx - lx) * (wx - lx) + (wy - ly) * (wy - ly));
+        const float seen = 1.0f + (std::fmin(std::fabs(dz) / std::fmax(flat, 1.0f), 1.0f) - 1.0f) * (st ? std::fabs(n[2]) : 0.0f);
+        const float past = lgrid::StepsLit(&u[steps], wx - lx, wy - ly, lz, pz, size * seen);
+        ledged += past > 0.0f && past < 1.0f;
+        const float vis = lgrid::PolarLit(map.data(), wx - lx, wy - ly) * past;
+        // The surface's normal, or none: a light behind it is skipped.
+        const float s[3] = { i % 5 ? 0.0f : rnd(-1.0f, 1.0f), i % 5 ? 0.0f : rnd(-1.0f, 1.0f), i % 5 ? 0.0f : rnd(-1.0f, 1.0f) };
+        const bool behind = -(s[0] * dx + s[1] * dy + s[2] * dz) < 0.0f;
+        hidden += behind;
+        const bool wantOn = d < range && vis > 0.0f && !behind;
         const float face = !st ? 1.0f : std::fmax(std::fabs(n[0] * dx + n[1] * dy + n[2] * dz) - lgrid::RASTER_LIGHT_PLANE, 0.0f) / d
             + 0.5f * std::fmax(1.0f - std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 0.0f);
         const float want = wantOn ? vis * face * lgrid::RasterFalloff(d, range, reach, size) : 0.0f;
@@ -220,7 +237,7 @@ void checkRasterLight()
         glsl::vec3 dir, col;
         float outReach = 0.0f;
         const bool on = glsl::rasterLightAt(L, c, 0u, glsl::vec3(px, py, pz), glsl::vec2(wx, wy),
-                                            dir, col, outReach);
+                                            glsl::vec3(s[0], s[1], s[2]), dir, col, outReach);
         const float got = on ? col.x : 0.0f;
         if (on != wantOn || std::fabs(got - want) > 1e-4f || (on && outReach != reach))
             bad++;
@@ -228,8 +245,9 @@ void checkRasterLight()
         walled += d < range && vis < 1.0f;
         far += d >= range;
     }
-    check(lit > 0 && walled > 0 && far > 0, "the samples reach lit, walled and out-of-range points");
-    check_eq_int(bad, 0, "rasterLightAt lights a point as PolarLit, RasterFalloff and its facing do");
+    check(lit > 0 && walled > 0 && far > 0 && ledged > 0 && hidden > 0,
+          "the samples reach lit, walled, ledged, turned-away and out-of-range points");
+    check_eq_int(bad, 0, "rasterLightAt lights a point as PolarLit, StepsLit, RasterFalloff and its facing do");
 }
 
 static_assert(lgrid::RASTER_LIGHT_PLANE > lgrid::RASTER_LIGHT_LIFT, "a light's own face is inside the plane it skips");

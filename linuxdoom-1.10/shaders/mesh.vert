@@ -59,6 +59,7 @@ void thingLight(vec3 pos, vec3 nrm, bool billboard, bool noFlash)
     RasterCell cl    = rasterCellAt(L, pos.xy);
     // Where the walls are tested from: NBIAS off the surface.
     vec2       wallP = pos.xy + nrm.xy * RASTER_POLAR_NBIAS;
+    vec3 facing = billboard ? vec3(0.0) : nrm;
     vec3 plight = vec3(0.0), ppool = vec3(0.0);
     for (uint k = 0u; k < cl.ns + cl.nd; k++)
     {
@@ -66,7 +67,7 @@ void thingLight(vec3 pos, vec3 nrm, bool billboard, bool noFlash)
             continue;
         vec3  dir, lit;
         float reach;
-        if (!rasterLightAt(L, cl, k, pos, wallP, dir, lit, reach))
+        if (!rasterLightAt(L, cl, k, pos, wallP, facing, dir, lit, reach))
             continue;
         float ndl = billboard ? 0.5 * length(dir.xy) : max(dot(nrm, dir), 0.0);
         rasterLightSort(lit * ndl, reach, plight, ppool);

@@ -129,17 +129,32 @@ this over a compute pass, which would need a pipeline of its own. A blocking lin
 - two-sided with no opening (the smaller ceiling is at or below the larger floor), which is how
   a closed door blocks.
 
-A two-sided line with an opening does not block (§ 10).
+A two-sided line with an opening does not block here; the step map below darkens what its edges
+hide.
 
 The fragment is tested `RASTER_POLAR_NBIAS` off its surface along its geometric normal, so a
 wall facing the light does not shadow itself. The blocker distance is interpolated between the
 two nearest bins, and the light fades out over `RASTER_POLAR_SOFT` past it
 (`lgrid::PolarLit`). This gives a soft edge about one bin wide.
 
-A static light's map changes only when a line in its range shuts or opens; a plane moving
-between two open heights changes no 2D map. A plane move re-reads the lines' state, and a flip
-redraws the maps of the static lights in range and the cell lists. Dynamic lights' maps are
-redrawn with their lists (§ 4.3). None of it needs ray tracing hardware.
+**The step map** (DOOM-0869). An open line's edges still hide things: a ledge's lip, a window's
+sill, a doorway's lintel. Each light keeps, per direction, the `RASTER_STEP_SLOTS` edges with the
+longest shadow, each with its distance and height (`lgrid::BuildStepMap`). An edge that hides
+nothing is not kept: a step up below the light, or one behind a blocking wall. Nor is the edge of
+ground, or of a hanging block, that the light's own centre stands inside (the middle of a pillar
+lit on every side). Past an edge, a
+point is dark where the straight line to the light passes below the lip, or above the lintel, by
+more than `RASTER_STEP_SOFT`. The shadow's edge softens with the light's size and the distance past
+the edge (`lgrid::StepsLit`). Each bin combines its own edges before the two nearest bins blend;
+the other order leaks light between bins that keep different edges. In the buffer a polar bin is
+negative where its direction keeps an edge, so the rest cost no read of the step map. A line
+between two open skies has no lintel. The cell lists ignore the step map, so they never drop a light it dims.
+
+A static light's polar map changes only when a line in its range shuts or opens; a plane moving
+between two open heights changes its step map alone. A plane move re-reads the lines' state and
+heights, and redraws the step maps of the static lights in range of a line that moved; a flip
+also redraws their polar maps and the cell lists. Dynamic lights' maps are redrawn with their
+lists (§ 4.3). None of it needs ray tracing hardware.
 
 REJECT is no longer used for raster lights. The cell lists use the maps instead: a cell keeps a
 light only if some point of it can be lit (`lgrid::PolarBoxMaySee`).
@@ -215,6 +230,7 @@ answer is zero. `lgrid::ProbeBlendSH` is the C copy the tests read.
   `g.lightBufSlot`, grown to fit. It replaces the per-subsector
   `lightBuf`.
 - Polar maps: lights × `RASTER_POLAR_BINS` floats, in the light buffer after each light table.
+- Step maps: lights × `RASTER_POLAR_BINS` × `RASTER_STEP_SLOTS` words, after the polar maps.
 - Probes: a header, one index float per lattice point, and a 24-float record (position,
   valid flag, SH, reach, map start) per baked probe, then the probes' polar maps end to end;
   `light_grid.h` gives the layout. A map start is a float index, so the buffer stays under
@@ -302,6 +318,11 @@ Each stage ends with `make`, `make test` and the § 8 captures.
 - **INV-11** A probe fades out of the blend as a wall, floor or ceiling hides it; the light does
   not jump. *Breaks when:* a corner is kept or dropped by a yes-or-no test. *Test:*
   `tests/light_grid_test.cpp` walks a point through each case in quarter units.
+- **INV-12** A ledge, sill or lintel hides from a raster light what the sight line passes under
+  (or over), and nothing else: a lip's own top and a riser facing the light stay lit. *Breaks
+  when:* an open line is skipped whatever its heights, or neighbouring bins blend edge by edge.
+  *Test:* `tests/light_grid_test.cpp` draws one edge's step map from above, below, inside the
+  ground and behind a wall.
 
 ## 9. Alternatives considered (and rejected)
 
@@ -323,11 +344,9 @@ Each stage ends with `make`, `make test` and the § 8 captures.
 
 ## 10. Open questions
 
-- Two-sided lines with an opening (windows, steps, low ceilings) never block in the polar map.
-  A light beyond a tall step lights the floor behind it. Whether that shows is judged at B4.
-  The fix would be per-bin opening heights, checked against the fragment's height.
-- Ceilings take the same polar map as floors. A ceiling lamp above a lip is not shadowed by the
-  lip.
+- A direction keeps `RASTER_STEP_SLOTS` edges, so a light shining down a long flight of steps
+  misses the smaller shadows.
+- A grate blocks no raster light, while the traced view's shadow rays take it as solid.
 - When no corner reaches, all present corners still blend unmasked. B5's moved probes give a
   corridor narrower than a cell probes of its own. A debug build painting those pixels
   magenta showed none at E1M1's start room or either § 8 spot (2026-11-22); other maps are
@@ -353,6 +372,7 @@ Each stage ends with `make`, `make test` and the § 8 captures.
 | INV-9 | `tests/light_grid_test.cpp` |
 | INV-10 | `tests/light_grid_test.cpp` |
 | INV-11 | `tests/light_grid_test.cpp` |
+| INV-12 | `tests/light_grid_test.cpp` |
 | The shader and C copies of the falloff and grid constants agree | `tests/shader_mirror_test.cpp`, once B1 adds the pairs |
 
 ## 12. Cross-doc impact

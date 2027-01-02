@@ -25,6 +25,15 @@ int RB_LightWalls(rb_lwall_t* out, int max);
 // return as RB_LightWalls.
 int RB_LightWallGaps(float* lo, float* hi, int max);
 
+// Byte-for-byte lgrid::WallSides: a line's floor and ceiling heights in front [0] and behind [1].
+typedef struct { float floor[2], ceil[2]; } rb_lwsides_t;
+
+// DOOM-0869: fill out[i] with linedef i's heights, for i < numlines. A one-sided line gets zeros.
+// A line between two open skies hides nothing from above, so both its ceilings read as
+// RB_LW_SKY. Same return as RB_LightWalls.
+#define RB_LW_SKY 32000.0f
+int RB_LightWallSides(rb_lwsides_t* out, int max);
+
 #ifdef __cplusplus
 }
 #endif

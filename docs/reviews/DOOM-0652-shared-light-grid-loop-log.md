@@ -16,3 +16,4 @@ nobody has reviewed it.
 | impl (DOOM-0679) | 2026-12-07 | none: no reviewer dispatched | - | - | - | - | Amended to what DOOM-0679 built: § 4.3 and § 4.4 moving lights' lists and wall maps redrawn only on a frame where the lights, the lines or the static lists changed |
 | impl (DOOM-0476) | 2027-01-01 | none: no reviewer dispatched | - | - | - | - | Amended to what DOOM-0476 built: § 4.5 a corner fades out instead of dropping, and the unmasked blend fades in; INV-6 reworded, INV-11 |
 | impl (DOOM-0865, DOOM-0866) | 2027-01-01 | none: no reviewer dispatched | - | - | - | - | Amended to what was built: § 4.1 a light faces as its mesh face does; § 4.5 a probe column standing on a wall moves off it |
+| impl (DOOM-0869) | 2027-01-02 | none: no reviewer dispatched | - | - | - | - | Amended to what DOOM-0869 built: § 4.4 and § 5 the step map, for ledges, sills and lintels; INV-12; § 10 drops the two open points it answers and adds its own two |

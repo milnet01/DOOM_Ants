@@ -17,7 +17,7 @@
 //     raster_lights.glsl's RASTER_LIGHT_RADIUS against light_grid.h's RASTER_LIGHT_RADIUS, which each light's
 //     range is derived from: a mismatch ends lights where they are still bright.
 //     And the polar wall map's RASTER_POLAR_BINS, _NBIAS and _SOFT (B2): a bin-count
-//     mismatch reads every wall map at the wrong angle.
+//     mismatch reads every wall map at the wrong angle. And the step map's (DOOM-0869).
 //   - DOOM-0642 B6: the muzzle flash's place, MUZZLE_FORWARD and MUZZLE_DROP in
 //     pathtrace.comp and r_vulkan.cpp. A mismatch lights the rasterised room from a
 //     different point than the traced one.
@@ -196,6 +196,9 @@ int main()
     same(rl, "RASTER_POLAR_BINS",  lg, "RASTER_POLAR_BINS");
     same(rl, "RASTER_POLAR_NBIAS", lg, "RASTER_POLAR_NBIAS");
     same(rl, "RASTER_POLAR_SOFT",  lg, "RASTER_POLAR_SOFT");
+    // DOOM-0869: the step map's edges per direction and its slack.
+    same(rl, "RASTER_STEP_SLOTS",  lg, "RASTER_STEP_SLOTS");
+    same(rl, "RASTER_STEP_SOFT",   lg, "RASTER_STEP_SOFT");
     // DOOM-0652 B3: the probe lattice's buffer layout and its two distances, which
     // light_grid.h's ProbeBlendSH and gi_probe.glsl's giIrradianceAt both use.
     {
@@ -233,7 +236,7 @@ int main()
             ++word; ++seen;
             p = q;
         }
-        check_eq_int(seen, 15, "the RG_* header has 15 words on the C side");
+        check_eq_int(seen, 17, "the RG_* header has 17 words on the C side");
     }
 
     // DOOM-0653: the NEE cell lists' global share and buffer layout, which

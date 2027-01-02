@@ -414,7 +414,8 @@ int main()
                               || line.find("addWorldLights(albedo, shadeN,") != std::string::npos;
                 if (def) continue;
                 shadeUses++;
-                if (line.find("facing") == std::string::npos && line.find("ndl") == std::string::npos
+                // rasterLightAt only asks whether the light is behind it, ndl's own sign (DOOM-0869).
+                if (line.find("facing") == std::string::npos && line.find("rasterLightAt(") == std::string::npos && line.find("ndl") == std::string::npos
                     && line.find("ndh") == std::string::npos && line.find("ndv") == std::string::npos) {
                     strayUses++;
                     std::printf("  [INV-7] shadeN read outside facing/ndl/ndh/ndv: %s\n", line.c_str());
@@ -424,8 +425,9 @@ int main()
         std::printf("  [INV-7] %d surf line(s), %d outside; shadeN read %d time(s), %d stray\n",
                     surfCalls, outside, shadeUses, strayUses);
         check(surfCalls > 0 && outside == 0, "INV-7: every surf call sits inside #ifndef SINGLE_TARGET");
-        // The five reads: facing, ndl, the ndh of each of the two highlight blocks, and ndv.
-        check(shadeUses == 5 && strayUses == 0,
+        // The six reads: facing, rasterLightAt's facing test, ndl, the ndh of each of the two
+        // highlight blocks, and ndv.
+        check(shadeUses == 6 && strayUses == 0,
               "INV-7: the derived normal is read only by the facing, ndl, ndh and ndv terms");
     }
 

@@ -1476,11 +1476,11 @@ struct VulkanState
     std::vector<uint32_t>   rasterStatic;        // static lights, polar maps, cells, indices
     std::vector<uint32_t>   rasterCells;         // the static (first, count) pairs, for the dynamic cap
     lgrid::FullLists        rasterFullLists;     // each cell's static lights before the cap (DOOM-0713)
-    uint32_t                rasterLightsAt = 0, rasterPolarAt = 0, rasterCellsAt = 0, rasterIdxAt = 0;
+    uint32_t                rasterLightsAt = 0, rasterPolarAt = 0, rasterStepsAt = 0, rasterCellsAt = 0, rasterIdxAt = 0;
     uint32_t                rasterStaticLights = 0;
     uint32_t                rasterGridGen = 0;
     uint32_t                rasterColourGen = 0; // bumped when only the colours changed
-    uint32_t                rasterWallsGen = 0;  // bumped when a line shut or opened (DOOM-0679)
+    uint32_t                rasterWallsGen = 0;  // bumped when a line's heights changed (DOOM-0679)
     uint32_t                rasterDynGen = 0;    // bumped when the moving lights' lists are rebuilt
     std::vector<int32_t>    rasterClusterLight;  // cluster -> static light index, -1 unlisted
     std::vector<lgrid::Light2D> rasterStaticL2;  // the static lights, for re-listing
@@ -1490,6 +1490,8 @@ struct VulkanState
     // rasterWallsDirty is raised when a plane moved, so a door that shut or opened is
     // re-read before the next raster frame.
     std::vector<lgrid::Wall2D> rasterWalls;
+    std::vector<lgrid::WallSides> rasterSides;   // each line's heights, for the step maps (DOOM-0869)
+    std::vector<uint32_t>   rasterStepStale[kFramesInFlight];  // lights whose step map a slot lacks
     std::vector<uint32_t>   rasterWallAt, rasterWallIdx, rasterWallStamp, rasterCand;
     uint32_t                rasterWallTick = 0;
     bool                    rasterWallsDirty = false;
@@ -1497,9 +1499,12 @@ struct VulkanState
     std::vector<uint32_t>       rasterDynRec, rasterDynCells, rasterDynIdx, rasterDynTouched;
     std::vector<lgrid::Light2D> rasterDynL2;
     std::vector<float>          rasterDynPolar;  // RASTER_POLAR_BINS per moving light
+    std::vector<uint32_t>       rasterDynSteps, rasterDynSigned;  // its step map, and its polar map signed
+    std::vector<float>          rasterDynZ;      // and its height
     // What the moving lights' lists were last built from, and that build's counts. Kept
     // here so that a renderer shutdown clears them with the lists they describe.
     std::vector<lgrid::Light2D> rasterPrevL2;
+    std::vector<float>          rasterPrevZ;
     uint32_t                    rasterPrevGridGen = ~0u, rasterPrevWallsGen = ~0u;
     lgrid::ListStats            rasterPrevStats;
     bool                    staticLightsDirty = true;  // static emitter set changed -> rebuild
@@ -9402,18 +9407,20 @@ void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float
 // DOOM-0652: the rasterised view's light grid (spec 4.1-4.3). One buffer per in-flight
 // slot, read by mesh.frag as 32-bit words:
 //   [0, RASTER_GRID_HEADER)  the header below
-//   static lights, their polar wall maps, two words per cell (first, count), the static
-//     indices (written when they change)
+//   static lights, their polar wall maps, their step maps, two words per cell (first, count),
+//     the static indices (written when they change)
 //   dynamic lights (every frame), two words per cell, the dynamic indices, their polar maps
-//     (written when they change)
+//     and step maps (written when they change)
 // A light record is RASTER_LIGHT_FLOATS words: position[3] range colour[3] and one more. Light i's
 // polar map is the RASTER_POLAR_BINS floats at its block's start + i * RASTER_POLAR_BINS
-// (light_grid.h, spec 4.4).
+// (light_grid.h, spec 4.4), and its step map the RASTER_STEP_WORDS words at that block's start +
+// i * RASTER_STEP_WORDS (DOOM-0869).
 // The last word of a moving light is its reach: above zero a pickup's own roll-off
 // (DOOM-0482), 0 for a lamp, torch or fireball. A wall or flat light's is the way it faces
 // and its size (lgrid::PackLightFacing, DOOM-0868).
+static const uint32_t RASTER_STEP_WORDS   = lgrid::RASTER_POLAR_BINS * lgrid::RASTER_STEP_SLOTS;
 static const uint32_t RASTER_LIGHT_FLOATS = 8;
-static const uint32_t RASTER_GRID_HEADER  = 16;
+static const uint32_t RASTER_GRID_HEADER  = 17;
 // The raster lights' cluster lattice (world units). Coarser than the fog's
 // RB_FOG_LIGHT_CLUSTER because a fragment loops every light in its cell: at the fog's 64,
 // E1M4's panel room put 124 lights in one cell and its scene pass went from 1.8 to 13.9 ms
@@ -9422,7 +9429,7 @@ static const float    RASTER_LIGHT_CLUSTER = 128.0f;
 enum : uint32_t {
     RG_ORIGIN_X, RG_ORIGIN_Y, RG_INV_CELL, RG_W, RG_H, RG_IDX,
     RG_STATIC_LIGHTS, RG_CELLS, RG_DYN_LIGHTS, RG_DYN_CELLS, RG_DYN_IDX,
-    RG_STATIC_POLAR, RG_DYN_POLAR, RG_ON, RG_FLASH
+    RG_STATIC_POLAR, RG_DYN_POLAR, RG_ON, RG_FLASH, RG_STATIC_STEPS, RG_DYN_STEPS
 };
 // DOOM-0642 B6: RG_FLASH is the muzzle flash's index among the moving lights plus one, 0
 // when the player is not firing. It sits where pathtrace.comp's muzzleFlashDelta puts it,
@@ -10200,7 +10207,7 @@ static void PackRasterLight(std::vector<uint32_t>& out, float x, float y, float 
 
 // DOOM-0652 B2: read the map's linedefs as light blockers (RB_LightWalls) and list, for
 // each grid cell, the lines whose box overlaps it, so a light gathers only the lines near
-// it. Lines never move in DOOM; only whether a two-sided one is shut changes.
+// it. Lines never move in DOOM; only the heights either side of one do.
 static void BuildRasterWalls()
 {
     static_assert(sizeof(rb_lwall_t) == sizeof(lgrid::Wall2D), "rb_lwall_t mirrors lgrid::Wall2D");
@@ -10210,6 +10217,9 @@ static void BuildRasterWalls()
     const int n = std::max(RB_LightWalls(nullptr, 0), 0);
     g.rasterWalls.resize((size_t)n);
     if (n > 0) RB_LightWalls(reinterpret_cast<rb_lwall_t*>(g.rasterWalls.data()), n);
+    static_assert(sizeof(rb_lwsides_t) == sizeof(lgrid::WallSides), "rb_lwsides_t mirrors lgrid::WallSides");
+    g.rasterSides.resize((size_t)n);
+    if (n > 0) RB_LightWallSides(reinterpret_cast<rb_lwsides_t*>(g.rasterSides.data()), n);
     g.rasterWallsDirty = false;
     g.rasterWallStamp.assign((size_t)n, 0u);
     g.rasterWallTick = 0;
@@ -10257,6 +10267,35 @@ static void DrawRasterPolar(float x, float y, float R, float* out)
                 g.rasterWallStamp, g.rasterWallTick, g.rasterCand);
     lgrid::BuildPolarMap(x, y, R, g.rasterWalls.data(), g.rasterCand.data(),
                          (int)g.rasterCand.size(), out);
+}
+
+// DOOM-0869: draw into steps the step map of a light at (x, y, z), whose polar map is polar, and
+// into signedPolar that polar map as the shader reads it: a direction that keeps an edge is negative.
+static void DrawRasterSteps(float x, float y, float z, float R, const float* polar, uint32_t* steps,
+                            uint32_t* signedPolar)
+{
+    GatherWalls(g.rasterGrid, g.rasterWallAt, g.rasterWallIdx, x, y, R,
+                g.rasterWallStamp, g.rasterWallTick, g.rasterCand);
+    lgrid::BuildStepMap(x, y, z, R, g.rasterWalls.data(), g.rasterSides.data(), g.rasterCand.data(),
+                        (int)g.rasterCand.size(), polar, steps);
+    for (uint32_t b = 0; b < lgrid::RASTER_POLAR_BINS; b++)
+    {
+        const float d = lgrid::StepBinSign(polar[b], &steps[b * lgrid::RASTER_STEP_SLOTS]);
+        std::memcpy(&signedPolar[b], &d, sizeof d);
+    }
+}
+
+// DOOM-0869: draw static light i's step map, and its signed polar map, again in g.rasterStatic,
+// from its record there and g.rasterStaticPolar, and have every slot copy both.
+static void RedrawStaticSteps(uint32_t i)
+{
+    const lgrid::Light2D& l = g.rasterStaticL2[i];
+    float z;
+    std::memcpy(&z, &g.rasterStatic[g.rasterLightsAt + (size_t)i * RASTER_LIGHT_FLOATS + 2], sizeof z);
+    DrawRasterSteps(l.x, l.y, z, l.range, &g.rasterStaticPolar[(size_t)i * lgrid::RASTER_POLAR_BINS],
+                    &g.rasterStatic[g.rasterStepsAt + (size_t)i * RASTER_STEP_WORDS],
+                    &g.rasterStatic[g.rasterPolarAt + (size_t)i * lgrid::RASTER_POLAR_BINS]);
+    for (std::vector<uint32_t>& stale : g.rasterStepStale) stale.push_back(i);
 }
 
 // DOOM-0652 B2: may light l, whose polar map is `map`, light any point of grid cell c? The
@@ -10368,9 +10407,9 @@ static void RebuildStaticLightGrid(int staticN)
     }
     g.rasterPolarAt = (uint32_t)g.rasterStatic.size();
     g.rasterStatic.resize(g.rasterPolarAt + g.rasterStaticPolar.size());
-    if (!g.rasterStaticPolar.empty())
-        std::memcpy(&g.rasterStatic[g.rasterPolarAt], g.rasterStaticPolar.data(),
-                    g.rasterStaticPolar.size() * sizeof(float));
+    g.rasterStepsAt = (uint32_t)g.rasterStatic.size();
+    g.rasterStatic.resize(g.rasterStepsAt + (size_t)g.rasterStaticLights * RASTER_STEP_WORDS);
+    for (uint32_t i = 0; i < g.rasterStaticLights; i++) RedrawStaticSteps(i);
     const double tP1 = CpuNowMs();
     g.rasterCellsAt = (uint32_t)g.rasterStatic.size();
     const lgrid::ListStats st = ListStaticLights();
@@ -10465,8 +10504,9 @@ static void UploadNeeLists()
     std::memcpy((float*)g.seepUboMapped + 6, &addr, sizeof addr);   // SeepXform.neeAddr
 }
 
-// DOOM-0652 B2: a plane moved, so re-read which lines block. Where a door shut or opened,
-// redraw the polar map of every static light in range of it and list the cells again.
+// DOOM-0652 B2: a plane moved, so re-read which lines block, and their heights. Redraw the step
+// map of every static light in range of a line that moved (DOOM-0869). Where a door shut or
+// opened, redraw the polar maps in range of it too and list the cells again.
 // The moving lights redraw theirs on the next frame (rasterWallsGen).
 static void RefreshRasterWalls()
 {
@@ -10477,36 +10517,58 @@ static void RefreshRasterWalls()
     static std::vector<lgrid::Wall2D> now;
     now.resize(n);
     RB_LightWalls(reinterpret_cast<rb_lwall_t*>(now.data()), (int)n);
-    std::vector<uint32_t> flipped;
+    static std::vector<lgrid::WallSides> nowSides;
+    nowSides.resize(n);
+    RB_LightWallSides(reinterpret_cast<rb_lwsides_t*>(nowSides.data()), (int)n);
+    std::vector<uint32_t> flipped, moved;
     for (size_t i = 0; i < n; i++)
-        if (now[i].kind != g.rasterWalls[i].kind)
+    {
+        // A flip is a move too, even where no height shows it: a line between two open skies
+        // records none (RB_LW_SKY).
+        const bool flip = now[i].kind != g.rasterWalls[i].kind;
+        if (flip || std::memcmp(&nowSides[i], &g.rasterSides[i], sizeof nowSides[i]) != 0)
+        {
+            g.rasterSides[i] = nowSides[i];
+            moved.push_back((uint32_t)i);
+        }
+        if (flip)
         {
             g.rasterWalls[i].kind = now[i].kind;
             flipped.push_back((uint32_t)i);
         }
-    if (flipped.empty())
+    }
+    if (moved.empty())
         return;
-    g.rasterWallsGen++;                           // the moving lights' wall maps are stale too
+    g.rasterWallsGen++;                           // the moving lights' maps are stale too
     const double t0 = CpuNowMs();
+    const auto inRange = [](const lgrid::Light2D& l, const std::vector<uint32_t>& ids) {
+        for (uint32_t id : ids)
+        {
+            const lgrid::Wall2D& w = g.rasterWalls[id];
+            if (RB_SeepPointSegDist(l.x, l.y, w.x1, w.y1, w.x2, w.y2) < l.range) return true;
+        }
+        return false;
+    };
     const size_t B = lgrid::RASTER_POLAR_BINS;
     static std::vector<uint32_t> redrawn;
     redrawn.clear();
     for (uint32_t i = 0; i < g.rasterStaticLights; i++)
     {
         const lgrid::Light2D& l = g.rasterStaticL2[i];
-        bool reaches = false;
-        for (uint32_t id : flipped)
-        {
-            const lgrid::Wall2D& w = g.rasterWalls[id];
-            if (RB_SeepPointSegDist(l.x, l.y, w.x1, w.y1, w.x2, w.y2) < l.range) { reaches = true; break; }
-        }
-        if (!reaches)
+        if (!inRange(l, moved))
             continue;
+        if (!inRange(l, flipped))
+        {
+            RedrawStaticSteps(i);
+            continue;
+        }
         float* map = &g.rasterStaticPolar[(size_t)i * B];
         DrawRasterPolar(l.x, l.y, l.range, map);
-        std::memcpy(&g.rasterStatic[g.rasterPolarAt + (size_t)i * B], map, B * sizeof(float));
+        RedrawStaticSteps(i);
         redrawn.push_back(i);
     }
+    if (flipped.empty())
+        return;                                   // only step maps changed: the cells stand
     lgrid::ListStats st{};
     if (!redrawn.empty())
     {
@@ -10612,7 +10674,9 @@ static void RefreshStaticLightHeights(int staticN)
         float x, y, z;
         RasterLightAt(clusters[ci], &x, &y, &z);
         uint32_t* rec = &g.rasterStatic[g.rasterLightsAt + (size_t)li * RASTER_LIGHT_FLOATS];
+        const bool rose = std::memcmp(&rec[2], &z, sizeof(float)) != 0;
         std::memcpy(&rec[2], &z, sizeof(float));
+        if (rose) RedrawStaticSteps((uint32_t)li);
         std::memcpy(&rec[4], clusters[ci].col, 3 * sizeof(float));
         rec[7] = lgrid::PackLightFacing(clusters[ci].nx, clusters[ci].ny, clusters[ci].nz, clusters[ci].area);
     }
@@ -10705,6 +10769,7 @@ void BuildRasterPointLights(bool withFlash)
     // write-combined mapped buffers.
     g.rasterDynRec.clear();
     g.rasterDynL2.clear();
+    g.rasterDynZ.clear();
     const float*    em  = g.frameDynEmit.data();
     const float*    er  = g.frameDynReach.data();
     const int       erN = (int)g.frameDynReach.size();
@@ -10723,6 +10788,7 @@ void BuildRasterPointLights(bool withFlash)
         const float z = (r[2] + r[5] + r[8]) * (1.0f / 3.0f);
         PackRasterLight(g.rasterDynRec, x, y, z, range, col, reach);
         g.rasterDynL2.push_back(lgrid::Light2D{ x, y, range });
+        g.rasterDynZ.push_back(z);
     }
     // DOOM-0642 B6 (spec 4.2): while the player fires, the muzzle flash is one more moving
     // light, at full strength for A_Light1 and twice it for A_Light2 (extralight 1 or 2
@@ -10741,6 +10807,7 @@ void BuildRasterPointLights(bool withFlash)
         const float y = g.lastView.y + std::sin(g.lastView.angle) * MUZZLE_FORWARD;
         PackRasterLight(g.rasterDynRec, x, y, g.lastView.z - MUZZLE_DROP, range, col, 0.0f);
         g.rasterDynL2.push_back(lgrid::Light2D{ x, y, range });
+        g.rasterDynZ.push_back(g.lastView.z - MUZZLE_DROP);
         flashTag = (uint32_t)g.rasterDynL2.size();
     }
     // Their polar wall maps (spec 4.4) and cell lists. Both follow only the lights, the
@@ -10751,16 +10818,21 @@ void BuildRasterPointLights(bool withFlash)
                       g.rasterPrevL2.size() == g.rasterDynL2.size() &&
                       (g.rasterPrevL2.empty() ||
                        std::memcmp(g.rasterPrevL2.data(), g.rasterDynL2.data(),
-                                   g.rasterPrevL2.size() * sizeof(lgrid::Light2D)) == 0);
+                                   g.rasterPrevL2.size() * sizeof(lgrid::Light2D)) == 0) &&
+                      g.rasterPrevZ == g.rasterDynZ;
     if (!same)
     {
         lgrid::ClearDynLists(g.rasterDynCells, g.rasterDynTouched);
         const size_t B = lgrid::RASTER_POLAR_BINS;
         g.rasterDynPolar.resize(g.rasterDynL2.size() * B);
+        g.rasterDynSteps.resize(g.rasterDynL2.size() * RASTER_STEP_WORDS);
+        g.rasterDynSigned.resize(g.rasterDynPolar.size());
         for (size_t i = 0; i < g.rasterDynL2.size(); i++)
         {
             const lgrid::Light2D& l = g.rasterDynL2[i];
             DrawRasterPolar(l.x, l.y, l.range, &g.rasterDynPolar[i * B]);
+            DrawRasterSteps(l.x, l.y, g.rasterDynZ[i], l.range, &g.rasterDynPolar[i * B],
+                            &g.rasterDynSteps[i * RASTER_STEP_WORDS], &g.rasterDynSigned[i * B]);
         }
         g.rasterPrevStats = lgrid::BuildDynLists(g.rasterGrid, g.rasterDynL2.data(),
             (int)g.rasterDynL2.size(), g.rasterCells, lgrid::RASTER_CELL_LIGHTS,
@@ -10770,6 +10842,7 @@ void BuildRasterPointLights(bool withFlash)
                                         g.rasterDynL2[i]);
             });
         g.rasterPrevL2 = g.rasterDynL2;
+        g.rasterPrevZ  = g.rasterDynZ;
         g.rasterDynGen++;
         g.rasterPrevGridGen = g.rasterGridGen;
         g.rasterPrevWallsGen = g.rasterWallsGen;
@@ -10795,15 +10868,17 @@ void BuildRasterPointLights(bool withFlash)
     const uint32_t dCells  = dynAt + (uint32_t)g.rasterDynRec.size();
     const uint32_t dIdx    = dCells + (uint32_t)g.rasterDynCells.size();
     const uint32_t dPolar  = dIdx + (uint32_t)g.rasterDynIdx.size();
-    const uint32_t end     = dPolar + (uint32_t)g.rasterDynPolar.size();
+    const uint32_t dSteps  = dPolar + (uint32_t)g.rasterDynPolar.size();
+    const uint32_t end     = dSteps + (uint32_t)g.rasterDynSteps.size();
     EnsureLightSlot((VkDeviceSize)end * sizeof(uint32_t));
     out = (uint32_t*)g.lightMapped;
     const uint32_t s = g.frameSlot;
-    if (g.lightSlotGen[s] != g.rasterGridGen)
+    if (g.lightSlotGen[s] != g.rasterGridGen || g.rasterStepStale[s].size() > g.rasterStaticLights)
     {
         std::memcpy(out + H, g.rasterStatic.data(), g.rasterStatic.size() * sizeof(uint32_t));
         g.lightSlotGen[s]    = g.rasterGridGen;
         g.lightSlotColGen[s] = g.rasterColourGen;
+        g.rasterStepStale[s].clear();
     }
     else if (g.lightSlotColGen[s] != g.rasterColourGen)
     {
@@ -10812,6 +10887,14 @@ void BuildRasterPointLights(bool withFlash)
                     (size_t)g.rasterStaticLights * RASTER_LIGHT_FLOATS * sizeof(uint32_t));
         g.lightSlotColGen[s] = g.rasterColourGen;
     }
+    for (uint32_t i : g.rasterStepStale[s])
+    {
+        const size_t at = g.rasterStepsAt + (size_t)i * RASTER_STEP_WORDS;
+        std::memcpy(out + H + at, &g.rasterStatic[at], RASTER_STEP_WORDS * sizeof(uint32_t));
+        const size_t pat = g.rasterPolarAt + (size_t)i * lgrid::RASTER_POLAR_BINS;
+        std::memcpy(out + H + pat, &g.rasterStatic[pat], lgrid::RASTER_POLAR_BINS * sizeof(uint32_t));
+    }
+    g.rasterStepStale[s].clear();
     if (!g.rasterDynRec.empty())
         std::memcpy(out + dynAt, g.rasterDynRec.data(), g.rasterDynRec.size() * sizeof(uint32_t));
     // The cell table spans the whole grid, so it and the lists after it are copied only when
@@ -10821,8 +10904,10 @@ void BuildRasterPointLights(bool withFlash)
         std::memcpy(out + dCells, g.rasterDynCells.data(), g.rasterDynCells.size() * sizeof(uint32_t));
         if (!g.rasterDynIdx.empty())
             std::memcpy(out + dIdx, g.rasterDynIdx.data(), g.rasterDynIdx.size() * sizeof(uint32_t));
-        if (!g.rasterDynPolar.empty())
-            std::memcpy(out + dPolar, g.rasterDynPolar.data(), g.rasterDynPolar.size() * sizeof(float));
+        if (!g.rasterDynSigned.empty())
+            std::memcpy(out + dPolar, g.rasterDynSigned.data(), g.rasterDynSigned.size() * sizeof(uint32_t));
+        if (!g.rasterDynSteps.empty())
+            std::memcpy(out + dSteps, g.rasterDynSteps.data(), g.rasterDynSteps.size() * sizeof(uint32_t));
         g.lightSlotDynGen[s] = g.rasterDynGen;
         g.lightSlotDynAt[s]  = dCells;
     }
@@ -10840,6 +10925,8 @@ void BuildRasterPointLights(bool withFlash)
     hd[RG_DYN_IDX]       = dIdx;
     hd[RG_STATIC_POLAR]  = H + g.rasterPolarAt;
     hd[RG_DYN_POLAR]     = dPolar;
+    hd[RG_STATIC_STEPS]  = H + g.rasterStepsAt;
+    hd[RG_DYN_STEPS]     = dSteps;
     hd[RG_ON]            = 1u;
     hd[RG_FLASH]         = flashTag;
     std::memcpy(out, hd, sizeof hd);

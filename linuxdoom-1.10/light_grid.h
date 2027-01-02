@@ -367,7 +367,7 @@ static const float    RASTER_POLAR_SOFT  = 4.0f;
 
 // What a linedef does to light, in 2D. RB_LightWalls (r_lightwall.c) fills these.
 enum : uint32_t {
-    LW_OPEN     = 0,   // two-sided with an opening: light passes (spec 10)
+    LW_OPEN     = 0,   // two-sided with an opening: light passes, past its edges (spec 4.4)
     LW_ONESIDED = 1,   // one-sided: blocks light reaching its front, right of (x1,y1)->(x2,y2)
     LW_CLOSED   = 2,   // two-sided with no opening, as a shut door: blocks from both sides
 };
@@ -402,6 +402,42 @@ inline void PolarDir(float p, float& dx, float& dy, int bins = (int)RASTER_POLAR
     }
 }
 
+// Each bin wall w covers, seen from (lx, ly): fn(bin, t, dx, dy, wx, wy), where the bin's ray
+// t * (dx, dy) meets the wall, whose span is (wx, wy). The ray is the bin's centre ray, clamped
+// to the wall's own angular span. With centresOnly, only the bins whose centre ray it crosses.
+template <class Fn>
+inline void ForWallBins(float lx, float ly, const Wall2D& w, int B, bool centresOnly, Fn&& fn)
+{
+    const float ax = w.x1 - lx, ay = w.y1 - ly, bx = w.x2 - lx, by = w.y2 - ly;
+    const float cr = ax * by - ay * bx;
+    if (cr == 0.0f) return;                          // a line through the light hides no angle
+    // Sweep counter-clockwise from s to e.
+    const float sx = cr > 0.0f ? ax : bx, sy = cr > 0.0f ? ay : by;
+    const float ex = cr > 0.0f ? bx : ax, ey = cr > 0.0f ? by : ay;
+    const float ps = PolarCoord(sx, sy, B);
+    float       pe = PolarCoord(ex, ey, B);
+    if (pe < ps) pe += (float)B;
+    const float wx = ex - sx, wy = ey - sy;
+    for (int bb = (int)std::floor(ps); bb <= (int)std::floor(pe); bb++)
+    {
+        if (centresOnly && ((float)bb + 0.5f < ps || (float)bb + 0.5f > pe))
+            continue;                                // centres sit at bb + 0.5
+        float dx, dy;
+        PolarDir(std::min(std::max((float)bb + 0.5f, ps), pe), dx, dy, B);
+        // The ray t * d meets s + u * w at t = cross(s, w) / cross(d, w).
+        const float den = dx * wy - dy * wx;
+        if (den == 0.0f) continue;
+        const float t = (sx * wy - sy * wx) / den;
+        if (t > 0.0f) fn(bb % B, t, dx, dy, wx, wy);
+    }
+}
+
+// Is (x, y) in front of w, on the right of (x1, y1) -> (x2, y2)?
+inline bool InFrontOf(const Wall2D& w, float x, float y)
+{
+    return (w.x1 - x) * (w.y2 - y) - (w.y1 - y) * (w.x2 - x) < 0.0f;
+}
+
 // Fill out[bins] for a light at (lx, ly) with range R, from walls[cand[k]]
 // for k < n. A bin with no blocking wall in range holds R, so the distance a fragment
 // interpolates never jumps to infinity at a wall's end. A bin holds the wall distance
@@ -433,39 +469,16 @@ inline void BuildPolarMap(float lx, float ly, float R, const Wall2D* walls,
     {
         const Wall2D& w = walls[cand[k]];
         if (w.kind == LW_OPEN) continue;
-        const float ax = w.x1 - lx, ay = w.y1 - ly, bx = w.x2 - lx, by = w.y2 - ly;
-        // cross(a, b) < 0: b is clockwise of a, which puts the light on the line's right,
-        // its front.
-        const float cr = ax * by - ay * bx;
-        if (cr == 0.0f) continue;                    // a line through the light hides no angle
-        if (w.kind == LW_ONESIDED && cr > 0.0f) continue;
+        if (w.kind == LW_ONESIDED && !InFrontOf(w, lx, ly)) continue;
         if (RB_SeepPointSegDist(lx, ly, w.x1, w.y1, w.x2, w.y2) >= R) continue;
-        // Sweep counter-clockwise from s to e.
-        const float sx = cr > 0.0f ? ax : bx, sy = cr > 0.0f ? ay : by;
-        const float ex = cr > 0.0f ? bx : ax, ey = cr > 0.0f ? by : ay;
-        const float ps = PolarCoord(sx, sy, B);
-        float       pe = PolarCoord(ex, ey, B);
-        if (pe < ps) pe += (float)B;
-        const float wx = ex - sx, wy = ey - sy;
-        for (int bb = (int)std::floor(ps); bb <= (int)std::floor(pe); bb++)
-        {
-            if (centresOnly && ((float)bb + 0.5f < ps || (float)bb + 0.5f > pe))
-                continue;                            // centres sit at bb + 0.5
-            float dx, dy;
-            PolarDir(std::min(std::max((float)bb + 0.5f, ps), pe), dx, dy, B);
-            // The ray t * d meets s + u * w at t = cross(s, w) / cross(d, w).
-            const float den = dx * wy - dy * wx;
-            if (den == 0.0f) continue;
-            const float t = (sx * wy - sy * wx) / den;
-            if (!(t > 0.0f)) continue;
+        ForWallBins(lx, ly, w, B, centresOnly, [&](int b, float t, float dx, float dy, float wx, float wy) {
             const float dl = std::sqrt(dx * dx + dy * dy);
             float past = 0.0f;
             if (behind > 0.0f)
-                past = std::min(behind * dl * std::sqrt(wx * wx + wy * wy) / std::fabs(den),
+                past = std::min(behind * dl * std::sqrt(wx * wx + wy * wy) / std::fabs(dx * wy - dy * wx),
                                 4.0f * behind);
-            float& o = out[bb % B];
-            o = std::min(o, t * dl + past);
-        }
+            out[b] = std::min(out[b], t * dl + past);
+        });
     }
 }
 
@@ -517,6 +530,140 @@ inline bool PolarBoxMaySee(const float* map, float lx, float ly, float cx, float
         if (map[((b % B) + B) % B] + RASTER_POLAR_SOFT > near)
             return true;
     return false;
+}
+
+// ---------------------------------------------------------------------------------------
+// DOOM-0869 (spec 4.4): the step map. An open two-sided line still has edges: a ledge's lip, a
+// window's sill, a doorway's lintel. Each light keeps, per direction, the RASTER_STEP_SLOTS
+// edges that hide the most, and a point past one is dark when the straight line to the light
+// passes below the lip (or above the lintel).
+// ---------------------------------------------------------------------------------------
+
+// Edges kept per direction. MUST equal raster_lights.glsl's.
+static const uint32_t RASTER_STEP_SLOTS = 2;
+// How far a ray may pass through an edge and still be lit, so that a lit lip stays lit, and the
+// least half-width of the shadow's soft edge. MUST equal raster_lights.glsl's.
+static const float    RASTER_STEP_SOFT  = 4.0f;
+
+// A line's floor and ceiling heights in front [0] and behind [1]. RB_LightWallSides fills these.
+struct WallSides { float floor[2], ceil[2]; };
+
+// An edge as the shader reads it: its height in the low 16 bits, signed; above that its distance
+// from the light in 1/64 units, 15 bits; the top bit set for a lintel. 0 is no edge.
+inline uint32_t PackStep(float dist, float z, bool lintel)
+{
+    const uint32_t d = (uint32_t)std::min(std::max((int)std::lround(dist * 64.0f), 1), 0x7fff);
+    return (lintel ? 0x80000000u : 0u) | d << 16 | (uint32_t)(uint16_t)(int16_t)std::lround(z);
+}
+
+// How much of the floor behind an edge its shadow covers, for a light `above` units over the lip,
+// an edge at distance t and a floor `drop` units below the lip. A lintel is the same upside down.
+inline float StepShadow(float above, float drop, float t, float R)
+{
+    if (above <= 0.0f) return R - t;                 // the light is below the lip: all of it
+    return std::min(drop * t / above, R - t);
+}
+// A light whose centre stands deeper than this in the ground, or in a hanging block, on its own
+// side of a line (the middle of a pillar lit on every side, the gun's flash against a ledge) is
+// not hidden by that line's edge. A light lying on the ground is not that deep.
+static const float RASTER_STEP_INSIDE = 1.0f;
+
+// Fill out[RASTER_POLAR_BINS * RASTER_STEP_SLOTS] for the light at (lx, ly, lz) from
+// walls[cand[k]], k < n, and their heights in sides. wall is the light's polar wall map: an edge
+// behind a wall hides nothing. Returns whether any edge was kept.
+inline bool BuildStepMap(float lx, float ly, float lz, float R, const Wall2D* walls,
+                         const WallSides* sides, const uint32_t* cand, int n, const float* wall,
+                         uint32_t* out)
+{
+    const uint32_t S = RASTER_STEP_SLOTS;
+    float cover[RASTER_POLAR_BINS * RASTER_STEP_SLOTS] = {};
+    std::fill(out, out + RASTER_POLAR_BINS * S, 0u);
+    bool any = false;
+    for (int k = 0; k < n; k++)
+    {
+        const Wall2D& w = walls[cand[k]];
+        if (w.kind != LW_OPEN) continue;
+        const WallSides& h = sides[cand[k]];
+        if (h.floor[0] == h.floor[1] && h.ceil[0] == h.ceil[1]) continue;
+        if (RB_SeepPointSegDist(lx, ly, w.x1, w.y1, w.x2, w.y2) >= R) continue;
+        const int   far = InFrontOf(w, lx, ly) ? 1 : 0;
+        const float lip = std::max(h.floor[0], h.floor[1]), lintel = std::min(h.ceil[0], h.ceil[1]);
+        const bool  buried = lz < h.floor[1 - far] - RASTER_STEP_INSIDE;
+        const bool  hung   = lz > h.ceil[1 - far] + RASTER_STEP_INSIDE;
+        ForWallBins(lx, ly, w, (int)RASTER_POLAR_BINS, false,
+                    [&](int b, float t, float dx, float dy, float, float) {
+            const float d = t * std::sqrt(dx * dx + dy * dy);
+            if (d >= R || d >= wall[b]) return;
+            const float hides[2] = { buried ? 0.0f : StepShadow(lz - lip, lip - h.floor[far], d, R),
+                                     hung ? 0.0f : StepShadow(lintel - lz, h.ceil[far] - lintel, d, R) };
+            for (int e = 0; e < 2; e++)
+            {
+                if (hides[e] < RASTER_STEP_SOFT) continue;
+                float    c = hides[e];
+                uint32_t v = PackStep(d, e ? lintel : lip, e == 1);
+                any = true;
+                for (uint32_t s = 0; s < S; s++)     // insert, the longest shadow first
+                    if (c > cover[b * S + s])
+                    {
+                        std::swap(c, cover[b * S + s]);
+                        std::swap(v, out[b * S + s]);
+                    }
+            }
+        });
+    }
+    // The same order in every bin, so that a slot holds one edge across its neighbours.
+    for (uint32_t b = 0; any && b < RASTER_POLAR_BINS; b++)
+        std::sort(out + b * S, out + b * S + S, [](uint32_t a, uint32_t c) { return a > c; });
+    return any;
+}
+
+// A direction's wall distance as the shader reads it: negative when its step map keeps an edge, so
+// a direction with none costs no read of it.
+inline float StepBinSign(float wall, const uint32_t* slots)
+{
+    bool any = false;
+    for (uint32_t s = 0; s < RASTER_STEP_SLOTS; s++) any = any || slots[s] != 0u;
+    return any ? -wall : wall;
+}
+
+// How lit a point is past edge `step`: d and z are its 2D distance from the light and its
+// height, lz the light's height and size its half-extent seen from the edge. raster_lights.glsl's
+// stepLit is the copy that runs; StepsLit likewise.
+inline float StepLit(uint32_t step, float t, float d, float lz, float z, float size)
+{
+    if (step == 0u || d <= t) return 1.0f;
+    const float u    = t / d;
+    const float lip  = (float)(int16_t)(uint16_t)(step & 0xffffu);
+    const float over = lz + (z - lz) * u - lip;      // the sight line's height over the lip
+    const float soft = std::max(size * (1.0f - u), RASTER_STEP_SOFT);
+    return std::min(std::max(0.5f + ((step >> 31) != 0u ? RASTER_STEP_SOFT - over : over + RASTER_STEP_SOFT)
+                                    / (2.0f * soft), 0.0f), 1.0f);
+}
+
+// How lit the point (dx, dy) from the light at height z is, past every edge its direction keeps.
+// Two neighbouring bins that hold the same lip are read as one edge between them, as PolarLit
+// reads a wall; two that differ are blended.
+inline float StepsLit(const uint32_t* map, float dx, float dy, float lz, float z, float size)
+{
+    const int   B  = (int)RASTER_POLAR_BINS;
+    const float p  = PolarCoord(dx, dy) - 0.5f;
+    const float fl = std::floor(p), f = p - fl;
+    const int   i0 = ((int)fl + B) % B, i1 = (i0 + 1) % B;
+    const float d  = std::sqrt(dx * dx + dy * dy);
+    float lit0 = 1.0f, lit1 = 1.0f;                  // per bin, so that a bin dark behind one edge
+    for (uint32_t s = 0; s < RASTER_STEP_SLOTS; s++) // and a bin dark behind another stay dark
+    {
+        const uint32_t a = map[i0 * RASTER_STEP_SLOTS + s], b = map[i1 * RASTER_STEP_SLOTS + s];
+        if ((a | b) == 0u) continue;
+        const float ta = (float)(a >> 16 & 0x7fffu) / 64.0f, tb = (float)(b >> 16 & 0x7fffu) / 64.0f;
+        const float tm = ta + (tb - ta) * f;
+        const bool  one = ((a ^ b) & 0x8000ffffu) == 0u && a != 0u && b != 0u;
+        const float la = StepLit(a, one ? tm : ta, d, lz, z, size);
+        const float lb = one ? la : StepLit(b, tb, d, lz, z, size);
+        lit0 = std::min(lit0, la);
+        lit1 = std::min(lit1, lb);
+    }
+    return lit0 + (lit1 - lit0) * f;
 }
 
 // ---------------------------------------------------------------------------------------

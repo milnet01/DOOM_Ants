@@ -19,6 +19,11 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Changed
 
+- **Ledges, steps and window sills block lamp light with ray tracing off** (DOOM-0869)
+  A lamp no longer lights the far side of a ledge, or the wall above an alcove it hangs in. The
+  shadows follow doors and lifts as they move. Solid runs at the same speed on average; Ultra
+  takes up to a millisecond more a frame at 4K.
+
 - **Lamps colour the room with ray tracing off** (DOOM-0868)
   Red lamps turn the floor red, and a big light reaches further than a small one. Gunfire lights the
   room a little better too. The speed is about the same.

@@ -12,6 +12,8 @@
 //          lights (RelistCellLights gives what a full BuildCellLists gives, DOOM-0713).
 //   INV-4  A wall blocks a lamp's light along the wall's own line (the polar wall map),
 //          and the cell cull built on the map never drops a light that reaches the cell.
+//   INV-12 A ledge, sill or lintel hides what the sight line to the light passes under (or
+//          over), and nothing else (the step map, DOOM-0869).
 //   INV-6  A probe on the far side of a wall adds nothing to a point (the lattice blend).
 //   INV-9  The same for a wall at any angle (B5's per-probe polar map), and a pillar beside
 //          the sight line hides nothing.
@@ -231,6 +233,68 @@ int main()
         D2[0].kind = LW_OPEN;
         BuildPolarMap(200.0f, 0.0f, 400.0f, D2.data(), all, 1, m.data());
         check_eq_dbl(PolarLit(m.data(), -150.0f, 0.0f), 1.0f, "an open door blocks nothing");
+    }
+
+    // INV-12 (DOOM-0869): a ledge, a sill or a lintel hides what the sight line to the light
+    // passes under (or over), and nothing else. The edge runs along x = 100, the light stands at
+    // the origin, and its front (its right) is the far side.
+    {
+        const std::vector<Wall2D> W = { { 100.0f, -200.0f, 100.0f, 200.0f, LW_OPEN } };
+        const uint32_t all[1] = { 0 };
+        const float R = 400.0f, lz = 64.0f;
+        std::vector<float>    wall(RASTER_POLAR_BINS, R);
+        std::vector<uint32_t> m(RASTER_POLAR_BINS * RASTER_STEP_SLOTS);
+        auto draw = [&](float z, WallSides h) {
+            return BuildStepMap(0.0f, 0.0f, z, R, W.data(), &h, all, 1, wall.data(), m.data());
+        };
+        auto lit = [&](float x, float y, float lightZ, float z) {
+            return StepsLit(m.data(), x, y, lightZ, z, 0.0f);
+        };
+        // A ledge 32 high on the light's side and a floor at 0 past it: the shadow ends at x = 200.
+        check(draw(lz, { { 0.0f, 32.0f }, { 200.0f, 200.0f } }), "a ledge that drops away is an edge");
+        check_eq_dbl(lit(130.0f, 0.0f, lz, 0.0f), 0.0f, "the floor behind a ledge is dark");
+        check_eq_dbl(lit(130.0f, 60.0f, lz, 0.0f), 0.0f, "so is the floor behind it at a slant");
+        check_eq_dbl(lit(260.0f, 0.0f, lz, 0.0f), 1.0f, "the floor past the ledge's shadow is lit");
+        check_eq_dbl(lit(130.0f, 0.0f, lz, 64.0f), 1.0f, "a point above the shadow is lit");
+        bool top = true;
+        for (float y = -150.0f; y <= 150.0f; y += 1.0f)
+            for (float x = 90.0f; x <= 100.0f; x += 1.0f)
+                top = top && lit(x, y, lz, 32.0f) == 1.0f;
+        check(top, "the ledge's own top is lit up to its lip");
+
+        check(!draw(lz, { { 32.0f, 0.0f }, { 200.0f, 200.0f } }), "a step up below the light hides nothing");
+        check(!draw(lz, { { 0.0f, 0.0f }, { 200.0f, 200.0f } }), "nor does a level floor");
+
+        // A light lower than the step: the floor on top is dark and the riser, which faces it, lit.
+        check(draw(0.0f, { { 32.0f, 0.0f }, { 200.0f, 200.0f } }), "a step up above the light is an edge");
+        check_eq_dbl(lit(150.0f, 0.0f, 0.0f, 32.0f), 0.0f, "the floor on top of it is dark");
+        bool riser = true;
+        for (float y = -150.0f; y <= 150.0f; y += 1.0f)
+            riser = riser && lit(100.0f - RASTER_POLAR_NBIAS, y, 0.0f, 8.0f) == 1.0f;
+        check(riser, "the riser facing the light is lit");
+
+        // A lintel at 96 with a ceiling at 200 behind it.
+        check(draw(lz, { { 0.0f, 0.0f }, { 200.0f, 96.0f } }), "a lintel is an edge");
+        check_eq_dbl(lit(130.0f, 0.0f, lz, 200.0f), 0.0f, "the wall above and behind a lintel is dark");
+        check_eq_dbl(lit(130.0f, 0.0f, lz, 64.0f), 1.0f, "what shows through the opening is lit");
+
+        // Neighbouring directions that keep different edges, both hiding the point: no light
+        // leaks between them.
+        std::fill(m.begin(), m.end(), 0u);
+        for (uint32_t b = 0; b < RASTER_POLAR_BINS; b++)
+            m[b * RASTER_STEP_SLOTS + b % 2] = PackStep(100.0f, 32.0f, false);
+        bool dark = true;
+        for (float y = -60.0f; y <= 60.0f; y += 0.5f) dark = dark && lit(130.0f, y, lz, 0.0f) == 0.0f;
+        check(dark, "a shadow stays whole where neighbouring directions order their edges differently");
+
+        // A light whose centre falls inside raised ground or a hanging block, as the middle of a
+        // pillar lit on every side does, is not shut in by that block's own edges.
+        check(!draw(lz, { { 0.0f, 128.0f }, { 200.0f, 200.0f } }), "a light inside raised ground is not shut in by its edge");
+        check(!draw(lz, { { 0.0f, 0.0f }, { 200.0f, 32.0f } }), "nor one inside a hanging block");
+        check(draw(lz, { { 0.0f, lz }, { 200.0f, 200.0f } }), "a light lying on a ledge's top still is");
+
+        std::fill(wall.begin(), wall.end(), 50.0f);
+        check(!draw(lz, { { 0.0f, 32.0f }, { 200.0f, 200.0f } }), "an edge behind a wall is not kept");
     }
 
     // The polar coordinate and its inverse agree all the way round.

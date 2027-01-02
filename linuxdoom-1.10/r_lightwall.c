@@ -24,6 +24,7 @@
 #include "m_fixed.h"
 #include "r_defs.h"
 #include "r_state.h"    // lines, numlines
+#include "doomstat.h"   // skyflatnum
 #include "r_lightwall.h"
 
 // The opening a two-sided line leaves between its sectors: up to the lower
@@ -82,6 +83,32 @@ int RB_LightWallGaps(float* lo, float* hi, int max)
             continue;
         lo[i] = (float)LW_GapBottom(ld->frontsector, ld->backsector) / FRACUNIT;
         hi[i] = (float)LW_GapTop(ld->frontsector, ld->backsector) / FRACUNIT;
+    }
+    return numlines;
+}
+
+int RB_LightWallSides(rb_lwsides_t* out, int max)
+{
+    int i;
+    if (!out || max < numlines)
+        return 0;
+    for (i = 0; i < numlines; i++)
+    {
+        const line_t* ld = &lines[i];
+        rb_lwsides_t* s = &out[i];
+        const sector_t *f = ld->frontsector, *b = ld->backsector;
+        s->floor[0] = s->floor[1] = s->ceil[0] = s->ceil[1] = 0.0f;
+        if (!(ld->flags & ML_TWOSIDED) || !b)
+            continue;
+        s->floor[0] = (float)f->floorheight / FRACUNIT;
+        s->floor[1] = (float)b->floorheight / FRACUNIT;
+        if (f->ceilingpic == skyflatnum && b->ceilingpic == skyflatnum)
+            s->ceil[0] = s->ceil[1] = RB_LW_SKY;
+        else
+        {
+            s->ceil[0] = (float)f->ceilingheight / FRACUNIT;
+            s->ceil[1] = (float)b->ceilingheight / FRACUNIT;
+        }
     }
     return numlines;
 }
