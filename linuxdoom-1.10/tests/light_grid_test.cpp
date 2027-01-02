@@ -58,14 +58,14 @@ std::vector<uint32_t> list(const std::vector<uint32_t>& cells, const std::vector
 
 int main()
 {
-    // INV-2, per light kind: a wall or flat light (reach 0), a lamp or fireball (reach
-    // below zero: a room light with a pool), and a pickup (its reach is its range).
+    // INV-2, per light kind: a wall or flat light, a lamp or a fireball (reach 0), and a
+    // pickup (its reach is its range).
     struct Kind { const char* name; float peak; float reach; };
     const Kind kinds[] = {
         { "wall or flat light", 1.0f,    0.0f },
         { "bright panel",       9.0f,    0.0f },   // range capped at RASTER_LIGHT_MAXRANGE
-        { "lamp",               1.0f, -160.0f },
-        { "fireball",           0.4f, -160.0f },
+        { "lamp",               0.1f,    0.0f },
+        { "fireball",           0.4f,    0.0f },
         { "pickup",             1.0f,   96.0f },
     };
     for (const Kind& k : kinds)
@@ -78,11 +78,12 @@ int main()
         check(RasterFalloff(R, R, k.reach) == 0.0f, what);
         std::snprintf(what, sizeof what, "%s: zero one unit past its range", k.name);
         check(RasterFalloff(R + 1.0f, R, k.reach) == 0.0f, what);
-        // Zero slope: the step across R +- 0.5 is second order, against a first-order
-        // step of peak * slope that a hard cut-off or a linear fade would show.
+        // Zero slope: the step across R +- 0.5 is second order. A hard cut-off or a linear
+        // fade steps by at least `linear`, whatever the range (the cutoff sets that).
+        const float linear = 0.5f / R * (k.reach > 0.0f ? 1.0f : RasterAtt(R * R, 0.0f));
         const float step = std::fabs(RasterFalloff(R - 0.5f, R, k.reach) - RasterFalloff(R + 0.5f, R, k.reach));
         std::snprintf(what, sizeof what, "%s: no step across its range (%.2g)", k.name, step);
-        check(step < 1e-4f, what);
+        check(step < 0.25f * linear, what);
         std::snprintf(what, sizeof what, "%s: still lit at half its range", k.name);
         check(RasterFalloff(0.5f * R, R, k.reach) > 0.0f, what);
     }

@@ -101,8 +101,8 @@ terms off for a test run. Its measurements are on the roadmap item.
 - **A Thing carries its subsector.** `RB_BuildSprites` writes the Thing's subsector into a
   spare field of its vertices. Which field is the builder's choice.
 - **Rasterised view.** A sprite takes the same point lights and probe bounce as a world
-  surface, found by its position as a wall's are, facing the light (no Lambert term: a
-  billboard has no real normal). A model takes them too, with its own normal. Both are worked
+  surface, found by its position as a wall's are, lit as an upright round body: half of what
+  comes from the side, none from straight above or below (a billboard has no real normal). A model takes them too, with its own normal. Both are worked
   out at the vertices (section 6).
 - **Traced view.** A sprite hit reads its probe by the same field, so a monster gains the
   bounce it lacks today.

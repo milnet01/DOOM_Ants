@@ -92,6 +92,27 @@ texture at that brightness, so a bright red light stays red. A liquid shows
 its texture that way too, plus `liquid.glsl`'s share of its glow. A hand-tuned
 look cap, not a Workbench curve.
 
+## Hand-written — `emis_weight.glsl`
+
+How much of a light texture's own pixel glows: `emissiveMask`, its display-encoded
+twin `emissiveMaskShown`, and the `GLOW_WHOLE` flag bit. Both views use it, so a
+lamp's lens glows and its rim does not. A look cut-off, not a Workbench curve.
+
+## Hand-written — `lamp_gain.glsl`
+
+DOOM-0867's lamp glow in the rasterised view: how a lamp tells the bloom pass how
+much brighter it is than the screen can show. `kLampBloomShare` is a look call.
+`haloAtDistance` dims a far light's halo in both views, so a far panel's strips
+stay apart; `kHaloFullRange` is a look call too.
+`tests/bloom_threshold_test.cpp` compiles this file as C++.
+
+## Hand-written — `raster_lights.glsl`
+
+The rasterised view's point lights: how a surface or a Thing reads the light grid,
+each light's falloff, and how the sum is rolled off. `tests/light_glsl_test.cpp`
+compiles this file as C++. The specs are `docs/specs/DOOM-0170-raster-performance-mode.md`
+and `docs/specs/DOOM-0652-shared-light-grid.md`.
+
 ## Hand-written — `liquid.glsl`
 
 How nukage, lava and goo puddles look in both views: the ripple, how smooth

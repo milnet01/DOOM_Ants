@@ -30,6 +30,7 @@ layout(push_constant) uniform Push {
 #include "formulas/scene_recombine.glsl"
 #include "formulas/formulas.glsl"
 #include "formulas/spectre_bend.glsl"   // DOOM-0550: the composite's Spectre, thresholded too
+#include "formulas/lamp_gain.glsl"      // DOOM-0867
 
 void main()
 {
@@ -79,7 +80,8 @@ void main()
                          ivec2(0), hi);
             tint = kSpectreTint;
         }
-        SceneParts sp = sceneRecombineParts(texelFetch(ambientTex, ts, 0).rgb,
+        const vec4 amb = texelFetch(ambientTex, ts, 0);
+        SceneParts sp = sceneRecombineParts(amb.rgb,
                                             texelFetch(directTex, ts, 0), aoTex, uv, pc.aoEnable);
         sp.direct  *= tint;
         sp.ambient *= tint;
@@ -101,6 +103,15 @@ void main()
         vec3  pk   = (sprite ? sp.direct : sp.direct * pc.chainScale) + sp.ambient;
         float peak = max(pk.r, max(pk.g, pk.b));
         float w    = bloomKneeQuadratic(peak, pc.threshold, pc.knee);
+        // DOOM-0867: a lamp is thresholded and bloomed at its full brightness, as the traced
+        // extract does by its own alpha, and not at what the screen can show of it.
+        const float gain = lampGain(amb.a);
+        if (gain > 1.0)
+        {
+            c *= gain;
+            w  = kLampBloomShare * haloAtDistance(abs(sp.viewZ))
+               * bloomKneeQuadratic(max(c.r, max(c.g, c.b)), pc.threshold, pc.knee);
+        }
         // DOOM-0331 INV-9: the sky never generates bloom. mesh.frag writes it at depth
         // VIEWZ_SKY with no ambient (ssao.frag skips it the same way); without this test
         // chainScale could lift its palette colour past a ramp start. Generation only: the

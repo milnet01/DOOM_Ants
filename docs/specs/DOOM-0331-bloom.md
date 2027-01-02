@@ -1307,9 +1307,8 @@ h=int(a.shape[0]*0.805);print(numpy.abs(a[h:]-b[h:]).max())" on.png off.png
 
   The earlier 1.5 % at `3000 -4400 90` is accounted for and was never AMBIENT. Its
   block map moves only in the ceiling's red lamp array and in a nukage pool, both of
-  which reach the extract through DIRECT (`mesh.frag`: `direct += POINT_LIGHT_STRENGTH
-  * albedo * plight`), which this invariant exempts by name. The rest was the
-  fullscreen HUD numerals, which the same capture's NOISE row also moves.
+  which reach the extract through DIRECT (`mesh.frag`'s `addWorldLights`), which this
+  invariant exempts by name. The rest was the fullscreen HUD numerals, which the same capture's NOISE row also moves.
 
 - **INV-5** — Solid keeps the 60 fps floor. With `bloom` at its shipped default,
   Solid at 50 % render scale on the reference RX 6600 stays at or above 60 fps

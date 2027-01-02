@@ -25,7 +25,7 @@ const float kPomHeightScale = 0.06;
 
 // MatCtrl.flags bits hd_surface.glsl and hdHole test, rb_materials.h's RB_FLAG_*. The others are named
 // beside their readers: kCtrlBubbles (bubbles.glsl), GLOW_LINES (glow_lines.glsl), kCtrlSkin
-// (skin_glow.glsl), the liquid bits (liquid.glsl, specular.glsl) and GLOW_WHOLE (pathtrace.comp).
+// (skin_glow.glsl), the liquid bits (liquid.glsl, specular.glsl) and GLOW_WHOLE (emis_weight.glsl).
 const uint kCtrlPom      = 1u;    // RB_FLAG_POM
 const uint kCtrlNoDetile = 32u;   // RB_FLAG_NO_DETILE
 const uint kCtrlNoFilth  = 512u;  // RB_FLAG_NO_FILTH

@@ -77,6 +77,7 @@ struct vec4 {
     vec4(float s) : x(s), y(s), z(s), w(s) {}
     vec4(float a, float b, float c, float d) : x(a), y(b), z(c), w(d) {}
     vec4(float a, vec3 v) : x(a), y(v.x), z(v.y), w(v.z) {}
+    vec3 xyz_() const { return vec3(x, y, z); }
 };
 static vec4 operator*(float s, vec4 a) { return vec4(s * a.x, s * a.y, s * a.z, s * a.w); }
 static vec4 operator/(vec4 a, float s) { return vec4(a.x / s, a.y / s, a.z / s, a.w / s); }
@@ -102,6 +103,12 @@ static vec3 mix(vec3 a, vec3 b, vec3 t) { return vec3(mix(a.x, b.x, t.x), mix(a.
 static float length(vec2 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
 static float dot(vec3 a, vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 static float dot(vec4 a, vec4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+static float length(vec3 a) { return std::sqrt(dot(a, a)); }
+[[maybe_unused]] static vec4 unpackSnorm4x8(uint w)
+{
+    const auto s = [w](int k) { return std::fmax((float)(int8_t)(w >> (8 * k)) / 127.0f, -1.0f); };
+    return vec4(s(0), s(1), s(2), s(3));
+}
 static vec3 max(vec3 a, vec3 b) { return vec3(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z)); }
 
 // The shader's buffer blocks, as the address each holds. RL_OUT and `inout` make the
@@ -112,6 +119,7 @@ struct ProbesRO { const float* p; };
 #define RL_OUT(T) T&
 #define inout
 #define xy xy_()
+#define xyz xyz_()
 #define r x
 #define g y
 #define b z
@@ -129,6 +137,7 @@ static float linearToSrgb(float c) { return c <= 0.0031308f ? 12.92f * c : 1.055
 #undef RL_OUT
 #undef inout
 #undef xy
+#undef xyz
 #undef r
 #undef g
 #undef b
@@ -159,8 +168,9 @@ void checkPolarCoord()
     check(worst < 1e-3f, "polarCoord gives PolarCoord's bin");
 }
 
-// One light in a one-cell grid's static list, read by rasterLightAt, against
-// PolarLit times RasterFalloff.
+// One light in a one-cell grid, read by rasterLightAt, against PolarLit times RasterFalloff:
+// in turn a moving pickup, a moving lamp, and a static light, whose last word is the way it
+// faces (DOOM-0868).
 void checkRasterLight()
 {
     const uint32_t bins = (uint32_t)lgrid::RASTER_POLAR_BINS;
@@ -168,15 +178,24 @@ void checkRasterLight()
     std::vector<uint32_t> u(MAP + bins, 0u);
     u[glsl::RG_STATIC_LIGHTS] = LIGHT;
     u[glsl::RG_STATIC_POLAR] = MAP;
+    u[glsl::RG_DYN_LIGHTS] = LIGHT;
+    u[glsl::RG_DYN_POLAR] = MAP;
     glsl::LightsRO L;
     int bad = 0, lit = 0, walled = 0, far = 0;
     for (int i = 0; i < 40000; i++)
     {
         const float lx = rnd(-100.0f, 100.0f), ly = rnd(-100.0f, 100.0f), lz = rnd(0.0f, 100.0f);
         const float range = rnd(60.0f, 600.0f);
-        const float reach = i % 3 == 0 ? 0.0f : i % 3 == 1 ? rnd(40.0f, 400.0f) : -rnd(40.0f, 400.0f);
+        const bool  st    = i % 3 == 2;
+        const float reach = i % 3 == 0 ? rnd(40.0f, 400.0f) : 0.0f;
         const float rec[8] = { lx, ly, lz, range, 1.0f, 1.0f, 1.0f, reach };
         for (int k = 0; k < 8; k++) u[LIGHT + k] = bits(rec[k]);
+        // Mean normals of every length up to 1, in the signed bytes the record keeps.
+        float n[3] = { rnd(-1.0f, 1.0f), rnd(-1.0f, 1.0f), rnd(-1.0f, 1.0f) };
+        const float len = std::fmax(1.0f, std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]));
+        for (float& a : n) a = std::round(a / len * 127.0f) / 127.0f;
+        const float area = rnd(1.0f, 60000.0f), size = st ? std::fmin(std::round(std::sqrt(area / 3.14159265f)), 127.0f) : 0.0f;
+        if (st) u[LIGHT + 7] = lgrid::PackLightFacing(n[0] * 2.0f * area, n[1] * 2.0f * area, n[2] * 2.0f * area, area);
         std::vector<float> map(bins);
         const float base = rnd(20.0f, 700.0f);
         for (uint32_t k = 0; k < bins; k++)
@@ -191,24 +210,48 @@ void checkRasterLight()
         const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
         const float vis = lgrid::PolarLit(map.data(), wx - lx, wy - ly);
         const bool wantOn = d < range && vis > 0.0f;
-        const float want = wantOn ? vis * lgrid::RasterFalloff(d, range, reach) : 0.0f;
+        const float face = !st ? 1.0f : std::fmax(std::fabs(n[0] * dx + n[1] * dy + n[2] * dz) - lgrid::RASTER_LIGHT_PLANE, 0.0f) / d
+            + 0.5f * std::fmax(1.0f - std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 0.0f);
+        const float want = wantOn ? vis * face * lgrid::RasterFalloff(d, range, reach, size) : 0.0f;
 
         L.u = u.data();
         glsl::RasterCell c;
-        c.ns = 1u; c.nd = 0u; c.sIdx = IDX; c.dIdx = 0u;
+        c.ns = st ? 1u : 0u; c.nd = st ? 0u : 1u; c.sIdx = c.dIdx = IDX;
         glsl::vec3 dir, col;
-        float outReach = 0.0f, pool = 0.0f;
+        float outReach = 0.0f;
         const bool on = glsl::rasterLightAt(L, c, 0u, glsl::vec3(px, py, pz), glsl::vec2(wx, wy),
-                                            dir, col, outReach, pool);
+                                            dir, col, outReach);
         const float got = on ? col.x : 0.0f;
-        if (on != wantOn || std::fabs(got - want) > 1e-4f)
+        if (on != wantOn || std::fabs(got - want) > 1e-4f || (on && outReach != reach))
             bad++;
         lit += wantOn && vis == 1.0f;
         walled += d < range && vis < 1.0f;
         far += d >= range;
     }
     check(lit > 0 && walled > 0 && far > 0, "the samples reach lit, walled and out-of-range points");
-    check_eq_int(bad, 0, "rasterLightAt lights a point as PolarLit and RasterFalloff do");
+    check_eq_int(bad, 0, "rasterLightAt lights a point as PolarLit, RasterFalloff and its facing do");
+}
+
+static_assert(lgrid::RASTER_LIGHT_PLANE > lgrid::RASTER_LIGHT_LIFT, "a light's own face is inside the plane it skips");
+
+// DOOM-0868: a brighter sum is never dimmer, never passes the ceiling, and keeps its hue.
+void checkLightMix()
+{
+    float last = 0.0f;
+    bool  rises = true, capped = true, hue = true;
+    for (float e = 1e-3f; e < 1e4f; e *= 2.0f)
+    {
+        const glsl::vec3 m = glsl::rasterLightMix(glsl::vec3(e, 0.25f * e, 0.0f), glsl::vec3(0.0f));
+        rises  = rises && m.x > last;
+        capped = capped && m.x <= glsl::POINT_LIGHT_CEIL;
+        hue    = hue && std::fabs(m.y / m.x - 0.25f) < 1e-4f;
+        last   = m.x;
+    }
+    check(rises, "a stronger light always shows brighter");
+    check(capped && last > 0.99f * glsl::POINT_LIGHT_CEIL, "the lights' sum rises to POINT_LIGHT_CEIL and no further");
+    check(hue, "a light keeps its colour however strong it is");
+    check_near(glsl::rasterLightMix(glsl::vec3(1e-4f), glsl::vec3(0.0f)).x, 1e-4 * glsl::POINT_LIGHT_GAIN, 1e-6,
+               "a faint light is its own output times the gain");
 }
 
 void checkProbeSees()
@@ -303,9 +346,9 @@ void checkBounceShown()
         }
     const std::string mf = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/mesh.frag");
     check(scrape_count(mf, std::regex("giIrradianceAt\\(")) == 1
-              && mf.find("bounceShown(sect, GI_BOUNCE_STRENGTH * giIrradianceAt(") != std::string::npos,
-          "mesh.frag's surfaces show their bounce through bounceShown");
-    check(mf.find("albedo * (bounceShown(sect, GI_BOUNCE_STRENGTH * vThingGi) + vThingLit)") != std::string::npos,
+              && mf.find("bounceShown(sect, gi + rasterLightMix(plight, ppool) * diffW) - bounce") != std::string::npos,
+          "mesh.frag's surfaces show their bounce and point light through bounceShown");
+    check(mf.find("albedo * bounceShown(sect, GI_BOUNCE_STRENGTH * vThingGi + vThingLit)") != std::string::npos,
           "and so do its Things and the weapon");
 }
 
@@ -316,6 +359,7 @@ int main()
     checkBounceShown();
     checkPolarCoord();
     checkRasterLight();
+    checkLightMix();
     checkProbeSees();
     checkIrradiance();
     return check_summary("light_glsl");

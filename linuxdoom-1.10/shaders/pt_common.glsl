@@ -22,6 +22,7 @@
 // formulas/tonemap_encode.glsl -- is harmless.
 #include "formulas/formulas.glsl"
 #include "formulas/shown_emission.glsl"   // DOOM-0511: shadeSurface's visible glow
+#include "formulas/emis_weight.glsl"      // DOOM-0084: emissiveMask, GLOW_WHOLE
 #include "formulas/specular.glsl"         // DOOM-0103: specBrdf, specOn
 #include "formulas/mesh_flags.glsl"       // FLAG_*, meshSidedefFace
 
@@ -323,25 +324,6 @@ float floorFogDensity(vec3 p, float baseZ, float t) {
 // -> density multiplier, so the `;` dial genuinely thins/thickens the air. tune-on-hardware.
 float fogStrengthScale(uint level) {
     return (level <= 1u) ? 0.35 : (level == 2u) ? 0.65 : 1.0;
-}
-
-// DOOM-0084: self-emission is LOCALISED to a surface's bright texels — a lamp glows
-// from its lit top, a computer from its screen, not the whole sprite/face evenly.
-// The per-material Le (a tile-averaged value) is scaled by how bright THIS hit texel
-// is, so dark texels (a lamp's metal stand) stop glowing while bright ones keep the
-// tuned Le. The weight rides galbedo.a, so the raw and denoised views agree.
-// DOOM-0407: the thresholds are ENCODED (palette-space) values, so the mask does not
-// move when the decode curve does. They are the encoded points the old pow(2.2)
-// thresholds 0.30/0.60 sat at. Hand-picked, pending a labelled set to fit against.
-const float EMIS_MASK_LO = 0.5785; // encoded VALUE below this: no self-glow
-const float EMIS_MASK_HI = 0.7928; // at/above this: the full material Le
-// Brightness as VALUE (max channel), not luminance — so a saturated red/blue light
-// glows by its intensity instead of being suppressed by luma weighting (matches
-// ComputeMaterialEmissive's emis::value on the C++ side). Max commutes with the
-// monotone per-channel encode, so encoding the max equals the max of the encoded.
-float emissiveMask(vec3 albedoLinear) {
-    float v = max(albedoLinear.r, max(albedoLinear.g, albedoLinear.b));
-    return smoothstep(EMIS_MASK_LO, EMIS_MASK_HI, linearToSrgb(v));
 }
 
 // The level mesh vertex buffer (rb_vertex_t: 18 floats/vertex — pos[0..2]

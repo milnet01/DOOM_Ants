@@ -324,7 +324,9 @@ Three things differ from the raster extract:
   exactly zero. INV-5 locks it.
 - **Each texel is scaled by the glow gain.** A surface texel's alpha is the
   glow gain (§4.2), so a light surface whose shown glow `shownEmission` caps
-  under every ramp start still blooms.
+  under every ramp start still blooms. A far lamp's gain is cut first:
+  `haloAtDistance` (`lamp_gain.glsl`), which both views share, keeps a far
+  panel's strips from merging into one white block.
 
 The raster extract's `chainScale` and weapon test have no counterpart here: the
 traced radiance is already in the threshold's units, and the weapon is drawn

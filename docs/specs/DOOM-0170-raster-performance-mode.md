@@ -182,17 +182,19 @@ pickup reach below).
 computes is *not recoverable* from a finalized record — `nee_merge_emitters` keeps only
 the map-global-**normalized** `pdf` (a light in a dark room would read as tiny), so the
 raster light reads `Le` straight from the record (offsets 9–11, the same source the
-build derived its weight from) rather than a reconstructed absolute power. **`Le` is
-used as COLOUR only** (normalized by its max channel): the raw value is a radiometric
-NEE quantity — sprite lamps carry a ×12 build boost and a big surface enters as many
-triangles — so summing it as raw intensity blows straight to white (confirmed on the
-first play-test). Normalizing keeps hue (a white lamp stays white) and drops the ×12/area
-scale. A room light whose max channel is below `RASTER_LE_FULL` (§6) is divided by that
-instead, so it lights in proportion (DOOM-0630): a nukage floor's many faint triangles
-no longer act as full-strength lamps tinting a room green. A `STRENGTH` dial (§6) sets
-the overall level, and the summed contribution is
-**rolled off (Reinhard)** so a cluster of an emissive surface's triangles saturates
-gracefully to its colour instead of stacking past white. This compact per-subsector list
+build derived its weight from) rather than a reconstructed absolute power.
+
+**A light carries its true output (DOOM-0868).** Its colour is `Le * area / (PI * RADIUS²)`
+(`RasterLightColour`, `r_vulkan.cpp`), so with the falloff below it gives what the traced
+view's estimate gives: `Le * area / (PI * (RADIUS² + d²))`. A big bright panel outshines a
+small lamp, and a faint nukage floor stays faint. A wall or flat light also shines the way it
+faces, out of both sides, and softens over its own size instead of `RADIUS` when that is
+bigger. A pickup keeps its hue alone, scaled to 1, because it rolls off on its own. The sum
+is scaled by `GAIN`, then rolled off on its brightest channel, so a cluster saturates to its
+colour instead of stacking past white. The result is linear light, added to the bounce and the
+sector light by `bounceShown` (§4.2). `GAIN` is fitted to pictures of the traced view.
+
+This compact per-subsector list
 (≤ N entries each) uploads to a new SSBO, packed nearest-first; the fragment shader
 indexes it by the fragment's subsector id (`triSs[gl_PrimitiveID]`, the same
 triangle→subsector map §4.2 uses for the bounce — no new vertex attribute) and loops
@@ -201,35 +203,26 @@ in-shader sort, bounded cost (INV-6):
 
 ```
 for k in this fragment's subsector list (≤ N, nearest-packed):
-    Le      = light[k].Le;  m = max(Le.r, Le.g, Le.b);  if (m == 0) break
-    col     = Le / (reach > 0 ? m : max(m, LE_FULL))  // hue kept, raw NEE ×12/area scale dropped;
-                                                   // a room light fainter than LE_FULL lights in proportion (DOOM-0630)
+    col     = reach > 0 ? Le / max channel of Le : Le * area / (PI * RADIUS^2)
     d       = light[k].centroid - worldPos
     dist2   = dot(d, d)
-    atten   = 1 / (1 + dist2/RADIUS^2)             // smooth inverse-square-ish; RADIUS a tuned constant (§6)
-    pool    = reach != 0 ? (1 - min(dist/|reach|, 1))^2 : 0
-    if (reach > 0) atten *= pool                    // pickups only (DOOM-0482)
-    diffuse += col * atten * max(dot(normal, normalize(d)), 0)
-    if (reach < 0) lamp += that same term * pool    // a lamp's close pool (DOOM-0645)
-diffuse = diffuse * GAIN                            // GAIN: a single light climbs to visible fast (the pop)
-diffuse = diffuse / (1 + diffuse)                  // Reinhard: a cluster saturates to colour, not white
-lamp    = lamp * GAIN;  lamp = lamp / (1 + max channel of lamp)   // keeps the lamp's colour
-lit += albedo * (STRENGTH * diffuse + LAMP_POOL_STRENGTH * lamp)  // STRENGTH = the ceiling after roll-off (§6/§9 Q1)
+    if (reach > 0) atten = (1 - min(dist/reach, 1))^2          // pickups only (DOOM-0482)
+    else           atten = RADIUS^2 / (max(RADIUS^2, size^2) + dist2) * window(dist)
+    if (wall or flat) atten *= how squarely it faces this way  // from its mean normal
+    diffuse or pickup += col * atten * max(dot(normal, normalize(d)), 0)
+diffuse *= GAIN;         diffuse /= 1 + max channel of diffuse / CEIL
+pickup  *= PICKUP_GAIN;  pickup  /= 1 + max channel of pickup
+lit += albedo * bounceShown(sector light, bounce + diffuse + PICKUP_STRENGTH * pickup)
 ```
 
-**Lamps pool close up (DOOM-0645, user request 2026-11-21).** A light Thing that is not a
-pickup (a lamp, torch, candle or fireball, sprite or model) carries
-`reach = -LAMP_POOL_REACH` (§6). It lights its room as a light with reach 0 does, and adds
-a second term that fades to nothing at `LAMP_POOL_REACH`. Without the second term the room
-light alone was near its roll-off ceiling across the lamp's whole room, so a wall beside
-the lamp was no brighter than one far from it. Measured at E1M1 `790 -3232 180` in Solid
-on 2026-11-21: the wall beside the lamp read 107 before and 222 after, of 255, and a wall
-further off 114 and 142.
+A lamp needs no separate pool close up (DOOM-0645's request): its true falloff makes the wall
+beside it the brightest. A sprite has no side to it, so it is lit as an upright round body: half
+of what comes from the side, none from straight above or below. A wall or flat light gives its
+own face none, or the light's stand-in would blotch its glow.
 
 **Pickups glow close up (DOOM-0482, user decision 2026-10-22).** A pickup (a Thing
-with `MF_SPECIAL`) carries `reach = PICKUP_LIGHT_REACH` (§6); a wall or flat light carries
-0, meaning no cut-off. Equal-strength lights let E1M2's Soulsphere turn a brown wall
-about 115 units away purple. With the reach, a pickup lights the floor around it and
+with `MF_SPECIAL`) carries `reach = PICKUP_LIGHT_REACH` (§6); any other light has none.
+Without it, E1M2's Soulsphere turned a brown wall about 115 units away purple. With the reach, a pickup lights the floor around it and
 leaves the walls nearby their own colour.
 
 **Base sector-light rebalance (§9 Q1, shipped).** DOOM's flat sector light is bright, so
@@ -411,14 +404,11 @@ The 60 FPS floor is hard. Fallbacks are listed at the end of this section.
 | Reference scale (all FPS invariants) | 1920×1080 @ 100 % Render Scale, RX 6600 | §1 |
 | Frame budget at the floor | 16.6 ms (60 FPS) | INV-2 |
 | Point lights per light-grid cell | `RASTER_CELL_LIGHTS` (`light_grid.h`, DOOM-0652) | §4.1, INV-6 |
-| Point-light falloff radius, `RADIUS` | 256 world-units (DOOM-0630; tune 256–768) | §4.1, §9 Q4 |
-| Room-light full strength, `RASTER_LE_FULL` | 6.0 (a room light with a lower max-channel `Le` lights in proportion; pickups exempt) | §4.1, DOOM-0630 |
+| Point-light softening radius, `RADIUS` | 16 world-units (`RASTER_LIGHT_RADIUS`) | §4.1, DOOM-0868 |
 | Sector-light curve | `HORROR_LIGHT_LO` 0.25, `HORROR_LIGHT_HI` 0.80, `HORROR_DARK_REACH` 300 (`shaders/formulas/sector_light.glsl`) | §4.1, DOOM-0630 |
-| Point-light pop, `POINT_LIGHT_GAIN` | seed 3.0 (how fast a single light climbs to visible before the roll-off) | §4.1, §9 Q1 |
+| Point-light gain and ceiling, `POINT_LIGHT_GAIN`, `POINT_LIGHT_CEIL` | 8.0 and 8.0 (`shaders/formulas/raster_lights.glsl`) | §4.1, DOOM-0868 |
+| Pickup gain and ceiling, `PICKUP_LIGHT_GAIN`, `PICKUP_LIGHT_STRENGTH` | 3.0 and 0.7 (same file) | §4.1, DOOM-0551 |
 | Pickup light reach, `PICKUP_LIGHT_REACH` | 96 world-units (`RASTER_PICKUP_LIGHT_REACH`, `r_vulkan.cpp`) | §4.1, DOOM-0482 |
-| Lamp pool reach, `LAMP_POOL_REACH` | 160 world-units (`RASTER_LAMP_POOL_REACH`, `r_vulkan.cpp`) | §4.1, DOOM-0645 |
-| Lamp pool ceiling, `LAMP_POOL_STRENGTH` | 1.5 (max additive from a lamp's close pool, on top of `POINT_LIGHT_STRENGTH`) | §4.1, DOOM-0645 |
-| Point-light ceiling, `POINT_LIGHT_STRENGTH` | seed 0.7 (max additive after the Reinhard roll-off; `Le` sets colour, and strength below `RASTER_LE_FULL`) | §4.1, §9 Q1 |
 | Base sector-light dim, `BASE_SECTOR_DIM` | seed 0.75 (1.0 = classic; gives the additive lights headroom) | §4.1, §9 Q1 |
 | Point-light CPU cull budget | ≤ **1 ms** / frame | §4.1 |
 | SSAO resolution / taps | half-res / 16 depth taps | §4.3 |
@@ -518,8 +508,8 @@ handed to the user for an on-RX-6600 play-test before the next begins.
 - **Q3 (L3).** Which exact flats/textures get the shine flag (§4.6)? Start with the
   obvious liquids (nukage/water/blood) + known metal floor flats; refine by
   eyeballing during L3.
-- **Q4 (L1).** Point-light attenuation curve, the falloff `RADIUS` (256
-  world-units since DOOM-0630, §6), and `N` (default 16, tune within **12–16**, §4.1/§6) — tune
+- **Q4 (L1).** Point-light attenuation curve (**settled by DOOM-0868**, §4.1) and `N`
+  (default 16, tune within **12–16**, §4.1/§6) — tune
   against the RT-on look so performance mode tracks quality mode as closely as
   raster allows (the PS5 goal).
 

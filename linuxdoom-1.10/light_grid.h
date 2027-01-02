@@ -27,12 +27,17 @@
 
 namespace lgrid {
 
-// The half-bright distance of a raster light (world units). MUST equal raster_lights.glsl's
-// RASTER_LIGHT_RADIUS (shader_mirror_test.cpp).
-static const float RASTER_LIGHT_RADIUS = 256.0f;
+// How far from a raster light its falloff stays soft (world units). MUST equal
+// raster_lights.glsl's RASTER_LIGHT_RADIUS (shader_mirror_test.cpp).
+static const float RASTER_LIGHT_RADIUS = 16.0f;
 // A light's range is where its peak channel times the falloff drops to this. One
 // constant scene-wide, so two lights of equal strength reach equally far (spec 4.2).
-static const float RASTER_LIGHT_CUTOFF = 0.02f;
+static const float RASTER_LIGHT_CUTOFF = 0.01f;
+// A static light floats LIFT off its own face, so that face's wall does not shadow it, and
+// lights only what stands PLANE or more off the face: a face gives itself no light
+// (DOOM-0868). PLANE also covers a packed normal's rounding. MUST equal raster_lights.glsl's.
+static constexpr float RASTER_LIGHT_LIFT  = 2.0f;
+static constexpr float RASTER_LIGHT_PLANE = 3.0f;
 // No light reaches further than this. The window is evaluated against the capped range,
 // so a cap shortens the glow smoothly rather than cutting it.
 static const float RASTER_LIGHT_MAXRANGE = 512.0f;
@@ -41,10 +46,30 @@ static const float RASTER_LIGHT_MAXRANGE = 512.0f;
 // each map's worst cell and any overflow.
 static const uint32_t RASTER_CELL_LIGHTS = 128;
 
-// The falloff raster_lights.glsl applies before the window: 1 / (1 + d^2 / radius^2).
-inline float RasterAtt(float d2)
+// DOOM-0868: a static light's last word, unpackSnorm4x8 in raster_lights.glsl. Three signed
+// bytes: the summed normal of its faces over its length, 2 * area; faces that look every way
+// sum to nothing. The fourth: the radius of a disc of its area in world units, 0 to 127, which
+// softens its falloff, because close to a big panel most of it is far away.
+inline uint32_t PackLightFacing(float nx, float ny, float nz, float area)
 {
-    return 1.0f / (1.0f + d2 / (RASTER_LIGHT_RADIUS * RASTER_LIGHT_RADIUS));
+    const float len = 2.0f * area;
+    const float n[3] = { nx, ny, nz };
+    uint32_t w = 0u;
+    for (int k = 0; k < 3; k++)
+    {
+        const float v = len > 0.0f ? std::min(std::max(n[k] / len, -1.0f), 1.0f) : 0.0f;
+        w |= (uint32_t)(uint8_t)(int8_t)std::lround(v * 127.0f) << (8 * k);
+    }
+    const float r = std::min(std::sqrt(std::max(area, 0.0f) / 3.14159265f), 127.0f);
+    return w | (uint32_t)std::lround(r) << 24;
+}
+
+// The falloff raster_lights.glsl applies before the window, 1 / (1 + d^2 / radius^2) for a
+// light no bigger than the radius. size is a bigger light's own (PackLightFacing).
+inline float RasterAtt(float d2, float size = 0.0f)
+{
+    const float R2 = RASTER_LIGHT_RADIUS * RASTER_LIGHT_RADIUS;
+    return R2 / (std::max(R2, size * size) + d2);
 }
 
 // clamp(1 - (d/R)^4, 0, 1)^2: 1 at the light, and value and slope both 0 at R.
@@ -67,17 +92,16 @@ inline float RasterLightRange(float peak)
 }
 
 // raster_lights.glsl's whole falloff for one light at distance d, before colour and
-// facing: a copy of the shader's, for tests/light_grid_test.cpp. reach > 0 is a pickup, whose own
-// roll-off already ends at its range; anything else is windowed to its range.
-inline float RasterFalloff(float d, float range, float reach)
+// facing: a copy of the shader's, for tests/light_grid_test.cpp. reach > 0 is a pickup, whose
+// own roll-off ends at its range; anything else is windowed to its range.
+inline float RasterFalloff(float d, float range, float reach, float size = 0.0f)
 {
-    float att = RasterAtt(d * d);
     if (reach > 0.0f)
     {
         const float w = std::min(std::max(1.0f - d / reach, 0.0f), 1.0f);
-        return att * w * w;
+        return w * w;
     }
-    return att * RasterWindow(d, range);
+    return RasterAtt(d * d, size) * RasterWindow(d, range);
 }
 
 // The grid: cell (0,0)'s CENTRE at (ox, oy), as the seep field stores it.

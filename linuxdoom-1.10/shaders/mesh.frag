@@ -2,6 +2,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_buffer_reference     : require
 #extension GL_EXT_scalar_block_layout  : require
+#extension GL_EXT_buffer_reference_uvec2 : require   // DOOM-0867: the emission table
 //
 // The rasterised view's fragment shader (DOOM-0008).
 //
@@ -24,8 +25,8 @@ layout(location = 4) flat in int vFlags;
 layout(location = 5) noperspective in vec2  vScreenUV;   // [0,1] across the frame (sky only)
 layout(location = 6) in float vDist;       // world distance camera->fragment
 layout(location = 7) in vec3  vWorldPos;   // world position (DOOM-0044 flashlight)
-// DOOM-0642 B5/B6: a Thing's or the weapon's bounce (linear light, for bounceShown) and point
-// light (times albedo), from mesh.vert; zero on everything else.
+// DOOM-0642 B5/B6: a Thing's or the weapon's bounce and point light (both linear light, for
+// bounceShown), from mesh.vert; zero on everything else.
 layout(location = 8) in vec3  vThingGi;
 layout(location = 9) in vec3  vThingLit;
 
@@ -85,7 +86,8 @@ layout(set = 1, binding = 0) uniform sampler2DShadow shadowMap;
 // bits as a float (r_vulkan.cpp's RoomLightOff and GlowOff): 1 drops the sector light
 // (-sourcedlight, DOOM-0642), 2 drops every surface's own glow; -skyonly sets both. misc.z =
 // 1 while the wet look is on (rb_wet, DOOM-0538).
-layout(set = 1, binding = 1) uniform SceneUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; } scene;
+// emis.xy = the address of the per-material emission table, for lamps (DOOM-0867).
+layout(set = 1, binding = 1) uniform SceneUbo { mat4 lightVP; uvec4 flags; uvec4 hd; vec4 misc; uvec4 emis; } scene;
 
 // Both builds light with the flashlight, whose cone is formulas.glsl's doomFlashlightCone
 // (DOOM-0388). It also gives srgbToLinear and linearToSrgb.
@@ -140,6 +142,11 @@ vec2 hdWDx, hdWDy;   // the world coordinate's
 #include "formulas/liquid.glsl"         // DOOM-0538: shared with the trace
 #include "formulas/liquid_art.glsl"     // DOOM-0860: shared with the trace
 #include "formulas/skin_glow.glsl"      // DOOM-0851: shared with the trace
+#include "formulas/shown_emission.glsl" // DOOM-0867: shared with the trace, as the next is
+#include "formulas/emis_weight.glsl"
+#include "formulas/lamp_gain.glsl"
+layout(buffer_reference, scalar) readonly buffer MatEmis { float m[]; };   // 3 a material
+const uint kCtrlLamp = 8192u;           // rb_materials.h RB_FLAG_LAMP
 const float kSkinGlowGain = 0.5;        // against this view's room light, which is display-encoded
 #endif
 
@@ -405,7 +412,9 @@ void addWorldLights(vec3 albedo, vec3 shadeN, float sect, inout vec3 ambient, in
         pc.probeCount > 0u)
     {
         vec3 nrm = normalize(vNormal);
-        ambient += albedo * bounceShown(sect, GI_BOUNCE_STRENGTH * giIrradianceAt(pc.probes, vWorldPos, nrm));
+        const vec3 gi     = GI_BOUNCE_STRENGTH * giIrradianceAt(pc.probes, vWorldPos, nrm);
+        const vec3 bounce = bounceShown(sect, gi);
+        ambient += albedo * bounce;
 
         // DOOM-0652: direct light from every light whose range reaches this
         // fragment's cell of the light grid (raster_lights.glsl). Each is a point
@@ -414,7 +423,6 @@ void addWorldLights(vec3 albedo, vec3 shadeN, float sect, inout vec3 ambient, in
         // job, §4.4); a light's polar wall map stops it at the walls between (B2).
         vec3 plight = vec3(0.0);
         vec3 ppool  = vec3(0.0);   // DOOM-0539/0551: pickup lights, rolled off apart
-        vec3 plamp  = vec3(0.0);   // DOOM-0645: the pool close to a lamp
 #ifndef SINGLE_TARGET
         vec3 pspec  = vec3(0.0);   // DOOM-0103: every slot's highlight, beside plight
 #endif
@@ -430,26 +438,27 @@ void addWorldLights(vec3 albedo, vec3 shadeN, float sect, inout vec3 ambient, in
             for (uint k = 0u; k < cl.ns + cl.nd; k++)
             {
                 vec3  dir, pointLit;
-                float reach, pool;
-                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, pointLit, reach, pool))
+                float reach;
+                if (!rasterLightAt(L, cl, k, vWorldPos, wallP, dir, pointLit, reach))
                     continue;
                 float ndl = max(dot(shadeN, dir), 0.0);
 #ifndef SINGLE_TARGET
                 if (specLit && ndl > 0.0)
                 {
                     float ndh = max(dot(shadeN, normalize(dir + specV)), 0.0);
-                    pspec += pow(ndh, specN) * specNorm * ndl * pointLit;
+                    pspec += pow(ndh, specN) * specNorm * ndl * pointLit
+                           * (reach > 0.0 ? PICKUP_LIGHT_GAIN : POINT_LIGHT_GAIN);
                 }
 #endif
-                rasterLightSort(pointLit * ndl, reach, pool, plight, ppool, plamp);
+                rasterLightSort(pointLit * ndl, reach, plight, ppool);
             }
         }
-        direct += albedo * (rasterLightMix(plight, ppool, plamp) * diffW);   // point lights are DIRECT
+        // Point lights are DIRECT. DOOM-0868: linear light too, on top of the other two.
+        direct += albedo * (bounceShown(sect, gi + rasterLightMix(plight, ppool) * diffW) - bounce);
 #ifndef SINGLE_TARGET
-        // The same gain and roll-off as plight, so one panel's many slots cannot stack
-        // the highlight to white.
-        pspec  *= POINT_LIGHT_GAIN;
-        pspec   = pspec / (1.0 + pspec);
+        // Each light at its own gain, the sum rolled off on its brightest channel, so one
+        // panel's many slots cannot stack the highlight to white.
+        pspec  /= 1.0 + max(pspec.r, max(pspec.g, pspec.b));
         direct += kRasterSpecStrength * pspec * specCol;
 #endif
     }
@@ -492,6 +501,21 @@ void addOwnGlow(int id, vec3 artAlbedo, bool glowOff, vec3 hdGlow, vec3 ambient,
     // status light smeared into a blob.
     direct += max(vec3(linearToSrgb(hdGlow.r), linearToSrgb(hdGlow.g), linearToSrgb(hdGlow.b))
                   - ambient - direct, vec3(0.0));
+}
+
+// DOOM-0867: a lamp or light wall shows its own light, w its weight on this texel, as the trace
+// does (shownEmission). A floor, as addOwnGlow's is, and DIRECT for the same reason.
+// Returns the light the screen cannot show, for the bloom pass (lamp_gain.glsl).
+float addLampGlow(int id, float w, vec3 albedo, vec3 ambient, inout vec3 direct)
+{
+    MatEmis t        = MatEmis(scene.emis.xy);
+    const vec3 Le    = vec3(t.m[id * 3], t.m[id * 3 + 1], t.m[id * 3 + 2]);
+    const vec3 shown = shownEmission(Le, vec3(srgbToLinear(albedo.r), srgbToLinear(albedo.g),
+                                              srgbToLinear(albedo.b)), w);
+    const vec3 lit   = min(shown * kLampExposure, vec3(1.0));
+    direct += max(vec3(linearToSrgb(lit.r), linearToSrgb(lit.g), linearToSrgb(lit.b))
+                  - ambient - direct, vec3(0.0));
+    return kLampExposure * max(w * max(Le.r, max(Le.g, Le.b)) - max(shown.r, max(shown.g, shown.b)), 0.0);
 }
 
 // DOOM-0538: a liquid's or a puddle's glow, linear, added in light to what the pixel shows.
@@ -591,8 +615,8 @@ void main()
 
     // Sprites and two-sided masked mid-walls (grates/fences) store transparency
     // as palette index 0 (the gaps between posts); drop those texels so they
-    // read as cut-outs, not boxes. A genuine index-0 (black) texel inside such
-    // art is dropped too — DOOM art avoids it.
+    // read as cut-outs, not boxes. The art's own black never reaches here as index 0:
+    // the atlas stores it as another black (r_mesh.c atlas_opaque_black, DOOM-0872).
     bool hole = index < 0.5;
 #ifndef SINGLE_TARGET
     if (kHdPipeline && (vFlags & FLAG_MASKED) != 0)
@@ -626,6 +650,14 @@ void main()
         outDirect  = vec4(0.0, 0.0, 0.0, -1.0);
         return;
     }
+
+    // DOOM-0867: how much of its light this texel of a lamp gives, from the art before filth, as
+    // in the trace. A billboard only where it is itself a light, and never the weapon.
+    float lampW = 0.0;
+    if ((vFlags & FLAG_PSPRITE) == 0 && (worldSurf || (vFlags & FLAG_EMISSIVE) != 0)
+        && id < ctrl.length() && (ctrl[id].flags & kCtrlLamp) != 0u)
+        lampW = (ctrl[id].flags & GLOW_WHOLE) != 0u ? 1.0
+              : hd ? emissiveMask(hdCol) : emissiveMaskShown(albedo);
 
     float gooWet = 0.0;
     if (kHdPipeline && (worldSurf || hd))
@@ -717,11 +749,12 @@ void main()
     // 6 % of Solid's frame against a 5 % budget (spec 6).
     // B6: the weapon too, lit at the eye.
     if ((vFlags & (FLAG_SPRITE | FLAG_PSPRITE)) != 0)
-        direct += albedo * (bounceShown(sect, GI_BOUNCE_STRENGTH * vThingGi) + vThingLit);
+        direct += albedo * bounceShown(sect, GI_BOUNCE_STRENGTH * vThingGi + vThingLit);
 
 #ifndef SINGLE_TARGET
     ambient *= hdOcc;   // DOOM-0182: the HD AO map; 1.0 on everything else
     addOwnGlow(id, artAlbedo, glowOff, hdGlow, ambient, direct);
+    const float lampHeld = lampW > 0.0 && !glowOff ? addLampGlow(id, lampW, albedo, ambient, direct) : 0.0;
     const bool selfLit = liquid != 0u && !glowOff;   // already shows its art fully lit
     // DOOM-0851: the light behind thin skin.
     if (worldSurf && !glowOff && id < ctrl.length() && (ctrl[id].flags & kCtrlSkin) != 0u)
@@ -784,7 +817,8 @@ void main()
         float d = clamp(dot(vWorldPos - vec3(pc.eyeX, pc.eyeY, pc.eyeZ), vfwd), 1.0, VIEWZ_WORLD_MAX);
         viewZ = ((vFlags & FLAG_SPRITE) != 0) ? -d : d;   // sprites: negative = SSAO ignores
     }
-    outAmbient = vec4(ambient, 1.0);
+    const vec3 lit = ambient + direct;
+    outAmbient = vec4(ambient, lampHeld > 0.0 ? lampGainPack(max(lit.r, max(lit.g, lit.b)), lampHeld) : 1.0);
     outDirect  = vec4(direct, viewZ);
 #endif
 }

@@ -35,7 +35,7 @@
 //     points the sun's shafts and their shadows in different directions.
 //   - DOOM-0273 INV-10: the members of the RT push block (pathtrace.comp's PC
 //     against r_vulkan.cpp's RtPushConstants) end misc6, misc7 on both sides, and
-//     SceneUbo (mesh.frag) and SceneUboData (r_vulkan.cpp) are lightVP, flags, hd, misc,
+//     SceneUbo (mesh.frag) and SceneUboData (r_vulkan.cpp) are lightVP, flags, hd, misc, emis,
 //     and the setting's on value, SURF_DETAIL_ON against kSurfaceDetailOn.
 //     A field moved on one side alone shifts every lane after it.
 //
@@ -191,6 +191,7 @@ int main()
     const std::string lg = scrape_read_stripped(DOOM_TESTS_ROOT "/light_grid.h");
     check(!lg.empty(), "light_grid.h is readable");
     same(rl, "RASTER_LIGHT_RADIUS", lg, "RASTER_LIGHT_RADIUS");
+    same(rl, "RASTER_LIGHT_PLANE", lg, "RASTER_LIGHT_PLANE");
     // DOOM-0652 B2: the polar wall map's bins and its two distances.
     same(rl, "RASTER_POLAR_BINS",  lg, "RASTER_POLAR_BINS");
     same(rl, "RASTER_POLAR_NBIAS", lg, "RASTER_POLAR_NBIAS");
@@ -307,8 +308,8 @@ int main()
     // shows in the text it returns.
     const auto glslUbo = members(ms, "uniform SceneUbo");
     const auto cUbo    = members(vk, "struct SceneUboData");
-    check_eq_str(tail(glslUbo, 9), "lightVP flags hd misc ", "mesh.frag's SceneUbo is lightVP, flags, hd, misc");
-    check_eq_str(tail(cUbo, 9), "lightVP flags hd misc ", "r_vulkan.cpp's SceneUboData is lightVP, flags, hd, misc");
+    check_eq_str(tail(glslUbo, 9), "lightVP flags hd misc emis ", "mesh.frag's SceneUbo is lightVP, flags, hd, misc, emis");
+    check_eq_str(tail(cUbo, 9), "lightVP flags hd misc emis ", "r_vulkan.cpp's SceneUboData is lightVP, flags, hd, misc, emis");
     const std::string sd = scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/formulas/surface_detail.glsl");
     check(!sd.empty(), "surface_detail.glsl is readable");
     same(sd, "SURF_DETAIL_ON", vk, "kSurfaceDetailOn");

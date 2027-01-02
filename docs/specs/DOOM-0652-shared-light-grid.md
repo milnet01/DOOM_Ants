@@ -85,9 +85,9 @@ and gives each cluster a reach; `BuildFogLightGrid` lists lights per cell of the
 Static emitter triangles are grouped by the fog's lattice snap (`RB_FOG_LIGHT_CLUSTER`), in one
 builder the fog and the raster grid share. A raster cluster carries the area-weighted centre,
 pushed 2 units off its surface along the mean normal so its own wall does not shadow it, and a
-colour equal to the sum of its triangles' raster colours (`Le / max(maxchannel, RASTER_LE_FULL)`
-today, per triangle), so a panel lights a floor about as brightly as its nearest-N triangles
-did. The fog keeps its own gains. A triangle's normal points the way its mesh face does, which
+colour equal to the sum of its triangles' true output (`Le * area`, scaled; DOOM-0170 § 4.1), so
+a panel lights a floor as strongly as its triangles would. It also carries the way its faces
+look and its size (`PackLightFacing`, `light_grid.h`). The fog keeps its own gains. A triangle's normal points the way its mesh face does, which
 holds for a ceiling lowered past its room's middle and for a lit wall alone in its subsector.
 
 Dynamic lights (sprites, models, fireballs) stay one light per record, as today.
@@ -101,7 +101,6 @@ Its value and slope reach zero at `R`.
   constant scene-wide, so two lights of equal strength reach equally far. It is capped at
   `RASTER_LIGHT_MAXRANGE`.
 - A pickup keeps its reach (it already falls to zero).
-- A lamp's pool keeps its own reach. Its room light takes `R` like any other light.
 
 ### 4.3 The cell lists
 

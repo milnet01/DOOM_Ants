@@ -29,7 +29,7 @@ enum { RB_ALB = 0, RB_NRM, RB_RGH, RB_MET, RB_AO, RB_EMIS, RB_HGT };
 /* DOOM-0619: a model whose glowing liquid draws rising bubbles (models.csv, never the sidecar). */
 #define RB_FLAG_BUBBLES 64u
 /* DOOM-0659: a wall light whose whole face glows (r_mesh.c wall_glow_whole). Set by name
- * on the CPU; mirrors pathtrace.comp GLOW_WHOLE. */
+ * on the CPU; mirrors emis_weight.glsl GLOW_WHOLE. */
 #define RB_FLAG_GLOW_WHOLE 128u
 /* DOOM-0660: a flat whose dark-red drawn lines glow and whose field does not (the
  * teleporter pentagrams, r_vulkan.cpp kGlowLineFlats). Mirrors pathtrace.comp GLOW_LINES. */
@@ -48,6 +48,9 @@ enum { RB_ALB = 0, RB_NRM, RB_RGH, RB_MET, RB_AO, RB_EMIS, RB_HGT };
 /* DOOM-0851: flesh whose thin skin shows a soft light behind it. Set by name on the CPU
  * (r_vulkan.cpp kSkinWalls and kSkinFlats); mirrors skin_glow.glsl kCtrlSkin. */
 #define RB_FLAG_SKIN 4096u
+/* DOOM-0867: a material with light of its own in the emission table, other than a liquid or a
+ * GLOW_LINES flat, which glow by their own rules. Mirrors mesh.frag kCtrlLamp. */
+#define RB_FLAG_LAMP 8192u
 #define RB_FLAG_BAD    0x80000000u   /* unknown flags token — caller treats row malformed */
 
 typedef struct {

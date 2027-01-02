@@ -5229,9 +5229,11 @@ struct SceneUboData
     uint32_t hd[4];      // DOOM-0182: mesh.frag's HD lane; see SceneUbo there
     float    misc[4];    // x = EffectsSeconds(), the trace's clock (DOOM-0619); y = the
                          // kMesh...Bit switches, summed (DOOM-0642); z = rb_wet; w unused
+    uint64_t emis[2];    // DOOM-0867: [0] = the emission table's address; [1] unused
 };
 static_assert(offsetof(SceneUboData, flags) == 64, "flags follows lightVP, as in mesh.frag");
 static_assert(offsetof(SceneUboData, misc) == 96, "misc follows hd, as in mesh.frag");
+static_assert(offsetof(SceneUboData, emis) == 112, "emis follows misc, as in mesh.frag");
 
 // DOOM-0170 L2c — build the flashlight cast-shadow map (§4.4): a fixed 2048^2 depth image
 // the world renders into from the torch's viewpoint, plus its render pass, framebuffer,
@@ -8387,11 +8389,17 @@ static void FlagLiquidFlats(rb_matctrl_t* table, int N)
 // unified id is its texnum.
 static void FlagGlowMaterials(rb_matctrl_t* table, int N)
 {
+    for (int id = 0; id < N && (size_t)id * 3 + 2 < g.matEmissive.size(); id++) {   // DOOM-0867
+        const float* le = &g.matEmissive[(size_t)id * 3];
+        if (le[0] + le[1] + le[2] > 0.0f &&
+            !(table[id].flags & (RB_FLAG_LIQUID_NUKAGE | RB_FLAG_LIQUID_LAVA)))
+            table[id].flags |= RB_FLAG_LAMP;
+    }
     for (int t = 0; t < g.matNumWall && t < N; t++)
         if (RB_WallTexGlowsWhole(t)) table[t].flags |= RB_FLAG_GLOW_WHOLE;
     for (const char* name : kGlowLineFlats) {   // DOOM-0660
         const int id = FlatMaterialId(name, g.matNumWall, g.matNumFlat);
-        if (id >= 0 && id < N) table[id].flags |= RB_FLAG_GLOW_LINES;
+        if (id >= 0 && id < N) table[id].flags = (table[id].flags & ~RB_FLAG_LAMP) | RB_FLAG_GLOW_LINES;
     }
     for (const char* name : kSkinWalls) {       // DOOM-0851
         char nm[9]; strncpy(nm, name, 8); nm[8] = '\0';
@@ -8494,7 +8502,9 @@ static void LoadHdModelRows(int N, std::vector<rb_matrow_t>& rows, std::vector<i
                 isModel[id]         = 1;
                 table[id].usePBR    = 1u;
                 // De-tiling would scramble an atlas. A sprite's first row decides its bubbles.
-                table[id].flags     = RB_FLAG_NO_DETILE | (bubbles ? RB_FLAG_BUBBLES : 0u);
+                // Its far sprite still glows (DOOM-0867).
+                table[id].flags     = RB_FLAG_NO_DETILE | (table[id].flags & RB_FLAG_LAMP)
+                                    | (bubbles ? RB_FLAG_BUBBLES : 0u);
             }
             models.push_back({ sprite, id, model, spr });
         }
@@ -9396,11 +9406,12 @@ void FinalizeEmitters(const std::vector<float>* dynEmit, const std::vector<float
 //     indices (written when they change)
 //   dynamic lights (every frame), two words per cell, the dynamic indices, their polar maps
 //     (written when they change)
-// A light record is RASTER_LIGHT_FLOATS words: position[3] range colour[3] reach. Light i's
+// A light record is RASTER_LIGHT_FLOATS words: position[3] range colour[3] and one more. Light i's
 // polar map is the RASTER_POLAR_BINS floats at its block's start + i * RASTER_POLAR_BINS
 // (light_grid.h, spec 4.4).
-// reach is 0 for a wall or flat light; above zero it is a pickup's own roll-off
-// (DOOM-0482); below zero it is a lamp, whose pool reaches -reach (DOOM-0645).
+// The last word of a moving light is its reach: above zero a pickup's own roll-off
+// (DOOM-0482), 0 for a lamp, torch or fireball. A wall or flat light's is the way it faces
+// and its size (lgrid::PackLightFacing, DOOM-0868).
 static const uint32_t RASTER_LIGHT_FLOATS = 8;
 static const uint32_t RASTER_GRID_HEADER  = 16;
 // The raster lights' cluster lattice (world units). Coarser than the fog's
@@ -9420,15 +9431,13 @@ enum : uint32_t {
 static const float    MUZZLE_FORWARD = 24.0f;
 static const float    MUZZLE_DROP    = 8.0f;
 static const float    RASTER_FLASH_COLOR[3] = { 1.0f, 0.85f, 0.6f };
+// DOOM-0868: its output in RasterLightColour's units: about a third of the traced flash's
+// light on a wall 150 units away.
+static const float    RASTER_FLASH_LEVEL = 60.0f;
 // DOOM-0482: a pickup's raster light reaches this far (world units), so it lights the
 // floor around it and not a wall a few steps away. E1M2's Soulsphere stands about 115
 // units from a brown wall it used to turn purple.
 static const float    RASTER_PICKUP_LIGHT_REACH       = 96.0f;
-// DOOM-0645: a lamp, torch or fireball lights its room as before and also pools on the
-// floor and walls within this distance, so the light can be seen to come from it. E1M1's
-// floor lamps stand 16 units from their walls. Stored negative: see dynReach below.
-static const float    RASTER_LAMP_POOL_REACH          = 160.0f;
-
 // DOOM-0722: room for the sprite lights' lists after the sector words: the tail's table, two
 // words per cell, and the kept entries; a frame whose lists do not fit goes without them.
 static const uint32_t kSprListWords = 1u << 20;
@@ -9531,7 +9540,7 @@ static bool AppendSpriteEmitter(const rb_vertex_t* tri, std::vector<float>& emit
     // cast more. INV-7 tunable, pending a Workbench pass.
     const float kSpriteEmitBoost = 12.0f;
     // DOOM-0539: a model light's traced power, because a traced emitter's power scales with its
-    // area and a model light is one tiny triangle. The raster view reads its colour alone.
+    // area and a model light is one tiny triangle. A raster light with a reach takes its colour alone.
     const float kModelLightTraceGain = 200.0f;
 
     if (!(tri->flags & RB_MESH_EMISSIVE))
@@ -9611,12 +9620,11 @@ void BuildDynamicEmitters(bool gpuCopy = true)
             const int   sec = (g.rejectSectors > 0u) ? RB_SectorAtPoint(cxw, cyw) : -1;
             dynSec.push_back(sec >= 0 ? (uint32_t)sec : 0xFFFFFFFFu);
         }
-        // Above zero is a pickup's reach: a pool and nothing past it. Below zero is a room
-        // light with a pool of that size on top (DOOM-0645). mesh.frag reads the sign.
+        // Above zero is a pickup's reach: a pool and nothing past it. 0 is a room light.
         // A model light carries its reach in vtexoff (r_mesh.h).
         const float reach = modelLight ? tri->vtexoff
                           : (tri->flags & RB_MESH_PICKUP) ? RASTER_PICKUP_LIGHT_REACH : 0.0f;
-        dynReach.push_back(reach > 0.0f ? reach : -RASTER_LAMP_POOL_REACH);
+        dynReach.push_back(std::max(reach, 0.0f));
         litSprites++;
         maxLe = std::max(maxLe, emis::value(le[0], le[1], le[2]));
     }
@@ -10022,17 +10030,17 @@ struct RbLightCluster {
     int32_t sector;         // the triangles' sector, -1 when it is not known
 };
 
-// DOOM-0652: a raster light's colour from its emitter Le. The hue is kept; a room light
-// lights at full strength from RASTER_LE_FULL up and in proportion below it, so a goo
-// floor of many triangles is a faint glow (DOOM-0630). A pickup (reach > 0) keeps full
-// strength: it has its own roll-off (DOOM-0551).
-static const float RASTER_LE_FULL = 6.0f;
-static void RasterLightColour(const float* Le, float reach, float out[3])
+// DOOM-0652: a raster light's colour from its emitter Le. A pickup (reach > 0) has its own
+// roll-off (DOOM-0551), so it keeps its hue alone. DOOM-0868: any other light carries its true
+// output, the traced estimate's Le * area / PI, scaled so that raster_lights.glsl's
+// 1 / (1 + d^2 / radius^2) turns it into Le * area / (PI * (radius^2 + d^2)).
+static void RasterLightColour(const float* Le, float area, float reach, float out[3])
 {
     const float m = std::max(Le[0], std::max(Le[1], Le[2]));
-    const float d = reach > 0.0f ? m : std::max(m, RASTER_LE_FULL);
-    for (int k = 0; k < 3; k++)
-        out[k] = d > 0.0f ? Le[k] / d : 0.0f;
+    const float k = reach > 0.0f ? (m > 0.0f ? 1.0f / m : 0.0f)
+                  : area / (kPi * lgrid::RASTER_LIGHT_RADIUS * lgrid::RASTER_LIGHT_RADIUS);
+    for (int c = 0; c < 3; c++)
+        out[c] = Le[c] * k;
 }
 
 // Cluster the static emitter records (g.staticEmit, the RAM array the merged emitter
@@ -10123,7 +10131,7 @@ static std::vector<RbLightCluster> ClusterStaticLights(int staticN, bool byFacin
         // cluster, so a cell that mixes slime with a wall panel scales only the slime's share.
         const float fogGain = (size_t)e < g.staticEmitFogGain.size() ? g.staticEmitFogGain[(size_t)e] : 1.0f;
         float col[3];
-        RasterLightColour(&rec[NEE_EMIT_LE], 0.0f, col);
+        RasterLightColour(&rec[NEE_EMIT_LE], a, 0.0f, col);
 
         RbLightCluster& L = out[(size_t)ci];
         // Le is RADIANCE (emissive_derive.h: palette mean x kEmissiveScale). A point
@@ -10290,9 +10298,8 @@ static lgrid::ListStats ListStaticLights(const std::vector<uint32_t>* redrawn = 
 // RASTER_LIGHT_LIFT off its own surface.
 static void RasterLightAt(const RbLightCluster& c, float* x, float* y, float* z)
 {
-    static const float RASTER_LIGHT_LIFT = 2.0f;
     const float nl = std::sqrt(c.nx * c.nx + c.ny * c.ny + c.nz * c.nz);
-    const float k  = nl > 0.0f ? RASTER_LIGHT_LIFT / nl : 0.0f;
+    const float k  = nl > 0.0f ? lgrid::RASTER_LIGHT_LIFT / nl : 0.0f;
     *x = c.x + c.nx * k; *y = c.y + c.ny * k; *z = c.z + c.nz * k;
 }
 
@@ -10345,6 +10352,7 @@ static void RebuildStaticLightGrid(int staticN)
         float x, y, z;
         RasterLightAt(c, &x, &y, &z);
         PackRasterLight(g.rasterStatic, x, y, z, range, c.col, 0.0f);
+        g.rasterStatic.back() = lgrid::PackLightFacing(c.nx, c.ny, c.nz, c.area);
         g.rasterStaticL2.push_back(lgrid::Light2D{ x, y, range });
     }
     g.rasterStaticLights = (uint32_t)g.rasterStaticL2.size();
@@ -10537,7 +10545,8 @@ static void RefreshStaticLightColours(int staticN)
         if (ci < 0 || (size_t)ci >= g.rasterClusterLight.size())
             continue;
         float c[3];
-        RasterLightColour(&g.staticEmit[(size_t)e * NEE_EMIT_STRIDE + NEE_EMIT_LE], 0.0f, c);
+        const float* er = &g.staticEmit[(size_t)e * NEE_EMIT_STRIDE];
+        RasterLightColour(er + NEE_EMIT_LE, TriArea(er, er + 3, er + 6), 0.0f, c);
         for (int k = 0; k < 3; k++) col[(size_t)ci * 3 + k] += c[k];
     }
     for (size_t ci = 0; ci < g.rasterClusterLight.size(); ci++)
@@ -10581,6 +10590,20 @@ static void RefreshStaticLightHeights(int staticN)
             RebuildStaticLightGrid(staticN);
             return;
         }
+    // DOOM-0868: a light's output follows its area, so a strip that grows with its lift can
+    // outgrow the range it was listed at. A quarter's slack keeps a slow lift off a rebuild
+    // every tic.
+    for (size_t ci = 0; ci < clusters.size(); ci++)
+    {
+        const float* c = clusters[ci].col;
+        const int32_t li = g.rasterClusterLight[ci];
+        if (lgrid::RasterLightRange(std::max(c[0], std::max(c[1], c[2])))
+            > (li < 0 ? 0.0f : 1.25f * g.rasterStaticL2[(size_t)li].range))
+        {
+            RebuildStaticLightGrid(staticN);
+            return;
+        }
+    }
     for (size_t ci = 0; ci < clusters.size(); ci++)
     {
         const int32_t li = g.rasterClusterLight[ci];
@@ -10591,6 +10614,7 @@ static void RefreshStaticLightHeights(int staticN)
         uint32_t* rec = &g.rasterStatic[g.rasterLightsAt + (size_t)li * RASTER_LIGHT_FLOATS];
         std::memcpy(&rec[2], &z, sizeof(float));
         std::memcpy(&rec[4], clusters[ci].col, 3 * sizeof(float));
+        rec[7] = lgrid::PackLightFacing(clusters[ci].nx, clusters[ci].ny, clusters[ci].nz, clusters[ci].area);
     }
     g.staticLightZDirty  = false;
     g.staticLightLeDirty = false;                 // the colours were rewritten too
@@ -10689,7 +10713,7 @@ void BuildRasterPointLights(bool withFlash)
         const float* r = &em[(size_t)d * NEE_EMIT_STRIDE];
         const float reach = d < erN ? er[d] : 0.0f;
         float col[3];
-        RasterLightColour(&r[NEE_EMIT_LE], reach, col);
+        RasterLightColour(&r[NEE_EMIT_LE], TriArea(r, r + 3, r + 6), reach, col);
         const float peak  = std::max(col[0], std::max(col[1], col[2]));
         const float range = reach > 0.0f ? reach : lgrid::RasterLightRange(peak);
         if (!(range > 0.0f))
@@ -10711,7 +10735,7 @@ void BuildRasterPointLights(bool withFlash)
     {
         float col[3];
         for (int k = 0; k < 3; k++)
-            col[k] = RASTER_FLASH_COLOR[k] * flashLevel;
+            col[k] = RASTER_FLASH_COLOR[k] * flashLevel * RASTER_FLASH_LEVEL;
         const float range = lgrid::RasterLightRange(std::max(col[0], std::max(col[1], col[2])));
         const float x = g.lastView.x + std::cos(g.lastView.angle) * MUZZLE_FORWARD;
         const float y = g.lastView.y + std::sin(g.lastView.angle) * MUZZLE_FORWARD;
@@ -14649,6 +14673,9 @@ static void WriteSceneUboFrame()
         misc[1] = (RoomLightOff() ? kMeshRoomLightOffBit : 0.0f)
                 + (GlowOff() ? kMeshGlowOffBit : 0.0f);   // DOOM-0642
         misc[2] = rb_wet ? 1.0f : 0.0f;                // DOOM-0538
+        // DOOM-0867. No table, no RB_FLAG_LAMP, so a 0 here is never followed.
+        static_cast<SceneUboData*>(g.sceneUboMapped)->emis[0] =
+            g.matEmisBuf ? BufferAddress(g.matEmisBuf) : 0;
     }
 }
 

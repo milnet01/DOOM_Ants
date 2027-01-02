@@ -8,12 +8,24 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Added
 
+- **Lamps and light walls glow with ray tracing off** (DOOM-0867)
+  Ceiling lamps, lit panels and glowing walls have a soft halo in Solid and Ultra, as they have with
+  ray tracing on.
+
 - **Mist hangs over slime, lava and water with ray tracing on** (DOOM-0316)
   Slime and lava have a mist tinted their own colour, and water has plain mist. It lies low on the
   pool, thins out past its edge, and shows from wherever you stand. The fog setting makes it thicker
   or thinner, and Off removes it.
 
 ### Changed
+
+- **Lamps colour the room with ray tracing off** (DOOM-0868)
+  Red lamps turn the floor red, and a big light reaches further than a small one. Gunfire lights the
+  room a little better too. The speed is about the same.
+
+- **Far-off lights bloom less with ray tracing on**
+  The strips of a distant light panel can be told apart; they used to merge into one white block.
+  Lights close by look the same. (DOOM-0867)
 
 - **Ray tracing runs a little faster** (DOOM-0279)
   Cleaning up the noise in the picture and putting it on the screen take less work, so each
@@ -23,6 +35,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
   The game draws the same fog with less work, so frames with fog take a little less time.
 
 ### Fixed
+
+- **Grates no longer have a see-through line round their openings** (DOOM-0872)
+  The black outline the original art draws round each opening was left out, so a thin strip of the room
+  behind showed inside the edge. It is drawn now, with ray tracing on or off.
 
 - **Soft bounced light reaches more corners** (DOOM-0865)
   On many maps, patches of wall and floor got no light reflected from the surfaces around them,

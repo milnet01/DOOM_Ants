@@ -257,8 +257,9 @@ pspec += pow(ndh, specN) * specNorm * ndl * col * att;   // only where ndl > 0
 - `specN` is `specExponent(r)`. `specNorm` is the normalised Blinn-Phong
   factor `(specN + 8) / 8`, so a broad highlight is faint and a tight one
   bright.
-- After the loop, `pspec` takes `plight`'s `POINT_LIGHT_GAIN` and roll-off,
-  so one panel's many emitter slots cannot stack to white. Then
+- Each light's highlight takes its own gain, `POINT_LIGHT_GAIN` or
+  `PICKUP_LIGHT_GAIN`. After the loop, `pspec` rolls off on its brightest
+  channel, so many lights cannot stack to white (DOOM-0868). Then
   `direct += kRasterSpecStrength * pspec * specCol`, where `specCol` is
   `specF0(albedo, metal)`: 0.04 on plaster, as the traced lobe. B5 found an
   unweighted highlight washed dark texels grey (2026-11-04).

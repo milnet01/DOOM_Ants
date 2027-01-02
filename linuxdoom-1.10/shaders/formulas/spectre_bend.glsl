@@ -4,7 +4,9 @@
 // bent, darkened value, so a halo glows only where the screen shows light (DOOM-0550).
 //
 // mesh.frag's mask pass marks the shape: ambient alpha is 2 plus the wave phase in [0,1),
-// above any other alpha that target holds (sky 0, everything else 1). Read it with
+// above any other alpha that target holds (sky 0, a lamp below 1, everything else 1:
+// lamp_gain.glsl). It covers a lamp's own mark, so a lamp seen through a Spectre keeps its glow
+// and loses its halo there. Read it with
 // texelFetch: a filtered read blends the phase with the outline's neighbours.
 #ifndef SPECTRE_BEND_GLSL
 #define SPECTRE_BEND_GLSL

@@ -129,14 +129,12 @@ drawn or traced as a surface. `BuildDynamicEmitters` reads colour and reach from
 `g.matEmissive`, so the traced view's emitters and the rasterised view's point lights both come from
 them. Reach limits the point lights alone (`g.frameDynReach`); the traced view's emitters have none.
 A reach of 0 sets no limit, as a lamp sprite's light has none: a lamp's or candelabra's light joins
-the room's shared sum below, so the room stays as bright as the sprite left it.
-`BuildDynamicEmitters` stores such a light's reach as `-RASTER_LAMP_POOL_REACH`, which adds the
-close pool every lamp has (DOOM-0170 section 4.1, DOOM-0645).
+the room's shared sum below.
 `rgb` is the light's linear colour. The traced record multiplies it by `kModelLightTraceGain`, because
-a traced emitter's power scales with its area. `kSpriteEmitBoost` does not apply. `mesh.frag` uses a
-record's colour alone, normalised by its largest channel, so the gain does not reach the rasterised
-view. There, a light with a reach rolls off on its own instead of in the room's shared sum, which the
-room's other lights already fill. That holds in Solid too, where a pickup sprite's light has a reach
+a traced emitter's power scales with its area. `kSpriteEmitBoost` does not apply. In the
+rasterised view a light with no reach carries the same gain and area (DOOM-0170 section 4.1), and a
+light with a reach keeps its colour alone, so the gain does not reach it. That light rolls off on
+its own instead of in the room's shared sum, which the room's other lights already fill. That holds in Solid too, where a pickup sprite's light has a reach
 (user, 2026-11-04: Solid gets the pickup light pools).
 Shadow rays skip the sprite BLAS (§2), so a model's shell does not shadow its own light (INV-5) and
 casts no traced shadow. Glow shown on the model itself comes from `_emis.png`.

@@ -33,8 +33,8 @@ layout(location = 5) noperspective out vec2 vScreenUV;   // [0,1] across the fra
 layout(location = 6) out float vDist;      // world distance camera->vertex (falloff)
 layout(location = 7) out vec3  vWorldPos;  // world position; DOOM-0044 flashlight cone
 // DOOM-0642 B5: a Thing's bounce and point light, worked out here at its vertices; zero
-// on everything else. mesh.frag puts the bounce through bounceShown and multiplies both by
-// the albedo.
+// on everything else. mesh.frag puts their sum through bounceShown and multiplies it by the
+// albedo.
 layout(location = 8) out vec3  vThingGi;
 layout(location = 9) out vec3  vThingLit;
 
@@ -44,8 +44,9 @@ layout(location = 9) out vec3  vThingLit;
 layout(constant_id = 3) const bool kSolidLevel = false;
 
 // DOOM-0642 B5/B6: a Thing's bounce and point light at pos, into vThingGi and vThingLit.
-// A billboard faces every light; anything else takes the Lambert term. noFlash leaves out
-// the muzzle flash (the grid's RG_FLASH light).
+// A billboard has no side to it, so it is lit as an upright round body: half of what comes
+// from the side, none from straight above or below. Anything else takes the Lambert term. noFlash leaves out the
+// muzzle flash (the grid's RG_FLASH light).
 // The same cell loop as mesh.frag's addWorldLights, which lights world surfaces per pixel:
 // keep the two in step.
 void thingLight(vec3 pos, vec3 nrm, bool billboard, bool noFlash)
@@ -58,19 +59,19 @@ void thingLight(vec3 pos, vec3 nrm, bool billboard, bool noFlash)
     RasterCell cl    = rasterCellAt(L, pos.xy);
     // Where the walls are tested from: NBIAS off the surface.
     vec2       wallP = pos.xy + nrm.xy * RASTER_POLAR_NBIAS;
-    vec3 plight = vec3(0.0), ppool = vec3(0.0), plamp = vec3(0.0);
+    vec3 plight = vec3(0.0), ppool = vec3(0.0);
     for (uint k = 0u; k < cl.ns + cl.nd; k++)
     {
         if (k >= cl.ns && L.u[cl.dIdx + (k - cl.ns)] + 1u == flash)
             continue;
         vec3  dir, lit;
-        float reach, pool;
-        if (!rasterLightAt(L, cl, k, pos, wallP, dir, lit, reach, pool))
+        float reach;
+        if (!rasterLightAt(L, cl, k, pos, wallP, dir, lit, reach))
             continue;
-        float ndl = billboard ? 1.0 : max(dot(nrm, dir), 0.0);
-        rasterLightSort(lit * ndl, reach, pool, plight, ppool, plamp);
+        float ndl = billboard ? 0.5 * length(dir.xy) : max(dot(nrm, dir), 0.0);
+        rasterLightSort(lit * ndl, reach, plight, ppool);
     }
-    vThingLit = rasterLightMix(plight, ppool, plamp);
+    vThingLit = rasterLightMix(plight, ppool);
 }
 
 void main()
@@ -124,8 +125,8 @@ void main()
     // lights a wall takes, here at its vertices so a screen-filling monster costs a few
     // vertices, not every pixel. Not a sprite that is itself a light: its own light would
     // light it. A billboard's normal faces the eye (r_mesh.c sprite_quad) and it has no
-    // real one, so it faces every light; a model's vertex has its own normal and takes the
-    // Lambert term.
+    // real one, so it is lit as an upright round body; a model's vertex has its own normal and
+    // takes the Lambert term.
     vThingGi  = vec3(0.0);
     vThingLit = vec3(0.0);
     // As in mesh.frag, probeCount 0 (non-RT GPU or no bake) turns the point lights off with

@@ -428,6 +428,22 @@ int main()
           "and the glow follows the beat");
     check(std::fmod(EFFECTS_CLOCK_PERIOD_SEC, 5.0) == 0.0, "and the clock wraps on a whole beat");
     const std::string flag = body(vk, "FlagGlowMaterials");
+    // DOOM-0867: a lamp shows its own light in the rasterised view, by the trace's own rules.
+    static_assert(RB_FLAG_LAMP == 8192u);
+    check(has(mf, "kCtrlLamp = 8192u"), "mesh.frag's kCtrlLamp is RB_FLAG_LAMP");
+    static_assert(RB_FLAG_GLOW_WHOLE == 128u);
+    check(has(code("shaders/formulas/emis_weight.glsl"), "GLOW_WHOLE = 128u"), "emis_weight.glsl's GLOW_WHOLE is RB_FLAG_GLOW_WHOLE");
+    check(has(flag, "!(table[id].flags & (RB_FLAG_LIQUID_NUKAGE | RB_FLAG_LIQUID_LAVA))") &&
+          has(flag, "(table[id].flags & ~RB_FLAG_LAMP) | RB_FLAG_GLOW_LINES"),
+          "a liquid and a teleporter's lines keep their own glow rules");
+    check(has(body(mf, "addLampGlow"), "shownEmission(Le,") && has(body(mf, "main"), "lampW > 0.0 && !glowOff ? addLampGlow("),
+          "a lamp shows shownEmission's light, and none with the glows off");
+    check(has(body(mf, "main"), "const vec3 lit = ambient + direct;") && has(body(mf, "main"), "lampGainPack(max(lit.r, max(lit.g, lit.b)), lampHeld)"),
+          "a lamp's gain is worked out from the finished pixel");
+    check(has(body(vk, "LoadHdModelRows"), "RB_FLAG_NO_DETILE | (table[id].flags & RB_FLAG_LAMP)"),
+          "a lamp with a model still glows as a far sprite");
+    check(has(body(mf, "main"), "(vFlags & FLAG_PSPRITE) == 0 && (worldSurf || (vFlags & FLAG_EMISSIVE) != 0)"),
+          "a billboard glows only where it is a light, and the weapon never");
     check(has(flag, "for (const char* name : kSkinWalls)") && has(flag, "for (const char* name : kSkinFlats)"),
           "the CPU flags the skin walls and floors");
     size_t uses = 0;

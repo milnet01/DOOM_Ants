@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=871 -->
+<!-- ants-roadmap-id-high-water: DOOM=872 -->
 
 # Roadmap
 
@@ -28585,7 +28585,7 @@ in CLAUDE.md describes.
   Source: in-session-2027-01-01 (review of DOOM-0478).
   Lanes: renderer.
 
-- 📋 [DOOM-0867] **Lamps and light walls drawn from the original art do not glow in the rasterised view.**
+- ✅ [DOOM-0867] **Lamps and light walls drawn from the original art do not glow in the rasterised view.**
   The traced view shows a light surface at its own brightness
   (shownEmission, emisWeight in pathtrace.comp) and hands the excess
   to bloom (DOOM-0666). mesh.frag adds own glow only from an HD
@@ -28599,12 +28599,15 @@ in CLAUDE.md describes.
   Lead: the material table already carries the glow flags to the
   raster set; the per-material glow colour (matEmis) is not bound
   there. Show pictures before shipping: it changes the look.
+  Shipped 2027-01-02. The user approved the look and asked for less bloom
+  on far lights: haloAtDistance now dims a far lamp's halo in both views, so
+  the strips of a far light panel stay apart.
   **Layman:** Ceiling lamps, lit panels and glowing walls should shine with a soft halo in the fast view, as they do with ray tracing on.
   Kind: feature.
   Source: DOOM-0618-gap-list-2027-01-01.
   Lanes: renderer.
 
-- 📋 [DOOM-0868] **Lamps colour the room much less in the rasterised view than in the traced view.**
+- ✅ [DOOM-0868] **Lamps colour the room much less in the rasterised view than in the traced view.**
   The faked twin exists (the light grid, raster_lights.glsl) but is
   far fainter. Seen 2027-01-01 at E1M1 1703 -2399 18, Solid and Ultra:
   the traced view's floor, steps and curtains turn red under the red
@@ -28614,6 +28617,9 @@ in CLAUDE.md describes.
   1 and adds the light to display-encoded colour, where the trace adds
   it in linear light; DOOM-0474 moved the bounce light to linear and
   left the point lights. Show pictures before shipping.
+  Shipped 2027-01-02, look approved. Solid's scene pass at 4K, scale 100:
+  +0.13 ms on E1M1, -0.30 ms on E1M3, +0.15 ms on MAP01. Light that passes
+  ledges now shows more, most on E1M3's floor: DOOM-0869.
   **Layman:** Red lamps turn the floor and curtains red with ray tracing on, but barely tint them in the fast view; bring the two closer.
   Kind: enhancement.
   Source: DOOM-0618-gap-list-2027-01-01.
@@ -28652,6 +28658,19 @@ in CLAUDE.md describes.
   **Layman:** Some video settings only work with ray tracing on; hide or grey them when it is off, or make them work there too.
   Kind: ux.
   Source: DOOM-0618-gap-list-2027-01-01.
+  Lanes: renderer.
+
+- ✅ [DOOM-0872] **The black outline round a grate's openings is cut out of it.**
+  The renderer reads palette index 0 as a hole in a see-through wall,
+  but the art also draws with index 0, which is black: BRNSMAL*,
+  MIDGRATE and MIDBRN1 among others. Sprites were fixed early on, walls
+  never were, so every view but Classic showed it since DOOM-0008.
+  AtlasKeepBlack stores a wall's own black under another index.
+  E1M1's HD window takes its holes from HD art and never had it.
+  Reported by the user on 2027-01-02 from E1M3's grate.
+  **Layman:** Grates and barred windows showed a thin see-through line just inside the edge of each opening; the black outline id drew there is back.
+  Kind: fix.
+  Source: user-2027-01-02.
   Lanes: renderer.
 
 ## 0.13.0 — The player's experience

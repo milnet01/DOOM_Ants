@@ -38,10 +38,19 @@
 #include "check_util.h"
 #include "scrape_util.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
+
+// DOOM-0867's lamp gain, the shipped GLSL compiled as C++.
+namespace lampglsl {
+static float min(float a, float b) { return a < b ? a : b; }
+static float max(float a, float b) { return a > b ? a : b; }
+static float clamp(float v, float lo, float hi) { return min(max(v, lo), hi); }
+#include "../shaders/formulas/lamp_gain.glsl"
+}
 
 #ifndef DOOM_TESTS_ROOT
 #define DOOM_TESTS_ROOT "."
@@ -217,8 +226,37 @@ int main()
     check(has(rcq, "return SceneParts(dOut, aOut,"),
           "sceneRecombineParts returns the guarded terms");
     // ts is the texel the composite shows there: t, or t bent inside a Spectre (DOOM-0550).
-    check(has(exq, "SceneParts sp = sceneRecombineParts(texelFetch(ambientTex, ts, 0).rgb, texelFetch(directTex, ts, 0),"),
+    check(has(exq, "const vec4 amb = texelFetch(ambientTex, ts, 0);")
+              && has(exq, "SceneParts sp = sceneRecombineParts(amb.rgb, texelFetch(directTex, ts, 0),"),
           "the raster extract reads its terms through the guarded function");
+
+    // ---- 2c. A lamp blooms at its full brightness, and nothing else gains any (DOOM-0867). ----
+    // The gain rides in AMBIENT's alpha: 1 on every ordinary surface, 2 and up on a Spectre.
+    {
+        using namespace lampglsl;
+        check(lampGain(1.0f) == 1.0f && lampGain(2.0f) == 1.0f && lampGain(2.99f) == 1.0f,
+              "an ordinary surface and a Spectre's mark carry no gain");
+        // The extract's c is the pixel times the gain: what it shows plus what it held back, as
+        // the trace's L + emisExcess, for a bright core, a dark texel and a faint rim in a lit room.
+        for (const float peak : { 0.92f, 0.1f, 0.75f })
+            for (const float held : { 18.0f, 0.05f })
+                check_near(peak * lampGain(lampGainPack(peak, held)), peak + held, 1e-3,
+                           "a lamp texel blooms at what it shows plus what it held back");
+        check(lampGainPack(0.6f, 1e6f) < 1.5f && std::isfinite(lampGain(0.0f)),
+              "no light is taken for a Spectre, and the sky's 0 divides nothing by zero");
+        // Both views, or a far light panel's strips run together in one of them.
+        check(haloAtDistance(0.0f) == 1.0f && haloAtDistance(kHaloFullRange) == 1.0f,
+              "a near light keeps its whole halo");
+        check(haloAtDistance(2.0f * kHaloFullRange) == 0.25f && haloAtDistance(1e5f) > 0.0f,
+              "a far light's halo falls with the light's area on the screen");
+    }
+    check(has(exq, "w = kLampBloomShare * haloAtDistance(abs(sp.viewZ))"),
+          "the raster extract dims a far lamp's halo");
+    check(has(squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/shaders/svgf_composite.comp")),
+              "if (ga.a > 0.0) emisExcess *= haloAtDistance(distance(gp.xyz, pc.curPos.xyz));"),
+          "and the traced view does too, a liquid aside");
+    check(has(exq, "if (gain > 1.0) { c *= gain;") && exq.find("if (gain > 1.0)") < exq.find("sp.viewZ >= VIEWZ_SKY_MIN"),
+          "the lamp's weight is set before the sky and the weapon drop theirs");
 
     // ---- 3. The sky never GENERATES bloom on this chain (INV-9). ----
     // mesh.frag writes the sky as outDirect = vec4(skyOut, VIEWZ_SKY); ssao.frag reads

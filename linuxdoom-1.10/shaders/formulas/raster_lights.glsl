@@ -24,16 +24,14 @@ const uint RG_ORIGIN_X = 0u, RG_ORIGIN_Y = 1u, RG_INV_CELL = 2u, RG_W = 3u, RG_H
            RG_DYN_CELLS = 9u, RG_DYN_IDX = 10u, RG_STATIC_POLAR = 11u, RG_DYN_POLAR = 12u,
            RG_ON = 13u, RG_FLASH = 14u;
 
-// DOOM-0170 L1b point-light dials (§6 seeds; §9 Q1/Q4 tuning). RADIUS is the half-bright
-// distance (world units) and MUST equal light_grid.h's RASTER_LIGHT_RADIUS, which sets
-// each light's range from it (shader_mirror_test checks). A light's colour arrives
-// already normalised (r_vulkan.cpp's RasterLightColour), because the raw Le is a
-// radiometric NEE value (sprite lamps carry a ×12 build boost) that summed as raw
-// intensity blows straight to white. STRENGTH sets the max additive level after the sum
-// is rolled off.
+// DOOM-0868: a light's colour arrives as its true output (r_vulkan.cpp's RasterLightColour:
+// brightness times area), so a big bright panel outshines a small lamp as it does in the
+// traced view. RADIUS softens the falloff close up, in world units, where a light is not a
+// point; a wall or flat light bigger than that softens over its own size. It MUST equal light_grid.h's RASTER_LIGHT_RADIUS, which scales that colour and sets
+// each light's range from it (shader_mirror_test checks).
 const uint  RASTER_LIGHT_FLOATS  = 8u;    // words per light record (r_vulkan.cpp)
-const float RASTER_LIGHT_RADIUS  = 256.0; // DOOM-0630: lamps light pools, not whole rooms
-const float RASTER_INV_RADIUS2   = 1.0 / (RASTER_LIGHT_RADIUS * RASTER_LIGHT_RADIUS);
+const float RASTER_LIGHT_RADIUS  = 16.0;
+const float RASTER_LIGHT_PLANE   = 3.0;    // a flat light gives nothing this close to its own plane
 // DOOM-0652 B2: each light's polar wall map (light_grid.h, whose PolarCoord and PolarLit
 // these copy). BINS directions round the light, each the 2D distance to the nearest wall
 // that blocks it. A fragment is tested NBIAS off its surface along its geometric normal,
@@ -52,14 +50,14 @@ float polarCoord(vec2 d)
     p *= float(RASTER_POLAR_BINS) * 0.25;
     return p >= float(RASTER_POLAR_BINS) ? p - float(RASTER_POLAR_BINS) : p;
 }
-// Two decoupled dials so "how obvious a single lamp is" and "the ceiling that stops a
-// cluster blowing to white" tune independently: GAIN sets how fast a light climbs to
-// full before the roll-off (the pop), STRENGTH is the max additive level after it.
-const float POINT_LIGHT_GAIN     = 3.0;
-const float POINT_LIGHT_STRENGTH = 0.7;
-// DOOM-0645: the top level of the pool close to a lamp, added on top of the room's point
-// light. Without it a lamp lit its walls evenly and nothing showed the light was the lamp's.
-const float LAMP_POOL_STRENGTH   = 1.5;
+// DOOM-0868: how a surface takes the light, in linear light. GAIN is fitted, not derived, to
+// pictures of the traced view at nine places: at that view's own exposure (1.4) every place
+// came out too dark. CEIL is the level the sum rolls off towards.
+const float POINT_LIGHT_GAIN = 8.0;
+const float POINT_LIGHT_CEIL = 8.0;
+// A pickup's pool: the same pair, on its own normalised colour (DOOM-0551).
+const float PICKUP_LIGHT_GAIN     = 3.0;
+const float PICKUP_LIGHT_STRENGTH = 0.7;
 
 // The two light lists of the grid cell holding p: static lights first, then dynamic.
 struct RasterCell { uint ns, nd, sIdx, dIdx; };
@@ -84,12 +82,12 @@ RasterCell rasterCellAt(LightsRO L, vec2 p)
 // The k-th light of cell c, seen from pos, with walls tested from wallP (pos moved NBIAS off
 // its surface, so a wall facing the light does not shadow itself). False when the light's
 // range ends short of pos or a wall stands between. Otherwise dir is the unit direction to
-// the light, lit its colour times its falloff (no facing term), and reach and pool what the
-// caller sorts it by: reach > 0 a pickup's own pool, < 0 a lamp, 0 neither.
+// the light, lit its colour times its falloff (without the surface's facing term), and reach
+// what the caller sorts it by: above zero a pickup's own pool, 0 any other light.
 bool rasterLightAt(LightsRO L, RasterCell c, uint k, vec3 pos, vec2 wallP,
-                   RL_OUT(vec3) dir, RL_OUT(vec3) lit, RL_OUT(float) reach, RL_OUT(float) pool)
+                   RL_OUT(vec3) dir, RL_OUT(vec3) lit, RL_OUT(float) reach)
 {
-    dir = vec3(0.0); lit = vec3(0.0); reach = 0.0; pool = 0.0;
+    dir = vec3(0.0); lit = vec3(0.0); reach = 0.0;
     bool  st = k < c.ns;
     uint  li = st ? L.u[c.sIdx + k] : L.u[c.dIdx + (k - c.ns)];
     uint  o  = L.u[st ? RG_STATIC_LIGHTS : RG_DYN_LIGHTS] + li * RASTER_LIGHT_FLOATS;
@@ -117,63 +115,62 @@ bool rasterLightAt(LightsRO L, RasterCell c, uint k, vec3 pos, vec2 wallP,
         return false;                  // a wall stands between
     vec3  col = vec3(uintBitsToFloat(L.u[o + 4u]), uintBitsToFloat(L.u[o + 5u]),
                      uintBitsToFloat(L.u[o + 6u]));
-    // DOOM-0482: a pickup carries a reach and fades to nothing there, so it lights the
-    // floor around it, not the walls nearby. 0 = no own reach. DOOM-0645: below zero is a
-    // lamp. It lights the room like a 0 and also pools within -reach, or its even wash
-    // cannot be seen to come from it.
-    reach = uintBitsToFloat(L.u[o + 7u]);
-    float d   = sqrt(d2);
-    float att = vis / (1.0 + d2 * RASTER_INV_RADIUS2);
-    if (reach != 0.0)
-    {
-        float w = clamp(1.0 - d / abs(reach), 0.0, 1.0);
-        pool = w * w;
-    }
+    dir = dd * inversesqrt(max(d2, 1e-8));
+    // A moving light's last word is its reach. DOOM-0482: a pickup's is above zero and it
+    // fades to nothing there, so it lights the floor around it, not the walls nearby.
+    reach = st ? 0.0 : uintBitsToFloat(L.u[o + 7u]);
+    float att = vis;
     if (reach > 0.0)
-        att *= pool;       // a pickup's range is its reach: already zero there
+    {
+        float w = clamp(1.0 - sqrt(d2) / reach, 0.0, 1.0);
+        att *= w * w;               // its range is its reach: already zero there
+    }
     else
     {
         // DOOM-0652 INV-2: (1 - (d/R)^4)^2, value and slope zero at the range.
         float q2 = d2 / (range * range);
-        float t  = clamp(1.0 - q2 * q2, 0.0, 1.0);
-        att *= t * t;
+        float w  = clamp(1.0 - q2 * q2, 0.0, 1.0);
+        float soft2 = RASTER_LIGHT_RADIUS * RASTER_LIGHT_RADIUS;
+        att *= w * w * soft2;
+        // DOOM-0868: a lit wall or flat shines the way it faces, out of both sides, as the
+        // traced view's does. Its last word is its faces' mean normal and its size
+        // (light_grid.h's PackLightFacing). Its own face takes none, or this stand-in just off
+        // it would blotch its glow. The normal is short where they look different
+        // ways; that share shines evenly.
+        if (st)
+        {
+            vec4  f    = unpackSnorm4x8(L.u[o + 7u]);
+            float size = f.w * 127.0;
+            float off  = max(abs(dot(f.xyz, dd)) - RASTER_LIGHT_PLANE, 0.0);
+            att  *= off * inversesqrt(max(d2, 1e-8)) + 0.5 * max(1.0 - length(f.xyz), 0.0);
+            soft2 = max(soft2, size * size);
+        }
+        att /= soft2 + d2;
     }
-    dir = dd * inversesqrt(max(d2, 1e-8));
     lit = col * att;
     return true;
 }
 
 // Adds one light's lit (already times its facing term) to the sum its kind rolls off in.
-// DOOM-0551: a light with a reach (a pickup's) rolls off in ppool, in every tier; a lamp
-// also pools close by (DOOM-0645).
-void rasterLightSort(vec3 lit, float reach, float pool,
-                     inout vec3 plight, inout vec3 ppool, inout vec3 plamp)
+// DOOM-0551: a pickup's rolls off in ppool, in every tier.
+void rasterLightSort(vec3 lit, float reach, inout vec3 plight, inout vec3 ppool)
 {
     if (reach > 0.0)      ppool  += lit;
     else                  plight += lit;
-    if (reach < 0.0)      plamp  += lit * pool;
 }
 
-// The point light a surface takes from its three sums (each already times its facing
-// term): multiply by albedo. A big emissive surface enters as several clustered lights, so
-// summing a cell's list over-counts one physical light. GAIN drives a single light up to
-// visible fast, then a Reinhard roll-off caps the sum at < 1 per channel so a cluster
-// saturates gracefully to its colour instead of stacking to white; STRENGTH is the max
-// additive level after that.
-vec3 rasterLightMix(vec3 plight, vec3 ppool, vec3 plamp)
+// The point light a surface takes from its two sums (each already times its facing term), in
+// linear light. Each rolls off on its brightest channel, so a cluster of lights keeps its
+// colour instead of washing to white.
+vec3 rasterLightMix(vec3 plight, vec3 ppool)
 {
     plight *= POINT_LIGHT_GAIN;
-    plight = plight / (1.0 + plight);
-    // The room's lights usually fill that roll-off, which left a pickup's pool too faint to
-    // see: a potion moved its floor by under 1 level in 255. So a short-reach light rolls
-    // off on its own, in Solid and Ultra alike.
-    ppool *= POINT_LIGHT_GAIN;
-    ppool = ppool / (1.0 + ppool);
-    // DOOM-0645: a lamp's pool rolls off on its brightest channel, so it keeps the lamp's
-    // colour where plight's per-channel roll-off has washed it to white.
-    plamp *= POINT_LIGHT_GAIN;
-    plamp /= 1.0 + max(plamp.r, max(plamp.g, plamp.b));
-    return POINT_LIGHT_STRENGTH * (plight + ppool) + LAMP_POOL_STRENGTH * plamp;
+    plight /= 1.0 + max(plight.r, max(plight.g, plight.b)) / POINT_LIGHT_CEIL;
+    // The room's lights can drown a pickup's pool: a potion once moved its floor by under 1
+    // level in 255. So a pickup rolls off on its own.
+    ppool *= PICKUP_LIGHT_GAIN;
+    ppool /= 1.0 + max(ppool.r, max(ppool.g, ppool.b));
+    return plight + PICKUP_LIGHT_STRENGTH * ppool;
 }
 
 #endif // RASTER_LIGHTS_GLSL
