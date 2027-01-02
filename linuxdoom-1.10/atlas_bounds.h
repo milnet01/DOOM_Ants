@@ -49,4 +49,18 @@ static inline int AtlasRowsFit (long long rows)
     return rows >= 0 && rows <= RB_ATLAS_MAX_ROWS;
 }
 
+// DOOM-0872: give a wall tile's real black texels the palette index `black`. The shaders read
+// index 0 as a hole, so without this a grate's black outline is cut out of it. A texel no
+// patch covered (`covered` 0) is a true hole and stays 0. Both buffers are `stride` wide and
+// point at the tile's first texel.
+static inline void AtlasKeepBlack (unsigned char* texels, const unsigned char* covered,
+				   int stride, int w, int h, unsigned char black)
+{
+    int row, col;
+    for (row = 0; row < h; row++, texels += stride, covered += stride)
+	for (col = 0; col < w; col++)
+	    if (covered[col] && texels[col] == 0)
+		texels[col] = black;
+}
+
 #endif // ATLAS_BOUNDS_H

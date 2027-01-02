@@ -140,6 +140,10 @@ static void inv1_atlas()
     if (get_body("r_mesh.c", mesh, "tile_size", &b))
         require_call_before(b, "tile_size", "AtlasClampTile", nullptr,
                             "INV-1: tile height is clamped by the shared decision");
+    if (get_body("r_mesh.c", mesh, "blit_tile", &b))
+        check(b.find("R_RenderTextureToAtlas") < b.find("AtlasKeepBlack")
+                  && b.find("AtlasKeepBlack") != std::string::npos,
+              "DOOM-0872: a wall's own black is remapped once its tile is drawn");
     if (get_body("r_mesh.c", mesh, "RB_BuildAtlas", &b))
     {
         require_call_before(b, "RB_BuildAtlas", "AtlasRowsFit", "calloc",

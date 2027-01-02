@@ -2563,10 +2563,10 @@ static void tile_size(int id, int* w, int* h)
 
 // Palette index of the darkest non-black colour. Index 0 doubles as the
 // sprite/masked transparent key, so a genuinely-black (index 0) texel inside a
-// post would be discarded and punch a see-through hole in the sprite (visible
-// on the player weapon/hand). Remap such opaque texels to this near-black index
+// post would be discarded and punch a see-through hole in the art (the player's
+// hand; a grate's outline, DOOM-0872). Remap such opaque texels to this near-black index
 // instead: visually identical, but not keyed out. Scanned once from PLAYPAL.
-static int sprite_opaque_black(void)
+static int atlas_opaque_black(void)
 {
     static int idx = -1;
     if (idx < 0)
@@ -2609,7 +2609,7 @@ static void blit_sprite_patch(rb_atlas_t* atlas, int id, int ox, int oy, int w, 
     // sprite, so PLAYPAL having been evicted is the EXPECTED state here, not
     // a remote one. Called from inside the post loop, as it was, that purge
     // freed the patch mid-walk and the walk carried on reading it.
-    (void)sprite_opaque_black();
+    (void)atlas_opaque_black();
 
     // DOOM-0432: a patch the other readers refuse is refused here too,
     // whole, so the tiers agree. The per-read bounds below stay.
@@ -2642,10 +2642,10 @@ static void blit_sprite_patch(rb_atlas_t* atlas, int id, int ox, int oy, int w, 
                 int  y     = column->topdelta + row;
                 byte texel = src[row];
                 // Opaque black -> near-black, so it survives the index-0
-                // transparency test instead of becoming a hole. Sprites only: why is
-                // at sprite_opaque_black; walls and flats keep their index 0.
+                // transparency test instead of becoming a hole. A wall's is remapped
+                // in blit_tile; a flat has no holes, so it keeps its index 0.
                 if (texel == 0)
-                    texel = (byte)sprite_opaque_black();
+                    texel = (byte)atlas_opaque_black();
                 if (y >= 0 && y < h)
                     dst[(oy + y) * dstw + (ox + col)] = texel;
             }
@@ -2669,8 +2669,12 @@ static void blit_tile(rb_atlas_t* atlas, int id, int ox, int oy, int w, int h)
         // Composite the wall texture's patches with their real posts: opaque
         // textures fill the slot, masked ones (grates/fences) leave gaps at the
         // pre-zeroed index 0 so the shader's alpha test reads them transparent.
+        // DOOM-0872: the art's own black is not a gap.
+        const size_t at = (size_t)oy * dstw + ox;
         R_RenderTextureToAtlas(id, dst, atlas->covered, dstw, ox, oy, w, h,
                                atlas->names[id]);
+        AtlasKeepBlack(dst + at, atlas->covered + at, dstw, w, h,
+                       (unsigned char)atlas_opaque_black());
     }
     else if (id < numtextures + numflats)
     {

@@ -14,6 +14,7 @@
 // is held by tests/bounds_wiring_test.cpp.
 #include <climits>
 #include <cstdio>
+#include <cstring>
 
 #include "../atlas_bounds.h"
 #include "check_util.h"
@@ -114,6 +115,17 @@ int main()
             }
         }
         check(refusedAt >= 0, "INV-4: a run of maximum-height tiles is eventually refused");
+    }
+
+    // ---- DOOM-0872: a wall tile's own black is kept, and a true hole stays a hole. ----
+    // A 3x2 tile in a 4-wide atlas; the last column belongs to the next tile.
+    {
+        unsigned char px[8]        = { 0, 0, 5, 0,   9, 0, 0, 0 };
+        const unsigned char cov[8] = { 1, 0, 1, 1,   1, 1, 0, 1 };
+        const unsigned char want[8] = { 247, 0, 5, 0,   9, 247, 0, 0 };
+        AtlasKeepBlack(px, cov, 4, 3, 2, 247);
+        check(std::memcmp(px, want, sizeof px) == 0,
+              "DOOM-0872: covered black is remapped; holes, other colours and the next tile are not");
     }
 
     return check_summary("atlas_bounds");

@@ -159,11 +159,10 @@ float family_roughness(const char* name);   // _FAMILY's table and default
     (DOOM-0527). The user chose flat lights, and picked this list by eye, on
     2026-10-29.
 - **The mask is patch coverage, not palette index 0.** A wall texel is
-  transparent when no patch post covers it in `R_RenderTextureToAtlas`. The
-  atlas cannot tell this: it stores both an uncovered texel and a real black
-  texel as index 0. Many opaque walls hold real index-0 black (COMP2,
-  BIGBRIK1). Keying on index 0 would give them a flat map. Flats have no
-  transparent texels.
+  transparent when no patch post covers it in `R_RenderTextureToAtlas`. Many
+  opaque walls hold real index-0 black (COMP2, BIGBRIK1). `AtlasKeepBlack`
+  stores that black under another index (DOOM-0872), so the shaders can read
+  index 0 as a hole. Flats have no transparent texels.
 - **The atlas carries neither the mask nor the name** (`rb_atlas_t`), so
   `r_mesh.c` and `r_mesh.h` supply both. `texture_t` and `R_TexPatchOk` are
   private to `r_data.c`, so a wall's mask and name come from `R_RenderTextureToAtlas`,
