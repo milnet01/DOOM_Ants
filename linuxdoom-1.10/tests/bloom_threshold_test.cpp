@@ -193,7 +193,8 @@ int main()
               && has(vkq, "const bool rasterBloomWanted = (rb_bloom > 0);"),
           "the raster chain runs and thresholds by the raster dial");
     const std::string mv = squeeze(scrape_read_stripped(DOOM_TESTS_ROOT "/m_menu_video.c"));
-    check(has(mv, "return rb_rtdebug && RB_RtCapable () ? &rb_bloom_rt : &rb_bloom;"),
+    check(has(mv, "return M_TracedView () ? &rb_bloom_rt : &rb_bloom;")
+              && has(mv, "return rb_rtdebug && RB_RtCapable ();"),
           "the Bloom row's dial is the view's own, and the raster one where nothing can trace");
     check(has(mv, "const int bloom = *M_BloomDial();") && has(mv, "int* bloom = M_BloomDial(); *bloom = (*bloom + 1) % 4;"),
           "the row shows and steps that dial");

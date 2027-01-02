@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: DOOM=872 -->
+<!-- ants-roadmap-id-high-water: DOOM=874 -->
 
 # Roadmap
 
@@ -28649,12 +28649,14 @@ in CLAUDE.md describes.
   Source: DOOM-0618-gap-list-2027-01-01.
   Lanes: renderer.
 
-- 📋 [DOOM-0871] **The Video menu offers Brightness, Sharpness, Upscaler and Volumetric Fog in the rasterised view, where they do nothing.**
+- ✅ [DOOM-0871] **The Video menu offers Brightness, Sharpness, Upscaler and Volumetric Fog in the rasterised view, where they do nothing.**
   M_VideoRowHidden (m_menu_video.c) hides only the ray-tracing rows.
   rb_exposure, rb_sharpness, the upscaler and rb_fog are read only on
   the traced path in r_vulkan.cpp. Read in the code 2027-01-01. Fog
   gains a raster twin with DOOM-0238 and the upscaler and sharpness
   with DOOM-0594; Brightness has no item giving it one.
+  Shipped 2027-01-02: M_VideoRowHidden hides the four rows unless the
+  traced view is drawn (M_TracedView).
   **Layman:** Some video settings only work with ray tracing on; hide or grey them when it is off, or make them work there too.
   Kind: ux.
   Source: DOOM-0618-gap-list-2027-01-01.
@@ -28671,6 +28673,27 @@ in CLAUDE.md describes.
   **Layman:** Grates and barred windows showed a thin see-through line just inside the edge of each opening; the black outline id drew there is back.
   Kind: fix.
   Source: user-2027-01-02.
+  Lanes: renderer.
+
+- 📋 [DOOM-0873] **Give Ultra's remaining grates, bars and vines HD art with smooth openings.**
+  materials.csv gives a cutout picture (DOOM-0855) to BRNBIGC, BRNBIGL
+  and BRNBIGR only. The other see-through walls, such as the BRNSM*,
+  MIDBRN*, MIDGRATE and MIDVINE* textures, fall back to the paletted
+  1993 art, sampled nearest. Solid's own smoothing is DOOM-0172.
+  **Layman:** Most grates are still the small 1993 pictures, so up close you see square dots; only the big rusty grate on the first level has been redrawn.
+  Kind: enhancement.
+  Source: user-question-2027-01-02.
+  Lanes: renderer, assets.
+
+- 📋 [DOOM-0874] **A grate blocks all lamp light in the traced view and none in the rasterised view.**
+  Seen at E1M3 -1056 -2816 180: the floor behind the grate is bright in
+  the rasterised view and dark in the traced one. pathtrace.comp takes a
+  masked mid-wall as solid for shadow rays; r_lightwall.c calls the same
+  line open. A cheap fix for both: dim the light by the share of the
+  picture that is opaque.
+  **Layman:** Light should partly pass through a grate; the ray-traced view treats it as a solid wall and the fast view as open air.
+  Kind: enhancement.
+  Source: DOOM-0869-pictures-2027-01-02.
   Lanes: renderer.
 
 ## 0.13.0 — The player's experience

@@ -357,6 +357,16 @@ static void doom_0676()
              "DOOM-0676: idclev hands cht_GetParam its buffer size");
 }
 
+// DOOM-0871: the rows only the traced view reads are hidden in the rasterised one.
+static void doom_0871()
+{
+    body_has("m_menu_video.c", "M_VideoRowHidden",
+             "casevid_upscaler:casevid_brightness:casevid_sharpness:casevid_fog:return!M_TracedView();",
+             "DOOM-0871: Upscaler, Brightness, Sharpness and Fog show only in the traced view");
+    body_has("m_menu_video.c", "M_VideoSyncRows", "row==vid_brightness||row==vid_sharpness?2:1;",
+             "DOOM-0871: a slider shown again is a slider, not a plain row");
+}
+
 // DOOM-0837: what a demo lump or a broken save may not do. G_Ticker and the load
 // need a level, so these read the source; fireflicker_save_test runs the save checks.
 static void doom_0837()
@@ -419,6 +429,7 @@ int main()
     doom_0674();
     doom_0675();
     doom_0676();
+    doom_0871();
     doom_0837();
     doom_0839();
     doom_0842();

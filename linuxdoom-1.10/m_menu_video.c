@@ -235,10 +235,16 @@ static const char* M_RenderScaleName(void)
     return buf;
 }
 
+// Is the ray-traced view the one being drawn?
+static int M_TracedView(void)
+{
+    return rb_rtdebug && RB_RtCapable ();
+}
+
 // DOOM-0861: the Bloom row shows and changes the dial of the view being drawn.
 static int* M_BloomDial(void)
 {
-    return rb_rtdebug && RB_RtCapable () ? &rb_bloom_rt : &rb_bloom;
+    return M_TracedView () ? &rb_bloom_rt : &rb_bloom;
 }
 
 void M_VideoCrispValue(int i, crispval_t* cv)
@@ -287,7 +293,8 @@ void M_VideoCrispValue(int i, crispval_t* cv)
 }
 
 // DOOM-0617 (spec § 4.2): the Ray Tracing row needs a GPU that traces, and the
-// Effects mode's rows show only while that row says Effects.
+// Effects mode's rows show only while that row says Effects. DOOM-0871: the rows only the
+// traced view reads show only while it is drawn.
 int M_VideoRowHidden(int i)
 {
     switch (i)
@@ -299,23 +306,35 @@ int M_VideoRowHidden(int i)
       case vid_rtao:
       case vid_rtquality:
 	return !RB_RtCapable() || rt_mode != RTM_EFFECTS;
+      case vid_upscaler:
+      case vid_brightness:
+      case vid_sharpness:
+      case vid_fog:
+	return !M_TracedView();
       default:
 	return 0;
     }
 }
 
 // A hidden row must be skipped by the cursor too, and M_MenuKey skips status -1
-// rows (spacers), so a hidden row is given status -1. Every row that can hide is a
-// status 1 row when shown. A cursor left on a row that has just hidden (the `~` key
+// rows (spacers), so a hidden row is given status -1, and its own back when shown: 2 for a
+// slider, 1 for the rest. A cursor left on a row that has just hidden (the `~` key
 // can hide them with the menu open) moves up to the nearest shown row. M_MenuKey
 // calls this before it acts on a key, and the draw calls it too (DOOM-0676).
 void M_VideoSyncRows(void)
 {
+    static const int canhide[] =
+	{ vid_raytracing, vid_rtshadows, vid_rtao, vid_rtquality, vid_upscaler, vid_brightness,
+	  vid_sharpness, vid_fog, vid_pace };
     int i;
 
-    for (i = vid_raytracing ; i <= vid_rtquality ; i++)
-	VideoMenu[i].status = M_VideoRowHidden(i) ? -1 : 1;
-    VideoMenu[vid_pace].status = M_VideoRowHidden(vid_pace) ? -1 : 1;
+    for (i = 0 ; i < (int)(sizeof canhide / sizeof canhide[0]) ; i++)
+    {
+	const int row = canhide[i];
+	const int shown = row == vid_brightness || row == vid_sharpness ? 2 : 1;
+
+	VideoMenu[row].status = M_VideoRowHidden(row) ? -1 : shown;
+    }
     if (currentMenu == &VideoDef)
 	while (itemOn > 0 && VideoMenu[itemOn].status == -1)
 	    itemOn--;

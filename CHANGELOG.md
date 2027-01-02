@@ -36,6 +36,10 @@ All notable changes to DOOM_Ants are documented here. The format follows
 
 ### Fixed
 
+- **The Video menu hides settings that only work with ray tracing on** (DOOM-0871)
+  Upscaler, Brightness, Sharpness and Volumetric Fog did nothing with ray tracing off. They now show
+  only while the ray-traced view is on; what you set is kept.
+
 - **Grates no longer have a see-through line round their openings** (DOOM-0872)
   The black outline the original art draws round each opening was left out, so a thin strip of the room
   behind showed inside the edge. It is drawn now, with ray tracing on or off.
